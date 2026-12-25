@@ -4,7 +4,7 @@ navTitle: Error Code Catalog
 description: Complete reference for all ObjectStack error codes with causes, fixes, and retry strategies
 ---
 
-ObjectStack uses a structured error system of **error categories** and **58 error codes reachable on the wire**, catalogued in full below (that count is pinned by `packages/spec/src/api/error-catalog-docs.test.ts` against the wire face). Every error includes a machine-readable code, HTTP status mapping, and retry guidance.
+ObjectStack uses a structured error system of **error categories** and **58 error codes reachable on the wire**, catalogued in full below (a test pins that count against the wire face). Every error includes a machine-readable code, HTTP status mapping, and retry guidance.
 
 This catalog documents the **wire face** — the codes a client can actually receive. That is not quite the
 `StandardErrorCode` enum: the enum also carries in-process spellings the REST door translates at the
@@ -18,7 +18,7 @@ entry's cross-reference sentence so the in-process one stays findable.
 </Callout>
 
 <Callout type="info">
-**One vocabulary, two tiers** ([ADR-0112](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0112-error-code-vocabulary-and-ledger.md), settles [#3841](https://github.com/objectstack-ai/objectstack/issues/3841)): every top-level `error.code` is SCREAMING_SNAKE and comes from either
+**One vocabulary, two tiers**: every top-level `error.code` is SCREAMING_SNAKE and comes from either
 
 1. the **standard catalog** below (`StandardErrorCode` — generic conditions with platform-wide HTTP semantics), or
 2. the **error-code ledger** (`ERROR_CODE_LEDGER` in `@objectstack/spec/api`) — service-specific codes such as `VALIDATION_FAILED`, `AUTH_REQUIRED`, `ATTACHMENT_DOWNLOAD_DENIED`, registered under their owning package.
@@ -98,7 +98,7 @@ callout below), a malformed `expectedVersion` / `If-Match` token, and a batch
 row that names no record id.  
 **Fix:** Branch on this code and read `fields[]`. Each entry carries `field`
 (the API name, so a form can focus the right input), `code` from the field-level
-catalog ([ADR-0114](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0114-field-level-error-code-catalog.md)),
+catalog,
 a `message` rendered in the caller's locale, and — where they apply — `label`,
 `constraint`, `value` and `options`. Correct the named values and resend; no
 retry of the same payload can succeed.  
@@ -198,7 +198,7 @@ a detail record whose *stored* master reference is null, where the master is dec
 and no payload would fix it.
 
 An optional master never answers this code. When the object's only `master_detail` is
-declared `required: false` (an optional master, ADR-0055 §1 as amended), a stored empty
+declared `required: false` (an optional master), a stored empty
 reference is not an error: the row belongs to no master and is its owner's. Its owner and a
 holder of View All on the detail read it; its owner and a holder of Modify All on the detail
 update or delete it. Everyone else who reaches the gate, View All included, is refused
@@ -212,8 +212,8 @@ an insert that leaves it out is not refused, and its creator owns the row; an up
 empties it is judged by the master it leaves, asking edit access on it
 (`403 PERMISSION_DENIED` without it), or read access on it when the detail declares
 `sharing.controlledByParent.writeRequiresMasterRead: true`. A master reference marked `readonly` or `system`,
-required or optional, is not one an author's write supplies, so it cannot be the master
-(ADR-0055 §1): `ObjectSchema` refuses that declaration at parse (`master-not-writable`), and
+required or optional, is not one an author's write supplies, so it cannot be the master:
+`ObjectSchema` refuses that declaration at parse (`master-not-writable`), and
 on an object that reaches the runtime without the parse, every write that sets the
 reference answers `422 INVALID_METADATA`:
 
@@ -225,8 +225,7 @@ naming the object, the field, the flag and the fix. A delete, and an update that
 key out, are answered as on any detail.
 
 The master is exactly one `master_detail`: the one declared `required: true`, or, when the
-object declares none, its only `master_detail` declared `required: false` (ADR-0055 §1 as
-amended). Two `master_detail` fields with none required, two required ones, and a
+object declares none, its only `master_detail` declared `required: false`. Two `master_detail` fields with none required, two required ones, and a
 `required` `lookup` on an object that declares no `master_detail` name no master at all:
 `ObjectSchema` refuses such an object at parse, and one that reaches the runtime unparsed
 answers every write `422 INVALID_METADATA`. Write `required` on the master either way:
@@ -315,7 +314,7 @@ is refused as a *field-level* failure instead — see below.
 **Retry:** `no_retry`
 
 <Callout type="info">
-**A dangling reference answers `VALIDATION_FAILED`, not `INVALID_REFERENCE`** (#4441).
+**A dangling reference answers `VALIDATION_FAILED`, not `INVALID_REFERENCE`**.
 Writing a `lookup` / `master_detail` value with no matching row in the target
 object is rejected with `400 VALIDATION_FAILED`, and the specifics ride in
 `fields[]` — which names the field, the target object and the unresolvable id:
@@ -380,6 +379,13 @@ array that is not a filter AST (a bad operator, a lone `["and"]`), a `filter`
 query parameter that is not valid JSON, and JSON that parses to something that
 is not a filter (`5`, `"done"`, `null`).  
 **Fix:** Use valid filter operators (`$eq`, `$ne`, `$gt`, `$lt`, `$in`, `$contains`, etc.) and a filter shape the [Data API](/docs/api/data-api) accepts — an object, or an array of `[field, operator, value]` conditions. The `error` message names the offending element.  
+**Details:** two refusals of a condition on a field of a related record carry
+`details.reason`, with the lookup the condition crosses in `details.field`.
+`relation_filter_limit` means more related records match than `details.limit`:
+narrow the condition. `relation_filter_unsupported` means the database cannot
+serve such a condition: remove it. Any other fault in such a condition, such as
+a name the related object does not have or a value of the wrong type, carries no
+`details.reason`; the `error` message names it.  
 **Why it is an error and not an empty result:** a filter the server cannot run
 is never silently skipped, because skipping it would return the **unfiltered**
 result set — a response indistinguishable from a successful query.  
@@ -583,6 +589,11 @@ A hook that catches this error cannot save the rest of the request. Once the dat
 given up the transaction, every later write in it is refused with `LOCK_CONFLICT`, the request
 answers `LOCK_CONFLICT`, and none of it is stored. Let the error end the hook.
 
+On any database, SQLite included, a request also answers `LOCK_CONFLICT` when two of its own
+steps wrote at the same time and undoing one of them undid the other: nothing of the request is
+stored, so send it again. On a remote Turso database that saves in short transactions, the code is
+`ERR_TRANSACTION_ENDED` instead.
+
 ### `PACKAGE_DISABLE_RESTRICTED_BY_VALIDATION_RULE`
 **Cause:** `PATCH /api/v1/packages/:id/disable` was refused because a validation rule of an enabled package (declared dependent or not, an app's `.custom` pair included, any severity) reads a field this package adds to another object through `objectExtensions`. Disabling it would withhold that field, and every write to the object would then fail the rule. Each rule is judged as the object serves it: one rule per name (the copy a later layer declares wins), with a tenant overlay's switch honoured. The message names each rule as `package · object · rule (reads FIELD)`, one or several, after the layer whose copy is served (`tenant overlay` for a rule the overlay declares itself). Nothing changed. `POST /api/v1/packages` answers the same code for an overwrite of an enabled package with `enableOnInstall: false` that would leave such a package disabled: the overwrite itself lands and the package stays enabled. A fresh install with `enableOnInstall: false` lands disabled, as before. The enable door answers the same code for the mirror order: `PATCH /api/v1/packages/:id/enable` is refused while a rule the enable would put into service (the package's own, or one on an object it owns) reads a field a still-disabled package withholds, the message naming each rule and the disabled package to enable first; `POST /api/v1/packages` with `enableOnInstall: true` on an overwrite of a disabled package answers it too, and the package stays disabled.  
 **Fix:** Switch off or change each named rule first, or disable the package that owns it, then disable this package; or keep it enabled. A formula over the field is no reason to refuse: it answers `null`. On the enable door: enable the named disabled package first, or switch off or change each named rule.  
@@ -592,7 +603,7 @@ answers `LOCK_CONFLICT`, and none of it is stored. Let the error end the hook.
 
 ## Request Errors (405/428)
 
-Added in #3842 so `standardErrorCodeForHttpStatus` can name every status the
+Added so `standardErrorCodeForHttpStatus` can name every status the
 runtime actually returns. Without them a `405` would fall into the generic 4xx
 bucket and be reported as a validation failure.
 
@@ -709,7 +720,7 @@ runtime can actually emit.
 
 ## Action Errors (`/api/v1/actions`)
 
-Since #3962 `/actions` failures speak HTTP like every other route — the status
+`/actions` failures speak HTTP like every other route — the status
 code is the failure signal, and on success `data` is the handler's return
 value directly (single wrap).
 
@@ -741,7 +752,7 @@ if (!res.ok) showToast(json.error?.message);  // the status IS the failure signa
 else use(json.data);                          // the handler's return value
 ```
 
-`client.actions.invoke()` folds this (and the pre-#3962 legacy 200 envelope)
+`client.actions.invoke()` folds this (and the legacy 200 envelope)
 into one `{ success, data?, error? }` result and never throws.
 
 ```typescript
@@ -833,7 +844,7 @@ the type segment, and the exemption below decides whether it fires at all.
   "success": false,
   "error": {
     "code": "INVALID_REQUEST",
-    "message": "'fieldz' is not a metadata type. The platform declares no such type, and since #8586 retired 'additionalTypes' a plugin cannot declare one either — so this write would mint a sys_metadata namespace under type='fieldz' that nothing reads and nothing serves. Address a real metadata type; GET /api/v1/meta/types lists the ones this deployment carries.",
+    "message": "'fieldz' is not a metadata type. The platform declares no such type, and a plugin cannot declare one either: 'additionalTypes' was retired because nothing ever read it — so this write would mint a sys_metadata namespace under type='fieldz' that nothing reads and nothing serves. Address a real metadata type; GET /api/v1/meta/types lists the ones this deployment carries.",
     "httpStatus": 400
   }
 }
@@ -917,7 +928,7 @@ interface EnhancedApiError {
 interface FieldError {
   field: string;            // Field path (supports dot notation)
   code: FieldErrorCode;     // Which CONSTRAINT the value violated — a closed,
-                            // lowercase catalog, separate from error.code (ADR-0114)
+                            // lowercase catalog, separate from error.code
   message: string;          // Human-readable error for this field
   value?: unknown;          // The invalid value (if safe to include)
   constraint?: unknown;     // The constraint that was violated (e.g., max length)
@@ -927,7 +938,7 @@ interface FieldError {
 ### Field-level codes
 
 `FieldError.code` is its **own** closed vocabulary, and it is lowercase where
-`error.code` is SCREAMING. That is deliberate (ADR-0114): a top-level code names
+`error.code` is SCREAMING. That is deliberate: a top-level code names
 the condition the *request* hit, while a field-level code names the *constraint*
 the value violated — and constraints are declared in the metadata's own
 snake_case, so the code and the schema property are the same word.
@@ -943,7 +954,7 @@ snake_case, so the code and the schema property are the same word.
 | Presence and shape | `required`, `invalid_type`, `invalid_shape`, `unknown_field` |
 | Per-type parse | `invalid_boolean`, `invalid_number`, `invalid_date`, `invalid_time`, `invalid_email`, `invalid_url`, `invalid_phone`, `invalid_json`, `invalid_format` |
 | Bounded ranges | `min_length`, `max_length`, `min_value`, `max_value`, `max_scale`, `max_precision`, `min_items`, `max_items` |
-| Closed sets and references | `invalid_option`, `value_domain` (the written value is not a member of the field's declared `valueDomain` standard), `invalid_value`, `reference_not_found`, `reference_ambiguous`, `reference_out_of_scope` (an import lookup cell whose value matches a record only under another parent than the row's own; the cell error's `scope` names the row's own scoping columns and the cells the row gave them) |
+| Closed sets and references | `invalid_option`, `value_domain` (the written value is not a member of the field's declared `valueDomain` standard), `invalid_value`, `reference_not_found`, `reference_ambiguous`, `reference_out_of_scope` (an import lookup cell whose value matches a record only under another parent than the row's own; the cell error's `scope` names the row's own scoping columns and the cells the row gave them), `reference_user_banned` (a user lookup names someone whose ban is in force), `unit_ambiguous` (an import cell names more than one unit of measure: write one unit's code) |
 | Declarative rules | `rule_violation`, `json_schema_violation`, `invalid_initial_state`, `invalid_transition` |
 
 Branch on `code` to decide *how* to mark an input; show `message` to the user.
@@ -954,7 +965,7 @@ it.
 <Callout type="info">
 The array is `fields` everywhere — producers, the SDK, the console, and now the
 declared envelope. It was declared as `fieldErrors` and emitted by nobody; that
-name is **tombstoned** (ADR-0114 D4), so writing it fails to parse with the rename
+name is **tombstoned**, so writing it fails to parse with the rename
 rather than silently losing the array. If you read `error.fieldErrors`, you were
 reading a field no server sent — move to `error.fields`.
 </Callout>
@@ -973,8 +984,8 @@ attached.
 
 Two naming details matter here:
 
-- The per-field list is `apiError.fields`, matching the wire and (since ADR-0114
-  D4) the spec contract too. Each entry is `{ field, code, message }`.
+- The per-field list is `apiError.fields`, matching the wire and the spec
+  contract too. Each entry is `{ field, code, message }`.
   It is left **unset** when the server reported no per-field detail, so
   `if (apiError.fields)` tests "this failure is field-anchored".
 - `apiError.code` is always the semantic code as a **string**. The numeric HTTP
@@ -989,7 +1000,7 @@ Two naming details matter here:
 ```typescript
 import type { EnhancedApiError, FieldError } from '@objectstack/spec/api';
 
-// The two names converged in ADR-0114 D4: the spec type and the client both say
+// The two names have converged: the spec type and the client both say
 // `fields`, so no widening cast is needed any more.
 type ThrownApiError = EnhancedApiError;
 

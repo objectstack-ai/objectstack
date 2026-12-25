@@ -37,6 +37,7 @@ import { render, screen, waitFor, cleanup, within } from '@testing-library/react
 import '@testing-library/jest-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { getCellRenderer, resolveCellRendererType, type CellRendererProps } from '@object-ui/fields';
+import { SchemaRendererProvider } from '@object-ui/react';
 import type { DataSource } from '@object-ui/types';
 import { ObjectTree } from './ObjectTree';
 
@@ -236,5 +237,56 @@ describe('ObjectTree cells draw the list cell faces (objectui#11686)', () => {
     // …and it is the header's word, not a second translation of it.
     const header = screen.getAllByRole('columnheader')[1 + COLUMNS.indexOf('active')];
     expect(header.textContent).toBe('启用');
+  });
+});
+
+/*
+ * objectstack#44599 (ADR-0158 R1 display) — a tree column draws a unit by its
+ * name, as the flat tabs do: one that declares `unitMode: 'code'`, one that is
+ * a unit only because a quantity points at it, and the quantity itself.
+ */
+describe('a tree cell draws a unit by its name (objectstack#44599)', () => {
+  const FIELDS = {
+    name: { type: 'text', label: 'Part' },
+    parent: { type: 'tree', reference: 'part', label: 'Parent' },
+    unit: { type: 'text', label: 'Unit', unitConfig: { unitMode: 'code' } },
+    weight: { type: 'number', label: 'Weight', unitConfig: { unitMode: 'record', unitField: 'weight_unit' } },
+    weight_unit: { type: 'text', label: 'Weight unit' },
+  };
+  const PARTS = [
+    { id: 'p1', name: 'Tea', parent: null, unit: 'BOX', weight: 15, weight_unit: 'KGM', organization_id: 'org_a' },
+    { id: 'p2', name: 'Tea B', parent: null, unit: 'BOX', weight: 8, weight_unit: 'BOX', organization_id: { id: 'org_b', name: 'B' } },
+    { id: 'p3', name: 'Foreign', parent: null, unit: 'CRATE', weight: 2, weight_unit: 'NOPE', organization_id: 'org_a' },
+  ];
+  const UNITS = [
+    { code: 'BOX', label: 'Box of 12', retired: false, organization_id: 'org_a' },
+    { code: 'BOX', label: 'Box of 24', retired: false, organization_id: 'org_b' },
+    { code: 'CRATE', label: 'Crate B', retired: false, organization_id: 'org_b' },
+  ];
+
+  it("names each row's own unit, and never another organization's", async () => {
+    const source = {
+      find: async (object: string) => (object === 'part' ? PARTS : { data: object === 'sys_unit' ? UNITS : [] }),
+      getObjectSchema: async () => ({ name: 'part', fields: FIELDS }),
+    } as unknown as DataSource;
+    render(
+      <SchemaRendererProvider dataSource={source}>
+        <ObjectTree
+          schema={{ type: 'object-tree', objectName: 'part', parentField: 'parent', labelField: 'name', fields: ['unit', 'weight', 'weight_unit'] } as never}
+          dataSource={source}
+        />
+      </SchemaRendererProvider>,
+    );
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId('object-tree-row').map((row) =>
+          Array.from(row.querySelectorAll('td')).map((td) => (td.textContent ?? '').replace(/\u00a0/g, ' ')),
+        ),
+      ).toEqual([
+        ['Tea', 'Box of 12', '15 kilogram', 'kilogram'],
+        ['Tea B', 'Box of 24', '8 Box of 24', 'Box of 24'],
+        ['Foreign', 'CRATE', '2 NOPE', 'NOPE'],
+      ]),
+    );
   });
 });

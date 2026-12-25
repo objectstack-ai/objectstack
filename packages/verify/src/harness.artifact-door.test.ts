@@ -25,6 +25,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { defineStack } from '@objectstack/spec';
 import { bootStack, type VerifyStack } from './harness.js';
 
+// `bootStack` loads it through a dynamic `import()`: paid for at module load
+// (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/service-automation';
+
 const BOOT_TIMEOUT = 120_000;
 
 const manifest = { id: 'com.example.artifact-door', name: 'Artifact Door', namespace: 'adr', version: '1.0.0', type: 'app' };
@@ -132,6 +136,25 @@ describe('the boot refuses an artifact it cannot honour, before anything is boot
       status: 400,
     });
   });
+
+  it('a source boot is refused when a `handler` function waits for the build, naming the artifact', async () => {
+    // [#13718] With `capabilities` the function is code for the sandbox; run here it would be another program.
+    const handler = async () => {};
+    const config = app({
+      hooks: [{ name: 'adr_mark', object: 'adr_note', events: ['beforeInsert'], handler, capabilities: [] }],
+      jobs: [{ name: 'adr_sweep', schedule: { type: 'interval', intervalMs: 60_000 }, handler, capabilities: [] }],
+      actions: [{ name: 'adr_post', label: 'Post', type: 'script', objectName: 'adr_note', handler, capabilities: [] }],
+    });
+    await expect(bootStack(config, { hostRoot })).rejects.toMatchObject({
+      code: 'INVALID_REQUEST',
+      status: 400,
+      message: expect.stringMatching(
+        /hook 'adr_mark', job 'adr_sweep', action 'adr_post'\. Run `os build` .*\{ artifact: 'dist\/objectstack\.json' \}/,
+      ),
+    });
+    const stack = keep(await bootStack(config, { hostRoot, artifact: 'dist/objectstack.json' }));
+    expect(await inserted(stack)).toBe('body');
+  }, BOOT_TIMEOUT);
 
   it('an option that names no artifact is refused', async () => {
     await expect(bootStack(app(), { hostRoot, artifact: ' ' })).rejects.toMatchObject({

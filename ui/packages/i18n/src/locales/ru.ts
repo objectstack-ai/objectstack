@@ -664,6 +664,7 @@ const ru = {
     selectRow: "Выбрать строку",
     selectAllRows: "Выбрать все строки",
     rowActions: "Действия со строкой",
+    filterByColumn: "Фильтровать по этому столбцу",
     hideColumn: "Скрыть столбец",
     pageInfo: "Страница {{current}} из {{total}}",
     firstPage: "Первая страница",
@@ -942,6 +943,12 @@ const ru = {
     loadErrorRejectedMessage: "Сервер не смог обработать фильтр или параметры запроса этого представления. Обычно помогает сброс фильтров; если представление сохранено в таком виде, исправить его должен администратор.",
     loadErrorUnknownColumnMessage: "Столбец «{{column}}» показывает поле «{{field}}», которого нет в объекте {{object}}. Администратору нужно исправить или удалить этот столбец в представлении.",
     loadErrorUnknownFieldMessage: "Запрос этого представления ссылается на поле «{{field}}», которого нет в объекте {{object}}. Обычно помогает сброс фильтров; если представление сохранено в таком виде, исправить его должен администратор.",
+    loadErrorRelatedLimitTitle: "Слишком много подходящих связанных записей",
+    loadErrorRelatedLimitMessage: "Этому фильтру соответствует более {{limit}} записей в «{{lookup}}». Сузьте условие по «{{lookup}}», чтобы увидеть этот список.",
+    loadErrorRelatedUnsupportedTitle: "Этот список нельзя фильтровать по полю связанной записи",
+    loadErrorRelatedUnsupportedMessage: "Удалите условие по полю «{{lookup}}» и отфильтруйте список по его собственному полю.",
+    loadErrorRelatedClosedTitle: "Этот список нельзя фильтровать по полю «{{lookup}}»",
+    loadErrorRelatedClosedMessage: "Записи в «{{lookup}}» не открыты для фильтрации. Удалите условие по «{{lookup}}», чтобы увидеть этот список. Если его задаёт само представление, изменить представление должен администратор.",
     loadErrorApiDisabledTitle: "Этот объект недоступен через API",
     loadErrorApiDisabledMessage: "Страница не может загрузить записи, потому что объект не открыт через API. Это настройка самого объекта, а не права доступа — администратор должен включить доступ по API, чтобы эта страница заработала.",
     refreshFailed: 'Не удалось обновить эти записи. Данные могли устареть.',
@@ -1048,6 +1055,7 @@ const ru = {
     groupingUnstoredRemove: "Убрать из группировки",
     draftOnlyQueryDropped: "Без фильтрации и сортировки по {{fields}}: поле есть только в черновике до публикации.",
     withheldFieldsLeftOut: "Не показано, без фильтрации, сортировки и группировки по {{fields}}: пакет, который добавляет это поле, отключён. Поле вернётся, когда пакет будет включён.",
+    relatedConditionLeftOut: 'Одно из полей этого фильтра недоступно. Список показан без этого условия.',
     inlineEditShort: "Встроенное редактирование",
     inlineEditLabel: "Редактировать записи в таблице (щёлкните ячейку для редактирования)",
     // The list's Options menu.
@@ -1090,6 +1098,11 @@ const ru = {
     },
     readOnly: {
       short: "Только чтение",
+    },
+    synced: {
+      title: 'Синхронизировано из другой системы',
+      body: 'Эти записи создаёт синхронизация, поэтому здесь они доступны только для чтения. Измените их в исходной системе; следующая синхронизация перенесёт изменение.',
+      note: 'Из другой системы, здесь только чтение. Изменяйте там',
     },
     systemWritable: {
       short: "Встроенный · можно изменять",
@@ -1337,8 +1350,8 @@ const ru = {
     addView: "Добавить представление",
     moreViews: "ещё {{count}}",
     manageViews: "Управление представлениями",
-    manageAllViews: "Управление всеми представлениями…",
-    manageViewsDescription: "Переупорядочьте, переименуйте, закрепите или удалите все представления этого объекта.",
+    manageAllViews: "Управление общими представлениями…",
+    manageViewsDescription: "Переупорядочьте, переименуйте, закрепите или удалите общие представления этого объекта. Свои представления можно переименовать и удалить в переключателе представлений, в разделе «Мои представления».",
     searchViews: "Поиск представлений",
     addNewView: "Добавить новое представление",
     done: "Готово",
@@ -1937,13 +1950,14 @@ const ru = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "Данных пока нет",
-      message: "Виджет успешно загружен, но запрос пока не вернул ни одной записи.",
+      title: "Нечего показать",
+      message: "Сейчас здесь ничего нет.",
       sourceLabel: "Источник данных:",
     },
     loading: "Загрузка…",
@@ -2536,6 +2550,19 @@ const ru = {
       recordWriteCancelReason: "Отменено с карточки",
       recordWriteOpenFormReason: "Вместо этого открыта полная форма",
       recordWriteDropped: "Не включено",
+      recordWriteDropReason: {
+        unknown_field: "такого поля нет",
+        system_field: "заполняется системой",
+        computed_field: "вычисляется автоматически",
+        readonly_field: "только для чтения",
+        hand_locked_field: "нельзя изменить вручную",
+        unsupported_type: "нельзя задать из чата",
+        not_editable: "у вас нет прав на изменение этого поля",
+        record_not_editable: "у вас нет прав на изменение этой записи",
+        empty_value: "значение не указано",
+        invalid_value: "значение не подходит для этого поля",
+        lookup_unresolved: "не найдена подходящая запись, доступная вам",
+      },
       recordWriteUnnamedFileLabel: "Прикреплённый файл",
       recordWriteSubmitting: "Запись…",
       recordWriteWritten: "Записано",
@@ -3715,7 +3742,7 @@ const ru = {
         submitting: "Обновление…",
         mismatch: "Новые пароли не совпадают.",
         sameAsTemporary: "Выберите новый пароль, отличный от временного.",
-        wrongPassword: "Введён неверный пароль. Проверьте его и попробуйте снова.",
+        wrongPassword: "Текущий пароль введён неверно. Проверьте его и попробуйте снова.",
         failed: "Не удалось изменить пароль.",
       },
       mfa: {
@@ -3879,6 +3906,13 @@ const ru = {
     docConflictTitle: 'Выберите пакет',
     docConflictDescription: 'Документ с именем {{name}} есть в нескольких установленных пакетах. Откройте нужный.',
     docConflictCandidates: 'Пакеты, в которых есть этот документ',
+    docAccessDenied: 'У вас нет доступа к этой документации',
+    docNotFoundTitle: 'Документация не найдена',
+    docNotFoundDescription: 'Документ с именем {{name}} не установлен. Возможно, он относится к пакету, который не установлен, или был удалён в более новой версии.',
+    bookNotFoundTitle: 'Руководство не найдено',
+    bookNotFoundDescription: 'Руководство с именем {{name}} не установлено.',
+    bookOrDocNotFoundDescription: 'Руководство или документ с именем {{name}} не установлены.',
+    bookEmpty: 'В этом руководстве пока нет документов.',
     documentation: 'Документация',
     uncategorized: 'Без категории',
     backToApp: 'Назад в {{app}}',
@@ -6182,6 +6216,13 @@ const ru = {
       between: 'между',
       before: 'до',
       after: 'после',
+    },
+    related: {
+      leavesOutEmpty: 'Записи, где поле «{{lookup}}» пусто, не показаны.',
+      onlyEmpty: 'Показать только записи, где поле «{{lookup}}» пусто',
+      gone: 'Поле недоступно',
+      goneValue: 'не применяется',
+      goneHint: 'Это поле недоступно, поэтому список не учитывает это условие. Его можно удалить.',
     },
     sort: {
       advanced: 'Все уровни сортировки',

@@ -391,44 +391,60 @@ export interface UpdatePreconditionOptions {
  * - **The new number is judged like any written value.** Hooks see it in
  *   `ctx.input.data`, and field rules, validation rules, stored expressions
  *   and field permissions apply to it: a declared `min` it breaks is the
- *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it.
+ *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it, nor,
+ *   where the row is locked, move the write to another transaction: either is
+ *   the code `ERR_HOOK_MOVED_INCREMENT`, a fault of the hook.
  * - **A read-only field is refused**, never dropped: a caller must not believe
  *   the stock was taken.
  * - **An empty (null) field is refused**, never read as 0. Declare
  *   `defaultValue: 0` to start at 0.
  * - **Stored number fields only**: `number`, `currency`, `percent`, `rating`,
- *   `slider`, `progress`. A computed field is refused, and so are a field the
- *   object does not declare, an amount of 0, an empty `increment`, and
- *   `increment` on a predicate (`where` / `multi`) update, before anything runs.
+ *   `slider`, `progress`. A computed field is refused, the home amount and the
+ *   base quantity the engine stores (and their rate and factor) included, and
+ *   so are a field the object does not declare, an amount of 0, an empty
+ *   `increment`, and `increment` on a predicate (`where` / `multi`) update,
+ *   before anything runs.
  * - **The caller must be able to read the field**, with or without a bound:
  *   the answer carries the new number, and a refusal tells about the old one.
  * - **With `expect`**, both conditions hold in the one statement. An `expect`
  *   miss is still `409 CONCURRENT_UPDATE`.
  * - **On the default datasource it locks the row** in a transaction (a remote
- *   Turso database has none: next point): the caller's own when there is one,
+ *   Turso database has none, and the in-memory driver locks no row: next
+ *   point): the caller's own when there is one,
  *   else one the engine opens. The row stays locked until that transaction
  *   ends, and a `beforeUpdate` hook may not move the write to another one. The
  *   same holds in an open transaction of the object's own datasource. A driver transaction passed as the call's own
  *   `transaction` option carries the lock and the write, but not the roll-ups:
  *   as for every update with that option, they run on another connection.
  * - **Where no lock can be held** (a remote Turso database, the default one
- *   included; an object outside the default datasource with no transaction
- *   open; a system log object inside a transaction of ANOTHER datasource, which
- *   is written outside that transaction as every write of it there is) the
+ *   included; the in-memory driver; an object outside the default datasource
+ *   with no transaction open; a system log object inside a transaction of ANOTHER datasource, which
+ *   is written outside that transaction as every write of it there is, so the
+ *   amount stays taken when that transaction is undone) the
  *   statement compares the number with the one that was judged. If another
  *   writer moved it, nothing is written and the answer is
  *   `409 CONCURRENT_UPDATE`; repeating the call helps.
- *   - Only the numbers of `increment` are compared. Another field that a rule or
- *     a stored expression reads can move between the read and the write, as in
- *     any update without a lock. Name it in `expect` to guard it as well.
+ *   - The numbers of `increment` are compared and, when the write changes a
+ *     stored expression, the other fields that expression reads, except a list,
+ *     JSON or file field. A field that only a rule reads can move between the
+ *     read and the write, as in any update without a lock. Name it in `expect`
+ *     to guard it as well.
  *   - Calls with `increment` on one record, in one server process, first wait
  *     for each other, each at most 10 seconds, so they seldom meet that answer
  *     among themselves. They can after those 10 seconds, and when one does not
  *     wait: one made in a hook of a write whose turn it is, and one made inside
- *     a transaction of another datasource, whose rows the others may need.
+ *     an open transaction, whose rows the others may need.
  *   - A write without `increment` and another server process are not waited for.
  *   - It is also the answer when a `beforeUpdate` hook writes the same number
- *     itself, and there is no transaction to take the hook's own writes back.
+ *     itself. With no transaction open, the hook's own writes stay.
+ *   - **The in-memory driver keeps no transaction apart from other callers.** One
+ *     that is undone takes back what every caller wrote since it began, their
+ *     increments included. The engine opens one itself around an update when the
+ *     app's metadata declares a `beforeUpdate` hook on the object, or an
+ *     `afterUpdate` hook that is not `async` and aborts on an error (the
+ *     default), or that carries a condition. A caller opens one with
+ *     `transaction()`. In each case callers at the same time can be served
+ *     more than there is: test that on a database.
  *   - The parent's roll-ups are worked out after the write, outside that wait.
  *     Two writes of one record can store them in the other order, as any two
  *     writes without a transaction can.

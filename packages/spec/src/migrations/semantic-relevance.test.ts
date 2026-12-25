@@ -185,6 +185,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:seed-summary-value-not-stored': ['data'],
   '19:sourced-mapping-judged-at-the-door': ['mappings'],
   '19:stack-residual-extension-registered-and-jobs-judged': ['jobs', 'objectExtensions'],
+  '19:system-work-names-the-organization-day':
+    ['objects', 'objectExtensions', 'picklists', 'picklistExtensions', 'hooks', 'assignmentRules', 'jobs', 'flows', 'actions', 'data'],
   '19:time-relative-window-counts-from-the-organization-day': ['flows'],
   '19:timestamp-call-number-field-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
@@ -201,6 +203,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:object-extension-patched-label-clash-judged': ['objectExtensions'],
   '19:object-extension-placing-group-judged-at-save': ['objectExtensions'],
   '19:object-extension-placing-group-not-body-refused': ['objectExtensions'],
+  '19:object-extension-rule-stops-sign-up-refused': ['objectExtensions'],
   '19:object-extension-stops-sign-up-refused': ['objectExtensions'],
   '19:private-object-unit-owned-refused': ['objects'],
   '19:private-object-without-owner-refused': ['objects'],

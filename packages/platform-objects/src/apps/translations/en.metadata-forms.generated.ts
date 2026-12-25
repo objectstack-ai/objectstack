@@ -1769,7 +1769,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       interface: {
         label: "Interface (list pages)",
-        description: "Interface mode (Airtable parity): the page defines its own data surface directly — columns, filters, visualizations and toolbar — no inheriting from a separate view."
+        description: "Interface mode: the page defines its own data surface directly — columns, filters, visualizations and toolbar — no inheriting from a separate view."
       },
       advanced: {
         label: "Advanced",
@@ -2038,6 +2038,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "widgets.description": {
         label: "Description"
+      },
+      "widgets.emptyState": {
+        label: "Empty State",
+        helpText: "What a list or chart says when it has no rows: a heading, a message, an icon and one link. Leave it empty for the standard text. A widget that shows one number does not take it."
       },
       "widgets.type": {
         label: "Visualization Type"
@@ -3737,13 +3741,13 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     },
     fields: {
-      name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case)"
-      },
       label: {
         label: "Label",
         helpText: "Display name (e.g., \"Sales Assistant\")"
+      },
+      name: {
+        label: "Name",
+        helpText: "Unique identifier (snake_case)"
       },
       role: {
         label: "Role",
@@ -3816,7 +3820,20 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       trigger: {
         label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only write-back fields never starts a run. Runs only where the deployment provides a background runner."
+        helpText: "When the agent runs in the background. Needs a write-back target. An edit that changes only write-back fields never starts a run. Runs only where the deployment provides a background runner."
+      },
+      "trigger.on": {
+        label: "Run when",
+        helpText: "The change to a record of the write-back object that starts a run.",
+        options: {
+          create: "A record is created",
+          update: "A record is updated",
+          write: "A record is created or updated"
+        }
+      },
+      "trigger.condition": {
+        label: "Condition",
+        helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). Leave empty to run on every such change."
       },
       guardrails: {
         label: "Guardrails",

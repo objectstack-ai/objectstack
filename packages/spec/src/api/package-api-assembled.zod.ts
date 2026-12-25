@@ -89,33 +89,34 @@ import {
  * `SchemaRegistry.installPackage` does not store the caller's object; it stores
  * `toRecordManifest(manifest)`, a structural JSON projection that DROPS
  * functions, class instances, `Map`, `Set` and every other exotic value. So the
- * row this API serves is JSON by construction, and two of the assembled body's
+ * row this API serves is JSON by construction, and three of the assembled body's
  * 55 collections cannot survive that projection in the shape they declare:
  *
  * - `functions` — a `z.function()` branch (a named callable);
- * - `hooks` — a `z.custom()` branch (a lifecycle handler).
+ * - `hooks` — a `z.custom()` branch (a lifecycle handler);
+ * - `jobs` — a `z.custom()` branch (a `handler` that names a function).
  *
- * Those same two are the reason `AssembledPackageBodySchema` has NO JSON Schema
+ * Those same three are the reason `AssembledPackageBodySchema` has NO JSON Schema
  * at all: `z.toJSONSchema` refuses a function and a custom type, and embedding
  * the body verbatim in the two published response schemas below made BOTH of
  * them disappear from `json-schema/api/`, which the build's own disappearance
  * ratchet refuses. `build-schemas.ts` names the remedy taken here:
  * «make it emit — narrow the unrepresentable member».
  *
- * ⚠️ ⛔ Those two members are NOT why `ArtifactPackageSchema` and
+ * ⚠️ ⛔ Those three members are NOT why `ArtifactPackageSchema` and
  * `ObjectStackDefinitionSchema` publish no JSON Schema — an earlier version of
  * this docblock said they were, and it is false. `src/stack.zod.ts` is not one
  * of the subpath namespaces `build-schemas.ts` walks, so neither schema is ever
- * reached by the emit loop; repairing the two branches would not make either
+ * reached by the emit loop; repairing the three branches would not make either
  * appear. What the narrowing below buys is this file's own two responses, which
  * ARE in the emit loop.
  *
- * ⭐ The narrowing is a DECLARATION rather than a hole. Until #17518 these two
- * keys were `z.unknown().optional()` here — accepted without being checked —
+ * ⭐ The narrowing is a DECLARATION rather than a hole. Until #17518 the first
+ * two were `z.unknown().optional()` here — accepted without being checked —
  * and that hole is what `RecordStagePackageBodySchema` replaces: the registry
  * record stage, declared in `../stack.zod` beside the assembled and artifact
- * stages, is the assembled body with both collections lowered and
- * `functions[].handler` optional. ⛔ Never widen either key back to `unknown`
+ * stages, is the assembled body with the three collections lowered and
+ * `functions[].handler` optional. ⛔ Never widen one of these keys back to `unknown`
  * to make a row fit: a row that parses through neither declared stage is a
  * producer defect, and the record stage exists to keep saying so. The set of
  * members that need the treatment is MEASURED, never hand-picked — pinned
@@ -185,8 +186,8 @@ export type AssembledInstalledPackageParsed = z.infer<typeof AssembledInstalledP
  * - `admittedTypes` — the metadata types the package takes (#40333, ADR-0146
  *   D3 merge question 18), each a `MetadataTypeSchema` member, present only on
  *   a package that restricts them:
- *   the organization customization package takes `position`, `permission`
- *   and `view`. Absent, the package restricts no type. A create offers a
+ *   the organization customization package takes `position`, `permission`,
+ *   `view` and `object_extension`. Absent, the package restricts no type. A create offers a
  *   package for a type only where this admits it; a save, a publish or an
  *   install of another type into it is refused by the server's type gate.
  *
@@ -198,7 +199,7 @@ const SERVED_ROW_VERDICTS = {
   writable: z.boolean().describe('Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server\'s own predicate, never stored'),
   disableable: z.boolean().describe('Whether this server lets an org disable this package: the disable door\'s own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server\'s own predicate, never stored'),
   uninstallable: z.boolean().describe('Whether this server lets an org uninstall (delete) this package: the uninstall door\'s own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. The duplicate-source door and the manifest-edit door answer the same verdict, so a client also offers Duplicate and Edit package info from it. Computed per read by the server\'s own predicate, never stored'),
-  admittedTypes: z.array(MetadataTypeSchema).optional().describe('The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position, permission and view. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored'),
+  admittedTypes: z.array(MetadataTypeSchema).optional().describe('The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position, permission, view and object_extension. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored'),
 };
 
 /**

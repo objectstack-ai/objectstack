@@ -7,6 +7,7 @@ import net from 'net';
 import chalk, { chalkStderr } from 'chalk';
 import { stampDatasourceEnvCredentialsDefault } from '../utils/datasource-env-credentials-default.js';
 import { loadConfig, bundleConfigModule, stopConfigBundler } from '../utils/config.js';
+import { bundledBodyProblems, bundleHandlers, unbundledHandlers } from '../utils/bundle-handlers.js';
 import { mergeBootConfig } from '../utils/merge-boot-config.js';
 import { legacyTelemetrySiblingPath, provisionTelemetryDatasource, standaloneTelemetryPrimary } from '../utils/telemetry-datasource.js';
 import { describeLegacyTelemetryMerge, LegacyTelemetryMergeError, mergeLegacyTelemetrySibling } from '../utils/telemetry-merge-back.js';
@@ -172,6 +173,7 @@ import {
   printHeader,
   printKV,
   printSuccess,
+  printWarning,
   printError,
   printStep,
   printInfo,
@@ -2877,14 +2879,11 @@ export default class Serve extends Command {
       // intended for production where the config has been compiled to dist/.
       // --artifact-fallback: skip config loading entirely; the default-host
       // helper will synthesize a stack from the artifact JSON below.
-      const { mod } = useArtifactFallback
-        ? { mod: { default: {} as any } }
+      const { mod, logicExports } = useArtifactFallback
+        ? { mod: { default: {} as any }, logicExports: undefined }
         : flags.prebuilt
-          ? { mod: await import(absolutePath.startsWith('/') ? `file://${absolutePath}` : absolutePath) }
+          ? { mod: await import(absolutePath.startsWith('/') ? `file://${absolutePath}` : absolutePath), logicExports: undefined }
           : await bundleConfigModule(absolutePath);
-      // The bundler's service child would otherwise outlive this process and
-      // be found in `os start`'s process group after `start` exits (#34337).
-      if (!useArtifactFallback && !flags.prebuilt) await stopConfigBundler();
 
       let config = mod.default || mod;
 
@@ -2904,6 +2903,32 @@ export default class Serve extends Command {
           merged[key] = (mod as any)[key];
         }
         config = merged;
+      }
+
+      if (logicExports) {
+        // A `handler` that names a function of `logic/` runs as the `body` that
+        // `os build` writes for it, from a config as from an artifact. A
+        // function that cannot be bundled refuses the boot, as it refuses the
+        // build: running it in this process instead would be another program.
+        const { config: withBodies, bundling } = await bundleHandlers(config, absolutePath, logicExports);
+        // The bundler's service child would otherwise outlive this process and
+        // be found in `os start`'s process group after `start` exits (#34337).
+        await stopConfigBundler();
+        const problems = [...bundling.refusals.map((r) => r.message), ...bundledBodyProblems(bundling.bundled)];
+        if (problems.length > 0) {
+          throw new Error(`${problems.length} \`handler\` function problem(s):\n${problems.map((p) => `  • ${p}`).join('\n')}`);
+        }
+        for (const warning of bundling.warnings) printWarning(warning.message);
+        config = withBodies;
+      } else {
+        // A `--prebuilt` config has no `logic/` files left to bundle from. A
+        // hook of this form would run in this process, outside the sandbox and
+        // without its list, and an action or a job would do nothing.
+        const unbundled = unbundledHandlers(config);
+        if (unbundled.length > 0) {
+          throw new Error('`--prebuilt` cannot run `handler` functions that only a build turns into scripts: '
+            + `${unbundled.join(', ')}. Run \`os build\` and start what it wrote with \`os start\`.`);
+        }
       }
 
       // Package docs (ADR-0046): flat `src/docs/*.md` are collected into the

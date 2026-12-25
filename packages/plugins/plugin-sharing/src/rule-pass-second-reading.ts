@@ -56,7 +56,9 @@
  * the run as well. Either way the pass rejects with
  * {@link RulePassUnconfirmedError} where its caller can still hear it, and it
  * is logged at `error`, naming the rule and the remedy, because grants then
- * stand that no reading has confirmed.
+ * stand that no reading has confirmed. After a commit nobody else hears it, so
+ * the service is told as well, and leaves the rule owed a whole pass
+ * (`rule-pass-progress.ts`).
  */
 
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
@@ -158,10 +160,11 @@ function standingAnswer<T extends PassCounts>(first: T, later: readonly T[]): T 
  * everything afresh, while grants land. It answers `null` when the pass does
  * not apply, which writes nothing. `endsUnconfirmed` names the errors that end
  * a pass on purpose (a server shutting down): they pass through as they are,
- * and the next boot's own pass confirms what they left.
+ * and the next boot's own pass confirms what they left. `seams.unconfirmed`
+ * hears of every run that was ended so, and of every later run that failed.
  */
 export async function runRulePass<T extends PassCounts>(
-  seams: { engine: RulePassEngine; logger?: OptionalSharingLogger },
+  seams: { engine: RulePassEngine; logger?: OptionalSharingLogger; unconfirmed?: () => Promise<void> },
   rule: Pick<SharingRuleRow, 'id' | 'name' | 'object_name'>,
   run: (run: RulePassRun) => Promise<T | null>,
   endsUnconfirmed: (error: unknown) => boolean = () => false,
@@ -172,7 +175,10 @@ export async function runRulePass<T extends PassCounts>(
   try {
     answer = await run(first);
   } catch (error) {
-    if (endsUnconfirmed(error)) throw error;
+    if (endsUnconfirmed(error)) {
+      await seams.unconfirmed?.();
+      throw error;
+    }
     failure = { error };
   }
   if (first.landed === 0) {
@@ -191,6 +197,7 @@ export async function runRulePass<T extends PassCounts>(
         if (next.landed === 0) return;
       }
     } catch (error) {
+      await seams.unconfirmed?.();
       if (endsUnconfirmed(error)) {
         unconfirmed = { error };
         return;

@@ -105,7 +105,7 @@ afterEach(() => {
 /**
  * Mount the chart over a `find()` answering `envelope`, and hand back what it
  * settled on: the number of rows that reached `ChartRenderer`, or
- * `'empty-state'` when it drew objectui#7130's "No data yet" tile instead.
+ * `'empty-state'` when it drew objectui#7130's "Nothing to show" tile instead.
  *
  * The two outcomes are DIFFERENT DOM, not a count of 0 — `ObjectChart` returns
  * the empty tile on an empty result set and never mounts the renderer at all.

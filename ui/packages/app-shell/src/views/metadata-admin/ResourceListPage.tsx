@@ -923,12 +923,14 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
 
   // objectstack#36860 — the served list layout first, then the console's own
   // columns, then the default (`servedListColumns.tsx` states the precedence).
+  const primaryKey = config.primaryKey ?? 'name';
   const columns = withBundleMemberColumn(
     withExtraColumns(
       servedListColumns(entry?.list, entry?.schema, config.listCells)
         ?? config.listColumns
-        ?? defaultColumns(config.primaryKey ?? 'name'),
+        ?? defaultColumns(primaryKey),
       config.listExtraColumns,
+      primaryKey,
     ),
     config.bundleMemberField,
   );
@@ -939,7 +941,6 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // API name beneath it, in place of a separate Label column.
   // objectstack#37918 (decision 7) — the same in the Studio list, whose object
   // list draws no plural label column either.
-  const primaryKey = config.primaryKey ?? 'name';
   const listColumns = studioList && type === 'object' ? columns.filter((c) => c.key !== 'pluralLabel') : columns;
   const labelColumn =
     (inSetup || studioList) && listColumns[0]?.key === primaryKey ? listColumns.find((c) => c.key === 'label') : undefined;
@@ -1708,10 +1709,10 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
               setCreateOpen(false);
               navigate(path);
             }}
-            onCreated={({ name, packageId }) => {
+            onCreated={({ name, packageId, tab }) => {
               setCreateOpen(false);
               refresh();
-              navigate(`./${encodeURIComponent(name)}?package=${encodeURIComponent(packageId)}`);
+              navigate(`./${encodeURIComponent(name)}?package=${encodeURIComponent(packageId)}${tab ? `&tab=${tab}` : ''}`);
             }}
           />
         )}

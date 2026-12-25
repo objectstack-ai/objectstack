@@ -74,8 +74,8 @@
  *    is exactly the fan-out that must not sit on a write path. It is queued as
  *    a full `evaluateRule` pass, serialized behind every other queued
  *    re-grant. Under-granting for the length of that queue is the wobble the
- *    ruling already accepts, and `kernel:bootstrapped`'s backfill repairs a
- *    re-grant lost to a crash.
+ *    ruling already accepts, and the next boot runs one lost to a crash: the
+ *    rule is recorded as owed it before it is queued (`rule-pass-progress.ts`).
  *
  * ## What this costs on a bulk BU write, stated rather than hidden
  *
@@ -189,6 +189,7 @@ export type QueueReadsBusinessUnits = (rule: SharingRuleRow) => Promise<boolean>
 export interface BuTreeRecomputeRuleService {
   listEveryRule(filter: RuleSelection, context: any): Promise<SharingRuleRow[]>;
   revokeRuleGrantsForRetiredRecipients(rule: SharingRuleRow): Promise<number>;
+  oweWholePass?(ruleIds: readonly string[]): Promise<void>;
   evaluateRule(idOrName: string, context: any): Promise<unknown>;
 }
 
@@ -342,6 +343,13 @@ export function bindBusinessUnitTreeRecompute(
       }
     }
     if (affected.length === 0) return;
+    // Recorded before anything is withdrawn or queued, and inside a transaction
+    // with it, so a process that stops before the queued pass ran leaves the
+    // next boot the work. ⛔ Whether or not this run queues, and also when a
+    // pass is queued already: ANOTHER pass of the rule may be running, which
+    // read the unit before this write and would leave its place, or a finished
+    // row, to the next boot.
+    await service.oweWholePass?.(affected.map((rule) => String(rule.id)));
     for (const rule of affected) {
       // Safety half — synchronous and complete.
       if (halves.revoke) await withdrawRetired(rule, objectName, event, halves.committed);

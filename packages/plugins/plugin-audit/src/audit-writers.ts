@@ -387,6 +387,12 @@ const SKIP_OBJECTS = new Set<string>([
   // Not an act anyone performed; the ruling that created the object forbids
   // an audit row per sweep.
   'sys_lifecycle_state',         // periodic passes' watermarks (1 write per pass)
+  // Where each sharing rule's whole recompute stands (one row per rule,
+  // `managedBy: 'engine-owned'`, no data API), written ONLY by plugin-sharing
+  // under the system context, once for each group of records a recompute
+  // settles. Audited, one recompute of a large rule would write a ledger and an
+  // activity row per page. The grants it writes stay audited.
+  'sys_sharing_rule_pass',       // a recompute's place (1 write per group)
   // [ADR-0161] Each knowledge source's sync state (one row per source,
   // `managedBy: 'engine-owned'`, `apiMethods: ['get','list']`), written ONLY
   // by `@objectstack/service-knowledge` under the system context: its row at
@@ -539,6 +545,18 @@ const NOISE_FIELDS = new Set<string>([
   'updated_by',
   'created_at',
   'created_by',
+]);
+
+/**
+ * [#44861] Fields that hold a platform worker's own working state, by object:
+ * a change of one is no change a person made, and a diff leaves it out. The
+ * import worker stores `undo_log` again at every batch while it runs, and the
+ * log grows with the rows: diffed, a 5,000-row import wrote its old and its new
+ * copy into the ledger at each of them. What the import did stays recorded, by
+ * the ledger rows of the records it wrote and by the job's own status and counts.
+ */
+const WORKING_STATE_FIELDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['sys_import_job', new Set(['undo_log'])],
 ]);
 
 /**
@@ -820,20 +838,21 @@ const VIRTUAL_FIELD_TYPES = new Set<string>(['formula']);
 
 /**
  * Compute a shallow JSON diff between two records. Returns only keys whose
- * value changed (and ignores keys in `NOISE_FIELDS` plus computed field
- * types per `fieldDefs`). Both sides are serialisable via `JSON.stringify` —
+ * value changed (and ignores keys in `NOISE_FIELDS`, the object's
+ * {@link WORKING_STATE_FIELDS} and computed field types per `fieldDefs`). Both sides are serialisable via `JSON.stringify` —
  * values that fail to serialise are coerced to `String(value)`.
  */
 function diff(
   before: Record<string, any>,
   after: Record<string, any>,
+  object: string,
   fieldDefs?: Record<string, any> | null,
 ): { old: Record<string, any>; next: Record<string, any> } {
   const oldOut: Record<string, any> = {};
   const newOut: Record<string, any> = {};
   const keys = new Set<string>([...Object.keys(before || {}), ...Object.keys(after || {})]);
   for (const k of keys) {
-    if (NOISE_FIELDS.has(k)) continue;
+    if (NOISE_FIELDS.has(k) || WORKING_STATE_FIELDS.get(object)?.has(k)) continue;
     const type = fieldDefs?.[k]?.type;
     if (typeof type === 'string' && COMPUTED_FIELD_TYPES.has(type)) continue;
     // `?? null` BEFORE comparing: a key absent on one side (undefined) must
@@ -2714,7 +2733,7 @@ export function installAuditWriters(
       // Detect on the raw values, record the masked ones — see the note on
       // `before`/`after` above. `diff` has already dropped computed fields, so
       // its output needs no second pass for them.
-      const d = diff(before || {}, after || {}, getFieldDefs(ctx.object));
+      const d = diff(before || {}, after || {}, ctx.object, getFieldDefs(ctx.object));
       // If nothing meaningfully changed, skip the audit row to avoid noise.
       if (Object.keys(d.next).length === 0) return;
       signInStamp = isSignInStamp(ctx.object, Object.keys(d.next));

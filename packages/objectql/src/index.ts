@@ -434,6 +434,9 @@ export {
 // The platform's own system api over a hook's api: the context elevated, with
 // no app-automation provenance. Read by plugin-audit's ledger writer.
 export { platformSystemApi } from './platform-system-api.js';
+// An action body's api with the body's owner on its context. Called by the
+// runtime's body runner.
+export { apiOfBodyOwner } from './body-owner-api.js';
 // The stored row and its pre-image of an `after*` dispatch, whatever a hook did
 // to `ctx.result` or `ctx.previous`. Read by the platform's own recorders
 // (plugin-audit); it changes nothing.
@@ -782,6 +785,27 @@ export type {
     HomeAmountRecomputeOptions,
 } from './home-amount-recompute.js';
 export type { HomeAmountReads, HomeAmountServing, ExchangeRateRow } from './home-amount-projection.js';
+// [ADR-0158 L1, U7 R2] The explicit recompute of stored base quantities behind
+// `os migrate recompute-base-quantities`: the write's own projection over stored rows.
+export {
+    recomputeBaseQuantities,
+    formatBaseQuantityRecomputeReport,
+    baseQuantityRecomputeComplete,
+    BASE_QUANTITY_SKIP_REASONS,
+} from './base-quantity-recompute.js';
+export type {
+    BaseQuantityRecomputeReport,
+    BaseQuantityRecomputeCounts,
+    BaseQuantityRecomputeChange,
+    BaseQuantityRecomputeSkip,
+    BaseQuantitySkipReason,
+    BaseQuantityRecomputeOrganization,
+    BaseQuantityRecomputeFailure,
+    BaseQuantityRecomputeAudit,
+    BaseQuantityRecomputeEngine,
+    BaseQuantityRecomputeLogger,
+    BaseQuantityRecomputeOptions,
+} from './base-quantity-recompute.js';
 export { summaryEmptySetValue, summaryNullIsBackfillable, aggregateSummaryValue } from './summary-aggregate.js';
 export type { SummaryDescriptor, SummaryAggregateEngine } from './summary-aggregate.js';
 export { evaluateValidationRules, needsPriorRecord, legalNextStates } from './validation/rule-validator.js';

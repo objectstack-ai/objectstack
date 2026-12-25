@@ -1323,7 +1323,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "활성",
-        help: "사업부를 폐지하려면 끄세요. 이 사업부나 그 상위 사업부에 주어진 공유 및 기타 액세스가 더 이상 그 구성원이나 하위 사업부에 미치지 않습니다. 상위 사업부에서 사업부 단위 레코드 액세스를 가진 사람은 계속해서 그 구성원의 레코드를 볼 수 있습니다."
+        help: "사업부를 폐지하려면 끄세요. 이 사업부나 그 상위 사업부에 주어진 공유 및 기타 액세스가 더 이상 그 구성원이나 하위 사업부에 미치지 않습니다. 상위 사업부에서 사업부 단위 레코드 액세스를 가진 사람은 계속해서 그 구성원의 레코드를 볼 수 있습니다. 이 사업부에서 직위를 할당받은 사람은 그 직위의 권한을 그대로 유지합니다. 권한을 끝내려면 할당에 ‘유효 종료’를 설정하거나 할당을 제거하세요."
       },
       effective_from: {
         label: "유효 시작일",
@@ -4049,6 +4049,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "실패 사유"
+      },
+      error_code: {
+        label: "실패 코드",
+        help: "실패 사유와 함께 표시되는 코드로, 가져오기가 중단되었을 때 설정됩니다(IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "행 결과(샘플)",

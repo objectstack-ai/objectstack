@@ -196,7 +196,7 @@ describe('ObjectCalendar date-only days, in the suite zone (objectui#10866)', ()
   it('control: a `datetime` field keeps its instant on both writes', async () => {
     enter();
     expect(await movedTwoDays('starts_at', INSTANT)).toBe(INSTANT_PLUS_2);
-    expect(await quickCreated('starts_at', INSTANT)).toBe('2026-10-12T00:00:00.000Z');
+    expect(await quickCreated('starts_at', INSTANT)).toBe('2026-10-12T09:00:00.000Z');
   });
 });
 
@@ -232,8 +232,8 @@ describe.runIf(DRIVEN)('ObjectCalendar date-only days west of UTC (objectui#1086
     enter(WEST);
     expect(await daysHolding('starts_at', INSTANT)).toEqual(['October 5, 2026']);
     expect(await movedTwoDays('starts_at', INSTANT)).toBe(INSTANT_PLUS_2);
-    // Local midnight of the 12th, as the instant it is.
-    expect(await quickCreated('starts_at', INSTANT)).toBe('2026-10-12T07:00:00.000Z');
+    // 09:00 local on the 12th (objectstack#44737), as the instant it is.
+    expect(await quickCreated('starts_at', INSTANT)).toBe('2026-10-12T16:00:00.000Z');
   });
 });
 
@@ -263,6 +263,6 @@ describe.runIf(DRIVEN)('ObjectCalendar date-only days east of UTC, the control (
     enter(EAST);
     expect(await daysHolding('starts_at', INSTANT)).toEqual(['October 6, 2026']);
     expect(await movedTwoDays('starts_at', INSTANT)).toBe(INSTANT_PLUS_2);
-    expect(await quickCreated('starts_at', INSTANT)).toBe('2026-10-11T16:00:00.000Z');
+    expect(await quickCreated('starts_at', INSTANT)).toBe('2026-10-12T01:00:00.000Z');
   });
 });

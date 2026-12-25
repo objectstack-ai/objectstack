@@ -2216,6 +2216,19 @@ function jsonStageHooksKey() {
 }
 
 /**
+ * `jobs`, as a JSON document can hold it: the assembled declaration with its
+ * `handler` narrowed to the name. A job's function is a branch of the authoring
+ * door alone, as a hook's is: `objectstack build` turns it into a `body`.
+ * `safeExtend` keeps the object-level checks, for the reason given above.
+ */
+function jsonStageJobsKey() {
+  return z.array(JobSchema.safeExtend({
+    handler: z.string().optional()
+      .describe('Handler function name: a JSON document carries a job\'s code as this name or as `body`'),
+  })).optional().describe('Background / Scheduled Jobs (run by IJobService on cron/interval/once schedules)');
+}
+
+/**
  * `functions`, as a JSON document can hold it: the two LOWERED members of
  * {@link FlowFunctionEntrySchema} for the map form, and the array member with
  * its callable branch dropped.
@@ -2269,7 +2282,7 @@ function jsonStageFunctionsKey(handlerOptional: boolean) {
  * ## Why this is a separate declaration and not a narrowing of the assembled body
  *
  * {@link AssembledPackageBodySchema} spans the IN-MEMORY composed stage, where
- * `functions` and `hooks` legitimately hold live callables:
+ * `functions`, `hooks` and `jobs` legitimately hold live callables:
  * `composeStacks(stacks, { manifest: 'preserve' })` builds exactly such a body
  * and the load path registers it, which is the invariant this file states
  * further down. Narrowing the assembled body would refuse a published
@@ -2278,10 +2291,10 @@ function jsonStageFunctionsKey(handlerOptional: boolean) {
  *
  * ## What it buys, measured
  *
- * Exactly two of the assembled body's members have no JSON Schema form —
- * `functions` (a `z.function()` branch) and `hooks` (a `z.custom()` branch) —
- * and one unrepresentable member costs every embedder its whole JSON Schema.
- * With both narrowed to their lowered spellings this body converts under
+ * Exactly three of the assembled body's members have no JSON Schema form —
+ * `functions` (a `z.function()` branch), `hooks` and `jobs` (a `z.custom()`
+ * branch each) — and one unrepresentable member costs every embedder its whole
+ * JSON Schema. With all three narrowed to their lowered spellings this body converts under
  * `z.toJSONSchema`, so a JSON surface that wants the assembled stage can
  * declare it instead of writing `z.unknown()` and accepting anything.
  *
@@ -2302,6 +2315,7 @@ export const ArtifactStagePackageBodySchema: z.ZodType<Record<string, unknown>, 
       ...assembledPackageBodyShape(),
       functions: jsonStageFunctionsKey(false),
       hooks: jsonStageHooksKey(),
+      jobs: jsonStageJobsKey(),
     }).describe('One package as an inert-JSON release artifact carries it (ADR-0130 D4)'));
 
 /** The artifact-stage package body as authored. */
@@ -2322,6 +2336,11 @@ export type ArtifactStagePackageBodyParsed = z.infer<typeof ArtifactStagePackage
  * place. A record therefore reports what each function is named and what it
  * declared, with `handler` absent where the callable was.
  *
+ * It refuses the record of a hook, an action or a job in the function form that
+ * no build turned into a `body`: the projection drops the function and keeps
+ * `capabilities`, which stands beside a function only. The server runs no such
+ * definition, and a build writes the `body` that makes the record parse.
+ *
  * ⛔ Never widen this to `z.unknown()` to make a row fit. A row that parses
  * through neither this stage nor the authoring one is a producer defect, and
  * this is the declaration that has to keep saying so.
@@ -2338,7 +2357,7 @@ export type ArtifactStagePackageBodyParsed = z.infer<typeof ArtifactStagePackage
  * maintainer ruling on #19324 (letter 丙) — not a gap to tighten in passing.
  *
  * The RUNTIME schema is the enforced contract. It carries the manifest's every
- * field, every collection's full declaration and the two lowered members
+ * field, every collection's full declaration and the three lowered members
  * above, so `.parse()` refuses a wrong-shaped body member by member. Narrow a
  * record-stage body by parsing it, never by trusting its static type.
  *
