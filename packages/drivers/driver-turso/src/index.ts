@@ -38,6 +38,7 @@ export { TursoDriver, type TursoDriverConfig, type TursoTransportMode } from './
 export { RemoteTransport, type FilterColumnSqlResolver } from './remote-transport.js';
 
 // [#44244] What a caller of `TursoDriver.beginShortTransaction` handles.
+export { SaveAlreadyStoredError } from './remote-unit-receipt.js';
 export { RemoteUnitError, type RemoteUnitReason, type ShortTransaction, type ShortTransactionOptions } from './remote-unit.js';
 
 // The remote canonical temporal backfill (#5770 / cloud#1005) — the remote-mode

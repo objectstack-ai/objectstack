@@ -45,8 +45,7 @@ schema types. The keys below are read off those calls.
 | `plugin-dashboard:object-data-table` | `object-data-table` | `ObjectDataTable` — table queried from an object |
 
 `ComponentRegistry.register` publishes `namespace:type`, and — unless the call
-passes `skipFallback: true` — the bare `type` as a back-compat fallback
-(`packages/core/src/registry/Registry.ts:194`, fallback branch at `:226`). Every
+passes `skipFallback: true` — the bare `type` as a back-compat fallback. Every
 call behind the table above leaves `skipFallback` unset except `metric` and
 `metric-card`, so each other type there resolves under both spellings; the schema
 snippets on this page use the bare one.
@@ -110,7 +109,7 @@ internal data-source-gate wrapper, not the exported widget. Iterating it with
 `ComponentRegistry.register(type, component)` therefore re-registers the seven
 types the import has already claimed, which is still not the registration above:
 each such call passes no `meta`, so it trips the no-namespace deprecation
-warning in `register` (`packages/core/src/registry/Registry.ts:198`) and
+warning in `register` and
 rewrites each bare-name registry entry without its `label`/`category` metadata
 (the `namespace:type` entries are untouched).
 

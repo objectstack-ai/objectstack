@@ -45,6 +45,8 @@ export interface LeftToOthers {
   undecided?: string;
   /** The status fields the newer approvals mirror onto, each with the newest request that does: not this request's to write. */
   statusFields: Map<string, string>;
+  /** One that opened since the request was decided has ended with no decision already. */
+  over: boolean;
 }
 
 /** One approval beside another on the record. */
@@ -115,7 +117,10 @@ export async function approvalsBeside(host: OverlapHost, request: Row, since?: u
 export async function leftToOthers(host: OverlapHost, request: Row, firstOpenedAt: unknown): Promise<LeftToOthers> {
   // Newest first: where the read is partial, what is missing opened before all it holds.
   const { others } = await approvalsBeside(host, request, firstOpenedAt);
-  const left: LeftToOthers = { open: others.some((a) => a.open), statusFields: new Map() };
+  const left: LeftToOthers = {
+    open: others.some((a) => a.open), statusFields: new Map(),
+    over: others.some((a) => a.endedWithNoDecision && a.requests.some((r) => timeOf(r.created_at) >= timeOf(request.completed_at))),
+  };
   if (request.status === 'pending') return left;
   const openedAt = timeOf(request.created_at);
   const newer = others

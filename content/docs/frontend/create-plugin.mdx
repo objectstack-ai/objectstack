@@ -75,7 +75,7 @@ Two things are worth knowing before you look:
   config emitting an ES and a UMD bundle into `dist/`. There is no application to serve,
   so there is no dev server to start — see [Development Workflow](#development-workflow).
 - **Its dependency ranges are not listed here on purpose.** They live in that one
-  template literal, and `packages/create-plugin/src/__tests__/templates.test.ts` anchors
+  template literal, and a test in `@object-ui/create-plugin` anchors
   the generated `devDependencies` to this repository's own declarations, so the scaffold
   cannot drift away from the toolchain it is part of. Reading the literal is the only way
   to see what your scaffold will actually contain; a range copied onto this page would be

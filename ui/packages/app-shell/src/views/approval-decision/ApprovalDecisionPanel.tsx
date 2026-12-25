@@ -161,9 +161,13 @@
  *
  * The action has already POSTed and the runtime has already toasted. What the
  * page owes is a re-read, as data and not as a remount (AGENTS.md #8): the
- * request record (its status, `viewer` and tally change) and the timeline (a
- * decision appends a `sys_approval_action` row), both through the
- * invalidation bus their readers already subscribe to.
+ * request record (its status, `viewer` and tally change), the timeline (a
+ * decision appends a `sys_approval_action` row) and the business record, whose
+ * current values the "As submitted" card draws beside the submitted ones
+ * (objectstack#45025), all through the invalidation bus their readers already
+ * subscribe to. The decide route answers after the status field is written and
+ * the flow has run on to its end or its next pause, so the re-read sees those
+ * writes.
  *
  * ## Registered as `record:approval_decision`
  *
@@ -470,10 +474,13 @@ export function ApprovalDecisionPanel({ request, className }: ApprovalDecisionPa
     [stepLabel],
   );
 
+  const recordObject = request.object_name;
+  const recordId = request.record_id;
   const handleDecided = React.useCallback(() => {
     notifyDataChanged({ objectName: SYS_APPROVAL_REQUEST_OBJECT, recordId: requestId });
     notifyDataChanged({ objectName: APPROVAL_ACTION_OBJECT });
-  }, [requestId]);
+    if (recordObject && recordId) notifyDataChanged({ objectName: recordObject, recordId });
+  }, [requestId, recordObject, recordId]);
 
   const tr = (key: string, defaultValue: string) => String(t(`approvalsInbox.${key}`, { defaultValue }));
   const line = {

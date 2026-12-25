@@ -5,7 +5,7 @@ import { normalizePublicOrigin, type PublicOriginService } from '@objectstack/co
 /**
  * [#30509] The public origin approval links are built under
  * (`ApprovalServiceOptions.publicBaseUrl`): the approval e-mail's link to the
- * request page, and ADR-0043's action link.
+ * request page, and the inbox link on ADR-0043's action pages.
  *
  * It is the DEPLOYMENT's public origin, read from the one resolver every link
  * that leaves the Console reads (`publicOriginService`, `@objectstack/core`;
