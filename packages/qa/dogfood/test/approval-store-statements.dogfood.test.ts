@@ -259,6 +259,8 @@ describe('a grant written in a transaction of the request, on a store that reads
       await engine.transaction(async () => {
         await runInSavepoint(engine, () => engine.update('sys_user', change, SYSTEM));
         await engine.runOutsideOpenUnits(beside);
+        // The savepoint is over and the transaction is not: it reads its own write, not what was read beside it.
+        expect((await readAccountRow(engine, 'u1')).email).toBe(EMAIL.after);
         if (end === 'rollback') throw new Error('undo');
       }).catch((err: Error) => { if (err.message !== 'undo') throw err; });
     },
