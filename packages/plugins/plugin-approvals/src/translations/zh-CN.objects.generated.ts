@@ -432,6 +432,17 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "结束委派",
+        successMessage: "这条委派将在你设置的时间结束。",
+        params: {
+          valid_until: {
+            helpText: "新的失效时间必须早于当前的失效时间。如需撤掉尚未开始的委派，请将其删除。"
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
         message: "失效时间必须晚于生效时间。委派从生效时间起生效，到失效时间为止（不含失效时间），结束不晚于开始的时间段永远不会改派任何审批。若不设结束或开始，可将其中一项留空。"
