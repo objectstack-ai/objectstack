@@ -66,7 +66,7 @@ const TRIGGER_CLASS =
 
 /** The tag the trigger draws, the same at every width. */
 const TAG_CLASS =
-  'inline-flex h-5 shrink-0 items-center gap-0.5 rounded-md border bg-muted pl-1.5 pr-1 text-xs font-medium text-foreground group-hover/stage:bg-accent group-focus-visible/stage:ring-2 group-focus-visible/stage:ring-ring group-data-[state=open]/stage:bg-accent';
+  'inline-flex h-5 shrink-0 items-center gap-0.5 rounded-md border bg-muted ps-1.5 pe-1 text-xs font-medium text-foreground group-hover/stage:bg-accent group-focus-visible/stage:ring-2 group-focus-visible/stage:ring-ring group-data-[state=open]/stage:bg-accent';
 
 /**
  * The tag as a menu, inside the row-scoped field-access scope the record

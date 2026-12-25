@@ -97,8 +97,8 @@ function plan(schema: Record<string, unknown>) {
   );
   const bars = Array.from(container.querySelectorAll<HTMLElement>('.absolute.h-8.rounded-md'));
   return {
-    axis: Array.from(container.querySelectorAll('.border-r.text-xs.font-medium.text-center')).map((n) => n.textContent),
-    left: bars.map((b) => Number.parseFloat(b.style.left)),
+    axis: Array.from(container.querySelectorAll('.border-e.text-xs.font-medium.text-center')).map((n) => n.textContent),
+    left: bars.map((b) => Number.parseFloat(b.style.insetInlineStart)),
     width: bars.map((b) => Number.parseFloat(b.style.width)),
     titles: bars.map((b) => b.getAttribute('title')),
   };

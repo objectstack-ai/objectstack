@@ -126,7 +126,7 @@ export function FilterConditionField({ label, help, value, onCommit, fields, dis
                 className="h-8 w-full justify-between text-xs font-normal"
                 data-testid={testId ? `${testId}-trigger` : undefined}
               >
-                <span className="truncate text-left">
+                <span className="truncate text-start">
                   {count
                     ? tFormat(count === 1 ? 'engine.inspector.dataset.filterConditionsOne' : 'engine.inspector.dataset.filterConditionsOther', locale, { count })
                     : <span className="text-muted-foreground">{t('engine.inspector.dataset.addFilter', locale)}</span>}

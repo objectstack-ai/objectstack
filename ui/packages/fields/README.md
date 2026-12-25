@@ -261,12 +261,24 @@ const resolved = resolveActionParams(params, {
 
 - `resolveActionParam(param, ctx)` / `resolveActionParams(params, ctx)` — a
   field-backed param inherits the field's type, label, options, placeholder,
-  help text, default and picker config. Inline keys on the param override the
-  field. A param whose field is not in `ctx.objects` comes back with
+  help text, default, picker config and control settings (see
+  `borrowedFieldSettings`). Inline keys on the param override the field. A param whose field is not in `ctx.objects` comes back with
   `unresolvedField: '<object>.<field>'`, and both dialogs refuse it rather than
   drawing an input.
 - `withKnownObjects(supplied, stored)` — unions two object lists by `name`,
   the caller's first.
+- `missingParamOwners(params, objectName, held)` — the names of the objects the
+  params borrow fields from that are not in `held`: what a dialog asks for by
+  name before it resolves, so a param works in an app that does not list the
+  object.
+- `borrowedFieldSettings(source)` — the field settings a param keeps because
+  they change what its control stores, accepts or shows: `min`, `max`, `scale`,
+  `step`, `minLength`, `maxLength`, `rows`, `language`, `currencyConfig`,
+  `unitConfig`, `valueDomain`. A dialog that maps a resolved param onto a widget
+  field copies them with this function. A param that names a `type` of its own,
+  different from the field's, takes none of them, except that one number type
+  drawn as another keeps `min`, `max`, `scale` and `step`. A percent field with `max: 100` stores a
+  typed 13 as 13; without its `max` the widget would store 0.13.
 - `resolveParamWidgetType(type)` — the param-type fold (`checkbox`,
   `reference`, `datetime-local` aliases) onto `resolveFormWidgetType`.
 - `RESOLVED_ONLY_PARAM_KEYS` — keys of the resolved shape an author may not

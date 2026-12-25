@@ -707,6 +707,22 @@ around the window.
 >    request writes its own. No restore puts back a field that one of the overlapping approvals
 >    mirrors onto.
 >
+>    *(Added 2026-12-25 on card
+>    [#42883](https://github.com/objectstack-ai/objectstack/issues/42883); built by PR
+>    [#43797](https://github.com/objectstack-ai/objectstack/pull/43797), merge `6fe2a343b`. The
+>    point above is left as written.)* An approval that ended with no decision in another way is not
+>    counted either: one that was recalled, by a person or by the sweep, and one whose opening was
+>    cancelled. It stops counting once what it changed was put back. And an outcome that is held
+>    back ([ADR-0162
+>    D5](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md))
+>    reads this point as a `returned` request does: it writes the field only where no approval that
+>    opened after it was decided, and it waits while one is not over, with no timer. Where a newer
+>    approval ended without approving and the record still holds a value it brought that the older
+>    one was not decided on, the outcome is not written, and the field is left as an abandoned
+>    approval leaves it. An approval that stopped between two steps has no outcome and does not
+>    wait. Code: `packages/plugins/plugin-approvals/src/approval-service/late-outcome.ts`; the
+>    customer's words are in `content/docs/automation/approvals.mdx`.
+>
 > [What this amendment does not reach](#what-this-amendment-does-not-reach) says of a second
 > approval started from inside the revise window that its prior values are the first submission's
 > and not the originals. That stays true of its prior values. By the rule above the record goes

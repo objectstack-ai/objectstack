@@ -62,9 +62,10 @@
  * rather than an empty row is what keeps a host-supplied `record` from being
  * shadowed. Should "config bag" ever narrow (rejecting a class instance, say),
  * the row sites must NOT follow — merging them would make that a single edit
- * with two rulings behind it. The pin in `configBag.pin.test.ts` names both
- * sites with this reason, so the next reader finds a decision rather than an
- * oversight.
+ * with two rulings behind it. `relatedReaders.ts` asks it of a value INSIDE a
+ * row, to compare two answers for one list, and stays apart for the same
+ * reason. The pin in `configBag.pin.test.ts` names the sites with this reason,
+ * so the next reader finds a decision rather than an oversight.
  */
 export function isConfigBag(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);

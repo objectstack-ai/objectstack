@@ -70,6 +70,8 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 });
 
 import { ObjectGrid } from '../ObjectGrid';
+import { BulkActionBar } from '../components/SelectionBar';
+import type { BulkRecordVerdicts } from '../components/BulkActionBar';
 import { __clearRecordCrudVerdictCache } from '../hooks/useRecordCrudVerdicts';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider, SchemaRendererProvider, notifyDataChanged } from '@object-ui/react';
@@ -199,6 +201,10 @@ interface Case {
   permDelete?: boolean;
   /** Mount the detail-header probes for the truth-table agreement pin. */
   probes?: Array<{ recordId: string; operation: Operation }>;
+  /** The view's own rich bulk entries (objectstack#45546). */
+  bulkActionDefs?: Array<Record<string, unknown>>;
+  /** `false`: the host wires no row Edit or Delete. */
+  rowActions?: boolean;
 }
 
 function renderGrid(c: Case = {}) {
@@ -220,6 +226,7 @@ function renderGrid(c: Case = {}) {
     // A page big enough to hold every fixture row, so "the rows on screen" is
     // the whole fixture and the call-count pins are unambiguous.
     pageSize: 500,
+    ...(c.bulkActionDefs ? { bulkActionDefs: c.bulkActionDefs } : {}),
   };
   return render(
     <ActionProvider>
@@ -227,8 +234,8 @@ function renderGrid(c: Case = {}) {
         <ObjectGrid
           schema={schema}
           dataSource={dataSource}
-          onEdit={() => {}}
-          onDelete={() => {}}
+          onEdit={c.rowActions === false ? undefined : () => {}}
+          onDelete={c.rowActions === false ? undefined : () => {}}
           onBulkDelete={() => {}}
         />
         {(c.probes ?? []).map((p) => (
@@ -675,5 +682,120 @@ describe('[objectstack#34208] verdicts are asked on first use of the row actions
     expect(screen.getByTestId('row-action-builtin-edit')).not.toHaveAttribute('aria-disabled');
     expect(screen.getByTestId('row-action-builtin-delete')).not.toHaveAttribute('aria-disabled');
     await userEvent.keyboard('{Escape}');
+  });
+});
+
+/**
+ * objectstack#45546 — a bulk field update (`operation: 'update'`) is offered by
+ * the same per-record answer the row menu's Edit reads: withheld when no
+ * selected record may be edited, run on the ones that may otherwise, exactly
+ * as an entry's own `visible` does.
+ */
+describe('[objectstack#45546] a bulk update reads the record-level edit verdict', () => {
+  const UPDATE_DEF = { name: 'set_tier', label: 'Set tier', operation: 'update', patch: { tier: 'gold' } };
+  const CUSTOM_DEF = { name: 'export_zip', label: 'Export zip', operation: 'custom', execution: 'aggregate' };
+  const THIRD_ROW = { id: 'r_third', name: 'Also Not Mine' };
+  const THREE = [OWN_ROW, OTHER_ROW, THIRD_ROW];
+
+  beforeEach(() => {
+    server.verdicts.set(THIRD_ROW.id, { update: false, delete: false });
+  });
+
+  async function tick(...labels: string[]) {
+    await waitFor(() => expect(screen.getByText(OWN_ROW.name)).toBeInTheDocument());
+    for (const label of labels) {
+      const row = screen.getByText(label).closest('tr')!;
+      await userEvent.click(row.querySelector('[role="checkbox"]')!);
+    }
+    await waitFor(() => expect(screen.getByTestId('bulk-actions-bar')).toBeInTheDocument());
+  }
+  /** Every explain answer asked for so far has landed. */
+  async function answered() {
+    await waitFor(() => expect(server.calls.some((c) => c.operation === 'update')).toBe(true));
+    await act(async () => {
+      await Promise.allSettled(server.responses);
+    });
+  }
+  const updateButton = () => screen.queryByTestId('bulk-action-set_tier');
+
+  it('withholds the update when none of the ticked records may be edited, and keeps a custom entry', async () => {
+    renderGrid({ rows: THREE, bulkActionDefs: [UPDATE_DEF, CUSTOM_DEF] });
+    await tick(OTHER_ROW.name, THIRD_ROW.name);
+    await answered();
+    await waitFor(() => expect(updateButton()).toBeNull());
+    expect(screen.getByTestId('bulk-action-export_zip')).toBeInTheDocument();
+  });
+
+  it('asks on a grid that wires no row Edit or Delete', async () => {
+    renderGrid({ rows: THREE, bulkActionDefs: [UPDATE_DEF], rowActions: false });
+    await waitFor(() => expect(screen.getByText(OWN_ROW.name)).toBeInTheDocument());
+    expect(server.calls).toHaveLength(0);
+    await tick(OTHER_ROW.name, THIRD_ROW.name);
+    await answered();
+    await waitFor(() => expect(updateButton()).toBeNull());
+  });
+
+  it('withholds it from the selection\'s context menu too', async () => {
+    renderGrid({ rows: THREE, bulkActionDefs: [UPDATE_DEF, CUSTOM_DEF] });
+    await tick(OTHER_ROW.name, THIRD_ROW.name);
+    await answered();
+    fireEvent.contextMenu(screen.getByText(OTHER_ROW.name));
+    const menu = await screen.findByRole('menu');
+    expect(menu).toHaveTextContent('Export zip');
+    expect(menu).not.toHaveTextContent('Set tier');
+  });
+
+  it('a mixed selection is offered the update, runs on the editable records and says how many it leaves out', async () => {
+    renderGrid({ rows: THREE, bulkActionDefs: [UPDATE_DEF] });
+    await tick(OWN_ROW.name, OTHER_ROW.name, THIRD_ROW.name);
+    await answered();
+    await userEvent.click(updateButton()!);
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(screen.getByTestId('bulk-skipped-notice')).toHaveTextContent('2'));
+    expect(dialog).toHaveTextContent(OWN_ROW.name);
+    expect(dialog).not.toHaveTextContent(OTHER_ROW.name);
+  });
+
+  it('a press that outruns the answer waits for it, and runs on the editable records only', async () => {
+    server.hold();
+    renderGrid({ rows: THREE, bulkActionDefs: [UPDATE_DEF] });
+    await tick(OWN_ROW.name, OTHER_ROW.name);
+    await userEvent.click(updateButton()!);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => {
+      server.release();
+      await Promise.allSettled(server.responses);
+    });
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(screen.getByTestId('bulk-skipped-notice')).toHaveTextContent('1'));
+    expect(dialog).toHaveTextContent(OWN_ROW.name);
+    expect(dialog).not.toHaveTextContent(OTHER_ROW.name);
+  });
+
+  it('stays offered once every match is selected: the run reaches records nobody asked about', () => {
+    const refused: BulkRecordVerdicts = () => false;
+    const bar = (allMatchingSelected: boolean) => (
+      <BulkActionBar
+        selectedRows={[OTHER_ROW, THIRD_ROW]}
+        actions={[]}
+        actionDefs={[UPDATE_DEF as never]}
+        recordVerdicts={refused}
+        pageSize={2}
+        totalMatching={9}
+        allMatchingSelected={allMatchingSelected}
+      />
+    );
+    const view = render(bar(false));
+    expect(updateButton()).toBeNull();
+    view.rerender(bar(true));
+    expect(updateButton()).toBeInTheDocument();
+  });
+
+  it('an unanswered question keeps the update offered (fail open)', async () => {
+    server.ok = false;
+    renderGrid({ rows: THREE, bulkActionDefs: [UPDATE_DEF] });
+    await tick(OTHER_ROW.name, THIRD_ROW.name);
+    await answered();
+    expect(updateButton()).toBeInTheDocument();
   });
 });
