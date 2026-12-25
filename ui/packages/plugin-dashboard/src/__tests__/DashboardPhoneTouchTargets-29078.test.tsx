@@ -27,11 +27,9 @@ import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { DrillNavigationProvider } from '@object-ui/react';
 import { resolveDashboardFilterDefs } from '@object-ui/core';
 import { DashboardFilterBar } from '../DashboardFilterBar';
 import { DatasetWidget } from '../DatasetWidget';
-import { OpenInListButton } from '../OpenInListButton';
 
 vi.mock('../DrillDownDrawer', () => ({ DrillDownDrawer: () => null }));
 
@@ -183,21 +181,5 @@ describe('#29078 — the dataset table and pivot are 44 px touch targets on a ph
     const cell = await screen.findByTestId('dataset-drill-cell');
     expect(cell.className).toContain('max-sm:h-11');
     expect(cell.className).toContain('max-sm:min-w-11');
-  });
-});
-
-describe('#29078 — the drill drawer\'s "Open in list" is 44 px tall on a phone', () => {
-  it('carries the phone floor and keeps a host className', () => {
-    const openRecordList = vi.fn();
-    render(
-      <DrillNavigationProvider value={{ openRecordList }}>
-        <OpenInListButton objectName="crm_account" filter={{ industry: 'fin' }} className="ml-auto" />
-      </DrillNavigationProvider>,
-    );
-    const btn = screen.getByTestId('drill-open-in-list');
-    expectPhoneFloor(btn);
-    expect(btn.className).toContain('ml-auto');
-    fireEvent.click(btn);
-    expect(openRecordList).toHaveBeenCalledWith('crm_account', { industry: 'fin' });
   });
 });

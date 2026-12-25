@@ -97,8 +97,7 @@ const FILES: Record<string, string> = {
   'packages/plugin-chatbot/src/chat': `AnswerRating.tsx composerNotices.tsx toolSummary.tsx`,
   'packages/plugin-chatbot/src/elements': `message.tsx`,
   'packages/plugin-chatbot/src/elements/ui': `input-group.tsx`,
-  'packages/plugin-dashboard/src': `DashboardGridLayout.tsx DashboardRenderer.tsx DashboardWithConfig.tsx MetricCard.tsx MetricWidget.tsx
-    OpenInListButton.tsx`,
+  'packages/plugin-dashboard/src': `DashboardGridLayout.tsx DashboardRenderer.tsx DashboardWithConfig.tsx MetricCard.tsx MetricWidget.tsx`,
   'packages/plugin-designer/src': `BrandingEditor.tsx DataModelDesigner.tsx PageDesigner.tsx`,
   'packages/plugin-detail/src': `DetailSection.tsx DetailTabs.tsx EmptySectionsFold.tsx RecordActivityTimeline.tsx`,
   'packages/plugin-detail/src/comments': `CommentText.tsx CommentThread.tsx ViewCommentsPanel.tsx`,

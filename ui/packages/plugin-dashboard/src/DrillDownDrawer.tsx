@@ -8,7 +8,9 @@
  * The dialog (objectstack-ai/objectstack#36256) floats over the page about
  * 70% wide and 65% tall with the shared dialog card, and dims and blurs
  * nothing behind it: it is non-modal, so the page stays readable, and a
- * click outside it closes it. A phone keeps the side drawer. Either way the
+ * click outside it closes it. A phone keeps the side drawer. A button in the
+ * header makes either fill the window and brings it back, except on a phone,
+ * where it does already (objectstack-ai/objectstack#45624). Either way the
  * body is the standard list (`DrillRecordList`) when the renderer has one
  * registered; a renderer without `@object-ui/plugin-list` lists the records
  * in `ObjectDataTable`. A record's name opens its page through the host
@@ -26,14 +28,14 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  RecordTopBarButton,
   cn,
   useIsMobile,
 } from '@object-ui/components';
 import { SchemaRenderer, useDrillNavigation } from '@object-ui/react';
 import { useSafeTranslate } from '@object-ui/i18n';
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2, Maximize2, Minimize2 } from 'lucide-react';
 import { ObjectDataTable } from './ObjectDataTable';
-import { OpenInListButton } from './OpenInListButton';
 import { DrillRecordList, drillListAvailable } from './DrillRecordList';
 import { withoutRecordIdLeg } from './drillConditions';
 
@@ -169,7 +171,7 @@ export const DrillDownDrawer: React.FC<DrillDownDrawerProps> = ({
   report,
   notice: givenNotice,
 }) => {
-  // Dropped here, once for the list and for 「Open in list」 (objectstack#44995).
+  // Dropped here, once for the list and for `target: 'navigate'` (objectstack#44995).
   const filter = React.useMemo(() => withoutRecordIdLeg(givenFilter), [givenFilter]);
   // A filter that is neither an object nor an array (a string, a number)
   // names no condition any read can carry: every list below would read it as
@@ -181,6 +183,10 @@ export const DrillDownDrawer: React.FC<DrillDownDrawerProps> = ({
   const { openRecordList, canOpenRecordList, openRecord } = useDrillNavigation();
   const tt = useSafeTranslate();
   const isReportDrill = isDatasetBoundReport(report);
+  // For as long as it is open: every drill opens in its normal size, as
+  // nothing else the reader does here is kept (objectstack#36256 item 8).
+  const [maximized, setMaximized] = React.useState(false);
+  if (!open && maximized) setMaximized(false);
 
   // `target: 'navigate'` skips the in-place view and opens the object's full
   // list page directly — but only when a host navigation handler exists, this
@@ -204,11 +210,18 @@ export const DrillDownDrawer: React.FC<DrillDownDrawerProps> = ({
   }, [open, navigateOnly]);
   if (navigateOnly) return null;
 
-  // Escape hatch — escalate the peek to the full list page (shown in the header
-  // when the host wired navigation and this is a raw-record drill).
-  const escapeHatch = !isReportDrill && !notice ? (
-    <OpenInListButton objectName={objectName} filter={filter} onNavigate={onClose} />
-  ) : null;
+  // The form dialog's own maximize switch (`ModalForm`): its button, icons and
+  // labels. It changes the content's classes alone, so the list stays mounted
+  // with the sort, conditions and columns the reader gave it.
+  const maximizeButton = phone ? null : (
+    <RecordTopBarButton
+      label={maximized ? tt('detail.restoreSize', 'Restore size') : tt('detail.maximize', 'Maximize')}
+      onClick={() => setMaximized(!maximized)}
+      data-testid="drill-maximize"
+    >
+      {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+    </RecordTopBarButton>
+  );
 
   const body = (
     <div className={cn('overflow-auto', className)} data-testid="drill-down-body">
@@ -293,12 +306,15 @@ export const DrillDownDrawer: React.FC<DrillDownDrawerProps> = ({
     return (
       <Dialog open={open} modal={false} onOpenChange={(v) => !v && onClose()}>
         <DialogContent
-          className="flex h-[65vh] w-[70vw] max-w-[70vw] flex-col gap-0 overflow-hidden p-0"
+          className={cn(
+            'flex flex-col gap-0 overflow-hidden p-0',
+            maximized ? 'h-[95dvh] w-[95vw] max-w-[95vw]' : 'h-[65vh] w-[70vw] max-w-[70vw]',
+          )}
           data-testid="drill-down-dialog"
         >
           <DialogHeader className="flex-row items-center justify-between gap-4 space-y-0 border-b px-4 py-3 pe-12">
             <DialogTitle className="truncate text-base">{title}</DialogTitle>
-            {escapeHatch}
+            {maximizeButton}
           </DialogHeader>
           <div className="flex min-h-0 flex-1 flex-col [&>[data-testid=drill-down-body]]:flex-1">{body}</div>
         </DialogContent>
@@ -308,10 +324,13 @@ export const DrillDownDrawer: React.FC<DrillDownDrawerProps> = ({
 
   return (
     <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
-      <SheetContent side="right" className="w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl flex flex-col">
+      <SheetContent
+        side="right"
+        className={cn('w-full flex flex-col', maximized ? 'sm:max-w-full' : 'sm:max-w-2xl md:max-w-3xl lg:max-w-4xl')}
+      >
         <SheetHeader className="flex-row items-center justify-between gap-4 pe-8">
           <SheetTitle>{title}</SheetTitle>
-          {escapeHatch}
+          {maximizeButton}
         </SheetHeader>
         <div className="flex-1 overflow-hidden mt-2">{body}</div>
       </SheetContent>

@@ -261,14 +261,14 @@ export interface RecordListDrillNavigation {
  * filter, using the console's `/apps/:appName/:object/data?filter[...]` route
  * shape. Equality dims serialize to `filter[field]=value`; a date-bucket drill's
  * range serializes to `filter[field][gte]=…&filter[field][lt]=…` (objectstack-ai/objectstack#1752). Wire it
- * into a `DrillNavigationProvider` so the dashboard/report drill drawers can offer
- * "Open in list →" and honor `drillDown.target: 'navigate'`.
+ * into a `DrillNavigationProvider` so a drill can honor `drillDown.target:
+ * 'navigate'` and `ObjectChart`'s drawer can offer "Open in list →".
  *
  * ## Only an exact destination is offered
  *
  * `canOpenRecordList` answers whether {@link drillRecordListFilter} can write
- * the whole drill filter, and the widgets draw "Open in list" and take the
- * navigate arm only on `true`; otherwise the drill stays in the drawer, the
+ * the whole drill filter, and the widgets take the navigate arm (and
+ * `ObjectChart` draws "Open in list") only on `true`; otherwise the drill stays in the drawer, the
  * same fallback as a host that wired no navigation. `openRecordList` writes
  * that same exact filter, and refuses to navigate when there is none, so a
  * caller that skipped the question still never lands on a wider list.
@@ -286,8 +286,7 @@ export interface RecordListDrillNavigation {
  *   - `target: 'drawer'` renders `object-data-table`, whose own fetch calls
  *     `resolveFilterPlaceholders(schema.filter, filterScope)` — so the drawer
  *     arm has always been scoped by the RESOLVED value;
- *   - `target: 'navigate'` (and the "Open in list →" button on either widget
- *     family) comes through here, and used to write the placeholder into the
+ *   - `target: 'navigate'` (and `ObjectChart`'s "Open in list →" button) comes through here, and used to write the placeholder into the
  *     URL verbatim. `filter[close_date][gte]={current_quarter_start}` parses
  *     back on the READ side as an ordinary string comparand, so the list
  *     matched nothing — silently, and in disagreement with the chart bar the
@@ -300,8 +299,8 @@ export interface RecordListDrillNavigation {
  *
  * ⛔ And deliberately NOT at each widget's drill seam: `openRecordList` is the
  * single host-provided handler every drill escape hatch funnels through
- * (`ObjectChart`'s navigate arm and its own header button, `DrillDownDrawer`'s
- * navigate arm, and `OpenInListButton`), so resolving once here covers both
+ * (`ObjectChart`'s navigate arm and its own header button, and
+ * `DrillDownDrawer`'s navigate arm), so resolving once here covers both
  * widget families and every future caller, instead of N seams the next
  * hand-rolled drill panel would forget.
  *
