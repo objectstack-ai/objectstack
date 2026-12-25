@@ -316,7 +316,7 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
   let schema: string;
   /** Set: the next Localization reads fail with it. */
   let settingsFailure: Error | undefined;
-  /** What the settings service was asked, and whether the body had started by then. */
+  /** The keys the settings service was asked for. */
   let reads: string[];
 
   const asAdmin = async (sql: string): Promise<void> => {
@@ -398,17 +398,37 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
     expect(connectionsHeld()).toBe(0);
   }, 30_000);
 
-  it('a hook body that opens the transaction answers too', async () => {
+  /** Bind a hook body that declares the text. */
+  function bindHook(hook: Record<string, unknown>, source: string, capabilities: string[]): void {
     engine.setDefaultBodyRunner(hookBodyRunnerFactory(new QuickJSScriptRunner(), options()));
     bindHooksToEngine(engine, [{
-      name: ACTION_NAME, object: CONTACT.name, events: ['afterInsert'], texts: TEXTS,
-      body: {
-        language: 'js', source: TX_BODY.replace('SUBJECT', 'ctx.input.name'), timeoutMs: TX_TIMEOUT_MS,
-        capabilities: ['api.read', 'api.write', 'api.transaction'],
-      },
+      name: ACTION_NAME, object: CONTACT.name, texts: TEXTS, ...hook,
+      body: { language: 'js', source, timeoutMs: TX_TIMEOUT_MS, capabilities },
     } as any], { packageId: 'probe' });
-    await engine.insert(CONTACT.name, { name: 'hooked' }, { context: executionContext } as any);
-    expect(await subjects()).toEqual(['邮件：hooked']);
+  }
+
+  it('a hook body that opens a transaction of its own answers: a read runs it in none', async () => {
+    await engine.insert(CONTACT.name, { name: 'seen' }, { context: executionContext } as any);
+    bindHook({ events: ['afterFind'] }, TX_BODY.replace('SUBJECT', "'read'"), ['api.read', 'api.write', 'api.transaction']);
+    await engine.find(CONTACT.name, { context: executionContext } as any);
+    expect(await subjects()).toEqual(['邮件：read']);
+  }, 30_000);
+
+  it('a hook body inside the transaction an action opened answers for every caller: it reads in that transaction', async () => {
+    // Not granted `api.transaction`, so its language is read when it asks.
+    bindHook({ events: ['beforeInsert'] }, `ctx.input.name = await ctx.text('email_subject', { subject: ctx.input.name });`, ['api.read']);
+    const run = action(`await ctx.api.transaction((tx) => tx.object('${CONTACT.name}').insert({ name: input.subject }));`);
+    const callers = Array.from({ length: (database === 'pg' ? TX_POOL : 1) + 1 }, (_, i) => `c${i}`);
+    await Promise.all(callers.map((caller) => run(caller)));
+    const contacts = (await engine.find(CONTACT.name, SYSTEM_READ)) as any[];
+    expect(contacts.map((row) => row.name).sort()).toEqual(callers.map((caller) => `邮件：${caller}`));
+  }, 30_000);
+
+  it('a hook on every object does not read the language under the settings read it fires on', async () => {
+    bindHook({ object: '*', events: ['beforeFind'] }, `if (ctx.never) await ctx.text('email_subject', { subject: 'x' });`, ['api.read', 'api.transaction']);
+    await engine.find(CONTACT.name, { context: executionContext } as any);
+    // The contact's own read asked once; the settings tables' reads asked for nothing.
+    expect(reads).toEqual(['locale']);
   }, 30_000);
 
   it('a setting that cannot be read is told at the ctx.text call: what the body did before it stands, and the body may catch it', async () => {

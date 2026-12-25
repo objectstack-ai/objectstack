@@ -94,7 +94,7 @@ import {
 } from './hook-refusal-catalogue.js';
 import { bodyErrorPositionFields } from './body-error-position.js';
 import { isRelayedSandboxRefusal } from './quickjs-runner.js';
-import { buildActionTextSurface, buildHookTextSurface } from './hook-text.js';
+import { buildActionTextSurface, buildHookTextSurface, mayOpenTransaction } from './hook-text.js';
 import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors.js';
 import { jobExecutionContext } from '../job-execution-context.js';
 import { apiOfBodyOwner, deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
@@ -652,12 +652,17 @@ export function hookBodyRunnerFactory(
       // run on a stored-metadata table's event, so it never receives that row
       // as its input or writes it back.
       if (typeof engineCtx?.object === 'string' && isStoredMetadataBodyObject(engineCtx.object)) return;
+      // [#45011] Not where the settings read may be waiting for this very hook (see `withoutZoneWait`).
+      const readLanguageFirst = mayOpenTransaction(body) && !firesOnPlatformRead(engineCtx) && !NO_ZONE_WAIT.getStore();
+      const text = buildHookTextSurface(hook, engineCtx, {
+        i18n: opts.i18n, getService: opts.getService, logger: opts.logger, readLanguageFirst,
+      });
       const sandboxCtx = buildSandboxContext(
         engineCtx,
         opts.ql,
         buildBodyLogSurface(opts, { kind: 'hook', name: hook.name }),
         buildTitleSurface(engineCtx, opts.ql, { kind: 'hook', name: hook.name }),
-        buildHookTextSurface(hook, engineCtx, { i18n: opts.i18n, getService: opts.getService, logger: opts.logger }),
+        text,
       );
       installBodyDoors(
         sandboxCtx,
@@ -671,6 +676,7 @@ export function hookBodyRunnerFactory(
       sandboxCtx.timezone = await hookTimezone(engineCtx, opts);
       try {
         opts.logger?.debug?.('[BodyRunner] hook fired', { appId: opts.appId, hook: hook.name });
+        await text.languageRead;
         const result = await withoutZoneWait(engineCtx, () => runner.run(body, sandboxCtx, {
           origin: {
             kind: 'hook',
@@ -789,17 +795,18 @@ export function actionBodyRunnerFactory(
       const subjectRefusal = actionSubjectRecordRefusal(actionCtx, action);
       if (subjectRefusal) throw subjectRefusal;
       const doorCaller = actionDoorCaller(actionCtx);
+      // [#34374 PR2] The action's declared texts, in the organization's
+      // language — the hook body's `ctx.text`, built by the same core — for
+      // the door caller's organization, so every action door answers alike.
+      const text = buildActionTextSurface(action, doorCaller.organizationId, {
+        i18n: opts.i18n, getService: opts.getService, logger: opts.logger, readLanguageFirst: mayOpenTransaction(body),
+      });
       const sandboxCtx = buildActionSandboxContext(
         actionCtx,
         opts.ql,
         owner,
         buildBodyLogSurface(opts, { kind: 'action', name: action.name }),
-        // [#34374 PR2] The action's declared texts, in the organization's
-        // language — the hook body's `ctx.text`, built by the same core — for
-        // the door caller's organization, so every action door answers alike.
-        buildActionTextSurface(action, doorCaller.organizationId, {
-          i18n: opts.i18n, getService: opts.getService, logger: opts.logger,
-        }),
+        text,
       );
       installBodyDoors(
         sandboxCtx,
@@ -817,6 +824,7 @@ export function actionBodyRunnerFactory(
           action: action.name,
           object: action.object,
         });
+        await text.languageRead;
         const result = await runner.run(body, sandboxCtx, {
           origin: { kind: 'action', name: action.name, object: action.object },
           // As with hooks above: no declared timeout → let the runner's
