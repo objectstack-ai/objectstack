@@ -1161,7 +1161,7 @@ This schema accepts one of the following structures:
 | **left** | `integer` | ✅ | Rows that stay because they name the mapping but no package, and no run record says which one wrote them. |
 | **withoutSource** | `integer` | ✅ | Rows of the object that stay because they name no mapping; `withoutSource: true` removes them. 0 when that was asked for. |
 | **jobs** | `{ name: string; packageId?: string }[]` | ✅ | Jobs that still pull the mapping, and so write its rows again at their next run. |
-| **sharedWith** | `{ name: string; packageId?: string; mapping: string; mappingPackage?: string }[]` | optional | Enabled jobs that write the same records through another mapping. Records of theirs can be among the removed rows, and their read position stays, so a pull of theirs that reads only what changed does not bring those back. Absent when there is none, and when no row is removed. |
+| **sharedWith** | `{ name: string; packageId?: string; mapping: string; mappingPackage?: string }[]` | optional | Enabled jobs that write the same records through another mapping. Records of theirs can be among the removed rows. The purge drops their read position too, so their next pull reads from the start and brings back those its source still sends. Absent when there is none, and when no row is removed. |
 | **message** | `string` | ✅ | What was started, in words: that it cannot be undone, and, when rows stay, how to remove them. |
 
 
