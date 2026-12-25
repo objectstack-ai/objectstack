@@ -21,11 +21,11 @@ If you added `requiresObject` to a menu entry only to pass this check, you can r
 
 **BREAKING** accept-set narrowing of `os validate`, `os build`, `os lint` and `os verify` for a stack with `packages[]`. The run sees more, so it also finds more. These stacks passed, or only warned, and are refused now. No switch restores the old behaviour.
 
-1. **A menu entry with a list name nothing in the app declares**, where the top level of the stack declares `views` or `apps` of its own (`view-ref-nav-view-missing`). In the running app such an entry opens the object's default list with a notice, not a dead page.
+1. **A menu entry with a list name nothing in the app declares**, where the top level of the stack declares `views`, `apps` or `objects` of its own (`view-ref-nav-view-missing`). In the running app such an entry opens the object's default list with a notice, not a dead page.
    - A menu entry that names a view a user saved in the running app is judged missing too, although it opens that view today. The check reads what the app declares and cannot see a saved view. That limit is not new: it already applied where the entry's own package gives the object a list, and it now also applies to the stacks above.
 2. **Two seed datasets of one package that set one record of a top-level object to different values** (`seed-record-key-repeated`). The seed load refuses the later record already.
-3. **A `type: 'form'` action whose `target` names a list view of another part of the app**, where the top level declares `views` or `actions` of its own (`view-ref-form-target-kind`). It was the warning `view-ref-form-target-missing`. The action opens a blank form.
-4. **A knowledge source, an agent `writeBack` or a mapping with a source, on a top-level object that cannot serve it** (a field the object does not have, an object that is not `managedBy: 'synced'`), where the top level declares a collection of that kind of its own.
+3. **A `type: 'form'` action whose `target` names a list view of another part of the app**, where the top level declares `views`, `actions` or `objects` of its own (`view-ref-form-target-kind`). It was the warning `view-ref-form-target-missing`. The action opens a blank form.
+4. **A knowledge source, an agent `writeBack` or a mapping with a source, on a top-level object that cannot serve it** (a field the object does not have, an object that is not `managedBy: 'synced'`), where the top level declares a collection of that kind of its own: `knowledgeSources`, `agents` or `mappings`. The object is read as the running app serves it: a field that an `objectExtensions` entry adds, in a package or at the top level, counts.
 
 FROM → TO:
 

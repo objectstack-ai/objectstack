@@ -22,6 +22,17 @@ type AnyRec = Record<string, unknown>;
 const isRec = (v: unknown): v is AnyRec => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
+ * `stack` as the run would read it with no top-level entry: what a rule asks
+ * when the entry may resolve a name and must not turn one it could not judge
+ * into a refusal. The stack itself when it carries none.
+ */
+export function withoutTopLevelContext(stack: AnyRec): AnyRec {
+  const entries = packagesOf(stack);
+  const packages = entries.filter((entry) => !Array.isArray(entry.objectExtensions));
+  return packages.length === entries.length ? stack : { ...stack, packages };
+}
+
+/**
  * The top-level objects of the run's context with the fields the running app
  * serves on them: what a package's `objectExtensions` adds, and what a
  * top-level entry adds. One fold, {@link objectsAsServed}; the top level is its

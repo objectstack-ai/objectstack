@@ -13,11 +13,12 @@ export const entry: SemanticMigration = {
   surface:
     'a stack with `packages[]` whose top level declares a collection of its own beside them. Newly refused in a '
     + 'package of it: a menu entry whose `viewName` names no list view any part of the stack gives the object '
-    + '(`apps[].navigation[].viewName`), where the top level declares `views` or `apps`; two `upsert` or `update` seed datasets of one '
-    + 'package that set one record of a top-level object to different values; a `type: \'form\'` action whose '
-    + '`target` names a list view another part of the stack declares, where the top level declares `views` or '
-    + '`actions`; and a knowledge source, an agent `writeBack` or a mapping with a source on a top-level object that '
-    + 'cannot serve it, where the top level declares a collection of that kind. Judged by `os validate`, `os lint`, '
+    + '(`apps[].navigation[].viewName`), where the top level declares `views`, `apps` or `objects`; two `upsert` or `update` seed '
+    + 'datasets of one package that set one record of a top-level object to different values; a `type: \'form\'` action '
+    + 'whose `target` names a list view another part of the stack declares, where the top level declares `views`, '
+    + '`actions` or `objects`; and a knowledge source, an agent `writeBack` or a mapping with a source on a top-level '
+    + 'object that cannot serve it, the fields `objectExtensions` add to it counted, where the top level declares a '
+    + 'collection of that kind (`knowledgeSources`, `agents` or `mappings`). Judged by `os validate`, `os lint`, '
     + '`os build` and `os verify`',
   replacement:
     'Correct `viewName` to a list view the object has, or drop it to open the default list. For a list view a user '

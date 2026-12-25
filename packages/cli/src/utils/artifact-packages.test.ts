@@ -416,6 +416,28 @@ describe('runPerPackageAuthoringRules — a name the artifact holds outside the 
     expect(run(topLevel({ views: [lists('pp_order', 'mine')] }, { objectExtensions: [extension] })).perPackage).toEqual([]);
   });
 
+  // [#45158] What the top level gives resolves a name. It never makes a name the
+  // run could not judge before one it refuses: such a name may be right.
+  it.each<[string, Rec, Rec]>([
+    ['a seed on an object an absent dependency owns', { data: [] },
+      { data: [{ object: 'zz_absent', externalId: 'name', mode: 'upsert', records: [{ name: 'A' }] }] }],
+    ['an action on such an object', { actions: [] },
+      { actions: [{ name: 'pp_do', label: 'Do', type: 'script', target: 'fn', objectName: 'zz_absent' }] }],
+    ['a page block on an object no part of the artifact declares', {},
+      { pages: [{ name: 'pp_home', label: 'Home', type: 'home', regions: [{ name: 'main', components: [{ type: 'object-grid', properties: { objectName: 'zz_absent', columns: ['name'] } }] }] }] }],
+    ['a menu entry on a list the platform gives its object, beside one the top level gives it', { views: [lists('sys_user', 'mine')], apps: [] },
+      { apps: opens('all_users', 'sys_user') }],
+    ['a translated field of a platform object the top level gives a list', { translations: [], views: [lists('sys_user', 'mine')] },
+      { translations: [{ 'zh-CN': { objects: { sys_user: { label: 'x', fields: { email: { label: 'x' } } } } } }] }],
+    ['a translated key of a top-level object the package extends', { translations: [] },
+      {
+        objectExtensions: [{ extend: 'pp_order', fields: { note: { type: 'text', label: 'Note' } } }],
+        translations: [{ 'zh-CN': { objects: { pp_order: { label: 'x', fields: { other: { label: 'x' } } } } } }],
+      }],
+  ])('refuses no more than the run over the packages alone: %s', (_what, top, body) => {
+    expect(run(topLevel(body, top)).errors).toEqual([]);
+  });
+
   it('a composed artifact, whose top level only repeats its bodies, gets no entry beside its own', () => {
     // The flattened copy is each body's own item, so the rules read the same
     // `packages[]` the artifact carries and report the same findings.

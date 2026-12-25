@@ -298,6 +298,15 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
   }
   indexForms(stack);
 
+  // [#45158] The objects a list another part of the artifact gives may be judged
+  // on: those the stack in hand gives a list itself, and those the artifact
+  // declares. Another package may give any other object lists this run cannot see.
+  const judgedListObjects = new Set(listViewIds.keys());
+  for (const body of [stack, ...packagesOf(stack).map((entry) => entry.manifest)]) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) continue;
+    for (const obj of recordsOf((body as AnyRec).objects)) if (typeof obj.name === 'string') judgedListObjects.add(obj.name);
+  }
+
   // Every package body of its artifact: names to resolve against, nothing to
   // judge (module header), so a body's collisions are dropped here.
   for (const entry of packagesOf(stack)) {
@@ -388,7 +397,7 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
     // carry a container shape this lint could not expand. Indistinguishable
     // from a typo, so say nothing rather than guess.
     const ids = listViewIds.get(objectName);
-    if (!ids || ids.size === 0) return;
+    if (!ids || ids.size === 0 || !judgedListObjects.has(objectName)) return;
 
     if (resolvesViewId(viewName, ids, objectName)) return;
 

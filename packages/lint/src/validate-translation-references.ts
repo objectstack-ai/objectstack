@@ -342,6 +342,7 @@ import {
 import { walkPageComponents } from './page-walk.js';
 import { checkTranslationPackageKeys, declaredPackageIds } from './validate-translation-package-keys.js';
 import { SYSTEM_FIELDS } from './system-fields.js';
+import { withoutTopLevelContext } from './top-level-context.js';
 import { viewObjectName } from './view-walk.js';
 
 /**
@@ -2048,6 +2049,8 @@ export function validateTranslationReferences(
   if (bundles.length === 0) return findings;
 
   const universe = buildUniverse(stack);
+  const packagesOnly = withoutTopLevelContext(stack);
+  const packagesUniverse = packagesOnly === stack ? universe : buildUniverse(packagesOnly);
   const packageIds = declaredPackageIds(stack);
 
   // [#22161] Every `translation-target-unknown` message below is one verdict
@@ -2091,6 +2094,11 @@ export function validateTranslationReferences(
         const objPath = `${base}.objects.${objectName}`;
         const facts = universe.objects.get(objectName);
 
+        // [#45158] Known to a package's run only through what the top level
+        // gives it: a platform object, or one this package extends, is skipped
+        // for the reasons below, as it is with no such entry.
+        if (facts && !packagesUniverse.objects.has(objectName)
+          && (isPlatformProvidedObjectName(objectName) || universe.extended.has(objectName))) continue;
         if (!facts) {
           // [#38623] Under a package closure the snapshot's objects are that
           // closure, and a translation may name an object outside it.

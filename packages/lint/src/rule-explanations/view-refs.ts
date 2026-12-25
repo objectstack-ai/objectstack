@@ -23,7 +23,7 @@ export const VIEW_REF_NAV_VIEW_MISSING_EXPLANATION: RuleExplanation = {
     'An error, because it fires only when this stack, or a package in the same artifact ' +
       '(`packages[]`), declared a non-empty list-view namespace for the object; a list view of any of ' +
       'them resolves. Skipped: an object neither declares nor contributes an expandable list ' +
-      'view for, an entry carrying `requiresObject` (another package provides the object), an ' +
+      'view for, an object no part of the artifact declares and only another package gives a list view, an entry carrying `requiresObject` (another package provides the object), an ' +
       'interpolated name, and an entry with `recordId` (the schema ignores `viewName` there). A view ' +
       'saved at runtime is invisible to any author-time pass.',
   ],
