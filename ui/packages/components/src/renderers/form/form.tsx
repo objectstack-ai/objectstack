@@ -3757,7 +3757,7 @@ ComponentRegistry.register('form',
           return;
         }
         // Not known yet, stored by an earlier attempt, others are saving, or too
-        // slow for one save (objectstack#44545): nothing entered here is wrong.
+        // much for one save (objectstack#44545): nothing entered here is wrong.
         const outcome = saveOutcomeMessage(error, t, { inForm: true });
         if (outcome) {
           raiseRefusal(outcome, 'outcome');

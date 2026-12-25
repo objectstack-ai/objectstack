@@ -13,7 +13,6 @@
  */
 
 import { isSaveAlreadyStored, isSaveNotConfirmed } from '@object-ui/core';
-import { saveTooLargeMessage } from './saveTooLarge.js';
 
 type TranslateFn = (key: string, options?: Record<string, unknown>) => string;
 
@@ -41,6 +40,7 @@ function sentenceOf(err: unknown, inForm: boolean): keyof typeof EN | null {
       return 'busy';
     case 'ERR_TRANSACTION_ENDED':
       return 'interrupted';
+    // For too many changes a form asks `saveTooLargeMessage` first, whose sentence has the numbers.
     case 'ERR_TRANSACTION_TIME_LIMIT':
     case 'BATCH_TOO_LARGE':
       return 'tooLarge';
@@ -60,9 +60,6 @@ export function saveOutcomeMessage(
   t: TranslateFn,
   { inForm = false }: { inForm?: boolean } = {},
 ): string | null {
-  // The server's own numbers, where it named them, say more than `tooLarge`.
-  const tooManyChanges = saveTooLargeMessage(err, t);
-  if (tooManyChanges) return tooManyChanges;
   const sentence = sentenceOf(err, inForm);
   if (!sentence) return null;
   return t(`form.saveOutcome.${sentence}`, {

@@ -39,11 +39,6 @@ describe('saveOutcomeMessage (objectstack#44545)', () => {
     expect(saveOutcomeMessage(err, t, { inForm: true })).toBe(`form.saveOutcome.${sentence}`);
   });
 
-  it('says the numbers of a batch refused for its size, where the server named them (objectstack#45358)', () => {
-    const details = { code: 'BATCH_TOO_LARGE', count: 201, max: 200 };
-    expect(saveOutcomeMessage(Object.assign(refused('BATCH_TOO_LARGE'), { details }), t)).toBe('form.saveTooLarge');
-  });
-
   it('leaves every other failure to its own words', () => {
     expect(saveOutcomeMessage(refused('CONCURRENT_UPDATE'), t)).toBeNull();
     expect(saveOutcomeMessage(new TypeError('Failed to fetch'), t)).toBeNull();
