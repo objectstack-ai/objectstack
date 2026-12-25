@@ -29,7 +29,15 @@ const DRAFTS: Record<string, unknown> = {
   },
   regions: { definition: { label: 'Regions', external: { remoteName: 'regions' }, fields: { region_no: { type: 'number', label: 'Region No' }, title: { type: 'text', label: 'Title' } } }, primaryKey: ['region_no'], digits: { region_no: { scale: 0 } } },
   codes: { definition: { label: 'Codes', external: { remoteName: 'codes' }, fields: { code: { type: 'text', label: 'Code' } } }, primaryKey: ['code'] },
-  '订单表': { definition: { label: '订单表', external: { remoteName: '订单表' }, fields: { order_no: { type: 'number', label: 'Order No' } } }, primaryKey: ['order_no'], digits: { order_no: { scale: 0 } } },
+  // As the server drafts it: each column under its pinyin, labelled with its own name.
+  '订单表': {
+    definition: {
+      label: '订单表', external: { remoteName: '订单表', columnMap: { 订单编号: 'dingdan_bianhao', 客户名称: 'kehu_mingcheng' } },
+      fields: { dingdan_bianhao: { type: 'number', label: '订单编号' }, kehu_mingcheng: { type: 'text', label: '客户名称' } },
+    },
+    primaryKey: ['dingdan_bianhao'], digits: { dingdan_bianhao: { scale: 0 } },
+  },
+  'Заявки': { definition: { label: 'Заявки', external: { remoteName: 'Заявки' }, fields: { order_no: { type: 'number', label: 'Order No' } } }, primaryKey: ['order_no'], digits: { order_no: { scale: 0 } } },
   'Sales.Customers': {
     definition: {
       label: 'Customers', external: { remoteSchema: 'Sales', remoteName: 'Customers', columnMap: { CustomerId: 'customer_id', UpdatedAt: 'updated_at' } },
@@ -197,8 +205,26 @@ describe('the sync wizard', () => {
     expect([doors.sent, client.save.mock.calls, client.publishPackageDrafts.mock.calls]).toEqual([[], [], []]);
   });
 
-  it('proposes no identifier for a table whose name holds no letter, and says what one is', async () => {
-    await open('订单表');
+  it('proposes a Chinese table under its pinyin, with every column\'s own name as its label', async () => {
+    const onCreated = await open('订单表');
+    click('next');
+    expect(screen.getByLabelText(`${s('colName')}: 客户名称`)).toHaveValue('客户名称');
+    click('next');
+    expect(screen.getByLabelText(s('name'))).toHaveValue('订单表');
+    expect(screen.getByLabelText(s('identifier'))).toHaveValue('dingdan_biao');
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    const [source, synced] = saved().map((i) => i.item);
+    expect(source.external).toEqual({ remoteName: '订单表', columnMap: { 订单编号: 'id', 客户名称: 'kehu_mingcheng' } });
+    expect(synced.name).toBe('crm_dingdan_biao');
+    expect(Object.entries(synced.fields as Record<string, { label: string }>).map(([name, f]) => [name, f.label])).toEqual([
+      ['dingdan_bianhao', '订单编号'],
+      ['kehu_mingcheng', '客户名称'],
+    ]);
+  });
+
+  it('proposes no identifier for a table whose name nothing can be spelled from, and says what one is', async () => {
+    await open('Заявки');
     click('next'); click('next');
     const id = screen.getByLabelText(s('identifier'));
     expect(id).toHaveValue('');

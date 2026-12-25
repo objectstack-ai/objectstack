@@ -31,6 +31,7 @@ import { DEFAULT_DATASOURCE_NAME, type DatasourceConnectionState } from './datas
 // admin service so every by-name door answers an unknown name alike.
 import { datasourceNotFoundError } from './datasource-admin-service.js';
 import { withRefusalDetails } from './datasource-refusal.js';
+import { labelOfRemote, remoteColumnNames, remoteTableName, toFieldName, toLabel } from './remote-names.js';
 import { commentTextTs, propertyKeyTs, quoteTs } from './ts-source-text.js';
 import {
   canonicalizeSqlType,
@@ -531,42 +532,6 @@ function unattributedSchemaFilterError(args: {
 }
 
 /**
- * Normalise a remote table name into a snake_case object name: the name
- * itself when it already is one, else its snake_case spelling
- * ({@link toFieldName}'s rule) — an OData entity set is PascalCase
- * (`Products`, `OrderDetails` → `products`, `order_details`). [#27745] The
- * leading capital used to be prefixed before the name was lower-cased, so
- * `Products` drafted as `_products`.
- */
-function toObjectName(remoteName: string): string {
-  const { name } = parseQualified(remoteName);
-  return toFieldName(name);
-}
-
-/** The field-name grammar `ObjectSchema` admits (a snake_case machine name). */
-const FIELD_NAME = /^[a-z_][a-z0-9_]*$/;
-
-/**
- * A remote column's field name: the column's own name when it is already a
- * field name (the SQL path, unchanged), else its snake_case spelling —
- * `CustomerID` → `customer_id`, `FirstName` → `first_name`. An OData
- * property is PascalCase by convention, and `ObjectSchema` refuses a field
- * key that is not snake_case, so a draft that kept the remote spelling could
- * not be saved. The remote name survives in `external.columnMap`.
- */
-function toFieldName(column: string): string {
-  if (FIELD_NAME.test(column)) return column;
-  const snake = column
-    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
-    .replace(/[^a-zA-Z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .toLowerCase();
-  if (!snake) return '_';
-  return /^[0-9]/.test(snake) ? `_${snake}` : snake;
-}
-
-/**
  * The type vocabulary the matrix reads a driver's columns in, from the
  * introspection's `dialect`. A driver reports its own dialect name; the OData
  * driver adds its protocol version (`odata-4.0`), and every OData version
@@ -620,8 +585,8 @@ function navigationCandidates(table: IntrospectedTable): NavigationCandidate[] {
 
 /**
  * A field of a generated draft: a scalar, or a lookup over a foreign-key column.
- * `label` is derived from the field name by {@link toLabel}, the one derivation
- * the object's own label uses, so a synced object's forms read as sentences.
+ * `label` is derived by {@link labelOfRemote}, the one derivation the object's
+ * own label uses, so a synced object's forms read as sentences.
  */
 type DraftField = { type: FieldType; label: string; reference?: string };
 
@@ -921,15 +886,6 @@ function notAFederationSourceError(datasource: string, ds: DatasourceLike, door:
   err.code = code;
   err.status = 400;
   return withRefusalDetails(err, 'not_federation_source', `${rule} ${remedy}`);
-}
-
-/** snake_case → Title Case label. */
-function toLabel(name: string): string {
-  return name
-    .split('_')
-    .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
 }
 
 /**
@@ -1335,19 +1291,25 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     // differently: the binding the driver reads and Gate 2 inverts.
     const columnMap: Record<string, string> = {};
 
+    // Settled over the whole table, so a column's name does not depend on which others are imported.
+    const derived = await remoteColumnNames(table.columns.map((c) => c.name), [ORGANIZATION_FIELD]);
+    const derivedNames = new Set([...derived.values()].map((d) => d.name));
+
     for (const col of table.columns) {
       if (include && !include.has(col.name)) continue;
       if (exclude.has(col.name)) continue;
 
-      let fieldName =
-        col.name === organizationColumn ? ORGANIZATION_FIELD : (opts.rename?.[col.name] ?? toFieldName(col.name));
+      const given = col.name === organizationColumn ? ORGANIZATION_FIELD : opts.rename?.[col.name];
+      const own = given === undefined ? derived.get(col.name) : undefined;
+      if (own?.note) review.push({ column: col.name, remoteType: col.type, note: own.note });
+      let fieldName = given ?? own?.name ?? toFieldName(col.name);
       // The organization field is kept for the column the caller named, wherever it is in the table.
       const kept = organizationColumn !== undefined && col.name !== organizationColumn && fieldName === ORGANIZATION_FIELD;
       if (kept || Object.prototype.hasOwnProperty.call(fields, fieldName)) {
         // Two remote columns that spell one field name (`OrderId`, `order_id`):
         // the later one is numbered, never merged into the earlier.
         let n = 2;
-        while (Object.prototype.hasOwnProperty.call(fields, `${fieldName}_${n}`)) n += 1;
+        while (Object.prototype.hasOwnProperty.call(fields, `${fieldName}_${n}`) || derivedNames.has(`${fieldName}_${n}`)) n += 1;
         review.push({
           column: col.name,
           remoteType: col.type,
@@ -1381,9 +1343,9 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       }
 
       const isPk = pkOverride ? pkOverride.has(col.name) : col.primaryKey;
-      // Labelled from the FIELD name (after rename and numbering), never the
-      // raw remote spelling: the same derivation as the object's label below.
-      fields[fieldName] = { type: fieldType, label: toLabel(fieldName) };
+      // Labelled from the FIELD name (after rename and numbering), as the
+      // object is below, unless that name lost what the column's own one says.
+      fields[fieldName] = { type: fieldType, label: given === undefined ? labelOfRemote(col.name, fieldName) : toLabel(fieldName) };
       if (isPk) primaryKeyFields.push(fieldName);
       if (fieldType === 'number') {
         const declared = numberDigits(col, dialect);
@@ -1406,8 +1368,11 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     const namespace = normaliseNamespace(
       landingNamespace ? landingNamespace.namespace : await this.config.getNamespace?.(datasource),
     );
-    const shortName = toObjectName(resolvedRemoteName);
+    const { name: shortName, note: nameNote } = await remoteTableName(resolvedRemoteName);
     const name = applyNamespacePrefix(shortName, namespace);
+    if (nameNote && nameOverride === undefined) {
+      review.push({ column: resolvedRemoteName, remoteType: 'table', note: nameNote });
+    }
 
     await this.draftLookups({
       datasource,
@@ -1427,7 +1392,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       // requirement, not a display one, and keeping the label at 'Customers'
       // rather than 'Wh Customers' leaves this draft's human-facing text
       // exactly where it was before the prefix landed.
-      label: toLabel(shortName),
+      label: labelOfRemote(resolvedRemoteName, shortName),
       datasource,
       external: {
         ...(remoteSchema ? { remoteSchema } : {}),

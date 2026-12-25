@@ -24,6 +24,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
+import { loadHanRomanizer, romanizeHan, romanizerPending, slugify } from '@object-ui/react';
 import type { ObjectDraft, RemoteTable } from '@objectstack/spec/contracts';
 import { resolveDriverId } from '@objectstack/spec/data';
 import { toast } from 'sonner';
@@ -143,11 +144,13 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
     setTable(next); setProposal(null); setError(null);
     try {
       const { draft } = await api<{ draft: ObjectDraftAnswer }>(`/datasources/${encodeURIComponent(datasource)}/object-draft`, { method: 'POST', body: { table: row.name, ...(row.schema ? { remoteSchema: row.schema } : {}) } });
+      if (romanizerPending(row.name)) await loadHanRomanizer();
       if (asked.current !== next) return;
       setExternal(draft.definition.external);
       setProposal(proposeSource(draftColumns(draft.definition.fields, draft.definition.external.columnMap, draft), draft.primaryKey ?? []));
       setLabel(draft.definition.label ?? row.name);
-      setName(row.name.replace(/[^a-z0-9_]/gi, '_').toLowerCase().replace(/^[^a-z]+/, ''));
+      // A name in a script nothing romanises gives none, and the last step asks for one.
+      setName(slugify(romanizeHan(row.name)));
     } catch (e) { if (asked.current === next) fail(0)(e); }
   };
 

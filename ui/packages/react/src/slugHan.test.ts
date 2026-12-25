@@ -76,6 +76,14 @@ describe('romanizeHan once the dictionary has loaded', () => {
     expect(slug('售后支持')).toBe('shou_hou_zhichi');
   });
 
+  it('names a label as an imported column of that name is named', () => {
+    // The names `external-import-chinese-names-45293.test.ts` of
+    // `service-datasource` pins for the same four columns.
+    expect(['客户编号', '客户名称', '联系电话', '银行'].map(slug)).toEqual([
+      'kehu_bianhao', 'kehu_mingcheng', 'lianxi_dianhua', 'yinhang',
+    ]);
+  });
+
   it('reads a polyphone by its word and writes ü as v', () => {
     expect(slug('银行')).toBe('yinhang');
     expect(slug('行动')).toBe('xingdong');
