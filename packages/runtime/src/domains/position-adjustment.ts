@@ -122,6 +122,8 @@ interface AdjustmentProtocol {
         name: string; packageId: string; item: AnyRecord | null; parentVersion: string | null; note?: string; actor?: string;
     }): Promise<unknown>;
     getMetaItem?(request: AnyRecord): Promise<unknown>;
+    /** The item's layers as the store holds them: `overlay` the stored row, `overlayVersion` its version token. */
+    getMetaItemLayered?(request: AnyRecord, opts: { withVersion: true }): Promise<unknown>;
     ensureCustomizationPackage?(request: { basePackageId: string }): Promise<{ packageId: string; created: boolean }>;
 }
 
@@ -147,13 +149,21 @@ function basedOnOf(row: unknown): string | undefined {
 const isNotFound = (err: any): boolean =>
     err?.status === 404 || err?.statusCode === 404 || err?.code === 'NO_DRAFT' || err?.code === 'RESOURCE_NOT_FOUND' || err?.code === 'NOT_FOUND';
 
-/** The pair's active row as stored, and its version token (`{ item: null, version: null }`: none). */
+/**
+ * The pair's active row as stored, and its version token (`{ item: null, version: null }`: none).
+ *
+ * [#44842] Both are the store's, by the layered read, which asks it every time
+ * and which the console takes the request's `parentVersion` from. The served
+ * item read answers from the rows this server holds: after another server's
+ * write they are the older ones for up to the overlay cache's bound, and a
+ * request naming the row stored now was refused `changed_meanwhile` until then.
+ */
 async function readActiveRow(protocol: AdjustmentProtocol, name: string, packageId: string): Promise<{ item: unknown; version: string | null }> {
-    if (typeof protocol.getMetaItem !== 'function') return { item: null, version: null };
+    if (typeof protocol.getMetaItemLayered !== 'function') return { item: null, version: null };
     try {
-        const read = await protocol.getMetaItem({ type: POSITION_EXTENSION_TYPE, name, packageId }) as AnyRecord | null | undefined;
-        const item = isRecord(read) ? read.item ?? null : null;
-        return { item, version: item !== null && isRecord(read) && typeof read.version === 'string' ? read.version : null };
+        const read = await protocol.getMetaItemLayered({ type: POSITION_EXTENSION_TYPE, name, packageId }, { withVersion: true }) as AnyRecord | null | undefined;
+        const item = isRecord(read) ? read.overlay ?? null : null;
+        return { item, version: item !== null && isRecord(read) && typeof read.overlayVersion === 'string' ? read.overlayVersion : null };
     } catch (err: any) {
         if (isNotFound(err)) return { item: null, version: null };
         throw err;

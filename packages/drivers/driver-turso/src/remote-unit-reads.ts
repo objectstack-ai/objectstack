@@ -1,0 +1,132 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#32500] What a short transaction has read already, so the same read is not
+ * sent again.
+ *
+ * One save asks the same question many times: who owns the parent, is an
+ * approval open on it, does the product exist. Over HTTP each is a round trip
+ * while the write lock is held.
+ *
+ * It is no cache of the database, because nothing can change behind it: a unit
+ * holds the write lock from its first answer to its end, so its own writes are
+ * the only ones there are. A write forgets every answer whose statement names
+ * its table. The rest is forgotten where that is not enough:
+ *
+ *  - a schema in which a write can reach another table than the one it names (a
+ *    trigger, a view, a foreign key, a virtual table, the counters of
+ *    `AUTOINCREMENT`), which {@link SCHEMA_QUESTION} asks once with the first
+ *    request: every write then forgets everything, as it does once the unit has
+ *    changed the schema itself;
+ *  - a write whose table cannot be read from its text;
+ *  - a refused statement and a part that was undone: rows went back.
+ *
+ * An answer that depends on more than the rows it names (the clock, a random
+ * number, the pages of the file) is never kept, and neither is a large one. A text with a comment in it is not
+ * read any closer: nothing is kept of a read, and everything forgotten by a write.
+ */
+
+import type { InStatement, ResultSet, Row } from '@libsql/client';
+import { isPlainRead } from './remote-unit-parts.js';
+
+/** Whether a write can change rows of a table that its text does not name. */
+export const SCHEMA_QUESTION =
+  `SELECT 1 FROM sqlite_master WHERE type IN ('trigger', 'view') OR (type = 'table' AND (sql LIKE '%REFERENCES%' OR sql LIKE '%AUTOINCREMENT%' OR sql LIKE 'CREATE VIRTUAL%')) LIMIT 1`;
+
+/** An answer with more rows is not kept. */
+export const MAX_KEPT_ROWS = 200;
+/** How many answers one unit keeps. */
+export const MAX_KEPT_ANSWERS = 1_000;
+
+const NOT_OF_THE_ROWS = /\b(?:random|randomblob|\w*uuid\w*|vector_top_k|changes|total_changes|last_insert_rowid|date|time|datetime|julianday|unixepoch|strftime|timediff)["`\]]?\s*\(|\b(?:current_(?:date|time|timestamp)|dbstat|pragma_\w+)\b/i;
+const COMMENT = /--|\/\*/;
+const WRITTEN_TABLE = /^\s*(?:insert(?:\s+or\s+\w+)?\s+into|replace\s+into|update(?:\s+or\s+\w+)?|delete\s+from)\s+(?:"([^"]+)"|`([^`]+)`|([a-z_]\w*))(?!["`\w]*\s*\.)/i;
+const CHANGES_THE_SCHEMA = /\b(?:create|alter|drop|attach|detach)\b/i;
+const ENDS_WITH_LIMIT = /\s+limit\s+\?\s*$/i;
+
+interface Kept {
+  /** The words of its statement, lower-case: every table it reads is among them. */
+  readonly words: ReadonlySet<string>;
+  readonly result: ResultSet;
+}
+
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/\w+/g) ?? [];
+const textOf = (statement: InStatement): string => (typeof statement === 'string' ? statement : statement.sql);
+
+export class UnitReads {
+  private readonly kept = new Map<string, Kept>();
+  /** Until the database has said otherwise, a write may reach any table. */
+  private writesStayInTheirTable = false;
+
+  /** The answer to {@link SCHEMA_QUESTION}. */
+  schemaAnswered(answer: ResultSet): void {
+    this.writesStayInTheirTable = answer.rows.length === 0;
+  }
+
+  /** The answers to `statements` when all of them are known, and `undefined` when one is not. */
+  recall(statements: readonly InStatement[]): ResultSet[] | undefined {
+    const known: ResultSet[] = [];
+    for (const statement of statements) {
+      const result = this.known(statement);
+      if (!result) return undefined;
+      known.push(result);
+    }
+    return known.map(copyOf);
+  }
+
+  /** Take in what a request did, in the order its statements ran. */
+  took(statements: readonly InStatement[], results: readonly ResultSet[]): void {
+    statements.forEach((statement, at) => {
+      if (isPlainRead(statement)) this.keep(statement, results[at]!);
+      else this.wrote(textOf(statement));
+    });
+  }
+
+  forgetAll(): void {
+    this.kept.clear();
+  }
+
+  private known(statement: InStatement): ResultSet | undefined {
+    const args = argsOf(statement);
+    if (!args) return undefined;
+    const text = textOf(statement);
+    const same = this.kept.get(keyOf(text, args));
+    if (same) return same.result;
+    // The same question without its limit has the same answer when that is within the limit.
+    const limit = args[args.length - 1];
+    if (!ENDS_WITH_LIMIT.test(text) || !Number.isSafeInteger(limit)) return undefined;
+    const whole = this.kept.get(keyOf(text.replace(ENDS_WITH_LIMIT, ''), args.slice(0, -1)));
+    return whole && whole.result.rows.length <= (limit as number) ? whole.result : undefined;
+  }
+
+  private keep(statement: InStatement, result: ResultSet): void {
+    const text = textOf(statement);
+    const args = argsOf(statement);
+    if (!args || NOT_OF_THE_ROWS.test(text) || COMMENT.test(text) || result.rows.length > MAX_KEPT_ROWS || this.kept.size >= MAX_KEPT_ANSWERS) return;
+    if (result.rows.some((row) => Object.values(row).some((cell) => typeof cell === 'object' && cell !== null))) return;
+    this.kept.set(keyOf(text, args), { words: new Set(wordsOf(text)), result: copyOf(result) });
+  }
+
+  private wrote(text: string): void {
+    const named = WRITTEN_TABLE.exec(text);
+    const table = named?.[1] ?? named?.[2] ?? named?.[3];
+    if (!table && CHANGES_THE_SCHEMA.test(text)) this.writesStayInTheirTable = false;
+    if (!table || COMMENT.test(text) || !this.writesStayInTheirTable) return this.forgetAll();
+    const name = wordsOf(table);
+    for (const [key, { words }] of this.kept) if (name.every((word) => words.has(word))) this.kept.delete(key);
+  }
+}
+
+/** The values of a statement in their places, or `undefined` when it names them or one is not a plain value. */
+function argsOf(statement: InStatement): readonly unknown[] | undefined {
+  const args = typeof statement === 'string' ? [] : (statement.args ?? []);
+  return Array.isArray(args) && args.every((arg) => typeof arg !== 'object' || arg === null) ? args : undefined;
+}
+
+const keyOf = (text: string, args: readonly unknown[]): string =>
+  JSON.stringify([text, ...args.map((arg) => [typeof arg, String(arg)])]);
+
+/** Whoever gets an answer may change its rows. */
+function copyOf(result: ResultSet): ResultSet {
+  return { ...result, rows: result.rows.map((row) => Object.defineProperties({}, Object.getOwnPropertyDescriptors(row)) as Row) };
+}

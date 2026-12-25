@@ -17,6 +17,7 @@ import {
     resolveNamedMapping, applyMappingToRows, refuseUnknownMappingTargets, type MappingArtifactLike,
 } from './import-mapping.js';
 import { unmatchableKeyRefusal } from './import-match-key.js';
+import { documentImportRefusal, prepareImportDocuments, type ImportObject, type PreparedImportDocuments } from './import-documents.js';
 import { templateFieldDefs, templateInsertDefault, type TemplateFieldDef } from './import-template.js';
 import { asXlsxLoadInput, loadExcelJs } from './xlsx-module.js';
 import {
@@ -464,6 +465,8 @@ export interface PreparedImport {
     nullValues?: string[];
     createMissingOptions: boolean;
     skipBlankMatchKey: boolean;
+    /** Set for a mapping with `children`: each document is written with its lines (#44963). */
+    documents?: PreparedImportDocuments;
 }
 
 export type PrepareImportResult =
@@ -630,6 +633,50 @@ export function applyLocalizedFieldLabels(
     }
 }
 
+/**
+ * Read an object's field metadata, so that cells coerce to storage values and
+ * lookup names resolve to record ids. Best-effort: a failed read leaves `metaMap`
+ * empty and every value as sent. A named mapping's targets are judged against `schema` (#20150).
+ */
+async function readImportObject(
+    p: any, name: string, environmentId: string | undefined, localizeSchema: ((schema: any) => Promise<any> | any) | undefined,
+): Promise<ImportObject> {
+    const object: ImportObject = { schema: undefined, metaMap: new Map<string, ExportFieldMeta>(), label: name };
+    try {
+        if (typeof p.getMetaItem === 'function') {
+            // `getMetaItem` answers the `{ type, name, item, lock, … }`
+            // envelope — one shape, on every read path, since #5563. The
+            // translatable schema document is at `.item`; read it directly
+            // rather than sniffing which of two shapes arrived.
+            const r: any = await p.getMetaItem({ type: 'object', name });
+            object.schema = r?.item;
+        }
+        if (!object.schema && typeof p.getObjectSchema === 'function') {
+            object.schema = await p.getObjectSchema(name, environmentId);
+        }
+        const { schema } = object;
+        object.metaMap = buildFieldMetaMap(schema);
+        if (typeof schema?.label === 'string' && schema.label.trim()) object.label = schema.label;
+        // Round-trip i18n: also accept the locale-translated option labels the
+        // localized export / import template display (merged as synonyms; the
+        // authored label and option code keep working).
+        if (schema && typeof localizeSchema === 'function') {
+            try {
+                const localized = await localizeSchema(schema);
+                if (localized && localized !== schema) {
+                    const localizedMeta = buildFieldMetaMap(localized);
+                    mergeLocalizedOptionSynonyms(object.metaMap, localizedMeta);
+                    // The row report names columns by label — it must be the
+                    // reader's label, not the authored one (#3957).
+                    applyLocalizedFieldLabels(object.metaMap, localizedMeta);
+                    if (typeof localized.label === 'string' && localized.label.trim()) object.label = localized.label;
+                }
+            } catch { /* authored-only option matching */ }
+        }
+    } catch { /* pass-through coercion */ }
+    return object;
+}
+
 export async function prepareImportRequest(
     body: any,
     opts: {
@@ -700,6 +747,8 @@ export async function prepareImportRequest(
         const resolved = await resolveNamedMapping(p, { mappingName, objectName, detectedFormat });
         if (!resolved.ok) return resolved;
         mappingArtifact = resolved.artifact;
+        const refused = documentImportRefusal(mappingArtifact, body);
+        if (refused) return refused;
         // Artifact-declared write semantics apply as DEFAULTS: an explicit
         // request writeMode/matchFields wins; absent ones fall back to the
         // artifact's mode/upsertKey.
@@ -792,43 +841,8 @@ export async function prepareImportRequest(
         if (refused) return refused;
     }
 
-    // Resolve the object's field metadata so cells coerce to storage values
-    // (booleans, numbers, dates→ISO, select label→code) and lookup names resolve
-    // to record ids. Best-effort: a failed lookup leaves `metaMap` empty and
-    // every value passes through untouched.
-    let metaMap = new Map<string, ExportFieldMeta>();
-    // Hoisted out of the block below so the named mapping's targets can be
-    // judged against the same definition (#20150).
-    let schema: any = undefined;
-    try {
-        if (typeof p.getMetaItem === 'function') {
-            // `getMetaItem` answers the `{ type, name, item, lock, … }`
-            // envelope — one shape, on every read path, since #5563. The
-            // translatable schema document is at `.item`; read it directly
-            // rather than sniffing which of two shapes arrived.
-            const r: any = await p.getMetaItem({ type: 'object', name: objectName });
-            schema = r?.item;
-        }
-        if (!schema && typeof p.getObjectSchema === 'function') {
-            schema = await p.getObjectSchema(objectName, environmentId);
-        }
-        metaMap = buildFieldMetaMap(schema);
-        // Round-trip i18n: also accept the locale-translated option labels the
-        // localized export / import template display (merged as synonyms; the
-        // authored label and option code keep working).
-        if (schema && typeof localizeSchema === 'function') {
-            try {
-                const localized = await localizeSchema(schema);
-                if (localized && localized !== schema) {
-                    const localizedMeta = buildFieldMetaMap(localized);
-                    mergeLocalizedOptionSynonyms(metaMap, localizedMeta);
-                    // The row report names columns by label — it must be the
-                    // reader's label, not the authored one (#3957).
-                    applyLocalizedFieldLabels(metaMap, localizedMeta);
-                }
-            } catch { /* authored-only option matching */ }
-        }
-    } catch { /* pass-through coercion */ }
+    const readObject = (name: string) => readImportObject(p, name, environmentId, localizeSchema);
+    const { metaMap, schema, label } = await readObject(objectName);
 
     // [#27465] A key naming a field that holds a list or a structured value
     // (a `multiple: true` lookup, a multiselect, a json field) can match no
@@ -853,6 +867,7 @@ export async function prepareImportRequest(
         ? []
         : mappingArtifact.blankKeyFields.filter((f) => (matchFields as string[]).includes(f));
 
+    let documents: PreparedImportDocuments | undefined;
     if (mappingArtifact) {
         // [#20150] A target that names no field of the object is refused HERE,
         // before any row — on the dry run and the commit alike, because both
@@ -862,6 +877,12 @@ export async function prepareImportRequest(
         if (refused) return refused;
         const refusedBlank = blankKeyFieldsRefusal(blankKeyFields, writeMode, mappingArtifact, rows, schema);
         if (refusedBlank) return refusedBlank;
+
+        if (mappingArtifact.children) {
+            const read = await prepareImportDocuments(mappingArtifact, { schema, metaMap, label }, rows, { trimWhitespace, nullValues }, readObject);
+            if (!read.ok) return read;
+            documents = read.documents;
+        }
 
         // Apply the named mapping's fieldMapping pipeline (rename + transforms;
         // strict projection — only mapped targets reach the write path). Inline
@@ -909,6 +930,7 @@ export async function prepareImportRequest(
             rows, metaMap, writeMode, matchFields, blankKeyFields, createOnlyFields, dryRun, runAutomations,
             treatAsHistorical,
             trimWhitespace, nullValues, createMissingOptions, skipBlankMatchKey,
+            ...(documents ? { documents } : {}),
         },
     };
 }

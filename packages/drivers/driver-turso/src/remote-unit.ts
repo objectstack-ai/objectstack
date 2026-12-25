@@ -24,6 +24,11 @@
  * A refused statement may have been the second of two. What is left of it is
  * undone by the next request, whose head is then `ROLLBACK TO os_unit`.
  *
+ * # The reads
+ *
+ * A read whose answer the unit has is not sent again (`remote-unit-reads.ts`).
+ * It still waits for its turn, and a unit that is over still refuses it.
+ *
  * # Nested parts
  *
  * {@link ShortTransaction.transaction} is the form `runInSavepoint` looks for.
@@ -47,6 +52,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { asSingleStatementError, failedStatementIndex } from './remote-batch-error.js';
 import { isPlainRead, UnitPart } from './remote-unit-parts.js';
 import { MAX_WAITING_UNITS, type RemoteUnitPlace } from './remote-unit-places.js';
+import { SCHEMA_QUESTION, UnitReads } from './remote-unit-reads.js';
 import { rowsOf, SaveAlreadyStoredError, settle, SETTLE_MS, type ReceiptReading, type WriteReceipt } from './remote-unit-receipt.js';
 
 /** How long a unit may hold the write lock. `maxHoldMs` can only lower it. */
@@ -78,8 +84,9 @@ export interface ShortTransactionReading {
    */
   heldMs: number;
   /**
-   * What its caller asked for, COMMIT included. One that ended while it waited
-   * for its turn counts 1, though nothing had reached the database.
+   * What was sent for its caller, COMMIT included, and no read that was answered
+   * without asking the database. One that ended while it waited for its turn
+   * counts 1, though nothing had reached the database.
    */
   requests: number;
   /**
@@ -185,7 +192,7 @@ type Release = 'rollback' | 'close' | 'rollback-when-answered' | 'close-when-ans
 type PartStep = readonly ['open' | 'keep' | 'undo', string];
 
 /** Whether a statement is one of the steps a unit puts in front of a caller's statement. */
-export const isUnitStep = (sql: string): boolean => /^(?:SAVEPOINT|RELEASE|ROLLBACK TO) os_(?:unit|part_\d+)$/.test(sql);
+export const isUnitStep = (sql: string): boolean => sql === SCHEMA_QUESTION || /^(?:SAVEPOINT|RELEASE|ROLLBACK TO) os_(?:unit|part_\d+)$/.test(sql);
 
 const NOTHING_STORED = 'Nothing of it was stored.';
 
@@ -199,6 +206,8 @@ export class RemoteUnit {
   /** A part was undone over a write of other code that it had let in. */
   private lost = false;
   private partCount = 0;
+  /** What it has read: only its own writes can change that while it holds the lock. */
+  private readonly reads = new UnitReads();
 
   private stream: RemoteUnitStream | undefined;
   private place: RemoteUnitPlace | undefined;
@@ -293,7 +302,11 @@ export class RemoteUnit {
     if (!statements.every(isPlainRead)) for (const at of around) if (!inside.has(at)) at.tookIn = true;
     for (const at of around) at.began();
     try {
-      return await this.send(waiting, this.head(), statements);
+      const known = this.reads.recall(statements);
+      if (known) return known;
+      const results = await this.send(waiting, this.head(), statements);
+      this.reads.took(statements, results);
+      return results;
     } finally {
       for (const at of around) at.answered();
     }
@@ -334,6 +347,7 @@ export class RemoteUnit {
       const stream = (this.stream ??= await this.host.open());
       if (this.end) throw this.end;
       const results = await stream.batch([...head, ...statements]);
+      if (!this.started) this.reads.schemaAnswered(results[0]!);
       this.answered(false);
       return results.slice(head.length);
     } catch (error) {
@@ -343,6 +357,7 @@ export class RemoteUnit {
       const index = failedStatementIndex(error);
       if (index !== undefined && index >= head.length) {
         this.answered(true);
+        this.reads.forgetAll();
         throw withStatementIndex(error, index - head.length);
       }
       if (waiting.commit) throw error;
@@ -391,7 +406,8 @@ export class RemoteUnit {
   /** The steps before the statement of the next request, or before COMMIT. */
   private head(commit = false): string[] {
     if (this.started && this.refused && this.steps.length === 0 && !commit) return ['ROLLBACK TO os_unit'];
-    const head: string[] = [];
+    // [#32500] The first request also asks what a write can reach (`remote-unit-reads.ts`).
+    const head: string[] = this.started ? [] : [SCHEMA_QUESTION];
     if (this.started) {
       if (this.refused) head.push('ROLLBACK TO os_unit');
       head.push('RELEASE os_unit');
@@ -455,7 +471,10 @@ export class RemoteUnit {
         inner.open = false;
         inner.over();
       }
-      if (step === 'undo' && part.tookIn) this.lost = true;
+      if (step === 'undo') {
+        this.reads.forgetAll();
+        if (part.tookIn) this.lost = true;
+      }
       const at = this.steps.findIndex(([kind, name]) => kind === 'open' && name === part.name);
       // Its opening has not been sent, so nothing was sent in it: the database never hears of it.
       if (at >= 0) this.steps.splice(at);
