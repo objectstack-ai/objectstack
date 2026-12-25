@@ -1224,7 +1224,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
                 <button
                   type="button"
                   onClick={() => removeUrlFilter(field)}
-                  className="ml-0.5 rounded-full hover:bg-muted p-0.5"
+                  className="ms-0.5 rounded-full hover:bg-muted p-0.5"
                   aria-label={t('console.objectData.removeFilter', {
                     defaultValue: 'Remove filter {{field}}',
                     field: fieldName,
@@ -1241,7 +1241,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               type="button"
               variant="ghost"
               size="sm"
-              className="ml-auto h-6 gap-1 px-1.5 text-xs text-muted-foreground"
+              className="ms-auto h-6 gap-1 px-1.5 text-xs text-muted-foreground"
               onClick={handleResetView}
               // Every reset ends here, before the address says so: focus is not held by it meanwhile.
               disabled={conditionsAreSourced || !!toolbarFocus}

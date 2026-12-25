@@ -533,9 +533,9 @@ export function ScreenView({ screen, values, onValueChange, dataSource, objects,
                 </Label>
               </div>
               {helpId && (
-                <p id={helpId} className="text-xs text-muted-foreground ml-6">{f.inlineHelpText}</p>
+                <p id={helpId} className="text-xs text-muted-foreground ms-6">{f.inlineHelpText}</p>
               )}
-              {message && <div className="ml-6">{message}</div>}
+              {message && <div className="ms-6">{message}</div>}
             </div>
           );
         }

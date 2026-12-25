@@ -71,7 +71,7 @@ export function StudioInspector({
   children,
 }: StudioInspectorProps): React.ReactElement {
   return (
-    <aside data-testid={testId} className={cn('flex shrink-0 flex-col overflow-hidden border-l bg-background', width ?? STUDIO_ASIDE_WIDTH, className)}>
+    <aside data-testid={testId} className={cn('flex shrink-0 flex-col overflow-hidden border-s bg-background', width ?? STUDIO_ASIDE_WIDTH, className)}>
       <header className={STUDIO_ASIDE_HEADER}>
         <div className="min-w-0 flex-1">
           <span id={eyebrowId} className={STUDIO_ASIDE_EYEBROW}>
