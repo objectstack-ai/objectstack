@@ -164,7 +164,9 @@ describe('the maximize button (#45624)', () => {
     const row = await screen.findByTestId('stub-row');
     const box = screen.getByRole('dialog');
     expect(box.className).toContain(normal);
-    const drawn = seenProps.mock.calls.length;
+    // A new function on every render of the drill's list.
+    const handed = lastProps()?.onRowsChange;
+    expect(handed).toBeTypeOf('function');
     fireEvent.click(screen.getByRole('button', { name: 'Maximize' }));
     expect(box.className).toContain(large);
     expect(box.className).not.toContain(normal);
@@ -172,8 +174,8 @@ describe('the maximize button (#45624)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restore size' }));
     expect(box.className).toContain(normal);
     expect(screen.getByTestId('stub-row')).toBe(row);
-    // Drawn again, the list would read its records again.
-    expect(seenProps.mock.calls.length).toBe(drawn);
+    // Rendered again, the list would read its records again.
+    expect(lastProps()?.onRowsChange).toBe(handed);
   });
 
   it('opens in its normal size again after it was closed', async () => {
