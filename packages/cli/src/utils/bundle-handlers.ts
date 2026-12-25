@@ -49,7 +49,10 @@ import path from 'node:path';
 import { injectFileScopePlugin, loadTsConfig, tsconfigPathsToRegExp } from 'bundle-require';
 import type { Metafile, OnLoadArgs, OnLoadResult, Plugin, PluginBuild } from 'esbuild';
 import ts from 'typescript';
+import { HookSchema } from '@objectstack/spec/data';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
+import { JobSchema } from '@objectstack/spec/system';
+import { ActionSchema } from '@objectstack/spec/ui';
 import { bodyChecksum } from './body-maps.js';
 import { detectFreeIdentifiers } from './detect-free-identifiers.js';
 import { sandboxRefusalReason, type SandboxRefusalId } from './extract-hook-body.js';
@@ -87,6 +90,12 @@ export interface BundledHandler {
   readonly file: string;
   readonly export: string;
   readonly bytes: number;
+  /** Every file in the bundle, app-relative: the ones the type check judges (`./typecheck-handlers.ts`). */
+  readonly files: readonly string[];
+  /** The type of the `ctx` the slot hands to the function, as TypeScript text. */
+  readonly context: string;
+  /** The definition with its `body`, as the bundled stack holds it. */
+  readonly definition: Readonly<Record<string, unknown>>;
   /** The sha256 of `body.source`, by which its map is found. */
   readonly checksum: string;
   /**
@@ -288,6 +297,7 @@ interface Bundle {
   /** What `body.source` holds. */
   source: string;
   map: string;
+  files: string[];
   warnings: string[];
 }
 
@@ -459,7 +469,8 @@ async function bundleFunction(
     ? [`the bundle is ${kilobytes(bytes)}. A hook runs for every record, and its text is read each time: keep it under `
       + `${kilobytes(HOOK_WARN_BYTES)}. ${largest()}`]
     : [];
-  return { source, map: JSON.stringify(parsedMap), warnings };
+  const files = Object.keys(result.metafile.inputs).filter((input) => input.startsWith('src/')).sort();
+  return { source, map: JSON.stringify(parsedMap), files, warnings };
 }
 
 const kilobytes = (bytes: number): string => `${Math.round((bytes / KB) * 10) / 10} KB`;
@@ -590,20 +601,30 @@ function mapCollection(collection: unknown, each: (item: Definition, key?: strin
   return Object.keys(changes).length > 0 ? copyWith(collection, changes) : collection;
 }
 
-type Visit = (slot: HandlerSlot, item: Definition, name: string, packageIndex: number) => Definition;
+type Visit = (slot: HandlerSlot, item: Definition, name: string, packageIndex: number, object?: string) => Definition;
+
+/** `ctx` of the slot, by the context types of `@objectstack/spec`. An action on no named object may run on any. */
+function contextOf(slot: HandlerSlot, item: Definition, object: unknown = item.objectName): string {
+  if (slot === 'job') return 'JobContext';
+  const names = (value: unknown): string =>
+    [value].flat().map((name) => (name === '*' ? 'string' : `'${String(name).replace(/[\\']/g, '\\$&')}'`)).join(' | ');
+  if (slot === 'action') return `ActionContext<${typeof object === 'string' ? names(object) : 'string'}, any>`;
+  return `HookContext<${names(item.object)}, ${names(item.events)}>`;
+}
 
 /** Replace the hook, action and job definitions of a stack, in each place a stack or a package holds them. */
 function mapDefinitions(config: Definition, visit: Visit): Definition {
   const mapBody = (body: Definition, packageIndex: number): Definition => {
     const changes: Definition = {};
     const set = (key: string, next: unknown): void => { if (next !== body[key]) changes[key] = next; };
-    const each = (slot: HandlerSlot, where = '') => (item: Definition, key?: string): Definition =>
-      visit(slot, item, `"${String(item.name ?? key ?? '(no name)')}"${where}`, packageIndex);
+    const each = (slot: HandlerSlot, object?: string) => (item: Definition, key?: string): Definition =>
+      visit(slot, item, `"${String(item.name ?? key ?? '(no name)')}"${object === undefined ? '' : ` of object "${object}"`}`,
+        packageIndex, object);
     set('hooks', mapCollection(body.hooks, each('hook')));
     set('jobs', mapCollection(body.jobs, each('job')));
     set('actions', mapCollection(body.actions, each('action')));
     set('objects', mapCollection(body.objects, (object, key) => {
-      const actions = mapCollection(object.actions, each('action', ` of object "${String(object.name ?? key)}"`));
+      const actions = mapCollection(object.actions, each('action', String(object.name ?? key)));
       return actions === object.actions ? object : copyWith(object, { actions });
     }));
     return Object.keys(changes).length > 0 ? copyWith(body, changes) : body;
@@ -649,6 +670,21 @@ export function unbundledHandlers(config: unknown): string[] {
   return [...found];
 }
 
+const DEFINITION_SCHEMAS = { hook: HookSchema, action: ActionSchema, job: JobSchema };
+
+/**
+ * What the schemas say about the bodies that bundling wrote: a refusal code or
+ * a text key the definition does not declare, a write the platform keeps to
+ * itself. `os build` and `os validate` parse the whole stack after bundling and
+ * hear it there; `os serve` does not, and asks here.
+ */
+export function bundledBodyProblems(bundled: readonly BundledHandler[]): string[] {
+  return bundled.flatMap(({ slot, name, definition }) =>
+    (DEFINITION_SCHEMAS[slot].safeParse(definition).error?.issues ?? [])
+      .filter((issue) => issue.path[0] === 'body')
+      .map((issue) => `${slot} ${name}: ${issue.message}`));
+}
+
 /**
  * Bundle every `handler` function of the new form in `config`. Answers the
  * config itself, the same object, when it has none.
@@ -661,16 +697,16 @@ export async function bundleHandlers(
   if (!isRecord(config)) return { config, bundling: NOTHING_BUNDLED };
 
   /** One definition object, wherever the stack repeats it (a package's body and the flattened list share it). */
-  interface Found { slot: HandlerSlot; item: Definition; name: string; packages: Set<number> }
+  interface Found { slot: HandlerSlot; item: Definition; name: string; object?: string; packages: Set<number> }
   const found = new Map<Definition, Found>();
   /** Hooks of the older form whose function stands in `logic/`: most likely a forgotten `capabilities`. */
   const older = new Map<Definition, string>();
-  mapDefinitions(config, (slot, item, name, packageIndex) => {
+  mapDefinitions(config, (slot, item, name, packageIndex, object) => {
     if (!namesHandlerFunction(slot, item)) {
       if (slot === 'hook' && item.body === undefined && logicExports.has(item.handler)) older.set(item, name);
       return item;
     }
-    const entry = found.get(item) ?? { slot, item, name, packages: new Set<number>() };
+    const entry = found.get(item) ?? { slot, item, name, object, packages: new Set<number>() };
     if (packageIndex >= 0) entry.packages.add(packageIndex);
     found.set(item, entry);
     return item;
@@ -722,7 +758,7 @@ export async function bundleHandlers(
     });
   }
 
-  await Promise.all([...found.values()].map(async ({ slot, item, name, packages: inPackages }) => {
+  await Promise.all([...found.values()].map(async ({ slot, item, name, object, packages: inPackages }) => {
     const from = logicExports.get(item.handler);
     const file = from ? appRelative(root, from.file) as string : undefined;
     const who = describe(slot, name, from);
@@ -751,7 +787,7 @@ export async function bundleHandlers(
       return;
     }
     try {
-      const { source, map, warnings: remarks } = await bundleFunction(root, from, slot, capabilities as string[], aliases);
+      const { source, map, files, warnings: remarks } = await bundleFunction(root, from, slot, capabilities as string[], aliases);
       const { timeoutMs } = item;
       const body = {
         language: 'js',
@@ -760,8 +796,12 @@ export async function bundleHandlers(
         // A job's limit is the job's own key, and its body refuses a second one.
         ...(slot !== 'job' && timeoutMs !== undefined ? { timeoutMs } : {}),
       };
-      replaced.set(item, copyWith(item, { body }, ['handler', 'capabilities', ...(slot === 'action' ? ['timeoutMs'] : [])]));
-      bundled.push({ slot, name, file, export: from.name, bytes: Buffer.byteLength(source, 'utf8'), checksum: bodyChecksum(source), map });
+      const definition = copyWith(item, { body }, ['handler', 'capabilities', ...(slot === 'action' ? ['timeoutMs'] : [])]);
+      replaced.set(item, definition);
+      bundled.push({
+        slot, name, file, export: from.name, bytes: Buffer.byteLength(source, 'utf8'), checksum: bodyChecksum(source),
+        files, context: contextOf(slot, item, object), definition, map,
+      });
       for (const remark of remarks) warnings.push({ slot, name, message: `${who}: ${remark}` });
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;

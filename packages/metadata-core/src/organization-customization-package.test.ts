@@ -157,8 +157,8 @@ describe('organizationCustomizationManifestRefusal, export shape: a real export 
 });
 
 describe('organizationCustomizationTypeRefusalMessage: the type gate (merge question 18)', () => {
-    it('positions, permission sets and views are admitted', () => {
-        for (const type of ['position', 'permission', 'view']) {
+    it('positions, permission sets, views and object extensions are admitted', () => {
+        for (const type of ['position', 'permission', 'view', 'object_extension']) {
             for (const verb of ['save', 'publish', 'install', 'rollback'] as const) {
                 expect(organizationCustomizationTypeRefusalMessage(type, 'x', verb), `${type} ${verb}`).toBeUndefined();
             }
@@ -168,7 +168,7 @@ describe('organizationCustomizationTypeRefusalMessage: the type gate (merge ques
     it('any other type is refused with the type, the name, the package and the admitted types', () => {
         const message = organizationCustomizationTypeRefusalMessage('dashboard', 'all_accounts', 'save');
         expect(message).toContain("Cannot save dashboard 'all_accounts' into package 'com.objectstack.organization-customization'");
-        expect(message).toContain('takes positions, permission sets and views only (types `position`, `permission`, `view`)');
+        expect(message).toContain('takes positions, permission sets, views and object extensions only (types `position`, `permission`, `view`, `object_extension`)');
         expect(message).toMatch(/Nothing was written\.$/);
     });
 

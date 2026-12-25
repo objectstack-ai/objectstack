@@ -57,6 +57,8 @@
  * missing/!deployed endpoint degrades to no widget rather than a broken one.
  */
 import * as React from 'react';
+import type { PlatformLocaleTag } from '@objectstack/spec/system';
+import { resolveBuiltInLanguage } from '@object-ui/i18n';
 import { AI_CREDIT_SOURCES, type AiCreditSource } from './aiCreditSources.js';
 import { createAiUsageStore, type AiUsageSnapshot } from './aiUsageStore.js';
 
@@ -106,13 +108,12 @@ export interface AiUsageBreakdown {
   dataChat: number | null;
 }
 
-/** One sentence or label in each of the four languages the cloud endpoint writes. */
-export interface AiUsageCopy {
-  en: string;
-  zh: string;
-  ja: string;
-  es: string;
-}
+/**
+ * One sentence or label in the languages the server wrote it in, keyed by the
+ * platform locale table's tags (`zh-Hans`, never the `zh` or `zh-CN` it may be
+ * sent under). English is always there: it is the last fallback.
+ */
+export type AiUsageCopy = { en: string } & Partial<Record<PlatformLocaleTag, string>>;
 
 /**
  * The organization's AI credit balance (cloud#5832), in credits. Never a token
@@ -241,13 +242,22 @@ function isBreakdown(v: unknown): v is AiUsageBreakdown {
   return isFractionOrNull(b.build) && isFractionOrNull(b.dataChat);
 }
 
-/** The copy, taken to exactly its four languages; null when `v` is not one. */
+/**
+ * The copy, one sentence per platform language; null when `v` has no English.
+ * A key is read through the platform's read aliases (`zh`, `zh-CN` → `zh-Hans`,
+ * `ja-JP` → `ja`); one that names no platform language, or holds no string, is
+ * only absent. Sent under both spellings, the platform's own tag wins.
+ */
 function readCopy(v: unknown): AiUsageCopy | null {
   if (!v || typeof v !== 'object') return null;
-  const n = v as Record<string, unknown>;
-  if (typeof n.en !== 'string' || typeof n.zh !== 'string' || typeof n.ja !== 'string' || typeof n.es !== 'string')
-    return null;
-  return { en: n.en, zh: n.zh, ja: n.ja, es: n.es };
+  const out: Partial<Record<PlatformLocaleTag, string>> = {};
+  for (const [key, text] of Object.entries(v)) {
+    if (typeof text !== 'string') continue;
+    const tag = resolveBuiltInLanguage(key) as PlatformLocaleTag | null;
+    if (tag && (key === tag || out[tag] === undefined)) out[tag] = text;
+  }
+  const { en } = out;
+  return en === undefined ? null : { ...out, en };
 }
 
 function isHttpUrl(v: unknown): v is string {

@@ -1609,6 +1609,16 @@ export interface DataTableSchema extends BaseSchema {
    */
   onColumnHide?: (columnKey: string) => void;
   /**
+   * "Filter by this column" in the column menu (objectstack#43834): the action
+   * for a column, by its `accessorKey`, or `undefined` for one the host offers
+   * no filter on, whose menu then has no such entry.
+   *
+   * RUNTIME SLOT, as {@link onColumnHide} is: the zod twin refuses the key by
+   * name. Called by `renderers/complex/data-table.tsx`; supplied by
+   * `ObjectGrid` (`@object-ui/plugin-grid`) from its `onColumnFilter` prop.
+   */
+  onColumnFilter?: (columnKey: string) => (() => void) | undefined;
+  /**
    * Enable inline cell editing
    * When true, a selected cell opens its editor on double-click, Enter, F2 or
    * typing, and each committed cell saves at once through {@link onRowSave}.

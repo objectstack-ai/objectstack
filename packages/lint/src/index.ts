@@ -1301,6 +1301,7 @@ export {
 export { BODY_UPDATE_FIELDS_AS_OPTIONS } from './validate-body-update-options.js';
 export { BODY_DELETE_OPTIONS_INVALID } from './validate-body-delete-options.js';
 export { BODY_UNRUNNABLE_WRITE } from './validate-body-unrunnable-writes.js';
+export { HOOK_ASYNC_RESULT_WRITE } from './validate-async-hook-result-writes.js';
 // [#38690] The sandbox's gate census the capability rule judges by, exported so
 // the CLI's hook-body extractor pins its inference against this table itself
 // rather than a copy: the rule judges a lowered body, so every gate it reads

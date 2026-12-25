@@ -36,8 +36,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "مصدر الطلب — `flow:<flowName|nodeId>` للموافقات التي تقودها العُقد"
       },
       process_package: {
-        label: "Source Package",
-        help: "The app the flow that opened this request comes from. Filled in by the platform; empty for flows created here."
+        label: "التطبيق المصدر",
+        help: "التطبيق الذي يأتي منه التدفق الذي فتح هذا الطلب. تملؤه المنصة؛ ويكون فارغًا للتدفقات المنشأة هنا."
       },
       process_label: {
         label: "التدفق",
@@ -432,12 +432,23 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "إنهاء التفويض",
+        successMessage: "ينتهي التفويض الآن في الوقت الذي حددته.",
+        params: {
+          valid_until: {
+            helpText: "يجب أن يكون وقت الانتهاء الجديد أسبق من الحالي. لإزالة تفويض لم يبدأ بعد، احذفه."
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."
+        message: "يجب أن يكون «صالح حتى» بعد «صالح من». يسري التفويض من «صالح من» إلى ما قبل «صالح حتى»، ولذلك فإن الفترة التي تنتهي عند بدايتها أو قبلها لا تعيد توجيه أي موافقة أبدًا. اترك أحدهما فارغًا لفترة غير محدودة."
       },
       delegate_not_delegator: {
-        message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+        message: "يجب أن يكون المفوَّض شخصًا غير المفوِّض. ينقل التفويض موافقاتك إلى مستخدم آخر أثناء غيابك، ولذلك فإن تعيين نفسك مفوَّضًا لا يعيد توجيه أي موافقة أبدًا."
       }
     }
   },

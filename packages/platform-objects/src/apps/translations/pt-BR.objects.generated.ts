@@ -861,7 +861,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Sair da organização",
-        confirmText: "Sair desta organização? Você perderá o acesso ao sistema e aos membros dela.",
+        confirmText: "Sair desta organização? Você perderá o acesso ao sistema e aos membros dela. Suas chaves de API, seus links de calendário e seus aplicativos conectados nesta organização param de funcionar definitivamente: se entrar de novo, você precisará configurá-los novamente.",
         successMessage: "Você saiu da organização"
       }
     },
@@ -982,7 +982,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Remover membro",
-        confirmText: "Remover este membro da organização? Ele perderá o acesso a todos os recursos da organização.",
+        confirmText: "Remover este membro da organização? Ele perderá o acesso a todos os recursos da organização. As chaves de API, os links de calendário e os aplicativos conectados dele nesta organização param de funcionar definitivamente: se for adicionado de novo, ele precisará configurá-los novamente.",
         successMessage: "Membro removido"
       },
       transfer_ownership: {
@@ -1398,7 +1398,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Atribuição principal",
-        help: "Quando o usuário está em várias unidades de negócios, isto marca a unidade canônica para relatórios."
+        help: "A unidade de negócios principal da pessoa; cada pessoa tem no máximo uma por organização. A primeira unidade de negócios em que a pessoa entra na organização é a principal. Ao ativar aqui, ela é desativada nas outras unidades de negócios da pessoa nessa organização."
       },
       effective_from: {
         label: "Vigente desde",
@@ -4050,6 +4050,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Motivo da falha"
       },
+      error_code: {
+        label: "Código da falha",
+        help: "Código ao lado do motivo da falha, definido quando a importação foi interrompida (IMPORT_JOB_INTERRUPTED)"
+      },
       results: {
         label: "Resultados por linha (amostra)",
         help: "Amostra limitada de resultados por linha (falhas primeiro) para a interface"
@@ -4981,6 +4985,37 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "Carregada em",
         help: "Quando o carregador de seed registrou esta chave pela primeira vez nesta organização."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Recibo de gravação",
+    pluralLabel: "Recibos de gravação",
+    description: "Indica se uma gravação foi armazenada, uma linha por gravação: se for enviada de novo com a mesma chave, a resposta vem daqui e nada é armazenado duas vezes. O usuário na chave é aquele cujas permissões autorizam a escrita: o dono de uma chave de API ou a pessoa por quem um agente atua.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Hash da organização, do usuário e da chave da gravação."
+      },
+      state: {
+        label: "Situação",
+        help: "Indica se a gravação foi armazenada.",
+        options: {
+          done: "Armazenada",
+          void: "Não armazenada"
+        }
+      },
+      fingerprint: {
+        label: "Impressão digital",
+        help: "Hash do que foi enviado. A mesma chave com outro conteúdo é recusada."
+      },
+      result: {
+        label: "Resultado",
+        help: "Os registros gravados, por objeto, ID e ação, em JSON. Sem valores de campos."
+      },
+      created_at: {
+        label: "Criado em",
+        help: "Quando a gravação começou."
       }
     }
   },
