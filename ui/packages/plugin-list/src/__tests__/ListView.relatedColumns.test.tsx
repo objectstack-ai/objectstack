@@ -117,6 +117,39 @@ describe('a list with columns of the related record', () => {
     expect(screen.queryByText('Account › Industry')).toBeNull();
   });
 
+  describe('whose field the related object no longer has', () => {
+    const columns = [{ field: 'name' }, { field: 'account.segment' }, { field: 'account.segment_code', label: 'Segment' }, { field: 'account.industry' }];
+    const openFieldList = async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Hide fields/ }));
+      await screen.findByText('Deal', { selector: 'label, label *' });
+    };
+
+    it('says so to a reader who may edit the list, in the header and the field list, and lets them hide it', async () => {
+      mount({ schema: { columns }, perms: member({ systemPermissions: ['manage_metadata'] }) });
+      const gone = 'Account › Segment (field no longer exists)';
+      await waitFor(() => expect(headers()).toEqual(['Deal', gone, 'Segment (field no longer exists)', 'Account › Industry']));
+      await openFieldList();
+      fireEvent.click(screen.getByText(gone, { selector: 'label, label *' }));
+      await waitFor(() => expect(headers()).toEqual(['Deal', 'Segment (field no longer exists)', 'Account › Industry']));
+    });
+
+    it.each([
+      ['no capability', []],
+      ['Setup alone, whose holder is served every field but cannot edit the list', ['setup.access']],
+    ])('draws no such column for a reader with %s, and names none in the field list', async (_who, systemPermissions) => {
+      mount({ schema: { columns }, perms: member({ systemPermissions }) });
+      await waitFor(() => expect(headers()).toEqual(['Deal', 'Account › Industry']));
+      await openFieldList();
+      expect(screen.queryByText(/Segment/)).toBeNull();
+    });
+
+    it('leaves the column empty and says nothing when the server reports no capabilities', async () => {
+      mount({ schema: { columns } });
+      await screen.findByText('Retail');
+      expect(headers()).toEqual(['Deal', 'Account › Segment', 'Segment', 'Account › Industry']);
+    });
+  });
+
   it('reads its rows again when a related record is saved', async () => {
     let rows: unknown[] = ROWS;
     mount({ dataSource: dataSourceOf(() => rows) });
@@ -128,10 +161,10 @@ describe('a list with columns of the related record', () => {
 });
 
 describe('the rows of a list block', () => {
-  function Rows({ capped }: { capped: boolean }) {
+  function Rows({ capped, columns = COLUMNS }: { capped: boolean; columns?: Array<{ field: string; label?: string }> }) {
     const [dataSource] = React.useState(dataSourceOf);
-    const { relatedColumn } = useRelatedColumns({ dataSource: dataSource as never, objectName: 'deal', fields: DEAL_FIELDS as never, columns: COLUMNS });
-    const shared = { rows: ROWS, fields: COLUMNS, objectName: 'deal', objectDef: { fields: DEAL_FIELDS }, relatedColumn };
+    const { relatedColumn } = useRelatedColumns({ dataSource: dataSource as never, objectName: 'deal', fields: DEAL_FIELDS as never, columns });
+    const shared = { rows: ROWS, fields: columns, objectName: 'deal', objectDef: { fields: DEAL_FIELDS }, relatedColumn };
     return capped ? <ListViewCappedRows {...shared} total={3} /> : <ListViewCompactRows {...shared} />;
   }
 
@@ -141,6 +174,16 @@ describe('the rows of a list block', () => {
     expect(headers()).toEqual(['Deal', 'Account › Industry', 'Account › Rating']);
     const cells = screen.getAllByTestId('list-capped-row').map((row) => within(row).getAllByRole('cell').slice(1).map((td) => td.textContent));
     expect(cells).toEqual([['Retail', 'A'], ['No access', 'No access'], ['', '']]);
+  });
+
+  it('the capped table says that a field is gone, under the view\'s own label too, to a reader who may edit the list', async () => {
+    const columns = [{ field: 'name' }, { field: 'account.segment' }, { field: 'account.segment_code', label: 'Segment' }];
+    render(
+      <MePermissionsProvider initialPermissions={member({ systemPermissions: ['manage_metadata'] })}>
+        <Rows capped columns={columns} />
+      </MePermissionsProvider>,
+    );
+    await waitFor(() => expect(headers()).toEqual(['Deal', 'Account › Segment (field no longer exists)', 'Segment (field no longer exists)']));
   });
 
   it('the compact rows say a refused record and draw nothing for no record', async () => {

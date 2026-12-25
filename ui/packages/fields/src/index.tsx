@@ -4885,6 +4885,8 @@ export {
   resolveActionParam,
   resolveActionParams,
   resolveParamWidgetType,
+  borrowedFieldSettings,
+  missingParamOwners,
   withKnownObjects,
   RESOLVED_ONLY_PARAM_KEYS,
 } from './resolveActionParams.js';
