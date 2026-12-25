@@ -24,7 +24,8 @@ type Row = Record<string, unknown>;
 const asked: Record<string, Array<string | null>> = { '/changed': [], '/all': [], '/busy': [] };
 let hold: ((answer: () => void) => void) | undefined;
 const at = (day: number) => new Date(Date.UTC(2026, 0, day)).toISOString();
-const SOURCE = [1, 2, 3].map((n) => ({ id: `o${n}`, name: `Order ${n}`, updated_at: at(n) }));
+const order = (n: number) => ({ id: `o${n}`, name: `Order ${n}`, updated_at: at(n) });
+const SOURCE = [1, 2, 3].map(order);
 
 let upstream: Server;
 let stack: VerifyStack;
@@ -143,18 +144,19 @@ describe('the rows of one sync are purged, and another sync fills the same objec
     await run('pair_busy_first');
     await run('pair_busy_second');
     let answer!: () => void;
+    SOURCE.push(order(4));
     const reached = new Promise<void>((resolve) => { hold = (go) => { answer = go; resolve(); }; });
     const reading = await start('pair_busy_first');
     await reached;
     await purge('pair_busy', 'second');
     answer();
-    // It had asked for what changed since o3, so o3 is all it can write.
-    expect(await ended(reading)).toMatchObject({ created_count: 1, holds_position: false });
-    expect(await keys('pair_busy')).toEqual(['o3']);
+    // It had asked for what changed since o3, so the first two are not in its answer.
+    expect(await ended(reading)).toMatchObject({ created_count: 2, holds_position: false });
+    expect(await keys('pair_busy')).toEqual(['o3', 'o4']);
 
     asked['/busy'] = [];
     await run('pair_busy_first');
     expect(asked['/busy']).toEqual([null]);
-    expect(await keys('pair_busy')).toEqual(ALL);
+    expect(await keys('pair_busy')).toEqual([...ALL, 'o4']);
   }, 60_000);
 });

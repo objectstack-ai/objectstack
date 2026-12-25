@@ -306,24 +306,25 @@ function declareCell(cell: Cell): void {
         });
 
         it('connector: a pull that was reading while another mapping\'s rows were purged does not hold the position it reached', async () => {
-            const [a, b] = [1, 2].map((ms) => ({ no: `K${ms}`, amount: 1, updated_at: at(ms) }));
+            const [a, b, c] = [1, 2, 3].map((ms) => ({ no: `K${ms}`, amount: 1, updated_at: at(ms) }));
             const h = await rig(cell, CONNECTOR({ watermark: { field: 'updated_at', param: 'since' }, deletePolicy: 'ignore' }));
             h.state.answers = [[a, b], [a, b]];
             await h.pull();
             await h.pull('orders_again');
             let answer!: (rows: Rec[]) => void;
-            h.state.answers = [new Promise((resolve) => { answer = resolve; }), [a, b], [b]];
+            h.state.answers = [new Promise((resolve) => { answer = resolve; }), [a, b, c], [c]];
             const reading = h.pull();
             await vi.waitFor(() => expect(h.state.asked.length).toBe(3));
             expect((await h.purge('orders_again')).purged_count).toBe(2);
-            answer([b]);
+            // A record changed since: the pull has a position to commit.
+            answer([b, c]);
             await reading;
-            expect(Object.keys(await h.copies())).toEqual(['K2']);
+            expect(Object.keys(await h.copies())).toEqual(['K2', 'K3']);
             await h.pull();
-            expect(Object.keys(await h.copies())).toEqual(['K1', 'K2']);
+            expect(Object.keys(await h.copies())).toEqual(['K1', 'K2', 'K3']);
             await h.pull();
             // The one that was reading, the one after it from the start, and the next from the position again.
-            expect(h.state.asked.slice(2).map((input) => input.query?.since)).toEqual([at(2), undefined, at(2)]);
+            expect(h.state.asked.slice(2).map((input) => input.query?.since)).toEqual([at(2), undefined, at(3)]);
         });
 
         it('connector: the position is stored and sent, and a full pull marks what the answer left out', async () => {
