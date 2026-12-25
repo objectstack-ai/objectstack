@@ -31,6 +31,7 @@ import { DEFAULT_DATASOURCE_NAME, type DatasourceConnectionState } from './datas
 // admin service so every by-name door answers an unknown name alike.
 import { datasourceNotFoundError } from './datasource-admin-service.js';
 import { withRefusalDetails } from './datasource-refusal.js';
+import { fieldsWithDigits, newDigitLimits } from './external-import-digits.js';
 import { labelOfRemote, remoteColumnNames, remoteTableName, toFieldName, toLabel } from './remote-names.js';
 import { commentTextTs, propertyKeyTs, quoteTs } from './ts-source-text.js';
 import {
@@ -71,7 +72,7 @@ export interface ObjectLike {
     columnMap?: Record<string, string>;
     ignoreColumns?: string[];
   };
-  fields?: Record<string, { type?: string; required?: boolean }>;
+  fields?: Record<string, { type?: string; required?: boolean; precision?: number; scale?: number }>;
 }
 
 export interface Logger {
@@ -606,6 +607,8 @@ function numberDigits(column: IntrospectedColumn, dialect: SqlDialect | undefine
   const precision = column.numericPrecision ?? (spelled ? Number(spelled[1]) : undefined);
   const scale = column.numericScale ?? (spelled ? Number(spelled[2]) : undefined);
   if (precision === undefined || scale === undefined) return undefined;
+  // SQLite keeps any spelling, `decimal(0,0)` too, and a field declares at least one digit.
+  if (precision < 1) return undefined;
   // PostgreSQL admits a scale from -1000 to 1000 and Oracle up to 127, which a field cannot declare.
   return scale < 0 || scale > MAX_FIELD_SCALE ? undefined : { precision, scale };
 }
@@ -1655,14 +1658,19 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       ...(draft.definition.external as NonNullable<ObjectLike['external']>),
       ...(opts.writable ? { writable: true } : {}),
     };
+    // [#45055] An import stores its columns' digits; a draft only names them.
+    const fields = fieldsWithDigits(draft);
     const definition: Record<string, unknown> = {
       ...draft.definition,
       name,
       // The draft's own label, unless the caller asked for another name.
       ...(opts.name === undefined || name === draft.name ? {} : { label: labelForOverride(name, landingNamespace.namespace) }),
       external,
+      fields,
       ...(opts.organizationScope === 'shared' ? { tenancy: { enabled: false } } : {}),
     };
+    const columns = this.findBoundTable(schema, external.remoteName!, external.remoteSchema)?.columns ?? [];
+    const review = [...draft.review, ...newDigitLimits(refreshed?.fields, fields, columns, external.columnMap)];
 
     await this.assertImportKeepsBinding(schema, datasource, name, external);
 
@@ -1670,11 +1678,11 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     await this.config.persistObject(name, definition, landing.packageId);
     this.logger?.info?.(`importObject: persisted '${name}' from ${datasource}.${remoteName}`, {
       writable: opts.writable === true,
-      review: draft.review.length,
+      review: review.length,
       package: landing.packageId ?? null,
     });
 
-    return { name, definition, review: draft.review };
+    return { name, definition, review };
   }
 
   /**
