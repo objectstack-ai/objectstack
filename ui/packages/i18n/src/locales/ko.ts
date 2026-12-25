@@ -5823,6 +5823,20 @@ const ko = {
       revertAction: '되돌리기',
       reverted: '되돌렸습니다 — 변경이 취소되었습니다.',
       revertFailed: '되돌리기 실패',
+      revertPartial: '되돌리기가 완료되지 않았습니다. 되돌림: {{reverted}}. 되돌리지 못함: {{failed}}.',
+      revertedKept: '되돌렸습니다 — 이후의 편집은 유지했습니다.',
+      keptAll: '되돌린 항목이 없습니다 — 이후의 편집은 유지했습니다.',
+      changedSince: {
+        title: '이후 변경이 사라질 수 있음',
+        description:
+          '이 항목들은 이 단계 이후에 변경되었거나 변경 여부를 알 수 없습니다. 되돌리면 단계 이전의 내용으로 돌아가고 이후의 변경이 있으면 사라집니다.',
+        edited: '편집됨',
+        deleted: '삭제됨',
+        recreated: '삭제 후 다시 생성됨',
+        unknown: '변경 여부를 알 수 없음',
+        replace: '모두 되돌리기',
+        keep: '이후의 편집 유지',
+      },
       revertUnavailable:
         '커밋 저장소에 일시적으로 연결할 수 없습니다 — 되돌리기가 적용되지 않았을 수 있습니다. 이 기록을 다시 열어 확인한 후 재시도하세요.',
     },

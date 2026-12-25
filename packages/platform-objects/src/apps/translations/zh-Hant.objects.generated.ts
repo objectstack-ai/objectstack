@@ -5019,7 +5019,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "組織、使用者與儲存鍵的雜湊值。"
+        help: "帶呼叫方的鍵時：組織、使用者與該鍵的雜湊值；否則為隨機 ID。"
       },
       state: {
         label: "狀態",
@@ -5039,7 +5039,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "建立時間",
-        help: "該次儲存開始的時間。"
+        help: "該列寫入的時間。"
       }
     }
   },
