@@ -807,6 +807,7 @@ const de = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Kein Zugriff",
+      fieldGone: "{{column}} (Feld existiert nicht mehr)",
       sortUnsupported: "Sortieren nach einem verknüpften Feld wird noch nicht unterstützt",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source

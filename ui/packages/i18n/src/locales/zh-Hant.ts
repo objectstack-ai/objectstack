@@ -783,6 +783,7 @@ const zhHant = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: '無權檢視',
+      fieldGone: '{{column}}（欄位已不存在）',
       sortUnsupported: '關聯欄位暫不支援',
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source

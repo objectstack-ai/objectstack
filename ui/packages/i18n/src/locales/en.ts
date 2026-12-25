@@ -1070,6 +1070,7 @@ const en = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: 'No access',
+      fieldGone: '{{column}} (field no longer exists)',
       sortUnsupported: 'Sorting by a related field isn\'t supported yet',
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source

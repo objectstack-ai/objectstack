@@ -807,6 +807,7 @@ const ko = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "조회 권한 없음",
+      fieldGone: "{{column}}(필드가 더 이상 없음)",
       sortUnsupported: "관련 필드로 정렬하는 기능은 아직 지원되지 않습니다",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source

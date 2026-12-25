@@ -820,6 +820,7 @@ const fr = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Accès refusé",
+      fieldGone: "{{column}} (ce champ n’existe plus)",
       sortUnsupported: "Le tri par un champ associé n’est pas encore pris en charge",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source

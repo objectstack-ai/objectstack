@@ -865,6 +865,7 @@ const ar = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "لا صلاحية للعرض",
+      fieldGone: "{{column}} (لم يعد الحقل موجودًا)",
       sortUnsupported: "الفرز حسب حقل مرتبط غير مدعوم بعد",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source

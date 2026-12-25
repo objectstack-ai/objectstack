@@ -807,6 +807,7 @@ const ja = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "閲覧権限がありません",
+      fieldGone: "{{column}}（項目はもう存在しません）",
       sortUnsupported: "関連項目での並べ替えはまだサポートされていません",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
