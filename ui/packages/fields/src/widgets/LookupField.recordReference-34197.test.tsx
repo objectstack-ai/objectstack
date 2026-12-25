@@ -169,6 +169,36 @@ describe('LookupField — { $record } lookupFilters values (#34197)', () => {
     ]);
   });
 
+  it('in a line grid cell the hop is read on the first open, said as loading, and an open picker asks again for another value (objectstack#44929)', async () => {
+    const answers = new Map<string, (row: unknown) => void>();
+    const ds = {
+      ...makeDataSource(),
+      findOne: vi.fn((_object: string, id: string) => new Promise((resolve) => { answers.set(id, resolve); })),
+    } as any;
+    const field = formField(
+      [{ field: 'cb_market', operator: 'eq', value: { $record: 'account.cb_market' } }],
+      { account: { type: 'lookup', reference: 'account' } },
+    );
+    const at = (account: string) => (
+      <LookupField compact field={field} value={undefined} onChange={vi.fn()} dataSource={ds} dependentValues={{ account }} />
+    );
+    const { rerender } = render(at('a1'));
+    await act(async () => { await Promise.resolve(); });
+    expect(ds.findOne).not.toHaveBeenCalled();
+
+    await openPopover();
+    expect(screen.getByTestId('lookup-loading')).toBeInTheDocument();
+    expect(candidateFilters(ds)).toEqual([]);
+    await act(async () => { answers.get('a1')!({ id: 'a1', cb_market: 'm1' }); });
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+    expect(screen.queryByTestId('lookup-loading')).toBeNull();
+
+    rerender(at('a2'));
+    expect(screen.getByTestId('lookup-loading')).toBeInTheDocument();
+    await act(async () => { answers.get('a2')!({ id: 'a2', cb_market: 'm2' }); });
+    await waitFor(() => expect(candidateFilters(ds)).toEqual([{ cb_market: 'm1' }, { cb_market: 'm2' }]));
+  });
+
   it('sends orEmpty as an $or with a null match on the same column', async () => {
     const ds = makeDataSource();
     render(

@@ -232,6 +232,9 @@ export async function introspectColumns(this: Pick<IntrospectionHost, 'introspec
       type = info.type?.toLowerCase() || 'string';
     } else {
       type = jsonColumns?.has(colName) ? 'json' : info.type || 'string';
+      // [#43516] The width tells a uuid kept as bytes, `binary(16)`, from other
+      // bytes, and the type matrix reads only the type.
+      if (this.isMysql && type === 'binary' && info.maxLength) type = `binary(${info.maxLength})`;
     }
 
     if (info.maxLength) {

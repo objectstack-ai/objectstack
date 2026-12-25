@@ -2901,7 +2901,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           const byId = new Map(rows.map((row, i) => [ids[i], row]));
           refused = (answer.errors ?? []).flatMap((rowError) => {
             const record = byId.get(String(rowError.id));
-            return record ? [{ record, err: rowError.error }] : [];
+            return record ? [{ record, err: declaredUserMessage(rowError) ?? rowError.error }] : [];
           });
         }
       } catch (err) {

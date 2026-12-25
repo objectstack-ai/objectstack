@@ -15,6 +15,10 @@
  *    `{{ name }}` and as `{{ payload.name }}`;
  *  - the name, description and variable descriptions render from the bundle
  *    in each of its languages, translated, never the English fallback.
+ *
+ * [#45075] And the notice itself, as core emits it, rendered by this service:
+ * on a deployment that defaults to Chinese, over an object authored in English,
+ * each reader reads the object's name in the language of the sentence.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
@@ -30,6 +34,7 @@ import {
     createMemoryI18n,
 } from '@objectstack/core';
 import { MessagingService, type EmitInput } from './messaging-service.js';
+import { NotificationTextRenderer, type NotificationTextKeys } from './notification-text.js';
 import { interpolate } from './template-renderer.js';
 import { MessagingTranslations } from './translations/index.js';
 
@@ -141,5 +146,31 @@ describe('the Change Owner topic the registry describes', () => {
                 for (const [i, v] of d.variables.entries()) expect(t!.variables![i]!.description, `${locale} ${v.name}`).not.toBe(v.description.fallback);
             }
         }
+    });
+});
+
+describe('[#45075] the Change Owner notice on a deployment that defaults to Chinese', () => {
+    it('names an object authored in English in the language each new owner reads', async () => {
+        const ql = await boot();
+        const emitted: EmitInput[] = [];
+        const messaging = { emit: async (input: EmitInput) => { emitted.push(input); return { delivered: 1, enqueued: 0 }; } };
+        await changeRecordOwner(ql as any, 'lead', 'l1', { ownerId: 'u_next' }, CALLER, { notify: true, messaging });
+        await changeRecordsOwner(ql as any, 'lead', ['l2', 'l3'], { ownerId: 'u_next' }, CALLER, { notify: true, messaging });
+
+        const i18n = createMemoryI18n();
+        for (const [locale, data] of Object.entries(MessagingTranslations)) i18n.loadTranslations(locale, data as Record<string, unknown>);
+        // The object is written in English and translated to Chinese: there is no `en` row.
+        i18n.loadTranslations('zh-CN', { objects: { lead: { label: '线索' } } });
+        i18n.setDefaultLocale('zh-CN');
+        i18n.setFallbackLocale('zh-CN');
+        // The in-memory service declares no `getFallbackLocale()`; the file-backed one does.
+        const service = Object.assign(i18n, { getFallbackLocale: (): string | undefined => 'zh-CN' });
+        const renderer = new NotificationTextRenderer({ getData: () => ql as any, getI18n: () => service as any });
+        const titlesIn = (locale: string) => emitted.map((e) => renderer.render(
+            e.keyedText as NotificationTextKeys, { title: String(e.payload!.title), body: '' }, locale,
+        ).title);
+
+        expect(titlesIn('en')).toEqual(['You are now the owner of this Lead record', 'You are now the owner of 2 Lead records']);
+        expect(titlesIn('zh-CN')).toEqual(['您现在是这条线索记录的负责人', '您现在是 2 条线索记录的负责人']);
     });
 });

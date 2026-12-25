@@ -1006,6 +1006,9 @@ const de = {
     groupBy: "Gruppieren nach",
     export: "Exportieren",
     exportAs: "Exportieren als {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "Der Export braucht eine eigene Berechtigung. Sie können sie in einem Berechtigungssatz aktivieren.",
+    openPermissionSets: "Berechtigungssätze öffnen",
     color: "Farbe",
     rowColor: "Zeilenfarbe",
     colorByField: "Nach Feld einfärben",
@@ -6091,6 +6094,7 @@ const de = {
     saveAndContinue: 'Speichern und fortfahren',
     nextStep: 'Gespeichert — nächster Schritt',
     completed: 'Flow „{{flow}}“ abgeschlossen',
+    waiting: 'Flow „{{flow}}“ ist noch nicht abgeschlossen. Er wartet und läuft nach dem Ende der Wartezeit weiter.',
     alreadySubmitted: 'Ihre vorherige Eingabe wurde übernommen. Der Flow ist zu diesem Schritt weitergegangen.',
     noLongerWaiting: 'Dieser Schritt wurde möglicherweise bereits verarbeitet. Schließen Sie diesen Dialog und prüfen Sie den Datensatz, bevor Sie es erneut versuchen.',
     savedRecordHidden: 'Ihr Datensatz wurde gespeichert, aber Sie haben keinen Zugriff darauf. Der Flow kann daher nicht fortgesetzt werden. Wenden Sie sich an Ihren Administrator.',

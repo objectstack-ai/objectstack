@@ -1686,8 +1686,17 @@ export interface BulkWriteRowError {
    * `string`, per the record-id rule on {@link DataSource}.
    */
   id: string;
-  /** Why it failed, as the server reported it, in human-readable form. */
+  /**
+   * Why it failed: the server's whole message, which may lead with a machine
+   * code. This is the text to keep in a record of the run, such as an error CSV.
+   */
   error: string;
+  /**
+   * The words the server marked for the end user (`ApiErrorSchema.userMessage`),
+   * verbatim and already in the reader's language. Set only when the refusal
+   * carried them; a surface shows this in place of `error`.
+   */
+  userMessage?: string;
 }
 
 /**

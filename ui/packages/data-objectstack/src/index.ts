@@ -38,7 +38,7 @@ import { isFilterAST, parseFilterAST } from '@objectstack/spec/browser-safe';
 // and `ValueDataSource` read these same two functions, so the rule-entry form
 // below cannot judge a different set than the `$` dialect beside it.
 import { isRefusedTextComparand, textComparandRefusalReason } from '@objectstack/spec/browser-safe';
-import type { ApiError, BatchUpdateResponse, ValidateDataIssue } from '@objectstack/spec/api';
+import type { BatchUpdateResponse, ValidateDataIssue } from '@objectstack/spec/api';
 import { DATASET_QUERY_BATCH_MAX_QUERIES } from '@objectstack/spec/browser-safe';
 // #40029: both helpers are zod-free and served by the browser-safe entry, so
 // this first-load reader no longer pulls the kernel and system barrels.
@@ -97,6 +97,7 @@ import {
   emulateBatchTransaction,
   normalizeSchemaReferenceKeys,
   isApiAccessDeniedError,
+  declaredUserMessage,
   type DatasetDrillRange,
   newRepeatableSave,
   SaveNotConfirmedError,
@@ -2085,47 +2086,6 @@ export function isConcurrentUpdateError(error: unknown): error is ConcurrentUpda
 }
 
 /**
- * The one declared key this boundary carries, anchored to the contract rather
- * than to a string literal: `ApiError` is `z.input<typeof ApiErrorSchema>` in
- * `@objectstack/spec`, so a rename there fails this file at compile time
- * instead of silently going quiet. The same anchor `@object-ui/react`'s
- * reader uses.
- */
-type MarkedRefusal = Pick<ApiError, 'userMessage'>;
-
-/**
- * Lift the producer's user-facing marking off a client error.
- *
- * `userMessage` (`ApiErrorSchema.userMessage`, objectstack `79c46da90`) is the opt-in
- * channel an application author sets at throw time to say "this text is for
- * the end user". The contract states it **status-agnostic** — not a 403
- * special case, any refusal status may carry it — so this read is
- * deliberately gated on neither a status nor a code.
- *
- * Read from the same two places, under the same declared key, as the shared
- * reader `declaredUserMessage` in `@object-ui/react`: the error itself
- * (`@objectstack/client` lifts a marked body onto `err.userMessage`, from
- * either wire dialect) and `details`, which the client falls back to the WHOLE
- * response body — the identical pair the `fields[]` read below uses. The
- * predicate (non-empty after trimming, returned untrimmed) matches that reader
- * exactly, so a marking that survives this boundary is one the surface accepts.
- *
- * Deliberately not imported from `@object-ui/react`: that package depends on
- * THIS one, so the symbol cannot travel in this direction. The key is anchored
- * to the contract type rather than to either copy of the predicate.
- */
-function liftUserMessage(
-  e: Record<string, unknown>,
-  details: Record<string, unknown>,
-): MarkedRefusal['userMessage'] | null {
-  if (typeof e.userMessage === 'string' && e.userMessage.trim()) return e.userMessage;
-  if (typeof details.userMessage === 'string' && details.userMessage.trim()) {
-    return details.userMessage;
-  }
-  return null;
-}
-
-/**
  * Convert any error thrown by the upstream client into a typed error when we
  * recognise its shape. Returns the original error untouched otherwise, so
  * callers can simply `throw normaliseClientError(err)` from their catch blocks.
@@ -2137,7 +2097,7 @@ function liftUserMessage(
  *     instead of showing one undirected toast.
  *
  * Both re-wraps preserve the producer's `userMessage` marking (see
- * {@link liftUserMessage}). Re-wrapping used to drop it, which made the
+ * {@link declaredUserMessage}). Re-wrapping used to drop it, which made the
  * marking unreadable at every surface downstream of this boundary — nothing
  * threw, the typed error was otherwise correct, and the user simply got a
  * generic string.
@@ -2151,7 +2111,7 @@ export function normaliseClientError(error: unknown): unknown {
   const details = (e.details ?? {}) as Record<string, unknown>;
   // Status-agnostic on purpose: lifted before either branch decides a shape,
   // so a 400 and a 409 carry the marking identically.
-  const userMessage = liftUserMessage(e, details);
+  const userMessage = declaredUserMessage(error);
 
   if (e.code === 'VALIDATION_FAILED' || e.name === 'ValidationError') {
     const rawFields = Array.isArray(details.fields)
@@ -3644,10 +3604,12 @@ function refuseUnsentUploadOptions(
   );
 }
 
-/** The message of a rejection, after the client error is normalised. */
-function rowErrorMessage(err: unknown): string {
+/** One row's rejection, after the client error is normalised, as its entry in a bulk result. */
+function rowErrorFrom(id: string, err: unknown): BulkWriteRowError {
   const normalised = normaliseClientError(err);
-  return normalised instanceof Error ? normalised.message : String(normalised);
+  const error = normalised instanceof Error ? normalised.message : String(normalised);
+  const userMessage = declaredUserMessage(normalised);
+  return userMessage === null ? { id, error } : { id, error, userMessage };
 }
 
 /**
@@ -3668,6 +3630,10 @@ function rowErrorMessage(err: unknown): string {
  * `errors` (the caller reports it as an unattributed failure), and one with
  * no `errors[]` — `deleteMany`'s "matched, and not removed" outcome — gets a
  * generic reason naming the verb.
+ *
+ * `error` keeps the server's whole message. When a reason also carries words
+ * marked for the end user (`errors[].userMessage`), the entry's `userMessage`
+ * holds them; of several reasons, an unmarked one reads as its message there.
  *
  * Shapes other than the response object keep their historical reading: a
  * bare array is a count of rows written, and no body (`deleteMany` used to
@@ -3691,10 +3657,15 @@ function bulkWriteResultFrom(
           ? row.id
           : undefined;
     if (id === undefined) continue;
-    const reasons = (row.errors ?? [])
-      .map((e) => e?.message)
-      .filter((m): m is string => typeof m === 'string' && m.trim() !== '');
-    errors.push({ id, error: reasons.length > 0 ? reasons.join('; ') : `Record was not ${verb}` });
+    const text = (m: unknown): m is string => typeof m === 'string' && m.trim() !== '';
+    const refusals = row.errors ?? [];
+    const reasons = refusals.map((e) => e?.message).filter(text);
+    const error = reasons.length > 0 ? reasons.join('; ') : `Record was not ${verb}`;
+    errors.push(
+      refusals.some((e) => declaredUserMessage(e) !== null)
+        ? { id, error, userMessage: refusals.map((e) => declaredUserMessage(e) ?? e?.message).filter(text).join('; ') }
+        : { id, error },
+    );
   }
   const succeeded =
     typeof body.succeeded === 'number' ? body.succeeded : requested.length - errors.length;
@@ -5385,7 +5356,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         succeeded++;
       } catch (err) {
         // continueOnError semantics — the run goes on, the reason is kept.
-        errors.push({ id, error: rowErrorMessage(err) });
+        errors.push(rowErrorFrom(id, err));
       }
     }
     return emitBulk({ succeeded, errors });
@@ -5437,7 +5408,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         succeeded++;
       } catch (err) {
         // continueOnError semantics — the run goes on, the reason is kept.
-        errors.push({ id, error: rowErrorMessage(err) });
+        errors.push(rowErrorFrom(id, err));
       }
     }
     return emitBulk({ succeeded, errors });
