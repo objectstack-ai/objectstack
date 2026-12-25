@@ -531,7 +531,7 @@ export function ObjectActionsPanel({
     <button
       ref={headerNewRef}
       type="button"
-      className="ml-auto inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted"
+      className="ms-auto inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted"
     >
       <Plus className="h-3 w-3" /> {t('engine.studio.new', locale)}
       <ChevronDown className="h-3 w-3 text-muted-foreground" />

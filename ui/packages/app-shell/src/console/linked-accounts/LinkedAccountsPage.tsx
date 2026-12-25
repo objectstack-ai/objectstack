@@ -315,7 +315,7 @@ function LinkedAccountsPageBody() {
                     </div>
                     <p className="text-sm text-muted-foreground">{t('linkedAccounts.passwordHint', { email })}</p>
                   </div>
-                  <span className="flex basis-full items-center gap-1 pl-[3.25rem] text-xs text-muted-foreground sm:basis-auto sm:pl-0">
+                  <span className="flex basis-full items-center gap-1 ps-[3.25rem] text-xs text-muted-foreground sm:basis-auto sm:ps-0">
                     <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                     {t('linkedAccounts.passwordNotUnlinkable')}
                   </span>
