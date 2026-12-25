@@ -53,6 +53,7 @@ import { GRID_FIELD_RETIRED_KEYS, type GridFieldMetadata, type GridFieldRetiredK
 import { SchemaRendererContext, usePrintPage } from '@object-ui/react';
 import { GridUnitCell, unitCodeFieldOf } from './GridUnitCell.js';
 import { gridNumberStored, gridNumberText, gridNumberTyped, withoutResidue } from './gridNumber.js';
+import { GridObjectValue, objectPaperText, objectTypeOf } from './GridObjectValue.js';
 import { PAPER_FRAME_ATTRIBUTE, paperSheet, staysWhole } from './gridPaper.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { useAdornmentInset } from '../adornmentInset.js';
@@ -572,9 +573,11 @@ export type GridFieldWidgetProps = FieldWidgetComponentProps<Row[]> & {
    *  so the master-detail host that holds the header and the child schema
    *  hands it over. A column it does not name is in the tenant currency. */
   columnCurrencies?: ColumnCurrencies;
-  /** The child field definition behind each `currency` column, by column
-   *  name (objectstack#36249): a grid column carries no `currencyConfig`, so
-   *  the host that holds the child schema hands the definitions over. A pick
+  /** The child field definition behind each `currency` column, and each column
+   *  over a field that stores an object (objectstack#45162, `GridObjectValue`),
+   *  by column name (objectstack#36249): a grid column carries no
+   *  `currencyConfig` and no type for an address, so the host that holds the
+   *  child schema hands the definitions over. A pick
    *  copies an amount into a column only in the same currency, and a column
    *  named here is in its definition's currency (a `fixed` code, or the code
    *  a sibling field on the line holds), read as the record form reads it.
@@ -839,7 +842,8 @@ function GridFieldBody({
   /**
    * The read-only face of a cell that is not text (objectstack#36043): people
    * by name, a rating as its stars, a unit code by its unit's name
-   * (objectstack#44333; `row` picks the organization's own unit); `null` for
+   * (objectstack#44333; `row` picks the organization's own unit), an object as
+   * a list draws it (objectstack#45162); `null` for
    * every other cell, which reads through `displayText`. Shared by the
    * read-only table and list mode.
    */
@@ -853,7 +857,8 @@ function GridFieldBody({
     if (c.type === 'rating') {
       return <RatingField value={Number(value)} onChange={() => {}} readonly field={{ type: 'rating', max: ratingMax(c) } as any} />;
     }
-    return null;
+    const objectType = objectTypeOf(c, value, columnFields);
+    return objectType ? <GridObjectValue c={c} type={objectType} value={value} defs={columnFields} /> : null;
   };
   const cellIdBase = React.useId();
   const onPaper = usePrintPage() !== null;
@@ -1335,13 +1340,16 @@ function GridFieldBody({
     // table fits its frame (objectstack#44908, `gridPaper.ts`).
     const paper = onPaper
       ? paperSheet(cellIdBase, columns.map((c, i) => ({
-          whole: staysWhole(c),
+          whole: staysWhole(c) || objectTypeOf(c, null, columnFields) === 'location',
           heading: c.label || c.name,
           cells: [
-            ...rows.map((row) =>
-              c.type === 'lookup' || c.type === 'user' || unitCodeFieldOf(c)
+            ...rows.map((row) => {
+              const objectType = objectTypeOf(c, row[c.name], columnFields);
+              if (objectType && !isEmptyCell(row[c.name])) return objectPaperText(objectType, row[c.name], displayLocale);
+              return c.type === 'lookup' || c.type === 'user' || unitCodeFieldOf(c)
                 ? isEmptyCell(row[c.name]) ? '' : null
-                : cellText(c, row[c.name])),
+                : cellText(c, row[c.name]);
+            }),
             ...(showTotal && i === totalColIndex ? [totalText] : []),
           ],
         })))
@@ -1541,6 +1549,15 @@ function GridFieldBody({
         >
           {displayText(c, val, displayLocale, currencyOf(c))}
         </span>
+      );
+    }
+    // No editor of the grid takes an object apart, and a text box over one
+    // stores what is typed over the whole object (objectstack#45162).
+    if (objectTypeOf(c, val, columnFields)) {
+      return (
+        <div className={cn('px-2 text-sm', isEmptyCell(val) ? 'text-muted-foreground' : 'text-foreground')} data-object-value={c.name}>
+          {readOnlyFace(c, val, row) ?? '—'}
+        </div>
       );
     }
     if (c.type === 'lookup') {
