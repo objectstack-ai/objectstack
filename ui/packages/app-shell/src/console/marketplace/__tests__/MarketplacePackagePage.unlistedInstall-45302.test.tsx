@@ -16,7 +16,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const route = vi.hoisted(() => ({ packageId: 'com.acme.repairs' }));
 
@@ -48,6 +48,7 @@ vi.mock('../../../components/SuggestedBindingsPanel', () => ({ SuggestedBindings
 import '@objectstack/formula/eval-permissions';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 import { MarketplacePackagePage } from '../MarketplacePackagePage';
+import { forgetSampleData, sampleDataNotice } from '../sampleDataNotice';
 
 const LEDGER = '/api/v1/marketplace/install-local';
 const ENTRY = {
@@ -72,7 +73,7 @@ let served: Record<string, Answer | Promise<Answer>> = {};
 let calls: string[] = [];
 
 /** Boot a runtime with a marketplace, whose catalog answers 404 for every package unless `answers` says otherwise. */
-async function boot(answers: Record<string, Answer | Promise<Answer>> = {}) {
+async function boot(answers: Record<string, Answer | Promise<Answer>> = {}, marketplace = true) {
   resetRuntimeConfigForTesting();
   served = {
     'GET /api/v1/runtime/config': {
@@ -80,7 +81,7 @@ async function boot(answers: Record<string, Answer | Promise<Answer>> = {}) {
       body: {
         cloudUrl: 'https://cloud.test',
         singleEnvironment: true,
-        features: { installLocal: true, marketplace: true, aiStudio: true, autoPublishAiBuilds: true },
+        features: { installLocal: true, marketplace, aiStudio: true, autoPublishAiBuilds: true },
         branding: { productName: 'ObjectOS', productShortName: 'ObjectOS' },
       },
     },
@@ -109,6 +110,7 @@ const openMenu = () => {
 beforeEach(() => { route.packageId = 'com.acme.repairs'; });
 afterEach(() => {
   cleanup();
+  forgetSampleData(ENTRY.manifestId);
   vi.unstubAllGlobals();
   resetRuntimeConfigForTesting();
 });
@@ -132,11 +134,13 @@ describe('Details of an installed app the catalog does not list (objectstack#453
   it('offers the sample data actions and Uninstall, and Uninstall removes the app', async () => {
     await boot({
       [`DELETE ${LEDGER}/com.acme.repairs`]: ok({ manifestId: 'com.acme.repairs' }),
+      [`GET ${LEDGER}/com.acme.repairs/sample-data`]: ok({ count: 3 }),
     });
     const asked = vi.fn(() => true);
     vi.stubGlobal('confirm', asked);
     render(<MarketplacePackagePage />);
     await screen.findByRole('heading', { name: 'Repairs' });
+    await waitFor(() => expect(sampleDataNotice(ENTRY.manifestId)).toBeDefined());
     openMenu();
     expect(await screen.findByText('«marketplace.detail.reseedAgain»')).toBeInTheDocument();
     expect(screen.getByText('«marketplace.detail.purgeSampleData»')).toBeInTheDocument();
@@ -146,8 +150,51 @@ describe('Details of an installed app the catalog does not list (objectstack#453
     expect(asked).toHaveBeenCalledTimes(1);
     expect(calls.filter((c) => c.startsWith('DELETE'))).toEqual([`DELETE ${LEDGER}/com.acme.repairs`]);
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Repairs' })).not.toBeInTheDocument());
+    // Nothing is installed to clear the sample data of, so no banner offers it.
+    expect(sampleDataNotice(ENTRY.manifestId)).toBeUndefined();
     // The app is gone because the reader removed it: no failure beside that answer.
     expect(screen.queryByText('«marketplace.load.packageFailed»')).not.toBeInTheDocument();
+  });
+
+  it('never shows the id before the name, and records its sample data under the name', async () => {
+    let answerName: (a: Answer) => void = () => {};
+    await boot({
+      'GET /api/v1/packages/com.acme.repairs': new Promise<Answer>((resolve) => { answerName = resolve; }),
+      [`GET ${LEDGER}/com.acme.repairs/sample-data`]: ok({ count: 3 }),
+    });
+    render(<MarketplacePackagePage />);
+    await waitFor(() => expect(calls).toContain('GET /api/v1/packages/com.acme.repairs'));
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+    answerName(ok(ROW));
+    expect(await screen.findByRole('heading', { name: 'Repairs' })).toBeInTheDocument();
+    // What the banner raised on leaving this page names the app by.
+    await waitFor(() => expect(sampleDataNotice(ENTRY.manifestId)).toMatchObject({ name: 'Repairs', count: 3 }));
+  });
+
+  it('finds the install by the id Installed apps links with, where that is not the manifest id', async () => {
+    route.packageId = 'pkg_repairs';
+    await boot({ [`GET ${LEDGER}`]: ok({ items: [{ ...ENTRY, packageId: 'pkg_repairs' }], total: 1 }) });
+    render(<MarketplacePackagePage />);
+    expect(await screen.findByRole('heading', { name: 'Repairs' })).toBeInTheDocument();
+    expect(screen.getByTestId('marketplace-package-unlisted')).toBeInTheDocument();
+  });
+
+  it('shows a copy this environment holds, by its base', async () => {
+    await boot({
+      [`GET ${LEDGER}`]: ok({ items: [], total: 0 }),
+      'GET /api/v1/cloud-connection/installation': ok({ installed: true, installMode: 'unmanaged', copy: { packageId: 'app.repairs' } }),
+    });
+    render(<MarketplacePackagePage />);
+    expect(await screen.findByTestId('marketplace-installed-as-copy')).toBeInTheDocument();
+    expect(screen.getByTestId('marketplace-package-unlisted')).toBeInTheDocument();
+  });
+
+  it('names the app by its own name where the runtime has no marketplace', async () => {
+    await boot({}, false);
+    render(<MarketplacePackagePage />);
+    expect(await screen.findByRole('heading', { name: 'Repairs' })).toBeInTheDocument();
+    expect(screen.queryByTestId('marketplace-package-unlisted')).not.toBeInTheDocument();
+    expect(calls).not.toContain('GET /api/v1/marketplace/packages/com.acme.repairs');
   });
 
   it('says that the app is disabled', async () => {
@@ -186,20 +233,35 @@ describe('Details of an installed app the catalog does not list (objectstack#453
 });
 
 describe('a package that is in neither place, and a catalog that fails (objectstack#45302)', () => {
-  it('says not found in the console\'s words, and only once both readings answered', async () => {
-    let answerCloud: (a: Answer) => void = () => {};
-    await boot({
-      [`GET ${LEDGER}`]: ok({ items: [], total: 0 }),
-      'GET /api/v1/cloud-connection/installation': new Promise<Answer>((resolve) => { answerCloud = resolve; }),
-    });
+  it.each([
+    ['the ledger', `GET ${LEDGER}`, ok({ items: [], total: 0 }), 'GET /api/v1/cloud-connection/installation', ok({ installed: false })],
+    ['the cloud', 'GET /api/v1/cloud-connection/installation', ok({ installed: false }), `GET ${LEDGER}`, ok({ items: [], total: 0 })],
+  ])('says not found in the console\'s words, and not before %s has answered', async (_name, late, lateAnswer, early, earlyAnswer) => {
+    let answerLate: (a: Answer) => void = () => {};
+    await boot({ [early]: earlyAnswer, [late]: new Promise<Answer>((resolve) => { answerLate = resolve; }) });
     render(<MarketplacePackagePage />);
-    await waitFor(() => expect(calls).toContain('GET /api/v1/cloud-connection/installation'));
-    await waitFor(() => expect(calls).toContain(`GET ${LEDGER}`));
+    await waitFor(() => expect(calls).toEqual(expect.arrayContaining([late, early])));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- the point is that nothing is said while one answer is open
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
     expect(screen.queryByText('«marketplace.load.packageFailed»')).not.toBeInTheDocument();
-    answerCloud(ok({ installed: false }));
+    answerLate(lateAnswer);
     expect(await screen.findByText('«marketplace.load.notFound»')).toBeInTheDocument();
     expect(screen.queryByText('not found')).not.toBeInTheDocument();
     expect(screen.queryByTestId('marketplace-package-unlisted')).not.toBeInTheDocument();
+  });
+
+  it('does not carry the previous package\'s installation over to the next one', async () => {
+    await boot({
+      [`GET ${LEDGER}`]: ok({ items: [], total: 0 }),
+      'GET /api/v1/cloud-connection/installation': ok({ installed: true, installationId: 'ins_1', version: '2.3.0', withSampleData: false }),
+    });
+    const { rerender } = render(<MarketplacePackagePage />);
+    expect(await screen.findByText('«marketplace.detail.installedV 2.3.0»')).toBeInTheDocument();
+    served['GET /api/v1/cloud-connection/installation'] = ok({ installed: false });
+    route.packageId = 'com.acme.nowhere';
+    rerender(<MarketplacePackagePage />);
+    expect(await screen.findByText('«marketplace.load.notFound»')).toBeInTheDocument();
+    expect(screen.queryByText('«marketplace.detail.installedV 2.3.0»')).not.toBeInTheDocument();
   });
 
   it('does not say not found when what is installed here could not be read', async () => {

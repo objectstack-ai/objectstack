@@ -12,3 +12,4 @@ Metadata-protocol: none
 - A package that is neither installed nor in the marketplace still reads as not found, now in the reader's language.
 - When the marketplace fails for another reason, the page keeps that failure and shows the installed app beside it.
 - On a system with no marketplace, the same page names an installed app by its own name instead of its id.
+- After an uninstall from that page, the console no longer offers to clear the app's sample data, which needs the app installed.
