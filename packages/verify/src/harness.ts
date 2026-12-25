@@ -1141,7 +1141,7 @@ async function seedsLanded(kernel: ObjectKernel, label: string): Promise<void> {
   const { context } = kernel as unknown as { context: PluginContext };
   context.logger.warn(
     `[verify] bootStack waits for the seed of ${label} to finish (${writing()} source(s) still writing), `
-      + 'and returns the stack when every row is in.',
+      + 'and returns the stack then.',
   );
   let tick: ReturnType<typeof setInterval> | undefined;
   try {
