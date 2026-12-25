@@ -5,7 +5,7 @@
 
 fix(cli): `os migrate` and `os audit` boot a host whose plugin depends on the sign-in plugin, sign with the host's own signer, and amend a sealed row before a blank clean rewrites it
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 - A plugin of the project config whose `dependencies` name `com.objectstack.auth` no longer ends `os migrate plan` and the other commands that load the config with "Dependency 'com.objectstack.auth' not found". `os serve` starts such a host, and these commands now load it too. They run no sign-in: a plugin that needs the `auth` service in `init()` is told so in one sentence.
