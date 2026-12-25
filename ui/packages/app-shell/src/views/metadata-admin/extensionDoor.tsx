@@ -18,7 +18,7 @@
 
 import * as React from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
-import { customizationBasePackageId } from '@objectstack/spec/browser-safe';
+import { customizationBasePackageId, isOrganizationCustomizationPackage } from '@objectstack/spec/browser-safe';
 import { useCustomizeDoorWalled } from '../studio-design/customizeOverride.js';
 import { STUDIO_ALL_PACKAGES_SEGMENT, studioMetadataTypePath } from '../studio-design/studioAddress.js';
 import { t, tFormat } from './i18n.js';
@@ -59,13 +59,18 @@ export function isMadeOnExtendedItem(type: string): boolean {
 /**
  * The list the door's link opens: the package's own objects or picklists,
  * its base's where the package is a `.custom` pair (the pair holds the
- * extensions, the base what they extend). A package a person writes holds
- * nothing to extend, so there, and where no package is open, the list across
+ * extensions, the base what they extend). The organization customization
+ * package lists the platform objects it extends (objectstack#44452). A package
+ * a person writes holds nothing to extend, so there, and where no package is open, the list across
  * every package.
  */
 export function extensionTargetListPath(type: string, host: Pick<MetadataAreaHost, 'packageId' | 'readOnly'> | null): string | null {
   if (!isMadeOnExtendedItem(type)) return null;
-  const base = customizationBasePackageId(host?.packageId) ?? (host?.readOnly ? host.packageId : null);
+  const base =
+    customizationBasePackageId(host?.packageId) ??
+    (host?.readOnly || (type === 'object_extension' && isOrganizationCustomizationPackage(host?.packageId))
+      ? (host?.packageId ?? null)
+      : null);
   return studioMetadataTypePath(base ?? STUDIO_ALL_PACKAGES_SEGMENT, EXTENSION_DOORS[type].target);
 }
 

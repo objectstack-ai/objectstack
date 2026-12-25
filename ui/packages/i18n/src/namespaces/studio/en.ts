@@ -1811,6 +1811,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.historyActorUnresolved': 'unresolved user',
   'engine.edit.historyActorUnresolvedHint':
     'No user record was found for this id: the user may have been deleted, or you cannot read the user directory.',
+  'engine.edit.historyNote.withPackage': 'Published together with the whole package',
+  'engine.edit.historyNote.rolledBack': 'Rolled back to version {version}',
   // Reorder buttons (used in InspectorShell header)
   'engine.inspector.reorder.up': 'Move up',
   'engine.inspector.reorder.down': 'Move down',
@@ -4326,14 +4328,14 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.overview.technical': 'Technical details',
   'engine.studio.overview.notSet': 'Not set',
   'engine.studio.overview.readOnlySource': '{source}. Read-only: it cannot be changed directly.',
-  'engine.studio.overview.pendingNote': 'Changes here take effect only when you publish them: what the AI assistant drafted, and some of your own saves, such as permission sets.',
+  'engine.studio.overview.pendingNote': 'Changes here take effect only when you publish them: what the AI assistant drafted, and what you saved as a draft. Every other save takes effect at once.',
   'engine.studio.overview.loadFailed': 'Could not read this package: {error}',
   'engine.studio.overview.loading': 'Reading this package…',
   // objectstack#37958 — the header's Export on a package with customizations,
   // and the Publish history tab: the package's publishes, newest first.
   'engine.studio.overview.exportCustomizations': 'Export customizations of {name}',
-  'engine.studio.overview.history.note': 'Every publish of the whole package, newest first. Changes saved live are not listed.',
-  'engine.studio.overview.history.noteCustomizations': 'Every publish of all the customizations of {name}, newest first. Changes saved live are not listed.',
+  'engine.studio.overview.history.note': 'Every publish of the whole package, newest first; changes saved live are not listed. To undo one, open the item from All types, under Advanced, and roll back to an earlier version on its History tab. A dashboard or report that opens in its app has no such tab.',
+  'engine.studio.overview.history.noteCustomizations': 'Every publish of all the customizations of {name}, newest first; changes saved live are not listed. To undo a change to a flow, dashboard or report it came with, open that item, press its “Overrides {name}” mark, then “Restore package original”. To undo a field you added, delete it and save; the values entered in it disappear from the records too.',
   'engine.studio.overview.history.empty': 'Nothing has been published yet.',
   'engine.studio.overview.history.loading': 'Reading the publish history…',
   'engine.studio.overview.history.loadFailed': 'Could not read the publish history: {error}',
@@ -5105,6 +5107,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.widgetPicker.type.funnel': 'Funnel',
   'engine.widgetPicker.type.table': 'Data table',
   'engine.widgetPicker.type.pivot': 'Pivot table',
+  'engine.widgetPicker.newTitle': 'New {type}',
   // ConditionBuilder raw-expression mode (CEL editor, #1582)
   'engine.condition.celLabel': 'CEL expression',
   'engine.condition.advancedHint': 'Advanced expression — Builder only supports simple AND/OR conditions.',
@@ -5229,10 +5232,22 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowRuns.status.paused': 'Paused',
   'engine.flowRuns.status.running': 'Running',
   'engine.flowRuns.status.cancelled': 'Cancelled',
+  'engine.flowRuns.status.pending': 'Queued',
+  'engine.flowRuns.status.timedOut': 'Timed out',
+  'engine.flowRuns.status.retrying': 'Retrying',
+  'engine.flowRuns.status.refused': 'Refused',
+  'engine.flowRuns.status.missed': 'Missed',
+  'engine.flowRuns.stepStatus.success': 'Success',
+  'engine.flowRuns.stepStatus.failure': 'Failed',
+  'engine.flowRuns.stepStatus.skipped': 'Skipped',
   // objectui#10862, slice 4 — an expanded run's id line (the trigger part is
   // appended after a ` · ` separator when the run carries one).
   'engine.flowRuns.runId': 'run {id}',
-  'engine.flowRuns.trigger': 'trigger {type}',
+  'engine.flowRuns.trigger': 'trigger: {type}',
+  'engine.flowRuns.trigger.recordChange': 'Record changed',
+  'engine.flowRuns.trigger.beforeCreate': 'Record before create',
+  'engine.flowRuns.trigger.beforeDelete': 'Record before delete',
+  'engine.flowRuns.trigger.beforeWrite': 'Record before create or update',
   // Flow debug simulator (FlowSimulatorPanel).
   'engine.flowSim.run': 'Run',
   'engine.flowSim.step': 'Step',
