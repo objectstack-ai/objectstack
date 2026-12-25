@@ -130,16 +130,15 @@ const lineReads = (ds: FakeServer): ReadParams[] =>
 /**
  * The parent record and `lines` stored lines have landed (plus the grid's
  * trailing entry row), from the read sent once the detail RESOLVED. The lines
- * are read twice: once on mount, before the child schema has loaded and the
- * sort field is derived, and again once it has; the second read supersedes the
- * first. Waiting for both keeps a pin from reading the first one's rows.
+ * are read only then: before the child schema has loaded, the sort field they
+ * are read by is not known yet (objectstack#44936).
  */
 async function ready(container: HTMLElement, ds: FakeServer, lines: number) {
   await waitFor(() => {
     const ref = container.querySelector('input[name="ref"]') as HTMLInputElement | null;
     expect(ref?.value).toBe('INV-1');
   });
-  await waitFor(() => expect(lineReads(ds).length).toBeGreaterThanOrEqual(2));
+  await waitFor(() => expect(lineReads(ds).length).toBeGreaterThanOrEqual(1));
   await act(async () => {});
   await waitFor(() => expect(descriptions()).toHaveLength(lines));
   await waitFor(() => expect(saveButton().disabled).toBe(false));

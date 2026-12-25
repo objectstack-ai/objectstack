@@ -19,7 +19,8 @@ DDL, the same forms and list views, the same API.
 |:---|:---|
 | You need extra data on an object another package ships (a CRM package's `account`, the platform's `sys_task`) | **Object extension** |
 | You need extra data on Users or Organizations (`sys_user`, `sys_organization`), in a package you ship as code | **Object extension** — who can fill the field in, and how to lock it, is [below](#fields-on-users-and-organizations) |
-| You need extra data on another kernel object (`sys_session`), or on any kernel object from Studio, the draft door or MCP | An object of your own with a lookup to it — a pair's extension of a kernel object is refused, [below](#kernel-objects) |
+| Your administrators need a field on Users or Organizations, without a code package | An object extension in the organization customization package, the field named `<name>__c`, [below](#kernel-objects) |
+| You need extra data on another kernel object (`sys_session`) | An object of your own with a lookup to it — a pair's extension of a kernel object is refused, [below](#kernel-objects) |
 | You need a new business entity of your own | Define your own [object](/docs/data-modeling/objects) |
 | Your deployment needs a field on an object an installed package ships | An object extension in that package's paired `.custom` package, the field named `<name>__c` — [below](#customizing-an-installed-packages-object) |
 | Your deployment needs an installed package's object to be private, or more open, by default | Set it in Setup → Access Overview. The value is stored on the pair's extension, and you do not copy the object — [below](#default-visibility) |
@@ -521,23 +522,61 @@ Which door you write through decides whether an extension of one is accepted:
 | Door | An extension whose `extend` names a kernel object |
 |:---|:---|
 | A package shipped as code, its `objectExtensions` | Registered at boot, like any extension. On `sys_user` and `sys_organization` people can also fill the added fields in, [below](#fields-on-users-and-organizations); on the other sign-in objects only your server code can write them. `os validate`, `os build` and the install door refuse one that would [stop people from signing up](#fields-on-the-sign-in-tables). |
-| An `object_extension` item saved, published or restored at runtime — `PUT /api/v1/meta/object_extension/TARGET?package=ID`, the MCP and AI authoring doors — into a `.custom` pair or any other package | Refused `400 VALIDATION_ERROR` at `extend`. The sentence names the object, its owning package and its scope. |
+| An `object_extension` item saved, published or restored at runtime — `PUT /api/v1/meta/object_extension/TARGET?package=ID`, the MCP and AI authoring doors — into the organization customization package | Accepted for `sys_user` and `sys_organization`, [below](#fields-an-administrator-adds). Refused `400 VALIDATION_ERROR` at `extend` for any other. |
+| The same, into a `.custom` pair or any other package | Refused `400 VALIDATION_ERROR` at `extend`. The sentence names the object, its owning package and its scope, and for `sys_user` and `sys_organization` the package that takes their fields. |
 | Studio's **Add field** on an object of a kernel package | Refused `409 RESOURCE_CONFLICT` when the field is added, before any save: Studio first asks for the package's pair (`POST /api/v1/packages/ID/ensure-customization`), and a kernel package has none. The sentence names the package and its scope. No extension is saved, so the `400` above is never reached. |
+
+**The one exception.** Users and Organizations take fields from the tools that change a running
+environment too, in the organization customization package only,
+[below](#fields-an-administrator-adds).
 
 The business packages the platform delivers are **not** kernel packages: Tasks and Notes
 (`sys_task`, `sys_note`) and Workbench declare scope `project`, so a pair still adds a
 field to a task, like it does to an object an installed app ships.
 
 **When the door refuses.** Keep the data in an object of your own with a lookup to the kernel
-object (a `user` or `lookup` field naming `sys_user`), or ship the field in a package's code.
+object (a `user` or `lookup` field naming `sys_user`), or ship the field in a package's code. A field
+of Users or Organizations can go into the organization customization package.
 
 **A row stored before the refusal** (upgrade entry `object-extension-kernel-object-refused`,
 listed by `os migrate meta --from 18`) is not dropped: it stays served, the boot names it
 in one `error` line (`[metadata_kernel_object_extension]`) with that entry and the way out,
 and its next save, publish or restore is refused. Move its data to an object of your own
 with a lookup, then delete the row. A row in a kernel package's own pair (`KERNEL_ID.custom`,
-which the 18.3.0 ensure door created) is served as it is until the kernel whitelist
-version re-identifies that pair; its line asks for no move.
+which the 18.3.0 ensure door created) stays served as it is; its line asks for no move.
+
+### Fields an administrator adds
+
+`sys_user` and `sys_organization` take fields from the organization customization package
+(`com.objectstack.organization-customization`), the one a deployment keeps its own
+[permission sets, positions and views](/docs/permissions/permission-sets) in. Save an
+`object_extension` into it, then publish:
+
+```bash
+curl -X PUT "$URL/api/v1/meta/object_extension/sys_user?package=com.objectstack.organization-customization&mode=draft" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "extend": "sys_user", "fields": { "employee_number__c": { "type": "text", "label": "Employee number" } } }'
+curl -X POST "$URL/api/v1/meta/object_extension/sys_user/publish?package=com.objectstack.organization-customization" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{}'
+```
+
+It takes what [an installed package's pair](#customizing-an-installed-packages-object) takes: any
+field type, a required field, validation rules, and new labels of the shipped fields in
+`fieldPatches`. Four rules decide the names and the settings:
+
+- A field and a validation rule end in `__c`, and a rule takes no name that a package's rule holds.
+- A setting that would [stop people from signing up](#fields-on-the-sign-in-tables) is refused
+  `400 VALIDATION_ERROR` at the save. A required field needs a default.
+- An expression in a formula, a default or a rule is CEL and names each field it reads, as in
+  `record.email`, and none that the platform marks `internal`: anything else is refused
+  `400 VALIDATION_ERROR` at that place.
+- A roll-up (`summary`) names no column the platform never returns. One that cannot be computed,
+  because its field, a filter key or an operator does not exist or does not fit the field's type,
+  or because its relationship field does not refer to one record of this object, is refused the same way, and
+  so is one that is `unique`: each write of a child record would fail.
+
+The package's export carries the fields to another environment, with the permission sets and
+views that name them.
 
 ### Fields on Users and Organizations
 
@@ -744,7 +783,7 @@ names both:
 
 The server tries validation rules when it starts, with the fields and hooks of every package
 together, on the four objects a sign-up writes: `sys_user`, `sys_account`, `sys_session` and
-`sys_member`. On any other of these objects, such as `sys_organization`, it ignores no rule: one that
+`sys_member`. On any other of these objects, such as `sys_organization`, it tries none: one that
 refuses every new row stays in force until the package is fixed.
 
 A package installed while the server runs has its settings judged at once. Its rules are judged by
@@ -797,7 +836,7 @@ overlay exists it *becomes* the base the extensions fold onto, so extension fiel
 survive a customized object rather than being dropped by it.
 
 <Callout type="warn">
-  One deliberate asymmetry, ruled 2026-08-13: an extension's `label`, `pluralLabel` and
+  One deliberate asymmetry: an extension's `label`, `pluralLabel` and
   `description` apply only while the base still carries the **packaged owner's** value.
   Once a tenant has renamed the object, the extension's packaged default yields and the
   tenant's name stands. A `fieldPatches` key yields the same way, one field (and option)

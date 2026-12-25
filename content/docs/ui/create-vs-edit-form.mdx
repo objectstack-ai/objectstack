@@ -23,7 +23,8 @@ The create form is the edit form minus the fields a create should not ask for, a
 | `readonly` / formula / rollup / autonumber / system-stamped | **never** on create (you can't set it) |
 | `defaultValue` present | self-fills, so it is a good candidate for `showOnCreate: false` |
 | `hidden` | off everywhere by default |
-| `visibleWhen` / `readonlyWhen` / `requiredWhen` | evaluated on create and edit alike |
+| `visibleWhen` / `requiredWhen` | evaluated on create and edit alike |
+| `readonlyWhen` | not judged on create, in a form or on a new line of a line grid; judged on every edit after that |
 | `group` | which section the field belongs to (only once that group is **declared** in `fieldGroups`; see §2) |
 | *declaration order* | the order you write fields in **is** the default order everywhere — there is no `field.order` |
 

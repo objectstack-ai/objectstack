@@ -67,6 +67,30 @@ export interface ObjectDraft {
   definition: Record<string, unknown>;
   /** Rendered TypeScript source for an `*.object.ts` file. */
   source: string;
+  /**
+   * The drafted fields over the remote table's primary key, in column order;
+   * empty when the introspection reported none. For a composite key a driver
+   * may report only the first column, so treat the list as a lower bound.
+   * Where the caller named the key ({@link GenerateDraftOpts.primaryKey}), the
+   * fields over the caller's columns instead. Absent from a producer that does
+   * not read keys.
+   */
+  primaryKey?: string[];
+  /**
+   * By field name, the digits a numeric column declares: 12 and 2 for a
+   * `decimal(12,2)`, a `scale` of 0 for a whole number. Said beside
+   * `definition` and not in it: a field that declares digits refuses a write
+   * that needs more of them, and that is the author's to choose. A field is
+   * absent where its column declares none, or ones a field cannot declare.
+   */
+  digits?: Record<string, { precision?: number; scale: number }>;
+  /**
+   * By field name, a number no value of the column is below, for a 16- or
+   * 32-bit integer column. PostgreSQL refuses a comparison with a number the
+   * column cannot hold, so a caller that filters from the bottom starts here.
+   * For a field that is absent nothing is claimed.
+   */
+  lowest?: Record<string, number>;
   /** Columns whose mapping is lossy or unknown, surfaced for human review. */
   review: Array<{ column: string; remoteType: string; note: string }>;
 }
