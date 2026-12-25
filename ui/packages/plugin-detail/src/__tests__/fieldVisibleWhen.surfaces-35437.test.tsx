@@ -474,7 +474,7 @@ describe('while the record is edited in place, visibleWhen is judged on the valu
     expect(drawn('strip', 'Void Note')).toEqual([]);
   });
 
-  it('CONTROL — with nothing edited the saved record decides, before the edit and after Cancel', async () => {
+  it('with nothing edited the saved record decides, before the edit and after Cancel', async () => {
     mount({ ...ISSUED, status: 'voided', void_reason: 'Wrong buyer' });
     expect(drawn('body', 'Void section', 'Void Reason')).toEqual(['Void section', 'Void Reason']);
     await start();

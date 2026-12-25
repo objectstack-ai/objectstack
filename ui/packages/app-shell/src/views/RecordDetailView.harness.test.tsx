@@ -3144,8 +3144,9 @@ describe('RecordDetailView.recordEditState-35599', () => {
    * `closedStates`: the quote declares a `status` select and closes on the values listed (ADR-0162 D1).
    * `files`: the quote and its line each carry a file field.
    * `submit`: the quote declares an action of the app in its header.
+   * `sentSection`: a section only a quote with the status Sent shows, with a required field, beside a field with that rule of its own.
    */
-  const objectsWith = ({ lineEnable, closedStates, files, submit }: { lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]>; files?: boolean; submit?: boolean } = {}) => [
+  const objectsWith = ({ lineEnable, closedStates, files, submit, sentSection }: { sentSection?: boolean; lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]>; files?: boolean; submit?: boolean } = {}) => [
     {
       name: PARENT,
       label: 'Quote',
@@ -3156,6 +3157,12 @@ describe('RecordDetailView.recordEditState-35599', () => {
         name: { type: 'text', label: 'Name', group: 'basic' },
         summary: { type: 'text', label: 'Summary', group: 'basic' },
         ...(files ? { signed_copy: { type: 'file', label: 'Signed copy', group: 'basic' } } : {}),
+        ...(sentSection
+          ? {
+              sent_note: { type: 'text', label: 'Sent note', group: 'basic', visibleWhen: "record.status == 'sent'" },
+              carrier: { type: 'text', label: 'Carrier', group: 'sending', required: true },
+            }
+          : {}),
         ...(closedStates
           ? {
               status: {
@@ -3176,6 +3183,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
       // field group of the parent names it.
       fieldGroups: [
         { key: 'basic', label: 'Basic' },
+        ...(sentSection ? [{ key: 'sending', label: 'Sending', visibleWhen: "record.status == 'sent'" }] : []),
         { key: 'lines', label: 'Lines', relatedList: 'showcase_line' },
         { key: 'tasks', label: 'Tasks', relatedList: 'showcase_task' },
       ],
@@ -3476,6 +3484,39 @@ describe('RecordDetailView.recordEditState-35599', () => {
     const ops = view.dataSource.batchTransaction.mock.calls[0][0] as Array<Record<string, any>>;
     expect(ops).toHaveLength(5);
     expect(ops[0]).toEqual({ object: PARENT, action: 'update', id: RECORD_ID, data: { summary: 'Second', status: 'sent' } });
+  });
+
+  it('the edited status shows its section at once, filled in and saved with it; changed back, nothing hidden is saved (objectstack#45513)', async () => {
+    const view = renderPage(objectsWith({ closedStates: { status: ['accepted'] }, sentSection: true }));
+    await enterEditState(view);
+    const details = () => view.container.querySelector('[data-record-column="details"]') as HTMLElement;
+    const input = (label: string) => within(details()).queryByRole('textbox', { name: label }) as HTMLInputElement | null;
+    expect(details().textContent).not.toContain('Sending');
+    await pickStatus(view.container, 'Sent');
+    await waitFor(() => expect(details().textContent).toContain('Sending'), { timeout: 5000 });
+    fireEvent.change(input('Carrier')!, { target: { value: 'Post' } });
+    fireEvent.change(input('Sent note')!, { target: { value: 'By hand' } });
+
+    // Changed back: the section and the field are gone, and what was typed is not a change to save.
+    fireEvent.change(input('Carrier')!, { target: { value: '' } });
+    await pickStatus(view.container, 'Draft');
+    await waitFor(() => expect(details().textContent).not.toContain('Sending'), { timeout: 5000 });
+    expect(input('Sent note')).toBeNull();
+    fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+    view.dataSource.batchTransaction.mockRejectedValueOnce(new Error('Not now'));
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    const dataOf = (call: number) => (view.dataSource.batchTransaction.mock.calls[call][0] as Array<Record<string, any>>).find((o) => o.object === PARENT)?.data;
+    expect(dataOf(0)).toEqual({ status: 'draft', summary: 'Second' });
+
+    // Sent again, and filled in: one save carries all of it.
+    await waitFor(() => expect(headerButton('Save')).not.toBeNull(), { timeout: 5000 });
+    await pickStatus(view.container, 'Sent');
+    await waitFor(() => expect(input('Carrier')).not.toBeNull(), { timeout: 5000 });
+    fireEvent.change(input('Carrier')!, { target: { value: 'Courier' } });
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(2), { timeout: 5000 });
+    expect(dataOf(1)).toEqual({ status: 'sent', summary: 'Second', carrier: 'Courier', sent_note: 'By hand' });
   });
 
   it('a save the starting environment did not execute keeps every edit and says it was not submitted (#43218)', async () => {
