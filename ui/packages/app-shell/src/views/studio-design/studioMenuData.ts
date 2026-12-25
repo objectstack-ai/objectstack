@@ -29,6 +29,7 @@ import { customizationBasePackageId, customizationPackageId } from "@objectstack
 import { fetchPackageCustomizations } from "./packageCustomizations-io.js";
 import { fetchListedPackageSummaries } from "./packageSummaryRead.js";
 import { countsWithPairAdditions, countsWithoutOverrides } from "./studioMenuPairCounts.js";
+import { platformObjectCountOf } from "./platformObjects.js";
 import { useMetadataRefreshNonce } from "./useMetadataRefreshNonce.js";
 import {
   STUDIO_MENU_ALWAYS_TYPES,
@@ -285,8 +286,12 @@ export function useStudioMenuTypes(segment: string): StudioMenuData {
       );
     if (ownOverrides && ownOverrides.baseId === baseId)
       return countsWithoutOverrides(countsByType, ownOverrides.overrides);
-    return countsByType;
-  }, [countsByType, pairRead, pairId, ownOverrides, baseId]);
+    // objectstack#44452 — the organization customization package's object list
+    // is the platform's extensible objects, never an object of its own. The
+    // sweep counts the ones it already extends, so the count is not a sum.
+    const platformObjects = platformObjectCountOf(packageId, "object");
+    return platformObjects > 0 ? { ...countsByType, object: platformObjects } : countsByType;
+  }, [countsByType, pairRead, pairId, ownOverrides, baseId, packageId]);
   // objectstack#42003 — a type only the pair holds (an extension type: the
   // pair is where they live) is listed on the base too, as its count is.
   const scopedPackagesByType = React.useMemo(

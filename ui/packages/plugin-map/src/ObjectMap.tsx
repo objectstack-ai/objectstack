@@ -20,7 +20,7 @@
  * - Works with object/value data providers
  */
 
-import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useMemo, useRef, useCallback } from 'react';
 import type { ObjectMapSchema, ObjectMapConfig, DataSource, ViewData } from '@object-ui/types';
 import { ObjectMapConfigSchema } from '@object-ui/types/zod';
 import {
@@ -56,7 +56,7 @@ import {
   type NonGridCeilingResult,
 } from '@object-ui/core';
 import MapGL, { NavigationControl, Marker, Popup } from 'react-map-gl/maplibre';
-import type { MapRef } from 'react-map-gl/maplibre';
+import type { MapRef, ViewState } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   computeMarkerBounds,
@@ -653,6 +653,35 @@ function clusterMarkers(markers: MarkerData[], zoom: number, radius: number = 50
   return clusters;
 }
 
+/** One string for all the words a map is built with, so a change of any of them shows. */
+function wordsKeyOf(words: Record<string, string>): string {
+  return Object.values(words).join('|');
+}
+
+/**
+ * `MapGL` in the reader's language. MapLibre reads its `locale` once, when it
+ * builds the map, so new words need a new map. That map starts from the camera
+ * the last one stood at: switching the language is no reason to lose the place.
+ * The camera is held here, below the `loading` gate, so a new query still
+ * starts from `initialViewState`.
+ */
+function MapInWords({
+  locale,
+  initialViewState,
+  ...props
+}: React.ComponentProps<typeof MapGL> & { locale: Record<string, string> }) {
+  const [camera, setCamera] = useState<ViewState | null>(null);
+  return (
+    <MapGL
+      {...props}
+      key={wordsKeyOf(locale)}
+      locale={locale}
+      initialViewState={camera ?? initialViewState}
+      onMoveEnd={(e) => setCamera(e.viewState)}
+    />
+  );
+}
+
 export const ObjectMap: React.FC<ObjectMapProps> = ({
   schema,
   dataSource,
@@ -688,9 +717,30 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
   const isMobile = useIsMobile();
   const mapRef = useRef<MapRef | null>(null);
   const [userLocation, setUserLocation] = useState<{ lng: number; lat: number } | null>(null);
-  const [geoError, setGeoError] = useState<string | null>(null);
+  // Which way the location request failed. The sentence is chosen at render, so
+  // it follows a language switch.
+  const [geoError, setGeoError] = useState<'unsupported' | 'failed' | null>(null);
   const [geoBusy, setGeoBusy] = useState(false);
   const { t } = useObjectTranslation();
+  // MapLibre writes these words itself (the zoom buttons, the canvas, the
+  // popup's close button), so they go in through its `locale` option.
+  const mapWords: Record<string, string> = {
+    'NavigationControl.ZoomIn': t('gantt.toolbar.zoomIn', { defaultValue: 'Zoom in' }),
+    'NavigationControl.ZoomOut': t('gantt.toolbar.zoomOut', { defaultValue: 'Zoom out' }),
+    'NavigationControl.ResetBearing': t('element.map.resetBearing', { defaultValue: 'Drag to rotate map, click to reset north' }),
+    'AttributionControl.ToggleAttribution': t('element.map.toggleAttribution', { defaultValue: 'Toggle attribution' }),
+    'Map.Title': t('element.map.canvasLabel', { defaultValue: 'Map' }),
+    'Popup.Close': t('element.map.closePopup', { defaultValue: 'Close popup' }),
+  };
+  // A popup closes itself when its map goes away. That is the reader closing it
+  // only while the map speaks the language on screen; when the language is what
+  // changed, the record stays chosen and the new map opens its popup again.
+  const mapWordsKey = wordsKeyOf(mapWords);
+  const wordsOnScreen = useRef(mapWordsKey);
+  useLayoutEffect(() => {
+    wordsOnScreen.current = mapWordsKey;
+  }, [mapWordsKey]);
+  const untitledMarker = t('element.map.untitledMarker', { defaultValue: 'Marker' });
   // Style/tile load failures (bad network, unreachable style server, a tile
   // host the deployment's network blocks) don't throw from react-map-gl — they
   // emit an `error` event. The map left behind is a grey canvas: the markers
@@ -711,7 +761,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
   const showRecordList = !mapCanStart || mapStyleError !== null;
   const requestUserLocation = useCallback(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGeoError('Geolocation is not available in this browser.');
+      setGeoError('unsupported');
       return;
     }
     setGeoBusy(true);
@@ -729,7 +779,10 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
       },
       (err) => {
         setGeoBusy(false);
-        setGeoError(err.message || 'Unable to retrieve location.');
+        // The browser's own message is a debugging text, in English whatever
+        // language the page is in, so it goes to the console and not the map.
+        console.warn('[ObjectMap] Could not read the location:', err.message);
+        setGeoError('failed');
       },
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 60_000 },
     );
@@ -1193,17 +1246,17 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
         // record-key probe that runs when no object definition reached us
         // (inline `value` data never fetches one; see the schema effect above).
         //
-        // `fallback: 'Marker'` keeps this component's own placeholder, but only
+        // `fallback: untitledMarker` keeps this component's own placeholder, but only
         // in the one position where the resolver has nothing left: an id-LESS
         // record. A record WITH an id now reads `Record #<id>`, which beats
-        // `'Marker'` for the reason `'Marker'` was always weak on a map — every
+        // "Marker" for the reason "Marker" was always weak on a map — every
         // marker is a marker, so the word separates none of them, while the id
         // names exactly one record. `fallback` is a declared option of the
         // resolver, so choosing between the two placeholders needs no change to
         // `@object-ui/core`.
         const title = getRecordDisplayName(objectSchema, record, {
           titleField: mapConfig.titleField,
-          fallback: 'Marker',
+          fallback: untitledMarker,
         });
         // The description is derived as a display STRING, once, here
         // (objectui#10456). The popup, the mobile record sheet and the search
@@ -1244,7 +1297,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
     // async fetch AFTER the first paint, and the titles above are resolved
     // from it. Omitting it would leave the first-painted markers titled from
     // a null object definition for the rest of the component's life.
-  }, [data, mapConfig, objectSchema]);
+  }, [data, mapConfig, objectSchema, untitledMarker]);
 
   const selectedMarker = useMemo(() => 
     markers.find(m => m.id === selectedMarkerId),
@@ -1407,7 +1460,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
     return (
       <div className={cn("min-w-0 overflow-hidden", className)}>
         <div className="flex items-center justify-center h-96 bg-muted rounded-lg border">
-          <div className="text-muted-foreground">Loading map...</div>
+          <div className="text-muted-foreground">{t('element.map.loading', { defaultValue: 'Loading map…' })}</div>
         </div>
       </div>
     );
@@ -1445,7 +1498,10 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
     return (
       <div className={cn("min-w-0 overflow-hidden", className)}>
         <div className="flex items-center justify-center h-96 bg-muted rounded-lg border">
-          <div className="text-destructive">Error: {error.message}</div>
+          {/* The calendar's sentence, "Error: <message>"; nothing in it is about a calendar. */}
+          <div className="text-destructive">
+            {t('calendar.loadError', { defaultValue: 'Error: {{message}}', message: error.message })}
+          </div>
         </div>
       </div>
     );
@@ -1499,7 +1555,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search locations…"
+            placeholder={t('element.map.searchPlaceholder', { defaultValue: 'Search locations…' })}
             className="w-full px-3 py-2 text-sm border rounded-md bg-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
@@ -1561,7 +1617,8 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
              </ul>
            </div>
          ) : (
-         <MapGL
+         <MapInWords
+            locale={mapWords}
             ref={(r) => { mapRef.current = r as any; }}
             initialViewState={initialViewState}
             style={{ width: '100%', height: '100%' }}
@@ -1581,7 +1638,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
               onClick={requestUserLocation}
               disabled={geoBusy}
               className="absolute top-2 left-2 z-10 inline-flex items-center justify-center size-9 rounded-md bg-background/95 border shadow-sm hover:bg-background disabled:opacity-50"
-              aria-label="Show my location"
+              aria-label={t('element.map.showMyLocation', { defaultValue: 'Show my location' })}
               data-testid="map-geolocate"
             >
               <span aria-hidden="true">{geoBusy ? '⏳' : '🧭'}</span>
@@ -1591,7 +1648,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
               <Marker longitude={userLocation.lng} latitude={userLocation.lat} anchor="center">
                 <div
                   className="size-3 rounded-full bg-blue-500 ring-4 ring-blue-500/30 shadow"
-                  aria-label="Your location"
+                  aria-label={t('element.map.yourLocation', { defaultValue: 'Your location' })}
                   data-testid="map-user-location"
                 />
               </Marker>
@@ -1623,7 +1680,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
                       width: Math.min(48, 24 + cluster.markers.length * 2),
                       height: Math.min(48, 24 + cluster.markers.length * 2),
                     }}
-                    title={`${cluster.markers.length} markers`}
+                    title={t('element.map.clusterCount', { defaultValue: '{{count}} markers', count: cluster.markers.length })}
                     data-testid="map-cluster"
                   >
                     {cluster.markers.length}
@@ -1652,7 +1709,9 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
                     longitude={selectedMarker.coordinates[0]}
                     latitude={selectedMarker.coordinates[1]}
                     anchor="top"
-                    onClose={() => setSelectedMarkerId(null)}
+                    onClose={() => {
+                      if (wordsOnScreen.current === mapWordsKey) setSelectedMarkerId(null);
+                    }}
                     closeOnClick={false}
                 >
                     <div className="p-2 min-w-[150px] sm:min-w-[200px]">
@@ -1662,16 +1721,16 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
                         )}
                         <div className="mt-2 text-xs flex gap-2">
                              {onEdit && (
-                                <button type="button" className="text-blue-500 hover:underline" onClick={() => onEdit(selectedMarker.data)}>Edit</button>
+                                <button type="button" className="text-blue-500 hover:underline" onClick={() => onEdit(selectedMarker.data)}>{t('common.edit', { defaultValue: 'Edit' })}</button>
                              )}
                              {onDelete && (
-                                <button type="button" className="text-red-500 hover:underline" onClick={() => onDelete(selectedMarker.data)}>Delete</button>
+                                <button type="button" className="text-red-500 hover:underline" onClick={() => onDelete(selectedMarker.data)}>{t('common.delete', { defaultValue: 'Delete' })}</button>
                              )}
                         </div>
                     </div>
                 </Popup>
             )}
-         </MapGL>
+         </MapInWords>
          )}
          {/* Mobile UX (round 3) — bottom-sheet record card replaces the
              Popup on small viewports for a native-feeling mobile pattern. */}
@@ -1679,7 +1738,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
            <div
              className="absolute inset-x-0 bottom-0 z-30 bg-background border-t shadow-lg rounded-t-2xl p-4 pb-[max(env(safe-area-inset-bottom),1rem)]"
              role="dialog"
-             aria-label="Location details"
+             aria-label={t('element.map.detailsLabel', { defaultValue: 'Location details' })}
              data-testid="map-mobile-record-sheet"
            >
              <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-muted" aria-hidden="true" />
@@ -1694,7 +1753,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
                  type="button"
                  onClick={() => setSelectedMarkerId(null)}
                  className="text-muted-foreground hover:text-foreground text-lg leading-none px-2"
-                 aria-label="Close details"
+                 aria-label={t('element.map.closeDetails', { defaultValue: 'Close details' })}
                  data-testid="map-mobile-record-close"
                >
                  ×
@@ -1705,20 +1764,22 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
                  <button type="button"
                    className="px-3 py-1.5 rounded-md border bg-card hover:bg-accent"
                    onClick={() => onEdit(selectedMarker.data)}
-                 >Edit</button>
+                 >{t('common.edit', { defaultValue: 'Edit' })}</button>
                )}
                {onDelete && (
                  <button type="button"
                    className="px-3 py-1.5 rounded-md border border-destructive/30 text-destructive hover:bg-destructive/10"
                    onClick={() => onDelete(selectedMarker.data)}
-                 >Delete</button>
+                 >{t('common.delete', { defaultValue: 'Delete' })}</button>
                )}
              </div>
            </div>
          )}
          {geoError && (
            <div className="absolute top-2 left-14 right-2 z-10 text-xs px-3 py-1.5 rounded-md bg-destructive/10 text-destructive border border-destructive/30">
-             {geoError}
+             {geoError === 'unsupported'
+               ? t('element.map.geolocationUnavailable', { defaultValue: 'Geolocation is not available in this browser.' })
+               : t('element.map.locationFailed', { defaultValue: 'Unable to retrieve location.' })}
            </div>
          )}
       </div>
@@ -1728,7 +1789,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
           footnote: a muted note directly under the surface it describes. */}
       {rowCeiling && <NonGridRowCeilingNote result={rowCeiling} />}
       {navigation.isOverlay && (
-        <NavigationOverlay {...navigation} title="Location Details">
+        <NavigationOverlay {...navigation} title={t('element.map.detailsTitle', { defaultValue: 'Location Details' })}>
           {(record) => {
             // objectui#13458 — the same payload the grid, tree, kanban, calendar
             // and gantt overlays mount, in place of a raw key/value dump: declared

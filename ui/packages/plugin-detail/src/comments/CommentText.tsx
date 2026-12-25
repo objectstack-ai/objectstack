@@ -144,7 +144,7 @@ export const CommentText: React.FC<CommentTextProps> = ({ text, mentionLabels, i
           ) : (
             <ul key={index} className="my-1">
               {block.items.map((item, at) => (
-                <li key={at} className="ml-4 list-disc">
+                <li key={at} className="ms-4 list-disc">
                   {drawInline(readCommentInline(item), labels)}
                 </li>
               ))}

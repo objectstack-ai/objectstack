@@ -206,12 +206,17 @@ function makeStubEngine() {
     return { engine, rows };
 }
 
+/** [#44031] A served object, for a page whose block must bind one that exists. */
+const servedObject = (name: string) => ({ name, label: name, fields: { name: { type: 'text', label: 'Name' } } });
+
 /**
  * A protocol on the ordinary tenant posture: an environment id AND the default
- * (undeclared ⇒ `'environment'`) authoring channel.
+ * (undeclared ⇒ `'environment'`) authoring channel. `serves` replaces the stub's
+ * object universe.
  */
-function makeProtocol() {
+function makeProtocol(serves?: readonly unknown[]) {
     const { engine, rows } = makeStubEngine();
+    if (serves) engine.registry.listItems = (type: string) => (type === 'object' ? serves : []);
     const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test');
     return { protocol: protocol as any, rows };
 }
@@ -3697,7 +3702,7 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
     }
 
     it('[#28725] a page whose `source` names its picker and whose predicate reads a declared variable saves', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows } = makeProtocol([servedObject('qa_note')]);
 
         await expect(protocol.saveMetaItem({ packageId: TEST_PKG,
             type: 'page', name: 'vars_page', item: referencing('project_picker', "page.picked != ''"),
@@ -3903,7 +3908,7 @@ describe('runtime authoring gate on PAGE writes — a component `data` naming th
 
     it('the control: the same page with the `object` or `value` provider saves, one row', async () => {
         for (const data of [{ provider: 'object', object: 'crm_case' }, { provider: 'value', items: [{ name: 'a' }] }]) {
-            const { protocol, rows } = makeProtocol();
+            const { protocol, rows } = makeProtocol([servedObject('crm_case')]);
             await expect(savePage(protocol, page([block('object-grid', data)]))).resolves.toMatchObject({ success: true });
             expect(activePageRows(rows), JSON.stringify(data)).toHaveLength(1);
         }
@@ -3915,6 +3920,7 @@ describe('runtime authoring gate on PAGE writes — a component `data` naming th
         engine.registry.registerItem = (type: string, item: { name?: unknown }) => {
             registered.push({ type, name: item?.name });
         };
+        engine.registry.listItems = (type: string) => (type === 'object' ? [servedObject('crm_case')] : []);
         const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any;
         const stored = page([block('object-grid', RETIRED_BINDING)]);
         rows.set(keyOf({ type: 'page', name: 'partner_page', organization_id: null, state: 'active' }), {
@@ -5720,11 +5726,14 @@ describe('runtime authoring gate — a page block naming an unknown field (#4403
         }
     });
 
-    it('leaves a block on an object the save cannot see unjudged', async () => {
-        const { protocol } = host();
-        const result = await savePage(protocol, { type: 'object-grid', properties: { objectName: 'other_thing', columns: ['subjcet'] } });
-        expect(result).toMatchObject({ success: true });
-        expect((result.advisories ?? []).filter((a: any) => String(a.rule).startsWith('page-field-'))).toEqual([]);
+    // [#44031] The object is the one finding; its fields are not judged as well.
+    it('refuses a block on an object the save cannot see for that object alone', async () => {
+        const { protocol, rows } = host();
+        const err = await savePage(protocol, { type: 'object-grid', properties: { objectName: 'other_thing', columns: ['subjcet'] } })
+            .catch((e: any) => e);
+        expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expect((err.issues ?? []).map((i: any) => i.rule)).toEqual(['page-object-outside-closure']);
+        expect(activePages(rows)).toEqual([]);
     });
 });
 

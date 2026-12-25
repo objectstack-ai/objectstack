@@ -472,7 +472,7 @@ export function FormToolbar({
     <div data-testid="form-toolbar" className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-6 py-3">
       {leading}
       {hint}
-      {children ? <div className="ml-auto flex items-center gap-1.5">{children}</div> : null}
+      {children ? <div className="ms-auto flex items-center gap-1.5">{children}</div> : null}
     </div>
   );
 }
@@ -801,7 +801,7 @@ function Section({
             count: fieldIds.length,
           })}
         </span>
-        <div className="ml-auto flex items-center gap-0.5">
+        <div className="ms-auto flex items-center gap-0.5">
           {isDeclared && !readOnly && (
             <>
               {/* A boundary arrow says why it is off, on hover, focus and
