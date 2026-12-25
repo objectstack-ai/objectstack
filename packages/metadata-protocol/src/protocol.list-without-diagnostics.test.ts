@@ -62,9 +62,17 @@ const ROWS: Row[] = [
     row('seed', 'opening_stock', { object: 'qa_shipped', records: [{ title: 'one' }] }),
 ];
 
+const matches = (r: Row, where: Row = {}): boolean => Object.entries(where).every(([k, v]) => {
+    if (k.startsWith('$')) throw new Error(`store double: unsupported combinator ${k}`);
+    if (v !== null && typeof v === 'object') {
+        const set = (v as { $in?: unknown }).$in;
+        if (!Array.isArray(set)) throw new Error(`store double: unsupported operator in ${JSON.stringify(v)}`);
+        return set.includes(r[k] ?? null);
+    }
+    return v === undefined || (r[k] ?? null) === (v ?? null);
+});
+
 function make() {
-    const matches = (r: Row, where: Row = {}) => Object.entries(where).every(([k, v]) =>
-        v === undefined || (Array.isArray((v as any)?.$in) ? (v as any).$in.includes(r[k] ?? null) : (r[k] ?? null) === (v ?? null)));
     const engine = {
         manifests: new Map(),
         registry: {
@@ -79,7 +87,11 @@ function make() {
             registerObject: () => undefined,
             applyNavContributions: (app: unknown) => app,
         },
-        find: async (table: string, q: { where?: Row } = {}) => (table === 'sys_metadata' ? ROWS.filter((r) => matches(r, q.where)) : []),
+        find: async (table: string, q: { where?: Row; limit?: number } = {}) => {
+            if (table !== 'sys_metadata') return [];
+            const hits = ROWS.filter((r) => matches(r, q.where));
+            return typeof q.limit === 'number' ? hits.slice(0, q.limit) : hits;
+        },
     };
     return new ObjectStackProtocolImplementation(engine as never, () => new Map() as never);
 }
