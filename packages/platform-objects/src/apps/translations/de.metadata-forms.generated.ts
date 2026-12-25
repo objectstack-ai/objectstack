@@ -911,6 +911,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Maximale Größe",
         helpText: "Maximal zulässige Dateigröße in BYTES (positive ganze Zahl). Wird serverseitig beim Schreiben anhand der gespeicherten Dateigröße durchgesetzt – eine Datei ohne erfasste Größe kann daran nicht scheitern."
       },
+      requiredParts: {
+        label: "Pflichtbestandteile",
+        helpText: "Bestandteile der Adresse, die ausgefüllt sein müssen: Straße, Stadt, Bundesland / Provinz, Postleitzahl, Land. Eine ganz leere Adresse bleibt erlaubt, sofern das Feld kein Pflichtfeld ist. Sobald ein Bestandteil ausgefüllt ist oder wenn das Feld ein Pflichtfeld ist, müssen alle hier gewählten Bestandteile ausgefüllt sein. Nicht gesetzt: Ein beliebiger Bestandteil genügt."
+      },
       accept: {
         label: "Zulässige Typen",
         helpText: "Zulässige Upload-Typen als MIME-Typen, Platzhalter type/* oder Endungen .ext (z. B. image/*, .pdf). Werden der Dateiauswahl angeboten und serverseitig beim Schreiben anhand der gespeicherten Datei erneut geprüft. Nicht gesetzt: jeder Typ."
@@ -3213,7 +3217,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Grundlagen",
-        description: "Identität des Flows und wie er startet."
+        description: "Wie der Flow heißt und wofür er da ist."
       },
       canvas: {
         label: "Arbeitsfläche",

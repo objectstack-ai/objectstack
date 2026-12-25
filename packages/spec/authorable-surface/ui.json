@@ -1175,7 +1175,7 @@
     "ui/PageComponent:aria",
     "ui/PageComponent:className",
     "ui/PageComponent:dataSource",
-    "ui/PageComponent:events",
+    "ui/PageComponent:events [RETIRED]",
     "ui/PageComponent:id",
     "ui/PageComponent:label",
     "ui/PageComponent:properties",

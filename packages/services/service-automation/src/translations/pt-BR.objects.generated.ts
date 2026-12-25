@@ -512,11 +512,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       watermark_from: {
         label: "Lido a partir de",
-        help: "Onde a leitura começou: na posição salva pela última execução que salvou uma. Se não há nenhuma, uma fonte de dados começa em `watermark.start` (sempre, com `full: true`) e um conector lê desde o início da fonte e deixa este campo vazio. Uma data e hora ISO, uma data ISO, um número ou o texto do campo de destino de um conector."
+        help: "Onde a leitura começou: na posição salva pela última execução que salvou uma, menos o trecho que o mapeamento declara para ler de novo (`rereadSeconds` ou `rereadAmount`), se houver. Se não há nenhuma, uma fonte de dados começa em `watermark.start` (sempre, com `full: true`) e um conector lê desde o início da fonte e deixa este campo vazio. Uma data e hora ISO, uma data ISO, um número ou o texto do campo de destino de um conector."
       },
       watermark_committed: {
         label: "Posição de leitura salva",
-        help: "A posição de leitura que esta execução salvou: ao terminar o último intervalo lido ou, em um conector, depois da última página (ali, se o destino é uma data, nunca posterior ao início da leitura). A próxima sincronização do mesmo mapeamento nesta organização começa aqui se a fonte, o campo e o destino forem os mesmos. Vazio se nenhuma foi salva: nenhuma linha foi gravada, foi uma sincronização completa de um conector, o conector parou antes da última página, ou a primeira resposta não trazia a marca de próxima página."
+        help: "A posição de leitura que esta execução salvou: ao terminar o último intervalo lido ou, em um conector, depois da última página (ali, se o destino é uma data, nunca posterior ao início da leitura). A próxima sincronização do mesmo mapeamento nesta organização começa aqui, menos o trecho que o mapeamento declara para ler de novo, se a fonte, o campo e o destino forem os mesmos. Vazio se nenhuma foi salva: nenhuma linha foi gravada, ou só linhas anteriores à posição de onde a leitura foi retomada, foi uma sincronização completa de um conector, o conector parou antes da última página, ou a primeira resposta não trazia a marca de próxima página."
       },
       committed_at: {
         label: "Posição salva em",

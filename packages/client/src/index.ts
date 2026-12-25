@@ -166,6 +166,8 @@ import type {
   // [#35928] The record-update preview's request and its payload.
   RecordUpdateStartsRequest,
   RecordUpdateStartsResponse,
+  ConnectorSourceTrialRequest,
+  ConnectorSourceTrialResponse,
   PurgeSyncedRowsRequest,
   PurgeSyncedRowsResponse,
   RunPullJobRequest,
@@ -6852,6 +6854,23 @@ export class ObjectStackClient {
       },
 
       /**
+       * Test one read of a connector source before a mapping is saved, in your
+       * current organization — `POST /automation/_source-trial`. Needs
+       * `manage_metadata` and `setup.write`. The source is sent reads only, at
+       * most two, and nothing is written. Resolves whenever the source was
+       * asked: `outcome` says how it answered, and `paging.state` whether a
+       * sync could read every page. Throws only when it was not asked.
+       */
+      trialConnectorSource: async (request: ConnectorSourceTrialRequest): Promise<ConnectorSourceTrialResponse['data']> => {
+          const route = this.getRoute('automation');
+          const res = await this.fetch(`${this.baseUrl}${route}/_source-trial`, {
+              method: 'POST',
+              body: JSON.stringify(request),
+          });
+          return this.unwrapResponse(res);
+      },
+
+      /**
        * [ADR-0153 D4] Remove the rows one mapping wrote into a `synced`
        * object, in your current organization — `POST /automation/_sync-purge`.
        * Needs `setup.write`. The rows are removed for good: nothing undoes a
@@ -8889,6 +8908,10 @@ export class ObjectStackClient {
      * restore the fields it updated to their pre-import values. Only jobs that
      * captured an undo log (small, non-dry-run, not yet reverted) are undoable —
      * others return 422. See {@link ImportJobProgress.undoable}.
+     *
+     * An undo that takes longer than about three seconds answers
+     * `success: false, running: true` and goes on in the background: poll
+     * `getImportJobProgress` until `undo.state` is not `running`.
      */
     undoImportJob: async (jobId: string): Promise<UndoImportJobResponse> => {
         const route = this.getRoute('data');

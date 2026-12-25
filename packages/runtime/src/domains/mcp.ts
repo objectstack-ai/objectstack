@@ -9,7 +9,7 @@
  */
 
 import { DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
-import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
+import { pausedRunMembership, pausedRunStoreIsDown } from '../paused-run-organization-admission.js';
 import { isMcpServerEnabled, resolveQueryReadPageCap } from '@objectstack/types';
 import { validationFailureDetails, VALIDATION_FAILED_STATUS } from '../validation-failure.js';
 import { MCP_OAUTH_SCOPES, MCP_OAUTH_SCOPE_DATA_READ, deriveAiFaceName } from '@objectstack/spec/ai';
@@ -69,7 +69,7 @@ import { RUNTIME_OWNED_FIELD_TYPES, SEARCH_COMPANION_FIELD, isVirtualSearchField
 // [#15705] The resume door's one refusal table, shared with
 // `POST /automation/:name/runs/:runId/resume` so the two doors answer one
 // engine result identically.
-import { classifyResumeResult } from './automation.js';
+import { classifyResumeResult, pausedRunStoreDownRefusal } from './automation.js';
 // [ADR-0150 D3/D4, #31696] A flow action's `target` read from the action's own
 // package; a run's flow read off the slot key it carries.
 import { flowHolderForCaller, flowServiceForCaller, runFlowOf, runSlotPackage } from '../flow-slot-view.js';
@@ -2604,6 +2604,12 @@ function notResumableRunMessage(runId: string): string {
     );
 }
 
+/** What the door answers while the paused-run store cannot be read: the REST doors' own answer. */
+function storeDownError(deps: DomainHandlerDeps): Error {
+    const { message, status, details } = pausedRunStoreDownRefusal();
+    return resumeDoorError(deps, message, status, details);
+}
+
 /**
  * [#15705] The MCP `resume_run` door. It continues a paused SCREEN run with
  * the screen's field values, so an agent that got `status: 'paused'` plus a
@@ -2679,10 +2685,9 @@ function notResumableRunMessage(runId: string): string {
  *     field, an object form's saved record) are then read as the caller, as
  *     `run_action` reads a param's: one the caller cannot read is refused
  *     `RECORD_NOT_FOUND` / 404 (`refuseUnreadableScreenInput`). A store that
- *     cannot be read is `STORE_UNAVAILABLE` / 503, thrown by the strict read,
- *     to a caller step 2 admitted. Step 2 reads that store as well (the run,
- *     when this process holds no log of it, and its organization), so in an
- *     outage most callers already have its 404.
+ *     cannot be read is `STORE_UNAVAILABLE` / 503: step 2 reads that store as
+ *     well and answers every caller so, and the strict read here throws it
+ *     when the store fails in between.
  *  6. **Resume.** The signal is built one field at a time and the input is
  *     never spread, as the REST door does (#3801). The engine's answer goes
  *     through {@link classifyResumeResult}, the table both doors share.
@@ -2773,19 +2778,26 @@ export async function resumeActionRun(
     const callerId = typeof ec?.userId === 'string' && ec.userId !== '' ? ec.userId : undefined;
     const run: any = await automation.getRun(runId);
     const trigger = run?.trigger;
+    // While the store cannot be read, `getRun` answers `null` for a run this
+    // process keeps no log of, and the reads below fail: that is the outage,
+    // told to every caller for every id, and never a verdict on the caller.
+    const storeDown = () => pausedRunStoreIsDown(automation, runId, deps.logger);
     if (!run || run.status !== 'paused' || !callerId || trigger?.userId !== callerId) {
-        throw resumeDoorError(deps, notResumableRunMessage(runId), 404);
+        throw await storeDown() ? storeDownError(deps) : resumeDoorError(deps, notResumableRunMessage(runId), 404);
     }
     // [ADR-0093 D8.1] Who continues a run of an organization is a member of it:
     // the same one answer, so nothing about the run is told apart.
-    if (!(await admitsPausedRunOrganization(automation, runId, ec, deps.logger))) {
-        throw resumeDoorError(deps, notResumableRunMessage(runId), 404);
+    const membership = await pausedRunMembership(automation, runId, ec, deps.logger);
+    if (membership !== 'member') {
+        throw membership === 'down' ? storeDownError(deps) : resumeDoorError(deps, notResumableRunMessage(runId), 404);
     }
     // [ADR-0090 D10] A delegated agent resumes only a run that carries its
     // own delegation: the run's stored context is what the resumed segment
     // runs on, and a run the person started herself carries her whole reach.
     const delegatedRefusal = await delegatedResumeRefusal(automation, runId, ec);
-    if (delegatedRefusal) throw resumeDoorError(deps, delegatedRefusal, DELEGATED_RESUME_DENY_STATUS);
+    if (delegatedRefusal) {
+        throw await storeDown() ? storeDownError(deps) : resumeDoorError(deps, delegatedRefusal, DELEGATED_RESUME_DENY_STATUS);
+    }
 
     // ── 3. the flow action that admits it, through run_action's gates ────────
     // [ADR-0150 D4, #31696] A run of a flow name two packages hold carries its

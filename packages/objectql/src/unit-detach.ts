@@ -68,6 +68,7 @@
  */
 
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
+import { runWithoutLockWaitLimit } from '@objectstack/core';
 import { isClosedTrioHandle, trioTransactionScopeOf } from './engine-execute-transactions.js';
 
 /** The unit handles the current run was detached from, accumulated across nested detached runs. */
@@ -108,7 +109,8 @@ export function runOutsideOpenUnits<T>(
   const ambient = txStore?.getStore()?.transaction;
   if (ambient != null) handles.add(ambient);
   if (threaded != null) handles.add(threaded);
-  const run = () => detachedHandles.run(handles, body);
+  // Nobody waits for this work, so the time limit of whoever started it is not its own.
+  const run = () => runWithoutLockWaitLimit(() => detachedHandles.run(handles, body));
   return typeof txStore?.exit === 'function' ? txStore.exit(run) : run();
 }
 

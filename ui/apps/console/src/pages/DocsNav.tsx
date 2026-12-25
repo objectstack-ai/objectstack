@@ -76,7 +76,11 @@ export function DocsNav({
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const searchId = useId();
   const searching = query.trim() !== '';
-  const shownSections = (sections ?? [{ key: '', label: '', books }])
+  const allSections = sections ?? [{ key: '', label: '', books }];
+  // No books at all (none installed, or their list not read): there is nothing
+  // to filter, so the column says nothing about articles.
+  const hasBooks = allSections.some((section) => section.books.length > 0);
+  const shownSections = allSections
     .map((section) => ({
       ...section,
       shown: section.books
@@ -104,22 +108,24 @@ export function DocsNav({
           <span>{allDocsLabel}</span>
         </Link>
       ) : null}
-      <div className="relative">
-        <label htmlFor={searchId} className="sr-only">
-          {searchLabel}
-        </label>
-        <Search className="pointer-events-none absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <input
-          id={searchId}
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={searchLabel}
-          data-testid="docs-nav-search"
-          className="h-9 w-full rounded-md border bg-background ps-8 pe-2 text-sm placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        />
-      </div>
-      {shownSections.length === 0 ? (
+      {hasBooks ? (
+        <div className="relative">
+          <label htmlFor={searchId} className="sr-only">
+            {searchLabel}
+          </label>
+          <Search className="pointer-events-none absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <input
+            id={searchId}
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={searchLabel}
+            data-testid="docs-nav-search"
+            className="h-9 w-full rounded-md border bg-background ps-8 pe-2 text-sm placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+      ) : null}
+      {!hasBooks ? null : shownSections.length === 0 ? (
         <p className="px-2 text-muted-foreground" data-testid="docs-nav-no-match">
           {t('help.noDocsMatch', { defaultValue: 'No articles match.' })}
         </p>

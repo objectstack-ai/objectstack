@@ -911,6 +911,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "最大文件大小",
         helpText: "允许的最大文件大小，单位为字节（正整数）。写入时在服务端按已记录的文件大小校验——没有记录大小的文件不会被它拦下。"
       },
+      requiredParts: {
+        label: "必填的地址部分",
+        helpText: "地址中必须填写的部分：街道、城市、省 / 州、邮政编码、国家 / 地区。除非字段本身必填，否则整个地址仍可留空；只要填写了任一部分，或字段本身必填，这里选中的每一部分都必须填写。未设置：填写任一部分即可。"
+      },
       accept: {
         label: "允许的文件类型",
         helpText: "允许上传的类型，可写 MIME 类型、type/* 通配符或 .ext 后缀（例如 image/*、.pdf）。提供给文件选择器，并在写入时于服务器端对照已存储的文件再次检查。未设置：任何类型。"
@@ -3213,7 +3217,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "基础信息",
-        description: "流程标识与启动方式"
+        description: "流程的名称和用途"
       },
       canvas: {
         label: "画布",

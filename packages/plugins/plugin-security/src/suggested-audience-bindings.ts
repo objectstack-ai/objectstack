@@ -80,7 +80,7 @@ import {
   type SeedWriteRefusals,
 } from './write-refusals.js';
 import type { TenancyPosture } from '@objectstack/spec/security';
-import { describeAnchorForbiddenBits, postureEnforcesWall } from '@objectstack/spec/security';
+import { anchorForbiddenBitOf, describeAnchorBit, describeAnchorForbiddenBits, postureEnforcesWall } from '@objectstack/spec/security';
 import { EVERYONE_POSITION } from '@objectstack/spec';
 import {
   findDefaultOrganization,
@@ -96,6 +96,7 @@ import { METADATA_AUTHORING_CAPABILITY } from '@objectstack/metadata-core';
 import { PermissionDeniedError } from './errors.js';
 import { readDeclaredCapabilityContext } from './declared-capability-context.js';
 import { bindCommandFor } from './stored-permission-set-package-backfill.js';
+import { withAcceptanceStanding, type AcceptanceNotInForce } from './suggested-audience-binding-standing.js';
 
 /** The execution context every read and write of the record carries. */
 function scopedSystemCtx(organizationId?: string): { isSystem: true; tenantId?: string } {
@@ -611,6 +612,10 @@ export interface WithheldAcceptance {
   source: 'record' | 'host-configuration';
   /** The set carries a bit the `everyone` anchor forbids (ADR-0090 D7). */
   forbidden: boolean;
+  /** `reason` as a code a client words in its own language. */
+  cause: AcceptanceNotInForce;
+  /** The accepting row's id; absent for a host-declared name, which has no row. */
+  suggestionId?: string;
 }
 
 /**
@@ -622,11 +627,11 @@ export interface WithheldAcceptance {
  * An accepted set grants only while the catalog serves it under a package —
  * the accepting one, for a row of the record — still declares `isDefault:
  * true`, and passes the `everyone` anchor's high-risk gate (ADR-0090 D7,
- * `describeAnchorForbiddenBits` — the gate the acceptance itself runs, asked
+ * `anchorForbiddenBitOf` — the gate the acceptance itself runs, asked
  * again of the definition as it stands). A host-declared name answers the SAME
  * questions: configuration is not a way past the gate. A set failing any of
  * them is WITHHELD and returned with its reason, never dropped in silence: the
- * caller reports it.
+ * caller reports it, and the list shows it on the row ({@link withStanding}).
  *
  * Read errors propagate. An unreadable record is not an empty one, and the
  * caller decides what a derivation it could not complete leaves in force.
@@ -680,19 +685,34 @@ export async function readAcceptedEveryoneSets(
     const answer = await resolveSuggestedSet(reader, set, row);
     const entry = answer.entry;
     const owner = entry ? declaredOwnerOf(entry) : undefined;
-    const withhold = (reason: string, forbidden = false) =>
-      out.withheld.push({ set, packageId: accepting ?? owner ?? '', reason, forbidden, source });
-    if (answer.refusal) { withhold(answer.refusal); continue; }
-    if (!entry) { withhold('the security catalog serves no set of that name (package uninstalled or disabled)'); continue; }
+    const withhold = (cause: AcceptanceNotInForce, reason: string) =>
+      out.withheld.push({
+        set, packageId: accepting ?? owner ?? '', reason, forbidden: cause.kind === 'forbidden_bit', source, cause,
+        ...(row ? { suggestionId: String(row.id) } : {}),
+      });
+    if (answer.refusal) { withhold({ kind: 'name_refused' }, answer.refusal); continue; }
+    if (!entry) {
+      withhold({ kind: 'not_served' }, 'the security catalog serves no set of that name (package uninstalled or disabled)');
+      continue;
+    }
     // A row is the accepting package's; a declared name, like every suggestion,
     // must be some package's (ADR-0086 D3 — an unowned default is not offered).
     if (accepting !== undefined ? owner !== accepting : owner === undefined) {
-      withhold(`the set is declared by '${owner ?? 'no package'}' now`);
+      withhold({ kind: 'other_package', package_id: owner ?? null }, `the set is declared by '${owner ?? 'no package'}' now`);
       continue;
     }
-    if (entry.definition.isDefault !== true) { withhold('the set no longer declares isDefault: true'); continue; }
-    const offending = describeAnchorForbiddenBits(entry.definition, EVERYONE_POSITION, capabilities);
-    if (offending) { withhold(`it carries ${offending}, which the everyone anchor forbids (ADR-0090 D7)`, true); continue; }
+    if (entry.definition.isDefault !== true) {
+      withhold({ kind: 'not_default' }, 'the set no longer declares isDefault: true');
+      continue;
+    }
+    const bit = anchorForbiddenBitOf(entry.definition, EVERYONE_POSITION, capabilities);
+    if (bit) {
+      withhold(
+        { kind: 'forbidden_bit', bit },
+        `it carries ${describeAnchorBit(bit)}, which the everyone anchor forbids (ADR-0090 D7)`,
+      );
+      continue;
+    }
     if (!out.accepted.includes(set)) out.accepted.push(set);
     const scope = row ? storedPermissionSetScope(row.permission_set_package, row.package_id) : undefined;
     if (scope) {
@@ -1065,10 +1085,25 @@ async function requireStillSuggested(ql: any, row: any, verb: 'accept' | 're-ope
   return entry;
 }
 
+/**
+ * The rows as a caller is shown them: each acceptance also says whether it is
+ * in force, and why not (`suggested-audience-binding-standing.ts`). Any other
+ * row is returned as stored: a pending or dismissed row grants nothing, and an
+ * observed one is the baseline's.
+ */
+async function withStanding(deps: SuggestionDeps, rows: any[]): Promise<any[]> {
+  const isAcceptance = (r: any) => r.status === 'confirmed' && r.anchor === EVERYONE_POSITION && isDeploymentDecision(r);
+  if (!rows.some(isAcceptance)) return rows;
+  const { accepted, withheld } = await readAcceptedEveryoneSets(deps.ql, deps.metadata, deploymentOf(deps));
+  const standing = { accepted, withheld, definitionSets: await everyoneDefinitionSets(deps.ql) };
+  return rows.map((r) => (isAcceptance(r) ? withAcceptanceStanding(r, standing) : r));
+}
+
 /** List suggestions, reconciling first so a package installed a moment ago is
- *  already visible. Requires the deployment authority. Refused, naming the
- *  option, when the host declared the acceptance under a wall: there is no
- *  record to list ({@link DeploymentAcceptance}). */
+ *  already visible, each acceptance with its standing ({@link withStanding}).
+ *  Requires the deployment authority. Refused, naming the option, when the host
+ *  declared the acceptance under a wall: there is no record to list
+ *  ({@link DeploymentAcceptance}). */
 export async function listAudienceBindingSuggestions(
   deps: SuggestionDeps,
   callerCtx: any,
@@ -1083,7 +1118,7 @@ export async function listAudienceBindingSuggestions(
   const where: Record<string, unknown> = {};
   if (filter.status) where.status = filter.status;
   if (filter.packageId) where.package_id = filter.packageId;
-  return { suggestions: await recordRows(deps.ql, organizationId, where), synced };
+  return { suggestions: await withStanding(deps, await recordRows(deps.ql, organizationId, where)), synced };
 }
 
 /**
@@ -1099,7 +1134,8 @@ export async function listAudienceBindingSuggestions(
  * anchor forbids (403 — ADR-0090 D7's high-risk gate, on the definition).
  *
  * `bindingCreated` answers whether the `everyone` definition names the set
- * now and did not before — `false` when the baseline already named it.
+ * now and did not before — `false` when the baseline already named it. The
+ * row says whether the acceptance is in force ({@link withStanding}).
  */
 export async function confirmAudienceBindingSuggestion(
   deps: SuggestionDeps,
@@ -1158,7 +1194,8 @@ export async function confirmAudienceBindingSuggestion(
     id: row.id, package: row.package_id, set: row.permission_set_name, anchor: row.anchor,
     by: callerCtx?.userId, bindingCreated,
   });
-  return { suggestion: await recordRow(ql, organizationId, row.id), bindingCreated };
+  const [suggestion] = await withStanding(deps, [await recordRow(ql, organizationId, row.id)]);
+  return { suggestion, bindingCreated };
 }
 
 /**
