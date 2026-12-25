@@ -265,6 +265,12 @@ export const en: TranslationData = {
     'com.objectstack.organization-customization': { name: 'Organization customization' },
   },
 
+  // The two built-in manuals: `en` copies the books' own text (ADR-0046 §6).
+  books: {
+    setup_manual: { label: 'Setup', groups: { all: { label: 'Documentation' } } },
+    studio_manual: { label: 'Studio', groups: { all: { label: 'Documentation' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: 'System Overview',

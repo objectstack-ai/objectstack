@@ -196,6 +196,11 @@ export const jaJP: TranslationData = {
     'com.objectstack.organization-customization': { name: '組織のカスタマイズ' },
   },
 
+  books: {
+    setup_manual: { label: 'セットアップマニュアル', groups: { all: { label: 'ドキュメント' } } },
+    studio_manual: { label: 'App Studio マニュアル', groups: { all: { label: 'ドキュメント' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: 'システム概要',

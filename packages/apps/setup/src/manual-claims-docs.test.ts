@@ -15,8 +15,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { resolveDocAudiences, type AudienceBook, type ResolverDoc } from '@objectstack/spec/system';
-import { en, zhCN, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-objects/apps';
+import { resolveDocAudiences, translateBook, type AudienceBook, type ResolverDoc } from '@objectstack/spec/system';
+import { en, zhCN, SETUP_NAV_CONTRIBUTIONS, SetupAppTranslations } from '@objectstack/platform-objects/apps';
 import {
   createSetupAppPlugin,
   SETUP_ACCESS_DOC,
@@ -242,5 +242,29 @@ describe('the Setup manual keeps to the platform vocabulary', () => {
       expect(zh?.description, `${doc.name} has no zh description`).toBeTruthy();
       expect(zh?.content, `${doc.name} has no zh body`).toBeTruthy();
     }
+  });
+});
+
+/**
+ * The documentation page shows a manual by its book's label and section names,
+ * translated from `books.<name>` of the platform bundle. The book is resolved
+ * here as the server does it, over the bundle the server loads.
+ */
+describe('the Setup manual is named in every platform language', () => {
+  const served = (locale: string) => translateBook(SETUP_MANUAL_BOOK, SetupAppTranslations, { locale });
+
+  it('reads as a manual of the app in Chinese', () => {
+    const book = served('zh-CN');
+    expect(book.label).toBe('系统设置手册');
+    expect(book.groups.map((g) => g.label)).toEqual(['文档']);
+  });
+
+  it.each(Object.keys(SetupAppTranslations))('%s names the manual and each of its sections', (locale) => {
+    const own = SetupAppTranslations[locale]?.books?.setup_manual;
+    expect(own?.label).toBeTruthy();
+    for (const group of SETUP_MANUAL_BOOK.groups) expect(own?.groups?.[group.key]?.label, group.key).toBeTruthy();
+    // `en` is a copy of the source; every other language has a name of its own.
+    if (locale === 'en') expect(served('en')).toEqual(SETUP_MANUAL_BOOK);
+    else expect(own?.label).not.toBe(SetupAppTranslations[locale]?.apps?.setup?.label);
   });
 });

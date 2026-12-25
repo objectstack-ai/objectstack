@@ -207,6 +207,11 @@ export const ru: TranslationData = {
     'com.objectstack.organization-customization': { name: 'Настройки организации' },
   },
 
+  books: {
+    setup_manual: { label: 'Руководство по настройке', groups: { all: { label: 'Документация' } } },
+    studio_manual: { label: 'Руководство по App Studio', groups: { all: { label: 'Документация' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: 'Обзор системы',

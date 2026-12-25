@@ -207,6 +207,11 @@ export const ptBR: TranslationData = {
     'com.objectstack.organization-customization': { name: 'Personalizações da organização' },
   },
 
+  books: {
+    setup_manual: { label: 'Manual de configuração', groups: { all: { label: 'Documentação' } } },
+    studio_manual: { label: 'Manual do App Studio', groups: { all: { label: 'Documentação' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: 'Visão geral do sistema',

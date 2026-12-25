@@ -201,6 +201,11 @@ export const zhCN: TranslationData = {
     'com.objectstack.organization-customization': { name: '组织定制' },
   },
 
+  books: {
+    setup_manual: { label: '系统设置手册', groups: { all: { label: '文档' } } },
+    studio_manual: { label: '应用搭建手册', groups: { all: { label: '文档' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: '系统概览',
