@@ -15,7 +15,7 @@ import { SharedRecordIds, UnitSharedRecordIds } from '@objectstack/spec/data';
 import type { SharingEngine } from './sharing-service.js';
 import { WRITE_ACCESS_LEVELS } from './access-level.js';
 import { unitGrantsCount } from './unit-share-arms.js';
-import { A, B, DEAL, OPEN, QUEUE, SYSTEM, bootUnitShares, type UnitShareOptions, type UnitShares } from './unit-share-arms.testkit.js';
+import { A, B, DEAL, OPEN, QUEUE, SYSTEM, bootUnitShares, type UnitShareOptions, type UnitShares } from './__tests__/unit-share-arms.testkit.js';
 
 const ANN = { userId: 'ann' };
 const LEAF = 'UnitSharedRecordIds';

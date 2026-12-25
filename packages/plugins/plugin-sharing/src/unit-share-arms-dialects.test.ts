@@ -18,7 +18,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { A, B, DEAL, bootUnitShares, type UnitShares } from './unit-share-arms.testkit.js';
+import { A, B, DEAL, bootUnitShares, type UnitShares } from './__tests__/unit-share-arms.testkit.js';
 
 const SPACE = `unit_arms_${process.pid}_${Date.now().toString(36)}`;
 

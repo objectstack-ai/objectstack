@@ -15,10 +15,10 @@
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysBusinessUnit, SysBusinessUnitMember, SysOrganization } from '@objectstack/platform-objects/identity';
-import { SharingService, type SharingEngine, type SharingServiceOptions } from './sharing-service.js';
-import { buildSharingMiddleware } from './sharing-plugin.js';
-import { SysRecordShare } from './objects/sys-record-share.object.js';
-import { SysSharingRule } from './objects/sys-sharing-rule.object.js';
+import { SharingService, type SharingEngine, type SharingServiceOptions } from '../sharing-service.js';
+import { buildSharingMiddleware } from '../sharing-plugin.js';
+import { SysRecordShare } from '../objects/sys-record-share.object.js';
+import { SysSharingRule } from '../objects/sys-sharing-rule.object.js';
 
 /** Private: a person reads what they own and what reaches them. */
 export const DEAL = 'unit_deal';
