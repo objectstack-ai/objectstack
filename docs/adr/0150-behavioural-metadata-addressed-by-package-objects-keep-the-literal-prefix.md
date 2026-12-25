@@ -582,7 +582,7 @@ This replaces #30806 S3's name rewrite. Nothing is renamed, so nothing is rewrit
 > - **A flow registered in code**, whose name no package and no stored environment flow holds, uses only a row that
 >   names no package.
 >
-> The customer's words for all of this are in `.changeset/43080-flow-credential-per-package.md`.
+> The customer's words for all of this are in the changeset of PR #43145.
 
 ### D9 — What retires, and what stays
 
