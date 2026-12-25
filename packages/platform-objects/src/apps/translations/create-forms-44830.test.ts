@@ -34,10 +34,17 @@ const LOCALES: Readonly<Record<string, Record<string, any>>> = {
 };
 
 /** The types that got their form under #44830. */
-const TYPES = ['job'] as const;
+const TYPES = ['job', 'doc', 'book'] as const;
 
 /** Leaves whose rendering in one locale is spelled as the English is. */
-const SAME_WORD: ReadonlySet<string> = new Set(['de:job.name.label', 'fr:job.description.label']);
+const SAME_WORD: ReadonlySet<string> = new Set([
+  'de:job.name.label',
+  'fr:job.description.label',
+  'de:doc.name.label',
+  'fr:doc.description.label',
+  'de:book.name.label',
+  'fr:book.description.label',
+]);
 
 /** Every string leaf of one type's sections and fields, by path. */
 function leaves(forms: Record<string, any>, type: string): Map<string, string> {
