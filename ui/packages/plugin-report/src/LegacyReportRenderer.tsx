@@ -1,6 +1,7 @@
 import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@object-ui/components';
 import { ComponentRegistry } from '@object-ui/core';
+import { useObjectTranslation } from '@object-ui/i18n';
 
 export interface LegacyReportRendererProps {
   schema: {
@@ -17,6 +18,7 @@ export interface LegacyReportRendererProps {
 
 export const LegacyReportRenderer: React.FC<LegacyReportRendererProps> = ({ schema }) => {
   const { title, description, data, columns } = schema;
+  const { t } = useObjectTranslation();
   
   // Get chart component type but don't store the component itself
   const chartType = schema.chart?.type || 'chart';
@@ -48,7 +50,10 @@ export const LegacyReportRenderer: React.FC<LegacyReportRendererProps> = ({ sche
           if (!ChartComponent) {
               return (
                   <div className="min-h-[100px] border rounded-md p-4 bg-muted/20 text-muted-foreground flex items-center justify-center">
-                      Unknown component type: {specificType || 'chart'}
+                      {t('element.component.unknownType', {
+                        type: specificType || 'chart',
+                        defaultValue: 'Unknown component type: {{type}}',
+                      })}
                   </div>
               )
           }

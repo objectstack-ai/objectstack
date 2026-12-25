@@ -1202,7 +1202,7 @@ new ObjectStackAdapter(config: {
 - `delete(resource, id)` - Delete a record
 - `bulk(resource, operation, data)` - Batch operations (create/update/delete)
 - `updateRecords(resource, records)` - Update many records, each with its own `data` and optional `ifMatch`, over `updateMany` (at most 200 a request, `continueOnError: true`). Resolves to one outcome per record, in order: the written record, or the server's code and reason
-- `bulkUpdate(resource, ids, patch)` / `bulkDelete(resource, ids)` - One `updateMany` / `deleteMany` request for many ids (`continueOnError: true`). Resolves to `{ succeeded, errors }`: the server's count plus one `{ id, error, userMessage? }` per refused record: the server's whole message, and the words it marked for the end user when it sent some
+- `bulkUpdate(resource, ids, patch)` / `bulkDelete(resource, ids)` - One `updateMany` / `deleteMany` request for many ids (`continueOnError: true`). Resolves to `{ succeeded, errors }`: the server's count plus one `{ id, error, userMessage? }` per refused record: the server's whole message, and the words it marked for the end user when it sent some. `bulkUpdate` adds `versions`, the `updated_at` each updated record ended at by id, when the server answered any
 - `onMutation(listener)` - Subscribe to create/update/delete events (returns unsubscribe function)
 - `batchMutationEvents(work)` - Run `work` with mutation events held, then deliver them coalesced (one per resource and type) when it settles, so bound views refresh once for a loop of writes
 - `batchTransaction(operations)` - Cross-object atomic batch (master-detail); atomic when the backend advertises `transactionalBatch`, else non-atomic client-side fallback

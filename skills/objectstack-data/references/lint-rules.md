@@ -23,12 +23,12 @@ Data-model rules (in addition to naming/label/i18n):
 | `security-owd-alias` | error | a legacy OWD spelling instead of the canonical four (ADR-0090 D4) |
 | `security-master-detail-ungranted` | warning | a `master_detail` child whose master carries no matching grant |
 | `action-caller-write-ungranted` | warning | an action writing as its caller (`operation: 'update'`, or a `type: 'flow'` action whose flow runs `runAs: 'user'`, the default) on an object where no permission set that can invoke it grants the verb; grant it, or write elevated (a script action, `runAs: 'system'` flow); not judged: `os explain action-caller-write-ungranted` |
+| `flow-decider-write-ungranted` | warning | a flow with an approval, running `runAs: 'user'` (the default), where a step writes an object or field the person it runs as may not write: until the first approval, whoever made the record change that starts it; after one, the approver who decided; set `runAs: 'system'` on the flow, or grant the right in a permission set they hold (only the grant, for an `autolaunched` flow a person starts by a button); not judged: `os explain flow-decider-write-ungranted` |
 
-> **`code` counts for R9, but is NOT a title-derivation key.** R9 asks **"will
-> records be anonymous?"**, and a `code` clears that bar. ADR-0079's title
-> derivation (`resolveDisplayField`) asks the narrower **"what IS the title?"**,
-> and its name-ish set is the list above **without `code`**. So an object whose
-> only name-ish field is `code` is R9-clean, yet its title is derived by the
+> **`code` is NOT a title-derivation key.** ADR-0079's title derivation
+> (`resolveDisplayField`) reads the list above **without `code`**. So an object
+> whose only name-ish field is `code` clears `object/missing-name-field`, yet its
+> title is derived by the
 > lower-priority "first title-eligible field by declaration order" tier (the
 > `Record #<id>` floor guarantees a title regardless) — set `nameField` when the
 > title matters.

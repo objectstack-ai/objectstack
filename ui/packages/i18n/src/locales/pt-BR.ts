@@ -193,6 +193,7 @@ const pt = {
     completedNamed: 'Ação concluída: {{action}}',
     failed: 'A ação falhou',
     parallelFailed: 'Uma ou mais ações paralelas falharam',
+    serverFault: 'A ação não foi concluída por causa de um erro no servidor. Tente novamente. Se continuar falhando, fale com o administrador.',
     recordStillLoading: 'Este registro ainda está carregando. Tente novamente em instantes.',
     serviceUnavailable: 'Esta ação precisa de um serviço que não está disponível neste sistema. Entre em contato com o administrador.',
     printInBrowser: 'A impressão em arquivo não está configurada aqui, por isso esta página foi aberta: imprima-a pelo navegador.',
@@ -206,6 +207,7 @@ const pt = {
   },
   validation: {
     required: "{{field}} é obrigatório",
+    requiredParts: "{{field}} deve incluir {{parts}}",
     minLength: "{{field}} deve ter pelo menos {{min}} caracteres",
     maxLength: "{{field}} deve ter no máximo {{max}} caracteres",
     min: "{{field}} deve ser pelo menos {{min}}",
@@ -4665,6 +4667,10 @@ const pt = {
     totals: "Totais",
     subtotal: "Subtotal",
     loading: "Carregando…",
+    noMeasures: "Este relatório ainda não tem medidas. Escolha pelo menos uma medida para exibi-lo.",
+    chartTypeUnsupported: "Este relatório não consegue desenhar o tipo de gráfico “{{type}}”. Os números estão na tabela.",
+    sourceUnsupported: "Esta fonte de dados não oferece suporte a relatórios.",
+    nothingToDisplay: "Nenhum relatório para exibir",
     forbiddenMessage: "Você não tem permissão para ver os dados deste relatório.",
     dateRange: {
       from: "De",
@@ -4672,6 +4678,7 @@ const pt = {
       comparePrevious: "Comparar com o período anterior",
       datasetUnreadable: "O período deste relatório não indica nenhuma dimensão, e não foi possível ler o conjunto de dados “{{dataset}}” para encontrar sua dimensão de data ({{reason}}).",
       noSingleDateDimension: "O período deste relatório não indica nenhuma dimensão, e o conjunto de dados “{{dataset}}” declara {{total}} dimensões de data ({{found}}) quando precisa de exatamente uma. Indique a dimensão de data em dateRange.dimension do relatório.",
+      dimensionWithoutField: "O conjunto de dados “{{dataset}}” não indica nenhum campo para sua dimensão de data “{{dimension}}”, por isso o relatório não pode ser limitado a este período.",
     },
     aggregate: {
       count: "Contar",

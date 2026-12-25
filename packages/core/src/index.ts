@@ -315,6 +315,11 @@ export * from './metadata-reload-scope.js';
 // `@objectstack/service-messaging`, whose queues carry it) cannot import each other.
 export * from './record-change-chain.js';
 
+// The moment after which nothing done here may still wait for a database lock.
+// Here because the runner that opens the scope and the driver that reads it
+// share no other package.
+export * from './lock-wait-limit.js';
+
 // The stored row and the pre-image of a write's `after*` dispatch, whatever an
 // app's hook did to the answer: read by the platform's own handlers. Here because
 // they do not depend on the engine, which keeps the rows and adds its lookup.

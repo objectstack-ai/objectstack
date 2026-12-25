@@ -440,7 +440,7 @@ import {
     type EndpointMatchAuthority,
 } from './served-endpoints.js';
 
-import { isImportJobUnfinished, pendingUndoIds } from './import-job-lifetime.js';
+import { isImportJobUnfinished, isUndoRunning, lastUndo, pendingUndoIds, undoFailures, unrecordedRows } from './import-job-lifetime.js';
 import { logError, logWarn } from './log.js';
 import { rethrowUnjudgedCallerFault } from './exec-ctx-fault.js';
 // [commit 8664a2c99] The ADR-0112 error/fault-classification prologue — how a thrown thing
@@ -1049,10 +1049,11 @@ export function parseUndoLog(raw: any): { created: string[]; updated: Array<{ id
 /** True when a job can still be undone: it wrote data (undo log present with
  *  entries), hasn't already been reverted, and its worker is done. [#44861] An
  *  interrupted or aborted (`failed`) job is; a `cancelled` one is only once
- *  `completed_at` is set, because its worker writes on until it notices. */
+ *  `completed_at` is set, because its worker writes on until it notices.
+ *  [#45260] A job whose undo is running is not, until that undo ends. */
 export function importJobUndoable(row: any): boolean {
     if (row?.reverted_at) return false;
-    if (isImportJobUnfinished(row)) return false;
+    if (isImportJobUnfinished(row) || isUndoRunning(row)) return false;
     const log = parseUndoLog(row?.undo_log);
     return !!log && (log.created.length > 0 || log.updated.length > 0 || pendingUndoIds(row?.undo_log).length > 0);
 }
@@ -1152,12 +1153,36 @@ function canonicalIsoStamp(value: unknown): string {
     return String(value ?? '');
 }
 
+/** [#45260] The last undo of a job as the progress and history DTOs report it: how far it got. */
+function importUndoProgress(row: any): Record<string, any> | undefined {
+    const undo = lastUndo(row);
+    if (!undo) return undefined;
+    const { state, startedAt, total, processed, deleted, restored } = undo;
+    return { state, startedAt, total, processed, deleted, restored, failed: undoFailures(row.undo_log).length };
+}
+
+/** What the undo route answers while an undo of the job runs, read off the job row. */
+export function importUndoStillRunning(row: any): Record<string, any> {
+    const { deleted, restored, failed } = importUndoProgress(row)!;
+    return {
+        success: false, running: true, jobId: String(row.id), object: String(row.object_name ?? ''),
+        deleted, restored, failed, failures: undoFailures(row.undo_log),
+    };
+}
+
 /** Map a persisted `sys_import_job` row to the ImportJobProgress DTO. */
 export function importJobToProgress(row: any): Record<string, any> {
     const total = Number(row?.total_rows ?? 0);
     const processed = Number(row?.processed_rows ?? 0);
+    const undo = importUndoProgress(row);
+    const unrecorded = undo ? unrecordedRows(row.undo_log) : undefined;
     return {
         undoable: importJobUndoable(row),
+        ...(undo ? { undo: {
+            ...undo,
+            // What a caller that did not wait for the undo reads once it has ended.
+            ...(undo.state === 'running' ? {} : { failures: undoFailures(row.undo_log), ...(unrecorded ? { unrecorded } : {}) }),
+        } } : {}),
         ...(row?.reverted_at ? { revertedAt: canonicalIsoStamp(row.reverted_at) } : {}),
         jobId: String(row?.id ?? ''),
         object: String(row?.object_name ?? ''),
@@ -1189,6 +1214,7 @@ export function importJobToSummary(row: any): Record<string, any> {
         created: p.created, updated: p.updated, skipped: p.skipped, errors: p.errors,
         createdAt: p.createdAt,
         undoable: p.undoable,
+        ...(p.undo ? { undo: importUndoProgress(row) } : {}),
         ...(p.completedAt ? { completedAt: p.completedAt } : {}),
         ...(p.revertedAt ? { revertedAt: p.revertedAt } : {}),
     };

@@ -3318,7 +3318,19 @@ export const CEILINGS = new Map([
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.
-  ['skills/objectstack-data/references/lint-rules.md', 934],
+  // 934 -> 1028: one row for `flow-decider-write-ungranted`, the flow twin of the
+  // `action-caller-write-ungranted` row above it, which the table lacked: an approval flow
+  // running `runAs: 'user'` whose step writes what the person it runs as may not write, the
+  // two remedies, and the `os explain` pointer (+509 bytes). Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST, same
+  // file (-132 bytes): the note under the table said three times that `code` satisfies
+  // `object/missing-name-field`, which that rule's row states by listing `code`; it says so
+  // once now, by the rule's id in place of the "R9" label no row carries, and its two
+  // "asks ..." framings are gone. What only the note holds is kept: title derivation reads
+  // the list without `code`, the tier that then derives the title, the `Record #<id>` floor,
+  // and `nameField`. 3735 -> 4112 bytes -> 1028 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/lint-rules.md) / 4) == ceil(4112 / 4)
+  ['skills/objectstack-data/references/lint-rules.md', 1028],
   // 1299 -> 1566 (#26297): the `columns` dataset key and `applyOn: 'create'`
   // — a column a job or an admin owns after the first load is written on
   // create and left alone on every `upsert` replay; which modes it touches,

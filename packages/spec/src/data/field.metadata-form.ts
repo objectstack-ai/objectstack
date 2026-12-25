@@ -141,6 +141,11 @@ export const fieldForm = defineMetadataForm({
         // `app.metadata-form.ts` `requiredPermissions` face (`string-tags`, a chip input
         // over `string[]`). Its gate is `maxSize`'s: both are checked by the same
         // server-side file-constraint pass, on the same five media types.
+        // Shown for `address` alone, the one type the schema takes the key on.
+        // No `options`: `postalCode` cannot be an option value, so the pick list
+        // takes the members from the served schema and the help text says what
+        // picking them does.
+        { field: 'requiredParts', visibleWhen: "data.type == 'address'", helpText: 'Parts of the address that must be filled in: street, city, state, postal code, country. An address with nothing filled in is still allowed unless the field is required; once any part is filled, or when the field is required, every part picked here must be filled. Unset: any one part is enough.' },
         { field: 'accept', widget: 'string-tags', visibleWhen: "data.type in ['image','file','avatar','video','audio']", helpText: 'Permitted upload types, as MIME types, type/* wildcards or .ext suffixes (e.g. image/*, .pdf). Offered to the file picker and re-checked server-side on write against the stored file. Unset: any type.' },
         { field: 'dimensions', visibleWhen: "data.type == 'vector'", helpText: 'Vector dimensionality — an integer from 1 to 10000 (e.g. 1536 for OpenAI embeddings).' },
         { field: 'language', visibleWhen: "data.type == 'code'", helpText: 'Editor language for syntax highlighting (e.g. javascript, python, sql).' },

@@ -40,14 +40,16 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, act, fireEvent } from '@testing-library/react';
 import * as React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import {
+  InlineEditProvider,
   RecordContextProvider,
   PredicateScopeProvider,
   SchemaRenderer,
   SchemaRendererProvider,
+  useInlineEdit,
 } from '@object-ui/react';
 // Module-scope side-effect imports (objectui#3010): the registry must hold the
 // entry form's `form` renderer and the `detail-view` node before a leg looks
@@ -56,6 +58,8 @@ import '@object-ui/components';
 import '@object-ui/fields';
 import '../index';
 import { RecordHighlightsRenderer } from '../renderers/record-highlights';
+import { RecordDetailsRenderer } from '../renderers/record-details';
+import { InlineEditSaveBar } from '../InlineEditSaveBar';
 import { RecordDetailDrawer } from '../RecordDetailDrawer';
 import { DetailView } from '../DetailView';
 
@@ -380,5 +384,160 @@ describe('the detail-view header draws no summary chip for a field its visibleWh
 
   it('a `stage` chip is drawn on WON and not on LOST', async () => {
     expect([await chipShows(LOST), await chipShows(WON)]).toEqual([false, true]);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * While the record is edited in place (objectstack#45513)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe('while the record is edited in place, visibleWhen is judged on the values being edited, as in the form (objectstack#45513)', () => {
+  const VOIDED = "record.status == 'voided'";
+  const invoice = {
+    name: 'qa_edit_gate_invoice',
+    fieldGroups: [
+      { key: 'basic', label: 'Basic' },
+      { key: 'void', label: 'Void section', visibleWhen: VOIDED },
+    ],
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      status: { type: 'text', label: 'Status', group: 'basic' },
+      region: { type: 'text', label: 'Region', group: 'basic' },
+      // Its own predicate, in a group that is always drawn.
+      void_note: { type: 'text', label: 'Void Note', group: 'basic', visibleWhen: VOIDED },
+      // Chained: reads a field the status reveals.
+      void_detail: { type: 'text', label: 'Void Detail', group: 'basic', visibleWhen: "record.void_note == 'other'" },
+      // Reads the persisted row, which an edit does not move.
+      was_voided: { type: 'text', label: 'Was Voided', group: 'basic', visibleWhen: "previous.status == 'voided'" },
+      // Reads a formula over the edited status.
+      closed: { type: 'formula', label: 'Closed', expression: "record.status == 'voided'", hidden: true },
+      closed_note: { type: 'text', label: 'Closed Note', group: 'basic', visibleWhen: 'record.closed == true' },
+      // Hides itself once unticked.
+      flag: { type: 'text', label: 'Flag', group: 'basic', visibleWhen: "record.flag == 'on'" },
+      // The section's, required whenever it is written.
+      void_reason: { type: 'text', label: 'Void Reason', group: 'void', required: true },
+    },
+  };
+  const ISSUED: Row = { id: 'I1', name: 'INV-1', status: 'issued', region: 'north', flag: 'on', closed: false, updated_at: 'v1' };
+
+  let session: NonNullable<ReturnType<typeof useInlineEdit>>;
+  function Session() {
+    session = useInlineEdit()!;
+    return null;
+  }
+
+  function mount(row: Row = ISSUED) {
+    const update = vi.fn().mockResolvedValue({});
+    const ds = { ...dataSourceFor(invoice), update } as any;
+    render(
+      <RecordContextProvider objectName={invoice.name} recordId={row.id} data={row} objectSchema={invoice as any} dataSource={ds}>
+        <InlineEditProvider canEdit>
+          <Session />
+          <div data-testid="strip">
+            <RecordHighlightsRenderer schema={{ fields: ['region', 'void_note'] } as any} />
+          </div>
+          <div data-testid="body">
+            <RecordDetailsRenderer schema={{ sections: [{ group: 'basic' }, { group: 'void' }] } as any} />
+          </div>
+          <InlineEditSaveBar dataSource={ds} objectName={invoice.name} recordId={row.id} data={row} refresh={async () => {}} />
+        </InlineEditProvider>
+      </RecordContextProvider>,
+    );
+    return { update };
+  }
+  const edit = (values: Record<string, unknown>) =>
+    act(async () => { for (const [name, value] of Object.entries(values)) session.setField(name, value); });
+  const start = () => act(async () => session.enter());
+  const drawn = (where: 'strip' | 'body', ...labels: string[]) =>
+    labels.filter((label) => (screen.queryByTestId(where)?.textContent ?? '').includes(label));
+  async function written(update: ReturnType<typeof vi.fn>) {
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    return update.mock.calls[0][2];
+  }
+
+  const GATED = ['Void section', 'Void Reason', 'Closed Note', 'Was Voided'];
+
+  it('the edited status draws the section and the fields it admits at once; changed back, it hides them again', async () => {
+    mount();
+    await start();
+    expect(drawn('body', 'Region', 'Status', ...GATED)).toEqual(['Region', 'Status']);
+    expect(drawn('strip', 'Region', 'Void Note')).toEqual(['Region']);
+
+    await edit({ status: 'voided' });
+    // `previous` stays the persisted row, as on the edit form.
+    expect(drawn('body', ...GATED)).toEqual(['Void section', 'Void Reason', 'Closed Note']);
+    expect(drawn('strip', 'Void Note')).toEqual(['Void Note']);
+
+    await edit({ status: 'issued' });
+    expect(drawn('body', 'Region', ...GATED)).toEqual(['Region']);
+    expect(drawn('strip', 'Void Note')).toEqual([]);
+  });
+
+  it('with nothing edited the saved record decides, before the edit and after Cancel', async () => {
+    mount({ ...ISSUED, status: 'voided', void_reason: 'Wrong buyer' });
+    expect(drawn('body', 'Void section', 'Void Reason')).toEqual(['Void section', 'Void Reason']);
+    await start();
+    await edit({ status: 'issued' });
+    expect(drawn('body', 'Void section', 'Void Reason')).toEqual([]);
+    await act(async () => session.cancel());
+    expect(drawn('body', 'Void section', 'Void Reason')).toEqual(['Void section', 'Void Reason']);
+  });
+
+  it('a field of the revealed section is filled in and saved with the status in one write', async () => {
+    const { update } = mount();
+    await start();
+    await edit({ status: 'voided', void_reason: 'Wrong buyer', void_note: 'typo' });
+    expect(await written(update)).toEqual({ status: 'voided', void_reason: 'Wrong buyer', void_note: 'typo' });
+  });
+
+  it('a value typed into a field that is hidden again is not written, nor is one it revealed in turn', async () => {
+    const { update } = mount();
+    await start();
+    await edit({ status: 'voided', void_note: 'other', void_detail: 'long story' });
+    expect(drawn('body', 'Void Detail')).toEqual(['Void Detail']);
+    await edit({ status: 'issued', region: 'south' });
+    expect(drawn('body', 'Void Detail')).toEqual([]);
+    expect(await written(update)).toEqual({ status: 'issued', region: 'south' });
+  });
+
+  it('a required field of a section hidden again, typed and emptied, does not block the save', async () => {
+    const { update } = mount();
+    await start();
+    await edit({ status: 'voided', void_reason: 'Wrong' });
+    await edit({ void_reason: '' });
+    await edit({ status: 'issued', region: 'south' });
+    expect(await written(update)).toEqual({ status: 'issued', region: 'south' });
+  });
+
+  it('CONTROL — a field whose own new value hides it, and a stored value emptied before it hid, are still written', async () => {
+    const { update } = mount({ ...ISSUED, status: 'voided', void_note: 'typo' });
+    await start();
+    await edit({ flag: 'off', void_note: '', status: 'issued' });
+    expect(await written(update)).toEqual({ flag: 'off', void_note: '', status: 'issued' });
+  });
+
+  it('the record drawer draws a field its edited status admits', async () => {
+    const ds = dataSourceFor(invoice);
+    render(
+      <RecordDetailDrawer
+        open
+        onClose={() => {}}
+        title="Invoice"
+        record={{ ...ISSUED, void_note: 'note-of-invoice' }}
+        objectName={invoice.name}
+        recordId="I1"
+        dataSource={ds}
+        objectSchema={invoice as any}
+        onFieldSave={async () => {}}
+      />,
+    );
+    await waitFor(() => expect(ds.getObjectSchema).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryAllByText('Void Note')).toHaveLength(0);
+    fireEvent.click(screen.getAllByRole('button', { name: /edit/i })[0]);
+    const status = await screen.findByDisplayValue('issued');
+    await act(async () => { fireEvent.change(status, { target: { value: 'voided' } }); });
+    expect(screen.queryAllByText('Void Note').length).toBeGreaterThan(0);
   });
 });
