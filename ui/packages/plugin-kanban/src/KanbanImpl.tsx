@@ -33,7 +33,7 @@ import { createSafeTranslation, useDisplayLocale } from "@object-ui/i18n"
 import { EyeOff, FoldHorizontal, MessageSquare, MoreHorizontal, Paperclip, Plus, Sigma, UnfoldHorizontal } from "lucide-react"
 import { useKanbanRecordsSettled } from './KanbanRecordsSettled'
 import { useKanbanColumnSummary, sumLaneField } from './KanbanColumnSummary'
-import { laneFigureOf } from './KanbanLaneStatistic'
+import { laneFigureOf, laneUnitOfCards } from './KanbanLaneStatistic'
 import { cardFooterCountsOf, useKanbanCardDisplay } from './KanbanCardDisplay'
 import { laneCount, useKanbanLanePaging } from './KanbanLanePaging'
 import { readCollapsedLanes, useKanbanLaneMenu, writeCollapsedLanes } from './KanbanLaneMenu'
@@ -984,6 +984,12 @@ function LaneCountPending() {
  * total is the grouped lane read's `SUM` over every record of the lane
  * (`KanbanColumnSummary.figures`). Until that read answers, or where it cannot
  * (no door, a refusal, a partial answer), the total is the page's, marked `+`.
+ *
+ * objectstack#44733 — over a measure whose unit each record names
+ * (`KanbanColumnSummary.unitOf`), a lane of one unit totals in that unit and a
+ * lane of more than one shows no total (ADR-0144 D6, ADR-0158 U7 R1). A whole
+ * lane the read found mixed stays without one, also where the page's cards
+ * share a unit.
  */
 function LaneTotal({
   laneId,
@@ -1007,6 +1013,11 @@ function LaneTotal({
   const wholeTotal = typeof whole === 'number' ? whole : null
   const total = wholeTotal ?? sumLaneField(cards, summary.field)
   if (total === null) return null
+  const wholeUnit = laneId !== undefined ? summary.units?.[laneId] : undefined
+  const unit = wholeTotal === null && wholeUnit !== null && summary.unitOf
+    ? laneUnitOfCards(cards, summary.field, summary.unitOf)
+    : wholeUnit
+  if (unit === null) return null
   const marked = wholeTotal === null && (countsAreWindowed || (summary.figures !== undefined && laneId !== undefined))
   return (
     <span
@@ -1016,7 +1027,7 @@ function LaneTotal({
     >
       <Sigma aria-hidden="true" className="h-3 w-3 shrink-0" />
       <span className="sr-only">{`${summary.label} `}</span>
-      {summary.renderTotal(total)}
+      {summary.renderTotal(total, unit)}
       {marked ? '+' : null}
     </span>
   )
@@ -1044,7 +1055,7 @@ function LaneTotal({
  * swimlane, the one the flat board draws. No read groups by the swimlane
  * field, so no cell draws one of its own.
  * Renders nothing without the statistic, or while the figure is pending or
- * unknowable.
+ * unknowable, or over a lane of more than one unit (see `LaneTotal`).
  */
 function LaneFootStatistic({
   laneId,
@@ -1066,6 +1077,10 @@ function LaneFootStatistic({
       ? summary.figures === null ? null : laneFigureOf(summary.figures, laneId, type, count.count > 0)
       : type === 'sum' ? sumLaneField(cards, summary.field) : null
   if (value === null) return null
+  const unit = summary.figures !== undefined
+    ? summary.units?.[laneId]
+    : summary.unitOf && laneUnitOfCards(cards, summary.field, summary.unitOf)
+  if (unit === null) return null
   const name = isCount ? summary.typeLabel : `${summary.typeLabel} · ${summary.label}`
   return (
     <div
@@ -1074,7 +1089,7 @@ function LaneFootStatistic({
     >
       <span className="truncate" title={name}>{name}</span>
       <span className="shrink-0 font-medium text-foreground/85">
-        {summary.renderTotal(value)}
+        {summary.renderTotal(value, unit)}
         {isCount && count.atLeast ? '+' : null}
       </span>
     </div>
