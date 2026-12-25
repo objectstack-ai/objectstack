@@ -1,0 +1,250 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#32500] A short transaction sends the same read once, and never answers from
+ * memory what its own work has changed. Rows on `@libsql/client` over a `file:`
+ * database, so an answer from memory is compared with what the database says.
+ */
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createClient, type Client, type InStatement, type ResultSet } from '@libsql/client';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { RemoteUnitPlaces } from './remote-unit-places.js';
+import { MAX_KEPT_ROWS, SCHEMA_QUESTION, UnitReads } from './remote-unit-reads.js';
+import { isUnitStep, RemoteUnit, type ShortTransaction } from './remote-unit.js';
+
+const scratch = mkdtempSync(join(tmpdir(), 'turso-32500-reads-'));
+let files = 0;
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+let db: Client;
+let unit: RemoteUnit;
+/** The requests sent, without the steps of the unit itself. */
+let sent: string[][];
+let heads: string[][];
+
+const sqlOf = (statement: InStatement) => (typeof statement === 'string' ? statement : statement.sql);
+
+beforeEach(async () => {
+  db = createClient({ url: `file:${join(scratch, `${files++}.db`)}` });
+  await db.batch([
+    'CREATE TABLE quote (id TEXT PRIMARY KEY, total INTEGER)',
+    'CREATE TABLE quote_line (id TEXT PRIMARY KEY, quote TEXT, amount INTEGER)',
+    `INSERT INTO quote VALUES ('q', 0), ('r', 0)`,
+  ]);
+  sent = [];
+  heads = [];
+  unit = open();
+});
+afterEach(async () => {
+  await unit.disconnect();
+  db.close();
+});
+
+function open(): RemoteUnit {
+  const places = new RemoteUnitPlaces();
+  return new RemoteUnit({
+    open: async () => {
+      const tx = await db.transaction('write');
+      return {
+        batch: (statements: InStatement[]) => {
+          sent.push(statements.map(sqlOf).filter((sql) => !isUnitStep(sql)));
+          heads.push(statements.map(sqlOf).filter(isUnitStep));
+          return tx.batch(statements);
+        },
+        rollback: () => tx.rollback(),
+        close: () => tx.close(),
+      } as never;
+    },
+    write: async () => [],
+    warn: () => undefined,
+    takePlace: () => places.take(),
+    onHandle: () => undefined,
+    onEnd: () => undefined,
+  });
+}
+
+const run = (sql: string, args: InStatement extends infer S ? (S extends { args?: infer A } ? A : never) : never = [], on: ShortTransaction = unit.handle) =>
+  unit.execute(on, { sql, args } as InStatement);
+const QUOTE = 'SELECT * FROM "quote" WHERE "id" = ?';
+const LINES = 'SELECT sum(amount) AS s FROM "quote_line" WHERE "quote" = ?';
+const LINE = `INSERT INTO "quote_line" VALUES (?, 'q', ?)`;
+const rowsOf = async (answer: Promise<ResultSet>) => (await answer).rows.map((row) => ({ ...row }));
+
+describe('[#32500] the same read inside one short transaction', () => {
+  it('is sent once, and answers the same', async () => {
+    const first = await run(QUOTE, ['q']);
+    const second = await run(QUOTE, ['q']);
+    expect(sent).toEqual([[QUOTE]]);
+    expect(second.rows).toEqual(first.rows);
+    expect(second.columns).toEqual(first.columns);
+    expect(second.rows[0]![1]).toBe(0);
+    expect(second.rows[0]!.length).toBe(2);
+  });
+
+  it('with other values, or values of another type, is another read', async () => {
+    await run(QUOTE, ['q']);
+    await run(QUOTE, ['r']);
+    await run('SELECT ? AS v', [1]);
+    await run('SELECT ? AS v', ['1']);
+    expect(sent).toHaveLength(4);
+  });
+
+  it('a caller that changes a row it got changes no later answer', async () => {
+    const first = await run(QUOTE, ['q']);
+    (first.rows[0] as Record<string, unknown>).total = 99;
+    const second = await run(QUOTE, ['q']);
+    expect(second.rows[0]!.total).toBe(0);
+    (second.rows[0] as Record<string, unknown>).total = 98;
+    expect((await run(QUOTE, ['q'])).rows[0]!.total).toBe(0);
+  });
+
+  it('with a limit is answered by the read without one, when that is within the limit', async () => {
+    await run(QUOTE, ['q']);
+    expect(await rowsOf(run(`${QUOTE} LIMIT ?`, ['q', 1]))).toEqual([{ id: 'q', total: 0 }]);
+    expect(sent).toHaveLength(1);
+    await run('SELECT id FROM "quote" ORDER BY id');
+    expect(await rowsOf(run('SELECT id FROM "quote" ORDER BY id LIMIT ?', [1]))).toEqual([{ id: 'q' }]);
+    expect(sent).toHaveLength(3);
+  });
+
+  it('several reads in one request are answered together, or sent together', async () => {
+    const both = [{ sql: QUOTE, args: ['q'] }, { sql: LINES, args: ['q'] }];
+    await run(QUOTE, ['q']);
+    await unit.batch(unit.handle, both);
+    await unit.batch(unit.handle, both);
+    expect(sent).toEqual([[QUOTE], [QUOTE, LINES]]);
+  });
+
+  it('another short transaction knows nothing of it', async () => {
+    await run(QUOTE, ['q']);
+    await unit.rollback(unit.handle);
+    await db.execute(`UPDATE quote SET total = 5 WHERE id = 'q'`);
+    unit = open();
+    expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: 5 }]);
+  });
+});
+
+describe('[#32500] what a short transaction asks again', () => {
+  it('a read of the table it wrote, and no other', async () => {
+    await run(QUOTE, ['q']);
+    await run(LINES, ['q']);
+    await run(LINE, ['a', 7]);
+    expect(await rowsOf(run(LINES, ['q']))).toEqual([{ s: 7 }]);
+    await run(QUOTE, ['q']);
+    expect(sent.map(([sql]) => sql)).toEqual([QUOTE, LINES, LINE, LINES]);
+  });
+
+  it.each([
+    ['UPDATE "quote" SET total = 3 WHERE id = ?', 'written with quotes'],
+    ['update quote set total = 3 where id = ?', 'written without'],
+    ['UPDATE `quote` SET total = 3 WHERE id = ?', 'written with backticks'],
+    ['UPDATE OR REPLACE Quote SET total = 3 WHERE id = ?', 'in other letters'],
+    ['UPDATE main.quote SET total = 3 WHERE id = ?', 'behind the name of its schema'],
+    ['UPDATE "main"."quote" SET total = 3 WHERE id = ?', 'behind the quoted name of its schema'],
+    ['WITH x AS (SELECT 3 AS n) UPDATE quote SET total = (SELECT n FROM x) WHERE id = ?', 'behind a WITH'],
+    ['/* why */ UPDATE quote SET total = 3 WHERE id = ?', 'behind a comment'],
+  ])('%s', async (write) => {
+    await run(QUOTE, ['q']);
+    await run(write, ['q']);
+    expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: 3 }]);
+  });
+
+  it.each([
+    ['INSERT INTO', `INSERT INTO "quote" VALUES ('s', 1)`, 3],
+    ['INSERT OR IGNORE', `INSERT OR IGNORE INTO "quote" VALUES ('s', 1)`, 3],
+    ['REPLACE', `REPLACE INTO "quote" VALUES ('s', 1)`, 3],
+    ['DELETE', `DELETE FROM "quote" WHERE id = 'r'`, 1],
+  ])('after %s', async (_name, write, rows) => {
+    const count = 'SELECT id FROM "quote" WHERE total >= ?';
+    await run(count, [0]);
+    await run(write);
+    expect((await run(count, [0])).rows).toHaveLength(rows);
+  });
+
+  it('a read behind the write of the same request, with what the write left', async () => {
+    await run(QUOTE, ['q']);
+    await unit.batch(unit.handle, [`UPDATE quote SET total = 4 WHERE id = 'q'`, { sql: QUOTE, args: ['q'] }]);
+    expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: 4 }]);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('everything after a part was undone', async () => {
+    await run(QUOTE, ['q']);
+    await expect(unit.handle.transaction(async (part) => {
+      await run(`UPDATE quote SET total = 9 WHERE id = 'q'`, [], part);
+      expect(await rowsOf(run(QUOTE, ['q'], part))).toEqual([{ id: 'q', total: 9 }]);
+      throw new Error('undo');
+    })).rejects.toThrow('undo');
+    expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: 0 }]);
+  });
+
+  it('everything after a refused request, whose first statements were undone with it', async () => {
+    await run(LINES, ['q']);
+    await expect(unit.batch(unit.handle, [
+      { sql: LINE, args: ['a', 1] }, { sql: LINES, args: ['q'] }, `INSERT INTO "quote" VALUES ('q', 1)`,
+    ])).rejects.toThrow();
+    expect(await rowsOf(run(LINES, ['q']))).toEqual([{ s: null }]);
+  });
+
+  it.each([
+    'SELECT random() % 10 AS v', "SELECT datetime('now') AS v", 'SELECT CURRENT_TIMESTAMP AS v', 'SELECT changes() AS v', 'SELECT last_insert_rowid() AS v',
+  ])('%s, every time', async (sql) => {
+    await run(sql);
+    await run(sql);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('a large answer, and one with bytes in it', async () => {
+    const many = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i <= ${MAX_KEPT_ROWS}) SELECT i FROM n`;
+    for (const sql of [`SELECT * FROM (${many})`, `SELECT x'00ff' AS b`]) {
+      await run(sql);
+      await run(sql);
+    }
+    expect(sent).toHaveLength(4);
+  });
+});
+
+describe('[#32500] a schema in which a write reaches more than its table', () => {
+  it('is asked for once, with the first request', async () => {
+    await run(QUOTE, ['q']);
+    await run(LINES, ['q']);
+    expect(heads.flat().filter((sql) => sql === SCHEMA_QUESTION)).toHaveLength(1);
+    expect(heads[0]![0]).toBe(SCHEMA_QUESTION);
+  });
+
+  it.each([
+    ['a trigger', 'CREATE TRIGGER roll AFTER INSERT ON quote_line BEGIN UPDATE quote SET total = total + NEW.amount WHERE id = NEW.quote; END', QUOTE, { id: 'q', total: 7 }],
+    ['a view', 'CREATE VIEW all_lines AS SELECT sum(amount) AS s FROM quote_line WHERE quote = \'q\'', 'SELECT s FROM all_lines WHERE ? = \'q\'', { s: 7 }],
+  ])('%s: a write forgets everything', async (_name, ddl, read, after) => {
+    await db.execute(ddl);
+    await run(read, ['q']);
+    await run(read, ['q']);
+    expect(sent).toHaveLength(1);
+    await run(LINE, ['a', 7]);
+    expect(await rowsOf(run(read, ['q']))).toEqual([after]);
+  });
+
+  it('a foreign key that cascades: the same', async () => {
+    await db.batch([
+      'CREATE TABLE note (id TEXT PRIMARY KEY, quote TEXT REFERENCES quote(id) ON DELETE CASCADE)',
+      `INSERT INTO note VALUES ('n', 'r')`,
+    ]);
+    await db.execute('PRAGMA foreign_keys = ON');
+    await run('SELECT id FROM note WHERE quote = ?', ['r']);
+    await run(`DELETE FROM quote WHERE id = 'r'`);
+    expect((await run('SELECT id FROM note WHERE quote = ?', ['r'])).rows).toEqual([]);
+    expect(sent).toHaveLength(3);
+  });
+
+  it('no answer about the schema: a write forgets everything', () => {
+    const reads = new UnitReads();
+    const answer = { rows: [], columns: [], columnTypes: [], rowsAffected: 0 } as unknown as ResultSet;
+    reads.took([QUOTE], [answer]);
+    expect(reads.recall([QUOTE])).toBeDefined();
+    reads.took([`UPDATE other SET a = 1`], [answer]);
+    expect(reads.recall([QUOTE])).toBeUndefined();
+  });
+});
