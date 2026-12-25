@@ -52,7 +52,7 @@ const en = {
       manage_metadata: 'Author and publish object/view/flow and other metadata. A holder can change what every permission set and position grants, so give it only to people you would make administrators.',
       manage_platform_settings: 'Configure global platform settings (mail, storage, AI, licensing, …) and platform-only Setup pages.',
       setup_access: 'Enter the Setup app shell.',
-      setup_write: 'Save changes to tenant/Setup settings pages, and remove the rows a data sync wrote.',
+      setup_write: 'Save changes to tenant/Setup settings pages, start a data sync now, and remove the rows a data sync wrote.',
       studio_access: 'Enter the App Studio metadata-design surfaces.',
       manage_sharing: 'Administer record sharing: author and evaluate sharing rules, and manage per-record shares beyond one’s own records.',
       view_all_audit_log: 'Read every compliance-ledger (sys_audit_log) row the holder’s ledger grant and row scope reach, past the parent-record read gate: rows about deleted records, ended sessions and records the holder cannot open. Under an organization wall an organization reader’s row scope is the rows about its organization (tenant_id); a platform administrator reads every row, deployment-level rows included. Under the single tenancy posture too, where no wall is enforced, deployment-level rows (no tenant_id) are served only to the platform administrator. Field-level security still narrows each row’s before/after snapshots.',
@@ -1259,6 +1259,9 @@ const en = {
     groupBy: 'Group By',
     export: 'Export',
     exportAs: 'Export as {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: 'Exporting needs its own permission. You can turn it on in a permission set.',
+    openPermissionSets: 'Open permission sets',
     color: 'Color',
     rowColor: 'Row Color',
     colorByField: 'Color by field',
@@ -5511,7 +5514,7 @@ const en = {
     description: 'Please provide the required information to continue.',
     selectPlaceholder: 'Select {{label}}',
     requiredError: '{{label}} is required',
-    placementIncomplete: 'Pick {{label}} too: a placement needs a business unit and at least one position, or neither.',
+    placementIncomplete: 'Pick {{label}} too: positions need a business unit. To invite without a placement, clear the positions.',
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',
@@ -6980,6 +6983,9 @@ const en = {
     // Terminal success, used only when the flow declares no `successMessage`
     // of its own.
     completed: 'Flow "{{flow}}" completed',
+    // The run paused with no screen to answer (a timer, a signal, an approval):
+    // it is not completed, and no time or cause is promised (objectstack#44726).
+    waiting: 'Flow "{{flow}}" is not finished yet. It is waiting, and will continue when the wait is over.',
     // A resume whose answer was lost had already gone through: the dialog now
     // shows the step the run waits on (objectstack#36831).
     alreadySubmitted: 'Your previous submission went through. The flow has moved on to this step.',

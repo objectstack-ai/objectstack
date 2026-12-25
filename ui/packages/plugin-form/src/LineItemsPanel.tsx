@@ -308,6 +308,18 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // place, with Retry; a failed RE-read over lines that were read is `error`.
   const [failedRead, setFailedRead] = useState<{ parentId: string; reason?: string } | null>(null);
 
+  // objectstack#45351 — which set of lines the grid is drawn for. A file reaches
+  // the grid when its upload ends, and by then the lines it was picked in may
+  // have been discarded, or be another record's. Each new set draws a new grid
+  // (its `key`), and what an earlier grid still hands over is not taken. An
+  // in-place re-read keeps the set: the grid finds the file's line by its id.
+  const [lineSet, setLineSet] = useState(0);
+  const lineSetRef = useRef(0);
+  const startLineSet = useCallback(() => {
+    lineSetRef.current += 1;
+    setLineSet(lineSetRef.current);
+  }, []);
+
   // objectui#10712 (R3) — the same rule the default form applies to its own
   // background re-read (`ObjectForm.tsx`, `formDirtyRef` / `heldChangeRef`:
   // unsaved input holds the re-read, and one is replayed when the form is
@@ -623,7 +635,10 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       return;
     }
     if (rereadsRowsOnScreen) setRefreshing(true);
-    else setLoading(true);
+    else {
+      startLineSet();
+      setLoading(true);
+    }
     try {
       // Parent relationship AND the panel's own criteria (objectstack#7137).
       // The parent condition is not negotiable — an "additional" criterion may
@@ -657,6 +672,14 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       // the same); first, it ended the loading state and drew the grid while
       // the current read was pending.
       if (!isCurrent()) return;
+      if (rereadsRowsOnScreen && heldEditsRef.current.dirty) {
+        // objectstack#45351 — the grid takes no input during this read, but an
+        // upload that ended in the meantime has put its file in a line. The
+        // answer would drop that file, so it is held behind it like any
+        // re-read behind an unsaved edit.
+        heldReloadRef.current = true;
+        return;
+      }
       const fetched = (res?.data ?? []) as Record<string, any>[];
       const capped = printing && fetched.length > top;
       const data = capped ? fetched.slice(0, top) : fetched;
@@ -719,6 +742,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     filterKey,
     sortKey,
     printing,
+    startLineSet,
   ]);
 
   // objectui#10712 — the panel's latest `load` and the parent it reads, for the
@@ -740,9 +764,10 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   }, [load, heldReplay, invalidationNonce]);
 
   const onChange = useCallback((next: Record<string, any>[]) => {
+    if (lineSetRef.current !== lineSet) return;
     setRows(next);
     setDirty(true);
-  }, []);
+  }, [lineSet]);
 
   const save = useCallback(async () => {
     // `childObject` joins this guard for the same reason both reads decline
@@ -856,6 +881,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     unsaved: dirty,
     saving,
     discard: () => {
+      startLineSet();
       setRows(original.map((r) => ({ ...r })));
       setDirty(false);
       // A refused save spoke of the lines dropped here.
@@ -1130,6 +1156,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
                 read (filter clauses and non-essential columns). */}
             <WithheldFieldsNotice fields={withheldLeftOut} />
             <LineItemsField
+              key={lineSet}
               value={rows}
               onChange={onChange}
               field={gridField}

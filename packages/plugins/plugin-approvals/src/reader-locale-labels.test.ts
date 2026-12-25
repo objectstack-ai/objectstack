@@ -31,6 +31,7 @@ import {
   localizeRequestLabels,
   negotiatedReaderLocale,
   positionLabelKey,
+  queueLabelKey,
   readerLabelsFor,
   type ReaderLabelI18n,
 } from './reader-locale-labels.js';
@@ -506,5 +507,58 @@ describe('[#35384] a renamed packaged object is named by its rename, as /meta na
     expect(readerLabelsFor(i18n(), 'zh-CN', failing)!.objectLabel('crm_deal')).toBe('商机');
     const blind = { getSchema: () => { throw new Error('schema exploded'); } };
     expect(readerLabelsFor(i18n(), 'zh-CN', blind)!.objectLabel('crm_deal')).toBe('商机');
+  });
+});
+
+/**
+ * The label of the queue a step was expanded from, recorded when the step
+ * opened, is served in the reader's language. The key is the queue's bare
+ * name, so it is applied only when one package declares that name.
+ */
+describe('the origin queue of a pending slot reads in the reader\'s language', () => {
+  const PACK = { 'zh-CN': { [queueLabelKey('crm_intake')]: '受理队列' } };
+  const engineHolding = (...queues: Array<{ name: string; _packageId: string }>) => ({
+    registry: {
+      listItems: (type: string) => (type === 'queue' ? queues : []),
+      getItem: (type: string, name: string) => (type === 'queue' ? queues.find((q) => q.name === name) : undefined),
+    },
+  });
+  const served = () => ({
+    pending_approver_origin_labels: { 'queue:crm_intake': 'Intake', 'position:crm_intake': 'Untouched' } as Record<string, string>,
+  });
+  const read = (engine: unknown, packs: Record<string, Record<string, string>> = PACK, locale = 'zh-Hans') => {
+    const row = served();
+    localizeRequestLabels(row, readerLabelsFor(i18nWith(packs), locale, engine as never)!);
+    return row.pending_approver_origin_labels;
+  };
+
+  it('the key is one the translation contract declares', () => {
+    const result = TranslationDataSchema.safeParse(packOf(PACK['zh-CN'])) as { success: boolean; data?: any };
+    expect(result.success).toBe(true);
+    expect(result.data.queues.crm_intake.label).toBe('受理队列');
+  });
+
+  it('one declaring package: the queue is translated, and only the queue', () => {
+    expect(read(engineHolding({ name: 'crm_intake', _packageId: 'com.acme.crm' })))
+      .toEqual({ 'queue:crm_intake': '受理队列', 'position:crm_intake': 'Untouched' });
+  });
+
+  it('two declaring packages: the recorded label stands', () => {
+    expect(read(engineHolding(
+      { name: 'crm_intake', _packageId: 'com.acme.crm' }, { name: 'crm_intake', _packageId: 'com.acme.desk' },
+    ))).toEqual(served().pending_approver_origin_labels);
+  });
+
+  it('no declaring package (an organization\'s own queue), or no registry to ask: the recorded label stands', () => {
+    expect(read(engineHolding())).toEqual(served().pending_approver_origin_labels);
+    expect(read(undefined)).toEqual(served().pending_approver_origin_labels);
+  });
+
+  it('a pack with no queue entry changes nothing, and a row without the map gains none', () => {
+    const engine = engineHolding({ name: 'crm_intake', _packageId: 'com.acme.crm' });
+    expect(read(engine, { 'zh-CN': ZH })).toEqual(served().pending_approver_origin_labels);
+    const bare = { object_name: 'account' };
+    localizeRequestLabels(bare, readerLabelsFor(i18nWith(PACK), 'zh-CN', engine as never)!);
+    expect(bare).not.toHaveProperty('pending_approver_origin_labels');
   });
 });

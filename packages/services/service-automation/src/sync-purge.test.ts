@@ -602,4 +602,31 @@ describe('sync purge: the jobs it names', () => {
         h.ql.registry.registerItem('job', { name: 'lines', pull: { mapping: 'lines_pull' } } as never, 'name' as never, 'com.third');
         expect(await names(WITHOUT_SOURCE)).toEqual(['lines', 'nightly', 'theirs', 'unresolved']);
     });
+
+    it('names apart the enabled jobs that write the same records through another mapping', async () => {
+        const h = await harness();
+        const put = (type: string, item: Rec, holder?: string) => h.ql.registry.registerItem(type, { ...item, ...(holder ? { _packageId: holder } : {}) } as never, 'name' as never, holder);
+        const source = { datasourceSource: { object: 'erp_order' } };
+        const [COPY, WIDE, ELSEWHERE] = ['com.copy', 'com.wide', 'com.elsewhere'];
+        put('mapping', { name: NAME, targetObject: TARGET, upsertKey: ['external_no'], ...source }, PKG);
+        put('mapping', { name: NAME, targetObject: TARGET, upsertKey: ['external_no'], ...source }, COPY);
+        put('mapping', { name: NAME, targetObject: TARGET, upsertKey: ['external_no', 'line'], ...source }, WIDE);
+        put('mapping', { name: NAME, targetObject: 'invoice_copy', upsertKey: ['external_no'], ...source }, ELSEWHERE);
+        for (const holder of [PKG, COPY, WIDE, ELSEWHERE]) put('job', { name: 'nightly', pull: { mapping: NAME } }, holder);
+        put('job', { name: 'off', enabled: false, pull: { mapping: NAME } }, COPY);
+        put('job', { name: 'their_org', organization: OTHER_ORG, pull: { mapping: NAME } }, COPY);
+        const shared = async (over: Rec = {}) => {
+            await h.rows((over.package as string | undefined) ?? PKG, ['A']);
+            const started = await h.purger.start(request(over));
+            await h.ended(started.runId);
+            return started.sharedWith;
+        };
+        expect(await shared()).toEqual([{ name: 'nightly', packageId: COPY, mapping: NAME, mappingPackage: COPY }]);
+        // Its mapping is gone, so its key is unknown: every other mapping into the object.
+        expect((await shared({ package: 'com.uninstalled' }))?.map((job) => job.packageId).sort()).toEqual([PKG, COPY, WIDE].sort());
+        // No row removed, none of theirs either.
+        const none = await h.purger.start(request());
+        expect(none).not.toHaveProperty('sharedWith');
+        await h.ended(none.runId);
+    });
 });

@@ -889,6 +889,42 @@ describe('validateSortableFields — stored PAGE sorts (#30023)', () => {
     expect(findings.map((f) => f.path)).toEqual(['pages[0].regions[0].components[0].properties.sort[0]']);
   });
 
+  it('binds an `object-tree` to its `objectName`, never to the node\'s `dataSource`, which the tree does not read (#43597)', () => {
+    const tree = (dataSourceObject: string, objectName: string) => validateSortableFields(pageStack(region({
+      type: 'object-tree',
+      dataSource: { object: dataSourceObject },
+      properties: { objectName, sort: [{ field: 'body' }] },
+    }))).map((f) => [f.rule, f.message.includes(`object "${objectName}"`)]);
+    expect(tree('crm_opportunity', 'help_ticket')).toEqual([[SORT_FIELD_UNSORTABLE, true]]);
+    // The binding names the object whose `body` refuses a sort; the tree reads the other one.
+    expect(tree('help_ticket', 'crm_opportunity')).toEqual([['page-field-unknown', true]]);
+  });
+
+  describe('an `object-tree` sort is judged against the records the tree reads (#43597)', () => {
+    const sortOf = (field: string, properties: Record<string, unknown>) => validateSortableFields(pageStack(region({
+      type: 'object-tree',
+      properties: { ...properties, sort: [{ field }] },
+    }))).map((f) => [f.rule, /object "([^"]+)"/.exec(f.message)?.[1]]);
+    const rows = [{ id: '1', row_rank: 2 }, { id: '2', row_rank: 1 }];
+
+    it.each([
+      ['`staticData`', { staticData: rows }],
+      ['a `value` provider', { data: { provider: 'value', items: rows } }],
+    ])('accepts a key only the inline rows have, beside an `objectName`: %s', (_form, inline) => {
+      expect(sortOf('row_rank', { objectName: 'help_ticket', ...inline })).toEqual([]);
+      // Control: the same sort with no inline rows reads the object, which lacks the key.
+      expect(sortOf('row_rank', { objectName: 'help_ticket' })).toEqual([['page-field-unknown', 'help_ticket']]);
+    });
+
+    it('judges an `object` provider against the object it names, with or without another `objectName`', () => {
+      const data = { provider: 'object', object: 'help_ticket' };
+      for (const properties of [{ data }, { data, objectName: 'crm_opportunity' }]) {
+        expect(sortOf('body', properties)).toEqual([[SORT_FIELD_UNSORTABLE, 'help_ticket']]);
+        expect(sortOf('row_rank', properties)).toEqual([['page-field-unknown', 'help_ticket']]);
+      }
+    });
+  });
+
   it('a list page with no `source` binds the page object', () => {
     const findings = validateSortableFields(pageStack({ name: 'p', type: 'list', object: 'help_ticket', interfaceConfig: { sort: [{ field: 'body' }] } }));
     expect(findings.map((f) => f.path)).toEqual(['pages[0].interfaceConfig.sort[0]']);

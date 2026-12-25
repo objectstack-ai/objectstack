@@ -4055,6 +4055,9 @@ export class RestServer {
             // [#30126 row 12] A refusal's `errors.*` override, as the import
             // runner's messages resolve theirs.
             resolveMessageTranslator: () => this.resolveMessageTranslator(environmentId, req),
+            // [#45429] The language a refusal is worded in, on every door built
+            // from these sources: an anonymous reader's caller carries none.
+            requestLocale: (i18n) => this.extractLocale(req, i18n),
         };
     }
 

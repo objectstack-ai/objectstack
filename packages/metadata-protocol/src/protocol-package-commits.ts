@@ -58,6 +58,7 @@ import {
     deriveNamespaceFromPackageId,
     manifestIdRefusal,
 } from '@objectstack/spec/kernel';
+import { sharedObjectOfCopiedJob } from './protocol-shared-sync-notice.js';
 import { besideOriginal, copiedAppNaming, type DuplicatePackageNote } from './package-duplicate-notes.js';
 import { flowReferencesOf, permissionSetReferencesOf, planNamespaceRename } from './package-namespace-rename.js';
 import {
@@ -513,6 +514,8 @@ export class ProtocolPackageCommitsFacet {
         const failed: Array<{ type: string; name: string; error: string }> = [];
         // [#43598] What the copy changes in an item, and the name its app takes.
         const notes: DuplicatePackageNote[] = [];
+        // [ADR-0153 D3] Asked after the loop, when the mapping each copied job pulls is live.
+        const switchedOffJobs: Array<{ note: DuplicatePackageNote; original: { name: string; body: unknown }; body: unknown }> = [];
         const nameApp = copiedAppNaming({ rows, targetName: request.targetName, copyName: rename.copyName });
         // [#32369] The object rows this copy wrote, judged as one unit once the
         // loop is done (see the settle below the loop).
@@ -834,6 +837,9 @@ export class ProtocolPackageCommitsFacet {
                 }
                 copied.push({ type: row.type, name: newName });
                 if (changed) notes.push(changed.note);
+                if (changed?.note.code === 'job_switched_off') {
+                    switchedOffJobs.push({ note: changed.note, original: { name: row.name, body: item }, body: rewritten });
+                }
             } catch (e: any) {
                 // [#8333 · P10] `failed[].error` is copy-response DATA.
                 // Measured on `origin/main` by failing the `sys_metadata`
@@ -985,6 +991,16 @@ export class ProtocolPackageCommitsFacet {
         }
         // A copy taken back above is in `failed[]`, and nothing is noted of it.
         const standing = notes.filter((note) => copied.some((c) => c.type === note.type && c.name === note.name));
+        // [ADR-0153 D3] A copied job that writes its original's records is said
+        // so: switched on, the two run into one object.
+        for (const { note, original, body } of switchedOffJobs) {
+            const sharedObject = sharedObjectOfCopiedJob(
+                host.engine,
+                { packageId: request.sourcePackageId, ...original },
+                { packageId: request.targetPackageId, name: note.name, body },
+            );
+            if (sharedObject) note.sharedObject = sharedObject;
+        }
         return {
             success: failed.length === 0 && copied.length > 0,
             copiedCount: copied.length,

@@ -457,6 +457,26 @@
         }
       }
     },
+    "queues": {
+      "status": "live",
+      "verifiedAt": "2026-12-24",
+      "evidence": "packages/spec/src/system/i18n-resolver.ts#translateQueue (`queues.<name>.label` / `.description`, registered in METADATA_DOCUMENT_TRANSLATORS); packages/rest/src/meta-item-read-gate.ts#translateMetaList (the /meta list read that applies it per request locale); packages/plugins/plugin-approvals/src/reader-locale-labels.ts#localizeRequestLabels (the label of the queue an approval step was expanded from)",
+      "note": "Seeded LIVE with its reader in the same change (the `positions` precedent): a served `queue` document is localized at the REST boundary, and that list is the declared half of every console queue picker (`GET /meta/queue`). An organization's own `sys_queue` row is data and is never looked up here.",
+      "children": {
+        "label": {
+          "status": "live",
+          "verifiedAt": "2026-12-24",
+          "evidence": "packages/spec/src/system/i18n-resolver.ts#lookupSecurityCatalogAttr (`queues.<name>.label`, read by translateQueue)",
+          "note": "Overlays the served declared queue's own `label`."
+        },
+        "description": {
+          "status": "live",
+          "verifiedAt": "2026-12-24",
+          "evidence": "packages/spec/src/system/i18n-resolver.ts#lookupSecurityCatalogAttr (`queues.<name>.description`, read by translateQueue)",
+          "note": "Overlays the served declared queue's own `description`."
+        }
+      }
+    },
     "books": {
       "status": "live",
       "verifiedAt": "2026-10-27",
