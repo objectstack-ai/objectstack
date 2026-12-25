@@ -590,6 +590,16 @@ about the error of the write, not about a read made after it. A request that got
 no answer (a dropped connection, a timeout) and a plain `503` are never this
 answer: the server may have written the record.
 
+### saveTooLargeMessage
+
+A record and its lines are saved as one batch, all or nothing. A batch with more
+operations than the server takes is refused whole (`400 BATCH_TOO_LARGE`).
+`saveTooLargeMessage(error, t)` returns the sentence for that refusal, with the
+server's own numbers and what to do next, or `null` for every other failure. The
+line table on a record page, the record form and the record page's edit state ask
+it. Do not send the same operations again in parts: a part refused after another
+was written leaves half a document.
+
 ### RelatedRecordActionsProvider / useRelatedRecordActions
 
 The host's navigation seam for low-level renderers that have no router. The

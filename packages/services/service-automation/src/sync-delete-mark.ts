@@ -103,8 +103,9 @@ const [, SYNC_EXTERNAL_ID, SYNC_PULLED_AT, , SYNC_DELETED_AT] = SYNC_PROVENANCE_
  * - `unjudged, …`: a full pull that marks nothing by absence, and why — a
  *   NULL watermark on the source (a row whose watermark became NULL would read
  *   as absent), a connector source with no `paging` declared (one response is
- *   not known to be the whole set), or more refused rows than the exclusion
- *   holds; or, on any pull that declares `deletedField`, `deletedField not
+ *   not known to be the whole set), one whose first answer held nothing at
+ *   `paging.nextPath` (`next page marker not found`: a misspelt path reads one
+ *   page of many), or more refused rows than the exclusion holds; or, on any pull that declares `deletedField`, `deletedField not
  *   seen`: no record it read carried the field. (Runs recorded before the
  *   pull followed pages may also hold `unjudged, pages not followed`.)
  */
@@ -114,6 +115,7 @@ export type SyncDeletesNote =
     | 'ignored'
     | 'unjudged, null watermark'
     | 'unjudged, no paging declared'
+    | 'unjudged, next page marker not found'
     | 'unjudged, rows refused'
     | 'unjudged, deletedField not seen';
 

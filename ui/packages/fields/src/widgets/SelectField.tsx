@@ -19,6 +19,7 @@ import { OptionsEmptyState } from './OptionsEmptyState.js';
 import { toHostControlProps } from './toHostGroupProps.js';
 import { useCascadingOptions } from './useCascadingOptions.js';
 import { InCellOptionList } from './InCellOptionList.js';
+import { inCellSearchProps } from './inCellSearchProps.js';
 
 /**
  * SelectField - dropdown selection widget.
@@ -199,7 +200,7 @@ function SingleSelectField({
         multiple={false}
         onPick={(v) => onChange(v)}
         testId={fieldName ? `select-in-cell-${fieldName}` : undefined}
-        inputProps={{ id: triggerDomProps.id, 'aria-describedby': triggerDomProps['aria-describedby'], 'aria-invalid': !!error }}
+        inputProps={inCellSearchProps(triggerDomProps, error)}
       />
     );
   }

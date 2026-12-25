@@ -47,7 +47,7 @@
 
 import { withPackagedClosedStates, withoutClosedStateFieldBreaches } from './registry-closed-state-fold.js';
 import { withOwnerFieldProtections } from './registry-owner-field-protection.js';
-import { noteExtensionBaseQuantities } from './base-quantity-projection.js';
+import { noteExtensionResults } from './extension-results.js';
 import { BASE_FIELD_DISPLAY_WHITELIST, isInjectedColumnDefinition, materializeTreeSelfReferences, provisionPrimary, resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import type { ObjectOwnership, RelatedListsArrangement, ServiceObject } from '@objectstack/spec/data';
 import { QUEUE_FIELD_DEF, applyAuditFieldGovernance, fieldPatchTargetMisses, installedManifestsOf, isCodeArtifactBody, isTenantAuthored, pairsOf } from '@objectstack/metadata-core';
@@ -1053,7 +1053,7 @@ export class ObjectRegistrationFacet {
     // beside the body it describes ({@link getRelatedListsArrangement}).
     rememberRelatedListsArrangement(served, arranged.relatedLists);
     // [ADR-0158 U7 R2] …and which quantities of an extension point at a field that is the owner's to write.
-    noteExtensionBaseQuantities(served, folded, owner, this.redeclaredFieldsWarned);
+    noteExtensionResults(served, folded, owner, this.redeclaredFieldsWarned);
     // [#39738] …and so does each served rule's package (`servedValidationRuleProvenanceOf`, `@objectstack/metadata-protocol`).
     rememberValidationRuleProvenance(served, ruleLedger, contributors.find((c) => c.ownership === 'own')?.packageId);
     return served;

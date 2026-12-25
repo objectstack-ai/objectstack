@@ -28,11 +28,12 @@ import { AGENT_BATCH_POLL_MS } from './agent-batch-api.js';
 import { AgentBatchPanel, batchDurationText, batchProblemText, batchRefusalText } from './AgentBatchPanel';
 import type { AgentBackgroundState } from './agent-run-state';
 
-/** The agents the metadata list serves, one row for each package that holds one. */
-let agents: () => Promise<unknown[]>;
+/** The environment's agents, for a panel that asks: two packages hold the name, as after a copy of an app (#44788). */
 vi.mock('../useMetadata', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../useMetadata')>()),
-  useMetadataClient: () => ({ list: () => agents() }),
+  useMetadataClient: () => ({
+    list: async () => ['app.support', 'app.sales'].map((_packageId) => ({ name: 'ticket_summarizer', _packageId })),
+  }),
 }));
 
 const WRITE_BACK = { object: 'support_ticket', field: 'ai_summary' };
@@ -122,7 +123,6 @@ const listed = (...batches: AiAgentBatch[]) => () =>
 
 beforeEach(() => {
   calls = [];
-  agents = async () => [{ name: 'ticket_summarizer', _packageId: 'app.support' }];
   const unexpected = () => json(500, {});
   host = { list: listed(), one: unexpected, preview: () => ok(AiAgentBatchPreviewSchema, PREVIEW), start: unexpected, stop: unexpected };
   vi.stubGlobal(
@@ -406,14 +406,8 @@ describe('#42990 AgentBatchPanel', () => {
     expect((await pickButton()).disabled).toBe(true);
   });
 
-  const sharedName = async () => [
-    { name: 'ticket_summarizer', _packageId: 'app.support' },
-    { name: 'ticket_summarizer', _packageId: 'app.sales' },
-  ];
-
   it('runs the agent of the package the page shows when two hold the name: all five calls name it', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    agents = sharedName;
     open({ packageId: 'app.sales' });
     await pickAll();
     expect(screen.queryByTestId('agent-batch-blocked')).toBeNull();
@@ -442,16 +436,12 @@ describe('#42990 AgentBatchPanel', () => {
     expect(calls.map((c) => [c.tail, c.package])).toEqual([['', undefined], ['/preview', undefined]]);
   });
 
-  const otherRuns =
-    'Nothing was started: the agent named “ticket_summarizer” in another package is running a batch, and the two take turns. Try again when it has finished.';
-  const thisRuns = 'Nothing was started: another batch of this agent is still running.';
+  // #44788 — a batch of another package's agent of the name holds nothing back, so this refusal is about this agent.
   it.each([
-    ['the other package’s agent, when this list shows none running', sharedName, listed(batch({ status: 'completed', done: 3, remaining: 0, running: 0 })), otherRuns],
-    ['this agent, when its own list shows the running batch', sharedName, listed(batch()), thisRuns],
-    ['this agent, when no other package holds the name', async () => [{ name: 'ticket_summarizer', _packageId: 'app.sales' }], listed(), thisRuns],
-    ['this agent, when the list cannot be read again', sharedName, () => json(503, {}), thisRuns],
-  ])('says whose batch is in the way of a start: %s', async (_whose, holders, listAfter, words) => {
-    agents = holders;
+    ['its own list shows the running batch', listed(batch())],
+    ['the batch ended before the list was read again', listed(batch({ status: 'completed', done: 3, remaining: 0, running: 0 }))],
+    ['the list cannot be read again', () => json(503, {})],
+  ])('says that another batch of this agent runs when a start is refused for it: %s', async (_when, listAfter) => {
     host.start = () => refused(409, 'RESOURCE_CONFLICT', 'Conflict', 'batch_running');
     host.one = () => ok(AiAgentBatchSchema, batch());
     open({ packageId: 'app.sales' });
@@ -459,7 +449,9 @@ describe('#42990 AgentBatchPanel', () => {
     const start = await screen.findByTestId('agent-batch-start');
     host.list = listAfter;
     fireEvent.click(start);
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(words));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Nothing was started: another batch of this agent is still running.'),
+    );
   });
 
   it('needs no trigger: an agent without one can still run a batch', async () => {

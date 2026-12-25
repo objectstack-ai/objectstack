@@ -7,7 +7,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo, useContext } from 'react';
-import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope } from '@object-ui/react';
+import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope, useRelatedRecordActions, RelatedRecordActionsProvider } from '@object-ui/react';
 import { ComponentRegistry, buildExpandFields, compareByOptionOrder, getSortValue, optionRanksOf, singleChoiceOptions, getRecordDisplayName, groupingLevelEmptyLabel, groupingLevelLabel, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, declaresQuantityUnit, declaresUnitCode, withObjectUnitCode, type SchemaLike } from '@object-ui/core';
 import { cn, Card, CardContent, NavigationOverlay, WithheldFieldsNotice } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
@@ -67,6 +67,16 @@ export interface ObjectGalleryProps {
      * node key reaches it.
      */
     rowOpensRecord?: boolean;
+}
+
+/**
+ * Whether a middle click landed on a link or a control the card holds (or on a
+ * surface it portals out): that one answers for itself, the card does not.
+ */
+function onOwnControl(e: React.MouseEvent): boolean {
+    const target = e.target as Element;
+    return !e.currentTarget.contains(target)
+        || !!target.closest('a, button, input, select, textarea, label, video, audio, [role="button"], [role="link"], [contenteditable="true"]');
 }
 
 const GRID_CLASSES: Record<NonNullable<GalleryConfig['cardSize']>, string> = {
@@ -357,6 +367,9 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         objectName: schema.objectName,
         onRowClick: props.onRowClick ?? props.onCardClick,
     });
+    // The host's record address: what a card's title links to and what a click
+    // for a new tab opens. A host that publishes none leaves both to its click.
+    const recordHost = useRelatedRecordActions();
 
     // Resolve GalleryConfig with backwards-compatible fallbacks
     const gallery = schema.gallery;
@@ -973,6 +986,43 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         // A card the host says opens nothing looks like nothing to open: no
         // pointer and no hover lift (objectstack#33548).
         const cardOpens = props.rowOpensRecord !== false;
+        const clickOpens = !!(props.onRowClick ?? props.onCardClick)
+            || (!!schema.navigation && navigation.mode !== 'none' && !schema.navigation.preventNavigation);
+        const recordId = (item.id ?? item._id) as string | number | null | undefined;
+        const href = cardOpens && clickOpens && schema.objectName && recordId != null && recordId !== ''
+            ? recordHost?.recordHref?.(schema.objectName, recordId) ?? null
+            : null;
+        const openCard = (e: React.MouseEvent) => {
+            if (href && (e.metaKey || e.ctrlKey || e.button === 1)) window.open(href, '_blank');
+            else navigation.handleClick(item, e);
+        };
+        // The middle button sends `auxclick`, never `click`. Its `mousedown` is
+        // kept from the browser's autoscroll, which would take the gesture.
+        const cardMouse = {
+            onClick: openCard,
+            ...(cardOpens ? {
+                onMouseDown: (e: React.MouseEvent) => { if (e.button === 1 && !onOwnControl(e)) e.preventDefault(); },
+                onAuxClick: (e: React.MouseEvent) => { if (e.button === 1 && !onOwnControl(e)) openCard(e); },
+            } : {}),
+        };
+        // A real link, so the browser's own menu and keys work on it. A plain
+        // click goes on to the card, which opens the record as the view is set
+        // up; any other click is the browser's. The value inside is drawn under
+        // a host with no record address, so it puts no second link in this one.
+        const heading = href && recordHost ? (
+            <a
+                href={href}
+                className="focus-visible:underline focus-visible:outline-none"
+                onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) e.stopPropagation();
+                    else e.preventDefault();
+                }}
+            >
+                <RelatedRecordActionsProvider value={{ ...recordHost, recordHref: undefined, openRecord: undefined, anticipateRecordOpen: undefined }}>
+                    {titleContent}
+                </RelatedRecordActionsProvider>
+            </a>
+        ) : titleContent;
         const cardClass = cn(
             'group relative overflow-hidden border-border/60 bg-card',
             'transition-all duration-200 ease-out',
@@ -989,7 +1039,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
 
         if (isAppCard) {
             return (
-                <Card key={id} role="listitem" className={cardClass} onClick={(e) => navigation.handleClick(item, e)}>
+                <Card key={id} role="listitem" className={cardClass} {...cardMouse}>
                     <div
                         aria-hidden
                         className={cn('absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r', placeholder.bg)}
@@ -999,7 +1049,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                             <GalleryIconTile imageUrl={imageUrl} title={title} placeholder={placeholder} />
                             <div className="min-w-0 flex-1">
                                 <h3 className="font-medium tracking-tight truncate text-sm leading-tight text-foreground" title={title}>
-                                    {titleContent}
+                                    {heading}
                                 </h3>
                                 {renderFields(item)}
                             </div>
@@ -1010,7 +1060,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         }
 
         return (
-            <Card key={id} role="listitem" className={cardClass} onClick={(e) => navigation.handleClick(item, e)}>
+            <Card key={id} role="listitem" className={cardClass} {...cardMouse}>
                 {/* Top accent strip: only for text-only cards (no cover area). */}
                 {!showCoverArea && (
                     <div
@@ -1028,7 +1078,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                 />
                 <CardContent className={cn('p-3', showCoverArea && 'border-t border-border/60')}>
                     <h3 className="font-medium tracking-tight truncate text-sm leading-tight text-foreground" title={title}>
-                        {titleContent}
+                        {heading}
                     </h3>
                     {renderFields(item)}
                 </CardContent>

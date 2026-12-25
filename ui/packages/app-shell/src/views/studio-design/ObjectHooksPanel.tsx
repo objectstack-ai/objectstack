@@ -145,7 +145,7 @@ export function ObjectHooksPanel({
                 type="button"
                 onClick={() => setSelected(h.name ?? null)}
                 className={
-                  'flex w-full items-center gap-2 border-b px-3 py-2 text-left text-[12px] ' +
+                  'flex w-full items-center gap-2 border-b px-3 py-2 text-start text-[12px] ' +
                   (selected === h.name ? 'bg-muted' : 'hover:bg-muted/50')
                 }
               >
