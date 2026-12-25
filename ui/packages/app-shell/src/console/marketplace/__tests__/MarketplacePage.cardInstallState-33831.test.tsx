@@ -33,6 +33,8 @@
  * (objectstack#44676).
  */
 
+// The source loads this on demand; loading it here keeps that out of a test's time limit.
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
