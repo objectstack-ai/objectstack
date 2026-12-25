@@ -38,9 +38,11 @@ import { RichTextCommentInput } from './RichTextCommentInput';
 import { CommentAttachment, type Attachment } from './CommentAttachment';
 import { CommentBody } from './CommentAuthorControls';
 import { CommentMentionLabelsContext, commentLine, knownMentionLabels } from './comments/CommentText';
-import { useDisplayLocale } from '@object-ui/i18n';
+import { formatDate, toDisplayDate, toDisplayDay } from '@object-ui/core';
+import { useDisplayLocale, useLocalization } from '@object-ui/i18n';
 import { AgentRunLinkContext, useRecordContext } from '@object-ui/react';
 import { useDetailTranslation } from './useDetailTranslation';
+import { formatCommentTime } from './comments/commentTime';
 import { CommentAuthorAvatar } from './CommentAuthorAvatar';
 import { FieldChangeItem } from './FieldChangeItem';
 import { PerformerPeekRow, PerformerStreamRow } from './PerformerRow';
@@ -255,20 +257,28 @@ function isStreamFieldChange(item: FeedItem): boolean {
   );
 }
 
-/** The local calendar day an entry was written on (`YYYY-M-D`), or '' when unparseable. */
-function dayKeyOf(createdAt: string | undefined): string {
-  const date = createdAt ? new Date(createdAt) : null;
-  if (!date || Number.isNaN(date.getTime())) return '';
+/** The key of the calendar day a `toDisplayDay` value names (`YYYY-M-D`). */
+function keyOfDay(date: Date): string {
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
+/**
+ * The calendar day an entry was written on, in `timeZone` (the display zone
+ * when absent), or '' when unparseable.
+ */
+function dayKeyOf(createdAt: string | undefined, timeZone?: string): string {
+  const date = createdAt ? toDisplayDate(createdAt) : null;
+  return !date || Number.isNaN(date.getTime()) ? '' : keyOfDay(toDisplayDay(date, timeZone));
 }
 
 /**
  * The stream's display grouping: consecutive field changes by one person
  * (the same `actorId` and display name) on one day become ONE fold row, which
  * expands to each change. Every entry stays in the stream, in order; nothing
- * is merged in the data. A run of one is an ordinary row.
+ * is merged in the data. A run of one is an ordinary row. The day is the one
+ * in `timeZone`, the display zone when absent.
  */
-export function foldStreamChanges(items: readonly FeedItem[]): ActivityTimelineEntry[] {
+export function foldStreamChanges(items: readonly FeedItem[], timeZone?: string): ActivityTimelineEntry[] {
   const entries: ActivityTimelineEntry[] = [];
   let run: FeedItem[] = [];
   const flush = () => {
@@ -287,7 +297,7 @@ export function foldStreamChanges(items: readonly FeedItem[]): ActivityTimelineE
       prev
       && ((prev.actorId ?? null) !== (item.actorId ?? null)
         || prev.actor !== item.actor
-        || dayKeyOf(prev.createdAt) !== dayKeyOf(item.createdAt))
+        || dayKeyOf(prev.createdAt, timeZone) !== dayKeyOf(item.createdAt, timeZone))
     ) {
       flush();
     }
@@ -343,31 +353,6 @@ function getFilterOptions(
     ...(changesOffered ? [{ value: 'changes_only' as const, label: t('detail.fieldChangesFilter') }] : []),
     { value: 'tasks_only', label: t('detail.tasksOnly') },
   ];
-}
-
-function formatTimestamp(
-  timestamp: string,
-  t: (key: string, options?: Record<string, unknown>) => string,
-  locale: string,
-): string {
-  try {
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-
-    if (diffMins < 1) return t('detail.justNow');
-    if (diffMins < 60) return t('detail.minutesAgo', { count: diffMins });
-    const diffHours = Math.floor(diffMins / 60);
-    if (diffHours < 24) return t('detail.hoursAgo', { count: diffHours });
-    const diffDays = Math.floor(diffHours / 24);
-    if (diffDays < 7) return t('detail.daysAgo', { count: diffDays });
-    // The tag is DECLARED (objectui#9786): a bare call formats the past-a-week
-    // date in the machine's locale, which is neither channel.
-    return date.toLocaleDateString(locale);
-  } catch {
-    return timestamp;
-  }
 }
 
 /**
@@ -480,6 +465,8 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
   const { t } = useDetailTranslation();
   // The BCP-47 tag the absolute-date tail formats with (objectui#9786).
   const displayLocale = useDisplayLocale();
+  // The display zone, read here so the folded days regroup when it arrives.
+  const { timezone } = useLocalization();
   const [internalFilter, setInternalFilter] = React.useState<FeedFilterMode>('all');
   const [commentText, setCommentText] = React.useState('');
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -639,8 +626,8 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
   // The stream folds a run of one person's field changes on one day into one
   // expandable row ({@link foldStreamChanges}): display grouping only.
   const timelineEntries = React.useMemo(
-    (): ActivityTimelineEntry[] => (isStream ? foldStreamChanges(rootItems) : foldFeedItems(rootItems)),
-    [rootItems, isStream],
+    (): ActivityTimelineEntry[] => (isStream ? foldStreamChanges(rootItems, timezone) : foldFeedItems(rootItems)),
+    [rootItems, isStream, timezone],
   );
   // Which folded rows the reader has expanded, by the fold's id.
   const [expandedFolds, setExpandedFolds] = React.useState<ReadonlySet<string>>(() => new Set());
@@ -791,7 +778,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
     rowProps?: Record<string, string>,
     below?: React.ReactNode,
   ): React.ReactNode => {
-    const when = formatTimestamp(item.createdAt, t, displayLocale);
+    const when = formatCommentTime(item.createdAt, t, displayLocale);
     const lineProps = {
       title: `${item.actor} · ${whatTitle} · ${when}`,
       ...(below ? { 'data-stream-line': '' } : { 'data-stream-row': '', ...rowProps }),
@@ -1019,7 +1006,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
                   </span>
                 ) : null}
                 <span className="text-xs text-muted-foreground whitespace-nowrap" data-feed-when="">
-                  {formatTimestamp(item.createdAt, t, displayLocale)}
+                  {formatCommentTime(item.createdAt, t, displayLocale)}
                 </span>
               </span>
             </div>
@@ -1184,16 +1171,11 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
   const dayLabelOf = (createdAt: string | undefined): string => {
     const key = dayKeyOf(createdAt);
     if (!key || !createdAt) return '';
-    const now = new Date();
-    if (key === dayKeyOf(now.toISOString())) return t('detail.streamToday', { defaultValue: 'Today' });
-    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-    if (key === dayKeyOf(yesterday.toISOString())) return t('detail.streamYesterday', { defaultValue: 'Yesterday' });
-    const date = new Date(createdAt);
-    return date.toLocaleDateString(displayLocale, {
-      month: 'short',
-      day: 'numeric',
-      ...(date.getFullYear() !== now.getFullYear() ? { year: 'numeric' as const } : {}),
-    });
+    const day = toDisplayDay();
+    if (key === keyOfDay(day)) return t('detail.streamToday', { defaultValue: 'Today' });
+    day.setDate(day.getDate() - 1);
+    if (key === keyOfDay(day)) return t('detail.streamYesterday', { defaultValue: 'Yesterday' });
+    return formatDate(createdAt, undefined, { locale: displayLocale });
   };
   const firstItemOf = (entry: ActivityTimelineEntry): FeedItem => (entry.kind === 'fold' ? entry.items[0] : entry.item);
   const renderDays = (): React.ReactNode => {
@@ -1236,7 +1218,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
       // entry's text is no comment, and reads as it is stored.
       const body = item.type === 'comment' ? commentLine(item.body ?? '') : (item.body ?? '').replace(/\s+/g, ' ').trim();
       const what = isSystemStreamEntry(item) ? systemLineText(item) : body || item.actor;
-      const when = formatTimestamp(item.createdAt, t, displayLocale);
+      const when = formatCommentTime(item.createdAt, t, displayLocale);
       const title = `${what} · ${item.actor} · ${when}`;
       const icon = <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />;
       if (actorNamesPerformer(item)) {
