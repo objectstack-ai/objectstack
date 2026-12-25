@@ -98,6 +98,15 @@ describe('what is sent', () => {
         expect(s.sent).toHaveLength(2);
     });
 
+    it.each([
+        ['a cursor on every empty page', (n: number) => ({ rows: [], next_cursor: `c${n}` }), { style: 'cursor', param: 'cursor', nextPath: 'body.next_cursor' }],
+        ['a "more" flag on an empty first page', () => ({ rows: [], has_more: true }), { style: 'page', param: 'page', nextPath: 'body.has_more' }],
+    ] as const)('is one call when the first page holds nothing: %s', async (_what, body, paging) => {
+        const s = source((_q, n) => ok(body(n)));
+        expect(await s.run({ paging })).toMatchObject({ outcome: 'no_records', recordsPath: 'body.rows', calls: 1, paging: { state: 'not_tried' } });
+        expect(s.sent).toHaveLength(1);
+    });
+
     it('leaves one log line, with no value and no query in it', async () => {
         const s = source(() => ok(range(1, 3)));
         await s.run({ path: '/orders?token=abc123', query: { secretish: 'xyz789' }, paging: { style: 'none' } });
@@ -125,6 +134,7 @@ describe('what is refused before anything is sent', () => {
         const refused = await s.run(request).catch((e: unknown) => e);
         expect(refused).toBeInstanceOf(SourceTrialError);
         expect(refused).toMatchObject(refusal);
+        expect((refused as Error).message).not.toMatch(/pull|undefined/);
         expect(s.sent).toHaveLength(0);
         expect(s.lines).toHaveLength(0);
     });
@@ -261,6 +271,19 @@ describe('whether every page can be read', () => {
         ['an empty second page', (_q, n) => ok(n === 1 ? range(1, 7) : []), { state: 'complete', style: 'page', param: 'page' }, 2],
         ['a source that says it is everything', () => ok({ rows: range(1, 7), has_more: false }), { state: 'complete', style: 'page', param: 'page', nextPath: 'body.has_more' }, 1],
         ['a total no larger than the page', () => ok({ rows: range(1, 7), total: 7 }), { state: 'complete', style: 'page', param: 'page' }, 1],
+        ['a cursor the source always names, then an empty page', (q) => ok({ rows: q.cursor === undefined ? range(1, 7) : [], next_cursor: q.cursor === undefined ? 'c1' : null }),
+            { state: 'complete', style: 'cursor', param: 'cursor', nextPath: 'body.next_cursor' }, 2],
+        ['an empty second page that names one more', (_q, n) => ok({ rows: n === 1 ? range(1, 7) : [], next_cursor: `c${n}` }),
+            { state: 'second_page_empty', style: 'cursor', param: 'cursor', nextPath: 'body.next_cursor' }, 2],
+        ['a second page that names the cursor it was sent', (_q, n) => ok({ rows: range(n * 10, n * 10 + 9), next_cursor: 'c1' }),
+            { state: 'repeated', style: 'cursor', param: 'cursor', nextPath: 'body.next_cursor' }, 2],
+        ['a second page whose next cursor is no cursor', (_q, n) => ok({ rows: range(n * 10, n * 10 + 9), next_cursor: n === 1 ? 'c1' : { id: 1 } }),
+            { state: 'second_page_failed', style: 'cursor', param: 'cursor', nextPath: 'body.next_cursor' }, 2],
+        ['the same records again, each with a link signed anew', (_q, n) => ok(range(1, 5, (i) => rec(i, { url: `https://x.test/${i}?sig=${n}` }))), { state: 'repeated', style: 'page', param: 'page' }, 2],
+        ['pages counted from 0 unsaid, with a count of pages', (_q, n) => ok({ rows: n === 1 ? range(1, 50) : [], totalPages: 2 }), { state: 'second_page_empty', style: 'page', param: 'page' }, 2],
+        ['pages counted from 0 unsaid, with a total', (_q, n) => ok({ rows: n === 1 ? range(1, 50) : [], total: 80 }), { state: 'second_page_empty', style: 'page', param: 'page' }, 2],
+        ['a "more" flag that stays on over an empty page', (_q, n) => ok({ rows: n === 1 ? range(1, 7) : [], has_more: true }),
+            { state: 'second_page_empty', style: 'page', param: 'page', nextPath: 'body.has_more' }, 2],
         ['a second page that fails', (_q, n) => ok(n === 1 ? range(1, 7) : {}, n === 1 ? 200 : 400), { state: 'second_page_failed', style: 'page', param: 'page', sourceStatus: 400 }, 2],
     ];
     it.each(cases)('%s', async (_what, answer, paging, calls) => {
@@ -285,6 +308,29 @@ describe('whether every page can be read', () => {
     it('a declared cursor that is a link cannot be sent back', async () => {
         const s = source(() => ok({ rows: range(1, 5), next: 'https://x.test/rows?t=1' }));
         expect((await s.run({ paging: { style: 'cursor', param: 'after', nextPath: 'body.next' } })).paging.state).toBe('marker_is_link');
+    });
+
+    it.each([
+        ['with nothing there', { rows: range(1, 50), total: 80 }, 'marker_missing', 1],
+        ['with an empty value there', { rows: range(1, 50), total: 80, nxt: null }, 'marker_missing', 1],
+        ['with an empty value there and nothing to say that there is more', { rows: range(1, 50), nxt: null }, 'complete', 1],
+    ])('a declared marker %s', async (_what, body, state, calls) => {
+        const report = await source(() => ok(body)).run({ paging: { style: 'page', param: 'page', nextPath: 'body.nxt' } });
+        expect(report).toMatchObject({ calls, paging: { state } });
+    });
+
+    it('a declared page parameter is not complete when the source counts from 0', async () => {
+        const s = source((q) => { const from = Number(q.page ?? 0) * 50; return ok({ rows: range(from + 1, Math.min(from + 50, 80)), total: 80 }); });
+        // Page 1 is the source's second: page 2 is empty, and the first 50 records were never seen.
+        expect((await s.run({ paging: { style: 'page', param: 'page' } })).paging.state).toBe('second_page_empty');
+        expect(s.sent.map((i) => i.query)).toEqual([{ page: 1 }, { page: 2 }]);
+    });
+
+    it('a page number that the operation declares as text cannot be sent, and is no fault', async () => {
+        const inputSchema = { type: 'object', properties: { query: { type: 'object', properties: { page: { type: 'string' } } } } };
+        const report = await source(() => ok({ rows: range(1, 5), page: 1 }), { provider: 'openapi', effect: 'read', inputSchema }).run();
+        expect(report).toMatchObject({ outcome: 'records', calls: 1, paging: { state: 'unknown' } });
+        expect(report.paging).toEqual({ state: 'unknown' });
     });
 
     it('tries only what an openapi operation declares', async () => {

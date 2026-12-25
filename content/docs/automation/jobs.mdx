@@ -695,8 +695,8 @@ curl -X POST "$OS_URL/api/v1/automation/_source-trial" \
 
 `package` is the one the mapping will belong to (`_env` for none), and the connector
 name is resolved from it, as the pull resolves it. On a `rest` connector `path` is the text
-after its base URL. On an `openapi` one `action` is a `GET` operation, and `path` holds
-the values of its path parameters by name. `query` holds fixed query parameters.
+after its base URL. On an `openapi` one `action` is an operation declared a read
+(`GET` or `HEAD`), and `path` holds the values of its path parameters by name. `query` holds fixed query parameters.
 
 - **It only reads.** A `rest` connector is asked with `GET`, and an `openapi`
   action must be declared `effect: 'read'`. The body takes no method, header or
@@ -725,7 +725,8 @@ not asked, and `error.details.reason` says why.
 
 **Trust `paging` only at `proven` or `complete`.** At any other `state` a pull would
 miss records, or that cannot be ruled out: `repeated` means that the source does not
-page by this parameter, `marker_missing` that nothing is at `nextPath`, and
+page by this parameter, `marker_missing` that no next page is named at `nextPath`,
+`second_page_empty` that the source says there is more and sent none, and
 `marker_is_link` that the next page is named by a link, which a pull cannot follow. Send
 the test again with the `paging` the source's own documentation names. A source that
 counts its pages from 0 is named (`zero_based`) only when its answer says so.

@@ -112,7 +112,7 @@ describe('POST /automation/_source-trial', () => {
         const d = makeDispatcher({ posture: 'isolated' });
         const refused = (await post(d)).response;
         expect(refused?.status).toBe(403);
-        expect(refused?.body).toMatchObject({ error: { code: 'PERMISSION_DENIED' } });
+        expect(refused?.body).toMatchObject({ error: { code: 'PERMISSION_DENIED', message: expect.stringMatching(/^Only someone who may save a mapping may test its source\. /) } });
         expect(d.trialConnectorSource).not.toHaveBeenCalled();
         expect((await post(d, BODY, caller({ posture: 'PLATFORM_ADMIN' }))).response?.status).toBe(200);
     });

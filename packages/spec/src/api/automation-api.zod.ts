@@ -1080,7 +1080,7 @@ const SourceTrialValue = z.union([z.string(), z.number(), z.boolean()]);
  * members of that block the read needs, so what was tested is what is saved.
  *
  * Only a read is sent: a `rest` connector is asked with `GET`, and an `openapi`
- * action must be a `GET` operation. There is no member for a method, a header
+ * action must be an operation declared a read (`GET` or `HEAD`). There is no member for a method, a header
  * or a body, and one that is sent is refused like any other unknown key. Needs
  * `manage_metadata` and `setup.write`, held by the person asking; a caller
  * acting for someone else is refused.
@@ -1095,7 +1095,7 @@ export const ConnectorSourceTrialRequestSchema = lazySchema(() => z.object({
     'The package the mapping would belong to: a package id, or `_env` for the environment. The connector name is resolved from it, as the mapping\'s pull resolves it.',
   ),
   connector: z.string().min(1).describe('Name of a declared `rest` or `openapi` connector instance.'),
-  action: z.string().min(1).describe('The action that reads the records: `request` on a `rest` connector, the key of a `GET` operation on an `openapi` one.'),
+  action: z.string().min(1).describe('The action that reads the records: `request` on a `rest` connector, the key of an operation declared a read (`GET` or `HEAD`) on an `openapi` one.'),
   path: z.union([z.string(), z.record(z.string(), SourceTrialValue)]).optional().describe(
     'On a `rest` connector, the path appended to its base URL. On an `openapi` one, the values of the operation\'s path parameters, by name.',
   ),
@@ -1163,12 +1163,14 @@ export const ConnectorSourceTrialReportSchema = lazySchema(() => z.object({
     testFrom: z.string().datetime().optional().describe('The time to send as `watermark.from` to test a "changed since" parameter. Absent when the page holds too few different times to tell.'),
   })).describe('Fields that can say when a record was last changed, the likeliest first.'),
   paging: z.object({
-    state: z.enum(['proven', 'complete', 'repeated', 'unknown', 'marker_missing', 'marker_is_link', 'zero_based', 'second_page_failed', 'not_tried']).describe(
-      '`proven`: the second page held new records. `complete`: the source says, or an empty second page shows, that the first page is everything. '
-      + '`repeated`: the second page held nothing new, so the source does not page by this parameter. `unknown`: the first answer does not say how to ask for more. '
-      + '`marker_missing`: the first answer holds nothing at `nextPath`; a sync would read no further than this page. '
+    state: z.enum(['proven', 'complete', 'repeated', 'unknown', 'marker_missing', 'marker_is_link', 'zero_based', 'second_page_empty', 'second_page_failed', 'not_tried']).describe(
+      '`proven`: the second page held new records, by the first of `keys`, and a sync could go on from it. `complete`: the source says, or an empty second page shows, that the first page is everything. '
+      + '`repeated`: the second page held nothing new, or named the cursor it was sent, so the source does not page by this parameter. `unknown`: the first answer does not say how to ask for more, or names a parameter that a sync cannot send. '
+      + '`marker_missing`: the first answer holds nothing at `nextPath`, or no next page there while it says elsewhere that there is more; a sync would read no further than this page. '
       + '`marker_is_link`: the next page is named by a link only, which a sync cannot follow. `zero_based`: the source counts its pages from 0 and a sync from 1. '
-      + '`second_page_failed`: the source did not answer the second page with a list. `not_tried`: there was nothing to page, or the request asked for no second page.',
+      + '`second_page_empty`: the second page held no records though the source says that there is more; it may count its pages from 0, or take another parameter. '
+      + '`second_page_failed`: the source did not answer the second page with a list, or a sync could not go on from it. '
+      + '`not_tried`: the first page held no records, or the request asked for no second page.',
     ),
     style: z.enum(['page', 'cursor', 'offset', 'none']).optional().describe('The convention that was tried; at `complete` with nothing to try, the one the answer suggests. With `param` and `nextPath` it is a `connectorSource.paging` block.'),
     param: z.string().optional(),

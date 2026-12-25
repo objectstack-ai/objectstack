@@ -1003,6 +1003,8 @@ async function pullOnce(
     const { handler, provider, instancePackage } = readableConnectorAction(deps, { connector, action, callerPackageId: holderPackage ?? null }, {
         reads: `Mapping "${mappingName}" pulls from`,
         calls: `Mapping "${mappingName}" calls`,
+        act: 'a pull',
+        nothing: 'nothing was pulled',
     }, refuse);
 
     // 3. The write semantics, checked as the import door checks them.
@@ -1455,7 +1457,7 @@ export interface ReadableConnectorAction {
 export function readableConnectorAction(
     deps: Pick<ConnectorPullDeps, 'registry' | 'providerOf'>,
     read: { connector: string; action: string; callerPackageId: string | null },
-    words: { reads: string; calls: string },
+    words: { reads: string; calls: string; act: string; nothing: string },
     refuse: (code: string, status: number, reason: ConnectorPullRefusalReason, message: string) => never,
 ): ReadableConnectorAction {
     const { registry } = deps;
@@ -1483,18 +1485,18 @@ export function readableConnectorAction(
     if (origin !== 'declarative') {
         return refuse(
             'VALIDATION_ERROR', 400, 'connector_plugin_origin',
-            `${named}, which a plugin registered in code, not a \`connectors[]\` entry; a pull reads only a declared rest or openapi instance`,
+            `${named}, which a plugin registered in code, not a \`connectors[]\` entry; ${words.act} reads only a declared rest or openapi instance`,
         );
     }
     const degraded = registry.getConnectorDegradedReason(connector, instancePackage);
     if (degraded !== undefined) {
-        return refuse('SERVICE_UNAVAILABLE', 503, 'connector_degraded', `${named}, which is degraded (${degraded}); nothing was pulled`);
+        return refuse('SERVICE_UNAVAILABLE', 503, 'connector_degraded', `${named}, which is degraded (${degraded}); ${words.nothing}`);
     }
     const provider = deps.providerOf(connector, instancePackage);
     if (provider === undefined || !CONNECTOR_PULL_PROVIDERS.includes(provider)) {
         return refuse(
             'VALIDATION_ERROR', 400, 'connector_provider_unsupported',
-            `${named}, whose provider is ${provider === undefined ? 'unknown' : `"${provider}"`}; a pull reads only a rest or openapi connector`,
+            `${named}, whose provider is ${provider === undefined ? 'unknown' : `"${provider}"`}; ${words.act} reads only a rest or openapi connector`,
         );
     }
     const handler = registry.resolveConnectorAction(connector, action, instancePackage);

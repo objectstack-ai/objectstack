@@ -802,12 +802,13 @@ function refuseUngrantedFlowWrite(
  * no `tenancy` service, for `isSystem` and for the `PLATFORM_ADMIN` rung;
  * refused for everyone else under a wall, with this domain's
  * `403 PERMISSION_DENIED`. The source test asks it of the `mapping` it is made
- * for.
+ * for, and says so first (`because`).
  */
 async function refuseWalledFlowDefinitionWrite(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
     type: 'flow' | 'mapping' = 'flow',
+    because = '',
 ): Promise<HttpDispatcherResult | undefined> {
     const ec: any = context?.executionContext;
     const verdict = walledCatalogWriteVerdict({
@@ -819,7 +820,7 @@ async function refuseWalledFlowDefinitionWrite(
     if (verdict.allowed) return undefined;
     return {
         handled: true,
-        response: deps.error(verdict.message, FLOW_WRITE_DENY_STATUS, { code: FLOW_WRITE_DENY_CODE }),
+        response: deps.error(because + verdict.message, FLOW_WRITE_DENY_STATUS, { code: FLOW_WRITE_DENY_CODE }),
     };
 }
 
@@ -4306,7 +4307,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
     // the job that read it, so the test shows nobody more than they had.
     if (isSourceTrialDoor(parts, m)) {
         const refusal = refuseUngrantedSourceTrial(deps, context, connectorConnectionDelegatedCaller(context))
-            ?? await refuseWalledFlowDefinitionWrite(deps, context, 'mapping');
+            ?? await refuseWalledFlowDefinitionWrite(deps, context, 'mapping', 'Only someone who may save a mapping may test its source. ');
         if (refusal) return refusal;
     }
 

@@ -17,7 +17,7 @@
  *   reviewed; this input was typed a moment ago.
  * - **It writes nothing** but one log line, which names who asked for what and
  *   never a value: no record, no `sys_sync_run` row, no read position, no lease.
- * - **It calls the source at most {@link MAX_CALLS} times**, waits
+ * - **It calls the connector at most {@link MAX_CALLS} times**, waits
  *   {@link TRIAL_WAIT_MS} in all, and answers at most {@link SAMPLE_RECORDS}
  *   records. The connector may send one call again after a `429`, a `5xx` or a
  *   network failure, as it does for a pull.
@@ -85,6 +85,9 @@ class TrialEnd extends Error {
         super(outcome);
     }
 }
+
+/** The test may not ask again: what the next page holds stays unknown. */
+class CallsSpent extends Error {}
 
 export interface SourceTrialDeps extends Pick<ConnectorPullDeps, 'registry' | 'providerOf'> {
     logger: Pick<Logger, 'info' | 'warn' | 'debug' | 'error'>;
@@ -260,6 +263,25 @@ function marksIn(result: Rec): Mark[] {
     return marks;
 }
 
+const TOTALS = ['total', 'totalcount', 'totalrecords', 'totalelements', 'totalsize', 'totalitems'];
+const LAST_PAGES = ['totalpages', 'pages', 'pagecount', 'lastpage'];
+/** The "are there more" flag of an answer. */
+const moreFlag = (marks: readonly Mark[]): Mark | undefined => marks.find((m) => /^(has)?(more|next)(page|items|records)?$/.test(m.named) && typeof m.value === 'boolean');
+/** Whether a total or a count of pages goes past the first page. */
+const countsPast = (marks: readonly Mark[], records: number): boolean => marks.some((m) => typeof m.value === 'number'
+    && ((TOTALS.includes(m.named) && m.value > records) || (LAST_PAGES.includes(m.named) && m.value > 1)));
+
+/**
+ * Whether the first answer says that there is more than its page. A next
+ * cursor alone does not: many sources name one on their last page too.
+ */
+function saysMore(result: Rec, records: number): boolean {
+    const marks = marksIn(result);
+    const more = moreFlag(marks);
+    if (more) return more.value === true;
+    return countsPast(marks, records) || marks.some((m) => m.named.startsWith('next') && isLink(m.value));
+}
+
 const isLink = (value: unknown): value is string => typeof value === 'string' && (/^https?:\/\//i.test(value) || value.startsWith('/'));
 
 /** The query parameter a next cursor found under `mark` is usually sent back as, first guess first. */
@@ -290,15 +312,14 @@ const OFFSET_PARAMS = ['offset', 'skip', '$skip', 'start', 'startAt', 'start_at'
 function lookForPaging(result: Rec, records: number, declared: ReadonlySet<string> | undefined): { try: Followed } | Paging {
     const marks = marksIn(result);
     const value = (...names: string[]): Mark | undefined => marks.find((m) => names.includes(m.named));
-    const more = marks.find((m) => /^(has)?(more|next)(page|items|records)?$/.test(m.named) && typeof m.value === 'boolean');
-    const total = value('total', 'totalcount', 'totalrecords', 'totalelements', 'totalsize', 'totalitems');
-    const last = value('totalpages', 'pages', 'pagecount', 'lastpage');
+    const more = moreFlag(marks);
+    const total = value(...TOTALS);
+    const last = value(...LAST_PAGES);
     const link = marks.find((m) => /^(next|nextlink|nextpage|nextpageurl|nexturl|nextrecordsurl)$/.test(m.named) && isLink(m.value));
-    const saysEnd = more ? more.value === false
-        : (typeof total?.value === 'number' && total.value <= records)
-            || (typeof last?.value === 'number' && last.value <= 1)
+    const saysEnd = more ? more.value === false : !countsPast(marks, records)
+        && (typeof total?.value === 'number' || typeof last?.value === 'number'
             || marks.some((m) => m.named.startsWith('next') && isBlankValue(m.value))
-            || marks.some((m) => m.key.startsWith('@odata.'));
+            || marks.some((m) => m.key.startsWith('@odata.')));
     const convention = conventionIn(marks, { more, last, link }, records, declared);
     if (link || !saysEnd) return convention;
     return 'try' in convention ? { state: 'complete', ...convention.try } : convention.state === 'zero_based' ? convention : { state: 'complete' };
@@ -360,7 +381,7 @@ export class ConnectorSourceTrials {
     async run(request: ConnectorSourceTrialInput): Promise<Report> {
         const deps = this.deps();
         const { connector, action } = request;
-        const asked = readableConnectorAction(deps, request, { reads: 'This test reads', calls: 'This test calls' }, refuse);
+        const asked = readableConnectorAction(deps, request, { reads: 'This test reads', calls: 'This test calls', act: 'a sync', nothing: 'nothing was read' }, refuse);
         const at = `${connector}.${action}`;
         const inputSchema = findConnectorActionInputSchema(deps.registry, connector, action, asked.instancePackage);
         const input = this.inputOf(deps, request, asked);
@@ -440,7 +461,7 @@ export class ConnectorSourceTrials {
             ?.actions.find((a) => a.key === action)?.effect;
         if (effect !== 'read') {
             return refuse('VALIDATION_ERROR', 400, 'action_not_read',
-                `This test calls action "${action}" of connector "${connector}", which is not declared a read. Only a GET operation is tested: anything else could change the source.`);
+                `This test calls action "${action}" of connector "${connector}", which is not declared a read. Only an operation declared a read (GET, HEAD) is tested: anything else could change the source.`);
         }
         if (typeof path === 'string') {
             return refuse('VALIDATION_ERROR', 400, 'input_schema_mismatch', `This test cannot be sent: connector "${connector}" is an openapi connector, so \`path\` names the operation's path parameters and their values.`);
@@ -498,9 +519,12 @@ async function readTrial(read: TrialRead): Promise<Report> {
     let lists: Report['lists'] = [];
     let recordsPath = request.recordsPath;
     let first: Rec | undefined;
+    let latest: Rec | undefined;
 
     /** Send one request, or end the test when the time is up. */
     const send = async (sent: Rec): Promise<Rec> => {
+        // The reader goes on past a page with no records, so the limit is kept here.
+        if (calls >= MAX_CALLS) throw new CallsSpent();
         calls += 1;
         const going = read.call(sent);
         read.out.push(going);
@@ -541,7 +565,10 @@ async function readTrial(read: TrialRead): Promise<Report> {
                         throw new TrialEnd('no_list', Number(result.status) || undefined);
                     }
                     init.recordsPath = recordsPath!;
+                    // Nothing to judge, so nothing more is asked: the reader would go on to the next cursor.
+                    if ((atPath(result, recordsPath!) as unknown[]).length === 0) throw new TrialEnd('no_records', Number(result.status) || undefined);
                 }
+                latest = result;
                 return result;
             },
         };
@@ -558,15 +585,17 @@ async function readTrial(read: TrialRead): Promise<Report> {
     try {
         records = (await pages.next()).value?.records ?? [];
     } catch (err) {
-        if (err instanceof TrialEnd) return answer(err.outcome, err.sourceStatus === undefined ? {} : { sourceStatus: err.sourceStatus });
+        if (err instanceof TrialEnd) {
+            return answer(err.outcome, {
+                ...(err.sourceStatus === undefined ? {} : { sourceStatus: err.sourceStatus }),
+                ...(err.outcome === 'no_records' ? { recordsPath, ...(request.watermark ? { watermark: { state: 'unproven' as const } } : {}) } : {}),
+            });
+        }
         // The list holds something that is not a record.
-        if (err instanceof PageRefused) return answer('no_list', { ...statusOf(first) });
+        if (err instanceof PageRefused && err.reason === 'record_not_object') return answer('no_list', { ...statusOf(first) });
         throw err;
     }
     const described = { ...statusOf(first), recordsPath, records: records.length };
-    if (records.length === 0) {
-        return answer('no_records', { ...described, ...(request.watermark ? { watermark: { state: 'unproven' as const } } : {}) });
-    }
     const all = fieldsOf(records, declaredProperties(read.declared, recordsPath!));
     const fields = all.slice(0, MAX_FIELDS);
     const page = { ...described, fields, fieldsLeftOut: all.length - fields.length, sample: sampleOf(records, fields), keys: keysOf(records, fields), changeTimes: changeTimesOf(records, fields) };
@@ -580,32 +609,70 @@ async function readTrial(read: TrialRead): Promise<Report> {
         if (!('try' in found)) return answer('records', { ...page, paging: found });
         by = found.try;
         pages = pagesOf(by, first);
-        await pages.next();
+        try {
+            await pages.next();
+        } catch (err) {
+            // The source names a parameter that a sync cannot send it, such as a page number its document declares as text.
+            if (err instanceof PageRefused) return answer('records', { ...page, paging: { state: 'unknown' } });
+            throw err;
+        }
     } else if (by.nextPath !== undefined && atPath(first, by.nextPath) === undefined) {
         return answer('records', { ...page, paging: { ...by, state: 'marker_missing' } });
     } else if (by.style === 'cursor' && isLink(atPath(first, by.nextPath))) {
         return answer('records', { ...page, paging: { ...by, state: 'marker_is_link' } });
     }
-    return answer('records', { ...page, paging: { ...by, ...await secondPage(pages, records) } });
+    const second = await secondPage(pages, records, page.keys[0], () => (atPath(latest, recordsPath!) as unknown[]).length);
+    if (second.state === 'unknown') return answer('records', { ...page, paging: second });
+    // No record on a second page is the end only where the first answer does not say that there is more.
+    const state = second.state === 'complete' && saysMore(first!, records.length)
+        ? latest === first ? 'marker_missing' : 'second_page_empty'
+        : second.state;
+    return answer('records', { ...page, paging: { ...by, ...second, state } });
 }
 
-/** A page the pull's reader would refuse the pull for; the message is the reason. */
-class PageRefused extends Error {}
+/** A page the pull's reader would refuse the pull for. */
+class PageRefused extends Error {
+    constructor(readonly reason: ConnectorPullRefusalReason) {
+        super(reason);
+    }
+}
 
 const statusOf = (result: Rec | undefined): { sourceStatus?: number } => (typeof result?.status === 'number' ? { sourceStatus: result.status } : {});
 
-/** Ask for the second page, and say what it proves. */
-async function secondPage(pages: ReturnType<typeof readConnectorPages>, first: readonly Rec[]): Promise<Pick<Paging, 'state' | 'sourceStatus'>> {
+/**
+ * Ask for the second page, and say what it proves. A record is new when the
+ * field a sync would key on says so, as the pull compares its pages: a source
+ * that answers the same records again may still write a new link into each.
+ */
+async function secondPage(
+    pages: ReturnType<typeof readConnectorPages>,
+    first: readonly Rec[],
+    key: string | undefined,
+    onIt: () => number,
+): Promise<Pick<Paging, 'state' | 'sourceStatus'>> {
+    const named = (record: Rec): string => JSON.stringify(key === undefined || isBlankValue(record[key]) ? record : record[key]);
+    let proven = false;
     try {
         const second = await pages.next();
         // Nothing on it, or the marker said that there is none.
         if (second.done) return { state: 'complete' };
-        const seen = new Set(first.map((r) => JSON.stringify(r)));
-        return { state: second.value.records.some((r) => !seen.has(JSON.stringify(r))) ? 'proven' : 'repeated' };
+        const seen = new Set(first.map(named));
+        if (!second.value.records.some((r) => !seen.has(named(r)))) return { state: 'repeated' };
+        proven = true;
+        // The pull's reader judges the way to the third page before it asks for it, and it is not asked for.
+        await pages.next();
+        return { state: 'proven' };
     } catch (err) {
+        if (err instanceof CallsSpent) return { state: proven ? 'proven' : 'second_page_empty' };
         if (err instanceof TrialEnd) return { state: 'second_page_failed', ...(err.sourceStatus === undefined ? {} : { sourceStatus: err.sourceStatus }) };
-        if (err instanceof PageRefused) return { state: err.message === 'paging_not_advancing' ? 'repeated' : 'second_page_failed' };
-        throw err;
+        if (!(err instanceof PageRefused)) throw err;
+        switch (err.reason) {
+            case 'input_schema_mismatch': return { state: 'unknown' };
+            case 'paging_cursor_repeated': return { state: 'repeated' };
+            // The same page again, or none though the marker says that there is more.
+            case 'paging_not_advancing': return { state: onIt() === 0 ? 'second_page_empty' : 'repeated' };
+            default: return { state: 'second_page_failed' };
+        }
     }
 }
 
