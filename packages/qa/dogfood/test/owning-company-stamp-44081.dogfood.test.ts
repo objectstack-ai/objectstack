@@ -20,6 +20,10 @@
 // (`owningCompany.inheritFrom`); a contact and a quote line declare
 // nothing and are the details of one master.
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { defineStack } from '@objectstack/spec';
@@ -280,4 +284,49 @@ describe('[#44081] a new record names the company it belongs to', () => {
       expect(await ql.count(OPPORTUNITY, SYS)).toBe(before);
     }
   });
+});
+
+describe('[#44081] a database made before the column existed', () => {
+  it('gets the column at the next start: old records read empty, a new one names its company', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dogfood-44081-'));
+    const databaseFile = join(dir, 'app.db');
+    const columns = () => {
+      const db = new DatabaseSync(databaseFile);
+      try {
+        return (db.prepare(`PRAGMA table_info(${ACCOUNT})`).all() as Array<{ name: string }>).map((c) => c.name);
+      } finally {
+        db.close();
+      }
+    };
+    const boot = async () => {
+      const stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], { databaseFile });
+      return { stack, ql: (await stack.kernel.getServiceAsync('objectql')) as any };
+    };
+    let running: VerifyStack | undefined;
+    try {
+      const first = await boot();
+      running = first.stack;
+      await first.ql.insert('sys_business_unit', { id: 'ocs_only', name: 'Only', kind: 'company', active: true }, SYS);
+      const old = await first.ql.insert(ACCOUNT, { name: 'old' }, SYS);
+      await first.stack.stop();
+      running = undefined;
+
+      // What the release before this column left behind.
+      const db = new DatabaseSync(databaseFile);
+      db.exec(`ALTER TABLE ${ACCOUNT} DROP COLUMN ${COLUMN}`);
+      db.close();
+      expect(columns()).not.toContain(COLUMN);
+
+      const second = await boot();
+      running = second.stack;
+      expect(columns()).toContain(COLUMN);
+      const row = await second.ql.findOne(ACCOUNT, { where: { id: old.id }, ...SYS });
+      expect(row).toMatchObject({ name: 'old', [COLUMN]: null });
+      const made = await second.ql.insert(ACCOUNT, { name: 'new', [COLUMN]: 'ocs_only' }, SYS);
+      expect((await second.ql.findOne(ACCOUNT, { where: { id: made.id }, ...SYS }))[COLUMN]).toBe('ocs_only');
+    } finally {
+      await running?.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 180_000);
 });
