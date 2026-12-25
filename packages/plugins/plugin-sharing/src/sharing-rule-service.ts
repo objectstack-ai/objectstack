@@ -42,7 +42,7 @@ import {
 import type { SharingEngine } from './sharing-service.js';
 import type { SharingService } from './sharing-service.js';
 import { isInternalRecipientRefusal } from './sharing-service.js';
-import { isUniqueViolationError } from '@objectstack/types';
+import { isUniqueViolationError, type ShareLinkAnswerLocale } from '@objectstack/types';
 import { normalizeAccessLevel, normalizeStoredAccessLevel } from './access-level.js';
 import { accessLevelRank, isOneRowAt, rowsByGrant } from './share-grant-row.js';
 import {
@@ -80,6 +80,7 @@ import {
   type KeysetReadPort,
 } from './declared-rule-reconcile.js';
 import { reconcileRuleInPages, type DesiredRecipients } from './rule-page-reconcile.js';
+import { findOrphanedRuleGrants } from './orphaned-rule-grants.js';
 import { withdrawRetiredRecipientsOfDeclaredRule, type RecipientReach } from './declared-rule-recipient-check.js';
 import { ActivationLedgerUnreadError, type FailedLedgerReadAnswer } from './ownership-queue-service.js';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
@@ -1207,13 +1208,15 @@ export class SharingRuleService implements ISharingRuleService {
    * doors' own verdict ({@link SharingService.sharingRuleObjectRefusal}) —
    * handed to {@link listShareableObjects}, never restated — so an object
    * listed here is one `defineRule` and the `/data` door admit, and one left
-   * out is one they refuse with `SHARING_NOT_ENABLED`.
+   * out is one they refuse with `SHARING_NOT_ENABLED`. `request` is what the
+   * labels are read in; with none, each object is listed by its declared label.
    */
-  listShareableObjects(context: ExecutionContext): ShareableObject[] {
+  listShareableObjects(context: ExecutionContext, request?: ShareLinkAnswerLocale): ShareableObject[] {
     this.assertCanManageRules(context); // [ADR-0111 D6]
     return listShareableObjects(
       this.engine as SharingEngine & ShareableObjectsEngine,
       (object) => this.sharing.sharingRuleObjectRefusal(object),
+      request,
     );
   }
 
@@ -2083,19 +2086,20 @@ export class SharingRuleService implements ISharingRuleService {
    * boot is what makes "the rule is gone" and "its access is gone" the same
    * statement no matter which path removed it.
    *
-   * Reads the rule ids first and diffs in memory: the grant table is the big
-   * one, and a per-grant existence probe would be one query per row.
+   * Reads the rule ids first, every one, in keyset pages ({@link keysetPages}):
+   * a rule list cut short holds live rules out of the live set, and their
+   * grants would be revoked as orphans. The grants are then judged by the rules
+   * they name, not one by one, and only the orphans are read
+   * (`orphaned-rule-grants.ts`): the start waits for this sweep, so it must
+   * not read the whole grant table row by row.
    *
-   * [#39851] Both reads are EVERY row, in keyset pages ({@link keysetPages},
-   * the pager the whole-rule reconcile reads with), never one capped read. A
-   * rule list cut short holds live rules out of the live set, and their grants
-   * would be revoked as orphans; a grant list cut short leaves every orphan
-   * past the cap answering, on every boot. All or nothing: the orphans are
-   * collected while the grants are read and revoked only once the last page
-   * is in, so a page that fails rejects the sweep before any revocation and
-   * every grant stays for the next boot to judge (rulings 7454950364 and
-   * 7457114750: a failed read keeps grants). Only the orphans are held in
-   * memory, never the whole grant table.
+   * [#39851] All or nothing: the orphans are collected in full and revoked only
+   * once the last read is in, so a read that fails rejects the sweep before any
+   * revocation and every grant stays for the next boot to judge (rulings
+   * 7454950364 and 7457114750: a failed read keeps grants). Only the orphans are
+   * held in memory. Each is revoked on its own, through {@link SharingService},
+   * so a rule that left very many grants is as slow to revoke as it is to
+   * delete; the start waits for that, because until then they keep answering.
    */
   async sweepOrphanedRuleGrants(): Promise<number> {
     const port = this.systemReadPort();
@@ -2109,10 +2113,10 @@ export class SharingRuleService implements ISharingRuleService {
     // organization's own grants under a wall. A declaration removed from the
     // code, or answered in an organization by a row of its name, leaves grants
     // no projection claims — swept here.
-    const liveDeclared = new Set<string>();
+    const liveDeclared = new Map<string, Set<string>>();
     for (const rule of await this.declaredRules(SYSTEM_CTX, {})) {
       if (isDeploymentWideSharingRule(rule)) live.add(rule.id);
-      else liveDeclared.add(`${rule.id}::${rule.organization_id}`);
+      else liveDeclared.set(rule.id, (liveDeclared.get(rule.id) ?? new Set<string>()).add(String(rule.organization_id)));
     }
     // Unknown scopes: where a declared rule is served is not known, so none of
     // its name-keyed grants can be judged orphaned — every declared name is
@@ -2141,23 +2145,25 @@ export class SharingRuleService implements ISharingRuleService {
     const refusedNames = new Map<string, PackageScopedRefusal>();
     for (const refusal of (await this.declaredSource?.refused?.()) ?? []) refusedNames.set(refusal.name, refusal);
 
-    const orphans: Array<{ id: string; refusal: PackageScopedRefusal | undefined }> = [];
-    const grantFields = ['id', 'source_id', 'organization_id'];
-    for await (const page of keysetPages(port, 'sys_record_share', { source: 'rule' }, grantFields)) {
-      for (const g of page) {
-        const sourceId = g.source_id;
-        // A `source: 'rule'` row with no `source_id` names no rule that could
-        // ever re-grant it — equally unreachable, equally void.
-        if (sourceId != null && live.has(String(sourceId))) continue;
-        if (sourceId != null && liveDeclared.has(`${String(sourceId)}::${String(g.organization_id)}`)) continue;
-        orphans.push({ id: String(g.id), refusal: sourceId != null ? refusedNames.get(String(sourceId)) : undefined });
-      }
-    }
+    const { engine } = this;
+    const orphans = await findOrphanedRuleGrants({
+      ...port,
+      ...(typeof engine.aggregate === 'function'
+        ? { aggregate: (query) => engine.aggregate!('sys_record_share', query, { context: SYSTEM_CTX }) }
+        : {}),
+      groupedReadFailed: (error) => this.logger?.warn?.(
+        '[sharing-rule] the database did not answer which sharing rules the stored grants name, so the ' +
+          'orphaned-grant sweep reads every rule grant instead; on a large sys_record_share the start takes ' +
+          'longer. Remedy: if the database cancelled the query at its statement timeout, raise that timeout.',
+        { error: error instanceof Error ? error.message : String(error) },
+      ),
+    }, { everywhere: live, inOrganizations: liveDeclared });
     let revoked = 0;
     let revokedRefused = 0;
-    for (const { id, refusal } of orphans) {
+    for (const { id, sourceId } of orphans) {
       await this.sharing.revoke(id, SYSTEM_CTX);
       revoked += 1;
+      const refusal = sourceId === null ? undefined : refusedNames.get(sourceId);
       if (refusal) {
         this.reportSweptRefusal(refusal);
         revokedRefused += 1;

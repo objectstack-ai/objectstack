@@ -38,6 +38,8 @@ export interface MappingArtifactLike {
     }>;
     mode?: 'insert' | 'update' | 'upsert';
     upsertKey?: string[];
+    /** The fields of `upsertKey` a row may leave blank (#44912). */
+    blankKeyFields?: string[];
 }
 
 export type MappingFailure = { ok: false; status: number; code: string; error: string };
@@ -294,6 +296,45 @@ export function assembleFieldKeyedParts(
 }
 
 /**
+ * The header a row carries a mapping's `source` under: the source itself, or
+ * the template's marked spelling of it ({@link applyMappingToRows}, [#44464]);
+ * `undefined` when the row has neither.
+ */
+function sourceColumnReader(
+    artifact: MappingArtifactLike,
+): (row: Record<string, unknown>, source: string) => string | undefined {
+    const sources = new Set(artifact.fieldMapping.flatMap(importMappingEntrySources));
+    const has = (row: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(row, key);
+    return (row, source) => {
+        if (has(row, source)) return source;
+        const marked = source + IMPORT_REQUIRED_HEADER_MARK;
+        return has(row, marked) && !sources.has(marked) ? marked : undefined;
+    };
+}
+
+/**
+ * [#44912] Those of `fields` that no raw row carries a source column for: the
+ * file does not have the column, which is not the same as a cell left blank.
+ * Each comes with the headers the mapping reads it from, none when no entry
+ * writes it. A field a `constant` entry writes needs no column.
+ */
+export function fieldsWithoutSourceColumn(
+    rows: ReadonlyArray<Record<string, unknown>>,
+    artifact: MappingArtifactLike,
+    fields: readonly string[],
+): Array<{ field: string; sources: string[] }> {
+    const columnOf = sourceColumnReader(artifact);
+    return fields.flatMap((field) => {
+        const entries = artifact.fieldMapping.filter((entry) =>
+            importMappingEntryTargets(entry).some(({ target }) => target === field));
+        if (entries.some((entry) => entry.transform === 'constant')) return [];
+        const sources = entries.flatMap(importMappingEntrySources);
+        const present = rows.some((row) => sources.some((source) => columnOf(row, source) !== undefined));
+        return present ? [] : [{ field, sources }];
+    });
+}
+
+/**
  * Apply the artifact's fieldMapping pipeline to raw parsed rows (headers as
  * in the source file). Returns NEW rows containing only mapped targets.
  *
@@ -340,14 +381,8 @@ export function applyMappingToRows(
         artifact.fieldMapping.flatMap((entry) => importMappingEntryTargets(entry).map(({ target }) => target)),
         options.objectSchema,
     );
-    const sources = new Set(artifact.fieldMapping.flatMap(importMappingEntrySources));
-    const has = (row: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(row, key);
-    const cell = (row: Record<string, unknown>, source: string): unknown => {
-        const marked = source + IMPORT_REQUIRED_HEADER_MARK;
-        return !has(row, source) && has(row, marked) && !sources.has(marked)
-            ? row[marked]
-            : row[source];
-    };
+    const columnOf = sourceColumnReader(artifact);
+    const cell = (row: Record<string, unknown>, source: string): unknown => row[columnOf(row, source) ?? source];
 
     const out: Array<Record<string, unknown>> = [];
     for (const row of rows) {

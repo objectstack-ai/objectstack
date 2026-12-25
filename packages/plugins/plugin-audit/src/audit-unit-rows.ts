@@ -19,9 +19,10 @@
  *   the time of the write, noted by {@link AuditUnitRows.hold} and set by the
  *   last before-insert hook, for a row that is being written from here only. No
  *   caller can set it: a caller hands the platform a business record, never
- *   one of these rows. Writes of one unit never share a
- *   time, because the views sort by it: a write in the millisecond of the one
- *   before it is dated one millisecond on, as when its own insert took one.
+ *   one of these rows. No row is dated ahead of the clock: held writes come
+ *   faster than one a millisecond, and a row dated on would sort after a later
+ *   write of the same record. Writes that share a time keep their order by
+ *   their ids, by which the drivers break a tie ({@link newRowId}).
  * - **Same fate.** The rows commit or roll back with the writes they record. A
  *   write in a savepoint is not held, so a part that is undone alone takes its
  *   rows with it. A process that stops before the commit leaves neither the
@@ -36,11 +37,16 @@
  *   reporter: one `error` line per audited object, table and code. The save
  *   goes on, except where the refusal itself ended the transaction
  *   (PostgreSQL), and there the commit is refused as it always was.
+ *
+ * [#44313] An insert of several rows outside any unit holds its audit rows the
+ * same way, until it returns: `audit-batch-scope.ts`, which also says what
+ * differs where nothing can roll back.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { openUnitOfWrite, type OpenUnit } from '@objectstack/objectql/core';
+import { auditBatchOf, runAsAuditBatch, type AuditBatch } from './audit-batch-scope.js';
 
 /** The two tables, in the order they are written: an activity row follows its ledger row. */
 export type AuditTrailTable = 'sys_audit_log' | 'sys_activity';
@@ -77,6 +83,8 @@ interface HeldRows {
   bytes: number;
   /** The time the last write was dated, in milliseconds. */
   last: number;
+  /** How many writes before the last one have its time. */
+  turn: number;
   /** The unit already has the write of these rows on its list for the commit. */
   due: boolean;
   /** The writes of rows taken from here that still run: a second one starts inside the first when a hook reads a table. */
@@ -116,18 +124,27 @@ const writingHeldRows = new AsyncLocalStorage<ReadonlyMap<unknown, string>>();
 /** After every hook that dates or fills a row (the engine's own runs at 10). */
 const DATE_PRIORITY = 10_000;
 
-/** An id of the form the drivers mint (16 characters of the URL-safe alphabet). */
-const newRowId = (): string => randomBytes(12).toString('base64url');
+/** Past it a write is dated one millisecond on: {@link newRowId} has three digits for the turn. */
+const MAX_TURN = 999;
+
+/**
+ * An id of the form the drivers mint (16 characters of the URL-safe alphabet),
+ * which sorts after those of the turns before `turn`. Digits, because every
+ * collation orders those the same way. The rest is random, 78 bits of it.
+ */
+const newRowId = (turn: number): string => String(turn).padStart(3, '0') + randomBytes(10).toString('base64url').slice(0, 13);
 
 /**
  * The unit a write made with `transaction` may leave its audit rows to, or
  * `undefined` when they are written at once. Both tables must be in it: with a
  * `telemetry` datasource they are not, and their rows stay when the unit rolls
- * back, as decided (ADR-0119 D1-R3).
+ * back, as decided (ADR-0119 D1-R3). Outside a transaction it is the insert of
+ * several rows the write belongs to, if there is one.
  */
-export function auditUnitOf(engine: unknown, transaction: unknown): OpenUnit | undefined {
+export function auditUnitOf(engine: unknown, transaction: unknown): OpenUnit | AuditBatch | undefined {
   const unit = openUnitOfWrite(engine, 'sys_audit_log', transaction);
-  return unit && openUnitOfWrite(engine, 'sys_activity', transaction) === unit ? unit : undefined;
+  if (unit && openUnitOfWrite(engine, 'sys_activity', transaction) === unit) return unit;
+  return auditBatchOf(engine, transaction);
 }
 
 export interface AuditUnitRows {
@@ -135,7 +152,7 @@ export interface AuditUnitRows {
    * Hold `entry` for the end of `unit`. `caller` tells callers apart whose
    * rows must not share an insert; `sys` writes the rows of this one.
    */
-  hold(unit: OpenUnit, caller: string, sys: LedgerApi, entry: AuditTrailEntry): Promise<void>;
+  hold(unit: OpenUnit | AuditBatch, caller: string, sys: LedgerApi, entry: AuditTrailEntry): Promise<void>;
   /** Write what `unit` holds now. Never throws: a lost row is reported. */
   write(unit: OpenUnit): Promise<void>;
 }
@@ -175,13 +192,20 @@ export function createAuditUnitRows(report: ReportLostAuditRow): AuditUnitRows {
 
   const hold: AuditUnitRows['hold'] = async (unit, caller, sys, entry) => {
     let held = units.get(unit);
-    if (!held) units.set(unit, (held = { callers: new Map(), count: 0, bytes: 0, last: 0, due: false, writing: new Set() }));
-    held.last = Math.max(Date.now(), held.last + 1);
+    if (!held) units.set(unit, (held = { callers: new Map(), count: 0, bytes: 0, last: 0, turn: 0, due: false, writing: new Set() }));
+    const now = Math.max(Date.now(), held.last);
+    held.turn = now > held.last ? 0 : held.turn + 1;
+    held.last = now;
+    if (held.turn > MAX_TURN) {
+      held.last += 1;
+      held.turn = 0;
+    }
     const at = new Date(held.last).toISOString();
-    Object.assign(entry.auditRow, { id: newRowId(), created_at: at });
-    if (entry.activityRow) Object.assign(entry.activityRow, { id: newRowId(), created_at: at, timestamp: at });
+    Object.assign(entry.auditRow, { id: newRowId(held.turn), created_at: at });
+    if (entry.activityRow) Object.assign(entry.activityRow, { id: newRowId(held.turn), created_at: at, timestamp: at });
     const bytes = textBytes(entry.auditRow) + textBytes(entry.activityRow);
-    while (held.count > 0 && (held.count >= MAX_HELD_ENTRIES || held.bytes + bytes > MAX_HELD_BYTES)) await write(unit);
+    const most = 'maxEntries' in unit ? unit.maxEntries : MAX_HELD_ENTRIES;
+    while (held.count > 0 && (held.count >= most || held.bytes + bytes > MAX_HELD_BYTES)) await write(unit);
     const same = held.callers.get(caller);
     if (same) same.entries.push(entry);
     else held.callers.set(caller, { sys, entries: [entry] });
@@ -249,8 +273,9 @@ async function insertTogether(sys: LedgerApi, table: AuditTrailTable, rows: Row[
 
 /**
  * Install what the engine owes held rows: the time of the write on each one as
- * it is stored, and an engine read, update or delete of either table writing
- * the rows its unit holds first. The second is a middleware rather than a
+ * it is stored, an engine read, update or delete of either table writing the
+ * rows its unit holds first, and an insert of several rows running as a holder
+ * of its own ({@link runAsAuditBatch}). The last two are a middleware rather than a
  * hook: `count` and `aggregate` fire none. Registered for every object and not for the two, because
  * `hasObjectMiddleware` would make the analytics read of them give up its
  * native query for a gate that is none.
@@ -267,6 +292,9 @@ export function installAuditUnitHooks(engine: any, packageId: string, rows: Audi
     if (TABLES.has(ctx?.object) && ctx.operation !== 'insert') {
       const unit = auditUnitOf(engine, ctx.context?.transaction);
       if (unit) await rows.write(unit);
+    }
+    if (ctx?.operation === 'insert' && Array.isArray(ctx.data) && ctx.data.length > 1 && !TABLES.has(ctx.object)) {
+      return runAsAuditBatch(engine, ctx.context?.transaction, next);
     }
     await next();
   });

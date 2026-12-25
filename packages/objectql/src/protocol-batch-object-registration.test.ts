@@ -385,6 +385,93 @@ describe('duplicatePackage: an object the flow-plan close took back is not settl
     });
 });
 
+// [#44031] The page save refuses a block on an object the target package does
+// not hold, so a batch face writes the objects before the pages that show them,
+// whatever order the source stored or listed them in.
+describe('a page is written after the objects it shows, on every batch face (#44031)', () => {
+    const P = 'com.qa.pgsrc';
+    const Q = 'com.qa.pgdst';
+    const board = (ns: string, name = 'board', object = `${ns}_invoice`) => ({
+        name: `${ns}_${name}`, label: 'Board', type: 'app',
+        regions: [{ name: 'main', components: [{ type: 'object-grid', properties: { objectName: object, columns: ['title'] } }] }],
+    });
+    const shownObject = (row: Record<string, unknown> | undefined) =>
+        bodyOf(row)?.regions?.[0]?.components?.[0]?.properties?.objectName;
+
+    /** The stored order a page made before its object has: the page's row first. */
+    async function sourcePackage(h: Harness, pages: Array<ReturnType<typeof board>>, objects: Array<Record<string, unknown> & { name: string }>): Promise<void> {
+        await h.protocol.installPackage({ manifest: { id: P, name: 'Source', type: 'app' } });
+        for (const page of pages) {
+            await h.protocol.saveMetaItem({ type: 'page', name: page.name, packageId: P, item: { ...page, regions: [] } });
+        }
+        for (const item of objects) await h.protocol.saveMetaItem({ type: 'object', name: item.name, packageId: P, item });
+        for (const page of pages) await h.protocol.saveMetaItem({ type: 'page', name: page.name, packageId: P, item: page });
+        const stored = Array.from(h.stores.get('sys_metadata')?.values() ?? [])
+            .filter((r) => r.package_id === P && r.state === 'active').map((r) => r.type);
+        expect(stored, 'the fixture stores its pages first').toEqual([...pages.map(() => 'page'), ...objects.map(() => 'object')]);
+    }
+
+    it('duplicatePackage copies a page stored before its object', async () => {
+        const h = await boot();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await sourcePackage(h, [board('pgsrc')], [invoice('pgsrc')]);
+
+        const res = await h.protocol.duplicatePackage({ sourcePackageId: P, targetPackageId: Q });
+
+        expect(res.failed).toEqual([]);
+        expect(res).toMatchObject({ success: true, copiedCount: 2 });
+        expect(shownObject(activeRow(h, 'page', 'pgdst_board', Q))).toBe('pgdst_invoice');
+    });
+
+    it('duplicatePackage answers a page whose object it could not write in failed[], and does not store it', async () => {
+        const h = await boot();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await sourcePackage(h, [board('pgsrc')], [invoice('pgsrc')]);
+        const save = h.protocol.saveMetaItem.bind(h.protocol);
+        vi.spyOn(h.protocol, 'saveMetaItem').mockImplementation(async (...a: any[]) => {
+            if (a[0]?.type === 'object') throw new Error('injected: the copy of the object is refused');
+            return save(...a);
+        });
+
+        const res = await h.protocol.duplicatePackage({ sourcePackageId: P, targetPackageId: Q });
+
+        expect(res.copied).toEqual([]);
+        expect(res.failed.map((f: any) => `${f.type}/${f.name}`)).toEqual(['object/pgsrc_invoice', 'page/pgsrc_board']);
+        expect(res.failed[1].error).toContain('page-object-outside-closure');
+        expect(activeRow(h, 'page', 'pgdst_board', Q)).toBeUndefined();
+    });
+
+    it('importUnmanagedPackage installs a package that lists its pages before its objects', async () => {
+        const h = await boot();
+        const res = await h.protocol.importUnmanagedPackage({
+            manifest: {
+                id: 'com.vendor.pages', name: 'Pages', version: '1.0.0', type: 'app', namespace: 'pages',
+                pages: [board('pages')], objects: [invoice('pages')],
+            },
+            targetPackageId: Q,
+        });
+        expect(res.copied).toEqual([{ type: 'object', name: 'pages_invoice' }, { type: 'page', name: 'pages_board' }]);
+    });
+
+    it('moveIntoPackage moves a selection that names the page before its object', async () => {
+        const h = await boot();
+        await h.protocol.installPackage({ manifest: { id: Q, name: 'Target', type: 'app', namespace: 'pgdst' } });
+        const repo = h.protocol.getOverlayRepo();
+        for (const [type, item] of [['page', board('pgdst')], ['object', invoice('pgdst')]] as const) {
+            await repo.put({ type, name: item.name, org: 'env' }, item, {
+                state: 'active', parentVersion: null, source: 'test', actor: null, intent: 'runtime-only', packageId: null,
+            });
+        }
+
+        const res = await h.protocol.moveIntoPackage({
+            targetPackageId: Q, items: [{ type: 'page', name: 'pgdst_board' }, { type: 'object', name: 'pgdst_invoice' }],
+        });
+
+        expect(res).toMatchObject({ outcome: 'moved', refused: [] });
+        expect(activeRow(h, 'page', 'pgdst_board', Q)).toBeDefined();
+    });
+});
+
 describe('importUnmanagedPackage: a refused object refuses the import and nothing of the package stays (#32369)', () => {
     const SOURCE = 'com.vendor.billing';
     const Q = 'com.qa.billing-copy';

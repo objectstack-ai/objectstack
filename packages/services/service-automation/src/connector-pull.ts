@@ -61,7 +61,11 @@
  * included, which states that one response is the whole set) and read to the
  * last page. With no `paging` it marks nothing by absence (`unjudged, no
  * paging declared`): a paged endpoint read as one response would mark every
- * row past its first page. An incremental source under `'mark'` with no
+ * row past its first page. Nor does it when the first answer holds nothing at
+ * all at `paging.nextPath` (`unjudged, next page marker not found`): a misspelt
+ * path reads the same. A read from the source's start that ends so is
+ * `degraded` and commits no position, so the next pull reads from the start
+ * again. An incremental source under `'mark'` with no
  * `deletedField` is refused before the call (`delete_policy_unhonourable`).
  *
  * ⛔ Nothing here schedules a pull. A `job` whose `pull` names the mapping
@@ -82,7 +86,7 @@
  * [ADR-0153 D7] Every pull, either source, leaves one `sys_sync_run` row
  * through the ledger the caller hands in (`deps.runs`, `./sync-run-ledger.ts`):
  * opened `running` before the mapping is read, closed `completed`, `degraded`
- * (rows the runner refused) or `failed` (the refusal's `reason` and sentence)
+ * (rows the runner refused, or a next-page marker that was not found) or `failed` (the refusal's `reason` and sentence)
  * when the pull ends, and one log line says how it ended, with its counts.
  * A ledger that cannot open the run refuses the pull before anything is read
  * (`run_record_unavailable`): a pull whose read position cannot be stored
@@ -290,6 +294,12 @@ export interface SyncRunHandle {
     mergeOpenRefused(): Promise<void>;
     /** Whether the run stored a position. */
     readonly committed: boolean;
+    /**
+     * [ADR-0153 D2, D3] The `paging.nextPath` a read from the source's start
+     * found nothing at, on a first page that carried records: the source may
+     * hold more, so the run ends `degraded`.
+     */
+    markerMissingAt?: string;
 }
 
 export interface ConnectorPullOptions {
@@ -557,7 +567,7 @@ async function pullHeld(
     // pull reads to its end without refusing it.
     const left = run.refused.left;
     if (left) result.openRefused = left;
-    const status = Number(result.summary?.errors ?? 0) > 0 || left ? 'degraded' : 'completed';
+    const status = Number(result.summary?.errors ?? 0) > 0 || left || run.markerMissingAt !== undefined ? 'degraded' : 'completed';
     const counts = countsOf(result);
     const deletes = result.deletes;
     if (deps.runs && run.id) {
@@ -593,6 +603,7 @@ async function pullHeld(
         + `; source columns ${result.drift}`
         + (committed !== undefined ? `; read position committed at ${String(committed)}` : '')
         + (run.id ? ` (${SYNC_RUN_OBJECT} ${run.id})` : '')
+        + (run.markerMissingAt !== undefined ? `. No next-page marker at paging.nextPath "${run.markerMissingAt}"` : '')
         + (left ? `. ${leftRefusedSentence(left)}` : ''),
         { mapping: opts.mapping, status, ...counts, ...(run.id ? { syncRunId: run.id } : {}) },
     );
@@ -1158,10 +1169,10 @@ async function pullOnce(
     }
     // [ADR-0153 D2, D3] A full pull with no declared paging may have been
     // answered a first page only: the rows it was not sent stay on the list.
-    if (previous?.openRefused && paging === undefined && watermark?.from === undefined
-        && previous.source === connector && previous.targetObject === objectName) {
-        run.refused.merge(previous.openRefused);
-    }
+    const keepUnsent = (position: SyncRunPosition | undefined): void => {
+        if (position?.openRefused && position.source === connector && position.targetObject === objectName) run.refused.merge(position.openRefused);
+    };
+    if (paging === undefined && watermark?.from === undefined) keepUnsent(previous);
     const inputSchema = findConnectorActionInputSchema(registry, connector, action, instancePackage);
     // [#34151] A first pull holds no starting point, so the watermark parameter
     // is not sent and the judgment above cannot see whether the action
@@ -1337,6 +1348,14 @@ async function pullOnce(
         for await (const page of readPages()) {
             pages = page.number;
             run.progress.read += page.records.length;
+            // A read that starts from a stored position is left as it was: only a
+            // read whose marker was found stores one, and the changes since then
+            // are often one page, on which many sources leave the marker out.
+            if (page.markerMissing && watermark?.from === undefined && run.markerMissingAt === undefined && paging && paging.style !== 'none') {
+                run.markerMissingAt = paging.nextPath;
+                // As with no paging declared: the rows it was not sent stay on the list.
+                keepUnsent(previous ?? await run.lastCommitted());
+            }
             if (unseen.see(page.records)) {
                 if (!keepsPages) {
                     // Every field is there, and the pages before this one were let go: read them again.
@@ -1375,6 +1394,23 @@ async function pullOnce(
         : !judgesRecords ? 'unjudged, incremental pull' : pages === 0 ? 'unjudged, no rows read' : 'judged';
     const pulled = run.progress.read;
     if (pages > 1) logger.info(`[Automation] connector pull: mapping "${mappingName}" read ${pulled} record(s) in ${pages} pages`);
+    if (run.markerMissingAt !== undefined) {
+        logger.warn(
+            `[Automation] connector pull: mapping "${mappingName}" read ${pulled} record(s) from ${connector}.${action}, and the answer holds `
+            + `nothing at paging.nextPath "${run.markerMissingAt}", so the pull could not tell whether the source has more and read no further `
+            + `page. The records it read are written; no row was marked deleted for being absent${watermark ? ', and no read position was stored' : ''}. `
+            + 'Check the path against the source\'s answer: it starts at the action\'s result, so a key of the response body starts with "body.". '
+            + 'If the path is right and the source leaves the key out when everything fits on one page, this ends once an answer holds the key.',
+            { mapping: mappingName, nextPath: run.markerMissingAt, ...(run.id ? { syncRunId: run.id } : {}) },
+        );
+    } else if (paging === undefined && pulled > 0) {
+        logger.warn(
+            `[Automation] connector pull: mapping "${mappingName}" declares no connectorSource.paging, so the pull read one answer of `
+            + `${connector}.${action}, ${pulled} record(s), and cannot tell whether the source has more. Declare how the source pages, or `
+            + "paging: { style: 'none' } when one answer is the whole set.",
+            { mapping: mappingName, ...(run.id ? { syncRunId: run.id } : {}) },
+        );
+    }
 
     // 8. The read reached its end. [ADR-0153 D3] On a full pull of a source
     //    that says when it is complete, mark every row it did not read.
@@ -1384,6 +1420,7 @@ async function pullOnce(
         if (deletePolicy.policy === 'ignore') note = 'ignored';
         else if (declaredWatermark) note = 'by deletedField';
         else if (paging === undefined) note = 'unjudged, no paging declared';
+        else if (run.markerMissingAt !== undefined) note = 'unjudged, next page marker not found';
         else if (!marker.canMarkAbsent()) note = 'unjudged, rows refused';
         else {
             try {
@@ -1407,8 +1444,10 @@ async function pullOnce(
     }
     // 9. [ADR-0153 D2] The one commit, never past the instant the read began on
     //    a date target. A run that wrote no row, or none above where it started,
-    //    leaves the position where it was.
-    if (watermark && run.id && summary.created + summary.updated > 0) {
+    //    leaves the position where it was. Nor does one that found no next-page
+    //    marker: a position past records on pages it never read would lose them
+    //    to every later pull, also once the path is corrected.
+    if (watermark && run.id && run.markerMissingAt === undefined && summary.created + summary.updated > 0) {
         const committed = await positionToCommit({
             protocol, context: readContext, environmentId, targetObject: objectName, targetSchema: schema, target: watermark.target,
             from: watermark.from, writtenBy: stampsProvenance ? run.id : undefined, readBegan: runStartedAt,

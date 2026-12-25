@@ -107,7 +107,7 @@ Each node performs a specific action in the flow.
 | `loop` | Structured iteration **container** — runs a body region once per item |
 | `parallel` | Structured **parallel block** — runs N branch regions concurrently, implicit join |
 | `try_catch` | Structured **try/catch/retry** error handling |
-| `create_record` | Create a new record |
+| `create_record` | Create a new record, or [one per item of a list](#create-record-list) |
 | `update_record` | Update existing records |
 | `delete_record` | Delete records |
 | `get_record` | Query records |
@@ -234,7 +234,8 @@ registered function's `input`). Those maps — `assignments`, `fields`, `input`,
 `inputs` — are the flow's **value slots**, and so are a `screen` node's three
 positions that hand a value to the client: an object form's `defaults` (each
 field's prefill), a field's `defaultValue`, and an object form's `recordId`,
-the list a `loop` (with a `body`) and a `map` iterate, their `collection`, and a
+the list a `loop` (with a `body`) and a `map` iterate and a `create_record`
+creates its records from, their `collection`, and a
 `notify` node's computed values: its `recipients`, its `templateData` map and
 its `sourceId`, and an `http` node's `body`, the payload it sends. Each value
 takes a CEL value envelope or a literal — a `collection`'s literal is an inline
@@ -322,8 +323,9 @@ nothing there; the guarded form serves `null`:
   save. Where the record may be absent, route around the screen with a
   `decision` on the value instead of guarding the id.
 
-**A `loop`'s or a `map`'s collection: the list must be one.** `collection` is
-the list the node iterates: an envelope that evaluates to a list —
+**A `collection`: the list must be one.** `collection` is the list a `loop` or a
+`map` iterates, or a `create_record` [creates its records from](#create-record-list):
+an envelope that evaluates to a list —
 `collection: { dialect: 'cel', source: 'tasks' }` — or the items written as an
 inline array, iterated as written (its strings are data, never interpolated).
 Anything the envelope evaluates to but a list fails the node, `null` included,
@@ -679,6 +681,89 @@ refuses it.
 }
 ```
 
+#### Creating one record per item of a list [#create-record-list]
+
+A `collection` makes one `create_record` node create a record for every item of a
+list. Use it instead of a `loop` around a `create_record`: the records are written
+in groups, so a long list takes about a third of the time. That holds for an
+object on the default datasource, where that is a database with savepoints:
+SQLite, PostgreSQL, MySQL or a local Turso file. Elsewhere the records are written
+one by one, which saves no time: an object on another datasource, a remote Turso
+database, MongoDB and the in-memory store.
+
+```typescript
+{
+  id: 'enroll',
+  type: 'create_record',
+  label: 'Enroll People',
+  config: {
+    objectName: 'campaign_member',
+    collection: { dialect: 'cel', source: 'people' },   // or an inline array
+    iteratorVariable: 'person',                          // `item` when absent
+    indexVariable: 'position',                           // optional, from 0
+    fields: {
+      campaign: { dialect: 'cel', source: 'record.id' },
+      person: { dialect: 'cel', source: 'person.id' },
+      status: 'sent',
+    },
+    outputVariable: 'enrolled',
+  },
+}
+```
+
+`fields` is computed once per item, for all items before the first record is
+written, so it cannot read anything this step writes. The item and index names
+exist in `fields` only. Every record passes the same permissions, hooks,
+validation and sharing as one created alone. A list holds at most 10,000 items;
+split a longer one into several steps.
+
+`outputVariable` holds the result:
+
+| Key | Holds |
+| :--- | :--- |
+| `total`, `created`, `refused` | The number of items, of records created and of records refused. These three are also readable under the node's id: `{{ enroll.created }}` |
+| `ids` | The ids of the created records, in list order |
+| `refusals` | Why each refused record was refused, as `{ index, message, code? }`, the first 200. `index` is the item's position in the list |
+| `refusalsTruncated` | `true` when more than 200 were refused, otherwise absent |
+
+**A refused record does not fail the step.** A duplicate, a value that fails
+validation or a hook that refuses the record leaves that record out, and the
+others are created. That holds even when every record is refused, so branch on
+`enrolled.refused > 0` where it matters. This expression names each one:
+`enrolled.refusals.map(r, people[r.index].name + ": " + r.message)`. It reads the
+list by position, so assign a computed list to a variable first and give both
+steps that variable.
+
+**The step fails** when the run may not create records of this object at all, when
+`collection` is no list or holds more than 10,000 items, when a value cannot be
+computed (nothing is written in any of these), and on a fault such as a lost
+connection or a hook that breaks. It stops there, and the records created
+before it stay. A [`fault` edge](#fault-edges--handling-a-failed-node) can read
+`outputVariable` to see how far it came: `created` is 0 when nothing was written.
+A `timeoutMs` on the step is the exception. The step then fails while it is still
+writing: it goes on creating records, and when the `fault` path starts
+`outputVariable` does not hold this step's result yet. It holds what it held
+before the step, which in a loop is the result of the pass before. Read
+`$error.message` to tell a timeout apart.
+
+What to know before you rely on it:
+
+- **A second run creates the records again.** The step is not one transaction and
+  does not look for records that exist. Put a unique index on the fields that
+  identify a record (here `campaign` and `person`): a second run, or a retry
+  after a fault, then refuses the ones already there.
+- **Hooks can run twice.** When one record of a group is refused, the group is
+  undone and its records are created one by one, so the hooks of the others run
+  again. The first run's own writes are undone with it, but an email or a web
+  call is not. In a flow that runs inside an open transaction, an `async: true`
+  after hook of an undone group still runs when that transaction commits. See
+  [Hooks](/docs/automation/hooks#after-hooks-run-inside-the-unit-of-work).
+- **A hook in a group writes to the default datasource only.** A write to an
+  object on another datasource is refused. With `onError: 'log'` that is only
+  logged, and the record is created without it.
+- **When the database does not answer whether a group was saved,** the step fails
+  and says which items that concerns. It does not write them again.
+
 **HTTP Request:**
 
 ```typescript
@@ -899,6 +984,10 @@ later node reads `{subject}`, not `{screen_1.subject}`.
 `{{ }}` template like the screen's `title` / `description`. The client re-evaluates it
 as the user types, against the values collected so far, which is why it cannot
 be a server-interpolated template. Omit it for a field that is always visible.
+`today()`, `daysFromNow()` and `daysAgo()` in it name the organization's day, never
+the browser's: the paused screen carries the time zone as `screen.timezone`, and the
+submit is judged in that same zone. A client that draws the screen itself evaluates
+the predicate in it too; a screen without one is read on the UTC day.
 
 A hidden field is not collected, and is **not enforced as `required`** — so
 `required` on a `visibleWhen` field means "required *when shown*". That is what
@@ -1253,7 +1342,7 @@ Runs its `body` region once per item of a collection, binding the current item
 
 A `loop` node with **no `body`** keeps the legacy flat-graph behavior — the
 container is additive. Only the structured form reads `collection` as a value
-slot (see *A `loop`'s or a `map`'s collection* above); the legacy form reads it
+slot (see *A `collection`* above); the legacy form reads it
 as a bare variable name.
 
 #### Per-iteration containment: `loop { try_catch { … } }`
@@ -1430,15 +1519,20 @@ continued later through a single entry point:
 
 ```
 POST /api/v1/automation/{flow}/runs/{runId}/resume
-{ "inputs": { … }, "branchLabel": "approve", "output": { … } }
+{ "inputs": { … }, "output": { … } }
 ```
+
+The caller supplies **only what the waiting step asks for**: `inputs` are the
+values of the screen the run shows, `output` is data for any other step, kept
+under that step's own id. See
+[A resume supplies what the step asks for](#a-resume-supplies-what-the-step-asks-for).
 
 | Pausing node | Suspends until… | Resumed by |
 | :--- | :--- | :--- |
 | `approval` | a human decision | the approvals service (`POST /api/v1/approvals/requests/:id/approve\|reject`) — resumes down the matching `approve` / `reject` edge. **Decide through the approvals API**; the resume route above **refuses** an approval pause outright (see below). |
 | `screen` | a user submits the form | the UI runner posting the collected `inputs` — **validated server-side against the screen's declared `fields`** (see below); a `paused` response carrying the next `screen` chains multi-step wizards under one stable `runId` |
-| `wait` (timer) | an ISO-8601 duration elapses | **automatically** — a one-shot job resumes the run; after a cold boot the engine re-arms pending timers from the durable store (overdue timers resume immediately) |
-| `wait` (signal) | a named external event | the external producer calling the resume route — as the user who started the run, or with read access to `sys_automation_run` (see below); in process, `resume(runId)` on the automation service |
+| `wait` (timer) | an ISO-8601 duration elapses | **automatically** — a one-shot job resumes the run; after a cold boot the engine re-arms pending timers from the durable store (overdue timers resume immediately). Before its time only an operator may continue it ([below](#a-timed-wait-ends-when-its-time-comes)) |
+| `wait` (signal) | a named external event | the external producer calling the resume route, with any data of the event in `output` — as the user who started the run, or with read access to `sys_automation_run` (see below); in process, `resume(runId)` on the automation service |
 
 <Callout type="warn">
   **A pause ends the flow's retry-governed segment.** `errorHandling: { strategy:
@@ -1591,6 +1685,90 @@ resume answers **400** `INVALID_SIGNAL` with the node's branches listed, no node
 runs, and the run stays parked. Name one of those labels, or leave `branchLabel`
 out.
 
+### A resume supplies what the step asks for
+
+A caller that continues a run supplies what the waiting step asks for, in data
+and in route, and nothing else. This binds every caller of the resume route and
+of `resume_run`: the person who started the run, and a reader of run state who
+did not. It binds host code that calls `resume` on the automation service in
+process as well.
+
+| The step | takes in `inputs` |
+| :--- | :--- |
+| a `screen` with fields | its declared fields ([below](#a-screen-resume-is-checked-against-the-declared-fields)) |
+| an object-form `screen` | the saved record's id, under its `idVariable` |
+| a `screen` with only a title or text | nothing |
+| a `wait`, or any other pausing step | nothing |
+
+A step that takes nothing is continued with `{}`, or with an empty `inputs`. A
+name the step does not ask for answers **400**: `INVALID_SCREEN_INPUT` at a
+screen, with each name in `error.details.fields`, and `INVALID_SIGNAL` at any
+other step.
+
+**The conditions on the out-edges decide the branch.** When any out-edge of the
+step carries a condition, a resume names no `branchLabel` there, and one that
+does answers **400** `INVALID_SIGNAL`. Where the out-edges carry labels and no
+condition, the resume chooses between those labels.
+
+In each case the message names what was sent, nothing is applied, and the run
+stays parked for a resume that sends what the step asks for.
+
+**Data that comes with an event goes in `output`.** It is kept under the
+waiting step's id, so the payment a signal `wait` named `wait_payment` waits for
+is read as `wait_payment.amount`, and an out-edge condition can test it:
+
+```
+POST /api/v1/automation/{flow}/runs/{runId}/resume
+{ "output": { "amount": 120 } }
+```
+
+**A record id is one the caller can read.** What a screen's `lookup` field or
+object form is [answered with](#a-screen-resume-is-checked-against-the-declared-fields)
+is loaded in the caller's own scope, and so is the value of any other field the
+flow then reads as a record id, by the check a start's record ids get. A record
+out of the caller's reach, or an id that names none, answers **404**
+`RECORD_NOT_FOUND`, and the run stays parked.
+
+The same holds for `output`. Where the flow reads a value under the step's id as
+a record id, such as `filter: { id: { dialect: 'cel', source: 'wait_payment.order_id' } }`,
+directly or handed on to a called flow, the system that sends the event must be
+able to read that record: give its user or API key read access to the object. A
+value there that names no one record answers **400** `VALIDATION_FAILED`. Output
+the flow does not read as a record id is taken as it is.
+
+A run that waits on a flow it called hands the resume down, and the called
+flow's own step is the one that asks. A decision the approvals service makes is
+not a caller's resume: it names the `approve`, `reject` or `revise` edge itself.
+
+### A timed wait ends when its time comes
+
+A `wait` step of the timer kind goes on by its own timer. Before its time a
+resume answers **403** `PERMISSION_DENIED`, also for the person who started the
+run, and the message says when the wait ends. Nothing is applied, the run stays
+parked, and the timer still wakes it. A run that waits inside a flow it called
+is judged at that flow's step.
+
+Two callers may continue it through the resume route:
+
+- **an operator**, at any time: a caller with read access to
+  `sys_automation_run` that reaches this run (see
+  [who is resuming](#who-may-resume--the-caller-then-the-suspended-node)),
+  or a system context. It is the way on where no job service is there to wake
+  the run;
+- **whoever may resume the run, once the time has come**, when the wake did not
+  arrive.
+
+For a wait that a person or another system may end, use a signal `wait`, or a
+`screen` that asks. In process, `resume(runId)` on the automation service answers
+the same refusal before the time; host code that is itself the operator says so
+on the signal:
+
+```typescript
+import { RESUME_OPERATOR_ADMISSION } from '@objectstack/spec/contracts';
+
+await automation.resume(runId, { [RESUME_OPERATOR_ADMISSION]: async () => true });
+```
+
 ### A `screen` resume is checked against the declared fields
 
 A screen node's `config.fields` is a **contract**, not just a rendering hint:
@@ -1667,16 +1845,16 @@ step; the Console says so and offers no second save. Use an object form only
 where its users can read what they create; otherwise collect the values on a
 flat screen and write the record with a `create_record` node.
 
-Three shapes declare no contract and so keep the pass-through — the same way an
-action with no `params` is untouched, unless it is a declarative
-`operation: 'update'`, whose empty list is an empty accept set:
+Two screens declare no fields:
 
-- an **object-form** screen (`config.objectName`), whose flat `fields` list is
-  empty by construction; the client persists the record through the normal write
-  path, which enforces that object's own `required` fields;
-- a **message-only** screen (no fields);
-- `signal.output`, which is the node-*output* namespace of the approval-style
-  resume envelope rather than the screen's collected-values channel.
+- an **object-form** screen (`config.objectName`) takes the saved record's id
+  under its `idVariable` and no other name. The client persists the record
+  through the normal write path, which enforces that object's own `required`
+  fields;
+- a **message-only** screen takes no name, and `{}` continues it.
+
+Data in `signal.output` is not a screen's submission and is not checked against
+its fields: it is kept under the step's own id.
 
 Registering a pausing node of your own? **Declare `resumeAuthority` — the field
 is not optional in practice.** Use `'any'` when whoever holds the run id is
@@ -2137,8 +2315,8 @@ child has ended. While the child is being resumed, a resume of the parent answer
 again once the child has paused again or ended. Read the run first: it can be at
 another step by then. If the process that resumed the
 child stopped before it was done, or the child's result could not be handed to
-the parent, the answer stays the same; the message and the server log name the
-parent run, and an operator ends it by cancelling that run
+the parent, or its failure could not, the answer stays the same; the message and
+the server log name the parent run, and an operator ends it by cancelling that run
 (`POST /api/v1/automation/:name/runs/:runId/cancel`).
 
 **A calling run shows the form of the flow it called.** Reading the parent's
@@ -2149,8 +2327,11 @@ When the child is cancelled, the parent shows the form the call first paused at,
 and a resume of it is checked against that form.
 
 **A child that ended with no result gives none.** A child that was cancelled is the
-usual case; one that failed while the parent still waits is another. A resume of
-the parent then moves it on along the way the flow has for no result.
+usual case. The other is rare: the child failed while it was itself being resumed,
+and the server could not read the parent at that moment to fail it too. A resume of
+the parent then moves it on along the way the flow has for no result. A failure that
+did not reach a run further up, or a parent slow to pause, answers **409** instead,
+as above.
 Nothing the resume sends (`inputs`, `output`, `branchLabel`) is taken in the
 child's place. The step's output variable goes back to the `defaultValue` the flow
 declares for it, whatever it held: the result of an earlier call, or a value an
@@ -3204,8 +3385,8 @@ this is. A run with no user (a schedule, a record change made by a system write)
 reads the organization's day too. The zone is read when the run starts and again
 each time it resumes after a pause. `now()` is an instant and has no zone, so
 `isoDate(now())` is always the UTC day. An approval step's `expression` approver
-reads the run's day too. In a screen field's `visibleWhen`, `today()` is still the
-UTC day.
+reads the run's day too, and so does a screen field's `visibleWhen`, in the zone
+the screen was served with.
 
 Every CEL expression in a flow — a condition or a value envelope — sees
 **`current_user`**, the run's user: `current_user.id`, `current_user.positions`,
@@ -3331,7 +3512,7 @@ curl -b cookies.txt -X POST \
 | `POST /api/v1/automation/:name/trigger` | Start a flow (canonical) |
 | `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5**: this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
 | `GET /api/v1/automation/:name/runs/:runId` | One run's detail (404 `Execution not found`). Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
-| `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }` |
+| `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }`, each [only where the step asks for it](#a-resume-supplies-what-the-step-asks-for) |
 | `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run. `404` when there is none, for a run the caller is not served as well: one of an organization they are no member of, or one their read access does not reach |
 | `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 | `POST /api/v1/automation/:name/runs/:runId/restore-suspension` | Re-arm a run stranded by a failed resume — and, for a nested run, every ancestor whose pause that strand's cascade consumed, deepest first, from whichever member you name. Same gate as `cancel`; body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |

@@ -13,6 +13,8 @@ import { useMetadataClient } from '../useMetadata.js';
 export interface MetaOption {
   value: string;
   label: string;
+  /** The served metadata row, for a picker that offers only some of them. */
+  item: Record<string, unknown>;
 }
 
 export function useMetaOptions(type: string | null): { options: MetaOption[]; loading: boolean } {
@@ -38,6 +40,7 @@ export function useMetaOptions(type: string | null): { options: MetaOption[]; lo
           .map((i: any) => ({
             value: i.name as string,
             label: i.label ? `${i.label} (${i.name})` : (i.name as string),
+            item: i as Record<string, unknown>,
           }))
           .sort((a: MetaOption, b: MetaOption) => a.value.localeCompare(b.value));
         setOptions(mapped);

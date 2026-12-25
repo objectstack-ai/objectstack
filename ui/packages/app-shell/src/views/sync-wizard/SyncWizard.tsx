@@ -219,7 +219,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                   {i < step ? <Check className="h-3 w-3" /> : i + 1}
                 </span>
                 {text}
-                {i < 2 && <span aria-hidden className="ml-1 h-px w-4 bg-border sm:ml-2 sm:w-10" />}
+                {i < 2 && <span aria-hidden className="ms-1 h-px w-4 bg-border sm:ms-2 sm:w-10" />}
               </li>
             ))}
           </ol>
@@ -244,14 +244,14 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
               </div>
               {datasource && <div className="space-y-1.5">
                 <Label htmlFor="sync-table-search">{t('engine.studio.sync.table', locale)}</Label>
-                {(tables?.length ?? 0) > 6 && <div className="relative"><Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" /><Input id="sync-table-search" className="pl-8" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('engine.studio.sync.search', locale)} /></div>}
+                {(tables?.length ?? 0) > 6 && <div className="relative"><Search className="absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" /><Input id="sync-table-search" className="ps-8" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('engine.studio.sync.search', locale)} /></div>}
                 <div role="radiogroup" aria-label={t('engine.studio.sync.table', locale)} className="divide-y overflow-hidden rounded-md border">
                   {!tables && !error && <p className="flex items-center gap-2 p-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{t('engine.studio.sync.reading', locale)}</p>}
                   {tables && !shown.length && <p className="p-3 text-sm text-muted-foreground">{t('engine.studio.sync.noTable', locale)}</p>}
                   {shown.map((r) => {
                     const id = tableId(r);
                     return (
-                    <button key={id} type="button" role="radio" aria-checked={table === id} onClick={() => void pickTable(r)} className={cn('flex min-h-11 w-full items-center gap-3 px-3 text-left text-sm hover:bg-muted/60', table === id && 'bg-primary/5')}>
+                    <button key={id} type="button" role="radio" aria-checked={table === id} onClick={() => void pickTable(r)} className={cn('flex min-h-11 w-full items-center gap-3 px-3 text-start text-sm hover:bg-muted/60', table === id && 'bg-primary/5')}>
                       <Table2 className={cn('h-4 w-4 shrink-0', table === id ? 'text-primary' : 'text-muted-foreground')} />
                       <span className={cn('min-w-0 flex-1 truncate', table === id && 'font-medium')}>{id}</span>
                       <span className="text-xs text-muted-foreground">{tFormat('engine.studio.sync.columns', locale, { n: r.columnCount })}</span>
@@ -304,7 +304,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                     return (
                       <div key={f.column} className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.2fr)_6.5rem]">
                         <Checkbox checked={f.include || needed} disabled={needed} onCheckedChange={(v) => set({ include: v === true })} aria-label={f.remote} />
-                        <span className="truncate font-mono text-xs">{f.remote}{needed && <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 font-sans text-2xs text-primary">{t('engine.studio.sync.needed', locale)}</span>}</span>
+                        <span className="truncate font-mono text-xs">{f.remote}{needed && <span className="ms-2 [unicode-bidi:isolate] rounded bg-primary/10 px-1.5 py-0.5 font-sans text-2xs text-primary">{t('engine.studio.sync.needed', locale)}</span>}</span>
                         <Input className="order-last col-span-2 col-start-2 h-10 sm:order-none sm:col-span-1 sm:col-start-auto sm:h-8" value={f.label} disabled={!f.include && !needed} onChange={(e) => set({ label: e.target.value })} aria-label={`${t('engine.studio.sync.colName', locale)}: ${f.remote}`} />
                         <span className="text-xs text-muted-foreground">{t(`engine.fieldType.${f.type}`, locale)}</span>
                       </div>
@@ -336,7 +336,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
         </div>
 
         <DialogFooter className="flex-row justify-between gap-2 border-t px-5 py-3 sm:justify-between sm:px-6">
-          <Button variant="ghost" disabled={busy} onClick={() => (step === 0 ? onBack() : setStep((step - 1) as 0 | 1))}><ArrowLeft className="mr-1.5 h-4 w-4" />{t('engine.studio.sync.back', locale)}</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => (step === 0 ? onBack() : setStep((step - 1) as 0 | 1))}><ArrowLeft className="me-1.5 h-4 w-4" />{t('engine.studio.sync.back', locale)}</Button>
           {step < 2
             ? <Button disabled={!ready} onClick={() => { setError(null); setStep((step + 1) as 1 | 2); }}>{t('engine.studio.sync.next', locale)}</Button>
             : <Button disabled={!ready || busy} onClick={() => void create()}>{busy ? t('engine.studio.sync.creating', locale) : canStart ? t('engine.studio.sync.create', locale) : t('engine.studio.sync.createOnly', locale)}</Button>}

@@ -1098,14 +1098,14 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
    * retirement handed authors (objectui#4767). Change the contract there, not
    * here.
    */
-  const modalActionHandler = useCallback(async (action: ActionDef, _context?: ActionContext): Promise<ActionResult> => {
+  const modalActionHandler = useCallback(async (action: ActionDef, context?: ActionContext): Promise<ActionResult> => {
     const schema = (action as any).modal ?? action.target ?? (action as any).params?.schema;
     // The package whose page the target names (objectstack#43601).
     const packageId = modalActionPackageId(action, { objects, objectName, hostPackageId });
     const descriptor = schema == null
       ? null
       : await (packageId ? resolveModalTarget(schema, packageId) : resolveModalTarget(schema));
-    if (descriptor) return modalHandler(descriptor);
+    if (descriptor) return modalHandler(descriptor, context);
     return {
       success: false,
       error: modalTargetRefusalMessage({

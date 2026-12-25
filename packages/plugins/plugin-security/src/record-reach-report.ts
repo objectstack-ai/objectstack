@@ -101,8 +101,8 @@ export interface RecordReachSource {
  * What an administrator can do about a change:
  *  - `give_assignment_its_unit`: an assignment names no unit, name it;
  *  - `anchor_at_common_parent`: move the assignment to a unit above both;
- *  - `use_second_position`: one person holds a position once in an
- *    organization, so the other unit takes a second position with the same sets;
+ *  - `assign_in_second_unit`: assign the same position in the other unit too;
+ *    a version before the upgrade takes a second position with the same sets;
  *  - `replace_direct_grant`: a direct grant has no unit, a position does;
  *  - `review_standing_set`: the set comes from the `everyone` baseline or a
  *    membership role, which have no unit to give;
@@ -118,7 +118,7 @@ export interface RecordReachSource {
  *  - `move_person`: a person is in no unit today, give them the one they are in.
  */
 export interface RecordReachRepair {
-  readonly kind: 'give_assignment_its_unit' | 'anchor_at_common_parent' | 'use_second_position' | 'replace_direct_grant'
+  readonly kind: 'give_assignment_its_unit' | 'anchor_at_common_parent' | 'assign_in_second_unit' | 'replace_direct_grant'
     | 'review_standing_set' | 'grant_write_with_depth' | 'review_reports_depth'
     | 'correct_membership_dates' | 'switch_unit_on' | 'hand_over_records' | 'move_person';
   readonly position?: string;
@@ -593,7 +593,7 @@ function repairsFor(units: Units, before: ObjectAccessScope, sources: readonly R
       if (parent) {
         add({ kind: 'anchor_at_common_parent', position: position!, text: `If the person is to reach ${listed(tops)} through position '${position}' too, anchor that assignment at '${parent.name}', above both: its depth then applies in every unit below it.` });
       }
-      add({ kind: 'use_second_position', position: position!, text: `${parent ? 'Or, for those units alone, assign' : `If the person is to reach ${listed(tops)} too, assign`} a second position there that carries the same permission sets as '${position}'. One person holds a position once in an organization, so '${position}' itself cannot be assigned in two units.` });
+      add({ kind: 'assign_in_second_unit', position: position!, text: `${parent ? 'Or, for those units alone, assign' : `If the person is to reach ${listed(tops)} too, assign`} position '${position}' there as well. A version before this one refuses the same position in a second unit: to prepare before the upgrade, assign a second position there that carries the same permission sets.` });
     } else if (!moves) {
       continue;
     } else if (heldBy === 'assignment') {

@@ -15,6 +15,14 @@
  * With no `paging` the read is one response too, as before; what differs is
  * what the caller may conclude from it (D3's absence mark).
  *
+ * A first page with records whose response has nothing at all at `nextPath`
+ * ends the read as a blank marker does, and says so
+ * ({@link ConnectorPage.markerMissing}): a source that leaves the key out of its
+ * last page and a misspelt path answer alike, so the caller must not take that
+ * page for the whole set. A key that is there, `null`, `false` or empty text
+ * included, proves the path; so does any later page, which only a marker found
+ * on the page before it asks for.
+ *
  * The reader writes nothing and commits nothing. The caller
  * (`./connector-pull.ts`) writes each page as it is handed over, or holds it
  * until the drift judgment (D6) lets it, and commits
@@ -53,6 +61,11 @@ export interface ConnectorPage {
     number: number;
     records: Rec[];
     rows: Rec[];
+    /**
+     * The first page of a read whose response holds no key at `paging.nextPath`:
+     * the read ends with it, and is not known to be complete.
+     */
+    markerMissing?: true;
 }
 
 type Refuse = (code: string, status: number, reason: ConnectorPullRefusalReason, message: string) => never;
@@ -100,6 +113,13 @@ export function atPath(value: unknown, path: string): unknown {
         at = at[segment];
     }
     return at;
+}
+
+/** Whether a value, `null` included, is at a dot path inside the action result. */
+function hasPath(value: unknown, path: string): boolean {
+    const cut = path.lastIndexOf('.');
+    const holder = cut < 0 ? value : atPath(value, path.slice(0, cut));
+    return isPlainObject(holder) && Object.prototype.hasOwnProperty.call(holder, path.slice(cut + 1));
 }
 
 /**
@@ -279,6 +299,9 @@ export async function* readConnectorPages(init: ConnectorPageReadInit): AsyncGen
                 readPages.add(digest);
             }
             read += records.length;
+            if (page === 1 && paging && paging.style !== 'none' && paging.nextPath !== undefined && !hasPath(result, paging.nextPath)) {
+                answer.markerMissing = true;
+            }
             yield answer;
         }
 

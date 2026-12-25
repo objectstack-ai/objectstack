@@ -346,7 +346,7 @@ function ApiConsolePageBody() {
   return (
     <div className="flex flex-1 min-h-0 overflow-hidden">
 
-      <div className="w-72 shrink-0 border-r flex flex-col overflow-hidden">
+      <div className="w-72 shrink-0 border-e flex flex-col overflow-hidden">
         <div className="p-3 border-b space-y-2">
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold text-foreground flex-1">
@@ -396,7 +396,7 @@ function ApiConsolePageBody() {
                   <CollapsibleTrigger asChild>
                     <button type="button" className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
                       <ChevronRight className={`h-3 w-3 shrink-0 transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`} />
-                      <span className="flex-1 text-left truncate">{group.label}</span>
+                      <span className="flex-1 text-start truncate">{group.label}</span>
                       <span className="shrink-0 text-[10px] tabular-nums opacity-60">{group.endpoints.length}</span>
                     </button>
                   </CollapsibleTrigger>
@@ -408,7 +408,7 @@ function ApiConsolePageBody() {
                           <button type="button"
                             key={`${ep.method}-${ep.path}-${i}`}
                             onClick={() => selectEndpoint(ep)}
-                            className={`w-full text-left flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors ${
+                            className={`w-full text-start flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors ${
                               isActive
                                 ? 'bg-accent text-accent-foreground'
                                 : 'hover:bg-muted/50 text-muted-foreground hover:text-foreground'
@@ -515,8 +515,9 @@ function ApiConsolePageBody() {
             </button>
           </div>
           {queryParams.some(p => p.enabled && p.key.trim()) && (
-            <div className="text-[10px] font-mono text-muted-foreground truncate pl-1">
-              → {effectiveUrl}
+            <div className="text-[10px] font-mono text-muted-foreground ps-1">
+              {/* An address reads left to right in every language, so a long one is cut at its end. */}
+              <div dir="ltr" className="truncate rtl:text-right">→ {effectiveUrl}</div>
             </div>
           )}
         </div>
@@ -622,7 +623,7 @@ function ApiConsolePageBody() {
                       <Badge variant="outline" className={`font-mono text-[9px] shrink-0 ${METHOD_COLORS[entry.method] || ''}`}>
                         {entry.method}
                       </Badge>
-                      <span className="font-mono truncate text-left flex-1">{entry.url}</span>
+                      <span className="font-mono truncate text-start flex-1">{entry.url}</span>
                       <span className={`ms-auto shrink-0 font-mono ${statusColor(entry.status)}`}>
                         {entry.status}
                       </span>

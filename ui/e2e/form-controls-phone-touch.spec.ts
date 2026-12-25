@@ -85,7 +85,7 @@ const CLS = {
   tagsBox: grab(`${WIDGETS}/TagsField.tsx`, /const BOX_CLASS =\s*'([^']+)'/, ['flex-wrap', 'p-1.5']),
   tagsInput: grab(`${WIDGETS}/TagsField.tsx`, /const DRAFT_INPUT_CLASS =\s*'([^']+)'/, ['h-7']),
   tag: grab(`${WIDGETS}/TagsField.tsx`, /const TAG_CLASS =\s*'([^']+)'/, ['gap-1']),
-  tagRemove: grab(`${WIDGETS}/TagsField.tsx`, /const REMOVE_CLASS =\s*"([^"]+)"/, ['ml-0.5']),
+  tagRemove: grab(`${WIDGETS}/TagsField.tsx`, /const REMOVE_CLASS =\s*"([^"]+)"/, ['ms-0.5']),
   formActions: grab(FORM, /`(flex flex-col sm:flex-row gap-2) \$\{/, ['flex-col', 'sm:flex-row']),
   formCancel: grab(FORM, /onClick=\{handleCancel\}[^>]*?className="([^"]+)"/, ['w-full', 'sm:w-auto']),
   formReset: grab(FORM, /type="reset"[^>]*?className="([^"]+)"/, ['w-full', 'sm:w-auto']),

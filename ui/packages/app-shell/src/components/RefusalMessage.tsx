@@ -60,7 +60,7 @@ export function RefusalMessage({
   const items = refusalListItems(text, lines);
   if (items !== null) {
     return (
-      <ul data-testid="refusal-lines" className={cn('min-w-0 list-disc space-y-0.5 pl-5', className)}>
+      <ul data-testid="refusal-lines" className={cn('min-w-0 list-disc space-y-0.5 ps-5', className)}>
         {items.map((item, i) => (
           <li key={i} data-testid="refusal-line">{item}</li>
         ))}

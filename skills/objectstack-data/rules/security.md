@@ -247,7 +247,6 @@ The person is a record: roster `employee` declares
 Fields are visible by default: a field no set names follows the object grant;
 across sets the most permissive wins. Write only exceptions:
 
-- **Ordinary:** nothing.
 - **Position-dependent:** `fields` rows in the sets that differ. Hiding one field keeps the
   object's `allowRead` and adds `'department.budget': { readable: false }`; ⛔ leaving the
   object out of the set hides every department.
@@ -402,6 +401,22 @@ AND-injected like RLS. Open-core boundary ADR-0016: the plugin goes in
 `requires: ['hierarchy-security']`. The CLI only advises on a
 missing or unwired plugin: `os validate` warns, `os verify --json` lists it in
 `capabilities`.
+
+A depth is read **post by post**. A post is one position held in one business
+unit (`business_unit_id` on the `sys_user_position` row), or held without one;
+a direct permission set grant and the `everyone` baseline are posts without a
+unit. What the posts bring adds up.
+
+- `unit` / `unit_and_below` apply in the post's own unit; a post without a unit
+  applies in every unit the person belongs to.
+- A `writeScope` counts only where the post's own sets, a direct grant or
+  `everyone` also grant a write on the object, never another position's. A
+  `readScope` has no such condition.
+- `org`, `viewAllRecords` and `modifyAllRecords` ignore the unit.
+
+One person holds a position once. To give its depth where it is needed: set the
+unit on the assignment, anchor it at a common parent unit (`unit_and_below`), or
+assign a second position in the other unit.
 
 ## Ownership queues — park a record for a team to claim
 

@@ -674,7 +674,21 @@ export const fr: PlatformTranslationData = {
         cloudflare_models: { label: 'Autres modèles', help: 'Autres ID de modèle de ce fournisseur, un par ligne. Le modèle ci-dessus vient en premier.' },
         siliconflow_models: { label: 'Autres modèles', help: 'Autres ID de modèle de ce fournisseur, un par ligne. Le modèle ci-dessus vient en premier.' },
         openrouter_models: { label: 'Autres modèles', help: 'Autres ID de modèle de ce fournisseur, un par ligne. Le modèle ci-dessus vient en premier.' },
-        structured_output_provider: { label: 'Fournisseur', help: 'Un fournisseur activé. Laissez vide pour utiliser le fournisseur par défaut.' },
+        structured_output_provider: {
+          label: 'Fournisseur',
+          help: 'Un fournisseur activé. Laissez vide pour utiliser le fournisseur par défaut.',
+          options: {
+            gateway: 'Vercel AI Gateway',
+            openai: 'OpenAI',
+            anthropic: 'Anthropic',
+            google: 'Google Generative AI',
+            deepseek: 'DeepSeek (compatible OpenAI)',
+            dashscope: 'Alibaba Cloud DashScope (compatible OpenAI)',
+            cloudflare: 'Cloudflare AI Gateway (compatible OpenAI)',
+            siliconflow: 'SiliconFlow (compatible OpenAI)',
+            openrouter: 'OpenRouter (compatible OpenAI)',
+          },
+        },
         structured_output_model: { label: 'Modèle', help: 'L\'un des modèles de ce fournisseur. Laissez vide pour utiliser son premier modèle.' },
         embedder_provider: {
           label: 'Fournisseur',

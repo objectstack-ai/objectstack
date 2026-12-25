@@ -716,7 +716,7 @@ export function DataModelDesigner({
           </div>
 
           {/* Zoom controls */}
-          <div className="flex items-center gap-1 border-l pl-2">
+          <div className="flex items-center gap-1 border-s ps-2">
             <button type="button"
               onClick={panZoom.zoomOut}
               aria-label="Zoom Out"
@@ -746,7 +746,7 @@ export function DataModelDesigner({
 
           {/* Copy/Paste */}
           {!readOnly && (
-            <div className="flex items-center gap-1 border-l pl-2">
+            <div className="flex items-center gap-1 border-s ps-2">
               <button type="button"
                 onClick={handleCopy}
                 disabled={multiSelect.count === 0}
@@ -1066,7 +1066,7 @@ export function DataModelDesigner({
       </div>
 
       {/* Right sidebar: Property Editor & Panels */}
-      <div className="w-64 border-l flex flex-col bg-background shrink-0">
+      <div className="w-64 border-s flex flex-col bg-background shrink-0">
         {/* Properties panel */}
         <div className="flex flex-col flex-1 min-h-0">
           <button type="button"

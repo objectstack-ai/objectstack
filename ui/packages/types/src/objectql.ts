@@ -3806,6 +3806,13 @@ export interface ObjectTreeSchema extends BaseSchema {
    */
   filter?: QueryParams['$filter'];
   /**
+   * Row order, forwarded as `$orderby` on the tree's own fetch and on its
+   * inline rows. Spelled as {@link ObjectGanttSchema.sort}, the array alone.
+   * The rows under one parent, and the roots, are each drawn in this order
+   * (objectstack#43597).
+   */
+  sort?: SortConfig[];
+  /**
    * Field holding the parent record reference (single-parent pointer).
    * When omitted, the renderer auto-detects the object's `tree`/self-reference field.
    */

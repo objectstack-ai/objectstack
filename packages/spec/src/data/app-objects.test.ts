@@ -211,6 +211,30 @@ describe('ctx.api', () => {
       await moves.insert({ total: 1 });
       // @ts-expect-error not an option
       await moves.updateById('x', { kind: 'reciept' });
+
+      const each = await moves.updateEach([
+        { where: { id: 'x', quantity: { $gte: 3 }, batch: { expires_on: null } }, data: { quantity: 2 } },
+        { where: { id: 'y' }, data: { kind: 'issue', note: null } },
+      ]);
+      expectTypeOf(each).toEqualTypeOf<{ changed: number; unchanged: number[] }>();
+      // @ts-expect-error an entry names one record by `id`
+      await moves.updateEach([{ where: { kind: 'issue' }, data: { quantity: 1 } }]);
+      // @ts-expect-error one record, not a condition on the id
+      await moves.updateEach([{ where: { id: { $in: ['x', 'y'] } }, data: { quantity: 1 } }]);
+      // @ts-expect-error no such field in the condition
+      await moves.updateEach([{ where: { id: 'x', quantty: 1 }, data: { quantity: 1 } }]);
+      // @ts-expect-error no such key to write
+      await moves.updateEach([{ where: { id: 'x' }, data: { quantty: 1 } }]);
+      // @ts-expect-error a computed field is not written
+      await moves.updateEach([{ where: { id: 'x' }, data: { total: 1 } }]);
+      // @ts-expect-error the record is named in `where` alone
+      await moves.updateEach([{ where: { id: 'x' }, data: { id: 'x', quantity: 1 } }]);
+      // @ts-expect-error the same, in a row that was read
+      await moves.updateEach([{ where: { id: 'x' }, data: { ...{ id: 'x', kind: 'issue' as const }, quantity: 1 } }]);
+      // A platform object: its rows are untyped.
+      await api.object('sys_user').updateEach([{ where: { id: 1, anything: 1 }, data: { anything: 2 } }]);
+      // @ts-expect-error the record is named in `where` alone, for an untyped object too
+      await api.object('sys_user').updateEach([{ where: { id: 1 }, data: { id: 1, anything: 2 } }]);
       await moves.delete({ where: { id: 'x' }, expect: { posted: false } });
       // @ts-expect-error no such field to compare
       await moves.delete({ where: { id: 'x' }, expect: { quantty: 1 } });
@@ -250,6 +274,7 @@ describe('a shared function', () => {
       expectTypeOf((await repo.update({ id }))?.id).toEqualTypeOf<string | undefined>();
       await repo.find({ where: { [field]: 1 } });
       await repo.insert(row);
+      await repo.updateEach([{ where: { id }, data: row }]);
       // @ts-expect-error a field that only some of the objects have
       void rows[0].quantity;
     });

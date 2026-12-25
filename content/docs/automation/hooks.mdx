@@ -118,6 +118,10 @@ await ctx.api.object('stock').update(
 );
 ```
 
+When the write also stores a computed value, `ctx.previous` in an `after*` hook
+is the record as the write replaced it, with what other people stored since the
+`before*` hooks ran.
+
 One limit: when a write matches several records and another writer takes some of
 them first, the platform needs row locks to tell which are left. PostgreSQL,
 MySQL and a local SQLite database have them. On remote Turso / libSQL, MongoDB
@@ -387,14 +391,16 @@ hook, the default. An `async: true` hook is dispatched there too, but does not
 run there: see [`async: true` after hooks run after the
 commit](#async-true-after-hooks-run-after-the-commit).
 
-Five ordinary operations put a write inside such a unit:
+Six ordinary operations put a write inside such a unit:
 
 | Operation | What is inside the transaction |
 | :--- | :--- |
 | Any write to an object with an `after*` hook that can abort it: a blocking one whose `onError` is `abort` (the default), or one carrying a `condition`, whatever its `onError` and `async` (a condition that cannot be evaluated aborts the write) | The write and every `after*` hook it dispatches, so that hook's abort rolls the row back. Not opened on an object outside the default datasource, or on a driver with no transactions: there the row stays stored after an abort |
-| Any write to an object with a `before*` hook on the same verb (`beforeInsert` for an insert, `beforeUpdate` for an update, `beforeDelete` for a delete), declared in metadata, whatever its `onError` | The write, its `before*` hooks and every `ctx.api` write they make, so a refusal later in the same write (a declared validation, a later `before*` hook, a driver constraint) rolls those writes back with it. Not opened on an object outside the default datasource, or on a driver with no transactions: there a `before*` hook's writes stay stored after a refusal. A hook registered in code with `registerHook` opens no unit |
+| Any write to an object with a `before*` hook on the same verb (`beforeInsert` for an insert, `beforeUpdate` for an update, `beforeDelete` for a delete), declared in metadata, whatever its `onError` | The write, its `before*` hooks and every `ctx.api` write they make, so a refusal later in the same write (a declared validation, a later `before*` hook, a driver constraint) rolls those writes back with it. Not opened on an object outside the default datasource, or on a driver with no transactions: there a `before*` hook's writes stay stored after a refusal. A hook registered in code with `registerHook` opens no unit unless it asks for one (next row) |
+| Any write to an object with a hook registered in code on the same verb that asks for it with [`requireTransaction`](/docs/kernel/events#running-in-the-transaction-of-the-write) | The write, all its hooks and every `ctx.api` write they make. Where no transaction can cover the write, it is refused before anything is written |
 | A by-id `delete()` that cascades to dependent records | Each **cascaded child's** `afterDelete`. The parent's own `afterDelete` runs after that unit closes, unless the row above opened one around the whole delete |
 | `batchData` / `deleteManyData` with `atomic: true` | Every member's `after*` — the batch aborts and rolls back on the first failure |
+| A flow step that [creates a list of records](/docs/automation/flows#create-record-list) | The records of one group, with every hook of theirs. When one of them is refused, the group rolls back and its records are created one by one, so a hook can run **twice** for a record that is created once. Not opened on an object outside the default datasource, or on a store without savepoints: there the records are created one by one from the start |
 | Any write you wrapped yourself in `ctx.api.transaction(...)` or `engine.transaction(...)` | Everything in the callback |
 
 What this means when you write a blocking handler:
@@ -450,6 +456,11 @@ stored. On SQLite the failed statement leaves the unit usable, so a caught or
 swallowed failure lets the write through and a retry can succeed. Check the
 condition before writing, or make that write from an `after*` hook with
 `async: true`.
+
+The unit opened for a code hook's `requireTransaction` is the exception on
+PostgreSQL. There every hook of the write, a metadata hook included, runs in a
+savepoint, so a hook that catches or swallows a failed statement lets the write
+through. What that hook itself wrote is undone, and the server logs it.
 
 <Callout type="info">
 For a blocking hook this is a deliberate, ruled semantics,

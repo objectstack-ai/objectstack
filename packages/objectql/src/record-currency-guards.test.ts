@@ -1420,8 +1420,8 @@ describe('a single-object save is refused a `dynamic` roll-up over a child field
   });
 
   it('[N7] a `homeAmount` an extension forges on the child does not make a plain number a home amount; a valid one does', async () => {
-    const forging = (target: string) => ({
-      forged: { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code', homeAmount: { field: target, rateDate: 'expense_date', rateField: 'rate_used' } } },
+    const forging = (target: string, rateField = 'rate_used') => ({
+      forged: { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code', homeAmount: { field: target, rateDate: 'expense_date', rateField } } },
     });
     const { engine } = await bootSealed();
     save(engine, EXPENSE, 'pkg_owner');
@@ -1429,11 +1429,12 @@ describe('a single-object save is refused a `dynamic` roll-up over a child field
     const err = await refusalOf(() => save(engine, project('plain')));
     expect(envelopeOf(err)).toEqual(INVALID_METADATA);
     expect(err?.name).toBe(FOLLOW_REFUSED);
-    expect(err?.message).toBe(stackFinding([project('plain'), EXPENSE], [{ extend: 'hr_expense', fields: forging('plain') }]));
-    // CONTROL: the extension adds its own readonly home field and the amount that converts into it.
+    // The stack parse refuses the extension itself, so the finding compared is the roll-up's without it.
+    expect(err?.message).toBe(stackFinding([project('plain'), EXPENSE]));
+    // CONTROL: the extension adds its own readonly home and rate fields and the amount that converts into it.
     const valid = await bootSealed();
     save(valid.engine, EXPENSE, 'pkg_owner');
-    save(valid.engine, { name: 'hr_expense', fields: { ext_home: { type: 'currency', readonly: true }, ...forging('ext_home') } }, 'pkg_ext', 'extend');
+    save(valid.engine, { name: 'hr_expense', fields: { ext_home: { type: 'currency', readonly: true }, ext_rate: { type: 'number', readonly: true }, ...forging('ext_home', 'ext_rate') } }, 'pkg_ext', 'extend');
     expect(() => save(valid.engine, project('ext_home'))).not.toThrow();
   });
 });

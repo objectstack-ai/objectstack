@@ -138,7 +138,9 @@ Only a has-a-value check is accepted on one: `{ "$null": true | false }`, `{ "$e
 `{ "$empty": … }`, or equality with `null`. Any other operator in `where` or `filter` (equality
 with a value, a range, `$startsWith` / `$contains`, `$in`, a `{ "$field": … }` comparand), an
 `orderBy` entry, a group-by or a min / max over one is refused with `400 INVALID_FIELD` before
-the query runs. That holds for every caller, administrators included. A search also never scans
+the query runs. The condition is judged wherever it stands in the filter, one on a related object
+included; a query that reaches through more than 8 related objects is refused with
+`400 INVALID_QUERY`. That holds for every caller, administrators included. A search also never scans
 such a column, even one listed in `searchableFields`. Only server-side code running as the
 system context may match on the stored value.
 
@@ -646,7 +648,9 @@ which is the grid) the parent's form edits the children as rows of a table:
 - **Order.** When the columns are derived and the child object has a field named `position`, `sort_order`, `sequence`,
   `line_no`, `line_number` or `sort`, the grid stamps each row's index into it whenever a row is
   added, removed, duplicated or dragged, so the order is saved with the rows.
-- **Total.** The group's `amountField` names the numeric child field summed into the footer.
+- **Total.** The group's `amountField` names the numeric child field summed into the footer. It need not
+  be one of `formColumns`: the total then stands across the table with the field's label beside it, and a
+  formula amount is still worked out as the lines are edited.
 
 Without the group's `inlineEdit` the form factor is the grid, whatever the child's fields: it is never picked
 from the child's shape, so adding a long-text or JSON field to the child does not turn its rows

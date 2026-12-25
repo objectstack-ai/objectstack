@@ -405,7 +405,7 @@ export function FieldList({
         {typeIcons && <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" data-testid={`${testId}-icon`} />}
         <span className="truncate">{text}</span>
         {managing && section === 'hidden' && onShow && (
-          <EyeOff className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <EyeOff className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         )}
         {onAdd && (section === 'addable' || section === 'related') && <Plus className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
       </>
@@ -414,7 +414,7 @@ export function FieldList({
     // `w-full`: a picker's button is alone in its row and takes the whole of it (objectstack#44064);
     // beside a manager's buttons `flex-1` sets the width.
     const rowClass = cn(
-      'flex h-8 w-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left text-sm text-foreground max-sm:h-11',
+      'flex h-8 w-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-start text-sm text-foreground max-sm:h-11',
       'disabled:cursor-not-allowed disabled:opacity-50',
       isActive && 'bg-accent text-accent-foreground',
     );
@@ -571,7 +571,7 @@ export function FieldList({
       {header}
       {searchable && (
       <div className="relative border-b p-1.5">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Search className="pointer-events-none absolute start-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <Input
           value={query}
           autoFocus={autoFocus}
@@ -580,7 +580,7 @@ export function FieldList({
           placeholder={placeholder}
           aria-label={placeholder}
           aria-controls={`${testId}-options`}
-          className="h-8 border-0 pl-7 text-sm shadow-none focus-visible:ring-0 max-sm:h-11"
+          className="h-8 border-0 ps-7 text-sm shadow-none focus-visible:ring-0 max-sm:h-11"
           data-testid={`${testId}-search`}
         />
       </div>
