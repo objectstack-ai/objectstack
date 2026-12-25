@@ -1,12 +1,12 @@
 ---
-"@objectstack/spec": patch
+"@objectstack/spec": minor
 "@objectstack/objectql": patch
 "@objectstack/driver-sql": patch
 "@objectstack/driver-turso": patch
 ---
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 feat(driver-sql): a locked read can leave out the rows another transaction holds instead of waiting for them
 
