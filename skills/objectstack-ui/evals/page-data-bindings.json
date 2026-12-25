@@ -94,12 +94,23 @@
             "kind: 'react'",
             "kind: \"react\"",
             "\"kind\": \"react\""
+          ],
+          [
+            "recordContext?.",
+            "!recordContext",
+            "recordContext &&",
+            "recordContext ?",
+            "recordContext === null",
+            "recordContext == null"
           ]
         ],
-        "must_not_contain": [
+        "must_not_contain_in_code": [
           "useParams(",
+          "useSearchParams(",
+          "URLSearchParams",
           "location.pathname",
           "location.href",
+          "location.search",
           "props.recordContext"
         ]
       }

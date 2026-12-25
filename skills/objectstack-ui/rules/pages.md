@@ -195,8 +195,8 @@ Its injected scope is **closure variables (NOT props)**:
 - `recordContext` — on a page a `type: 'modal'` action opens, the record the action was
   pressed on: `{ objectName, recordId }` (strings); read its fields with
   `adapter.findOne(objectName, recordId)`. `null` when opened from no record (navigation,
-  dashboard, list toolbar): render a notice. Never read the id from the address: in
-  the inbox it names a message, not this record
+  dashboard, a list page's toolbar): render a notice. Never read the id from the address: in
+  the inbox it names a message instead
 - the public **data blocks as PascalCase components** — `<ObjectForm>`, `<ListView>`,
   `<ObjectMetric>`, `<ObjectChart>`, `<ObjectKanban>`, … — every non-container
   public block gets one, beyond the core set the contract below documents;
