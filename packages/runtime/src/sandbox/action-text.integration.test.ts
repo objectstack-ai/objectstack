@@ -316,6 +316,8 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
   let schema: string;
   /** Set: the next Localization reads fail with it. */
   let settingsFailure: Error | undefined;
+  /** Set: the Localization reads wait for it. */
+  let settingsHeld: Promise<void> | undefined;
   /** The keys the settings service was asked for. */
   let reads: string[];
 
@@ -342,6 +344,7 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
     settings.registerManifest(builtinSettingsManifests.find((m) => m.namespace === 'localization')!);
     await settings.set('localization', 'locale', 'zh-CN', { tenantId: TX_ORG });
     settingsFailure = undefined;
+    settingsHeld = undefined;
     reads = [];
   });
 
@@ -360,6 +363,7 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
         reads.push(args[1]);
         // A read that sets off another would never end: stop it, and the count tells.
         if (reads.length > 20) throw new Error('the settings read sets off itself');
+        await settingsHeld;
         if (settingsFailure) throw settingsFailure;
         return settings.get(...args);
       },
@@ -415,6 +419,22 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
     bindHook({ events: ['afterFind'] }, TX_BODY.replace('SUBJECT', "'read'"), ['api.read', 'api.write', 'api.transaction']);
     await engine.find(CONTACT.name, asCaller);
     expect(await subjects()).toEqual(['邮件：read']);
+  }, 30_000);
+
+  it('a hook whose time runs out while the language is read does not start its body', async () => {
+    await engine.insert(CONTACT.name, { name: 'seen' }, asCaller);
+    bindHook(
+      { events: ['afterFind'], onError: 'log', timeoutMs: 50 },
+      `await ctx.api.object('${ACTIVITY.name}').insert({ subject: 'late' });`,
+      ['api.read', 'api.write', 'api.transaction'],
+    );
+    let letGo!: () => void;
+    settingsHeld = new Promise((resolve) => { letGo = resolve; });
+    await engine.find(CONTACT.name, asCaller);
+    expect(reads).toEqual(['locale']);
+    letGo();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await subjects()).toEqual([]);
   }, 30_000);
 
   it('a hook body inside the transaction an action opened answers for every caller: it reads in that transaction', async () => {
