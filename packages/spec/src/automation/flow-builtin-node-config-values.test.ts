@@ -152,6 +152,8 @@ describe('one refusal per judged builtin, at each typed key', () => {
     ['get_record', { sort: [] }, 'sort'],
     ['get_record', { sort: 'name' }, 'sort'],
     ['get_record', { sort: [{ field: 'name', order: 'up' }] }, 'sort[0].order'],
+    ['get_record', { sort: [{ field: '' }] }, 'sort[0].field'],
+    ['get_record', { sort: [{ field: 'name' }, { field: 'account.name' }] }, 'sort[1].field'],
     ['create_record', { objectName: 5 }, 'objectName'],
     ['update_record', { multi: 'true' }, 'multi'],
     ['delete_record', { multi: 1 }, 'multi'],

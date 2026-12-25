@@ -707,6 +707,21 @@ const GET_RECORD_SORT_GUIDANCE =
   + 'Rename the key; the list of `{ field, order }` entries is the same.';
 
 /**
+ * One entry of the node's `sort`: the query's own sort node
+ * ({@link SortNodeSchema}) whose `field` is one field name, in the key grammar
+ * of an object's field map. A sort names one field of the object read, so any
+ * other string (a blank, a dotted path, a padded or capitalised name) is
+ * refused here, at every door that parses a flow and by the executor before it
+ * reads anything.
+ */
+const getRecordSortEntrySchema = () => SortNodeSchema.extend({
+  field: z.string().regex(/^[a-z_][a-z0-9_]*$/, {
+    message: 'A sort names one field of the object the node reads, by its field name (lowercase snake_case, e.g. '
+      + '`line_no`). To order by a value of a related record, store that value in a field of the object and sort by it',
+  }),
+});
+
+/**
  * `get_record` node config — what the executor reads.
  *
  * `objectName` is execute-time required (the step is refused without it).
@@ -741,7 +756,8 @@ export const GetRecordConfigSchema = lazySchema(() => strictObject({
     .describe('Field projection — only these fields are read; omit it to read all. An empty list or a blank name is refused'),
   /**
    * The order the records are read in: the query's own sort entries
-   * ({@link SortNodeSchema}), the first entry first and each later one deciding
+   * ({@link SortNodeSchema}), each naming one field of the object
+   * ({@link getRecordSortEntrySchema}), the first entry first and each later one deciding
    * the ties before it. The executor hands it to `data.find` / `findOne` as
    * `orderBy`, so it is applied BEFORE `limit` cuts and before a single-record
    * read takes its row. Without it the order is the data engine's. At least one
@@ -749,11 +765,12 @@ export const GetRecordConfigSchema = lazySchema(() => strictObject({
    * object is judged where the object is known (`@objectstack/lint`,
    * `flow-read-sort-field-unknown`), at every door that saves a flow.
    */
-  sort: z.array(SortNodeSchema).min(1).optional()
+  sort: z.array(getRecordSortEntrySchema()).min(1).optional()
     .describe(
       'The order the records are read in: `{ field, order }` entries on the object\'s own stored fields, `order` `asc` (the '
       + 'default) or `desc`, each later entry deciding the ties before it. Applied before `limit`, and it decides which '
-      + 'record a single-record read returns. Omit it for no particular order. An empty list is refused',
+      + 'record a single-record read returns. Omit it for no particular order. An empty list, or an entry that does not '
+      + 'name one field, is refused',
     ),
   /**
    * Max records — a positive integer; >1 returns a `records` list, otherwise a

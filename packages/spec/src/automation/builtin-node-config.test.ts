@@ -234,6 +234,21 @@ describe('GetRecordConfigSchema — `sort` is the query\'s own order', () => {
     expect(pathsOf('line_no')).toEqual(['sort']);
   });
 
+  it('takes one field name per entry, a platform column included', () => {
+    for (const field of ['line_no', 'id', 'created_at', '_sync_pulled_at']) {
+      expect(parse([{ field }]).success, field).toBe(true);
+    }
+  });
+
+  it.each(['', ' ', 'account.name', 'line.line_no', ' line_no', 'line_no ', 'Line_No', '-line_no', 'line_no desc'])(
+    'refuses %j: a sort names one field of the object read',
+    (field) => {
+      const { error } = parse([{ field: 'name' }, { field }]);
+      expect(error?.issues.map((i) => i.path.join('.'))).toEqual(['sort.1.field']);
+      expect(error?.issues[0]!.message).toContain('A sort names one field of the object the node reads');
+    },
+  );
+
   it('names `order` for the `direction` spelling, inside the entry', () => {
     const issue = parse([{ field: 'line_no', direction: 'desc' }]).error!.issues.find((i) => i.code === 'unrecognized_keys')!;
     expect(issue.path).toEqual(['sort', 0]);

@@ -9,20 +9,26 @@
 //
 // A view's sort goes through the REST list door, which answers an unknown name
 // `400 INVALID_SORT`. A flow's does not: the node hands `sort` to the data
-// engine as `orderBy`, and the engine judges one thing about it, whether the
-// field is computed on read. Measured through the real AutomationEngine, the
-// real node, the real engine and driver-sql on better-sqlite3:
+// engine as `orderBy`. The engine refuses a sort by a field computed on read,
+// by an internal field and, for a run as the user, by a secret or password
+// field and by a field that user may not read; the step then fails the run. A
+// name the object does not have is not among them. Measured through the real
+// AutomationEngine, the real node, the real engine and driver-sql on
+// better-sqlite3:
 //
 //   sort by a name the object lacks   asc = desc, every row, the run succeeds
-//   sort by `lookup_field.name`       asc = desc, every row, the run succeeds
 //   sort by a `formula` field         the read is refused, the run fails
 //   sort by a stored field            asc is the reverse of desc
 //
-// The first two are the case worth a gate: the statement is retried without
-// its ORDER BY, so a loop visits the rows in the order the author wrote the
-// sort to avoid, `limit` keeps an arbitrary few of them, a single-record read
+// The first is the case worth a gate: the statement is retried without its
+// ORDER BY, so a loop visits the rows in the order the author wrote the sort
+// to avoid, `limit` keeps an arbitrary few of them, a single-record read
 // returns an arbitrary one, and the run log says success. Nothing after the
 // save would tell the author.
+//
+// An entry that is not one field name (`product.name`, a blank) is the config
+// contract's to refuse (`GetRecordConfigSchema`), at the same doors and by the
+// node before it reads, whatever the object. It is not reported twice here.
 //
 // ─── What is not refused ────────────────────────────────────────────────────
 //
@@ -79,7 +85,7 @@ export interface FlowReadSortFinding {
 }
 
 // Rule ids (registry entries).
-/** The entry names no field of the object, or a related record's field. */
+/** The entry names no field of the object. */
 export const FLOW_READ_SORT_FIELD_UNKNOWN = 'flow-read-sort-field-unknown';
 /** The entry names a `formula` field, which has no stored column to order by. */
 export const FLOW_READ_SORT_FIELD_UNSORTABLE = 'flow-read-sort-field-unsortable';
@@ -106,6 +112,9 @@ function userTextName(doc: unknown, fallback: string): string {
   const label = isRec(doc) ? doc.label : undefined;
   return typeof label === 'string' && label.trim() !== '' ? label : fallback;
 }
+
+/** The key grammar of an object's field map: what the config contract accepts as a sort entry's `field`. */
+const ONE_FIELD_NAME = /^[a-z_][a-z0-9_]*$/;
 
 /** The three indexes one run of the rule reads, over the stack's objects. */
 interface ReadSortIndexes {
@@ -154,22 +163,9 @@ export function validateFlowReadSorts(stack: AnyRec): FlowReadSortFinding[] {
       const where = `flow "${flowName}" › ${regionTrail ? `${regionTrail} › ` : ''}node "${nodeName}"`;
 
       sort.forEach((entry: unknown, index) => {
-        if (!isRec(entry) || typeof entry.field !== 'string' || !entry.field) return;
+        if (!isRec(entry) || typeof entry.field !== 'string' || !ONE_FIELD_NAME.test(entry.field)) return;
         const field = entry.field;
         const at = { where, path: `${nodePath}.config.sort[${index}].field` };
-
-        if (field.includes('.')) {
-          findings.push({
-            severity: 'error',
-            rule: FLOW_READ_SORT_FIELD_UNKNOWN,
-            ...at,
-            message:
-              `get_record sorts by '${field}', but a sort reaches only the own fields of '${objectName}', so the sort ` +
-              `is dropped and the records come back in no particular order`,
-            hint: `Store the value in a field of '${objectName}' and sort by that field, or sort by another field`,
-          });
-          return;
-        }
 
         const verdict = resolveFieldPath(indexes!.served, objectName, field);
         if (verdict?.kind === 'field-unknown') {

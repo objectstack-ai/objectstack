@@ -711,15 +711,23 @@ order. A node with no `limit`, or `limit: 1`, reads one record: the first of the
 order. `sort: [{ field: 'created_at', order: 'desc' }]` therefore reads the latest
 one, with or without a `filter`.
 
-A sort names the object's own stored fields. Saving the flow and
-`objectstack validate` refuse the rest, for an object they can see:
+A sort names one field of the object it reads, by its field name. An entry that
+is not one field name, such as `product.name` or a blank, is refused when the flow
+is saved, and by the step before it reads anything. To order by a value of a
+related record, store it in a field of the object and sort by that field.
 
-- a name the object does not have, and a related record's field such as
-  `product.name` (`flow-read-sort-field-unknown`). The run would not refuse it: it
-  would read the records in no particular order and report success. Store the
-  value in a field of the object and sort by that field;
+Saving the flow and `objectstack validate` also refuse, for an object they can
+see:
+
+- a name the object does not have (`flow-read-sort-field-unknown`). The run would
+  not refuse it: it would read the records in no particular order and report
+  success;
 - a `formula` field, which is computed on read and never stored
   (`flow-read-sort-field-unsortable`).
+
+A sort by an internal field fails the step. In a flow that runs as the user, so
+does a sort by a `secret` or `password` field, or by a field that user may not
+read.
 
 An object another package declares is not checked by `objectstack validate`, so
 check that spelling yourself. A field with `sortable: false` can be sorted by

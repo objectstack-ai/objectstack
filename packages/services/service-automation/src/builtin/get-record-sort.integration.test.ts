@@ -15,19 +15,30 @@
  * data door's own refusal, as `get-record-stored-metadata-filter-refusal`
  * pins for a filter.
  *
+ * A sort names one field of the object read. Any other name is refused by the
+ * node's config contract, at registration and again by the node before it
+ * reads. A run as the user is refused a sort by a field that user may not
+ * read, as the user's own query is: the second composition below adds the real
+ * SecurityPlugin and SharingServicePlugin for it.
+ *
  * Composition: the real stack the other `*.integration.test.ts` files in this
  * package boot: `ObjectKernel`, `ObjectQLPlugin`, `driver-sql` on
  * better-sqlite3 `:memory:`, and the real `AutomationServicePlugin`.
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { ObjectKernel } from '@objectstack/core';
+import { ObjectKernel, type PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
+import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
+import { PermissionSetSchema } from '@objectstack/spec/security';
 import { AutomationServicePlugin } from '../plugin.js';
-import type { AutomationEngine, NodeExecutor } from '../engine.js';
+import { AutomationEngine, type NodeExecutor } from '../engine.js';
 import { installDefaultOrganization } from '../default-organization.testkit.js';
+import { registerCrudNodes } from './crud-nodes.js';
 
 const SYS = { isSystem: true } as const;
 
@@ -55,6 +66,35 @@ const ROWS = [
 ];
 
 type Sort = Array<{ field: string; order?: 'asc' | 'desc' }>;
+
+/** What the config contract says of a sort entry whose `field` is not one field name. */
+const ONE_FIELD = 'A sort names one field of the object the node reads';
+
+/**
+ * The real `get_record` executor over `ql`, asked directly: the node's own
+ * answer to a config that never went through registration, with every engine
+ * read it made.
+ */
+async function askNode(ql: ObjectQL, config: Record<string, unknown>, run: Record<string, unknown>) {
+  const logger: any = { debug() {}, info() {}, warn() {}, error() {}, child() { return logger; } };
+  let node: NodeExecutor | undefined;
+  const recorder = new Proxy(new AutomationEngine(logger), {
+    get(target, key, receiver) {
+      if (key === 'registerNodeExecutor') return (e: NodeExecutor) => { if (e.type === 'get_record') node = e; };
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  registerCrudNodes(recorder, { logger, getService: (name: string) => (name === 'data' || name === 'objectql' ? ql : undefined) } as any);
+  const find = vi.spyOn(ql, 'find');
+  const findOne = vi.spyOn(ql, 'findOne');
+  try {
+    const result: any = await node!.execute({ id: 'read', type: 'get_record', label: 'Read', config } as any, new Map(), run as any);
+    return { result, reads: find.mock.calls.length + findOne.mock.calls.length };
+  } finally {
+    find.mockRestore();
+    findOne.mockRestore();
+  }
+}
 
 describe('get_record reads its records in the order `sort` names', () => {
   let kernel: ObjectKernel;
@@ -219,6 +259,36 @@ describe('get_record reads its records in the order `sort` names', () => {
     expect(String((refused as Error | undefined)?.message ?? refused)).toContain('sort');
   });
 
+  describe('a sort names one field of the object read', () => {
+    /** Names a sort may not carry, per object: none is one field name. */
+    const NOT_ONE_FIELD: Record<string, readonly string[]> = {
+      [LINE.name]: [`${LINE.name}.line_no`, 'section.title', ' line_no', 'Line_No', ''],
+      sys_metadata: ['sys_metadata.metadata', ' metadata', 'Checksum'],
+      sys_metadata_history: ['sys_metadata_history.previous_checksum'],
+    };
+
+    it.each(Object.keys(NOT_ONE_FIELD))('%s: any other name is refused at registration, and by the node before it reads', async (objectName) => {
+      for (const field of NOT_ONE_FIELD[objectName]!) {
+        for (const limit of [undefined, 50]) {
+          const config = { objectName, sort: [{ field, order: 'asc' }], ...(limit ? { limit } : {}) };
+          await expect(run(config), field).rejects.toThrow(ONE_FIELD);
+          const { result, reads } = await askNode(ql, config, { runAs: 'system' });
+          expect(result, field).toMatchObject({ success: false, errorClass: 'guard' });
+          expect(result.error, field).toContain(ONE_FIELD);
+          expect(result.error, field).toContain('sort[0].field');
+          expect(reads, `${field}: the engine was asked`).toBe(0);
+        }
+      }
+    });
+
+    it('control: the node asked directly reads by one field name', async () => {
+      const { result, reads } = await askNode(ql, { objectName: LINE.name, limit: 50, sort: [{ field: 'line_no', order: 'desc' }] }, { runAs: 'system' });
+      expect(result.success, result.error).toBe(true);
+      expect(reads).toBe(1);
+      expect(result.output.records.map((r: { title: string }) => r.title)).toEqual(['fourth', 'third', 'second', 'first']);
+    });
+  });
+
   describe('the stored-metadata family is not ordered by a column its door refuses to evaluate', () => {
     /** The data door's answer to the same sort: the control each refusal is judged against. */
     async function doorRefusal(objectName: string, field: string): Promise<{ code: string; message: string }> {
@@ -255,5 +325,103 @@ describe('get_record reads its records in the order `sort` names', () => {
       expect(res.success, `run failed: ${JSON.stringify(res.error ?? res)}`).toBe(true);
       expect(handed).toHaveLength(1);
     });
+  });
+});
+
+describe("a runAs:'user' get_record sorts by the fields its user may read", () => {
+  const READER = 'usr_sort_reader';
+  const QUOTE = {
+    name: 'pin_sort_quote',
+    label: 'Pin sort quote',
+    sharingModel: 'public_read_write',
+    fields: {
+      title: { name: 'title', label: 'Title', type: 'text' },
+      line_no: { name: 'line_no', label: 'Line number', type: 'number' },
+      cost: { name: 'cost', label: 'Cost', type: 'number' },
+    },
+  };
+  const readerSet = PermissionSetSchema.parse({
+    name: 'pin_sort_reader_set',
+    label: 'Sort reader',
+    objects: { [QUOTE.name]: { allowRead: true } },
+    fields: { [`${QUOTE.name}.cost`]: { readable: false, editable: false } },
+  });
+
+  let kernel: ObjectKernel;
+  let ql: ObjectQL;
+  let runContext: Record<string, unknown>;
+
+  beforeAll(async () => {
+    kernel = new ObjectKernel({ logger: { level: 'fatal' } });
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    await kernel.use({
+      name: 'test.driver.sqlite', type: 'standard', version: '1.0.0',
+      async init(ctx: PluginContext) { ctx.registerService('driver.default', driver); },
+    });
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin({ suspendedRunStore: 'memory' }));
+    await kernel.use(createIdentityObjectsPlugin());
+    await kernel.use(new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, readerSet] }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
+    await kernel.bootstrap();
+    ql = kernel.getService<ObjectQL>('objectql');
+    ql.registry.registerObject(QUOTE as any, 'pin-get-record-sort-reader', 'pin-get-record-sort-reader');
+    await ql.syncSchemas();
+    const [org] = await ql.find('sys_organization', { context: SYS });
+    const organization_id = String((org as any).id);
+    await ql.insert('sys_user', { id: READER, name: READER, email: 'sort-reader@example.test' }, { context: SYS });
+    await ql.insert('sys_member', { id: 'mem_sort_reader', user_id: READER, organization_id, role: 'member' }, { context: SYS });
+    await ql.insert('sys_user_permission_set', { id: 'ups_sort_reader', user_id: READER, permission_set: readerSet.name, organization_id }, { context: SYS });
+    for (const [title, line_no, cost] of [['b', 2, 5], ['a', 1, 9], ['c', 3, 7]] as const) {
+      await ql.insert(QUOTE.name, { title, line_no, cost }, { context: SYS });
+    }
+    runContext = { userId: READER, tenantId: organization_id };
+  }, 60_000);
+
+  afterAll(async () => {
+    try { await kernel?.shutdown(); } catch { /* best-effort teardown */ }
+  });
+
+  /** Run start -> get_record(sort) -> end as `runAs`, through the real AutomationEngine. */
+  async function runBy(field: string, runAs: 'user' | 'system' = 'user') {
+    const automation = kernel.getService<AutomationEngine>('automation');
+    const name = `pin_sort_reader_${runAs}_${field}`;
+    automation.registerFlow(name, {
+      name, label: name, type: 'autolaunched', runAs,
+      variables: [{ name: 'rec', type: 'list', isOutput: true }],
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'read', type: 'get_record', label: 'Read', config: { objectName: QUOTE.name, limit: 50, outputVariable: 'rec', sort: [{ field, order: 'asc' }] } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [{ id: 'e1', source: 'start', target: 'read' }, { id: 'e2', source: 'read', target: 'end' }],
+    } as any);
+    return await automation.execute(name, runContext as any) as any;
+  }
+
+  it('by a field the user may read: the run answers in that order', async () => {
+    const res = await runBy('line_no');
+    expect(res.success, JSON.stringify(res.error ?? res)).toBe(true);
+    expect(res.output.rec.map((r: { title: string }) => r.title)).toEqual(['a', 'b', 'c']);
+    expect(Object.keys(res.output.rec[0]), 'the fixture withholds `cost` from this user').not.toContain('cost');
+  });
+
+  it('by a field the user may not read: the step fails the run, and a run as the system is not held to it', async () => {
+    const res = await runBy('cost');
+    expect(res.success).toBe(false);
+    expect(String(res.error)).toContain('cost');
+    expect(res.output?.rec).toBeUndefined();
+    const asSystem = await runBy('cost', 'system');
+    expect(asSystem.output.rec.map((r: { title: string }) => r.title)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('by a name that is not one field name: refused before the read', async () => {
+    for (const field of [`${QUOTE.name}.cost`, ' cost', 'Cost']) {
+      await expect(runBy(field), field).rejects.toThrow(ONE_FIELD);
+      const { result, reads } = await askNode(ql, { objectName: QUOTE.name, limit: 50, sort: [{ field, order: 'asc' }] }, { runAs: 'user', ...runContext });
+      expect(result, field).toMatchObject({ success: false, errorClass: 'guard' });
+      expect(result.error, field).toContain(ONE_FIELD);
+      expect(reads, `${field}: the engine was asked`).toBe(0);
+    }
   });
 });

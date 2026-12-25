@@ -11,8 +11,9 @@ import { UNPROVISIONED_ANCHOR_CAUSE, UNPROVISIONED_ANCHOR_REMEDY } from './share
 /** What the engine answers to a flow's sort, and why that differs from a view's. */
 const FLOW_SORT_REACHES_THE_ENGINE =
   'A `get_record` node hands its `sort` to the data engine directly, not through the metadata API whose ' +
-  'list door refuses an unknown sort name for a view. The engine judges one thing about a sort: whether ' +
-  'the field is computed on read.';
+  'list door refuses an unknown sort name for a view. The engine refuses a sort by a field computed on ' +
+  'read, by an internal field and, when the flow runs as the user, by a secret or password field and by a ' +
+  'field that user may not read.';
 
 /** Which entries go unjudged. */
 const FLOW_SORT_SKIPS =
@@ -27,12 +28,13 @@ export const FLOW_READ_SORT_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
   covers: 'what a flow does with a sort it cannot apply',
   paragraphs: [
     FLOW_SORT_REACHES_THE_ENGINE,
-    'So a name the object does not have is not refused at run time. Measured on a SQL datasource: \'asc\' ' +
+    'A name the object does not have is not among those, so it is not refused at run time. Measured on a SQL datasource: \'asc\' ' +
       'and \'desc\' return the same rows in the same order, and the run succeeds. A loop then visits the ' +
       'records in an arbitrary order, `limit` keeps an arbitrary few of them, and a read of one record ' +
       'returns an arbitrary one. The rule gates because nothing after the save would say so.',
-    'A dotted name (`account.name`) is reported under the same id: a sort reaches only the object\'s own ' +
-      'columns, never a related record\'s. Store the value in a field of the object and sort by that.',
+    'A sort names one field of the object read, so an entry that is not one field name (`account.name`, a ' +
+      'blank) is refused before this rule is asked, by the node\'s config contract. To order by a related ' +
+      'record\'s value, store it in a field of the object and sort by that.',
     FLOW_SORT_SKIPS,
   ],
 };
@@ -42,7 +44,7 @@ export const FLOW_READ_SORT_FIELD_UNSORTABLE_EXPLANATION: RuleExplanation = {
   covers: 'why a formula field cannot order a flow\'s read',
   paragraphs: [
     'A `formula` field\'s value is computed on read and never stored, so there is no column to order by. ' +
-      FLOW_SORT_REACHES_THE_ENGINE + ' It refuses this one with `INVALID_SORT`, so the step fails and the ' +
+      FLOW_SORT_REACHES_THE_ENGINE + ' It refuses a formula field with `INVALID_SORT`, so the step fails and the ' +
       'run with it, on every run that reaches the node.',
     '`summary` and `autonumber` fields are stored and sort normally. A field two packages define at the ' +
       'same priority is not judged here: which definition wins is not stated by the stack.',

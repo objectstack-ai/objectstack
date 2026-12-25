@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+import { GetRecordConfigSchema } from '@objectstack/spec/automation';
 
 import {
   validateFlowReadSorts,
@@ -77,12 +78,10 @@ describe('validateFlowReadSorts — a get_record node\'s sort names a field the 
     expect(check(stackWith([readNode(by('create_at'))]))[0].hint).toContain('Did you mean "created_at"?');
   });
 
-  it('refuses a related record\'s field: a sort reaches only the object\'s own columns', () => {
-    for (const field of ['product.name', 'nope.name']) {
-      const [finding, ...rest] = check(stackWith([readNode(by(field))]));
-      expect(rest).toEqual([]);
-      expect(finding).toMatchObject({ severity: 'error', rule: FLOW_READ_SORT_FIELD_UNKNOWN });
-      expect(finding.message).toContain("own fields of 'quote_line'");
+  it('leaves an entry that is not one field name to the config contract, which refuses it', () => {
+    for (const field of ['product.name', 'nope.name', '', ' line_no', 'Line_No']) {
+      expect(check(stackWith([readNode(by(field))])), field).toEqual([]);
+      expect(GetRecordConfigSchema.safeParse({ objectName: 'quote_line', sort: by(field) }).success, field).toBe(false);
     }
   });
 
