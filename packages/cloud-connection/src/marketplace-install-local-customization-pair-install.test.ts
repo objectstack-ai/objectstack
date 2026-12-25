@@ -420,7 +420,7 @@ describe('install-local — an install names each field its object extensions re
 
         it('so is a field another package adds; from a disabled one it is served by nobody, and is named', () => {
             const other = (r: SchemaRegistry) => {
-                r.installPackage({ id: OTHER, name: 'Other', version: '1.0.0', type: 'module' } as never);
+                r.installPackage({ id: OTHER, name: 'Other', version: '1.0.0', type: 'module' } as never, 'code');
                 r.registerObjectExtension({ extend: TASK, fields: { badge__c: text() } }, OTHER);
             };
             expect(changes({ badge__c: text() }, {}, other)).toEqual([]);
