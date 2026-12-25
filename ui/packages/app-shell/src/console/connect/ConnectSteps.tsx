@@ -304,7 +304,7 @@ function TryIt({ t }: { t: Translate }) {
             key={key}
             variant="outline"
             size="sm"
-            className="h-auto whitespace-normal rounded-full px-3 py-1 text-left text-xs font-normal"
+            className="h-auto whitespace-normal rounded-full px-3 py-1 text-start text-xs font-normal"
             onClick={() => setShown(index)}
           >
             {t(key)}

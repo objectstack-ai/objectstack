@@ -532,7 +532,7 @@ function ObjectSelectionStep({
               disabled={readOnly}
               onClick={() => onToggle(obj.name)}
               className={cn(
-                'flex flex-col items-start gap-1 rounded-lg border-2 p-3 text-left transition-colors',
+                'flex flex-col items-start gap-1 rounded-lg border-2 p-3 text-start transition-colors',
                 obj.selected
                   ? 'border-blue-500 bg-blue-50'
                   : 'border-gray-200 hover:border-gray-300',

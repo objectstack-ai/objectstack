@@ -433,8 +433,9 @@ export const QueryDatasetInputSchema = lazySchema(() => strictObject(
  *
  * `runtimeFilter` is keyed by field names, and `filterFields` says by which
  * label each of them may be shown: `runtimeFilter` stays the caller's own words,
- * and a reader draws the label beside it. It follows the same rule, left out
- * when it has nothing to say.
+ * and a reader draws the label beside it. A select field's entry says the same of
+ * the option values the filter compares it with (`options`). Both follow the same
+ * rule, left out when they have nothing to say.
  */
 export const DatasetProvenanceSchema = lazySchema(() => z.object({
   kind: z.literal('dataset').describe('The answer was computed from a governed dataset'),
@@ -464,6 +465,16 @@ export const DatasetProvenanceSchema = lazySchema(() => z.object({
   filterFields: z.array(z.object({
     name: z.string().describe('Field name, as `runtimeFilter` spells the key'),
     label: z.string().describe('The label the field may be shown by, at the caller\'s locale'),
+    options: z.array(z.object({
+      value: z.string().describe('Stored value, as `runtimeFilter` spells it'),
+      label: z.string().describe('The option\'s label at the caller\'s locale'),
+    })).min(1).optional().describe(
+      'The options of a select field that `runtimeFilter` compares it with, each with the label a reader shows the '
+      + 'value by, in the order the filter first names them. Only a whole stored value is an option: one compared '
+      + 'by equality or by a list (`$eq`, `$ne`, `$in`, `$nin`), never the text of a `$contains` or a bound. A value '
+      + 'that is not listed is shown as sent: it is no option of the field, or its label would make two values read '
+      + 'the same. Absent when none is listed, never an empty list',
+    ),
   })).min(1).optional().describe(
     'The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first '
     + 'names them. A name is a condition\'s own key, at any depth of `$and` / `$or` / `$not`; a condition nested on '
@@ -513,8 +524,9 @@ export const QueryDatasetOutputSchema = lazySchema(() => AnalyticsResultResponse
     provenance: DatasetProvenanceSchema.describe('The dataset and members the answer was computed from'),
     sourceLine: z.string().min(1).optional().describe(
       'The answer\'s source as one finished line, in the caller\'s locale: composed by the tool after the query '
-      + 'ran, never typed by the model. It states `provenance` in words: the `runtimeFilter` and each of `dateRanges` '
-      + 'as sent, and, for a `scope` of `visible_to_you`, that the figures cover only the records the caller may see. '
+      + 'ran, never typed by the model. It states `provenance` in words: the `runtimeFilter`, with each field and '
+      + 'select value `filterFields` labels shown by its label, each of `dateRanges` as sent, and, for a `scope` of '
+      + '`visible_to_you`, that the figures cover only the records the caller may see. '
       + 'The wording is the executor\'s; the schema declares the slot and fixes no text (ADR-0149 M1). Absent when '
       + 'the tool composed none, never an empty string',
     ),

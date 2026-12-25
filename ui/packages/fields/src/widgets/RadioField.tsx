@@ -7,6 +7,7 @@ import { toHostGroupProps } from './toHostGroupProps.js';
 import { OptionsEmptyState } from './OptionsEmptyState.js';
 import { useCascadingOptions } from './useCascadingOptions.js';
 import { InCellOptionList } from './InCellOptionList.js';
+import { inCellSearchProps } from './inCellSearchProps.js';
 
 type Option = OptionLike & { color?: string };
 
@@ -122,7 +123,7 @@ export function RadioField({
         multiple={false}
         onPick={(v) => onChange(v)}
         testId={fieldName ? `radio-in-cell-${fieldName}` : undefined}
-        inputProps={{ id: domProps.id, 'aria-describedby': domProps['aria-describedby'], 'aria-invalid': !!error }}
+        inputProps={inCellSearchProps(domProps, error)}
       />
     );
   }

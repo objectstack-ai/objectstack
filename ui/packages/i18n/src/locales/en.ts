@@ -52,7 +52,7 @@ const en = {
       manage_metadata: 'Author and publish object/view/flow and other metadata. A holder can change what every permission set and position grants, so give it only to people you would make administrators.',
       manage_platform_settings: 'Configure global platform settings (mail, storage, AI, licensing, …) and platform-only Setup pages.',
       setup_access: 'Enter the Setup app shell.',
-      setup_write: 'Save changes to tenant/Setup settings pages, and remove the rows a data sync wrote.',
+      setup_write: 'Save changes to tenant/Setup settings pages, start a data sync now, and remove the rows a data sync wrote.',
       studio_access: 'Enter the App Studio metadata-design surfaces.',
       manage_sharing: 'Administer record sharing: author and evaluate sharing rules, and manage per-record shares beyond one’s own records.',
       view_all_audit_log: 'Read every compliance-ledger (sys_audit_log) row the holder’s ledger grant and row scope reach, past the parent-record read gate: rows about deleted records, ended sessions and records the holder cannot open. Under an organization wall an organization reader’s row scope is the rows about its organization (tenant_id); a platform administrator reads every row, deployment-level rows included. Under the single tenancy posture too, where no wall is enforced, deployment-level rows (no tenant_id) are served only to the platform administrator. Field-level security still narrows each row’s before/after snapshots.',
@@ -310,6 +310,7 @@ const en = {
     // for a surface that saves an edit by itself and draws no Save button.
     environmentStarting: 'The system is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
     environmentStartingNoButton: 'The system is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
+    saveTooLarge: 'This save holds {{changes}} changes, and one save takes at most {{max}}. Nothing was saved, and everything you entered is still here. Undo at least {{over}} of the changes, save, then make them again.',
     // The banner an edit form shows when its record read is refused: a
     // denial, a not-found (which row-level security answers for a hidden row,
     // so the line never tells the two apart), and any other failure.
@@ -3573,6 +3574,7 @@ const en = {
       passwordsNote: 'Temporary passwords — shown once, never stored. Save them now; each user must change theirs at first sign-in.',
       passwordsMore: 'More entries omitted — use the download.',
       positionsHint: 'Positions: map a column of position machine names, several separated by ";". Each is assigned as in Setup; a name that does not exist, or that you may not assign, is reported on its row, and the user is still created.',
+      businessUnitHint: 'Business unit: map a column with the code or the name of each user\'s business unit. The user joins it, and the positions on the row are held there. A unit that does not exist, or that several units match, is reported on its row without the unit and its positions, and the user is still created.',
       managerHint: 'Manager: map a column holding each user\'s manager, by email address (or phone number where phone sign-in is on). Managers are linked once every row is in, so a manager further down the file counts; a manager that is not found, or cannot be linked, is reported on its row, and the user is still created.',
       passwordsDownload: 'Download CSV',
       deliveryTitle: 'How each created user signs in',
@@ -3584,11 +3586,18 @@ const en = {
       notSavedTitle: 'Imported, but part of the row was not saved',
       notSaved: {
         fields: 'Fields',
+        businessUnit: 'Business Unit',
         positions: 'Positions',
         manager: 'Manager',
         notAllowed: 'you may not change it',
         duplicate: 'the value is already in use',
         notFound: 'not found',
+        ambiguous: 'several business units match',
+        switchedOff: 'the business unit is switched off',
+        membershipEnded: 'the user was in it before and that membership has ended; change its Effective To date to place them again',
+        unitNotAssigned: 'the business unit was not assigned',
+        heldElsewhere: 'already held in another business unit',
+        heldWithoutUnit: 'already held, with no business unit',
         unreadable: 'the cell could not be read',
       },
       ignoredTitle: 'Columns the import did not save, and how many rows had a value',
@@ -4588,6 +4597,7 @@ const en = {
     bookNotFoundDescription: 'No book named {{name}} is installed.',
     bookOrDocNotFoundDescription: 'No book or document named {{name}} is installed.',
     bookEmpty: 'This book has no documents yet.',
+    appHasNoDocs: 'This app does not ship any documentation yet.',
     documentation: 'Documentation',
     uncategorized: 'Uncategorized',
     backToApp: 'Back to {{app}}',
@@ -5501,7 +5511,7 @@ const en = {
     description: 'Please provide the required information to continue.',
     selectPlaceholder: 'Select {{label}}',
     requiredError: '{{label}} is required',
-    placementIncomplete: 'Pick {{label}} too: a placement needs a business unit and at least one position, or neither.',
+    placementIncomplete: 'Pick {{label}} too: positions need a business unit. To invite without a placement, clear the positions.',
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',
@@ -7324,6 +7334,12 @@ const en = {
       // or read and failed.
       apiRefused: 'This component’s API data source is refused',
       apiUnreadable: 'This component’s API data source could not be read',
+      // objectstack#45350 — what the person reads under `apiUnreadable`, by why the
+      // read failed, when the server marked no sentence for them.
+      apiUnauthorized: 'Your session has expired or you are signed out. Sign in again to view this data.',
+      apiForbidden: 'You don’t have permission to view this data.',
+      apiNotFound: 'This data doesn’t exist, or you don’t have access to it.',
+      apiUnreachable: 'This data can’t be reached right now. Check your connection and try again.',
       // objectstack#43572 — what the user of a published page reads where a
       // block of an unknown type stands.
       unavailable: 'This part of the page can’t be shown.',

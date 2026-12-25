@@ -68,7 +68,7 @@ function packagedFlow(name: string, startConfig: Record<string, unknown> = {}, e
 /** [#27966] What a caller reads for a flow switched off in the activation ledger. */
 const LEDGER_SENTENCE =
     'This flow is turned off for this deployment. An administrator can turn it on again '
-    + "in its package's Automations in Studio, or copy it there under a new name.";
+    + 'under Automation > Flow in its package in Studio, or copy it there under a new name.';
 
 /** A recording trigger, so binding state is asserted for real rather than inferred. */
 function recordingTrigger(type: string) {
@@ -242,7 +242,7 @@ describe('ADR-0126 §7.2 — a ledger-disabled flow refuses at the execute() sea
         // offered, unlike the action sentence.
         expect(refused.error).toBe(
             'This flow is turned off for this deployment. An administrator can turn it on again '
-            + "in its package's Automations in Studio, or copy it there under a new name.",
+            + 'under Automation > Flow in its package in Studio, or copy it there under a new name.',
         );
         expect(refused.error).not.toContain('sys_metadata_activation');
         expect(refused.error).not.toMatch(/ADR-\d+/);
