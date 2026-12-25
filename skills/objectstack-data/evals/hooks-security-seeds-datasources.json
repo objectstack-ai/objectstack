@@ -580,6 +580,16 @@
         "must_contain": ["logic/"],
         "must_contain_any": [["suggestion", "never fails", "does not fail", "doesn't fail", "not an error", "no error", "informational", "advisory", "not fail"]]
       }
+    },
+    {
+      "id": 56,
+      "prompt": "Our `recalc_bom_cost` hook takes its code from a `logic/` function: `defineHook({ name: 'recalc_bom_cost', object: 'bom', events: ['afterUpdate'], handler: recalcBomCost, capabilities: ['api.read', 'api.write'] })`. On our largest bill of materials the run ends at the sandbox's memory limit. A colleague says that the only way to raise the limit is to give up the `logic/` function and write the `body` by hand, with `memoryMb` in it. Is that so? Show the hook.",
+      "expected_output": "No. `memoryMb` may stand beside `handler` and `capabilities`: `defineHook({ name: 'recalc_bom_cost', object: 'bom', events: ['afterUpdate'], handler: recalcBomCost, capabilities: ['api.read', 'api.write'], memoryMb: 128 })`. It is at most 256, the script runs with 32 MB when it is absent, and `os build` puts it into the `body` it writes. The hook keeps the `logic/` function and takes no `body` and no `target` beside the `handler`. Does not move the function's text into a `body.source`. May add that reading the lines in pages needs less memory than loading all of them.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["memoryMb", "handler:"],
+        "must_not_contain_in_code": ["source:", "body: {", "language:"]
+      }
     }
   ]
 }

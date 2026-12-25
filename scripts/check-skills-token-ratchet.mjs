@@ -1780,10 +1780,11 @@ export const CEILINGS = new Map([
   // (§ Declared refusals, the table's `onError` row, the `ctx.session` row). 40121 -> 42368
   // bytes: the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42368 / 4)
-  // 10592 -> 10579 (#44628, the rest of this file's lines): LOWERED. The body shape says what a
+  // 10592 -> 10581 (#44628, the rest of this file's lines): LOWERED. The body shape says what a
   // write that waits for a locked record throws (`LOCK_CONFLICT`, not carried out later); the
-  // `logic/` section names `os lint`'s `repeated-code` suggestion; the troubleshooting list
-  // teaches `os run`. PAID IN FULL inside the file, no raise, each cut keeping its other home:
+  // `logic/` section names `os lint`'s `repeated-code` suggestion and says that `memoryMb` may
+  // stand beside a `handler` (it had said the opposite); the troubleshooting list teaches
+  // `os run`. PAID IN FULL inside the file, no raise, each cut keeping its other home:
   // the "Why so few?" sentences on `findOne` and bulk writes (the events table), field masking
   // there (§ Common Patterns), "best-effort" and the call form on the `ctx.log` row (the
   // troubleshooting entry, the `log` capability row), "the engine's normal write path" in
@@ -1793,9 +1794,9 @@ export const CEILINGS = new Map([
   // the working-time clock of an approval (objectstack-automation, the platform catalog), the
   // copy-paste example's second `export` statement, the Error Handling lead-in on abort and
   // `onError` (the Before-vs-After table) and "go through `ctx.api`" in Best Practices (the
-  // `ctx.api` section). 42368 -> 42316 bytes; pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42316 / 4)
-  ['skills/objectstack-data/references/data-hooks.md', 10579],
+  // `ctx.api` section). 42368 -> 42322 bytes; pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42322 / 4)
+  ['skills/objectstack-data/references/data-hooks.md', 10581],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   ['skills/objectstack-data/rules/datasources.md', 908],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187

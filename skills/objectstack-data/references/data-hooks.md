@@ -381,7 +381,7 @@ export default defineHook({ name: 'keep_warehouse', object: 'warehouse', events:
 ```
 
 - The function is called as the body's wrapper is: `(ctx)`, an action's `(input, ctx)`.
-  `capabilities` is what says "bundle this one"; no `body`, `target` or `memoryMb` beside it.
+  `capabilities` is what says "bundle this one"; no `body` or `target` beside it, a `memoryMb` may.
 - A `logic/` file imports code by relative path only: `logic/` files (its package's and
   `src/logic/`), a file of nothing but types and `export const` literals, JSON. An
   `import type` may name anything. Anything else (an npm package, a Node module, a function
