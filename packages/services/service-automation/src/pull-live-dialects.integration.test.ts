@@ -132,7 +132,7 @@ async function rig(cell: Cell, mapping: Rec) {
     await ql.syncSchemas();
     await installDefaultOrganization(ql);
 
-    const state = { mapping, answers: [] as Rec[][], asked: [] as Rec[] };
+    const state = { mapping, answers: [] as Array<Rec[] | Promise<Rec[]>>, asked: [] as Rec[] };
     const items = () => ({ mapping: { orders: state.mapping, orders_again: { ...state.mapping, name: 'orders_again' } }, object: { order_copy: TARGET, erp_order: SOURCE }, datasource: { erp: def } }) as Rec;
     const deps: ConnectorPullDeps = {
         protocol: {
@@ -149,7 +149,7 @@ async function rig(cell: Cell, mapping: Rec) {
         },
         registry: {
             resolveConnectorAction: (connector: string, action: string) => (connector === 'crm' && action === 'list'
-                ? async (input: Rec) => { state.asked.push(input); return { ok: true, status: 200, body: state.answers.shift() ?? [] }; } : undefined),
+                ? async (input: Rec) => { state.asked.push(input); return { ok: true, status: 200, body: await (state.answers.shift() ?? []) }; } : undefined),
             getConnectorOrigin: () => 'declarative',
             getConnectorDegradedReason: () => undefined,
             getConnectorDescriptors: () => [{ name: 'crm', actions: [{ key: 'list' }] }],
@@ -303,6 +303,27 @@ function declareCell(cell: Cell): void {
             // Once: the pull after it reads from the position again.
             const again = await h.pull();
             expect(again.pulled).toBe(mapping.datasourceSource.full ? 3 : 1);
+        });
+
+        it('connector: a pull that was reading while another mapping\'s rows were purged does not hold the position it reached', async () => {
+            const [a, b] = [1, 2].map((ms) => ({ no: `K${ms}`, amount: 1, updated_at: at(ms) }));
+            const h = await rig(cell, CONNECTOR({ watermark: { field: 'updated_at', param: 'since' }, deletePolicy: 'ignore' }));
+            h.state.answers = [[a, b], [a, b]];
+            await h.pull();
+            await h.pull('orders_again');
+            let answer!: (rows: Rec[]) => void;
+            h.state.answers = [new Promise((resolve) => { answer = resolve; }), [a, b], [b]];
+            const reading = h.pull();
+            await vi.waitFor(() => expect(h.state.asked.length).toBe(3));
+            expect((await h.purge('orders_again')).purged_count).toBe(2);
+            answer([b]);
+            await reading;
+            expect(Object.keys(await h.copies())).toEqual(['K2']);
+            await h.pull();
+            expect(Object.keys(await h.copies())).toEqual(['K1', 'K2']);
+            await h.pull();
+            // The one that was reading, the one after it from the start, and the next from the position again.
+            expect(h.state.asked.slice(2).map((input) => input.query?.since)).toEqual([at(2), undefined, at(2)]);
         });
 
         it('connector: the position is stored and sent, and a full pull marks what the answer left out', async () => {
