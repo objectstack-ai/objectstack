@@ -146,11 +146,18 @@ import { watchingAdvisories, withHeldSaveAdvisories } from '../../providers/save
 import { agentSaveRefusalSentence } from './agentSaveRefusal.js';
 import { AgentPlanNotice, agentPlanSentence, isTypeWithheldByPlan } from './AgentPlanUpgrade.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
-import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
+import {
+  isOutsidePackageRule,
+  outsidePackageUse,
+  publishFailureOf,
+  publishRefusal,
+  type StudioRefusal,
+} from '../studio-design/metadataError.js';
 import { publishCreated, STUDIO_SAVE_TOAST_ID } from '../studio-design/studioSaveBar.js';
 import { emitMetadataRefresh, subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 // objectstack#29148 — the one strip a Studio editor draws for a refused draft read.
 import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
+import { OutsidePackageRemedy } from '../studio-design/OutsidePackageRemedy.js';
 import {
   BUNDLE_MEMBER_PARAM,
   bundleMemberOf,
@@ -2607,7 +2614,7 @@ function MetadataResourceEditPageImpl({
           setPublishRefused(
             isPublishConflictKeptEditing(live.error)
               ? { message: live.error instanceof Error ? live.error.message : String(live.error) }
-              : publishRefusal(publishFailureOf(type, savedName, live.error), type, itemToSave as Record<string, unknown>, locale),
+              : publishRefusal(publishFailureOf(type, savedName, live.error), type, itemToSave as Record<string, unknown>, locale, activePackage),
           );
           return;
         }
@@ -3012,7 +3019,7 @@ function MetadataResourceEditPageImpl({
         setPublishRefused(
           isPublishConflictKeptEditing(err)
             ? { message: err instanceof Error ? err.message : String(err) }
-            : publishRefusal(publishFailureOf(type, name, err), type, refusalProbeBody(draft), locale),
+            : publishRefusal(publishFailureOf(type, name, err), type, refusalProbeBody(draft), locale, readActivePackageBinding()),
         );
         return;
       } finally {
@@ -4151,10 +4158,21 @@ function MetadataResourceEditPageImpl({
               const liveErrors = (hasClientValidator(type, draftMode)
                 ? withServerOnlyErrors(issues, diag?.errors)
                 : (diag?.errors ?? [])
-              ).map((i) => ({
-                path: i.path,
-                message: translateSchemaIssue(i, locale),
-              }));
+              ).map((i) => {
+                // objectstack#44714 — another package's object is said in the
+                // designer's words, with the way out under the list. Asked of
+                // the served entry: the load seeds `issues` without its rule id.
+                const outside = (diag?.errors ?? []).some(
+                  (e) => isOutsidePackageRule(e.code) && e.path === i.path && e.message === i.message,
+                );
+                return {
+                  path: i.path,
+                  outside,
+                  message: outside
+                    ? t('engine.studio.refusal.outsidePackage', locale)
+                    : translateSchemaIssue(i, locale),
+                };
+              });
               const liveValid = hasClientValidator(type, draftMode)
                 ? liveErrors.length === 0
                 : diag?.valid !== false;
@@ -4184,7 +4202,15 @@ function MetadataResourceEditPageImpl({
                   !(
                     issuePathDrawnBy(inlineIssueFields, e.path) &&
                     displayIssues.some((d) => d.path === e.path)
-                  ),
+                  ) &&
+                  // The refused publish above says it already, way out included.
+                  !(e.outside && publishRefused?.outside),
+              );
+              const outsideUse = outsidePackageUse(
+                errs.filter((e) => e.outside).map((e) => e.path),
+                name,
+                refusalProbeBody(draft),
+                readActivePackageBinding(),
               );
               const warns = diag?.warnings ?? [];
               const hasErrs = !liveValid && errs.length > 0;
@@ -4229,6 +4255,7 @@ function MetadataResourceEditPageImpl({
                           </li>
                         )}
                       </ul>
+                      {kind === 'error' && outsideUse && <OutsidePackageRemedy use={outsideUse} locale={locale} />}
                     </div>
                   </div>
                 );

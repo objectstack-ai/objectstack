@@ -1254,6 +1254,11 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.refusal.publishWhere': 'Not published. Check {where}: Details say what to change.',
   'engine.studio.refusal.publishUnlocated': 'Not published: the server refused this draft. Details say why.',
   'engine.studio.refusal.publishPlain': 'Not published: {reason}',
+  // objectstack#44714 — an item that shows another package's object, and the way out.
+  'engine.studio.refusal.outsidePackage': 'it shows an object this package may not use.',
+  'engine.studio.refusal.outsidePackageUse': 'This shows {objects} from the package {owner}. To use objects of another package, {package} must name that package under its dependencies.',
+  'engine.studio.refusal.outsidePackageDeclared': '{package} now names {owner} under its dependencies. Save or publish again.',
+  'engine.studio.refusal.outsidePackageWhoCan': 'Your account cannot edit this package’s information. Someone with the “Manage Metadata” permission can; platform administrators hold it.',
   // A leaf whose pending draft the server refused to read (403): Studio opens no buffer over it.
   'engine.studio.refusal.draftUnreadable': 'This item has an unpublished draft you are not allowed to read, so App Studio has not opened it: editing the published version here would overwrite that draft. Someone who holds the permissions the draft requires can edit or publish it. Details show what the server answered.',
   'engine.studio.publishRefused': 'Not published: {count} items need a change. Pending changes keeps each reason until it is fixed.',
