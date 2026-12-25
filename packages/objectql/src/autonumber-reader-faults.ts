@@ -29,6 +29,11 @@ import type { FormulaPlanEntry } from './engine-top-level.js';
 import { autonumberFieldNames, storedExpressionsReading } from './engine-top-level.js';
 import type { FormulaFaultSink } from './engine-top-level.js';
 
+/** Does this row still wait for a record number? Empty as the issuers read it: `applyAutonumbers`, `IDataDriver.issueAutonumbers`. */
+export function awaitsRecordNumber(numbers: ReadonlySet<string>, row: Readonly<Record<string, unknown>>): boolean {
+  return [...numbers].some((name) => row[name] === undefined || row[name] === null || row[name] === '');
+}
+
 /** `report`, without the faults of the plan's record-number readers on a row that still waits for a number. */
 export function withoutAwaitedNumberFaults(
   report: FormulaFaultSink,
@@ -38,11 +43,8 @@ export function withoutAwaitedNumberFaults(
   const numbers = autonumberFieldNames(schema);
   const readers = new Set(storedExpressionsReading(plan, numbers).map((entry) => entry.name));
   if (readers.size === 0) return report;
-  // Empty as the issuers read it: the engine's `applyAutonumbers` and `IDataDriver.issueAutonumbers`.
-  const awaitsNumber = (row: Readonly<Record<string, unknown>>) =>
-    [...numbers].some((name) => row[name] === undefined || row[name] === null || row[name] === '');
   return (field, error, row) => {
-    if (readers.has(field) && awaitsNumber(row)) return;
+    if (readers.has(field) && awaitsRecordNumber(numbers, row)) return;
     report(field, error, row);
   };
 }
