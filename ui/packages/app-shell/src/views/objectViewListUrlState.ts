@@ -171,28 +171,34 @@ function linkFilterConditionCount(searchParams: URLSearchParams): number {
  */
 /**
  * objectui#11860 — the `uf_*` params as this page's last own write left them
- * (`current`), and objectstack#43421 — `written`, every `uf_*` key this page
- * put in the address since the list was last seeded. Setting `current` adds
- * to `written`, so each writer that records its write records both.
+ * (`current`), and objectstack#43421 — `written`, the `uf_*` keys an address
+ * may show without being an arrival: the one the list was seeded from, and
+ * each one this page put in the address ({@link putListParams}) until a newer
+ * one has replaced it on screen ({@link forgetReplacedListParams}).
  */
 export interface OwnListParamsRef {
     current: string | undefined;
     readonly written: Set<string>;
+    /** The key put in the address last; the router may not have committed it yet. */
+    newest: string | undefined;
 }
 
-function createOwnListParamsRef(): OwnListParamsRef {
-    let current: string | undefined;
-    const written = new Set<string>();
-    return {
-        get current() {
-            return current;
-        },
-        set current(key: string | undefined) {
-            current = key;
-            if (key !== undefined) written.add(key);
-        },
-        written,
-    };
+/** Record a `uf_*` key this page is putting in the address. */
+function putListParams(own: OwnListParamsRef, key: string): void {
+    own.written.add(key);
+    own.newest = key;
+}
+
+/**
+ * objectstack#45141 — once the address on screen is the last one this page
+ * put there, every state before it is replaced and no longer this page's: a
+ * link that brings one back is an arrival. Not sooner: until then a render
+ * can still read an older write.
+ */
+function forgetReplacedListParams(own: OwnListParamsRef, onScreen: string): void {
+    if (onScreen !== own.newest || own.written.size === 1) return;
+    own.written.clear();
+    own.written.add(onScreen);
 }
 
 const NOT_DRAFT_PARTS: ReadonlySet<ListPersonalizationPart> = new Set<ListPersonalizationPart>(['density', 'search']);
@@ -317,11 +323,13 @@ export function useObjectViewListUrlState({
      * address with no `uf_*` state is the whole state too, there (the view's
      * own): every list on screen mirrors its state into the address, so the
      * entry Back lands on says what that list showed. "Not this page's" is
-     * {@link OwnListParamsRef}`.written`: every `uf_*` key this page put in
-     * the address since the list was last seeded, the seed's own included. A
-     * set and not only the last write, because the router hands this page a
-     * location that moves in a transition: a render can still read a write
-     * that a newer one has replaced.
+     * {@link OwnListParamsRef}`.written`: the seed's own `uf_*` key and the
+     * ones this page put in the address since. A set and not only the last
+     * write, because the router hands this page a location that moves in a
+     * transition: a render can still read a write that a newer one has
+     * replaced. Once the newest is on screen the older ones are forgotten
+     * (objectstack#45141), so the same link applies again after the reader
+     * changed the list it opened.
      */
     // objectui#12418 — "Reset view" opens the list again as the view declares
     // it: the identity moves, so the list remounts and re-seeds. A reset is the
@@ -347,7 +355,7 @@ export function useObjectViewListUrlState({
     const { pathname } = useLocation();
     const navigated = useNavigationType() === 'PUSH';
     const reloadedList = !navigated && isReloadedList(pendingReloadAddress(), pathname, searchParams);
-    const [ownListParamsRef] = useState(createOwnListParamsRef);
+    const [ownListParamsRef] = useState<OwnListParamsRef>(() => ({ current: undefined, written: new Set(), newest: undefined }));
     // objectstack#28950 — set by Discard ("Reset to view" before
     // objectstack#35955) and taken by the next seed: that list opens from the
     // (just dropped) draft, never from the `uf_*` params, whoever wrote them,
@@ -379,7 +387,7 @@ export function useObjectViewListUrlState({
         const reset = !arrival && (resetPendingRef.current || reloadedList);
         resetPendingRef.current = false;
         ownListParamsRef.written.clear();
-        ownListParamsRef.written.add(carried);
+        putListParams(ownListParamsRef, carried);
         if (arrival || (carried && carried !== ownListParamsRef.current && !reset)) {
             const state = parseListStateParams(searchParams, acceptField, listUrlSchemas);
             const carriedConditions = linkFilterConditionCount(searchParams);
@@ -419,9 +427,13 @@ export function useObjectViewListUrlState({
         // even rewritten, stay the link's: the identity can still move to the
         // view the link names once the saved views arrive.
         if (seed.source === 'storage') ownListParamsRef.current = userFilterParamsKey(next);
-        // objectstack#43421 — a link's rewritten params are not an arrival either.
-        ownListParamsRef.written.add(userFilterParamsKey(next));
-        if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+        if (next.toString() !== searchParams.toString()) {
+            // objectstack#43421 — a link's rewritten params are not an arrival
+            // either. Recorded only when they are written: the list, whose
+            // effects run first, may have a newer write on its way.
+            putListParams(ownListParamsRef, userFilterParamsKey(next));
+            setSearchParams(next, { replace: true });
+        }
         // objectstack#31869 — once per refused link, whatever replays this effect.
         if (seed.refusedLinkFilter) {
             seed.refusedLinkFilter = false;
@@ -434,17 +446,16 @@ export function useObjectViewListUrlState({
         // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
     }, [listIdentityKey, viewResolving]);
     // objectstack#44701 — the reload is dealt with once a list is on screen
-    // whose address is not the reloaded one, or the reader navigated. Its
-    // `uf_*` state is no longer this page's either, so an in-app link that
-    // carries the same state is an arrival.
+    // whose address is not the reloaded one, or the reader navigated.
     useEffect(() => {
         const drawn = !!listIdentityKey && listSeedRef.current?.key === listIdentityKey;
         if (reloadedList || !(drawn || navigated)) return;
-        const reloaded = pendingReloadAddress();
-        if (!reloaded) return;
-        settleDocumentReload();
-        const dropped = userFilterParamsKey(reloaded.searchParams);
-        if (dropped !== userFilterParamsKey(searchParams)) ownListParamsRef.written.delete(dropped);
+        if (pendingReloadAddress()) settleDocumentReload();
+    });
+    // objectstack#45141 — on every commit: the address and the last write can
+    // each be the one that moved.
+    useEffect(() => {
+        forgetReplacedListParams(ownListParamsRef, userFilterParamsKey(searchParams));
     });
     /**
      * objectstack#30073 — the Filter panel's group as the list last reported
@@ -465,6 +476,7 @@ export function useObjectViewListUrlState({
             setSearchParams(prev => {
                 const next = applyListStateParams(prev, patch);
                 ownListParamsRef.current = userFilterParamsKey(next);
+                putListParams(ownListParamsRef, ownListParamsRef.current);
                 return next;
             }, { replace: true });
         },
@@ -560,7 +572,7 @@ export function useObjectViewListUrlState({
         setSearchParams(prev => {
             const next = withoutListStateParams(prev);
             // objectstack#43421 — this page's own write, never an arrival.
-            ownListParamsRef.written.add(userFilterParamsKey(next));
+            putListParams(ownListParamsRef, userFilterParamsKey(next));
             return next;
         }, { replace: true });
     }, [user?.id, objectName, setSearchParams, ownListParamsRef]);
@@ -676,6 +688,7 @@ export function useObjectViewUrlFilters({
                 const next = applyUserFilterParams(prev, selections);
                 // objectui#11860 — this page's own write (see `ownListParamsRef`).
                 ownListParamsRef.current = userFilterParamsKey(next);
+                putListParams(ownListParamsRef, ownListParamsRef.current);
                 return next;
             }, { replace: true });
         },

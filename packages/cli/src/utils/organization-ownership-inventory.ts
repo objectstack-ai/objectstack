@@ -776,6 +776,14 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
       'clock and datastore, written by each pass under the system context, never by organization',
   },
   {
+    object: 'sys_write_receipt',
+    census: PMAIN,
+    fate: 'column-drop',
+    citation:
+      `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: whether a save was stored, written by the driver in the ` +
+      'transaction of the save, with the organization only inside the hash that is its id',
+  },
+  {
     object: 'sys_knowledge_sync_state',
     census: PMAIN,
     fate: 'column-drop',

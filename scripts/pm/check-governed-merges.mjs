@@ -3,7 +3,7 @@
 
 /**
  * check-governed-merges — report-only post-merge audit of the governed
- * surfaces (#9495), across the six governed repos (#9619, #14867, mobile), plus the
+ * surfaces (#9495), across every governed repo (`GOVERNED_REPOS`), plus the
  * pre-arm `--test` predicate every seat runs before flipping ready (#9550).
  * Enumerates the PRs that MERGED into `main` since a given date/ref whose diff
  * touched a governed surface — and, since #19036, every landing over
@@ -13,7 +13,7 @@
  * completed sweep exits 0 whether it found 0 or 40 entries; non-zero exits
  * classify the ENVIRONMENT, not the tree).
  *
- *   node scripts/pm/check-governed-merges.mjs                  # sweep, last 24h, all six repos
+ *   node scripts/pm/check-governed-merges.mjs                  # sweep, last 24h, every governed repo
  *   node scripts/pm/check-governed-merges.mjs --since 7d       # or 36h, or ISO date
  *   node scripts/pm/check-governed-merges.mjs --since-ref v5.0.0-rc.3       # topological, exact
  *   node scripts/pm/check-governed-merges.mjs --since-ref objectstack=<tip> --since-ref objectui=<tip>
@@ -121,7 +121,7 @@
  * ruled, plus cloud because its own table already carries the row, so the
  * central audit and cloud's table agree. `hotcrm` joined the row on 2026-11-19
  * (card #35321, item 4): the audit mirror, so a merged hotcrm workflow change
- * produces a row in this sweep. `objectos` and `mobile` stay out.
+ * produces a row in this sweep. `objectos`, `mobile` and `hoterp` stay out.
  *
  * The same card scoped four rows to objectstack alone — the guard instruments
  * (`guard-register`, `guard-queue`, `guard-records`, `guard-tiers`): this file,
@@ -819,16 +819,15 @@
  * The same day, asked whether the rule reaches the sibling repos — 「任何对
  * agents.md 等文件的修改…包括 objectui cloud仓库」 — the maintainer answered
  * 「同意」. So the surface register above reaches every governed repository:
- * by default each row governs all six — `objectstack`, `objectui`, `cloud`,
- * `objectos`, `hotcrm` and `mobile` — and since the B2 ruling of 2026-10-13 (header
- * section "The register is scoped per row") a row may be scoped to a subset:
- * the `workflows` row names `objectstack`, `objectui` and `cloud`. This sweep
- * still covers all six repos in one invocation, judging each against the
+ * by default each row governs every repository in `GOVERNED_REPOS`, and since
+ * the B2 ruling of 2026-10-13 (header section "The register is scoped per
+ * row") a row may be scoped to a subset: the `workflows` row names `objectstack`, `objectui` and `cloud`. This sweep
+ * still covers every governed repo in one invocation, judging each against the
  * rows that govern it; `--test` and `--branch` answer for ONE repository, the
  * checkout at `--root` (`checkoutRepoFor`), and say which one on stderr.
  *
  * ⚠️ The 2026-08-18 quotation above names two sibling repos and the register
- * below holds six, so read that quote as the repos IN VIEW that day — an
+ * below holds more, so read that quote as the repos IN VIEW that day — an
  * enumeration, never an exclusion, and never the register. The definition it
  * states (agent instruction files, judged the same across repos — still true
  * of every row that declares no `repos` scope) already covered `hotcrm`, a
@@ -886,7 +885,7 @@
  * asks whether the floor predates the window rather than whether the clone is
  * shallow, so a shallow container with enough depth — the common case, since
  * the default window is 24h — still sweeps exactly as before, with no fetch.
- * Deepening is never done here: this sweep reads six checkouts it does not
+ * Deepening is never done here: this sweep reads checkouts it does not
  * own, so the remedy is printed as a command for the operator to run.
  *
  * ## And a DEAD MIRROR is the same fact again, in the direction that reads as
@@ -911,7 +910,7 @@
  * 2026-08-30 `hotcrm` was probed BY HAND, as a control this sweep had no row
  * for — it was not configured here until the 2026-09-03 ruling above. The
  * reading stands as measured; what changed is that those four names are now
- * four of the six repos this sweep audits itself.) Wherever that clone
+ * four of the repos this sweep audits itself.) Wherever that clone
  * survives, this sweep
  * printed `✓ audited objectstack-ai/cloud — tip 15f55df2d ... 0 mainline
  * commit(s) in window` and exited 0 — and would have printed it FOREVER, since
@@ -1286,7 +1285,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#13424: every ref resolves in ITS OWN repo, never only in self': 8,
   'the words an operator reads about the window': 4,
   'classification + replay fixtures': 11,
-  'multi-repo scope (#9619)': 17,
+  // 17 → 19 with hoterp's two pins (#44180): the row by slug, and an absent checkout answered as cloud's is.
+  'multi-repo scope (#9619)': 19,
   'remote reachability + mirror freshness (#13307)': 12,
   'the REAL prober, on real git fixtures (#13307)': 11,
   '#13836, the shallow-clone path, both directions': 6,
@@ -1495,7 +1495,7 @@ export const HUMAN_MERGE_LINE_THRESHOLD = 3000;
  * reader of that default. The `workflows` row is scoped to the two public
  * repositories the ruling 「两仓加治理行」 names plus `cloud`, whose own table
  * already carries the same row, plus `hotcrm` since 2026-11-19 (the audit
- * mirror, card #35321): `objectos` and `mobile` are NOT governed by
+ * mirror, card #35321): `objectos`, `mobile` and `hoterp` are NOT governed by
  * it — no ruling names them, and a new gate defaults to no. Every reader of
  * this table therefore asks for ONE repository (`governedPathsIn(paths,
  * repo)`), and a call that names none is refused, never answered for "all".
@@ -1741,13 +1741,15 @@ export function applyGeneratedExceptions(verdict, provenanceByPath = new Map()) 
 }
 
 /**
- * The six governed repos: the four the 2026-08-18 cross-repo extension named,
+ * The governed repos: the four the 2026-08-18 cross-repo extension named,
  * plus `hotcrm`, added by the 2026-09-03 ruling on #14867 (「其他同意」 → 纳入)
  * because the definition's own terms already covered it, plus `mobile`, the
  * native shell that hosts the Console, registered as an on-demand repo lane
  * by the maintainer's 2026-11-02 choice "Register, seat on demand
- * (Recommended)". Its workflows stay outside the scoped `workflows` row, as
- * hotcrm's do. `id` doubles as
+ * (Recommended)", plus `hoterp`, the ERP application built in fleet mode,
+ * registered by the maintainer's 2026-12-23 choice 「接入,立登记卡」 (card
+ * #44180). The workflows of `mobile` and of `hoterp` stay outside the scoped
+ * `workflows` row, which grows only by the maintainer's word. `id` doubles as
  * the sibling directory name beside this checkout — the layout every session
  * container uses — and `--repo-root <id>=<path>` overrides it for any other
  * layout. A checkout whose `origin` remote is not `slug` is treated as ABSENT
@@ -1760,6 +1762,7 @@ export const GOVERNED_REPOS = Object.freeze([
   Object.freeze({ id: 'objectos', slug: 'objectstack-ai/objectos', what: 'the objectos repo' }),
   Object.freeze({ id: 'hotcrm', slug: 'objectstack-ai/hotcrm', what: 'the hotcrm exemplar app repo (#14867, ruled 2026-09-03)' }),
   Object.freeze({ id: 'mobile', slug: 'objectstack-ai/mobile', what: 'the mobile native shell repo that hosts the Console (on-demand repo lane, 2026-11-02)' }),
+  Object.freeze({ id: 'hoterp', slug: 'objectstack-ai/hoterp', what: 'the hoterp ERP app repo (fleet mode, #44180, 2026-12-23)' }),
 ]);
 
 export const SELF_REPO_ID = 'objectstack';
@@ -4018,7 +4021,7 @@ export const NARROWING_NOT_ASKED_NOTE =
 /**
  * `--pr`'s argument, as data. `16997` means this checkout's own repo; the
  * qualified spelling names any of the governed repos, because the PM audits
- * six of them from one checkout — and since the register is scoped per row,
+ * them all from one checkout — and since the register is scoped per row,
  * the repository named here is also the one the verdict answers for. Pure.
  */
 export function parsePullTarget(value, selfSlug = null) {
@@ -8146,7 +8149,7 @@ async function selfTest() {
   assert('a-cloud-workflow-path-is-governed-Tier-H', governedPathsIn([wf], 'cloud').map((s) => s.id).join() === 'workflows' && governedTierFor([wf], 'cloud') === GOVERNED_TIER_H && testVerdict([wf], { repo: 'cloud' }).governed === true);
   assert('an-objectos-workflow-path-is-NOT-governed', governedPathsIn([wf], 'objectos').length === 0 && testVerdict([wf], { repo: 'objectos' }).governed === false && testVerdict([wf], { repo: 'objectos' }).clearPaths.join() === wf);
   assert('a-hotcrm-workflow-path-is-governed-Tier-H-the-audit-mirror-of-2026-11-19', governedPathsIn([wf], 'hotcrm').map((s) => s.id).join() === 'workflows' && governedTierFor([wf], 'hotcrm') === GOVERNED_TIER_H && testVerdict([wf], { repo: 'hotcrm' }).governed === true);
-  assert('control-the-row-still-leaves-objectos-and-mobile-out-and-no-reading-moves-a-hotcrm-workflow-to-S', ['objectos', 'mobile'].every((r) => governedPathsIn([wf], r).length === 0) && !workflowsRow.split.repos.includes('hotcrm'));
+  assert('control-the-row-still-leaves-objectos-mobile-and-hoterp-out-and-no-reading-moves-a-hotcrm-workflow-to-S', ['objectos', 'mobile', 'hoterp'].every((r) => governedPathsIn([wf], r).length === 0) && !workflowsRow.split.repos.includes('hotcrm'));
   assert('the-default-rows-still-govern-objectos-and-hotcrm-the-scope-narrows-one-row-not-the-register', ['objectos', 'hotcrm'].every((r) => governedPathsIn(['AGENTS.md', 'docs/adr/0001-x.md', '.claude/agents/os-dev.md'], r).map((s) => s.id).join() === 'adr,claude-tree,agents-md'));
   assert('the-near-misses-for-the-workflows-row-stay-out', ids(['.github/ISSUE_TEMPLATE/bug.md', '.github/workflows.bak/x.yml', '.github/workflowsx/y.yml', 'github/workflows/z.yml', '.github/CODEOWNERS', 'packages/x/.github/workflows/w.yml']).length === 0);
   assert('surfacesChecked-counts-the-rows-that-govern-the-repository-not-the-table', testVerdict(['README.md'], { repo: 'objectstack' }).surfacesChecked === 24 && testVerdict(['README.md'], { repo: 'objectos' }).surfacesChecked === 6 && governedSurfacesFor('cloud').length === 7 && governedSurfacesFor('hotcrm').map((s) => s.id).join() === 'adr,claude-tree,skills-catalog,agents-md,claude-md,north-star,workflows');
@@ -9283,7 +9286,7 @@ async function selfTest() {
 
   // ── multi-repo scope (#9619) ──────────────────────────────────────────────
   battery('multi-repo scope (#9619)');
-  assert('six-governed-repos-declared', GOVERNED_REPOS.map((r) => r.id).join(',') === 'objectstack,objectui,cloud,objectos,hotcrm,mobile', GOVERNED_REPOS.map((r) => r.id).join(','));
+  assert('the-governed-repos-declared-in-order', GOVERNED_REPOS.map((r) => r.id).join(',') === 'objectstack,objectui,cloud,objectos,hotcrm,mobile,hoterp', GOVERNED_REPOS.map((r) => r.id).join(','));
   // #14867: hotcrm pinned by SLUG as well as id. The defect this closes is not
   // a wrong row — it is NO row: an unconfigured repo prints nothing at all, so
   // a later removal would restore a silence indistinguishable from a clean
@@ -9291,6 +9294,10 @@ async function selfTest() {
   // reds a check that NAMES hotcrm rather than one that reads as a reordering.
   assert('hotcrm-is-a-governed-repo-with-its-slug (#14867)',
     GOVERNED_REPOS.some((r) => r.id === 'hotcrm' && r.slug === 'objectstack-ai/hotcrm'),
+    JSON.stringify(GOVERNED_REPOS.map((r) => `${r.id}=${r.slug}`)));
+  // hoterp, registered 2026-12-23: the same pin by slug, for the same reason.
+  assert('hoterp-is-a-governed-repo-with-its-slug (#44180)',
+    repoIdForSlug('objectstack-ai/hoterp') === 'hoterp',
     JSON.stringify(GOVERNED_REPOS.map((r) => `${r.id}=${r.slug}`)));
   assert('slug-from-https-remote', slugFromRemote('https://github.com/objectstack-ai/objectui') === 'objectstack-ai/objectui');
   assert('slug-from-ssh-remote-with-suffix', slugFromRemote('git@github.com:objectstack-ai/cloud.git') === 'objectstack-ai/cloud');
@@ -9305,7 +9312,7 @@ async function selfTest() {
   };
   const resolved = resolveRepoCheckouts({ selfRoot: '/w/objectstack', siblingDir: '/w', probe: (p) => layout[p] ?? { exists: false, slug: null } });
   const byId = Object.fromEntries(resolved.map((r) => [r.id, r]));
-  assert('all-six-repos-are-resolved-not-just-the-self-repo', resolved.length === 6);
+  assert('every-governed-repo-is-resolved-not-just-the-self-repo', resolved.map((r) => r.id).join() === GOVERNED_REPOS.map((r) => r.id).join());
   // /w/hotcrm is absent from the layout too, so this fixture also pins the
   // property #14867 bought: a governed repo with no checkout is UNAUDITED and
   // says so, where an unconfigured repo said nothing.
@@ -9318,6 +9325,11 @@ async function selfTest() {
   assert('the-self-repo-is-audited-from-the-scripts-own-root-not-cwd', byId.objectstack.status === 'audited' && byId.objectstack.path === '/w/objectstack');
   assert('a-sibling-checkout-beside-it-is-audited', byId.objectui.status === 'audited' && byId.objectos.status === 'audited');
   assert('an-absent-checkout-is-UNAUDITED-never-clean', byId.cloud.status === 'unaudited' && /no git checkout at \/w\/cloud/.test(byId.cloud.reason), JSON.stringify(byId.cloud));
+  // hoterp gets cloud's answer word for word, its own name in it: unaudited, never clean, and no other row moved.
+  assert('an-absent-hoterp-checkout-is-UNAUDITED-with-the-words-an-absent-cloud-gets',
+    byId.hoterp?.status === 'unaudited' && String(byId.hoterp?.reason) === String(byId.cloud.reason).replaceAll('cloud', 'hoterp') &&
+      ['objectstack', 'objectui', 'objectos'].every((id) => byId[id].status === 'audited'),
+    JSON.stringify(byId.hoterp ?? null));
   const wrongOrigin = resolveRepoCheckouts({
     repos: [GOVERNED_REPOS[1]],
     selfRoot: '/w/objectstack',
