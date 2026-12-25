@@ -72,6 +72,7 @@ import {
   notExecutedSaveMessage,
   useDroppableRecordChanges,
   useInlineEdit,
+  useOpenRowEdit,
   useRecordContext,
   useReportRecordChanges,
   type RelatedRecordActionsValue,
@@ -339,6 +340,9 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   // `canEdit` admits it on the render that set `active`), and leave the edit
   // state if the session ends some other way.
   const editing = !!inline?.editing;
+  // The whole page is one edit while the state is open: it is not read again
+  // under the draft and the edited lines (objectstack#44608).
+  useOpenRowEdit(recordId, active);
   const canEdit = !!inline?.canEdit;
   const enter = inline?.enter;
   const enteredRef = useRef(false);

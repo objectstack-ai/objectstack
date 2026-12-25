@@ -57,12 +57,12 @@ import '@objectstack/formula/eval-permissions';
 // registration off for every block after it.
 import '@object-ui/plugin-grid';
 import { RelatedCountStore } from '@object-ui/components';
-import { ComponentRegistry } from '@object-ui/core';
+import { ComponentRegistry, announceActionWrite } from '@object-ui/core';
 import { UploadProvider, type UploadAdapter } from '@object-ui/fields';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { PermissionProvider, MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
-import { AdapterCtx, MetadataCtx, SchemaRendererProvider } from '@object-ui/react';
+import { AdapterCtx, MetadataCtx, SchemaRendererProvider, notifyDataChanged, subscribeDataChanges, useMutationInvalidationBridge } from '@object-ui/react';
 import { PageSchema as SpecPageSchema } from '@objectstack/spec/ui';
 import { appSegmentOf } from '../console/home/appLastOpened';
 import { recentItemObject } from '../console/home/recentItemTypeLabel';
@@ -5872,5 +5872,307 @@ describe('RecordDetailView.unsavedActions-44855', () => {
     await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(1));
     expect(cells('Quantity')[0].value).toBe('1');
     await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+  });
+});
+
+// ── RecordDetailView.assistantTurn-44608 ────────────────────────────────────
+
+/**
+ * objectstack#44608 — the assistant beside the page changes the record: the
+ * page shows the new value once the turn is over, a turn that changed nothing
+ * moves nothing, and an edit open at that moment stays as typed and asks before
+ * it is saved over the change.
+ *
+ * Over a source that stamps `updated_at` and checks `If-Match`, and the
+ * console's own bridge from its writes to the bus.
+ */
+describe('RecordDetailView.assistantTurn-44608', () => {
+  restoreAfterBlock();
+
+  const LEAD = 'lead_44608';
+  const NOTE = 'lead_note_44608';
+  type Row = Record<string, string>;
+  const objects = [
+    {
+      name: LEAD,
+      label: 'Lead',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        company: { type: 'text', label: 'Company' },
+        phone: { type: 'text', label: 'Phone' },
+        updated_at: { type: 'datetime', label: 'Updated' },
+      },
+      relatedLists: [{ list: NOTE, columns: ['name'] }],
+    },
+    {
+      name: NOTE,
+      label: 'Note',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        [LEAD]: { type: 'master_detail', reference: LEAD, label: 'Lead' },
+      },
+    },
+  ];
+  const metadata = {
+    objects, pages: [], loading: false, error: null,
+    refresh: async () => {}, invalidate: () => {},
+    ensureType: async () => [], getItem: async () => null, getItemsByType: () => [],
+  } as never;
+
+  function source() {
+    let clock = 0;
+    const stamp = () => `2026-12-01T00:00:${String(++clock).padStart(2, '0')}.000Z`;
+    let stored: Row | null = { id: 'L-1', name: 'Marie', company: 'Old Company', phone: '555-0100', updated_at: stamp() };
+    const saves: { changes: Row; status: number }[] = [];
+    const listeners = new Set<(event: unknown) => void>();
+    const dataSource = {
+      find: vi.fn(async () => ({ data: [], total: 0 })),
+      findOne: vi.fn(async (object: string): Promise<Row | null> => (object === LEAD && stored ? { ...stored } : null)),
+      create: vi.fn(async () => ({})),
+      update: vi.fn(async (_object: string, id: string, changes: Row, options?: { ifMatch?: string }) => {
+        const now = stored!;
+        if (options?.ifMatch !== undefined && options.ifMatch !== now.updated_at) {
+          saves.push({ changes, status: 409 });
+          throw Object.assign(new Error('Record was modified by another user'), {
+            name: 'ConcurrentUpdateError', code: 'CONCURRENT_UPDATE', httpStatus: 409,
+            currentVersion: now.updated_at, currentRecord: { ...now },
+          });
+        }
+        stored = { ...now, ...changes, updated_at: stamp() };
+        saves.push({ changes, status: 200 });
+        for (const hear of [...listeners]) hear({ type: 'update', resource: LEAD, id, record: { ...stored } });
+        return { ...stored };
+      }),
+      delete: vi.fn(async () => ({})),
+      getObjectSchema: async (name: string) => objects.find((o) => o.name === name),
+      onMutation: (hear: (event: unknown) => void) => {
+        listeners.add(hear);
+        return () => { listeners.delete(hear); };
+      },
+    };
+    return {
+      dataSource, saves,
+      value: (field: string) => stored?.[field],
+      /** What the assistant writes during its turn; `null` deletes the record. */
+      assistant: (changes: Row | null) => { stored = changes && { ...stored!, ...changes, updated_at: stamp() }; },
+      recordReads: () => dataSource.findOne.mock.calls.filter(([object]) => object === LEAD).length,
+    };
+  }
+  type Source = ReturnType<typeof source>;
+
+  function Host({ s }: { s: Source }) {
+    useMutationInvalidationBridge(s.dataSource as never);
+    return <RecordDetailView dataSource={s.dataSource} objects={objects} onEdit={vi.fn()} />;
+  }
+  const rowOf = (field: string) => document.querySelector<HTMLElement>(`[data-detail-field="${field}"]`)!;
+  async function open(s: Source) {
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MetadataCtx.Provider value={metadata}>
+          <MemoryRouter initialEntries={[`/apps/crm/${LEAD}/record/L-1`]}>
+            <Routes>
+              <Route path="/apps/:appName/:objectName/record/:recordId" element={<Host s={s} />} />
+            </Routes>
+          </MemoryRouter>
+        </MetadataCtx.Provider>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(rowOf('company')).toHaveTextContent('Old Company'), { timeout: 5000 });
+    await waitFor(() => expect(rowOf('company').querySelector('[title="Click to edit"]')).not.toBeNull());
+    await settled();
+  }
+  /** Everything asked for has been answered and drawn. */
+  const settled = () => act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+  const turnOver = async () => {
+    await act(async () => announceActionWrite({ reread: true }));
+    await settled();
+  };
+  const layer = (field: string) => document.querySelector<HTMLElement>(`[data-field-in-place-editor="${field}"]`);
+  const editor = (field: string) => layer(field)?.querySelector('input') ?? null;
+  async function type(field: string, text: string) {
+    fireEvent.click(rowOf(field).querySelector('[title="Click to edit"]')!);
+    await waitFor(() => expect(editor(field)).not.toBeNull());
+    fireEvent.change(editor(field)!, { target: { value: text } });
+  }
+  const enter = (field: string) => act(async () => { fireEvent.keyDown(editor(field)!, { key: 'Enter' }); });
+  const asked = () => waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent('This record was modified by someone else'));
+
+  beforeAll(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+  });
+  beforeEach(() => {
+    __clearRecordEditableCache();
+    __resetRecordApprovalsStore();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ allowed: true, data: [] }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('shows the new value once the turn is over, reading the record once and telling its list', async () => {
+    const s = source();
+    await open(s);
+    const records = s.recordReads();
+    const told: string[] = [];
+    const stop = subscribeDataChanges((change) => told.push(change.objectName));
+    s.assistant({ company: 'New Company' });
+    await turnOver();
+    stop();
+    expect(rowOf('company')).toHaveTextContent('New Company');
+    expect(s.recordReads()).toBe(records + 1);
+    expect(told).toEqual([LEAD, NOTE]);
+  });
+
+  it('moves nothing after a turn that changed nothing, for one read', async () => {
+    const s = source();
+    await open(s);
+    const [records, lists, others] = [s.recordReads(), s.dataSource.find.mock.calls.length, vi.mocked(fetch).mock.calls.length];
+    const moves: MutationRecord[] = [];
+    const watch = new MutationObserver((seen) => moves.push(...seen));
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    await turnOver();
+    watch.disconnect();
+    expect(moves).toEqual([]);
+    expect(s.recordReads()).toBe(records + 1);
+    expect(s.dataSource.find.mock.calls.length).toBe(lists);
+    expect(vi.mocked(fetch).mock.calls.length).toBe(others);
+  });
+
+  it('reads nothing in a hidden tab, and once when the reader is back', async () => {
+    const s = source();
+    await open(s);
+    const records = s.recordReads();
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    s.assistant({ company: 'New Company' });
+    await turnOver();
+    await turnOver();
+    expect(s.recordReads()).toBe(records);
+    seen.mockReturnValue('visible');
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await settled();
+    expect(rowOf('company')).toHaveTextContent('New Company');
+    expect(s.recordReads()).toBe(records + 1);
+  });
+
+  it('says so when the assistant deleted the record, and keeps the page when the read fails', async () => {
+    const s = source();
+    await open(s);
+    s.dataSource.findOne.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await turnOver();
+    expect(rowOf('company')).toHaveTextContent('Old Company');
+    s.assistant(null);
+    await turnOver();
+    expect(rowOf('company')).toBeNull();
+    expect(screen.getByText('Record not found')).toBeInTheDocument();
+  });
+
+  it('keeps an open field edit as typed, asks before it is saved over the change, and shows what was saved', async () => {
+    const s = source();
+    await open(s);
+    await type('company', 'My draft');
+    const records = s.recordReads();
+    s.assistant({ company: 'New Company' });
+    await turnOver();
+    expect(editor('company')).toHaveValue('My draft');
+    expect(s.recordReads()).toBe(records);
+    await enter('company');
+    await asked();
+    expect(s.saves).toEqual([{ changes: { company: 'My draft' }, status: 409 }]);
+    expect(s.value('company')).toBe('New Company');
+    expect(s.recordReads()).toBe(records);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Overwrite anyway' })); });
+    await settled();
+    expect(s.value('company')).toBe('My draft');
+    expect(layer('company')).toBeNull();
+    expect(rowOf('company')).toHaveTextContent('My draft');
+  });
+
+  it('asks as well when the assistant changed another field of the record', async () => {
+    const s = source();
+    await open(s);
+    await type('company', 'My draft');
+    s.assistant({ phone: '555-0199' });
+    await turnOver();
+    await enter('company');
+    await asked();
+    expect(s.value('company')).toBe('Old Company');
+  });
+
+  it('reads the change once the edit is given up', async () => {
+    const s = source();
+    await open(s);
+    await type('company', 'My draft');
+    s.assistant({ company: 'New Company' });
+    await turnOver();
+    await act(async () => { fireEvent.keyDown(editor('company')!, { key: 'Escape' }); });
+    await settled();
+    expect(layer('company')).toBeNull();
+    expect(rowOf('company')).toHaveTextContent('New Company');
+    expect(s.saves).toEqual([]);
+  });
+
+  it('leaves alone an edit that opened while the turn was being read', async () => {
+    const s = source();
+    await open(s);
+    s.assistant({ company: 'New Company' });
+    let answer = () => {};
+    s.dataSource.findOne.mockImplementationOnce(() => new Promise((done) => {
+      answer = () => done({ id: 'L-1', name: 'Marie', company: 'New Company', phone: '555-0100', updated_at: s.value('updated_at')! });
+    }));
+    await turnOver();
+    await type('company', 'My draft');
+    await act(async () => answer());
+    await settled();
+    expect(editor('company')).toHaveValue('My draft');
+    await enter('company');
+    await asked();
+    expect(s.value('company')).toBe('New Company');
+  });
+
+  it('asks too when something else on the page made it read the record under the edit, as a list beside it does', async () => {
+    const s = source();
+    await open(s);
+    await type('company', 'My draft');
+    s.assistant({ company: 'New Company' });
+    const records = s.recordReads();
+    await act(async () => notifyDataChanged({ objectName: LEAD, recordId: 'L-1' }));
+    await settled();
+    expect(s.recordReads()).toBe(records + 1);
+    expect(editor('company')).toHaveValue('My draft');
+    await enter('company');
+    await asked();
+    expect(s.value('company')).toBe('New Company');
+  });
+
+  it('CONTROL: asks nothing about the reader\'s own save of the field before', async () => {
+    const s = source();
+    await open(s);
+    await type('company', 'My company');
+    let land = () => {};
+    const save = s.dataSource.update.getMockImplementation()!;
+    s.dataSource.update.mockImplementationOnce(async (...args) => {
+      await new Promise<void>((done) => { land = done; });
+      return save(...args);
+    });
+    await enter('company');
+    // The next field opens while that save is on its way.
+    await type('phone', '555-0111');
+    await act(async () => land());
+    await settled();
+    await enter('phone');
+    await settled();
+    expect(s.saves).toEqual([
+      { changes: { company: 'My company' }, status: 200 },
+      { changes: { phone: '555-0111' }, status: 200 },
+    ]);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(rowOf('company')).toHaveTextContent('My company');
+    expect(rowOf('phone')).toHaveTextContent('555-0111');
   });
 });
