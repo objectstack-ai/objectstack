@@ -220,6 +220,8 @@ async function withSwitch(): Promise<void> {
   cpSync(join(root, 'packages'), join(copy, 'packages'), { recursive: true });
   const build = spawnSync(process.execPath, [CLI, 'build'], { cwd: copy, env: childEnv({ ...ENV, NODE_ENV: undefined }), encoding: 'utf8' });
   facts.build = { status: build.status, output: build.stdout + build.stderr };
+  const json = spawnSync(process.execPath, [CLI, 'build', '--json'], { cwd: copy, env: childEnv({ ...ENV, NODE_ENV: undefined }), encoding: 'utf8' });
+  facts.buildJson = { success: JSON.parse(json.stdout).success, stderr: json.stderr };
   const [own, started, cloned] = await Promise.all([
     boot(root, ['start'], { OS_DATABASE_URL: database }),
     boot(copy, ['start'], { OS_DATABASE_URL: `file:${join(copy, 'start.db')}` }),
@@ -319,6 +321,7 @@ describe('os dev --studio-files', () => {
 
   it('gives files that build, start and can be published from, on an empty database', () => {
     expect(facts.build).toMatchObject({ status: 0, output: expect.stringContaining(`Loaded with no import in objectstack.config.ts: packages/${PACKAGE}.`) });
+    expect(facts.buildJson).toMatchObject({ success: true, stderr: expect.stringContaining(`Loaded with no import in objectstack.config.ts: packages/${PACKAGE}.`) });
     expect(facts.started).toEqual({ app: 'Leave', days: 'Working days' });
     expect(facts.cloned).toBe('Leave');
     expect(facts.clonePublish).toBe('published');

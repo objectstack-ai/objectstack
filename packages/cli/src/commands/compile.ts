@@ -384,9 +384,12 @@ export default class Compile extends Command {
       if (!flags.json) {
         printKV('Config', path.relative(process.cwd(), absolutePath));
         printKV('Load time', `${duration}ms`);
-        if (loaded.packageFolders.length > 0) {
-          printInfo(packageFoldersNote(path.basename(absolutePath), loaded.packageFolders));
-        }
+      }
+      if (loaded.packageFolders.length > 0) {
+        const note = packageFoldersNote(path.basename(absolutePath), loaded.packageFolders);
+        // stdout is the payload's under `--json`; a folder that is left out is told on stderr there too.
+        if (flags.json) console.error(note);
+        else printInfo(note);
       }
       // 1c. A metadata file no import reaches — the call `os validate` makes at
       //     its step 1c. Reports, never refuses.
@@ -1694,7 +1697,6 @@ export default class Compile extends Command {
           success: true,
           output: artifactPath,
           size: jsonContent.length,
-          packageFolders: loaded.packageFolders,
           handlersBundled: lowering.count,
           runtimeModule: runtimeBundle?.outputFileName ?? null,
           runtimeModuleSize: runtimeBundle?.size ?? 0,
