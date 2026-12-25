@@ -103,7 +103,7 @@ const TESTID = 'timeline-unusable-date-range';
 
 /** The axis header cells the gantt branch emits, in order. */
 const axisOf = (container: HTMLElement): string[] =>
-  Array.from(container.querySelectorAll('.border-r.text-xs.font-medium.text-center')).map(
+  Array.from(container.querySelectorAll('.border-e.text-xs.font-medium.text-center')).map(
     (n) => n.textContent ?? '',
   );
 
@@ -245,7 +245,7 @@ describe('pin 2 — a PINNED null is not judged (objectui#6770 boundary)', () =>
     // draw, January 1st to the end of March, 91 days. Re-derived again by
     // objectui#11112: its date-only end is drawn through March 1st, so it runs
     // 61 days and ends one day into the March column.
-    expect(barStylesOf(container)).toEqual(['left: 0%; width: 67.03296703296702%;']);
+    expect(barStylesOf(container)).toEqual(['inset-inline-start: 0%; width: 67.03296703296702%;']);
   });
 });
 
@@ -261,7 +261,7 @@ describe('pin 3 — the line is `null`, not "coerces to the epoch" (objectui#677
     expect(diagnosticOf(container), 'a valid numeric timestamp was refused').toBeNull();
     expect(axisOf(container)).toEqual(['Jan 2024', 'Feb 2024', 'Mar 2024']);
     // Re-derived by objectui#11079: 60 of the axis's 91 days, as pin 2.
-    expect(barStylesOf(container)).toEqual(['left: 0%; width: 65.93406593406593%;']);
+    expect(barStylesOf(container)).toEqual(['inset-inline-start: 0%; width: 65.93406593406593%;']);
   });
 
   it('a `Date` instance still renders', () => {
@@ -332,9 +332,9 @@ describe('pin 4 — the neighbouring cards are untouched (objectui#6759, objectu
     // March 2024, 91 days, and again by objectui#11112, which draws a
     // date-only end through its day: see #6750's pin 4.
     expect(barStylesOf(container)).toEqual([
-      'left: 0%; width: 34.065934065934066%;',
-      'left: 34.065934065934066%; width: 65.93406593406593%;',
-      'left: 15.384615384615385%; width: 35.16483516483517%;',
+      'inset-inline-start: 0%; width: 34.065934065934066%;',
+      'inset-inline-start: 34.065934065934066%; width: 65.93406593406593%;',
+      'inset-inline-start: 15.384615384615385%; width: 35.16483516483517%;',
     ]);
   });
 

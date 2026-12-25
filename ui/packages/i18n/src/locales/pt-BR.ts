@@ -837,6 +837,7 @@ const pt = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Sem acesso",
+      fieldGone: "{{column}} (o campo não existe mais)",
       sortUnsupported: "A ordenação por um campo relacionado ainda não é compatível",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
