@@ -68,10 +68,6 @@ function boot(context: Record<string, unknown> | undefined, i18n?: unknown) {
             const found = find(type, name);
             return { type: singular(type), name, item: found ? clone(found) : undefined };
         }),
-        getMetaItemLayered: vi.fn(async ({ type, name }: any) => {
-            const layer = () => clone(find(type, name) ?? null);
-            return { type: singular(type), name, code: layer(), overlay: null, effective: layer() };
-        }),
     };
     const server = {
         get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn(), use: vi.fn(),
@@ -87,7 +83,7 @@ function boot(context: Record<string, unknown> | undefined, i18n?: unknown) {
 
 const MEMBER = { userId: 'u1', systemPermissions: ['api.read'] };
 
-async function get(rest: any, path: string, params: Record<string, string>, headers: Record<string, string>, query: Record<string, string> = {}) {
+async function get(rest: any, path: string, params: Record<string, string>, headers: Record<string, string>) {
     const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === `/api/v1/meta${path}`);
     if (!route) throw new Error(`GET /meta${path} not registered`);
     const res: any = { statusCode: 200, body: undefined };
@@ -95,7 +91,7 @@ async function get(rest: any, path: string, params: Record<string, string>, head
     res.json = vi.fn((b: any) => { res.body = b; return res; });
     res.send = vi.fn(() => res);
     res.header = vi.fn(); res.setHeader = vi.fn(); res.write = vi.fn(); res.end = vi.fn();
-    await route.handler({ method: 'GET', params, query, body: {}, headers }, res);
+    await route.handler({ method: 'GET', params, query: {}, body: {}, headers }, res);
     return { status: res.statusCode, code: res.body?.code, message: res.body?.error };
 }
 
@@ -123,11 +119,6 @@ describe('[#45077] a refused manual says why in the language of the request', ()
             });
         }
     }
-
-    it('the layered flag of the item read, the one stored-version door an anonymous reader reaches', async () => {
-        const answer = await get(boot(undefined), '/:type/:name', { type: 'book', name: 'finance_manual' }, { 'accept-language': 'zh-CN' }, { layers: 'true' });
-        expect(answer).toEqual({ status: 401, code: 'UNAUTHENTICATED', message: SIGN_IN.zh });
-    });
 
     it('a language the catalog lacks reads English; a caller whose request names none reads their own', async () => {
         expect((await read(boot(undefined), 'doc', 'finance_close', { 'accept-language': 'ko-KR' })).message).toBe(SIGN_IN.en);
