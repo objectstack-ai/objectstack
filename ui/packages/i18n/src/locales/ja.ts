@@ -2956,7 +2956,6 @@ const ja = {
         sharingRule: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
         sharingRule_one: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
         sharingRule_other: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
-        viewInStudio: 'Studio で表示',
       },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

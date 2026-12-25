@@ -3105,7 +3105,6 @@ const zh = {
         sharingRule: '已安装的应用有 {{count}} 条共享规则正在生效，未列在此处。',
         sharingRule_one: '已安装的应用有 {{count}} 条共享规则正在生效，未列在此处。',
         sharingRule_other: '已安装的应用有 {{count}} 条共享规则正在生效，未列在此处。',
-        viewInStudio: '在 Studio 中查看',
       },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

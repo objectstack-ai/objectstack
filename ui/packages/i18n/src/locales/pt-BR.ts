@@ -3018,7 +3018,6 @@ const pt = {
         sharingRule_one: 'Os aplicativos instalados têm {{count}} regra de compartilhamento em vigor que não aparece nesta lista.',
         sharingRule_many: 'Os aplicativos instalados têm {{count}} de regras de compartilhamento em vigor que não aparecem nesta lista.',
         sharingRule_other: 'Os aplicativos instalados têm {{count}} regras de compartilhamento em vigor que não aparecem nesta lista.',
-        viewInStudio: 'Ver no Studio',
       },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

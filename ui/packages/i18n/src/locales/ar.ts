@@ -3222,7 +3222,6 @@ const ar = {
         sharingRule_few: '{{count}} قواعد مشاركة سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
         sharingRule_many: '{{count}} قاعدة مشاركة سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
         sharingRule_other: '{{count}} قاعدة مشاركة سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
-        viewInStudio: 'عرض في Studio',
       },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

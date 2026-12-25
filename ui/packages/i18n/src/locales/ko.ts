@@ -2954,7 +2954,6 @@ const ko = {
         sharingRule: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
         sharingRule_one: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
         sharingRule_other: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
-        viewInStudio: 'Studio에서 보기',
       },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

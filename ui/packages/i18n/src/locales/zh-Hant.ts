@@ -3105,7 +3105,6 @@ const zhHant = {
         sharingRule: '已安裝的應用有 {{count}} 條共用規則正在生效，未列在此處。',
         sharingRule_one: '已安裝的應用有 {{count}} 條共用規則正在生效，未列在此處。',
         sharingRule_other: '已安裝的應用有 {{count}} 條共用規則正在生效，未列在此處。',
-        viewInStudio: '在 Studio 中檢視',
       },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

@@ -155,13 +155,13 @@ describe('the line above Setup’s queue and rule lists (objectstack#44746)', ()
   ])('%s: says how many %s items installed apps have in force, and opens their Studio list', async (object, type, one, two) => {
     served[type] = [packaged('a')];
     await mount(object);
-    expect(note()?.textContent).toBe(`${one} View in Studio`);
+    expect(note()?.textContent).toBe(`${one} View in App Studio`);
     expect(link()?.getAttribute('href')).toBe(`/studio/~all/metadata/${type}`);
     cleanup();
 
     served[type] = [packaged('a'), packaged('b')];
     await mount(object);
-    expect(note()?.textContent).toBe(`${two} View in Studio`);
+    expect(note()?.textContent).toBe(`${two} View in App Studio`);
   });
 
   it.each(['sys_queue', 'sys_assignment_rule', 'sys_sharing_rule'])('%s: draws nothing when no installed app has one', async (object) => {
@@ -220,7 +220,7 @@ describe('the line above Setup’s queue and rule lists (objectstack#44746)', ()
   it('speaks the reader’s language', async () => {
     served.queue = [packaged('a')];
     await mount('sys_queue', 'zh-Hans');
-    expect(note()?.textContent).toBe('已安装的应用有 1 个工作队列正在生效，未列在此处。 在 Studio 中查看');
+    expect(note()?.textContent).toBe('已安装的应用有 1 个工作队列正在生效，未列在此处。 在应用搭建中查看');
   });
 
   it('any other list draws no line and asks neither read', async () => {

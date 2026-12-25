@@ -185,7 +185,7 @@ export function InstalledItemsNote({ objectName, metadata, data, refreshKey, t }
               className="font-medium text-primary underline-offset-4 hover:underline"
               data-testid="installed-items-note-link"
             >
-              {t('console.objectView.installedItems.viewInStudio')}
+              {t('topbar.viewInStudio')}
             </Link>
           </>
         )}

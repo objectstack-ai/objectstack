@@ -3094,7 +3094,6 @@ const ru = {
         sharingRule_few: 'В установленных приложениях действуют {{count}} правила общего доступа, которых нет в этом списке.',
         sharingRule_many: 'В установленных приложениях действуют {{count}} правил общего доступа, которых нет в этом списке.',
         sharingRule_other: 'В установленных приложениях действуют правила общего доступа ({{count}}), которых нет в этом списке.',
-        viewInStudio: 'Посмотреть в Studio',
       },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

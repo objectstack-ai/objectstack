@@ -2954,7 +2954,6 @@ const de = {
         sharingRule: 'Aus installierten Apps sind {{count}} Freigaberegeln in Kraft, die nicht in dieser Liste stehen.',
         sharingRule_one: 'Aus installierten Apps ist {{count}} Freigaberegel in Kraft, die nicht in dieser Liste steht.',
         sharingRule_other: 'Aus installierten Apps sind {{count}} Freigaberegeln in Kraft, die nicht in dieser Liste stehen.',
-        viewInStudio: 'In Studio ansehen',
       },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

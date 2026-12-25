@@ -3019,7 +3019,6 @@ const fr = {
         sharingRule_one: '{{count}} règle de partage des applications installées est en vigueur et ne figure pas dans cette liste.',
         sharingRule_many: '{{count}} de règles de partage des applications installées sont en vigueur et ne figurent pas dans cette liste.',
         sharingRule_other: '{{count}} règles de partage des applications installées sont en vigueur et ne figurent pas dans cette liste.',
-        viewInStudio: 'Voir dans Studio',
       },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

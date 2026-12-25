@@ -3652,7 +3652,6 @@ const en = {
         sharingRule: 'Installed apps have {{count}} sharing rules in force that are not in this list.',
         sharingRule_one: 'Installed apps have {{count}} sharing rule in force that is not in this list.',
         sharingRule_other: 'Installed apps have {{count}} sharing rules in force that are not in this list.',
-        viewInStudio: 'View in Studio',
       },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
