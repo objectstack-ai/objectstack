@@ -23,15 +23,17 @@ export const entry: SemanticMigration = {
     + 'the key from every component of a region or a slot, and from a component nested in a container when it '
     + 'is a map of `on…` handlers; it does the same to a stored page when the page is read. Check your '
     + 'registered widget types before `--write`, and before the upgrade for pages saved in an environment: '
-    + 'where one reads `events`, move the value into `properties` first. What the conversion also cannot '
-    + 'decide is whether the click the author described is still wanted, and which block should take it: an '
-    + 'expression such as an open-this-page call has no one rewrite, because the answer differs for a chart, '
-    + 'a record page and a plain button',
+    + 'where one registered under a type of its own reads `events`, move the value into `properties` first. '
+    + 'One registered over a type the platform ships that has a props schema has no place for the value: remove '
+    + 'it there. What the conversion also cannot decide is whether the click the author described is still '
+    + 'wanted, and which block should take it: an expression such as an open-this-page call has no one '
+    + 'rewrite, because the answer differs for a chart, a record page and a plain button',
   acceptanceCriteria:
     'Before `--write`, every component `type` that your project or a package registers was checked, and each '
-    + 'one that reads `events` has the value in `properties` and still works on the page. No component of a '
-    + 'region or a slot carries `events`: the parse refuses it there with its prescription, and TypeScript '
-    + 'rejects it. A component nested in a container is judged by neither, so search those by hand. Each page '
+    + 'one under a type of its own that reads `events` has the value in `properties` and still works on the '
+    + 'page. One registered over a type the platform ships that has a props schema has no place for the value: '
+    + 'it is removed there. No component of a region or a slot carries `events`: the parse refuses it there '
+    + 'with its prescription, and TypeScript rejects it. A component nested in a container is judged by neither, so search those by hand. Each page '
     + 'renders as it did before the upgrade. Each handler that is still '
     + 'wanted is written on a block that takes a click, and clicking that block on the page does it.',
   conversionIds: ['page-component-events-removed'],

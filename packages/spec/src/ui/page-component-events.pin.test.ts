@@ -3,14 +3,17 @@
 /**
  * A page component's `events` RETIRED (#44412) — ADR-0049 enforce-or-remove:
  * an open map of event names to action expressions that no block the platform
- * ships reads. A registered widget may read it, so its value moves to `properties`.
+ * ships reads. A widget registered under a type of its own may read it, so its
+ * value moves to `properties`; one registered over a type the platform ships that
+ * has a props schema has no place for the value: it is removed there.
  *
  * - §1 THE TOMBSTONE: refused at every typed position a component stands in,
  *   at both channels (`tsc` and the parse), with what to write instead.
  * - §2 WHAT THE PRESCRIPTION NAMES: each replacement parses on its own block,
  *   so the sentence never sends an author to a refusal.
  * - §3 THE PROPS LAYER: `properties.events` is no longer told to move up to the
- *   node, where it would be refused again, and a registered widget takes it there.
+ *   node, where it would be refused again, and a widget registered under a type
+ *   of its own takes it there.
  * - §4 DATA AT REST: a stored page with the key loads without it, a nested
  *   `events` that is no handler map stays, and the ADR-0087 registration the
  *   upgrade path reads.
@@ -138,7 +141,7 @@ describe('§3 `events` inside `properties` is answered with the retirement', () 
     }
   });
 
-  it('takes a registered widget\'s own `events` input, and no conversion touches it there', () => {
+  it('takes the own `events` input of a widget registered under a type of its own, and no conversion touches it there', () => {
     const page = pageWith({ type: 'acme:heatmap', id: 'h1', properties: { events: { onCellClick: 'open_cell' } } });
     expect(PageSchema.safeParse(page).success).toBe(true);
     expect(applyConversionsToStoredItem('page', page)).toEqual(page);
