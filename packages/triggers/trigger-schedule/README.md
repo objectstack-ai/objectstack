@@ -105,10 +105,13 @@ is the deployment's sentence, which names `OS_AUTOMATION_SCHEDULED_WORK_ENABLED`
 Setting it also stops the pull jobs a person starts by hand on that kernel
 (`POST /api/v1/automation/_sync-run`); the deployment switch does not.
 
-## Error isolation
+## Failed runs
 
-A flow that throws during a scheduled run is logged and swallowed — it never
-crashes the job runner.
+A scheduled run that fails is a failed job run: the job handler rejects with the
+run's error, and the job service records the run `failed`, counts it and goes on
+to the next tick. The failed window can be run again with a plain `replay()`.
+A run that completes or pauses is a successful job run, and nothing is retried
+by itself.
 
 ## Time-relative trigger (`TimeRelativeTriggerPlugin`)
 
@@ -200,3 +203,5 @@ kernel
 The discovery query runs as a system operation (RLS-bypassing — a background
 sweep sees all rows), is capped at `maxRecords` per tick (logged when it
 clamps), and isolates per-record failures so one bad row never aborts the sweep.
+A sweep in which a record failed is a failed job run whose error says how many
+records failed and why the first one did.
