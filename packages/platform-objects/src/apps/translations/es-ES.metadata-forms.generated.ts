@@ -3213,7 +3213,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "Aspectos básicos",
-        description: "Identidad del flujo y cómo se inicia."
+        description: "Cómo se llama el flujo y para qué sirve."
       },
       canvas: {
         label: "Lienzo",

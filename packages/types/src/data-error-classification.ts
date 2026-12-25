@@ -1190,6 +1190,11 @@ function structuredCodeAnswer(
             body: {
                 error: armSentence(error) ?? 'Validation failed',
                 code: 'VALIDATION_FAILED',
+                // [#44987] The author's half of a refusal whose `error` is the
+                // caller's, as on the `DELETE_RESTRICTED` arm above.
+                ...(typeof error?.developerMessage === 'string' && error.developerMessage.length > 0
+                    ? { developerMessage: error.developerMessage }
+                    : {}),
                 fields: Array.isArray(error?.fields) ? error.fields : [],
                 ...(object ? { object } : {}),
             },
