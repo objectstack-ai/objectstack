@@ -203,7 +203,7 @@ describe('a bulk action that empties an object list page (objectstack#44673)', (
     const read = 'grouping' in view ? queryGroupHeaders : find;
     read.mockRejectedValueOnce(refusal);
     await changed();
-    expect(await screen.findByTestId('list-error-state')).toHaveTextContent('The server stopped.');
+    await waitFor(() => expect(screen.getByTestId('list-error-state')).toHaveTextContent('The server stopped.'));
     resultStays(dialog);
 
     store.b3.status = 'draft';
