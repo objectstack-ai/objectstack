@@ -145,7 +145,7 @@ async function takeSqliteWriteLock(sql: string, object: string, trx: Knex.Transa
  * `transaction`: without them there is no lock to skip.
  */
 export async function lockableWithoutWaiting(
-  this: Pick<CrudHost, 'backendStatementFault' | 'getBuilder' | 'knex' | 'rotationWriteTarget'>,
+  this: Pick<CrudHost, 'applyTenantScope' | 'backendStatementFault' | 'getBuilder' | 'knex' | 'rotationWriteTarget'>,
   object: string,
   options: DriverOptions,
 ): Promise<boolean> {
@@ -169,9 +169,10 @@ export async function lockableWithoutWaiting(
   if (dialect !== 'sqlite3') throw cannotSkipRefusal(object, dialect ?? 'this database');
 
   // A rotated object's own name is a view over its shards, which no delete takes.
-  const noRow = this.getBuilder(this.rotationWriteTarget(object) ?? object, options).whereRaw('0').delete();
+  const noRow = this.getBuilder(this.rotationWriteTarget(object) ?? object, options).whereRaw('0');
+  this.applyTenantScope(noRow, object, options);
   try {
-    return await takeSqliteWriteLock(noRow.toString(), object, trx);
+    return await takeSqliteWriteLock(noRow.delete().toString(), object, trx);
   } catch (error) {
     if ((error as { code?: unknown }).code === StandardErrorCode.enum.LOCK_CONFLICT) throw error;
     throw this.backendStatementFault(object, error);
