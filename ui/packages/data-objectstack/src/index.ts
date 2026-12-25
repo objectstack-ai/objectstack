@@ -97,6 +97,7 @@ import {
   normalizeSchemaReferenceKeys,
   isApiAccessDeniedError,
   declaredUserMessage,
+  captureUpdateUndoVersions,
   type DatasetDrillRange,
 } from '@object-ui/core';
 import { MetadataCache } from './cache/MetadataCache';
@@ -3624,6 +3625,8 @@ function rowErrorFrom(id: string, err: unknown): BulkWriteRowError {
  * marked for the end user (`errors[].userMessage`), the entry's `userMessage`
  * holds them; of several reasons, an unmarked one reads as its message there.
  *
+ * An updated row carries its record, whose version goes into `versions`.
+ *
  * Shapes other than the response object keep their historical reading: a
  * bare array is a count of rows written, and no body (`deleteMany` used to
  * answer `void`) means every requested row was written.
@@ -3637,8 +3640,9 @@ function bulkWriteResultFrom(
   if (!res || typeof res !== 'object') return { succeeded: requested.length, errors: [] };
   const body = res as Partial<BatchUpdateResponse>;
   const errors: BulkWriteRowError[] = [];
+  const versions = new Map<string, string>();
   for (const row of Array.isArray(body.results) ? body.results : []) {
-    if (!row || row.success !== false) continue;
+    if (!row) continue;
     const id =
       typeof row.index === 'number' && requested[row.index] !== undefined
         ? requested[row.index]
@@ -3646,6 +3650,10 @@ function bulkWriteResultFrom(
           ? row.id
           : undefined;
     if (id === undefined) continue;
+    if (row.success !== false) {
+      if (verb === 'updated') keepVersion(versions, id, row.data);
+      continue;
+    }
     const text = (m: unknown): m is string => typeof m === 'string' && m.trim() !== '';
     const refusals = row.errors ?? [];
     const reasons = refusals.map((e) => e?.message).filter(text);
@@ -3658,7 +3666,18 @@ function bulkWriteResultFrom(
   }
   const succeeded =
     typeof body.succeeded === 'number' ? body.succeeded : requested.length - errors.length;
-  return { succeeded, errors };
+  return { succeeded, errors, ...versionsMember(versions) };
+}
+
+/** Note the version a write left a record at, where its answer carries one. */
+function keepVersion(versions: Map<string, string>, id: string, record: unknown): void {
+  const { version } = captureUpdateUndoVersions(undefined, record);
+  if (version) versions.set(id, version);
+}
+
+/** `versions` as a {@link BulkWriteResult} member, left out when none is known. */
+function versionsMember(versions: ReadonlyMap<string, string>): Pick<BulkWriteResult, 'versions'> {
+  return versions.size > 0 ? { versions: Object.fromEntries(versions) } : {};
 }
 
 /**
@@ -5329,16 +5348,18 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // kept under its own id with its own reason.
     let succeeded = 0;
     const errors: BulkWriteRowError[] = [];
+    const versions = new Map<string, string>();
     for (const id of strIds) {
       try {
-        await this.client.data.update<T>(resource, id, patch);
+        const written = await this.client.data.update<T>(resource, id, patch);
+        keepVersion(versions, id, written?.record);
         succeeded++;
       } catch (err) {
         // continueOnError semantics — the run goes on, the reason is kept.
         errors.push(rowErrorFrom(id, err));
       }
     }
-    return emitBulk({ succeeded, errors });
+    return emitBulk({ succeeded, errors, ...versionsMember(versions) });
   }
 
   /**

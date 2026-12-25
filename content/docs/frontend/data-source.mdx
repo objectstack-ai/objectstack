@@ -180,7 +180,7 @@ Data-aware plugins may also use optional methods such as `batchTransaction`, `bu
 
 ### Bulk writes: per-record results and one refresh per run
 
-`bulkUpdate` and `bulkDelete` resolve to either a plain count or a `BulkWriteResult`: the count plus one `{ id, error, userMessage? }` entry per record the server refused. `error` is the server's whole message; `userMessage` is set when the refusal carried words marked for the end user (`errors[].userMessage`), and a surface shows it in place of `error`. An adapter whose server reports per-row outcomes should return the `BulkWriteResult` (the `@object-ui/data-objectstack` adapter does, from the `results[].errors[]` of `updateMany` / `deleteMany`). An adapter that has only a count keeps returning the number. A caller handles both:
+`bulkUpdate` and `bulkDelete` resolve to either a plain count or a `BulkWriteResult`: the count plus one `{ id, error, userMessage? }` entry per record the server refused. `error` is the server's whole message; `userMessage` is set when the refusal carried words marked for the end user (`errors[].userMessage`), and a surface shows it in place of `error`. An adapter whose server reports per-row outcomes should return the `BulkWriteResult` (the `@object-ui/data-objectstack` adapter does, from the `results[].errors[]` of `updateMany` / `deleteMany`). `bulkUpdate` may also answer `versions`, the version each updated record ended at by record id; the grid's bulk Undo sends it as `ifMatch`, so a record changed since is not overwritten. An adapter that has only a count keeps returning the number. A caller handles both:
 
 ```typescript
 import type { DataSource } from '@object-ui/types';

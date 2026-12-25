@@ -1682,6 +1682,13 @@ export interface BulkWriteResult {
   succeeded: number;
   /** One entry per failed record, with its id and the server's reason. */
   errors: BulkWriteRowError[];
+  /**
+   * The version each updated record ended at, by record id: what a later
+   * `update(..., { ifMatch })` sends so that it is refused when the record has
+   * changed since. `bulkUpdate` only. A record whose version the server did not
+   * answer has no entry, and an adapter that knows none leaves the member out.
+   */
+  versions?: Record<string, string>;
 }
 
 /**
