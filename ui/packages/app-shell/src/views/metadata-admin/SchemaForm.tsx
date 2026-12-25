@@ -57,6 +57,7 @@ import {
 } from '@object-ui/components';
 import { usePredicateScope } from '@object-ui/react';
 import { resolveSectionGroupReferences } from '@object-ui/plugin-form/core';
+import { ChoicePrompt } from './ChoicePrompt.js';
 import { evaluatePredicate, buildPredicateCtx, visibleOptions } from './predicate.js';
 import { isUnsetFieldValue } from './storedValue.js';
 import type { CelRefusalRow } from './celRefusalWords.js';
@@ -2904,7 +2905,7 @@ function FieldControl({
         disabled={readOnly}
       >
         <SelectTrigger id={id} aria-labelledby={ariaLabelledBy} aria-required={ariaRequired}>
-          <SelectValue placeholder={t('engine.form.selectEllipsis', locale)} />
+          <SelectValue placeholder={<ChoicePrompt locale={locale} />} />
         </SelectTrigger>
         <SelectContent>
           {offerUnset && <EnumUnsetItem locale={locale} />}
@@ -2939,7 +2940,7 @@ function FieldControl({
         <SelectTrigger id={id} aria-labelledby={ariaLabelledBy} aria-required={ariaRequired}>
           <SelectValue
             placeholder={defaultInEffect == null
-              ? t('engine.form.selectEllipsis', locale)
+              ? <ChoicePrompt locale={locale} />
               : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(defaultInEffect), locale) })}
           />
         </SelectTrigger>

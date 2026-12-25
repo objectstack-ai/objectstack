@@ -3403,6 +3403,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Enabled",
         helpText: "Turn off to keep the job without running it."
       },
+      organization: {
+        label: "Organization",
+        helpText: "ID of the organization the job runs as. Required for an import when the deployment serves more than one organization; otherwise leave it blank."
+      },
       schedule: {
         label: "Schedule",
         helpText: "Choose how the job repeats, then fill in the boxes that choice shows."
@@ -3439,10 +3443,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "pull.mapping": {
         label: "Mapping",
         helpText: "Name of the mapping, in snake_case. It must read from a connector or a datasource; it sets which object the rows are written to and how."
-      },
-      organization: {
-        label: "Organization",
-        helpText: "ID of the organization the job runs as. Required for an import when the deployment serves more than one organization; otherwise leave it blank."
       },
       timeoutMs: {
         label: "Time limit (ms)",
@@ -3621,42 +3621,136 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   doc: {
     label: "Documentation",
     description: "A help page written in Markdown that a package ships or you write yourself",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the page is called, and how readers find it."
+      },
+      page: {
+        label: "Page",
+        description: "The text of the page, its translations, and its place in a book."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The title readers see. Blank: the page name."
       },
-      group: {
-        label: "Group"
-      },
-      tags: {
-        label: "Tags"
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case, also the page's address. It cannot be changed after the page is created."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "One line on what the page covers, shown in page lists."
+      },
+      order: {
+        label: "Order",
+        helpText: "Where the page comes in its group: lower numbers first, then by title."
+      },
+      tags: {
+        label: "Tags",
+        helpText: "A book group can gather its pages by tag: it then lists every page that has the tag."
+      },
+      group: {
+        label: "Group",
+        helpText: "Key of the book group this page belongs to. Leave it blank when the group already gathers the page by name or tag."
+      },
+      content: {
+        label: "Content",
+        helpText: "The text of the page, in Markdown."
+      },
+      translations: {
+        label: "Translations",
+        helpText: "The page in other languages, one entry per language, for example zh-CN. A reader whose language is missing sees the text above."
+      },
+      "translations.label": {
+        label: "Label",
+        helpText: "The title in this language."
+      },
+      "translations.description": {
+        label: "Description",
+        helpText: "The one-line description in this language."
+      },
+      "translations.content": {
+        label: "Content",
+        helpText: "The text of the page in this language, in Markdown."
       }
     }
   },
   book: {
     label: "Documentation Book",
     description: "A table of contents that groups help pages into ordered sections",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the book is called, and who can read it."
+      },
+      contents: {
+        label: "Table of contents",
+        description: "The groups readers see. Each group gathers its pages by name or tag, or takes them from a list you give."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The title readers see. Blank: the book name."
       },
-      audience: {
-        label: "Audience"
-      },
-      groups: {
-        label: "Groups"
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case. It cannot be changed after the book is created."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the book covers."
+      },
+      audience: {
+        label: "Audience",
+        helpText: "Who can read the book. Blank: everyone who is signed in. To limit it to one permission set or capability, set that in the book's source.",
+        options: {
+          org: "Everyone who is signed in",
+          public: "Anyone, without signing in"
+        }
+      },
+      slug: {
+        label: "Address",
+        helpText: "Last part of the book's web address. Blank: made from the name."
+      },
+      icon: {
+        label: "Icon",
+        helpText: "Shown beside the title."
+      },
+      order: {
+        label: "Order",
+        helpText: "Where the book comes in the list of books: lower numbers first."
+      },
+      groups: {
+        label: "Groups",
+        helpText: "One entry per group, in reading order."
+      },
+      "groups.label": {
+        label: "Label",
+        helpText: "Group title."
+      },
+      "groups.key": {
+        label: "Key",
+        helpText: "Short identifier in snake_case, unique in this book. A page can name it to join the group."
+      },
+      "groups.include": {
+        label: "Pages to gather",
+        helpText: "Page names to gather, where * stands for any text. For example, crm_guide_* gathers every page whose name starts with crm_guide_."
+      },
+      "groups.pages": {
+        label: "Pages in this order",
+        helpText: "Page names in the order to show them. When this list is filled in, the names above are not used."
+      },
+      "groups.order": {
+        label: "Order",
+        helpText: "Where the group comes in the book: lower numbers first. Blank: as listed here."
+      },
+      "groups.package": {
+        label: "Package",
+        helpText: "ID of the package to gather pages from. Blank: the book's own package."
       }
     }
   },
@@ -3952,7 +4046,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "trigger.condition": {
         label: "Condition",
-        helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). Leave empty to run on every such change."
+        helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). A new record has no previous: a condition that reads one of its fields starts no run for it. Leave empty to run on every such change."
       },
       guardrails: {
         label: "Guardrails",
