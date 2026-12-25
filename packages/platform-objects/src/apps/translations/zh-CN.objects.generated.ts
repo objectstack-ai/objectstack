@@ -1398,7 +1398,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主任职",
-        help: "当用户属于多个业务单元时，用于标记报表上的主业务单元。"
+        help: "此人的主业务单元，每人在一个组织内最多一个。此人在该组织加入的第一个业务单元就是主业务单元。在这里打开后，此人在该组织其他业务单元的这一项会自动关闭。"
       },
       effective_from: {
         label: "生效时间",

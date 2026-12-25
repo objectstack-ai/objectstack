@@ -1398,7 +1398,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主要割り当て",
-        help: "ユーザーが複数のビジネスユニットに所属する場合、レポーティングの正規ビジネスユニットをマークします。"
+        help: "この人の主となるビジネスユニットです。1 つの組織につき 1 人最大 1 つです。その組織で最初に所属したビジネスユニットが主になります。ここでオンにすると、同じ組織にあるこの人のほかのビジネスユニットではオフになります。"
       },
       effective_from: {
         label: "有効開始日",
