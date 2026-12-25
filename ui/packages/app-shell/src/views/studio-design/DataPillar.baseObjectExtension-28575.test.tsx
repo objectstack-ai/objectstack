@@ -35,7 +35,11 @@
  *    re-read on the assistant bus's pulse, and its field shows in the Form;
  *  - objectstack#39470: in a zh-CN console a base field's label is staged as
  *    the pair's zh-CN translation, written by the page's Save and dropped by
- *    its Cancel, and the extension's patch is left alone.
+ *    its Cancel, and the extension's patch is left alone;
+ *  - objectstack#44452: a platform object opened from the organization
+ *    customization package takes the extension alone: the header names no
+ *    base, the layout is read-only, and a shipped label is a patch of the
+ *    extension in a translated console too.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -574,6 +578,29 @@ describe('the object header says where a base object’s extension is saved (obj
   });
 });
 
+describe('a platform object extended in the organization customization package (objectstack#44452)', () => {
+  const organization = { organization: true } as const;
+
+  it('Add field saves the extension, and the header says which package holds it, not a base’s customizations', async () => {
+    await renderBase(organization);
+    await openForm();
+    await addFromFormToolbar('Region');
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(extensionSaves()[0][2]).toStrictEqual({ extend: OBJECT, fields: { region__c: { type: 'text', label: 'Region' } } });
+    expect(extensionSaves()[0][3]).toMatchObject({ mode: 'draft', packageId: PAIR });
+    expect(await screen.findByTestId('data-object-saved-to-environment')).toHaveTextContent(PAIR);
+    expect(screen.queryByTestId('data-object-saved-to')).toBeNull();
+  });
+
+  it('the layout is read-only: a shipped field is a read-only card, and nothing asks for a layout', async () => {
+    await renderBase(organization);
+    await openForm();
+    expect(screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAriaReadOnly', 'en', { label: 'Industry' }))).toHaveLength(1);
+    expect(screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'en', { label: 'Industry' }))).toEqual([]);
+  });
+});
+
 describe('a base object follows an extension draft the copilot writes (objectstack#32610)', () => {
   it('the pair\'s extension is re-read on the pulse, and its field shows in the Form', async () => {
     await renderBase();
@@ -843,7 +870,7 @@ describe('the Validations tab of an installed object writes the customer’s rul
 
 describe('a base field renamed in a translated console is the pair translation, saved by the page Save (objectstack#39470)', () => {
   /** The base ships a zh-CN translation of `name`; the console reads zh-CN; the deployment authors in en. */
-  async function renderZh() {
+  async function renderZh(over: Partial<StudioBaseCustomization> = {}, shown = '客户名称') {
     srv.locales = { codes: ['en', 'zh-CN'], defaultLocale: 'en', sourceLocale: 'en' };
     const instance = createI18n({
       defaultLanguage: 'zh-CN',
@@ -853,7 +880,7 @@ describe('a base field renamed in a translated console is the pair translation, 
     render(
       <I18nProvider instance={instance}>
         <StudioSaveHarness><MemoryRouter initialEntries={[`/studio/${BASE}/data`]}>
-          <DataPillar objectName={OBJECT} packageId={BASE} readOnly customization={customizationOf()} />
+          <DataPillar objectName={OBJECT} packageId={BASE} readOnly customization={customizationOf(over)} />
         </MemoryRouter></StudioSaveHarness>
       </I18nProvider>,
     );
@@ -864,11 +891,13 @@ describe('a base field renamed in a translated console is the pair translation, 
     const cards = [
       ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'zh-CN', { label: '客户名称' })),
       ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'zh-CN', { label: 'Account Name' })),
+      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAriaReadOnly', 'zh-CN', { label: '客户名称' })),
+      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAriaReadOnly', 'zh-CN', { label: 'Account Name' })),
     ];
     await userEvent.click(cards[0]!);
     const inspector = await screen.findByTestId('data-field-inspector');
     const label = within(inspector).getByTestId('field-label-input');
-    await waitFor(() => expect(label).toHaveValue('客户名称'), { timeout: 8000 });
+    await waitFor(() => expect(label).toHaveValue(shown), { timeout: 8000 });
     return label;
   }
 
@@ -906,5 +935,14 @@ describe('a base field renamed in a translated console is the pair translation, 
     await waitFor(() => expect(screen.queryByTestId('studio-save')).toBeNull(), { timeout: 8000 });
     expect(translationSaves()).toEqual([]);
     expect(extensionSaves()).toEqual([]);
+  });
+
+  it('objectstack#44452 — the organization customization package takes no translation: the label itself is patched', async () => {
+    const label = await renderZh({ organization: true }, 'Account Name');
+    await userEvent.type(label, ' 2');
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(extensionSaves()[0]![2]).toStrictEqual({ extend: OBJECT, fieldPatches: { name: { label: 'Account Name 2' } } });
+    expect(translationSaves()).toEqual([]);
   });
 });
