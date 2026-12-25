@@ -312,6 +312,46 @@ describe('runPerPackageAuthoringRules — a name the artifact holds outside the 
     expect(refusals(second)).toEqual(['object-reference-unknown']);
   });
 
+  // [#44696] A container that names its object only in its `listViews` binds to it, so its lists are
+  // names to resolve against wherever it sits. In each pair the right stack was refused, and the
+  // misspelt one passed, while the rules were handed that container as written.
+  const boundByLists = (...keys: string[]) => ({ listViews: lists('pp_order', ...keys).listViews });
+  const ordersAndDesk = (orders: Rec, desk: Rec, top: Rec = {}): Rec => ({
+    manifest: manifest('app'),
+    ...top,
+    packages: [{ manifest: { ...manifest('orders'), ...orders } }, { manifest: { ...manifest('desk'), ...desk } }],
+  });
+
+  it('knows the lists of a sibling\'s container that names its object only in them', () => {
+    const orders = { objects: [order()], views: [boundByLists('mine')] };
+    expect(refusals(ordersAndDesk(orders, { views: [lists('pp_order', 'extra')], apps: opens('mine') }))).toEqual([]);
+    // The top level's own `views` keep the bodies' out of the run over the whole stack.
+    const top = { objects: [order('pp_other')], views: [lists('pp_other', 'top')] };
+    expect(run(ordersAndDesk(orders, { apps: opens('mine') }, top)).errors).toEqual([]);
+    expect(refusals(ordersAndDesk(orders, { apps: opens('mnie') }, top))).toEqual(['view-ref-nav-view-missing']);
+  });
+
+  it('knows them for a menu entry of the top level, in the run over the whole stack', () => {
+    const top = (viewName: string) => ({
+      objects: [{ ...order(), listViews: lists('pp_order', 'extra').listViews }, order('pp_other')],
+      views: [lists('pp_other', 'top')],
+      apps: opens(viewName),
+    });
+    const stack = (viewName: string) => ordersAndDesk({ views: [boundByLists('mine')] }, {}, top(viewName));
+    expect(run(stack('mine')).errors).toEqual([]);
+    expect(refusals(stack('mnie'))).toEqual(['view-ref-nav-view-missing']);
+  });
+
+  it('knows the lists of a top-level container that names its object only in them', () => {
+    const nested = { objects: [{ ...order(), listViews: lists('pp_order', 'extra').listViews }] };
+    const top = { views: [boundByLists('mine')] };
+    expect(run(ordersAndDesk(nested, { apps: opens('mine') }, top)).errors).toEqual([]);
+    // The top level's own `apps` keep the bodies' out of the run over the whole stack.
+    const topApps = { ...top, apps: [{ name: 'pp_top', label: 'Top', navigation: [] }] };
+    expect(run(ordersAndDesk({ objects: [order()] }, { apps: opens('mine') }, topApps)).errors).toEqual([]);
+    expect(refusals(ordersAndDesk({ objects: [order()] }, { apps: opens('mnie') }, topApps))).toEqual(['view-ref-nav-view-missing']);
+  });
+
   // What this reading refuses and the run over `packages[]` alone did not. Each was silent or a
   // warning only where the top level has a collection of its own, which keeps the bodies' out of the
   // run over the whole stack.

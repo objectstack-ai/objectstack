@@ -353,7 +353,7 @@ function shapeKeys(schema: unknown, name: string): string[] {
  *
  * A stack whose top level still carries its collections — every stack the
  * platform emits today — is returned UNCHANGED, by identity: the fold only ever
- * fills keys that are absent. One entry then states a binding it left to its
+ * fills keys that are absent. A container then states the binding it left to its
  * `listViews` ({@link stateViewContainerObjects}).
  */
 export function authoringRuleUnionStack<T extends Bag>(stack: T): T {
@@ -388,7 +388,8 @@ export function authoringRuleUnionStack<T extends Bag>(stack: T): T {
 /**
  * The stack with each view container that binds ONLY through its `listViews`
  * carrying the object they read as its own `object`
- * (`deriveViewContainerObject`, the boot's own derivation).
+ * (`deriveViewContainerObject`, the boot's own derivation): in the stack's own
+ * `views`, and in the `views` of every entry of `packages[]`.
  *
  * The rules read a container's object from the keys an author may write it in,
  * and `listViews` is not one of them. With it stated, the rules judge the
@@ -399,6 +400,11 @@ export function authoringRuleUnionStack<T extends Bag>(stack: T): T {
  * bound to a misspelt name registers without a word at boot and serves its
  * views to no object. That rule's own ladder admits a platform object.
  *
+ * `packages[]` is what a rule resolves a name against and never judges, so
+ * there a stated container only makes its lists known: to a package that opens a
+ * list a sibling, or the top level, gives the object, and to the run over the
+ * whole stack where a `views` of the top level's own keeps the bodies' out.
+ *
  * Every other container is passed as written, and a stack with none of these is
  * returned by identity.
  *
@@ -406,9 +412,24 @@ export function authoringRuleUnionStack<T extends Bag>(stack: T): T {
  * the rules one package body at a time and never passes through the fold.
  */
 export function stateViewContainerObjects<T extends Bag>(stack: T): T {
-  if (!Array.isArray(stack.views)) return stack;
+  const views = statedViews(stack.views);
   let stated = false;
-  const views = stack.views.map((entry: unknown) => {
+  const packages = Array.isArray(stack.packages) && stack.packages.map((entry: unknown) => {
+    const manifest = asBag(asBag(entry)?.manifest);
+    const bodyViews = statedViews(manifest?.views);
+    if (!bodyViews) return entry;
+    stated = true;
+    return { ...(entry as Bag), manifest: { ...manifest, views: bodyViews } };
+  });
+  if (!views && !stated) return stack;
+  return { ...stack, ...(views ? { views } : {}), ...(stated ? { packages } : {}) };
+}
+
+/** The entries of one `views` collection with each such container stated, or `undefined` when it holds none. */
+function statedViews(entries: unknown): unknown[] | undefined {
+  if (!Array.isArray(entries)) return undefined;
+  let stated = false;
+  const views = entries.map((entry: unknown) => {
     if (!isAggregatedViewContainer(entry)) return entry;
     if (deriveViewContainerObject({ ...(entry as Bag), listViews: undefined }) !== undefined) return entry;
     const object = deriveViewContainerObject(entry);
@@ -416,7 +437,7 @@ export function stateViewContainerObjects<T extends Bag>(stack: T): T {
     stated = true;
     return { ...(entry as Bag), object };
   });
-  return stated ? { ...stack, views } : stack;
+  return stated ? views : undefined;
 }
 
 /**
