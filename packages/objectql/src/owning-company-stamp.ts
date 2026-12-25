@@ -53,6 +53,15 @@
  * organization either. A unit of another organization is never read, so it
  * answers exactly as a unit that does not exist.
  *
+ * ## A unit deleted while the record is saved
+ *
+ * The company a caller names on a create is held until the record is committed,
+ * as every link the caller names is (`reference-row-lock.ts`): one deleted
+ * meanwhile is refused as a missing unit. A company derived here is not held,
+ * nor is one a system write names, as with any link the platform fills. Where its unit is
+ * deleted between the read and the commit, the mark names a unit that is gone:
+ * it answers nothing for the next record, and no permission reads it.
+ *
  * ## On which objects
  *
  * An object with an owning person whose column is the platform's own and has

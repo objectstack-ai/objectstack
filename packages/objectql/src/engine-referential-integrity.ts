@@ -546,7 +546,7 @@ function suppliedTenantColumnKeptOnCreate(
  * caller's value. A row holding another value than the caller's was written by
  * a hook, which is not the caller's to answer for.
  */
-function suppliedOwningCompanyKeptOnCreate(
+export function suppliedOwningCompanyKeptOnCreate(
   schema: unknown,
   name: string,
   data: Record<string, unknown>,
