@@ -397,7 +397,7 @@ export class ProtocolPackageMoveInFacet {
 
         // [#40333, ADR-0146 D3 merge question 18] The type gate, per item,
         // before any write: the organization customization package takes
-        // positions, permission sets and views only. Judged here rather than left to
+        // positions, permission sets, views and object extensions only. Judged here rather than left to
         // each item's save, which would refuse only after the loose row was
         // deleted (and the move then undone). See
         // `organizationCustomizationTypeRefusal`.

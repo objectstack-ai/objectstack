@@ -98,7 +98,7 @@ function gateOf(schemaOf: SchemaOf, object: string): ObjectGate | null {
  * Every column a filter READS: each condition key's head and every `{ $field }`
  * comparand's head, at any depth, combinators and operator bags descended.
  */
-function collectFilterReads(root: unknown, out: Set<string>): void {
+export function collectFilterReads(root: unknown, out: Set<string>): void {
   const seenAsCondition = new WeakSet<object>();
   const seenAsComparand = new WeakSet<object>();
   const pending: Array<{ node: unknown; condition: boolean }> = [{ node: root, condition: true }];

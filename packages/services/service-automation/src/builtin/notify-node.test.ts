@@ -584,7 +584,7 @@ describe('notify in a stored flow: which package its email template resolves fro
     /** Run `notify_flow`, a flow `flowPackage` stores (`null`: of no package), beside the holders of `welcome`. */
     async function recorded(
         holders: ReadonlyArray<string | null>,
-        opts: { flowPackage?: string | null; config?: Record<string, unknown>; disabled?: string; shippedBy?: string } = {},
+        opts: { flowPackage?: string | null; config?: Record<string, unknown>; disabled?: string; shippedBy?: string; overriddenBy?: string } = {},
     ): Promise<unknown> {
         const registry = new SchemaRegistry();
         registry.logLevel = 'silent';
@@ -592,6 +592,11 @@ describe('notify in a stored flow: which package its email template resolves fro
             registry.installPackage({
                 id, name: id, version: '1.0.0', type: 'app', namespace: id.split('.')[1],
                 ...(id === OWN ? { dependencies: { [BASE]: '^1.0.0', [BASE_COPY]: '^1.0.0' } } : {}),
+            } as never, 'authored');
+        }
+        if (opts.overriddenBy) {
+            registry.installPackage({
+                id: opts.overriddenBy, name: opts.overriddenBy, version: '1.0.0', type: 'app', namespace: 'own_custom', dependencies: { [OWN]: '^1.0.0' },
             } as never, 'authored');
         }
         for (const id of holders) {
@@ -614,7 +619,9 @@ describe('notify in a stored flow: which package its email template resolves fro
         registerNotifyNode(engine, ctx);
         engine.setFlowNameResolver(flowNameResolver(ctx));
         if (opts.shippedBy) engine.setPackagedFlowSource((name) => (name === FLOW ? opts.shippedBy : undefined));
-        engine.registerFlow(FLOW, definition, { source: 'runtime', ...(flowPackage === null ? {} : { packageId: flowPackage }) } as never);
+        engine.registerFlow(FLOW, definition, (opts.overriddenBy
+            ? { source: 'override', packageId: opts.overriddenBy }
+            : { source: 'runtime', ...(flowPackage === null ? {} : { packageId: flowPackage }) }) as never);
         const result = await engine.execute(FLOW);
         expect(result.success, String(result.error)).toBe(true);
         expect(messaging.emitted).toHaveLength(1);
@@ -657,6 +664,15 @@ describe('notify in a stored flow: which package its email template resolves fro
 
     it('CONTROL: an environment override of a packaged flow names none, beside two holders too', async () => {
         expect(await recorded([OWN, COPY], { shippedBy: OWN })).toBeUndefined();
+    });
+
+    it('[#44110] a declared override of a packaged flow: its `.custom` package, which reaches the base\'s template', async () => {
+        const customized = { shippedBy: OWN, overriddenBy: `${OWN}.custom` };
+        expect(await recorded([OWN, FAR], customized)).toBe(`${OWN}.custom`);
+        expect(await recorded([OWN], customized)).toBe(`${OWN}.custom`);
+        // Out of its package's reach, or the environment's: none, as before.
+        expect(await recorded([FAR], customized)).toBeUndefined();
+        expect(await recorded([null], customized)).toBeUndefined();
     });
 
     it('a template named in the literal payload is read alike, and an authored caller key is dropped', async () => {

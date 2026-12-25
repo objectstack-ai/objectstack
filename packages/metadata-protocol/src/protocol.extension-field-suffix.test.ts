@@ -49,6 +49,8 @@ import { judgeExtensionFieldSuffix } from './protocol-extension-field-suffix.js'
 const BOUND = 'app.probe-bound';
 /** {@link BOUND}'s paired customization package. */
 const PAIR = 'app.probe-bound.custom';
+/** The deployment's own package, which extends as a pair does (#44447). */
+const ORG = 'com.objectstack.organization-customization';
 
 /**
  * [#26708] The packages this file's saves name, installed: a save naming a
@@ -361,6 +363,14 @@ describe('[ADR-0146 D10] judgeExtensionFieldSuffix — the two cases', () => {
             "Extension field 'region' on object 'crm_account' in package 'com.acme.crm.custom': name it `region__c`, or "
             + "change a base field's display properties in the extension's patch (`fieldPatches`).",
         );
+    });
+
+    it('the organization customization package is judged as a pair is (#44447)', () => {
+        const judge = (field: string) => judgeExtensionFieldSuffix({
+            packageId: ORG, objectExtensions: [{ extend: 'sys_user', fields: { [field]: { type: 'text' } } }],
+        }).map((r) => [r.rule, r.path]);
+        expect(judge('employee_number')).toEqual([['unsuffixed_in_pair', 'objectExtensions[0].fields.employee_number']]);
+        expect(judge('employee_number__c')).toEqual([]);
     });
 
     it('a `.custom` extension field `region__c` is admitted, and a vendor extension\'s plain field is admitted', () => {

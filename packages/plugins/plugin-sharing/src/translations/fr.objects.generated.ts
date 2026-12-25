@@ -176,8 +176,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       package_id: {
-        label: "Package",
-        help: "The app a rule that came with an app belongs to. Filled in by the platform; empty for rules created here."
+        label: "Application d’origine",
+        help: "L’application à laquelle appartient une règle fournie avec une application. Renseigné par la plateforme ; vide pour les règles créées ici."
       },
       customized: {
         label: "Personnalisée",
@@ -340,8 +340,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "Le nom de la file d’attente à laquelle appartient ce membre."
       },
       queue_package: {
-        label: "Queue Package",
-        help: "The app the queue comes from. Filled in by the platform; empty for queues created here."
+        label: "Application de la file d’attente",
+        help: "L’application dont provient la file d’attente. Renseigné par la plateforme ; vide pour les files d’attente créées ici."
       },
       recipient_type: {
         label: "Type de membre",
@@ -468,21 +468,21 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_backfill: {
-    label: "Sharing Rule Backfill",
-    pluralLabel: "Sharing Rule Backfills",
-    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    label: "Octroi rétroactif d’une règle de partage",
+    pluralLabel: "Octrois rétroactifs des règles de partage",
+    description: "La version de chaque règle de partage déclarée dont les accès ont été accordés rétroactivement.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The name of the declared sharing rule."
+        label: "Règle de partage",
+        help: "Le nom de la règle de partage déclarée."
       },
       version: {
         label: "Version",
-        help: "The hash of the declaration the backfill completed for."
+        help: "L’empreinte de la déclaration pour laquelle l’octroi rétroactif est terminé."
       },
       completed_at: {
-        label: "Completed At",
-        help: "When the backfill for this version completed."
+        label: "Terminé le",
+        help: "Moment où l’octroi rétroactif de cette version s’est terminé."
       }
     }
   },

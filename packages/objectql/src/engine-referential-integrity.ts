@@ -59,6 +59,7 @@ import { DatasourceUnavailableError } from './driver-connect-errors.js';
 import { ValidationError, buildFieldError } from './validation/record-validator.js';
 import { staticReadonlyInsertSubject } from './validation/rule-validator.js';
 import { servedAsStored } from './engine-top-level.js';
+import { treeParentGuard } from './tree-parent-cycle.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -295,6 +296,16 @@ export async function assertReferencesResolve(
   storedRows?: StoredReferenceRows,
   wallJudgesOrganization?: boolean,
 ): Promise<void> {
+  // [#43730] An update's new `tree` parent must not put a record under itself.
+  // Ahead of the system exit below, because a system write is judged too. An
+  // insert has no stored rows and is judged by its own batch (`engine-insert.ts`).
+  if (storedRows) {
+    const treeParents = treeParentGuard(schema, (object, query) => this.find(object, query), context, msgCtx as any);
+    if (treeParents && data && treeParents.sets(data)) {
+      const rows = (await storedRows() ?? []).filter(isRow);
+      await treeParents.judge(data, rows.map((stored) => ({ id: stored.id, stored })));
+    }
+  }
   // [#28881] A system caller is exempt, except a flow run's elevated write:
   // its elevation is for authorization, and it keeps this check (see
   // `keepsFlowWriteReferenceCheck`, @objectstack/core).
@@ -623,6 +634,27 @@ function storedReferenceIds(value: unknown): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const m of members) if (typeof m === 'string' || typeof m === 'number') ids.add(String(m));
   return ids;
+}
+
+/**
+ * The payload whose references {@link assertReferencesResolve} judges, for the
+ * engine's own referential write to one link that holds several records
+ * (`OperationContext.referentialClear`): of that link, only the members
+ * `stored` does not hold. The clear writes the remaining members back and a
+ * restore's re-link writes them beside the restored one, and neither asks a
+ * right on the holder (ruling record 8033782226), so those members are not
+ * asked of the caller's read either. A member that was not stored, and every
+ * other field, is judged as on any update.
+ */
+export function referencesBesideStoredMembers(
+  data: Record<string, unknown>,
+  stored: Readonly<Record<string, unknown>> | null | undefined,
+  field: string | undefined,
+): Record<string, unknown> {
+  const members = field === undefined ? undefined : data[field];
+  if (field === undefined || !Array.isArray(members)) return data;
+  const held = storedReferenceIds(stored?.[field]);
+  return { ...data, [field]: members.filter((member) => !held.has(String(member))) };
 }
 
 /**

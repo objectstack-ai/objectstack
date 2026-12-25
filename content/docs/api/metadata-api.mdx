@@ -86,10 +86,10 @@ package's row. Only the platform's own writes keep a named exemption: customizin
 item a kernel package ships, the external-datasource import, the stored-metadata
 migrations, and platform registration at boot.
 
-**The organization customization package takes positions, permission sets and views only**.
+**The organization customization package takes positions, permission sets, views and object extensions only**.
 `com.objectstack.organization-customization` is the deployment's one package for the
-positions and permission sets an administrator creates, and for shared views of the
-platform's own objects (its ensure door,
+positions and permission sets an administrator creates, and for shared views and added
+fields of the platform's own objects (its ensure door,
 `POST /packages/ensure-organization-customization`, is under Package Management below). A
 save, draft save or publish of any other type into it is refused
 `422 WRITABLE_PACKAGE_REQUIRED`, and the sentence names the types it takes; nothing is
@@ -101,7 +101,15 @@ reverts through it) lists such an item under `failed[]` with that code, leaves i
 and still restores the commit's other items. An item of another type already in the package
 can still be deleted. When a create naming no package is refused, the sentence names this
 package only for a type it takes: first for a position or a permission set, in its
-ordinary place for a view.
+ordinary place for a view or an object extension.
+
+An `object_extension` in this package adds to `sys_user` or `sys_organization`, and to no
+other object. It takes what the paired package of an installed app takes: any field type, a
+required field, validation rules and `fieldPatches`. The names of its fields and rules end
+in `__c`. A setting that would stop people from signing up, such as `required: true` with no
+default, is refused `400 VALIDATION_ERROR` at the save, as a draft too
+([the settings](/docs/data-modeling/object-extensions#fields-on-the-sign-in-tables)). One that
+may stop only some people is saved, and `advisories` names it.
 
 A view in this package follows the rules of a view in any package. At publish its object
 must be in the package's dependency closure, and this package declares no dependency: a view
@@ -247,9 +255,9 @@ may call it.
 **Response**: `{ packageId: "com.objectstack.organization-customization", namespace: "org_customization", created: true, writable: true }`
 
 Its row on `GET /packages` and `GET /packages/:id` serves `writable: true`,
-`disableable: false`, `uninstallable: false` and `admittedTypes: ["position", "permission", "view"]`,
-the types it takes; no other row carries `admittedTypes`. Read those verdicts from the row,
-never from the id. The package is never disabled (`PATCH /packages/:id/disable`), never
+`disableable: false`, `uninstallable: false` and
+`admittedTypes: ["position", "permission", "view", "object_extension"]`, the types it takes;
+no other row carries `admittedTypes`. Read those verdicts from the row, never from the id. The package is never disabled (`PATCH /packages/:id/disable`), never
 uninstalled (`DELETE /packages/:id`), never the source of `POST /packages/:id/duplicate`,
 and its manifest is never edited (`PATCH /packages/:id`, or a `POST /packages` overwrite):
 each is refused `409 RESOURCE_CONFLICT` naming the package, and nothing changes. Enabling it
