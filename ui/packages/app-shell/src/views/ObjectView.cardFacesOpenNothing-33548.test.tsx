@@ -74,6 +74,9 @@ vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
 // `ObjectView` reaches a dynamic `import('@objectstack/lint')`: pay its load at
 // collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 // Registers the real `object-kanban` renderer, the one `ListView` mounts, and
 // loads the board's lazy chunk at module scope.
 import '@object-ui/plugin-kanban';
