@@ -67,7 +67,7 @@ const onCardMove = (cardId: string, fromCol: string, toCol: string, index: numbe
   operation set and the caller's **update** grant); without it the cards are
   not movable. With no permission provider mounted it reads open.
 - **Column limits** (WIP limits)
-- **Column totals**: a kanban view's `summarizeField` sums that field over each column's loaded cards in the column header, beside the count (with the count's `+` when the fetch window is full)
+- **Column totals**: a kanban view's `summarizeField` sums that field over each column's loaded cards in the column header, beside the count (with the count's `+` when the fetch window is full). Over a quantity or amount whose unit or currency each record names (`unitMode: 'record'`, `currencyMode: 'record'`), a column of one unit totals in that unit, and a column of more than one, or with a value that names no unit, shows no total, as a list's footer shows none. The statistic at a column's foot (`summary`) follows the same rule
 - **Swimlanes**: `swimlaneField`, or else the first `grouping.fields` entry, splits the board into rows. The `grouping.fields` entry that names the swimlane field also gives the swimlanes their text: its `label` is drawn beside each swimlane's title, and its `nullLabel` titles the swimlane of cards with no value (default "Uncategorized")
 - **Card badges** for status/priority
 - **Keyboard navigation**

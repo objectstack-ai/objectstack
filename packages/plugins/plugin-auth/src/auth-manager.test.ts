@@ -1151,6 +1151,21 @@ describe('AuthManager', () => {
       expect(String(err?.body?.message)).toMatch(/requires the delegated-administration runtime/);
     });
 
+    it('a unit with no position is judged at issuance and applied on acceptance', async () => {
+      const assertIssuable = vi.fn(async () => {});
+      const apply = vi.fn(async () => ({ created: 0, skipped: 0 }));
+      const { hooks, warnSpy } = await bootWithPlacement({ assertIssuable, apply });
+      warnSpy.mockRestore();
+      const { positions: _positions, ...invitation } = PLACEMENT_INVITE;
+      const intent = { businessUnitId: 'bu_plant_a', positions: [] };
+
+      await hooks.beforeCreateInvitation({ invitation, inviter: { id: 'u_issuer' }, organization: { id: 'org-42' } });
+      expect(assertIssuable).toHaveBeenCalledWith(expect.objectContaining({ intent, actorUserId: 'u_issuer' }));
+
+      await hooks.afterAcceptInvitation({ invitation, user: { id: 'u-3' }, organization: { id: 'org-42' } });
+      expect(apply).toHaveBeenCalledWith(expect.objectContaining({ intent, userId: 'u-3' }));
+    });
+
     it('issuance: an ordinary invitation (no placement) never consults the gate', async () => {
       const assertIssuable = vi.fn(async () => {});
       const { hooks, warnSpy } = await bootWithPlacement({ assertIssuable, apply: vi.fn() });
@@ -1186,10 +1201,10 @@ describe('AuthManager', () => {
       });
     });
 
-    it('acceptance: a placement failure keeps the membership and still fires the host seam', async () => {
-      const apply = vi.fn(async () => {
-        throw new Error('bu vanished');
-      });
+    it.each([
+      ['a write that fails', { assertIssuable: vi.fn(), apply: vi.fn(async () => { throw new Error('bu vanished'); }) }, 'bu vanished'],
+      ['no placement runtime any more', undefined, 'this deployment has no delegated-administration runtime to write it'],
+    ])('acceptance: %s keeps the membership, is one error, and still fires the host seam', async (_case, placement, reason) => {
       const onInvitationAccepted = vi.fn();
       let capturedConfig: any;
       (betterAuth as any).mockImplementation((config: any) => {
@@ -1197,11 +1212,12 @@ describe('AuthManager', () => {
         return { handler: vi.fn(), api: {} };
       });
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const manager = new AuthManager({
         secret: 'test-secret-at-least-32-chars-long',
         baseUrl: 'http://localhost:3000',
         plugins: { organization: true },
-        invitationPlacement: async () => ({ assertIssuable: vi.fn(), apply }) as never,
+        invitationPlacement: async () => placement as never,
         onInvitationAccepted,
       });
       await manager.getAuthInstance();
@@ -1216,9 +1232,15 @@ describe('AuthManager', () => {
         }),
       ).resolves.toBeUndefined();
 
-      expect(
-        warnSpy.mock.calls.some((c) => String(c[0]).includes('invitation placement failed')),
-      ).toBe(true);
+      const reported = errorSpy.mock.calls.filter((c) => String(c[0]).includes('invitation placement failed'));
+      // The first line says what is missing and what to do about it.
+      expect(reported).toEqual([
+        [
+          expect.stringMatching(/joined the organization.*nothing retries it.*Fix: see `reason`.*add by hand what is missing.*refused, do not write it/),
+          { invitationId: 'inv-1', userId: 'u-3', businessUnitId: 'bu_plant_a', reason },
+        ],
+      ]);
+      errorSpy.mockRestore();
       warnSpy.mockRestore();
       // The host seam is independent of placement — it still runs.
       expect(onInvitationAccepted).toHaveBeenCalledTimes(1);

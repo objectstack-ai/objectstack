@@ -133,6 +133,10 @@ export {
 } from './locales/registry.js';
 export { default as en } from './locales/en.js';
 
+// Copy the server writes in several languages (an AI allowance notice and its
+// button): the one reader and the one pick, by the platform locale table.
+export { readServerCopy, serverCopyFor, type ServerCopy } from './serverCopy.js';
+
 // Formatting utilities
 export {
   formatDate,

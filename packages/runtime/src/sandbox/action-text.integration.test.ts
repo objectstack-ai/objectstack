@@ -25,15 +25,18 @@
  * lands on the activity row the action stored.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, bindHooksToEngine } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createMemoryI18n } from '@objectstack/core';
-import type { EngineQueryOptions } from '@objectstack/spec/data';
-import { actionBodyRunnerFactory } from './body-runner.js';
+import { SysOrganization } from '@objectstack/platform-objects/identity';
+import { SysPlatformSetting, SysPlatformSettingAudit, SysSetting, SysSettingAudit } from '@objectstack/platform-objects/system';
+import { SettingsService, builtinSettingsManifests } from '@objectstack/service-settings';
+import type { DataEngineInsertOptions, EngineQueryOptions } from '@objectstack/spec/data';
+import { actionBodyRunnerFactory, hookBodyRunnerFactory } from './body-runner.js';
 import { hookRefusalI18nReader } from './hook-refusal-catalogue.js';
 import { QuickJSScriptRunner } from './quickjs-runner.js';
 
@@ -273,4 +276,213 @@ describe('#34374 PR2 — a script action writes its declared text in the organiz
       /action 'send_email' asked for text 'email_subject'.*declared: none/,
     );
   }, 30000);
+});
+
+/**
+ * [#45011] A body that opens a transaction of its own and asks for a declared
+ * text inside it answers, also when every connection of the pool is taken by
+ * bodies doing the same.
+ *
+ * The Localization setting is read from the database, and the transaction a
+ * body opens is never published to the engine's ambient store, so a read made
+ * from inside it asks the pool for a second connection. SQLite has one
+ * connection, so one caller waited for itself; on PostgreSQL as many callers as
+ * the pool holds waited for each other. The language is therefore read before
+ * such a body starts.
+ *
+ * The REAL `SettingsService` over the engine's own tables here: the stand-in
+ * settings above touch no database and could not wait for a connection.
+ */
+const PG_URL = process.env.OS_TEST_POSTGRES_URL;
+const TX_DATABASES = PG_URL ? (['sqlite', 'pg'] as const) : (['sqlite'] as const);
+const TX_ORG = 'org_text_tx';
+const TX_POOL = 3;
+/** What a body that waits for a connection is stopped at; one that answers needs a small part of it. */
+const TX_TIMEOUT_MS = 8_000;
+const TX_BODY = `
+  await ctx.api.transaction(async (tx) => {
+    var line = await ctx.text('email_subject', { subject: SUBJECT });
+    await tx.object('${ACTIVITY.name}').insert({ subject: line });
+  });
+`;
+
+it.skipIf(PG_URL)('ctx.text inside ctx.api.transaction is not covered on PostgreSQL here: OS_TEST_POSTGRES_URL names no server', () => {});
+
+describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body opened, %s', (database) => {
+  let engine: ObjectQL;
+  let driver: SqlDriver;
+  let settings: SettingsService;
+  let dir: string;
+  let schema: string;
+  /** Set: the next Localization reads fail with it. */
+  let settingsFailure: Error | undefined;
+  /** Set: the Localization reads wait for it. */
+  let settingsHeld: Promise<void> | undefined;
+  /** The keys the settings service was asked for. */
+  let reads: string[];
+
+  const asAdmin = async (sql: string): Promise<void> => {
+    const admin = new SqlDriver({ client: 'pg', connection: PG_URL } as any);
+    try { await admin.getKnex().raw(sql, [schema]); } finally { await admin.disconnect(); }
+  };
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'os-45011-'));
+    schema = `text_tx_${process.pid}_${Date.now()}`;
+    if (database === 'pg') await asAdmin('create schema ??');
+    driver = database === 'pg'
+      ? new SqlDriver({ client: 'pg', connection: PG_URL, searchPath: [schema], pool: { min: 0, max: TX_POOL } } as any)
+      : new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'data.sqlite') }, useNullAsDefault: true });
+    engine = new ObjectQL();
+    engine.registerDriver(driver, true);
+    await engine.init();
+    for (const object of [CONTACT, ACTIVITY, SysOrganization, SysSetting, SysSettingAudit, SysPlatformSetting, SysPlatformSettingAudit]) {
+      engine.registry.registerObject(object as any, 'probe');
+    }
+    await engine.syncSchemas();
+    settings = new SettingsService({ engine: engine as any, env: {} });
+    settings.registerManifest(builtinSettingsManifests.find((m) => m.namespace === 'localization')!);
+    await settings.set('localization', 'locale', 'zh-CN', { tenantId: TX_ORG });
+    settingsFailure = undefined;
+    settingsHeld = undefined;
+    reads = [];
+  });
+
+  afterEach(async () => {
+    await engine.destroy();
+    if (database === 'pg') await asAdmin('drop schema ?? cascade');
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function options() {
+    const i18n = createMemoryI18n();
+    i18n.setDefaultLocale('en-US');
+    i18n.loadTranslations('zh-CN', { ...bundle(ZH), hooks: { [ACTION_NAME]: { texts: { email_subject: { message: ZH } } } } });
+    const door = {
+      get: async (...args: Parameters<SettingsService['get']>) => {
+        reads.push(args[1]);
+        // A read that sets off another would never end: stop it, and the count tells.
+        if (reads.length > 20) throw new Error('the settings read sets off itself');
+        await settingsHeld;
+        if (settingsFailure) throw settingsFailure;
+        return settings.get(...args);
+      },
+    };
+    const getService = (name: string): unknown => {
+      if (name === 'i18n') return i18n;
+      if (name === 'settings') return door;
+      throw new Error(`service '${name}' not registered`);
+    };
+    return { ql: engine, appId: 'probe', i18n: hookRefusalI18nReader({ getService: getService as never }), getService };
+  }
+
+  const executionContext = { userId: 'u_probe', tenantId: TX_ORG, timezone: 'UTC' };
+  const asCaller: DataEngineInsertOptions & EngineQueryOptions = { context: executionContext };
+
+  function action(source: string, capabilities = ['api.read', 'api.write', 'api.transaction']) {
+    const handler = actionBodyRunnerFactory(new QuickJSScriptRunner(), options())({
+      name: ACTION_NAME, type: 'script', objectName: CONTACT.name, object: CONTACT.name, texts: TEXTS,
+      body: { language: 'js', source, capabilities, timeoutMs: TX_TIMEOUT_MS },
+    })!;
+    return (subject: string): Promise<unknown> => handler({ params: { subject }, executionContext });
+  }
+
+  const subjects = async (): Promise<string[]> =>
+    ((await engine.find(ACTIVITY.name, SYSTEM_READ)) as any[]).map((row) => row.subject).sort();
+  const connectionsHeld = (): number => (driver.getKnex() as any).client.pool.numUsed();
+
+  it('one caller answers, in the organization\'s language', async () => {
+    await action(TX_BODY.replace('SUBJECT', 'input.subject'))('one');
+    expect(await subjects()).toEqual(['邮件：one']);
+    expect(connectionsHeld()).toBe(0);
+  }, 30_000);
+
+  it('one caller more than the pool holds: all of them answer', async () => {
+    const run = action(TX_BODY.replace('SUBJECT', 'input.subject'));
+    const callers = Array.from({ length: (database === 'pg' ? TX_POOL : 1) + 1 }, (_, i) => `c${i}`);
+    await Promise.all(callers.map((caller) => run(caller)));
+    expect(await subjects()).toEqual(callers.map((caller) => `邮件：${caller}`));
+    expect(connectionsHeld()).toBe(0);
+  }, 30_000);
+
+  /** Bind a hook body that declares the text. */
+  function bindHook(hook: Record<string, unknown>, source: string, capabilities: string[]): void {
+    engine.setDefaultBodyRunner(hookBodyRunnerFactory(new QuickJSScriptRunner(), options()));
+    bindHooksToEngine(engine, [{
+      name: ACTION_NAME, object: CONTACT.name, texts: TEXTS, ...hook,
+      body: { language: 'js', source, timeoutMs: TX_TIMEOUT_MS, capabilities },
+    } as any], { packageId: 'probe' });
+  }
+
+  it('a hook body that opens a transaction of its own answers: a read runs it in none', async () => {
+    await engine.insert(CONTACT.name, { name: 'seen' }, asCaller);
+    bindHook({ events: ['afterFind'] }, TX_BODY.replace('SUBJECT', "'read'"), ['api.read', 'api.write', 'api.transaction']);
+    await engine.find(CONTACT.name, asCaller);
+    expect(await subjects()).toEqual(['邮件：read']);
+  }, 30_000);
+
+  it('a hook whose time runs out while the language is read does not start its body', async () => {
+    await engine.insert(CONTACT.name, { name: 'seen' }, asCaller);
+    bindHook(
+      { events: ['afterFind'], onError: 'log', timeoutMs: 50 },
+      `await ctx.api.object('${ACTIVITY.name}').insert({ subject: 'late' });`,
+      ['api.read', 'api.write', 'api.transaction'],
+    );
+    let letGo!: () => void;
+    settingsHeld = new Promise((resolve) => { letGo = resolve; });
+    await engine.find(CONTACT.name, asCaller);
+    expect(reads).toEqual(['locale']);
+    letGo();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await subjects()).toEqual([]);
+  }, 30_000);
+
+  it('a hook body inside the transaction an action opened answers for every caller: it reads in that transaction', async () => {
+    // Not granted `api.transaction`, so its language is read when it asks.
+    bindHook({ events: ['beforeInsert'] }, `ctx.input.name = await ctx.text('email_subject', { subject: ctx.input.name });`, ['api.read']);
+    const run = action(`await ctx.api.transaction((tx) => tx.object('${CONTACT.name}').insert({ name: input.subject }));`);
+    const callers = Array.from({ length: (database === 'pg' ? TX_POOL : 1) + 1 }, (_, i) => `c${i}`);
+    await Promise.all(callers.map((caller) => run(caller)));
+    const contacts = (await engine.find(CONTACT.name, SYSTEM_READ)) as any[];
+    expect(contacts.map((row) => row.name).sort()).toEqual(callers.map((caller) => `邮件：${caller}`));
+  }, 30_000);
+
+  it('a hook on every object does not read the language under the settings read it fires on', async () => {
+    bindHook({ object: '*', events: ['beforeFind'] }, `if (ctx.never) await ctx.text('email_subject', { subject: 'x' });`, ['api.read', 'api.transaction']);
+    await engine.find(CONTACT.name, asCaller);
+    // The contact's own read asked once; the settings tables' reads asked for nothing.
+    expect(reads).toEqual(['locale']);
+  }, 30_000);
+
+  it('a setting that cannot be read is told at the ctx.text call: what the body did before it stands, and the body may catch it', async () => {
+    settingsFailure = Object.assign(new Error('settings store unavailable'), { code: 'SETTINGS_STORE_UNAVAILABLE' });
+    const caught = action(`
+      await ctx.api.object('${ACTIVITY.name}').insert({ subject: 'before' });
+      await ctx.api.transaction(async (tx) => {
+        var line;
+        try { line = await ctx.text('email_subject', { subject: input.subject }); } catch (e) { line = 'told: ' + e.message; }
+        await tx.object('${ACTIVITY.name}').insert({ subject: line });
+      });
+    `);
+    await caught('x');
+    expect(await subjects()).toEqual(['before', expect.stringMatching(/^told: .*settings store unavailable/)]);
+
+    await expect(action(`
+      await ctx.api.object('${ACTIVITY.name}').insert({ subject: 'uncaught' });
+      ${TX_BODY.replace('SUBJECT', 'input.subject')}
+    `)('x')).rejects.toThrow(/settings store unavailable/);
+    expect(await subjects()).toContain('uncaught');
+
+    // A body that never asks is not told.
+    await action(`await ctx.api.object('${ACTIVITY.name}').insert({ subject: 'silent' });`)('x');
+    expect(await subjects()).toContain('silent');
+  }, 30_000);
+
+  it('a body that cannot open a transaction reads no setting it does not ask for', async () => {
+    const source = `if (input.subject === 'ask') await ctx.text('email_subject', { subject: 'x' });`;
+    await action(source, ['api.read', 'api.write'])('quiet');
+    expect(reads).toEqual([]);
+    await action(source, ['api.read', 'api.write'])('ask');
+    expect(reads).toEqual(['locale']);
+  }, 30_000);
 });

@@ -26,6 +26,10 @@
  * the raw-schema label table (`translateSchemaFieldLabel`).
  */
 
+// The source under test reaches these through dynamic imports: their first load is paid at collection.
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
@@ -201,7 +205,7 @@ describe('#8231 · untranslatedFieldLabel', () => {
     expect(en).toBe(SOURCE);
     expect(untranslatedFieldLabel(fieldsOf(en)[0])).toBe('Grid width');
     // A type the bundle does not carry is handed back untouched, too.
-    expect(localizeMetadataForm(SOURCE, 'job', 'zh')).toBe(SOURCE);
+    expect(localizeMetadataForm(SOURCE, 'seed', 'zh')).toBe(SOURCE);
     expect(untranslatedFieldLabel({ label: '列数' })).toBe('列数');
     expect(untranslatedFieldLabel(undefined)).toBeUndefined();
   });
