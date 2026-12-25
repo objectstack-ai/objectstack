@@ -680,7 +680,8 @@ On a mouse, a rectangle of cells is one selection: drag across the cells,
 Shift+click the far corner, or hold Shift with the arrow keys. A click or an
 arrow without Shift is one cell again; Escape takes the range away first and the
 cell after it. A range covers the rows and columns drawn on the page. A drag
-that begins on a link or a chip selects too, and a click there still opens it.
+that begins on a link or a chip selects too, and a click there does what it did.
+The title's own link and a button keep their press: begin beside them.
 
 | Do | What happens |
 |:--|:--|
@@ -698,8 +699,8 @@ can match several records.
   its corner, and selecting it says why: the reader may not edit it, an approval locks
   the record, the text cannot be read, a required cell would be empty, or the
   server refused the record. The other cells are written. A column that is
-  read-only on every record is named in the message, not marked. Escape or the
-  next selection takes the marks away.
+  read-only on every record is named in the message, not marked. Escape, or the
+  next paste or clear, takes the marks away; editing a marked cell takes its own.
 - **One record is one update.** Its cells go together, so when the server refuses
   a record none of its cells change. Each record goes with the version the reader
   saw: one that someone else changed meanwhile is not overwritten.

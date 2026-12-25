@@ -32,8 +32,12 @@ const TOKEN_MARK = 'data-object-grid-value';
 /** A cell with a tab, a line break or a leading quote is quoted, its quotes doubled. */
 const tsvCell = (text: string): string => (/[\t\r\n]|^"/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
 
+/** The one cell of a table that is no more than that. */
+const onlyCell = (table: ClipboardTable): ClipboardCell | null => (table.length === 1 && table[0].length === 1 ? table[0][0] : null);
+
+/** One cell alone is its text as it is, for a paste outside a table. */
 export function clipboardText(table: ClipboardTable): string {
-  return table.map((row) => row.map((cell) => tsvCell(cell.text)).join('\t')).join('\r\n');
+  return onlyCell(table)?.text ??  table.map((row) => row.map((cell) => tsvCell(cell.text)).join('\t')).join('\r\n');
 }
 
 const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -43,9 +47,10 @@ const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => HTM
  * Text a spreadsheet would turn into something else: digits with a leading
  * zero, a number too long to keep every digit, a phone number, a formula. Such
  * a cell is marked as text, so `013800138000` keeps its zero and nothing
- * copied from a list runs as a formula.
+ * copied from a list runs as a formula. A negative number stays a number.
  */
-const staysText = (text: string): boolean => /^0\d|^\d{12,}$|^[=@]|^\+\S/.test(text);
+const staysText = (text: string): boolean =>
+  /^0\d|^\d{12,}$|^[=@]|^\+\S|^-(?!\.?\d[\d.,]*(?:e[+-]?\d+)?%?$)./i.test(text);
 
 /** The table as HTML; `site` names the site a token of it is good for. */
 export function clipboardHtml(table: ClipboardTable, site: string): string {
@@ -87,7 +92,7 @@ export function parseClipboardText(text: string): ClipboardTable {
     at += text[at] === '\r' && text[at + 1] === '\n' ? 2 : 1;
     if (at >= text.length) open = false;
   }
-  const width = Math.max(...rows.map((r) => r.length));
+  const width = rows.reduce((most, r) => Math.max(most, r.length), 0);
   return rows.map((r) => Array.from({ length: width }, (_, i) => ({ text: r[i] ?? '' })));
 }
 
@@ -104,12 +109,13 @@ function closesAt(text: string, start: number): number {
 /**
  * The clipboard as a table. The text always gives the cells; tokens are added
  * from the HTML when a list of this site wrote it and it is the same table.
+ * One cell a list copied is the whole text, its line breaks and quotes included.
  */
 export function readClipboard(text: string, html: string, site: string): ClipboardTable | null {
   if (text === '') return null;
-  const table = parseClipboardText(text);
-  if (!html.includes(TABLE_MARK) || typeof DOMParser === 'undefined') return table;
-  const marked = new DOMParser().parseFromString(html, 'text/html').querySelector(`table[${TABLE_MARK}]`);
+  const marked = html.includes(TABLE_MARK) && typeof DOMParser !== 'undefined'
+    ? new DOMParser().parseFromString(html, 'text/html').querySelector(`table[${TABLE_MARK}]`) : null;
+  const table = marked?.querySelectorAll('td').length === 1 ? [[{ text }]] : parseClipboardText(text);
   if (!marked || marked.getAttribute(TABLE_MARK) !== site) return table;
   const rows = Array.from(marked.querySelectorAll('tr'), (tr) => Array.from(tr.querySelectorAll('td')));
   if (rows.length !== table.length || rows.some((cells, i) => cells.length !== table[i].length)) return table;
@@ -125,7 +131,7 @@ let lastCopy: { text: string; table: ClipboardTable } | null = null;
 /** The table this page copied last, when `text` is that copy's text. */
 export const lastCopiedAs = (text: string): ClipboardTable | null => {
   const lines = (copied: string) => copied.replace(/\r\n/g, '\n');
-  return lastCopy !== null && lines(lastCopy.text) === lines(text) ? lastCopy.table : null;
+  return text !== '' && lastCopy !== null && lines(lastCopy.text) === lines(text) ? lastCopy.table : null;
 };
 
 /**

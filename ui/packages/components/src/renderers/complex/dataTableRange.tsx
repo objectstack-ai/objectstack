@@ -78,7 +78,7 @@ export interface TableRange {
   dismiss: () => boolean;
   /** Where a Shift+arrow moves the far end from. */
   end: CellPosition | null;
-  /** `true` when the range, or a cell whose text is not enough, was copied. */
+  /** Copy the range that holds the cell, else the cell alone. `false` when the cell is masked. */
   copy: (rowIndex: number, colIndex: number) => boolean;
   /** Paste over the range when it holds the cell, else from the cell on. `false` when it is one cell into one cell, which the table pastes itself. */
   paste: (table: ClipboardTable, rowIndex: number, colIndex: number) => boolean;
@@ -94,12 +94,15 @@ const NO_MARKS: ReadonlyMap<RowKey, Readonly<Record<string, string>>> = new Map(
 /** The site a copied token is good for. */
 const siteOf = (): string => (typeof window === 'undefined' ? '' : window.location.origin);
 
-/** The clipboard of a paste event as a table, or `null` when it holds no text. */
-export const pastedTable = (data: DataTransfer | null): ClipboardTable | null =>
-  readClipboard(data?.getData('text/plain') ?? '', data?.getData('text/html') ?? '', siteOf());
-
-/** Text read from the clipboard as a table; what this page copied last keeps its tokens. */
+/** Text read from the clipboard as a table; what this page copied last is the table it was. */
 export const readTable = (text: string): ClipboardTable | null => lastCopiedAs(text) ?? readClipboard(text, '', siteOf());
+
+/** The clipboard of a paste event as a table, or `null` when it holds no text. */
+export const pastedTable = (data: DataTransfer | null): ClipboardTable | null => {
+  const text = data?.getData('text/plain') ?? '';
+  const html = data?.getData('text/html') ?? '';
+  return html === '' ? readTable(text) : readClipboard(text, html, siteOf());
+};
 
 /** The marks a write leaves, by record and column. */
 function marksOf(
@@ -220,10 +223,8 @@ export function useTableRange(table: RangeTable): TableRange {
     }
     const row = rows[rowIndex];
     const column = columns[colIndex];
-    if (row === undefined || !column) return false;
-    const cell = copied(row, column);
-    if (cell.token === undefined) return false;
-    writeClipboard([[cell]], siteOf());
+    if (row === undefined || !column || column.masked) return false;
+    writeClipboard([[copied(row, column)]], siteOf());
     return true;
   };
 
@@ -258,7 +259,8 @@ export function useTableRange(table: RangeTable): TableRange {
     const gathered = gatherRangeWrite(cells, {
       factsOf,
       editable: now.editable,
-      holds: (_key, row, column, value) => now.sameValue(value, now.valueOf(row, column)),
+      valueOf: now.valueOf,
+      sameValue: now.sameValue,
       t: now.t,
     });
     const save = now.selection?.saveRange;
@@ -353,10 +355,10 @@ export function CellRangeLayer({ rect, rowIndex, colIndex, anchor }: { rect: Cel
  */
 export function CellRangeMark({ reason }: { reason: string }) {
   return (
-    <span role="img" data-slot="cell-range-mark" aria-label={reason} className="pointer-events-none absolute inset-0 z-[1] bg-amber-500/15">
+    <span role="img" data-slot="cell-range-mark" aria-label={reason} className="pointer-events-none absolute inset-0 z-[1] bg-warning/15">
       <span
         aria-hidden="true"
-        className="absolute end-0 top-0 h-2.5 w-2.5 bg-amber-600 [clip-path:polygon(0_0,100%_0,100%_100%)] rtl:[clip-path:polygon(0_0,100%_0,0_100%)] dark:bg-amber-400"
+        className="absolute end-0 top-0 h-2.5 w-2.5 bg-warning [clip-path:polygon(0_0,100%_0,100%_100%)] rtl:[clip-path:polygon(0_0,100%_0,0_100%)]"
       />
     </span>
   );

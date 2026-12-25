@@ -116,7 +116,8 @@ async function updateOneByOne(dataSource: DataSource, resource: string, records:
         ...(typeof code === 'string' ? { code } : {}),
         error: typeof message === 'string' ? message : '',
         ...(userMessage === null ? {} : { userMessage }),
-        written: 'no',
+        // A lost connection says nothing of what was written before it broke.
+        written: error instanceof TypeError ? 'unknown' : 'no',
       });
     }
   }
@@ -210,14 +211,16 @@ export function useGridRangeSave(t: Translate): {
       id, changes: restore, shown, row: latest.current.currentRowOf(id) ?? row, readVersion: version,
       ifMatch: latest.current.writtenVersion(id) ?? version,
     }));
-    const left = (await writeRecords(records)).filter((outcome): outcome is Extract<RecordUpdateOutcome, { ok: false }> => !outcome.ok);
+    // A record written without one of its fields, which the server kept, is not undone.
+    const left = (await writeRecords(records)).flatMap((outcome) => (
+      outcome.ok ? (outcome.dropped?.length ? [t('grid.range.keptByServer')] : []) : [reasonOf(outcome)]));
     if (left.length === 0) {
       toast.success(t('actions.undone'));
       return;
     }
     toast.warning(
       t('grid.range.undoneSome', { count: records.length - left.length, left: left.length }),
-      saidLines(reasonLines(left.map(reasonOf), 'grid.range.reasonRecords')),
+      saidLines(reasonLines(left, 'grid.range.reasonRecords')),
     );
   };
 
@@ -236,10 +239,12 @@ export function useGridRangeSave(t: Translate): {
   };
 
   const saveRange = async (write: GridRangeWrite): Promise<GridRangeRefusal[] | null> => {
-    const { objectName, objectSchema, objectFields, recordIdOf, versionToSend, undoStack, labelOf, showsField, stateLabel, toast } = latest.current;
+    const { objectName, objectSchema, objectFields, recordIdOf, currentRowOf, versionToSend, undoStack, labelOf, showsField, stateLabel, toast } = latest.current;
     const refused: GridRangeRefusal[] = [];
-    const rows = write.rows.flatMap(({ row, startedOn, changes }) => {
-      const id = recordIdOf(row);
+    const rows = write.rows.flatMap(({ row: gathered, startedOn, changes }) => {
+      const id = recordIdOf(gathered);
+      // The record as it stands now: its cell's own save may have ended since.
+      const row = (id === undefined ? undefined : currentRowOf(String(id))) ?? gathered;
       const lacking = lackingFollowUps(row, changes);
       const kept = { ...changes };
       for (const columnKey of lacking?.columns ?? []) {

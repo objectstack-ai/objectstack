@@ -2281,6 +2281,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const autosaveDueRef = useRef<Set<PendingRowKey>>(new Set());
   /** Each running save, for a range write that covers its record (`saveRangeRows`). */
   const rowSavesRef = useRef<Map<PendingRowKey, Promise<void>>>(new Map());
+  /** The last range write asked for: they run one after another. */
+  const rangeSaveRef = useRef<Promise<unknown>>(Promise.resolve());
   const [autosaveTick, setAutosaveTick] = useState(0);
   // What each running autosave sent, by record: `inFlightRef` as render reads it.
   const [sendingEdits, setSendingEdits] = useState<ReadonlyMap<PendingRowKey, Record<string, unknown>>>(new Map());
@@ -3648,7 +3650,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
    * a cell committed on one meanwhile is saved after. What `run` refuses goes
    * back to the stored value.
    */
-  const saveRangeRows: RangeTable['saveRows'] = async (rows, run) => {
+  const saveRangeRows: RangeTable['saveRows'] = (rows, run) => {
+    const save = rangeSaveRef.current.then(() => writeRangeRows(rows, run));
+    rangeSaveRef.current = save.catch(() => {});
+    return save;
+  };
+  const writeRangeRows: RangeTable['saveRows'] = async (rows, run) => {
     const running = () => rows.flatMap(({ rowKey }) => rowSavesRef.current.get(rowKey) ?? []);
     for (let saves = running(); saves.length > 0; saves = running()) await Promise.allSettled(saves);
     const sent = new Map(rows.map(({ rowKey, changes }) => [rowKey, changes]));
@@ -5645,9 +5652,16 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                               // opens nothing. A modifier click opens it as it always did.
                               if (isEditing || followingOpenerRef.current || isTouchPress(e)) return;
                               if (cellOpenerAt(e.target, e.currentTarget) === null) return;
-                              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                              if (e.metaKey || e.ctrlKey || e.altKey || e.button !== 0) return;
+                              if (e.shiftKey && (!selectedPos || editingCell)) return;
                               e.preventDefault();
                               e.stopPropagation();
+                              if (e.shiftKey) {
+                                // objectstack#45404 — it selects up to here, as `onClick` does.
+                                range.extendTo(rowIndex, colIndex);
+                                focusSelectionRef.current = true;
+                                return;
+                              }
                               selectCell(rowIndex, colIndex);
                               // A reference cell's chip opens its record in place: the
                               // list's side drawer, with the list and its selection kept.
@@ -5659,10 +5673,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                               // The double-click is the edit gesture here, so its second
                               // press does not select the word under the pointer.
                               if (e.detail > 1 && !isEditing && !isCellWidgetTarget(e.target, e.currentTarget)) e.preventDefault();
-                              // objectstack#45404 — a press on the cell itself may become a drag
-                              // over a range; a link, a chip or a widget keeps its own press.
-                              if (e.button !== 0 || isEditing || isTouchPress(e) || cellOpenerAt(e.target, e.currentTarget) !== null
-                                || isCellWidgetTarget(e.target, e.currentTarget)) return;
+                              // objectstack#45404 — a press on the cell, a link or a chip in it
+                              // included, may become a drag over a range; a widget keeps its own.
+                              if (e.button !== 0 || isEditing || isTouchPress(e) || isCellWidgetTarget(e.target, e.currentTarget)) return;
                               if (e.shiftKey) e.preventDefault();
                               else if (!e.metaKey && !e.ctrlKey && !e.altKey) range.press(e, rowIndex, colIndex);
                             } : undefined}

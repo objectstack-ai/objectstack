@@ -158,6 +158,50 @@ describe('ObjectGrid saves a pasted block', () => {
     expect(ds.updateRecords).toHaveBeenCalledTimes(2);
   });
 
+  it('a paste made while the last one is saving goes with the version that one ends at', async () => {
+    const ds = makeDataSource();
+    const { paste } = await renderGrid(ds);
+    const answer = ds.updateRecords.getMockImplementation()!;
+    let land = () => {};
+    ds.updateRecords.mockImplementationOnce((object: string, records: RecordUpdate[]) => new Promise((resolve) => { land = () => resolve(answer(object, records)); }));
+    await paste(0, 'amount', '1\n2');
+    await paste(0, 'name', 'one\ntwo');
+    expect(ds.updateRecords).toHaveBeenCalledTimes(1);
+    await act(async () => { land(); });
+    await waitFor(() => expect(ds.updateRecords).toHaveBeenCalledTimes(2));
+    expect(ds.updateRecords.mock.calls[1][1][0].ifMatch).toBe('2026-12-20T11:00:01.000Z');
+    expect(ds.store.d1).toMatchObject({ amount: 1, name: 'one' });
+  });
+
+  it('Undo gives back what a cell\'s own save put there while the paste waited for it', async () => {
+    const ds = makeDataSource();
+    let land = () => {};
+    ds.update.mockImplementation((_object: string, id: string, data: object) => new Promise((resolve) => {
+      land = () => { ds.store[id] = { ...ds.store[id], ...data, updated_at: '2026-12-20T10:30:00.000Z' }; resolve({ ...ds.store[id] }); };
+    }));
+    const { paste } = await renderGrid(ds);
+    await paste(0, 'amount', '20');
+    await waitFor(() => expect(ds.update).toHaveBeenCalledTimes(1));
+    await paste(0, 'amount', '7\n8');
+    expect(ds.updateRecords).not.toHaveBeenCalled();
+    toasts.success.mockClear();
+    await act(async () => { land(); });
+    await waitFor(() => expect(toasts.success).toHaveBeenCalledWith('2 records changed', expect.anything()));
+    await act(async () => { toasts.success.mock.calls.at(-1)![1].action.onClick(); });
+    expect(sent(ds, 1)).toEqual([['d1', { amount: 20 }], ['d2', { amount: 20 }]]);
+  });
+
+  it('Undo counts a record whose field the server kept', async () => {
+    const ds = makeDataSource();
+    const { paste } = await renderGrid(ds);
+    await paste(0, 'amount', '1\n2');
+    const { undo } = await told('success');
+    ds.updateRecords.mockImplementationOnce(async (_object: string, records: RecordUpdate[]) =>
+      records.map(({ id }, i) => ({ id, ok: true, record: { ...ds.store[id] }, ...(i === 0 ? { dropped: ['amount'] } : {}) })));
+    await act(async () => { undo(); });
+    expect((await told('warning')).title).toBe('Records undone: 1. Not undone: 1.');
+  });
+
   it('leaves a related record\'s column as it was, and names it', async () => {
     const ds = makeDataSource();
     const { getObjectSchema } = ds;

@@ -53,6 +53,12 @@ describe('the clipboard', () => {
     const table = [[{ text: 'a\nb' }, { text: '"q"' }], [{ text: '' }, { text: 'x\ty' }]];
     expect(texts(parseClipboardText(clipboardText(table)))).toEqual(texts(table));
   });
+  it('keeps one cell copied alone as the whole text it is', () => {
+    for (const text of ['Line one\nLine two', '"Acme"', 'a\tb']) {
+      expect(clipboardText([[{ text }]])).toBe(text);
+      expect(readClipboard(text, clipboardHtml([[{ text }]], 'https://one.example'), 'https://two.example')).toEqual([[{ text }]]);
+    }
+  });
   it('reads a token only from a list of this site', () => {
     const table = [[{ text: 'Acme', token: '{"object":"account","ids":["a1"]}' }, { text: '<5>' }]];
     const html = `<meta charset="utf-8">${clipboardHtml(table, 'https://one.example')}`;
@@ -62,8 +68,9 @@ describe('the clipboard', () => {
     expect(readClipboard('', html, 'https://one.example')).toBeNull();
   });
   it('marks as text what a spreadsheet would change or run', () => {
-    const html = clipboardHtml([[{ text: '013800138000' }, { text: '=1+1' }, { text: '-5' }]], 's');
-    expect(html.match(/mso-number-format/g)).toHaveLength(2);
+    const marked = (text: string) => clipboardHtml([[{ text }]], 's').includes('mso-number-format');
+    for (const text of ['013800138000', '=1+1', '-2+3', '-ABC']) expect(marked(text), text).toBe(true);
+    for (const text of ['-5', '-1,200.50', '-.5', '-12%', '-1e-7', '-', 'A-1']) expect(marked(text), text).toBe(false);
   });
 });
 
@@ -80,7 +87,8 @@ describe('gatherRangeWrite', () => {
       done: { toggles: true },
     } as Record<string, object>)[c.accessorKey] ?? null,
     editable: () => true,
-    holds: (_key: string, r: Record<string, unknown>, c: { accessorKey: string }, value: unknown) => r[c.accessorKey] === value,
+    valueOf: (r: Record<string, unknown>, c: { accessorKey: string }) => r[c.accessorKey],
+    sameValue: Object.is,
     t,
   };
   const write = (cells: Array<[string, string | null]>) => gatherRangeWrite(

@@ -26,12 +26,13 @@ export interface RangeWriteCell<K> {
 }
 
 /** The table's own readings of a cell. */
-export interface RangeWriteReader<K> {
+export interface RangeWriteReader {
   factsOf: (row: any, column: TableColumn) => GridCellFacts | null;
   /** Whether the table itself lets the cell be edited; the host's own reason is in its facts. */
   editable: (row: any, column: TableColumn) => boolean;
-  /** Whether the cell already holds `value`. */
-  holds: (rowKey: K, row: any, column: TableColumn, value: unknown) => boolean;
+  /** What the cell holds, a value still being saved included. */
+  valueOf: (row: any, column: TableColumn) => unknown;
+  sameValue: (a: unknown, b: unknown) => boolean;
   t: (key: string) => string;
 }
 
@@ -65,7 +66,7 @@ export function readClipboardCell(
   return reason ? { reason } : { value };
 }
 
-export function gatherRangeWrite<K>(cells: Iterable<RangeWriteCell<K>>, reader: RangeWriteReader<K>): GatheredRangeWrite<K> {
+export function gatherRangeWrite<K>(cells: Iterable<RangeWriteCell<K>>, reader: RangeWriteReader): GatheredRangeWrite<K> {
   const rows = new Map<K, GatheredRangeWrite<K>['rows'][number]>();
   const skipped: GatheredRangeWrite<K>['skipped'] = [];
   const readOnlyColumns = new Set<string>();
@@ -83,8 +84,8 @@ export function gatherRangeWrite<K>(cells: Iterable<RangeWriteCell<K>>, reader: 
       continue;
     }
     // A record already named by the copied token is the value the cell holds.
-    const same = source?.token !== undefined && facts?.toToken?.(row?.[columnKey]) === source.token;
-    if (same || reader.holds(rowKey, row, column, read.value)) continue;
+    const holds = reader.valueOf(row, column);
+    if ((source?.token !== undefined && facts?.toToken?.(holds) === source.token) || reader.sameValue(read.value, holds)) continue;
     const held = rows.get(rowKey);
     if (held) held.changes[columnKey] = read.value;
     else rows.set(rowKey, { rowKey, row, changes: { [columnKey]: read.value } });

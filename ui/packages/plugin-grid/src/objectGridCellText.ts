@@ -358,6 +358,12 @@ export function cellTextWriter(
       return typeof stored !== 'number' ? String(item) : `${whole ? stored : pointsOf(stored)}%`;
     });
   }
+  if (FILE_REFERENCE_TYPES.has(type)) {
+    return eachOf((item) => {
+      const { name, url } = (typeof item === 'object' ? item : { name: item }) as { name?: unknown; url?: unknown };
+      return String(name ?? url ?? '');
+    });
+  }
   if (STRUCTURED_JSON_TYPES.has(type)) return eachOf((item) => (typeof item === 'object' ? JSON.stringify(item) : String(item)));
   if (type === 'date') return eachOf((item) => (typeof item === 'string' ? dateOf(item) : undefined) ?? String(item));
   if (type === 'datetime') {

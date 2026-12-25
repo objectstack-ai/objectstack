@@ -50,7 +50,7 @@ function renderTable(facts: (row: any, columnKey: string) => object | null = () 
   const schema = {
     type: 'data-table',
     columns: [
-      { header: 'Name', accessorKey: 'name' },
+      { header: 'Name', accessorKey: 'name', cell: (value: string) => <a href="#x">{value}</a> },
       { header: 'Amount', accessorKey: 'amount', type: 'number' },
       { header: 'Code', accessorKey: 'code', editable: false },
     ],
@@ -66,10 +66,10 @@ function renderTable(facts: (row: any, columnKey: string) => object | null = () 
     });
   };
   const key = (name: string, more = {}) => fireEvent.keyDown(catcher(), { key: name, ...more });
-  const drag = (from: [number, number], to: [number, number]) => {
+  const drag = (from: [number, number], to: [number, number], pressed: Element = cell(...from)) => {
     const under = vi.fn(() => cell(...to));
     document.elementFromPoint = under as never;
-    fireEvent.mouseDown(cell(...from), { button: 0, clientX: 5, clientY: 5 });
+    fireEvent.mouseDown(pressed, { button: 0, clientX: 5, clientY: 5 });
     fireEvent.mouseMove(document, { buttons: 1, clientX: 60, clientY: 60 });
     fireEvent.mouseUp(document, { button: 0 });
     fireEvent.click(cell(...to).closest('tr')!);
@@ -117,7 +117,44 @@ describe('selecting a range', () => {
   });
 });
 
+describe('a link in a cell', () => {
+  it('starts a drag, and Shift+click on it selects up to it', () => {
+    const t = renderTable();
+    const link = (row: number) => t.cell(row, 0).querySelector('a')!;
+    fireEvent.click(link(0));
+    expect(fireEvent.click(link(1), { shiftKey: true })).toBe(false);
+    expect(t.inRange()).toEqual(['0:0', '1:0']);
+    t.drag([2, 0], [3, 0], link(2));
+    expect(t.inRange()).toEqual(['2:0', '3:0']);
+  });
+});
+
 describe('copying, pasting and clearing a range', () => {
+  it('one cell copied and pasted onto another is the whole text, line breaks included', async () => {
+    const t = renderTable();
+    const text = 'Line one\nLine\ttwo';
+    ROWS[0].name = text;
+    fireEvent.click(t.cell(0, 0));
+    t.key('c', { ctrlKey: true });
+    ROWS[0].name = 'Alpha';
+    expect(written).toEqual([text]);
+    fireEvent.click(t.cell(1, 0));
+    await t.paste(text);
+    await waitFor(() => expect(t.onRowSave).toHaveBeenCalledWith(1, { name: text }, ROWS[1]));
+    expect(t.saveRange).not.toHaveBeenCalled();
+  });
+  it('a second paste on the same records waits for the first', async () => {
+    const t = renderTable();
+    let landed = (_refused: GridRangeRefusal[]) => {};
+    t.saveRange.mockImplementationOnce(() => new Promise((resolve) => { landed = resolve; }));
+    fireEvent.click(t.cell(0, 0));
+    await t.paste('One\nTwo');
+    fireEvent.click(t.cell(0, 1));
+    await t.paste('1\n2');
+    expect(t.saveRange).toHaveBeenCalledTimes(1);
+    await act(async () => { landed([]); });
+    expect(changesOf(t.saveRange.mock.calls[1][0])).toEqual([['1', { amount: 1 }], ['2', { amount: 2 }]]);
+  });
   it('copies rows and columns as a spreadsheet lays them out', () => {
     const t = renderTable();
     fireEvent.click(t.cell(0, 0));
