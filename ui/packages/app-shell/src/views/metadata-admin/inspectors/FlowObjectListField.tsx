@@ -32,7 +32,7 @@
 import * as React from 'react';
 import { ArrowRight, Plus, X } from 'lucide-react';
 import {
-  Button, Input, Label, Checkbox,
+  Button, Input, Label, Checkbox, cn,
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@object-ui/components';
 import { flagUnknownValue, RequiredMarker, uniqueId, useInspectorShellHost } from './_shared.js';
@@ -475,7 +475,7 @@ export function FlowObjectListField({
           );
         }
         return (
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <ReferenceCombobox
               resolved={resolved}
               value={typeof row.values[col.key] === 'string' ? (row.values[col.key] as string) : ''}
@@ -840,10 +840,14 @@ export function FlowObjectListField({
                   );
                 }
                 const cellRequired = requiredColumns?.has(col.key) === true;
+                // A picked record brings its own clear and edit buttons: beside
+                // the label they were pushed out of the card, so the value goes
+                // on the line under it (objectstack#45028).
+                const ownLine = col.kind === 'reference';
                 return (
                   <div key={col.key}>
-                  <div className="flex items-center gap-2">
-                  <Label className="w-24 shrink-0 text-[11px] text-muted-foreground">
+                  <div className={ownLine ? 'space-y-1' : 'flex items-center gap-2'}>
+                  <Label className={cn('text-[11px] text-muted-foreground', ownLine ? 'block' : 'w-24 shrink-0')}>
                     {col.label}
                     {cellRequired && <RequiredMarker />}
                   </Label>
@@ -858,7 +862,7 @@ export function FlowObjectListField({
                       className="mt-0.5 pl-[6.5rem]"
                     />
                   )}
-                  {col.help && <FlowFieldHelp text={col.help} className="mt-0.5 pl-[6.5rem]" />}
+                  {col.help && <FlowFieldHelp text={col.help} className={ownLine ? 'mt-0.5' : 'mt-0.5 pl-[6.5rem]'} />}
                   </div>
                 );
               })}

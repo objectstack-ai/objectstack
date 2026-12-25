@@ -981,6 +981,7 @@
     "translatePermissionSet (function)",
     "translatePicklist (function)",
     "translatePosition (function)",
+    "translateQueue (function)",
     "translateReport (function)",
     "translateView (function)",
     "validationMessageTranslationKey (function)",

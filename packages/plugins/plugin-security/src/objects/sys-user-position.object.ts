@@ -223,7 +223,21 @@ export const SysUserPosition = ObjectSchema.create({
   },
 
   indexes: [
-    { fields: ['user_id', 'position', 'organization_id'], unique: 'global' },
+    // [#44073] One person holds one position once IN EACH business unit, so the
+    // unit is part of the key. It widened from `(user_id, position,
+    // organization_id)`; `driver-sql`'s widening arm retires that index from an
+    // upgraded database.
+    //
+    // An assignment without a unit: `business_unit_id` is NULL there, and a
+    // UNIQUE treats NULLs as distinct, so this key alone would admit a second one.
+    // It would only repeat the first (each applies in every unit the person
+    // belongs to), and removing one would leave the other in force. So there is
+    // at most ONE per person, position and organization, kept by
+    // `uniq_sys_user_position_unitless`, which no declaration here can spell:
+    // metadata-protocol builds it at schema sync
+    // (`user-position-unitless-index.ts`). It may stand beside assignments that
+    // name a unit: they add up.
+    { fields: ['user_id', 'position', 'business_unit_id', 'organization_id'], unique: 'global' },
     { fields: ['user_id'] },
     { fields: ['position'] },
     { fields: ['business_unit_id'] },
