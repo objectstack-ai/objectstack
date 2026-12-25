@@ -94,6 +94,34 @@ describe('useBulkExecutor', () => {
     expect(update).toHaveBeenCalledWith('task', '1', { priority: 'low' });
   });
 
+  it('a refused undo keeps the userMessage beside the whole message; one without it has none (objectstack#45450)', async () => {
+    const update = vi.fn(async (_resource: string, _id: string, _patch: Record<string, unknown>) => ({}));
+    const rows = ['1', '2', '3'].map((id) => ({ id, priority: 'low' }));
+    const { result } = renderHook(() => useBulkExecutor({ resource: 'task', dataSource: { update, delete: vi.fn() } }));
+    await act(async () => {
+      await result.current.run(upd(), rows, {});
+    });
+    update.mockImplementation(async (_resource, id) => {
+      if (id === '1') throw Object.assign(new Error('RECORD_LOCKED: Task 1 is locked'), { userMessage: 'Task 1 is locked' });
+      if (id === '2') throw new Error('boom');
+      return {};
+    });
+
+    await act(async () => {
+      await result.current.undo();
+    });
+
+    expect(result.current.result).toStrictEqual({
+      total: 3,
+      succeeded: 1,
+      failed: 2,
+      errors: [
+        { id: '1', error: 'RECORD_LOCKED: Task 1 is locked', userMessage: 'Task 1 is locked' },
+        { id: '2', error: 'boom' },
+      ],
+    });
+  });
+
   it('undo is a no-op for delete operations', async () => {
     const deleteFn = vi.fn(async () => ({}));
     const ds = { update: vi.fn(), delete: deleteFn };

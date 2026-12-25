@@ -11,6 +11,7 @@
  * with its own patch and version, sent as `updateMany` batches, and what became
  * of each one read off the answer.
  */
+import { declaredUserMessage } from '@object-ui/core';
 import type { RecordUpdate, RecordUpdateOutcome } from '@object-ui/types';
 
 /** The most records the server takes in one batch (`RestServerConfig.batch.maxBatchSize`'s default). */
@@ -28,12 +29,26 @@ interface AnsweredRow {
   index?: unknown;
   success?: unknown;
   data?: unknown;
-  errors?: Array<{ code?: unknown; message?: unknown; userMessage?: unknown } | null | undefined>;
+  errors?: unknown[];
   droppedFields?: Array<{ fields?: unknown } | null | undefined>;
 }
 
 const textOf = (value: unknown): string | undefined =>
   (typeof value === 'string' && value.trim() !== '' ? value : undefined);
+
+/** A refusal's code, its whole message, and the words it marks for the end user. */
+function reasonOf(refusals: ReadonlyArray<unknown>): { code?: string; error: string; userMessage?: string } {
+  const read = refusals.filter(Boolean) as Array<{ code?: unknown; message?: unknown }>;
+  const joined = (texts: unknown[]) => texts.map(textOf).filter(Boolean).join('; ');
+  const code = textOf(read[0]?.code);
+  return {
+    ...(code ? { code } : {}),
+    error: joined(read.map((refusal) => refusal.message)),
+    ...(read.some((refusal) => declaredUserMessage(refusal) !== null)
+      ? { userMessage: joined(read.map((refusal) => declaredUserMessage(refusal) ?? refusal.message)) }
+      : {}),
+  };
+}
 
 /** The fields a row's answer says were left out, less those that hold what was sent anyway. */
 function droppedOf(row: AnsweredRow, sent: Record<string, unknown>): string[] {
@@ -65,15 +80,7 @@ export function outcomesOf<T>(answer: unknown, asked: ReadonlyArray<RecordUpdate
         ...(dropped.length > 0 ? { dropped } : {}),
       };
     }
-    const first = row?.errors?.find(Boolean);
-    const code = textOf(first?.code);
-    return {
-      id,
-      ok: false as const,
-      ...(code ? { code } : {}),
-      error: textOf(first?.userMessage) ?? textOf(first?.message) ?? '',
-      written: row ? ('no' as const) : ('unknown' as const),
-    };
+    return { id, ok: false as const, ...reasonOf(row?.errors ?? []), written: row ? ('no' as const) : ('unknown' as const) };
   });
 }
 
@@ -101,12 +108,9 @@ export async function sendRecordUpdates<T>(
       );
       outcomes.push(...outcomesOf(answer, batch));
     } catch (thrown) {
-      const error = normalise(thrown) as { code?: unknown; message?: unknown } | null | undefined;
-      const code = textOf(error?.code);
+      const reason = reasonOf([normalise(thrown)]);
       const written = refusedWhole(thrown) ? ('no' as const) : ('unknown' as const);
-      outcomes.push(...batch.map(({ id }) => ({
-        id, ok: false as const, ...(code ? { code } : {}), error: textOf(error?.message) ?? '', written,
-      })));
+      outcomes.push(...batch.map(({ id }) => ({ id, ok: false as const, ...reason, written })));
     }
   }
   return outcomes;
@@ -123,11 +127,7 @@ export async function sendRecordUpdatesOneByOne<T>(
     try {
       outcomes.push({ id, ok: true, record: await update(id, data, ifMatch) });
     } catch (thrown) {
-      const error = normalise(thrown) as { code?: unknown; message?: unknown } | null | undefined;
-      const code = textOf(error?.code);
-      outcomes.push({
-        id, ok: false, ...(code ? { code } : {}), error: textOf(error?.message) ?? '', written: refusedWhole(thrown) ? 'no' : 'unknown',
-      });
+      outcomes.push({ id, ok: false, ...reasonOf([normalise(thrown)]), written: refusedWhole(thrown) ? 'no' : 'unknown' });
     }
   }
   return outcomes;

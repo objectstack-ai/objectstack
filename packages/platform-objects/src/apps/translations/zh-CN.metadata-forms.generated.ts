@@ -1176,7 +1176,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "触发时执行的内联表达式或沙箱 JavaScript"
       },
       legacy_handler: {
-        label: "旧版处理器",
+        label: "旧版处理程序",
         description: "函数名引用——已废弃，请改用 body"
       },
       execution: {
@@ -1236,7 +1236,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       refusals: {
         label: "拒绝目录",
-        helpText: "拒绝目录，以钩子抛出的 SCREAMING_SNAKE 错误码为键（例如 CLEAN_VERSION_REQUIRED）。调用方读到声明的提示语（按其语言翻译）和声明的状态码。适用于 JavaScript（L2）正文或处理器；表达式正文声明会被拒绝"
+        helpText: "拒绝目录，以钩子抛出的 SCREAMING_SNAKE 错误码为键（例如 CLEAN_VERSION_REQUIRED）。调用方读到声明的提示语（按其语言翻译）和声明的状态码。适用于 JavaScript（L2）正文或处理程序；表达式正文声明会被拒绝"
       },
       "refusals.message": {
         label: "提示语",
@@ -1260,7 +1260,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "文本",
-        helpText: "钩子写入记录的句子，以其代码通过 ctx.text 请求的 snake_case 键为键（例如 follow_up_subject）。钩子得到按组织语言翻译的声明句子，无翻译时回退为声明的句子。适用于 JavaScript（L2）正文或处理器；表达式正文声明会被拒绝"
+        helpText: "钩子写入记录的句子，以其代码通过 ctx.text 请求的 snake_case 键为键（例如 follow_up_subject）。钩子得到按组织语言翻译的声明句子，无翻译时回退为声明的句子。适用于 JavaScript（L2）正文或处理程序；表达式正文声明会被拒绝"
       },
       "texts.message": {
         label: "句子",
@@ -1271,8 +1271,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "句子可填入的名称（例如 lead）：代码请求 ctx.text(key, { lead })，{{ lead }} 占位符即显示该值。不填：句子为纯文本"
       },
       handler: {
-        label: "处理器",
-        helpText: "处理器函数名（已废弃——建议使用 body）"
+        label: "处理程序",
+        helpText: "处理程序函数名（已废弃——建议使用 body）"
       },
       async: {
         label: "异步",
@@ -3403,6 +3403,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "已启用",
         helpText: "关闭后保留任务，但不再运行。"
       },
+      organization: {
+        label: "组织",
+        helpText: "任务以哪个组织的身份运行，填写组织 ID。系统中有多个组织时，导入数据必须填写；否则请留空。"
+      },
       schedule: {
         label: "调度计划",
         helpText: "先选择任务怎样重复，再填写随之出现的各项。"
@@ -3439,10 +3443,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "pull.mapping": {
         label: "导入映射",
         helpText: "导入映射的名称，使用 snake_case。它必须从连接器或数据源读取数据；数据写入哪个对象、怎样写入，都由它决定。"
-      },
-      organization: {
-        label: "组织",
-        helpText: "任务以哪个组织的身份运行，填写组织 ID。系统中有多个组织时，导入数据必须填写；否则请留空。"
       },
       timeoutMs: {
         label: "时限（毫秒）",
@@ -3496,8 +3496,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "一次运行最多使用多少内存，以 MB 计，最大 256。"
       },
       handler: {
-        label: "处理器",
-        helpText: "任务所运行的软件包函数的名称。这是提供代码的旧方式；同时设置了脚本时，运行的是脚本。"
+        label: "处理程序",
+        helpText: "任务所运行的软件包函数的名称。这是提供代码的旧方式；同时设置了脚本时，运行的是脚本。清空后任务改为导入数据；带代码的任务不能在这里保存。"
       }
     }
   },
@@ -3621,42 +3621,136 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   doc: {
     label: "文档",
     description: "以 Markdown 编写的帮助页面，可由软件包随附，也可自行编写",
+    sections: {
+      basics: {
+        label: "基础信息",
+        description: "文档叫什么，读者怎样找到它。"
+      },
+      page: {
+        label: "文档",
+        description: "文档的正文、译文，以及它在手册中的位置。"
+      }
+    },
     fields: {
-      name: {
-        label: "名称"
-      },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "读者看到的标题。留空则显示文档名称。"
       },
-      group: {
-        label: "分组"
-      },
-      tags: {
-        label: "标签"
+      name: {
+        label: "名称",
+        helpText: "唯一标识，使用 snake_case，也用作文档地址。文档创建后不能修改。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "用一句话说明文档内容，显示在文档列表中。"
+      },
+      order: {
+        label: "排序",
+        helpText: "文档在分组中的位置：数字小的在前，相同时按标题排列。"
+      },
+      tags: {
+        label: "标签",
+        helpText: "手册分组可以按标签收集文档：带有该标签的文档都会列出。"
+      },
+      group: {
+        label: "分组",
+        helpText: "文档所属的手册分组，填写分组的键。分组已按名称或标签收集到此文档时，请留空。"
+      },
+      content: {
+        label: "正文",
+        helpText: "文档的正文，使用 Markdown 编写。"
+      },
+      translations: {
+        label: "译文",
+        helpText: "文档的其他语言版本，每种语言一项，例如 zh-CN。读者的语言没有译文时，显示上面的正文。"
+      },
+      "translations.label": {
+        label: "显示名称",
+        helpText: "这种语言的标题。"
+      },
+      "translations.description": {
+        label: "描述",
+        helpText: "这种语言的一句话说明。"
+      },
+      "translations.content": {
+        label: "正文",
+        helpText: "这种语言的文档正文，使用 Markdown 编写。"
       }
     }
   },
   book: {
     label: "文档手册",
     description: "将帮助页面按顺序分节组织的目录",
+    sections: {
+      basics: {
+        label: "基础信息",
+        description: "手册叫什么，谁可以阅读。"
+      },
+      contents: {
+        label: "目录",
+        description: "读者看到的分组。每个分组按名称或标签收集文档，也可以直接列出文档。"
+      }
+    },
     fields: {
-      name: {
-        label: "名称"
-      },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "读者看到的标题。留空则显示手册名称。"
       },
-      audience: {
-        label: "受众"
-      },
-      groups: {
-        label: "分组"
+      name: {
+        label: "名称",
+        helpText: "唯一标识，使用 snake_case。手册创建后不能修改。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "手册包含哪些内容。"
+      },
+      audience: {
+        label: "受众",
+        helpText: "谁可以阅读这本手册。留空则为所有已登录的人。如需只开放给某个权限集或某项能力，请在手册的源代码中设置。",
+        options: {
+          org: "所有已登录的人",
+          public: "任何人，无需登录"
+        }
+      },
+      slug: {
+        label: "地址",
+        helpText: "手册网址的最后一段。留空则由名称生成。"
+      },
+      icon: {
+        label: "图标",
+        helpText: "显示在标题旁边。"
+      },
+      order: {
+        label: "排序",
+        helpText: "手册在手册列表中的位置：数字小的在前。"
+      },
+      groups: {
+        label: "分组",
+        helpText: "每个分组一项，按阅读顺序排列。"
+      },
+      "groups.label": {
+        label: "显示名称",
+        helpText: "分组标题。"
+      },
+      "groups.key": {
+        label: "键",
+        helpText: "简短标识，使用 snake_case，在本手册内唯一。文档填写它即可加入该分组。"
+      },
+      "groups.include": {
+        label: "收集的文档",
+        helpText: "要收集的文档名称，* 代表任意文字。例如 crm_guide_* 会收集名称以 crm_guide_ 开头的所有文档。如需按标签收集，请在手册的源代码中设置。"
+      },
+      "groups.pages": {
+        label: "按此顺序的文档",
+        helpText: "按显示顺序填写文档名称。填写后，不再使用上面的名称收集。"
+      },
+      "groups.order": {
+        label: "排序",
+        helpText: "分组在手册中的位置：数字小的在前。留空则按此处的排列顺序。"
+      },
+      "groups.package": {
+        label: "软件包",
+        helpText: "从哪个软件包收集文档，填写软件包 ID。留空则为手册所在的软件包。"
       }
     }
   },
@@ -3914,7 +4008,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "允许运行通过模型供应商自带的搜索工具搜索网页。默认关闭。搜索词由模型根据运行读取的内容（记录以及技能读取的任何内容）生成，并由供应商作为网页搜索执行，因此这些文字会离开模型调用。搜索结果是公开网页上的文字，会进入运行并可能改变回复。尚未生效：在读取此设置的托管运行时上线前，运行既不会搜索，也不会被拒绝。上线后，当前环境的 AI 设置或模型所属供应商不支持联网搜索时，运行会被拒绝。"
       },
       writeBack: {
-        label: "回写字段",
+        label: "回写目标",
         helpText: "运行结果写入的对象，以及它的字段（1 到 5 个），每个字段写入一个值：文本、多行文本、Markdown、数字、布尔或单选字段。发布时会拒绝不存在的对象或字段、其他类型或重复列出的字段、多选字段、没有自带选项的单选字段，以及没有同时设定最小值和最大值的数字字段。"
       },
       "writeBack.object": {
@@ -3952,7 +4046,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "trigger.condition": {
         label: "条件",
-        helpText: "可选。一个 CEL 表达式，成立时才开始运行：record 是保存后的记录，previous 是修改前的记录（如：record.status == 'open'）。留空表示每次这样的变化都运行。"
+        helpText: "可选。一个 CEL 表达式，成立时才开始运行：record 是保存后的记录，previous 是修改前的记录（如：record.status == 'open'）。新建的记录没有 previous：条件读取它的字段时，不会为新记录开始运行。留空表示每次这样的变化都运行。"
       },
       guardrails: {
         label: "护栏",

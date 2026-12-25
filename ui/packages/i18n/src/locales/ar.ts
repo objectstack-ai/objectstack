@@ -1072,6 +1072,9 @@ const ar = {
     groupBy: "تجميع حسب",
     export: "تصدير",
     exportAs: "تصدير كـ {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "يحتاج التصدير إلى إذن خاص به. يمكنك تفعيله في مجموعة أذونات.",
+    openPermissionSets: "فتح مجموعات الأذونات",
     color: "لون",
     rowColor: "لون الصف",
     colorByField: "تلوين حسب الحقل",

@@ -8,6 +8,7 @@
 
 /** `updateRecords` (objectstack#45404): many records, each with its own patch and version. */
 import { describe, expect, it, vi } from 'vitest';
+import { ObjectStackAdapter } from './index';
 import { RECORDS_PER_UPDATE, outcomesOf, sendRecordUpdates } from './recordUpdates';
 
 const asked = [
@@ -25,6 +26,12 @@ describe('outcomesOf', () => {
     expect(outcomesOf(answer, asked)).toEqual([
       { id: 'a', ok: false, error: '', written: 'unknown' },
       { id: 'b', ok: false, code: 'CONCURRENT_UPDATE', error: 'moved on', written: 'no' },
+    ]);
+  });
+  it('keeps the whole message of a refusal beside the words marked for the user', () => {
+    const answer = { results: [{ index: 0, success: false, errors: [{ code: 'RULE', message: 'RULE: stage', userMessage: 'Pick a stage first' }] }] };
+    expect(outcomesOf(answer, asked.slice(0, 1))).toEqual([
+      { id: 'a', ok: false, code: 'RULE', error: 'RULE: stage', userMessage: 'Pick a stage first', written: 'no' },
     ]);
   });
   it('names the fields the server left as they were', () => {
@@ -50,5 +57,45 @@ describe('sendRecordUpdates', () => {
     const failing = (error: unknown) => sendRecordUpdates(async () => { throw error; }, 'task', asked, (e) => e);
     expect((await failing(Object.assign(new Error('no'), { httpStatus: 403 }))).map((o) => !o.ok && o.written)).toEqual(['no', 'no']);
     expect((await failing(new Error('connection lost'))).map((o) => !o.ok && o.written)).toEqual(['unknown', 'unknown']);
+  });
+});
+
+describe('ObjectStackAdapter.updateRecords', () => {
+  /** An adapter that is already connected, over a client with only these calls. */
+  function adapterOver(data: Record<string, unknown>) {
+    const adapter = new ObjectStackAdapter({ baseUrl: 'http://test.local' });
+    Object.assign(adapter as object, { connected: true, client: { data } });
+    const events: unknown[] = [];
+    adapter.onMutation((event) => events.push(event));
+    return { adapter, events };
+  }
+
+  it('tells one update for each written record, and none for a refused one', async () => {
+    const updateMany = vi.fn(async () => ({
+      results: [
+        { index: 0, success: true, data: { id: 'a', name: 'A' } },
+        { index: 1, success: false, errors: [{ code: 'PERMISSION_DENIED', message: 'no' }] },
+      ],
+    }));
+    const { adapter, events } = adapterOver({ updateMany });
+    const outcomes = await adapter.updateRecords('task', asked);
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(outcomes.map(({ id, ok }) => [id, ok])).toEqual([['a', true], ['b', false]]);
+    expect(events).toEqual([{ type: 'update', resource: 'task', id: 'a', record: { id: 'a', name: 'A' } }]);
+  });
+
+  it('updates record by record, each with its version, over a client with no updateMany', async () => {
+    const update = vi.fn(async (_resource: string, id: string, data: object, _options?: unknown) => {
+      if (id === 'a') throw Object.assign(new Error('moved on'), { httpStatus: 409, code: 'CONCURRENT_UPDATE' });
+      return { record: { id, ...data } };
+    });
+    const { adapter, events } = adapterOver({ update });
+    const outcomes = await adapter.updateRecords('task', asked);
+    expect(update.mock.calls).toEqual([['task', 'a', { name: 'A' }, { ifMatch: 'v1' }], ['task', 'b', { name: 'B' }, undefined]]);
+    expect(outcomes).toEqual([
+      expect.objectContaining({ id: 'a', ok: false, code: 'CONCURRENT_UPDATE', written: 'no' }),
+      { id: 'b', ok: true, record: { id: 'b', name: 'B' } },
+    ]);
+    expect(events).toEqual([{ type: 'update', resource: 'task', id: 'b', record: { id: 'b', name: 'B' } }]);
   });
 });

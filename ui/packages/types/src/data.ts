@@ -1674,8 +1674,17 @@ export interface BulkWriteRowError {
    * `string`, per the record-id rule on {@link DataSource}.
    */
   id: string;
-  /** Why it failed, as the server reported it, in human-readable form. */
+  /**
+   * Why it failed: the server's whole message, which may lead with a machine
+   * code. This is the text to keep in a record of the run, such as an error CSV.
+   */
   error: string;
+  /**
+   * The words the server marked for the end user (`ApiErrorSchema.userMessage`),
+   * verbatim and already in the reader's language. Set only when the refusal
+   * carried them; a surface shows this in place of `error`.
+   */
+  userMessage?: string;
 }
 
 /**
@@ -1719,11 +1728,14 @@ export type RecordUpdateOutcome<T = any> =
       ok: false;
       /** The server's code for the refusal, when it gave one. */
       code?: string;
-      /** Why, as the server reported it, in human-readable form. */
+      /** Why: the server's whole message, as {@link BulkWriteRowError}'s `error`. */
       error: string;
+      /** The words the server marked for the end user, as {@link BulkWriteRowError}'s `userMessage`. */
+      userMessage?: string;
       /**
-       * Whether the record is known not to have been written. `false` when the
-       * request failed in a way that does not say (the connection dropped).
+       * `'no'` when the record is known not to have been written. `'unknown'`
+       * when nothing says: the request got no answer (the connection dropped),
+       * or the answer leaves the record out.
        */
       written: 'no' | 'unknown';
     };
