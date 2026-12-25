@@ -16,7 +16,7 @@ While every package holding a name is disabled, the reads and lists naming no pa
 
 - **The row or draft is in the disabled package's paired `.custom` package.** The message asks for the package to be named. That is the `.custom` package, the one the row or draft is stored under; naming the disabled package does not reach it.
 - **The row or draft is stored under no package**, the published row a delete would remove included. The message asks for the package to be enabled first, because naming a package does not reach it.
-- **The write would store a new row or draft.** A save asks for the package to be named, a rollback for the package to be enabled.
+- **The write would store a new row or draft.** A save asks for the package to be named, a rollback for the package to be enabled. That covers the rollback of a deleted item whose version was written for the paired `.custom` package.
 
 A delete is refused too, because enabling the package would not bring the removed row back.
 
@@ -27,6 +27,6 @@ FROM a write that names no package TO one of these:
 - Name the package the row or draft is stored under (`?package=` on the REST door, `packageId` in process).
 - Enable the package (`PATCH /api/v1/packages/:id/enable`), then send the same request again.
 
-Unchanged: a write that names its package; the disabled package's own publish; a write while an enabled package holds the name; a publish with no draft (`404 NO_DRAFT`), and a discard or a delete with nothing to remove; an item that takes no runtime edit, and an undeclared override in the `.custom` package (`403`); and `package` and `object` items.
+Unchanged: a write that names its package; the disabled package's own publish; a write while an enabled package holds the name; a publish with no draft (`404 NO_DRAFT`), and a discard or a delete with nothing to remove; an item that takes no runtime edit, and an undeclared override in the `.custom` package (`403`); and `package`, `object` and `action` items.
 
 `@objectstack/spec`: the description of `packageId` on `DeleteMetaItemRequestSchema` states the refused delete. No schema shape changes.

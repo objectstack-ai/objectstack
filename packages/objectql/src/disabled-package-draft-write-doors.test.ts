@@ -936,6 +936,17 @@ describe('[#43855] with every holder disabled, a write naming no package never r
         expect(d.stored()).toEqual([`active:new@${ON}`]);
     });
 
+    // The version, not a stored row, names the pair, which is never disabled itself.
+    it('translation, a deleted item whose version records the pair: the rollback is refused, and restores it there once the package is enabled', async () => {
+        const d = await held('translation', [], 'registered', PAIR);
+        d.engine.registry.installPackage({ id: PAIR, name: 'acmeoff_custom', version: '1.0.0', type: 'app', dependencies: { [OFF]: '^1.0.0' } } as any, 'authored');
+        await expectNothingRead(d);
+        await expectAnswer(d, 'rollback', 'enable');
+        d.engine.registry.enablePackage(OFF);
+        await d.rollback(VERSION);
+        expect(d.stored()).toEqual([`active:old@${PAIR}`]);
+    });
+
     it('CONTROL: translation, a deleted item whose version records an enabled package: the rollback restores it there', async () => {
         const d = await held('translation', [], 'registered', ON);
         await d.rollback(VERSION);

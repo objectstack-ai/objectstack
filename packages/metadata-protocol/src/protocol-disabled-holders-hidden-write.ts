@@ -20,10 +20,11 @@
  *  - nothing is stored, and the write would store the second kind.
  *
  * FROM (`main` fb7b5cb4): the draft save, the save, the per-item publish, the
- * rollback, the draft discard and the delete each answered success there. The
- * maintainer ruled on #37499 that every write door refuses, "even when a
- * package-unbound row is stored". The delete asks this only of a row of no
- * package: `disabledPackageRowRemovalRefusal` answers a pair's row.
+ * rollback, the draft discard and the delete each answered success there.
+ * ADR-0150 D3 (the 2026-11-26 note, on #37499: 「我觉得停用就该全部消失」, and
+ * "No write lands on a hidden item" in the 2026-12-18 note) refuses all six.
+ * The delete asks this only of a row of no package:
+ * `disabledPackageRowRemovalRefusal` answers a pair's row.
  *
  * Each door asks this last of the judgments of its address, so a write
  * refused before keeps its answer; the save and the publish throw a pair's
