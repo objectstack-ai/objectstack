@@ -677,7 +677,7 @@ export function ObjectPicker({
                         aria-disabled
                         className={cn('rounded-sm px-2 py-1', isActive && 'bg-accent text-accent-foreground')}
                       >
-                        <span data-outside-reason="" className="block text-[11px] leading-snug text-muted-foreground">
+                        <span data-outside-reason="" className="block text-2xs leading-snug text-muted-foreground">
                           {tFormat('engine.inspector.objectPicker.outsideReason', locale, {
                             package: packageName(closure?.pkg.id ?? editingPackageId ?? ''),
                           })}
@@ -696,7 +696,7 @@ export function ObjectPicker({
                         title={row.packageId}
                         onClick={() => choose(row)}
                         className={cn(
-                          'flex cursor-pointer items-baseline gap-2 rounded-sm px-2 pb-1 pt-1.5 text-[11px] font-medium',
+                          'flex cursor-pointer items-baseline gap-2 rounded-sm px-2 pb-1 pt-1.5 text-2xs font-medium',
                           isActive && 'bg-accent text-accent-foreground',
                         )}
                       >

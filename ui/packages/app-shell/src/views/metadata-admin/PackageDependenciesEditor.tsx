@@ -263,7 +263,7 @@ export function PackageDependenciesEditor({
                 )}
               </div>
               {!readOnly && packages?.has(row.name) && (
-                <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[11px] text-muted-foreground" data-testid="package-dependency-installed">
+                <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-2xs text-muted-foreground" data-testid="package-dependency-installed">
                   <span className="truncate font-mono">{row.name}</span>{' '}
                   {packages.get(row.name)?.manifest.version && (
                     <span>

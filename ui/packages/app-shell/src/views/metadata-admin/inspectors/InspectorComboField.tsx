@@ -325,7 +325,7 @@ export function InspectorComboField({
             {valueOnTrigger && selectedLabelled && (
               <>
                 {' '}
-                <span className="ms-1 font-mono text-[11px] text-muted-foreground">{value}</span>
+                <span className="ms-1 font-mono text-2xs text-muted-foreground">{value}</span>
               </>
             )}
           </span>
@@ -362,7 +362,7 @@ export function InspectorComboField({
                       // In a narrow list the name goes under the label rather than cutting it.
                       <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
                         <span className="max-w-full truncate">{o.label}</span>{' '}
-                        <span className="max-w-full truncate font-mono text-[10px] text-muted-foreground">{o.value}</span>
+                        <span className="max-w-full truncate font-mono text-3xs text-muted-foreground">{o.value}</span>
                       </div>
                     ) : (
                       <span className="truncate font-mono">{o.value}</span>
