@@ -152,6 +152,7 @@ async function boot(opts: BootOptions = {}): Promise<Rig> {
     { id: 'p_cascade', name: 'has a hidden child' },
     { id: 'p_hook', name: 'hooked' },
     { id: 'p_seen', name: 'has children the caller reads' },
+    { id: 'p_hooked_child', name: 'has a child whose hook deletes another' },
     { id: 'p_mixed', name: 'has a child the caller reads and one they do not' },
   ], SYS);
   await engine.insert(CHILD, [
@@ -159,6 +160,7 @@ async function boot(opts: BootOptions = {}): Promise<Rig> {
     { id: 'c_hidden', name: 'theirs, private', owner: OTHER, shared: false },
     { id: 'c_shared', name: 'theirs, shared', owner: OTHER, shared: true },
     { id: 'c_kid', name: 'theirs, under the cascade parent', owner: OTHER, shared: false, parent: 'p_cascade' },
+    { id: 'c_hooked', name: 'mine', owner: ME, shared: false, parent: 'p_hooked_child' },
     { id: 'c_seen_a', name: 'mine', owner: ME, shared: false, parent: 'p_seen' },
     { id: 'c_seen_b', name: 'theirs, shared', owner: OTHER, shared: true, parent: 'p_seen' },
     { id: 'c_mixed_a', name: 'theirs, shared', owner: OTHER, shared: true, parent: 'p_mixed' },
@@ -356,6 +358,23 @@ describe('a by-id write the platform issues under the caller\'s context answers 
       expect(await r.stored(c.object, c.id)).toBeTruthy();
     });
   }
+
+  it('a dependent\'s hook deleting another row of its object, one the caller cannot read, keeps the record-level 403', async () => {
+    const r = await boot();
+    r.engine.registerHook(
+      'beforeDelete',
+      async (hookCtx: any) => {
+        if (hookCtx.input?.id === 'c_hooked') await hookCtx.api.object(CHILD).delete({ where: { id: 'c_hidden' } });
+      },
+      { object: CHILD, packageId: 'com.objectstack.qa.by-id-write-unreadable-not-found' },
+    );
+
+    const got = await r.remove(PARENT, 'p_hooked_child');
+
+    expect(got).toMatchObject({ kind: 'refused', code: 'PERMISSION_DENIED', status: 403, message: RECORD_SENTENCE });
+    expect(await r.stored(CHILD, 'c_hidden')).toBeTruthy();
+    expect(await r.stored(PARENT, 'p_hooked_child')).toBeTruthy();
+  });
 
   it('a hook\'s by-id write to a row the caller cannot read refuses with the record-level 403, not the not-found', async () => {
     const r = await boot();

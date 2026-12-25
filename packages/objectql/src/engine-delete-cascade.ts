@@ -738,13 +738,6 @@ export async function deleteRestrictedError(
 const ACCESS_REFUSAL_CODES: ReadonlySet<unknown> = new Set(['PERMISSION_DENIED', 'FORBIDDEN']);
 
 /**
- * The refusals {@link nameRefusedCascadeChild} has worded. The walk that
- * deleted the refused record words it; a walk above it, whose child is of the
- * same object (a hierarchy), leaves it as it is.
- */
-const wordedRefusals = new WeakSet<object>();
-
-/**
  * Does `messageKey` have text in the locale `messages` answers in: a
  * deployment's `errors.<key>` override, or the built-in catalog?
  */
@@ -774,8 +767,8 @@ function hasTextFor(messageKey: string, messages: ValidationMessageContext | und
  * {@link deleteRestrictedError} names its dependent object.
  *
  * The child object is named only to a caller who can SEE the related records:
- * `callerReadsThem` asks the read door for the records the walk had left to
- * delete, the refused one among them. When it does not return them all, or
+ * `callerReadsThem` asks the read door for the records the walk had `left` to
+ * delete (one batch of them), the refused one among them. When it does not return them all, or
  * refuses, or fails, the sentence names nothing, as the gate's own did, and so
  * it does for an object with no label. The refusal does not depend on it.
  *
@@ -792,6 +785,9 @@ function hasTextFor(messageKey: string, messages: ValidationMessageContext | und
  *  - a refusal of anything but a delete of `childName` (a write a child's hook
  *    made to another object, or a grandchild's refusal, which the walk that
  *    deleted the grandchild has already worded);
+ *  - a refusal that names a record the walk was not deleting: a child's hook
+ *    deleted another record of the same object, or, in a hierarchy, a walk
+ *    below this one worded it;
  *  - one whose `message` is not the end user's half. A gate that localized its
  *    `message` carries `developerMessage` beside it; one that did not is
  *    speaking to a developer, or is an app's own words.
@@ -799,17 +795,18 @@ function hasTextFor(messageKey: string, messages: ValidationMessageContext | und
 export async function nameRefusedCascadeChild(
   host: Pick<DeleteCascadeHost, '_registry' | 'logger' | 'validationMessageContext'>,
   childName: string,
+  left: ReadonlyArray<string | number>,
   error: unknown,
   context: ExecutionContext | undefined,
   callerReadsThem: () => Promise<boolean>,
 ): Promise<void> {
   const refusal = error as {
-    code?: unknown; message?: unknown; developerMessage?: unknown; details?: { operation?: unknown; object?: unknown };
+    code?: unknown; message?: unknown; developerMessage?: unknown; details?: { operation?: unknown; object?: unknown; recordId?: unknown };
   } | null | undefined;
   if (!refusal || !ACCESS_REFUSAL_CODES.has(refusal.code) || typeof refusal.developerMessage !== 'string') return;
   if (refusal.details?.operation !== 'delete' || refusal.details.object !== childName) return;
-  if (wordedRefusals.has(refusal)) return;
-  wordedRefusals.add(refusal);
+  const refusedId = refusal.details.recordId;
+  if (refusedId != null && !left.some((id) => String(id) === String(refusedId))) return;
   let disclosable = false;
   try {
     disclosable = await callerReadsThem();

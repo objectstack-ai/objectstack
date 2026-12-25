@@ -1222,10 +1222,9 @@ export class CascadePlanningFacet {
           } catch (error) {
             // [#45044] The person asked to delete the parent: say which related
             // object they may not delete, if they can see the records in question.
-            const left = cascaded.filter((depId) => !cascadeSetHas(cascadeSet.entered, childName, depId))
-              .slice(0, ObjectQL.REFERENCE_PROBE_BATCH);
-            await nameRefusedCascadeChild(this, childName, error, context, async () =>
-              left.length > 0 && await readDoorReturnsChunk(this, childName, left, context));
+            const left = cascaded.filter((depId) => !cascadeSetHas(cascadeSet.entered, childName, depId));
+            await nameRefusedCascadeChild(this, childName, left, error, context, async () =>
+              left.length > 0 && await readDoorReturnsChunk(this, childName, left.slice(0, ObjectQL.REFERENCE_PROBE_BATCH), context));
             throw error;
           }
         }
