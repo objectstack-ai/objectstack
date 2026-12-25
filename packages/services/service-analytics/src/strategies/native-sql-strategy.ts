@@ -43,6 +43,7 @@ import {
   assertReadScopeCannotVacate,
   compileScopedFilterToSql,
   findReadableIdsLeaf,
+  fixedReadLeafPlanHintSql,
   fixedReadLeavesIn,
 } from '../read-scope-sql.js';
 import { nonTextColumnResolver, textOperatorPolarity } from '../non-text-column.js';
@@ -1838,7 +1839,11 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // window, so every row answers how many groups formed before the cut. Only
     // on a dialect it parses on, and never under a member's own name.
     const projected = countedGroupsSql(query, dialect, selectClauses);
-    let sql = `SELECT ${windowTopSql(query.limit, query.offset, dialect)}${projected.join(', ')} FROM ${quotedIdentifier(tableName)}`;
+    // [ADR-0170 D3] A read scope holding a fixed-read leaf states MySQL's plan
+    // hint, on this top SELECT: the one place MySQL takes it.
+    const scopes = [this.extractObjectName(cube), ...Array.from(joins.values(), (join) => join.object)]
+      .map((object) => ctx.getReadScope?.(object));
+    let sql = `SELECT ${fixedReadLeafPlanHintSql(dialect, scopes)}${windowTopSql(query.limit, query.offset, dialect)}${projected.join(', ')} FROM ${quotedIdentifier(tableName)}`;
     if (joins.size > 0) {
       sql += ' ' + Array.from(joins.values(), (join) => join.sql).join(' ');
     }

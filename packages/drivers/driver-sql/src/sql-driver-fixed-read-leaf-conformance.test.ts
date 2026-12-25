@@ -121,8 +121,8 @@ function declareFixedReadLeafSweep(cell: DialectCell): void {
       await driver?.disconnect?.();
     });
 
-    it('declares the leaf it compiles: supports.fixedReadLeaves is exactly [SharedRecordIds]', () => {
-      expect(driver.supports.fixedReadLeaves).toEqual(['SharedRecordIds']);
+    it('declares the leaves it compiles, this one and the unit-grant leaf (`sql-driver-44857-unit-leaf.test.ts`)', () => {
+      expect(driver.supports.fixedReadLeaves).toEqual(['SharedRecordIds', 'UnitSharedRecordIds']);
     });
 
     describe('shared conformance cases (find, and count with the same where)', () => {
@@ -1333,7 +1333,7 @@ describe('[ADR-0155 step 3] the compiled fixed inner read, per dialect (no serve
   for (const [dialect, config] of Object.entries(COMPILE_CONFIGS)) {
     it(`${dialect}: one subquery in the list's position, every value bound, no tenant scope inside it`, async () => {
       const probe = new CompileProbe(config);
-      expect(probe.supports.fixedReadLeaves).toEqual(['SharedRecordIds']);
+      expect(probe.supports.fixedReadLeaves).toEqual(['SharedRecordIds', 'UnitSharedRecordIds']);
       await probe.prime({ id: { $in: SharedRecordIds.read(DOC, 'u1') } } as unknown as FilterCondition);
       const read = probe.compileWhere({ id: { $in: SharedRecordIds.read(DOC, 'u1') } } as unknown as FilterCondition);
       expect(read.sql).toBe(COMPILED[dialect].read);
