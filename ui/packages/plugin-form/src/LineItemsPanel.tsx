@@ -50,6 +50,7 @@ import {
   filterRefusalSubject,
   toFilterNodeSafely,
   convertSortToQueryParams,
+  relatedCreateVisible,
   resolveAffordance,
   readWithheldFieldNames,
   refersToWithheldField,
@@ -953,10 +954,6 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // same two rows; until it arrives it reads the default bucket. With no
   // permission provider mounted the grant and the operation set read open, as
   // before.
-  const lineAddGranted = useMemo(
-    () => resolveAffordance('relatedNew', { objectSchema: childSchema as SchemaLike | null, objectName: schema.childObject, perms }).allowed,
-    [childSchema, schema.childObject, perms],
-  );
   const lineRemoveGranted = useMemo(
     () => resolveAffordance('relatedRowDelete', { objectSchema: childSchema as SchemaLike | null, objectName: schema.childObject, perms }).allowed,
     [childSchema, schema.childObject, perms],
@@ -1002,6 +999,17 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     () => parentHandLockHolds(parentSchema, parentLockRow, { scope: predicateScope, parentObjectName: parentObject }),
     [parentSchema, parentLockRow, predicateScope, parentObject],
   );
+  // objectstack#45599 — a new line's `create.visibleWhen` reads the parent, by
+  // New's own function, when the page's record is that parent. A panel whose
+  // parent the page does not hold is not judged.
+  const lineAddGranted = useMemo(() => {
+    const verdict = resolveAffordance('relatedNew', { objectSchema: childSchema as SchemaLike | null, objectName: schema.childObject, perms });
+    return verdict.allowed && (!recordIsParent || relatedCreateVisible(verdict.predicates, {
+      record: parentLockRow,
+      fields: parentSchema?.fields,
+      scope: predicateScope,
+    }));
+  }, [childSchema, schema.childObject, perms, recordIsParent, parentLockRow, parentSchema, predicateScope]);
   const lineLookupAutofill = useMemo(
     () => lookupAutofillByField(childSchema?.fields as Record<string, unknown> | undefined),
     [childSchema],
