@@ -56,8 +56,6 @@ import { bucketDateKey, bucketKeyToCalendarRange, filterValuesNotAnOption, isBuc
 /** The minimal field shape this resolver needs. */
 export interface FieldMetaLite {
   type?: string;
-  /** Whether a `select` / `radio` stores a list of options. */
-  multiple?: boolean;
   /**
    * The referenced object's name, for a member of the reference class
    * (`lookup` / `master_detail` / `user` / `tree`). Optional even for one of
