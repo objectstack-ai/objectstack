@@ -321,7 +321,7 @@ describe('a page that was open before the system went to sleep (objectstack#4428
   const failed = () => waitFor(() => expect(screen.getAllByText(/The environment is starting/).length).toBeGreaterThan(0));
   const pulse = () => act(async () => emitMetadataRefresh());
 
-  it('one type to the next: the next list is read after the pulse, once', async () => {
+  it('one type to the next: the next list is read after the pulse, once per pulse', async () => {
     open('/dashboard');
     expect(await screen.findByText('Pipeline board')).toBeInTheDocument();
     server.answer = () => starting(60);
@@ -338,11 +338,12 @@ describe('a page that was open before the system went to sleep (objectstack#4428
     const after = lists();
     expect(after).toBeGreaterThan(reads);
 
-    // A list that was answered is not read again by the next pulse.
+    // The next pulse reads the answered list again, once (objectstack#45027).
     await pulse();
-    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no late read follows
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no second read follows
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
-    expect(lists()).toBe(after);
+    expect(lists()).toBe(after + 1);
+    expect(screen.getByText('Sales report')).toBeInTheDocument();
   });
 
   it('one item to the next: the next one is read after the pulse, once, and the first never stands in for it', async () => {

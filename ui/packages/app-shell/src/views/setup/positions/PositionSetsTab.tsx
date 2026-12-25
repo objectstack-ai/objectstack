@@ -168,7 +168,7 @@ function SetCard({ name, set, source, state, actions, tone, notInForce = false, 
               aria-expanded={open}
               data-testid="position-set-view"
             >
-              {open ? <ChevronDown className="me-1 h-3.5 w-3.5" /> : <ChevronRight className="me-1 h-3.5 w-3.5" />}
+              {open ? <ChevronDown className="me-1 h-3.5 w-3.5" /> : <ChevronRight className="me-1 h-3.5 w-3.5 rtl:rotate-180" />}
               {open ? c('sets.hide') : c('sets.view')}
             </Button>
           )}
@@ -335,7 +335,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
     ? c('remove.whoEveryone')
     : holders === null
       ? c('remove.whoUnknown')
-      : c('remove.whoCount', { n: holders });
+      : c('remove.whoCount', { count: holders });
 
   const appOwn = new Set(adjustment?.appPermissionSets ?? []);
   const candidates = data.sets.filter(
@@ -548,7 +548,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
             aria-expanded={showDeclined}
             data-testid="position-suggestions-declined-toggle"
           >
-            {showDeclined ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            {showDeclined ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4 rtl:rotate-180" />}
             {c('suggest.declined', { n: suggestions.declined.length })}
           </button>
           {showDeclined &&
@@ -650,7 +650,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
               const setLabel = setLabelOf(data.setsByName, setName);
               toast.success(
                 holders !== null && holders > 0
-                  ? c('pick.doneCount', { set: setLabel, n: holders })
+                  ? c('pick.doneCount', { set: setLabel, count: holders })
                   : c('pick.done', { set: setLabel }),
               );
             }

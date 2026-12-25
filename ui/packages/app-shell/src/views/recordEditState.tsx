@@ -56,7 +56,7 @@ import {
   type BodyTableEditHandle,
   type RecordEditSession,
 } from '@object-ui/plugin-form';
-import { isUntouchedNewRow } from '@object-ui/fields';
+import { UploadInFlightNotice, isUntouchedNewRow } from '@object-ui/fields';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -72,12 +72,14 @@ import {
   notExecutedSaveMessage,
   useDroppableRecordChanges,
   useInlineEdit,
+  useOpenRowEdit,
+  useRecordChangesHold,
   useRecordContext,
   useReportRecordChanges,
   type RelatedRecordActionsValue,
 } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { RecordBodyTableEditorSlotContext, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
+import { RecordBodyTableEditorSlotContext, useInlineEditUploadGate, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
 import { canServeApiOperation } from '@objectstack/spec/browser-safe';
 import { useRegisterUnsavedEdits } from '../chrome/unsavedEdits.js';
 
@@ -172,6 +174,15 @@ export interface RecordEditStateEntry {
   requestForm: (open: () => void) => void;
 }
 
+/** Why the header's Edit is off: an upload runs while the page is out of its edit state. */
+export interface RecordEditHold {
+  /**
+   * The upload belongs to an edit that was cancelled, so no open editor says
+   * why and the page does ({@link RecordEditUploadNotice}).
+   */
+  cancelled: boolean;
+}
+
 export interface RecordEditStateControllerProps {
   /** The page is in its edit state. */
   active: boolean;
@@ -190,6 +201,17 @@ export interface RecordEditStateControllerProps {
   keepEditingLabel: string;
   /** A save started or settled — the header greys its two buttons meanwhile. */
   onSavingChange: (saving: boolean) => void;
+  /**
+   * A file of the edit state started or finished uploading: the Save label
+   * meanwhile, or `null`. The header disables its Save on it (objectstack#44729).
+   */
+  onUploadingChange: (busyLabel: string | null) => void;
+  /**
+   * Out of the edit state, an upload started or finished: the header's Edit is
+   * off meanwhile, because entering would drop the file or let it land in the
+   * new edit (objectstack#44729).
+   */
+  onEditHeldChange: (held: RecordEditHold | null) => void;
   dataSource: any;
   objectName: string | undefined;
   recordId: string | number | null | undefined;
@@ -213,6 +235,27 @@ export interface RecordEditStateControllerProps {
   children: React.ReactNode;
 }
 
+/**
+ * Why the edit state's Save is off while a file uploads (objectstack#44729).
+ * The page draws it where that Save is: before the header's buttons (`row`),
+ * or on its own line above them in a phone's bottom bar (`bar`).
+ * `reason`: the sentence for an Edit that is off instead.
+ */
+export function RecordEditUploadNotice({ face, reason }: { face: 'row' | 'bar'; reason?: string }): React.ReactElement | null {
+  const gate = useInlineEditUploadGate();
+  if (!gate?.uploading) return null;
+  return (
+    <div
+      // `bar`: the header portals its buttons into the same bar, so the DOM
+      // order is not the drawn order. `row`: a narrow header wraps the sentence.
+      className={face === 'bar' ? 'order-first text-center' : 'min-w-32 flex-1 text-right leading-tight'}
+      data-record-edit-upload-notice={face}
+    >
+      <UploadInFlightNotice gate={reason ? { ...gate, reason } : gate} />
+    </div>
+  );
+}
+
 export const RecordEditStateController: React.FC<RecordEditStateControllerProps> = ({
   active,
   onExit,
@@ -224,6 +267,8 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   discardLabel,
   keepEditingLabel,
   onSavingChange,
+  onUploadingChange,
+  onEditHeldChange,
   dataSource,
   objectName,
   recordId,
@@ -237,6 +282,11 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   children,
 }) => {
   const inline = useInlineEdit();
+  // objectstack#44729 — a file still uploading, on the record or in a line, is
+  // in neither the draft nor the table yet.
+  const uploadGate = useInlineEditUploadGate();
+  const uploading = !!uploadGate?.uploading;
+  const uploadingLabel = active && uploading ? uploadGate?.busyLabel ?? null : null;
   const pageRecord = useRecordContext();
   // [ADR-0162 D4] The object's `closedStates`, as the page's own object
   // definition carries it (the `RecordContextProvider` above this controller).
@@ -291,6 +341,11 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   // `canEdit` admits it on the render that set `active`), and leave the edit
   // state if the session ends some other way.
   const editing = !!inline?.editing;
+  // The page is not read again over an edit (objectstack#44608): the whole page
+  // is one edit while the state is open, and outside it so is whatever a part
+  // of the page reports as unsaved or saving, such as typed lines.
+  const changesHold = useRecordChangesHold();
+  useOpenRowEdit(recordId, active || changesHold !== null);
   const canEdit = !!inline?.canEdit;
   const enter = inline?.enter;
   const enteredRef = useRef(false);
@@ -314,6 +369,18 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   }, [active]);
 
   useEffect(() => { onSavingChange(saving); }, [saving, onSavingChange]);
+  useEffect(() => { onUploadingChange(uploadingLabel); }, [uploadingLabel, onUploadingChange]);
+  // An upload outlives the edit it was started in. One started in a field's
+  // in-place editor never had this page's session open: that editor says why.
+  const sessionOpen = active || editing;
+  const uploadOfSessionRef = useRef(false);
+  useEffect(() => {
+    if (!uploading) uploadOfSessionRef.current = false;
+    else if (sessionOpen) uploadOfSessionRef.current = true;
+    onEditHeldChange(uploading && !active
+      ? { cancelled: uploadOfSessionRef.current && !sessionOpen }
+      : null);
+  }, [uploading, active, sessionOpen, onEditHeldChange]);
 
   const draftKeys = inline ? Object.keys(inline.draft) : [];
   const dirty = active && (draftKeys.length > 0 || dirtyTables.size > 0);
@@ -348,7 +415,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   }, [inline, onExit, refresh]);
 
   const save = useCallback(async () => {
-    if (!inline || saving || !dataSource || !objectName || recordId == null) return;
+    if (!inline || saving || uploading || !dataSource || !objectName || recordId == null) return;
     const draft = inline.draft;
     const handles = [...tablesRef.current.values()];
     inline.setError(null);
@@ -426,7 +493,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       inline.setSaving(false);
       setSaving(false);
     }
-  }, [inline, saving, dataSource, objectName, recordId, bodyTablesEditable, closedStates, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc, t]);
+  }, [inline, saving, uploading, dataSource, objectName, recordId, bodyTablesEditable, closedStates, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc, t]);
 
   const cancel = useCallback(() => {
     inline?.cancel();
@@ -459,6 +526,9 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
     ? null
     : {
         requestEnter: () => {
+          // Entering would drop a file still uploading, or let it land in the
+          // new edit; the header's Edit is off and says so (objectstack#44729).
+          if (uploading) return;
           openFormRef.current = null;
           if (droppable || (inline?.editing && Object.keys(inline.draft).length > 0)) setConfirmDiscard(true);
           else enterNow();
@@ -498,7 +568,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       </AlertDialog>
       {active && (inline?.error || bodyTablesReadOnly) && (
         <div
-          className="sticky bottom-0 z-30 mt-4 space-y-1 rounded-md border bg-background/95 px-3 py-2 text-xs shadow-sm"
+          className="sticky bottom-4 z-30 m-4 mb-[max(env(safe-area-inset-bottom),1rem)] space-y-1 rounded-md border bg-background/95 px-3 py-2 text-xs shadow-sm"
           data-record-edit-state=""
           data-fab-yield=""
         >

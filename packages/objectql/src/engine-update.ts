@@ -46,7 +46,7 @@ import { atFixedReadLeafDoor, passFixedReadLeaves } from './fixed-read-leaf-seam
 import { retiredSecretSlots, secretFieldsWritten } from './engine-secret-internal-fields.js';
 import type { PendingSecretRow, SecretHandleSlot } from './engine-secret-internal-fields.js';
 import { sealedSecretsNamedBy, secretKeysHoldingCallerValues, suppliedOverSealedSecrets } from './engine-update-sealed-secrets.js';
-import { referencesCheckedBeforeRules } from './engine-referential-integrity.js';
+import { referencesBesideStoredMembers, referencesCheckedBeforeRules } from './engine-referential-integrity.js';
 import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
 import { recordNotFoundError } from '@objectstack/core';
 import { SummaryRecomputeError } from './summary-errors.js';
@@ -67,6 +67,7 @@ import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesF
 import { stripSearchCompanion } from './search-companion.js';
 import { declaredOptionLabels } from './formula-option-labels.js';
 import { ValidationError, coerceBooleanFields, normalizeBlankTypedValues, normalizeMultiValueFields, normalizeNumericStringValues, validateRecordInScope } from './validation/record-validator.js';
+import { writeDataOwnKeys } from './write-payload-own-keys.js';
 import { emitValidationAdvisories, evaluateValidationRules, hasParentScopedReadonlyWhenInPayload, hasParentScopedRequiredWhen, hasReadonlyWhenInPayload, needsPriorRecord, readonlyWhenFkJudgementReadsParent, stripReadonlyFields, stripReadonlyWhenFields, stripReadonlyWhenFieldsMulti } from './validation/rule-validator.js';
 import type { ReferentialClearExemption } from './validation/rule-validator.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
@@ -132,7 +133,6 @@ export interface UpdateHost {
   buildHookApi: ObjectQLClass['buildHookApi'];
   buildPerRowAfterContexts: ObjectQLClass['buildPerRowAfterContexts'];
   buildProvenance: ObjectQLClass['buildProvenance'];
-  buildReferentialFieldClear: ObjectQLClass['buildReferentialFieldClear'];
   buildSession: ObjectQLClass['buildSession'];
   buildUser: ObjectQLClass['buildUser'];
   dispatchPerRowBeforeHooks: ObjectQLClass['dispatchPerRowBeforeHooks'];
@@ -190,7 +190,7 @@ export interface UpdateHost {
 /** The bodies of the "Update" section of `ObjectQL`: a stateless facet, called by the class's stubs. */
 export class UpdateFacet {
   /** The body of `ObjectQL#update`; the method's docblock there is its contract. */
-  static async update(this: Pick<UpdateHost, '_registry' | 'admittedViolationSink' | 'assertBulkPerRowHookBudget' | 'assertReferencesResolve' | 'assertWriteAllowed' | 'buildDriverOptions' | 'buildEvalUser' | 'buildHookApi' | 'buildPerRowAfterContexts' | 'buildProvenance' | 'buildReferentialFieldClear' | 'buildSession' | 'buildUser' | 'dispatchPerRowBeforeHooks' | 'dispatchUnscopedMultiWriteHooks' | 'encryptSecretFields' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'formulaFaultSink' | 'formulaOptionLabels' | 'getDriver' | 'getSchema' | 'hasHooksFor' | 'homeAmountServing' | 'inAfterAbortUnit' | 'invalidateOrganizationProbe' | 'logger' | 'masterDetailHeadersCallerReads' | 'mediaValueShapeStrictFor' | 'opensAfterAbortUnit' | 'permissionResolution' | 'persistSecretRows' | 'priorMasterIdsCallerReads' | 'projectHomeAmountsOntoPatch' | 'publishBulkDataEvent' | 'publishDataEvent' | 'readUpdatePriorRow' | 'realtimeService' | 'recomputeSummaries' | 'refuseEmptyPasswordFields' | 'relatedSchemaOf' | 'releaseSecretHandles' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'resolveMasterDetailParent' | 'resolveMasterDetailParents' | 'resolveEnginePosture' | 'resolveObjectName' | 'resolveOptionPermissions' | 'resolvePredicateRelated' | 'settleMasterDetailLanding' | 'summaryDescriptorsReadByRules' | 'summaryForeignKeyColumns' | 'triggerHooks' | 'update' | 'updateByIdExpecting' | 'validationMessageContext' | 'valueShapeStrictFor' | 'withResolvedWhere'>, object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null> {
+  static async update(this: Pick<UpdateHost, '_registry' | 'admittedViolationSink' | 'assertBulkPerRowHookBudget' | 'assertReferencesResolve' | 'assertWriteAllowed' | 'buildDriverOptions' | 'buildEvalUser' | 'buildHookApi' | 'buildPerRowAfterContexts' | 'buildProvenance' | 'buildSession' | 'buildUser' | 'dispatchPerRowBeforeHooks' | 'dispatchUnscopedMultiWriteHooks' | 'encryptSecretFields' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'formulaFaultSink' | 'formulaOptionLabels' | 'getDriver' | 'getSchema' | 'hasHooksFor' | 'homeAmountServing' | 'inAfterAbortUnit' | 'invalidateOrganizationProbe' | 'logger' | 'masterDetailHeadersCallerReads' | 'mediaValueShapeStrictFor' | 'opensAfterAbortUnit' | 'permissionResolution' | 'persistSecretRows' | 'priorMasterIdsCallerReads' | 'projectHomeAmountsOntoPatch' | 'publishBulkDataEvent' | 'publishDataEvent' | 'readUpdatePriorRow' | 'realtimeService' | 'recomputeSummaries' | 'refuseEmptyPasswordFields' | 'relatedSchemaOf' | 'releaseSecretHandles' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'resolveMasterDetailParent' | 'resolveMasterDetailParents' | 'resolveEnginePosture' | 'resolveObjectName' | 'resolveOptionPermissions' | 'resolvePredicateRelated' | 'settleMasterDetailLanding' | 'summaryDescriptorsReadByRules' | 'summaryForeignKeyColumns' | 'triggerHooks' | 'update' | 'updateByIdExpecting' | 'validationMessageContext' | 'valueShapeStrictFor' | 'withResolvedWhere'>, object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null> {
      object = this.resolveObjectName(object);
      // [#22782, #34412] An aborting `afterUpdate`, or a refusal after a `beforeUpdate` hook's
      // `ctx.api` write, rolls this write back with it — see `opensAfterAbortUnit`.
@@ -210,6 +210,11 @@ export class UpdateFacet {
        ownUnit ? () => this.inAfterAbortUnit(body) : body;
      this.logger.debug('Update operation starting', { object });
      this.assertWriteAllowed(object, 'update');
+     // A check judges the row that is written, so reduce the patch to its own
+     // columns (`writeDataOwnKeys`) first, so every reader below — the dispatch
+     // that routes by `data.id` included — reads the row's own columns. An
+     // ordinary patch is the same reference.
+     data = writeDataOwnKeys(data);
      // [ADR-0153 D4] The insert face's rule: a `_sync_` provenance column is the
      // sync-in pull's alone, judged on the caller's payload before anything
      // runs, and the pull's mark does not travel past this write.
@@ -400,8 +405,12 @@ export class UpdateFacet {
          : undefined;
      // [#40712] The same engine-issued clear, handed to the middleware chain on
      // the operation itself (never on the inheritable context): the engine-owned
-     // write guard admits exactly this write (ruling record 7879607008).
-     if (referentialClear) opCtx.referentialClear = { id: String(id), field: referentialClear.field };
+     // write guard admits exactly this write (ruling record 7879607008), and no
+     // right on the holder is asked of the caller for it (ruling record
+     // 8033782226).
+     if (referentialClear && referentialClearOption) {
+       opCtx.referentialClear = { kind: referentialClearOption.kind, id: String(id), ...referentialClear };
+     }
 
      // [#3407] Structured strip observability. The readonly/readonlyWhen strips
      // below — and, since #6437, the primary-key strip at each branch's head —
@@ -842,7 +851,11 @@ export class UpdateFacet {
           // spread, not a bare assignment: the contract is "absent unless
           // true", and an explicit `undefined` member would survive the
           // per-row context spreads as a present-but-undefined key.
-          ...(this.buildReferentialFieldClear(opCtx.context)
+          //
+          // Read off the walk's own option, not off the context: a write a
+          // hook issues through `ctx.api` during the clear is a write of its
+          // own, and its hooks are not told that it is the clear.
+          ...(referentialClear && referentialClearOption?.kind === 'clear'
             ? { referentialFieldClear: true as const }
             : {}),
           user: this.buildUser(opCtx.context),
@@ -1922,7 +1935,12 @@ export class UpdateFacet {
                // the PATCH or from the stored row, so the id is read off the
                // POST-strip merged view `evaluateValidationRules` evaluates.
                const updateView = { ...(priorRecord ?? {}), ...(hookContext.input.data as Record<string, unknown>) };
-               const relatedForUpdate = (await this.resolvePredicateRelated(updateSchema, [updateView], opCtx.context))(updateView);
+               // A restore's re-link asks for no right on this row, so a rule
+               // that reads a linked record is judged with the rights of the
+               // person who restores.
+               const relatedForUpdate = (await this.resolvePredicateRelated(
+                 updateSchema, [updateView], opCtx.context, opCtx.referentialClear?.kind === 'relink',
+               ))(updateView);
                // [#18783] The map an option gated on `current_user.can(…)` is
                // answered from — resolved only when the PATCH picks one, and a
                // resolution failure fails this write closed right here.
@@ -1935,7 +1953,8 @@ export class UpdateFacet {
                // system write, as on insert (`referencesCheckedBeforeRules`).
                const referencesFirst = referencesCheckedBeforeRules(opCtx.context);
                const checkReferences = () => this.assertReferencesResolve(
-                 updateSchema, hookContext.input.data as Record<string, unknown>,
+                 updateSchema,
+                 referencesBesideStoredMembers(hookContext.input.data as Record<string, unknown>, priorRecord, opCtx.referentialClear?.field),
                  opCtx.data as Record<string, unknown>, opCtx.context, updateMsgCtx,
                  async () => [priorRecord],
                );

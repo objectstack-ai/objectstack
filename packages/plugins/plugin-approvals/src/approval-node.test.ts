@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AutomationEngine } from '@objectstack/service-automation';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
@@ -675,5 +675,124 @@ describe('approval node config — service-written snapshot keys cannot be autho
     // The refusal names the key (its wording is the contract's, not pinned here).
     expect(String(result.error)).toContain(`\`${key}\``);
     expect(await engineDouble.find('sys_approval_request', {})).toHaveLength(0);
+  });
+});
+
+// ─── The day an `expression` approver names (ADR-0053 D-D1 item 16) ──────────
+//
+// `today()` in the expression is the day in the zone the engine seeded on the
+// run, which the flow's own conditions read. Every slate an expression is
+// resolved into is resolved as the step opens its request: the step's
+// `approvers`, its `fallbackApprovers`, and the same two on a step a decision
+// reaches (the resumed segment). A later act on the request reads the slate it
+// opened on. The clock stands at 2026-10-02 01:00 in Shanghai.
+describe('an `expression` approver names the day in the run\'s zone', () => {
+  const SHANGHAI = 'Asia/Shanghai';
+  const ON_UTC_DAY = 'u1';
+  const ON_LOCAL_DAY = 'u2';
+  const BY_DAY = { type: 'expression', value: `isoDate(today()) == '2026-10-02' ? '${ON_LOCAL_DAY}' : '${ON_UTC_DAY}'` };
+
+  let automation: AutomationEngine;
+  let service: ApprovalService;
+  let fake: ReturnType<typeof makeFakeEngine>;
+  let warnings: string[];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-01T17:00:00.000Z') });
+    warnings = [];
+    const logger = { ...noopLogger, warn: (line: string) => { warnings.push(String(line)); } };
+    automation = new AutomationEngine(logger as any);
+    fake = makeFakeEngine();
+    service = new ApprovalService({ engine: fake as any, logger: noopLogger });
+    service.attachAutomation(automation);
+    registerApprovalNode(automation, service, noopLogger);
+    automation.registerNodeExecutor({ type: 'mark', async execute() { return { success: true }; } });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** start → each step in turn, down `approve` → done. */
+  const registerSteps = (...configs: Array<Record<string, unknown>>) => {
+    const ids = configs.map((_c, i) => `step_${i + 1}`);
+    automation.registerFlow('by_day', {
+      name: 'by_day', label: 'By day', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        ...configs.map((config, i) => ({ id: ids[i], type: 'approval', label: ids[i], config })),
+        { id: 'done', type: 'mark', label: 'Done' },
+      ],
+      edges: [
+        { id: 'e0', source: 'start', target: ids[0] },
+        ...ids.flatMap((id, i) => [
+          { id: `a${i}`, source: id, target: ids[i + 1] ?? 'done', label: 'approve' },
+          { id: `r${i}`, source: id, target: 'done', label: 'reject' },
+        ]),
+      ],
+    } as any);
+  };
+  const run = async () => {
+    const result = await automation.execute('by_day', {
+      object: 'crm_deal', record: { id: 'd1', nobody: '' }, userId: 'lead', tenantId: 'org_1',
+    } as any);
+    expect(result.status, JSON.stringify(result)).toBe('paused');
+  };
+  const pending = async () => (await fake.find('sys_approval_request', { where: { status: 'pending' } }))[0];
+
+  it.each([
+    [SHANGHAI, ON_LOCAL_DAY],
+    ['UTC', ON_UTC_DAY],
+  ])('%s: the step\'s approvers and its fallback approvers are the day\'s', async (timezone, approver) => {
+    automation.setTimezoneResolver(() => timezone);
+    registerSteps({ approvers: [BY_DAY] });
+    await run();
+    expect((await pending()).pending_approvers).toBe(approver);
+
+    fake.tables.set('sys_approval_request', []);
+    registerSteps({
+      approvers: [{ type: 'expression', value: 'trigger.nobody' }],
+      onEmptyApprovers: 'fallback', fallbackApprovers: [BY_DAY],
+    });
+    await run();
+    expect((await pending()).pending_approvers).toBe(approver);
+  });
+
+  it('a step a decision reaches reads the zone of the segment it opens in', async () => {
+    let timezone: string | undefined;
+    automation.setTimezoneResolver(() => timezone);
+    registerSteps({ approvers: [{ type: 'user', value: 'lead' }] }, { approvers: [BY_DAY] });
+    await run();
+    timezone = SHANGHAI;
+    await service.decide((await pending()).id, { decision: 'approve', actorId: 'lead' }, SYSTEM_CTX);
+    const second = await pending();
+    expect([second.flow_node_id, second.pending_approvers]).toEqual(['step_2', ON_LOCAL_DAY]);
+  });
+
+  it('no later act chooses again: a reassignment and a decision on the next day keep the slate the request opened on', async () => {
+    automation.setTimezoneResolver(() => SHANGHAI);
+    registerSteps({
+      approvers: [BY_DAY, { type: 'user', value: 'lead' }, { type: 'user', value: 'u3' }], behavior: 'unanimous',
+    });
+    await run();
+    const { id } = await pending();
+    const groups = () => pending().then((row) => Object.keys(JSON.parse(row.node_config_json).__approverGroups).sort());
+    expect(await groups()).toEqual(['lead', ON_LOCAL_DAY, 'u3'].sort());
+
+    // From here the expression would name the other person.
+    vi.setSystemTime(new Date('2026-10-03T17:00:00.000Z'));
+    automation.setTimezoneResolver(() => undefined);
+    await service.decide(id, { decision: 'approve', actorId: 'lead' }, SYSTEM_CTX);
+    expect(String((await pending()).pending_approvers).split(',').sort()).toEqual([ON_LOCAL_DAY, 'u3'].sort());
+    await service.reassign(id, { actorId: 'u3', to: 'u7' }, { ...SYSTEM_CTX, userId: 'u3' });
+    expect(String((await pending()).pending_approvers).split(',').sort()).toEqual([ON_LOCAL_DAY, 'u7'].sort());
+    await service.decide(id, { decision: 'approve', actorId: 'u7' }, SYSTEM_CTX);
+    const last = await service.decide(id, { decision: 'approve', actorId: ON_LOCAL_DAY }, SYSTEM_CTX);
+    expect(last.finalized).toBe(true);
+  });
+
+  it('a zone that cannot be read is UTC, by the engine\'s one rule: the step opens and the engine\'s log says so', async () => {
+    automation.setTimezoneResolver(() => { throw new Error('settings are down'); });
+    registerSteps({ approvers: [BY_DAY] });
+    await run();
+    expect((await pending()).pending_approvers).toBe(ON_UTC_DAY);
+    expect(warnings.filter((line) => line.includes('time zone'))).toHaveLength(1);
   });
 });

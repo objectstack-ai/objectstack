@@ -24,7 +24,8 @@
  * when a read matches. Every reader that goes through either wrapper (the data
  * adapter's metadata reads, the permissions provider, the auth client's
  * organization list, member row and config, objectstack#41808) adopts without
- * knowing a slot exists.
+ * knowing a slot exists. Both wrappers state the console's language by one rule
+ * (`consoleLanguageHeader.ts`), so the script sends it on every read.
  *
  * ## The rules, each of them a reason the answer could differ
  *

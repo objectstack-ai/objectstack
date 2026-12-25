@@ -4312,20 +4312,28 @@ export interface OperationContext {
   writePrecondition?: Readonly<Record<string, unknown>>;
   /**
    * [#40712] Set on the engine's OWN referential write to one lookup of one
-   * row, and on nothing else: the `set_null` delete walk's clear, and the
-   * recycle-bin restore's re-link of it (the two writers of
-   * {@link REFERENTIAL_CLEAR_OPTION}). `update()` copies it from that
+   * row, and on nothing else: the `set_null` delete walk's clear (`kind:
+   * 'clear'`), and the recycle-bin restore's re-link of it with that re-link's
+   * undo (`kind: 'relink'`), the two writers of
+   * {@link REFERENTIAL_CLEAR_OPTION}. `update()` copies it from that
    * module-private option, only when the option names this by-id write's own
    * object, row and a field the write carries — so no data door, no caller's
    * options and no hook's `ctx.api` write (which inherits the cleanup's
    * `__referentialFieldClear` CONTEXT key, never this member) can set it.
+   * `value` is what the engine wrote to `field`: a reader exempts that key at
+   * that value, and any other key beside it is a write like any other.
    *
-   * Read by `@objectstack/plugin-security`'s ADR-0103 engine-owned write guard,
-   * which admits this one write on an engine-owned object (ruling record
-   * 7879607008): clearing a reference to a row an operator deletes is
-   * integrity maintenance, not the operator's write to that table.
+   * Read by the authorization middlewares, for which clearing a reference to a
+   * row the caller may delete is integrity maintenance and not the caller's
+   * write to the record that holds it:
+   *  - `@objectstack/plugin-security`'s ADR-0103 engine-owned write guard
+   *    admits this one write on an engine-owned object (ruling record
+   *    7879607008), and its data middleware asks for no right on the holder
+   *    (ruling record 8033782226), while the organization wall and a declared
+   *    row-level `check` still judge the row;
+   *  - `@objectstack/plugin-sharing`'s by-id gate does not ask record sharing.
    */
-  referentialClear?: Readonly<{ id: string; field: string }>;
+  referentialClear?: Readonly<{ kind: 'clear' | 'relink'; id: string; field: string; value: unknown }>;
 }
 
 /**
@@ -5754,6 +5762,8 @@ const REFERENTIAL_CLEAR_OPTION: unique symbol = Symbol('objectql.referentialClea
 
 /** What the delete walk or the restore puts under {@link REFERENTIAL_CLEAR_OPTION}: the holder row and the lookup it writes. */
 interface ReferentialClearOption {
+  /** Which of the two writers: the delete walk (`clear`) or the restore and its undo (`relink`). */
+  readonly kind: 'clear' | 'relink';
   readonly object: string;
   readonly id: string;
   readonly field: string;

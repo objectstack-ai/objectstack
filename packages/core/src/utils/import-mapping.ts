@@ -20,7 +20,7 @@ import {
     type ImportMappingTargetHead,
     type UnknownImportMappingTarget,
 } from '@objectstack/spec/data';
-import { isBlank } from './import-coerce.js';
+import { defineOwnColumn, isBlank } from './import-coerce.js';
 
 export interface MappingArtifactLike {
     name: string;
@@ -211,7 +211,7 @@ function compoundPartsOfRow(options: ApplyMappingOptions) {
             // A later cell naming the same part wins, blank included, as a
             // repeated flat target's last write does.
             if (isBlank(value, options.nullValues)) { delete parts[at.part]; return; }
-            parts[at.part] = trim && typeof value === 'string' ? value.trim() : value;
+            defineOwnColumn(parts, at.part, trim && typeof value === 'string' ? value.trim() : value);
         },
     };
 }
@@ -270,13 +270,13 @@ export function assembleFieldKeyedParts(
         const compound = compoundPartsOfRow(options);
         for (const [key, value] of Object.entries(row)) {
             const at = partOf.get(key);
-            if (at) compound.write(at, value); else next[key] = value;
+            if (at) compound.write(at, value); else defineOwnColumn(next, key, value);
             if (isBlank(value, options.nullValues)) continue;
             if (at && !partAt.has(at.field)) partAt.set(at.field, { row: i + 1, key });
             if (compoundFields.has(key) && !wholeAt.has(key)) wholeAt.set(key, i + 1);
         }
         for (const [field, value] of compound.values) {
-            if (Object.keys(value).length > 0) next[field] = value;
+            if (Object.keys(value).length > 0) defineOwnColumn(next, field, value);
         }
         return next;
     });
@@ -355,7 +355,7 @@ export function applyMappingToRows(
         const compound = compoundPartsOfRow(options);
         const write = (target: string, value: unknown): void => {
             const at = partOf.get(target);
-            if (at) compound.write(at, value); else mapped[target] = value;
+            if (at) compound.write(at, value); else defineOwnColumn(mapped, target, value);
         };
         for (const entry of artifact.fieldMapping) {
             const transform = entry.transform ?? 'none';
@@ -409,7 +409,7 @@ export function applyMappingToRows(
             }
         }
         for (const [field, value] of compound.values) {
-            if (Object.keys(value).length > 0) mapped[field] = value;
+            if (Object.keys(value).length > 0) defineOwnColumn(mapped, field, value);
         }
         out.push(mapped);
     }
