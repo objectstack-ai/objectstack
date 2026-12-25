@@ -1006,20 +1006,23 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   return (
     <UploadGateProvider gate={uploadGate}>
     <Card className={cn('shadow-none')}>
-      <CardHeader className="flex-row items-center justify-between gap-2 pb-2">
+      <CardHeader className={cn('flex-row items-center justify-between gap-2 pb-2', uploadGate.uploading && 'flex-wrap')}>
         <CardTitle className="text-sm font-medium">{pickLocalized(schema.title, language) || t('form.lineItems.title')}</CardTitle>
-        {!schema.readonly && (
-          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+        {/* Why Save is off: beside the button, on its own line on a phone. */}
+        {!schema.readonly && uploadGate.uploading && (
+          <div className="order-last basis-full sm:order-none sm:ml-auto sm:basis-auto">
             <UploadInFlightNotice gate={uploadGate} />
-            <Button
-              type="button"
-              size="sm"
-              onClick={save}
-              disabled={saving || loading || !dirty || !linesRead || uploadGate.uploading}
-            >
-              {uploadGate.uploading ? uploadGate.busyLabel : saving ? t('detail.saving') : t('common.save')}
-            </Button>
           </div>
+        )}
+        {!schema.readonly && (
+          <Button
+            type="button"
+            size="sm"
+            onClick={save}
+            disabled={saving || loading || !dirty || !linesRead || uploadGate.uploading}
+          >
+            {uploadGate.uploading ? uploadGate.busyLabel : saving ? t('detail.saving') : t('common.save')}
+          </Button>
         )}
       </CardHeader>
       <CardContent>
