@@ -153,6 +153,7 @@ import { hasPlatformObjectPrefix, isPlatformProvidedObjectName } from '@objectst
 import { collectionEntries } from './collection-entries.js';
 import { closureDependencyRemedy, objectsAsServed, packagesOf, recordsOf, suggestName } from './object-graph.js';
 import { injectedColumnsFor } from './system-fields.js';
+import { topLevelObjectsAsServed } from './top-level-context.js';
 import { isSystemObject } from './validate-security-posture.js';
 
 export type KnowledgeSourceSeverity = 'error' | 'warning';
@@ -520,9 +521,11 @@ export function validateKnowledgeSource(
 
   // The stack's own objects as served, then what a package of its artifact
   // ships (ADR-0130 D4: the release artifact is the co-ownership boundary, so
-  // the per-package pass of `os build` resolves a sibling's object).
+  // the per-package pass of `os build` resolves a sibling's object). An object
+  // only the top level declares is read as served too.
   const objects = new Map<string, AnyRec>();
   for (const o of objectsAsServed(stack).objects) if (str(o.name)) objects.set(str(o.name), o);
+  for (const o of topLevelObjectsAsServed(stack)) if (str(o.name) && !objects.has(str(o.name))) objects.set(str(o.name), o);
   for (const entry of packagesOf(stack)) {
     const body = entry.manifest;
     if (!isRec(body)) continue;

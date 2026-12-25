@@ -325,6 +325,19 @@ describe('runPerPackageAuthoringRules — a name the artifact holds outside the 
     }
   });
 
+  it('refuses it too where the top level has only objects of its own and the list is nested in a sibling\'s object', () => {
+    const nested = (viewName: string): Rec => {
+      const stack = siblings(viewName);
+      const [orders, desk] = (stack.packages as Array<{ manifest: Rec }>).map((p) => p.manifest);
+      orders.objects = [{ ...order(), listViews: lists('pp_order', 'mine').listViews }];
+      delete orders.views;
+      delete desk.views;
+      return { ...stack, objects: [order('pp_note')] };
+    };
+    expect(run(nested('mine')).errors).toEqual([]);
+    expect(refusals(nested('mnie'))).toEqual(['view-ref-nav-view-missing']);
+  });
+
   it('refuses two seed datasets of one package that set one record of a top-level object to different values', () => {
     const seed = (status: string) => ({ object: 'pp_order', externalId: 'name', mode: 'upsert', records: [{ name: 'A', status }] });
     expect(run(topLevel({ data: [seed('new'), seed('new')] })).errors).toEqual([]);
@@ -336,6 +349,13 @@ describe('runPerPackageAuthoringRules — a name the artifact holds outside the 
     (stack.packages as Array<{ manifest: Rec }>)[1].manifest.actions = [{ name: 'pp_go', label: 'Go', type: 'form', target: 'pp_order.mine' }];
     const other = { objects: [order('pp_other')], views: [lists('pp_other', 'top')] };
     expect(refusals({ ...stack, ...other })).toEqual(['view-ref-form-target-kind']);
+  });
+
+  it('refuses it too where the top level has only objects of its own and the action is nested in an object', () => {
+    const stack = siblings('mine');
+    const go = { name: 'pp_go', label: 'Go', type: 'form', target: 'pp_order.mine' };
+    (stack.packages as Array<{ manifest: Rec }>)[1].manifest.objects = [{ ...order('pp_line'), actions: [go] }];
+    expect(refusals({ ...stack, objects: [order('pp_note')] })).toEqual(['view-ref-form-target-kind']);
   });
 
   it('refuses a source, a write-back and a pull that a top-level object cannot serve', () => {
@@ -356,6 +376,44 @@ describe('runPerPackageAuthoringRules — a name the artifact holds outside the 
       .toEqual(['agent-write-back-field-unknown']);
     expect(refusals(topLevel({ mappings: [mapping('pp_order', pull)] }, { ...top, mappings: [mapping('pp_note')] })))
       .toEqual(['sourced-mapping-refused']);
+  });
+
+  // [#45158] A top-level object is judged as the app serves it: the engine folds
+  // a package's extension and the top level's own into it.
+  it.each(['package', 'top level'])('a source and a pull take a field an extension of the %s adds to a top-level object', (from) => {
+    const extension = { extend: 'pp_order', fields: { note: { type: 'text', label: 'Note' }, seen_at: { type: 'datetime', label: 'Seen' } } };
+    const federated = {
+      ...order(), datasource: 'erp', external: { remoteName: 'orders', columnMap: { order_no: 'id' } },
+      fields: { ...order().fields, id: { type: 'text', label: 'Id' } },
+    };
+    const copy = { ...order('pp_copy'), managedBy: 'synced', fields: { key: { type: 'text', label: 'Key' }, seen_at: { type: 'datetime', label: 'Seen' } } };
+    const stack = (body: Rec, top: Rec): Rec => topLevel(
+      { dependencies: { 'com.example.other': '^1.0.0' }, ...body, ...(from === 'package' ? { objectExtensions: [extension] } : {}) },
+      { objects: [federated, copy], ...top, ...(from === 'package' ? {} : { objectExtensions: [extension] }) },
+    );
+    const source = (field: string) => [{ name: 'src_orders', label: 'Source', source: { kind: 'object', object: 'pp_order', content: [field] } }];
+    const pull = (field: string) => [{
+      name: 'pull_orders', label: 'Pull', targetObject: 'pp_copy', mode: 'upsert', upsertKey: ['key'],
+      fieldMapping: [{ source: 'id', target: 'key' }, { source: field, target: 'seen_at' }],
+      datasourceSource: { object: 'pp_order', watermark: { field, start: '2026-01-01T00:00:00Z' }, full: true },
+    }];
+    const plain = [{ name: 'plain', label: 'Plain', targetObject: 'pp_copy', fieldMapping: [{ source: 'x', target: 'key' }] }];
+    const judged = (body: Rec, top: Rec) => refusals(stack(body, top)).filter((rule) => /^(knowledge-source|sourced-mapping)-/.test(rule));
+    expect(judged({ knowledgeSources: source('note') }, { knowledgeSources: source('name') })).toEqual([]);
+    expect(judged({ knowledgeSources: source('nope') }, { knowledgeSources: source('name') })).toEqual(['knowledge-source-field-unknown']);
+    expect(judged({ mappings: pull('seen_at') }, { mappings: plain })).toEqual([]);
+    expect(judged({ mappings: pull('nope_at') }, { mappings: plain })).toEqual(['sourced-mapping-refused']);
+  });
+
+  it('a top-level extension is folded in, never judged in a package\'s run', () => {
+    // No run on `main` judges it, and this one does not start to: it names a
+    // group the object does not have, a cascade it cannot offer and a lookup to nothing.
+    const extension = {
+      extend: 'pp_order',
+      fields: { ghost: { type: 'lookup', label: 'Ghost', reference: 'pp_nowhere', transferBehavior: 'cascade' } },
+      place: [{ field: 'ghost', group: 'nowhere' }],
+    };
+    expect(run(topLevel({ views: [lists('pp_order', 'mine')] }, { objectExtensions: [extension] })).perPackage).toEqual([]);
   });
 
   it('a composed artifact, whose top level only repeats its bodies, gets no entry beside its own', () => {
