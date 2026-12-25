@@ -659,9 +659,9 @@ export interface IDataEngine {
    * `afterInsert` hook after it.
    *
    * **A throw is about the whole call**, and it says nothing about what was
-   * stored. Three things throw although one record caused them: a unique
-   * violation (`DUPLICATE_RECORD`), a `beforeInsert` hook and an `afterInsert`
-   * hook. A caller that wants one answer per record runs the call in a
+   * stored. One record can cause it: a unique violation (`DUPLICATE_RECORD`), a
+   * `beforeInsert` hook and an `afterInsert` hook are among the things that
+   * throw, and so is any other refusal by the store. A caller that wants one answer per record runs the call in a
    * transaction or a savepoint, and inserts the records one by one once that
    * has rolled back. The hooks then run a second time.
    *

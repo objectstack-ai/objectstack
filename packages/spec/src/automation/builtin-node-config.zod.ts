@@ -742,6 +742,12 @@ export const GetRecordConfigSchema = lazySchema(() => strictObject({
 export type GetRecordConfig = z.input<typeof GetRecordConfigSchema>;
 export type GetRecordConfigParsed = z.infer<typeof GetRecordConfigSchema>;
 
+/** The refusal of an item or index name on a `create_record` that declares no list. */
+function createRecordNameWithoutListMessage(key: string, names: string): string {
+  return `\`${key}\` names ${names} of \`collection\`, and this \`create_record\` declares no \`collection\`, `
+    + 'so nothing would be bound. Declare the list, or remove the name.';
+}
+
 /**
  * `create_record` node config — what the executor reads. `objectName` is execute-time required.
  *
@@ -801,11 +807,18 @@ export const CreateRecordConfigSchema = lazySchema(() => strictObject({
    */
   outputVariable: flowBoundVariableNameSchema('outputVariable').optional()
     .describe('Flow variable bound to the created record, or with `collection` to `{ total, created, refused, ids, refusals }` (`refusals` holds the first 200 as `{ index, message, code? }`, with `refusalsTruncated: true` when there were more) — a name without a leading `$` (the `$` names are the flow engine\'s own), read as `{{ name }}`'),
-}).refine(dependentRequired({ iteratorVariable: ['collection'], indexVariable: ['collection'] }), {
-  message:
-    '`iteratorVariable` and `indexVariable` name the current item of `collection`, and this `create_record` declares '
-    + 'no `collection`, so nothing would be bound. Declare the list, or remove them.',
-}));
+})
+  // One rule per name, each with its issue at the name: the doors that judge a
+  // flow before it runs drop an issue that has no path, and leave one at
+  // `collection` to the judge of that value slot.
+  .refine(dependentRequired({ iteratorVariable: ['collection'] }), {
+    path: ['iteratorVariable'],
+    message: createRecordNameWithoutListMessage('iteratorVariable', 'the current item'),
+  })
+  .refine(dependentRequired({ indexVariable: ['collection'] }), {
+    path: ['indexVariable'],
+    message: createRecordNameWithoutListMessage('indexVariable', 'the position of the current item'),
+  }));
 
 export type CreateRecordConfig = z.input<typeof CreateRecordConfigSchema>;
 export type CreateRecordConfigParsed = z.infer<typeof CreateRecordConfigSchema>;

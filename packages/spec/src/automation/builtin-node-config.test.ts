@@ -36,6 +36,7 @@ import {
   UpdateRecordConfigSchema,
   VALUE_ENVELOPE_REFUSAL,
 } from './builtin-node-config.zod.js';
+import { FlowSchema } from './flow.zod.js';
 import { EVALUATED_EXPRESSION_SOURCE_REQUIRED, ExpressionSchema } from '../shared/expression.zod.js';
 import {
   LEDGER_DECLARED_NODE_CONFIG_SCHEMAS,
@@ -236,8 +237,27 @@ describe('CreateRecordConfigSchema — `collection` creates one record per item'
   it('refuses an item or index name without a list, and says what to do', () => {
     for (const key of ['iteratorVariable', 'indexVariable']) {
       const issues = issuesOf({ ...base, [key]: 'person' });
-      expect(issues.map((issue) => issue.message).join('\n'), key).toContain('declares no `collection`, so nothing would be bound');
+      expect(issues.map((issue) => issue.path), key).toEqual([[key]]);
+      expect(issues[0].message, key).toContain('declares no `collection`, so nothing would be bound');
     }
+  });
+
+  // The save doors read a config's refusals by path: one without a path would
+  // let the flow through, to fail at every run.
+  it.each(['iteratorVariable', 'indexVariable'])('refuses a FLOW whose `create_record` has `%s` and no list, at that key', (key) => {
+    const flow = (config: Record<string, unknown>) => FlowSchema.safeParse({
+      name: 'enroll', label: 'Enroll', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'enroll', type: 'create_record', label: 'Enroll', config: { ...base, ...config } },
+      ],
+      edges: [{ id: 'e1', source: 'start', target: 'enroll' }],
+    });
+    const refused = flow({ [key]: 'person' });
+    expect(refused.success).toBe(false);
+    expect(refused.error!.issues.map((issue) => issue.path.join('.'))).toEqual([`nodes.1.config.${key}`]);
+    expect(refused.error!.issues[0].message).toContain('declares no `collection`, so nothing would be bound');
+    expect(flow({ [key]: 'person', collection: { dialect: 'cel', source: 'people' } }).success).toBe(true);
   });
 });
 

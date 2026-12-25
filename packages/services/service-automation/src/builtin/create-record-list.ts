@@ -48,7 +48,7 @@ import type { CreateRecordConfigParsed } from '@objectstack/spec/automation';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { isSummaryRecomputeRefusal, staleSummaryAnswerLines } from '@objectstack/types';
 import type { AutomationEngine, NodeExecutionResult } from '../engine.js';
-import { dryRunActive, writeRefusedError } from '../dry-run.js';
+import { dryRunActive } from '../dry-run.js';
 import { isGuardRefusal } from '../guard-refusal.js';
 import { refusalCarriedBy } from '../inner-refusal.js';
 import { foldDropEvents } from '../run-dropped-fields.js';
@@ -100,11 +100,19 @@ export async function createRecordList(
     deps: CreateRecordListDeps,
 ): Promise<NodeExecutionResult> {
     const { objectName } = cfg;
+    // Bound here and not from the step's output, so a `fault` path reads it too,
+    // and never an earlier pass's result.
+    const bind = (tally: ListTally): void => {
+        if (cfg.outputVariable) variables.set(cfg.outputVariable, tally.result());
+    };
     const collection = resolveCollectionSlot(deps.engine, cfg.collection, variables, context);
     if (!Array.isArray(collection)) {
+        bind(new ListTally(0));
         return { success: false, error: `create_record '${node.id}': ${collectionNotAList(cfg.collection, collection)}` };
     }
+    const tally = new ListTally(collection.length);
     if (collection.length > MAX_CREATE_RECORD_ITEMS) {
+        bind(tally);
         return {
             success: false,
             error: `create_record '${node.id}': collection length ${collection.length} exceeds the ${MAX_CREATE_RECORD_ITEMS} cap`,
@@ -113,16 +121,18 @@ export async function createRecordList(
 
     // Every value before the first write, so a faulting expression writes nothing.
     const computed = await computeRows(node.id, cfg, collection, variables, deps);
-    if ('error' in computed) return { success: false, error: computed.error };
+    if ('error' in computed) {
+        bind(tally);
+        return { success: false, error: computed.error };
+    }
     const rows = computed.rows;
 
-    const tally = new ListTally(rows.length);
     if (!deps.data) {
         deps.logger.warn(`[create_record] no data engine; skipping ${rows.length} ${objectName}`);
         // Placeholders, as the single form binds one; `acted` counts no row.
         const stamp = Date.now();
         rows.forEach((_, i) => tally.create({ id: `mock-${objectName}-${stamp}-${i}` }));
-        if (cfg.outputVariable) variables.set(cfg.outputVariable, tally.result());
+        bind(tally);
         return { success: true, output: tally.counts(), metrics: { acted: 0 } };
     }
 
@@ -144,8 +154,7 @@ export async function createRecordList(
         fault = { error };
     }
 
-    // Bound here and not from the step's output, so a `fault` path reads it too.
-    if (cfg.outputVariable) variables.set(cfg.outputVariable, tally.result());
+    bind(tally);
     const droppedFields = foldDropEvents([tally.dropped]);
     const advisories = [
         ...(droppedFields ?? []).map((e) => deps.droppedFieldsWarning(e)),
@@ -221,7 +230,12 @@ async function assertMayCreate(
     let allowed = false;
     // The check's own contract: a throw is a denial.
     try { allowed = await svc.canWriteObject(objectName, 'insert', dataCtx as SecurityContext | undefined); } catch { allowed = false; }
-    if (!allowed) throw writeRefusedError('insert', objectName);
+    if (!allowed) {
+        throw Object.assign(
+            new Error(`This run may not create '${objectName}' records (object-level write check).`),
+            { status: 403, code: StandardErrorCode.enum.PERMISSION_DENIED },
+        );
+    }
 }
 
 /** Why the step stopped, and at which record. */

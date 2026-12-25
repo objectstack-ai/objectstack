@@ -298,7 +298,7 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
 
         it.each([
             ['the transaction lost to another one', { code: 'LOCK_CONFLICT', status: 409, message: 'The transaction conflicted with another one' }],
-            ['the database rolled it back', { code: 'DATABASE_ERROR', status: 500, message: 'The database rolled this transaction back instead of committing it, so none of its writes was stored.' }],
+            ['the database rolled it back', 'ROLLBACK'],
         ])('writes a group one by one when its commit answers that %s', async (_what, answer) => {
             const driver = await openDriver(dialect);
             const crm = await boot(dialect, { driver });
@@ -307,6 +307,9 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
             (driver as any).commit = async (trx: unknown) => {
                 if (commits++ > 0) return commit(trx as never);
                 await driver.rollback(trx as never);
+                // The driver's own error for PostgreSQL's answer to the COMMIT of
+                // an aborted transaction: the node knows it by its first words.
+                if (typeof answer === 'string') return commit({ commit: async () => ({ response: { command: answer } }) } as never);
                 throw Object.assign(new Error(answer.message), { code: answer.code, status: answer.status });
             };
             const { success, error, enrolled } = await crm.run(people(60));
@@ -412,6 +415,30 @@ describe('create_record over a list — values, names and refusals before any wr
         expect(await crm.names()).toEqual([]);
     });
 
+    it.each([
+        ['a value that cannot be computed', [{ name: 'a' }, { nickname: 'b' }], 2],
+        ['a value that is no list', { name: 'a' }, 0],
+        ['a list over the cap', Array.from({ length: 10_001 }, () => ({ name: 'a' })), 10_001],
+    ])('lets a fault path read that nothing was created after %s', async (_what, list, total) => {
+        const crm = await boot('sqlite', {
+            nodes: (enroll) => ({
+                nodes: [
+                    { id: 'before', type: 'assignment', label: 'Before', config: { assignments: { enrolled: 'an earlier result' } } },
+                    enroll,
+                    { id: 'read', type: 'assignment', label: 'Read', config: { assignments: { seen: cel('enrolled') } } },
+                ],
+                edges: [
+                    { id: 'e1', source: 'start', target: 'before' }, { id: 'e2', source: 'before', target: 'enroll' }, { id: 'e3', source: 'enroll', target: 'end' },
+                    { id: 'e4', source: 'enroll', target: 'read', type: 'fault' }, { id: 'e5', source: 'read', target: 'end' },
+                ],
+            }),
+        });
+        const { output, step } = await crm.run(list);
+        expect(step?.status).toBe('failure');
+        expect(output.seen).toEqual({ total, created: 0, refused: 0, ids: [], refusals: [] });
+        expect(await crm.names()).toEqual([]);
+    });
+
     it('creates nothing from an empty list, and says so without a warning', async () => {
         const crm = await boot('sqlite', { security: { canWriteObject: async () => false } });
         const { success, enrolled, step } = await crm.run([]);
@@ -428,7 +455,7 @@ describe('create_record over a list — values, names and refusals before any wr
         const crm = await boot('sqlite', { runAs: 'user', security: { canWriteObject: (...a: unknown[]) => { asked.push(a); return canWriteObject(); } } });
         const { success, error, answer } = await crm.run(people(60));
         expect(success).toBe(false);
-        expect(error).toContain("may not insert 'crm_member' records");
+        expect(error).toContain("This run may not create 'crm_member' records");
         expect(answer.innerRefusal).toMatchObject({ code: 'PERMISSION_DENIED' });
         expect(asked).toEqual([['crm_member', 'insert', expect.objectContaining({ userId: 'u1' })]]);
         expect(await crm.names()).toEqual([]);

@@ -684,8 +684,10 @@ refuses it.
 #### Creating one record per item of a list [#create-record-list]
 
 A `collection` makes one `create_record` node create a record for every item of a
-list. Use it instead of a `loop` around a `create_record`: the records reach the
-database in groups, so a long list takes about a third of the time.
+list. Use it instead of a `loop` around a `create_record`: on an SQL database the
+records are written in groups, so a long list takes about a third of the time. On
+a store without savepoints (MongoDB, the in-memory store) they are written one by
+one, which saves no time.
 
 ```typescript
 {
@@ -734,7 +736,7 @@ steps that variable.
 when a value cannot be computed (nothing is written then), and on a fault such as
 a lost connection or a hook that breaks. It stops there, and the records created
 before it stay. A [`fault` edge](#fault-edges--handling-a-failed-node) can read
-`outputVariable` to see how far it came.
+`outputVariable` to see how far it came: `created` is 0 when nothing was written.
 
 What to know before you rely on it:
 

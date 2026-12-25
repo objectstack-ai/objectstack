@@ -332,7 +332,7 @@ const outcomes = await engine.insertMany?.('task', rows, { context });
 const refused = outcomes?.filter((outcome) => !outcome.ok);
 ```
 
-A **throw** is about the whole call and says nothing about what was stored. A unique violation, a `beforeInsert` hook and an `afterInsert` hook each throw although one record caused it. For an answer per record, run the call in a transaction, and insert the records one by one once that has rolled back; the hooks then run a second time.
+A **throw** is about the whole call and says nothing about what was stored. A unique violation or any other refusal by the store, a `beforeInsert` hook and an `afterInsert` hook each throw although one record caused it. For an answer per record, run the call in a transaction, and insert the records one by one once that has rolled back; the hooks then run a second time.
 
 ### DataEngineInsertOptions
 

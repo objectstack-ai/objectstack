@@ -236,7 +236,7 @@ export function dryRunActive(): boolean {
 }
 
 /** The refusal a write the object-level check refuses answers (`PERMISSION_DENIED`, 403). */
-export function writeRefusedError(operation: 'insert' | 'update', object: string): Error {
+function writeRefusedError(operation: 'insert' | 'update', object: string): Error {
     return Object.assign(
         new Error(`The named user may not ${operation} '${object}' records (object-level write check).`),
         { status: 403, code: 'PERMISSION_DENIED' },
