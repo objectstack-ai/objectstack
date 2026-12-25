@@ -262,6 +262,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-sql/src/sql-driver-database-helpers.ts',
   'packages/drivers/driver-sql/src/sql-driver-date-bucket.ts',
   'packages/drivers/driver-sql/src/sql-driver-deferred-ddl.ts',
+  'packages/drivers/driver-sql/src/sql-driver-delete-named-rows.ts',
   'packages/drivers/driver-sql/src/sql-driver-distinct.ts',
   'packages/drivers/driver-sql/src/sql-driver-facet-hosts.ts',
   'packages/drivers/driver-sql/src/sql-driver-federated-key.ts',
