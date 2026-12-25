@@ -87,7 +87,7 @@ import { hasDanglingLikeEscape, hasNulInLikePattern } from '@objectstack/spec/da
 import type { DriverAggregateQuery, DriverIncrementChange, DriverQuery, DriverRowHold, IDataDriver } from '@objectstack/spec/contracts';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping, SystemObjectName } from '@objectstack/spec/system';
-import { ExternalSchemaModeViolationError } from '@objectstack/spec/shared';
+import { ExternalSchemaModeViolationError, type IsolationLevel } from '@objectstack/spec/shared';
 import { UnsupportedDialectEmissionError } from './dialect-emission-refusal.js';
 import { OrganizationlessCounterRefusal } from './organizationless-counter-refusal.js';
 import {
@@ -3667,7 +3667,7 @@ export class SqlDriver implements IDataDriver {
   // Transactions
   // ===================================
 
-  beginTransaction(): Promise<Knex.Transaction> {
+  beginTransaction(options?: { isolationLevel?: IsolationLevel }): Promise<Knex.Transaction> {
     // [#25521 cut 3] The body moved to `sql-driver-transactions.ts` (see `TransactionHost`).
     const readActiveTransactions = () => this.activeTransactions;
     const writeActiveTransactions = (v: SqlDriver['activeTransactions']) => { this.activeTransactions = v; };
@@ -3679,7 +3679,7 @@ export class SqlDriver implements IDataDriver {
       get knex() { return readKnex(); },
       get openTransactions() { return readOpenTransactions(); },
     };
-    return beginTransaction.call(host);
+    return beginTransaction.call(host, options);
   }
 
   /** Idempotently drop a transaction from the open-count (safe on double close). */
