@@ -32,7 +32,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { ObjectStackProtocolImplementation, judgeMetaItemSave } from '@objectstack/metadata-protocol';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysMetadata, SysMetadataHistoryObject, SysMetadataAuditObject } from '@objectstack/platform-objects/metadata';
 import { ObjectExtensionSchema } from '@objectstack/spec/data';
 import { runAuthoringRules } from '@objectstack/lint';
@@ -1258,20 +1258,6 @@ describe('an extension save that removes or retypes a live field asks first, as 
 
         expect({ status: res.response?.status, code: res.response?.body?.error?.code }).toEqual({ status: 409, code: 'DESTRUCTIVE_CHANGE' });
         expect((res.response?.body?.error?.details?.issues ?? []).map((i: any) => `${i.code}:${i.field}`)).toEqual(['field_removed:tier__c']);
-        expect(Object.keys((await rig.stored())!).sort()).toEqual(['region__c', 'tier__c']);
-    }, 60_000);
-
-    it('a customization file that lacks a live field: the install\'s check refuses it, naming what the installer can do', async () => {
-        const rig = await extended();
-        // The request the marketplace pair install asks before its first write.
-        const verdict: any = await judgeMetaItemSave(rig.protocol, {
-            type: TYPE, name: TARGET, item: withFields({ region__c: REGION }), mode: 'publish', packageId: PAIR, writeFace: 'package-pair-install',
-        });
-
-        expect(verdict.accepted).toBe(false);
-        expect(envelope(verdict.error)).toEqual({ code: 'DESTRUCTIVE_CHANGE', status: 409, issues: ['field_removed:tier__c'] });
-        expect(verdict.error.message).toContain('this install cannot be forced');
-        expect(verdict.error.message).not.toContain('force=true');
         expect(Object.keys((await rig.stored())!).sort()).toEqual(['region__c', 'tier__c']);
     }, 60_000);
 });

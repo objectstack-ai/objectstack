@@ -6,7 +6,7 @@
 
 fix(metadata-protocol)!: a save that removes or retypes a live field of an object extension asks first, as an object save does
 
-Clause-②: yes (narrowing: a save of an object_extension that removes or retypes a live field is refused 409 DESTRUCTIVE_CHANGE without `force`; a marketplace install into a pair whose file lacks a live field is refused before any write)
+Clause-②: yes (narrowing: a save of an object_extension that removes or retypes a live field is refused 409 DESTRUCTIVE_CHANGE without `force`)
 Metadata-protocol: none
 Skills-docs: none — no published skill describes this refusal
 
@@ -15,6 +15,6 @@ Skills-docs: none — no published skill describes this refusal
 - The save is compared with the live extension the same package holds, never with the merged object. A field the app itself or another package still declares with the same type is not a loss.
 - Only a removed field and a changed type are asked about. A save that loses neither answers as before.
 - To go ahead over REST, send the same save with `?force=true`. The dispatcher and MCP accept no `force`, as for an object.
-- Installing a paired customization package whose file lacks a field that is live in the target, or gives it another type, is refused before anything is written. The install accepts no `force`: keep the field in the file, or remove it in the target first, in Studio, and install again.
+- Installing a paired customization package is not asked, as before: the file replaces the extensions the pair holds.
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the save door's answer to an extension save that loses a live field, which the same save with `force` still makes -->

@@ -477,7 +477,7 @@ import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } f
 // [#42515] The organization customization package, checked whole before its first write.
 import {
     addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody,
-    removeCreatedPair, undoneDetails, undoSentences, wasLiveSentence,
+    removeCreatedPair, replacesLiveFields, undoneDetails, undoSentences, wasLiveSentence,
 } from './marketplace-install-local-pair-check.js';
 import { checkOrganizationCustomizationItems, inOrganizationWriteOrder, nothingWrittenSentence, organizationCheckRefusalBody, requestObjectExtensionsOf } from './marketplace-install-local-organization-check.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
@@ -7342,7 +7342,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     item: entry.item,
                     mode: 'publish',
                     packageId: manifestId,
-                    writeFace: 'package-pair-install',
+                    ...replacesLiveFields(entry.type),
                     ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });

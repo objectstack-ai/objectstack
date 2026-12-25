@@ -269,11 +269,11 @@ describe('install-local — a paired customization package is installed into the
         expect(h.ensureCustomizationPackage).toHaveBeenCalledWith({ basePackageId: BASE });
         expect(h.saveMetaItem.mock.calls.map(([r]: any[]) => r)).toEqual([
             {
-                type: 'view', name: 'showcase_task.in_progress', mode: 'publish', packageId: PAIR, writeFace: 'package-pair-install', actor: INSTALLER,
+                type: 'view', name: 'showcase_task.in_progress', mode: 'publish', packageId: PAIR, actor: INSTALLER,
                 item: { name: 'showcase_task.in_progress', label: 'In progress (ours)', overrides: OVERRIDES },
             },
             {
-                type: 'dashboard', name: 'showcase_chart_gallery', mode: 'publish', packageId: PAIR, writeFace: 'package-pair-install', actor: INSTALLER,
+                type: 'dashboard', name: 'showcase_chart_gallery', mode: 'publish', packageId: PAIR, actor: INSTALLER,
                 item: { name: 'showcase_chart_gallery', label: 'Gallery (ours)', overrides: OVERRIDES },
             },
         ]);
@@ -339,6 +339,17 @@ describe('[ADR-0168 D2] install-local — a pair install names each access adjus
         expect(h.logger.warn.mock.calls.some(([m]: any[]) => String(m).includes('access adjustment(s)'))).toBe(false);
     });
 
+    // The save door asks before a live field goes. The file replaces the pair's
+    // extension by design, and this route has no way to answer the question.
+    it('an object extension is checked and written with `force`; every other item without it', async () => {
+        const h = await mount(dir);
+        expect((await h.install(withExtension('public_read'))).status).toBe(200);
+        const forced = (calls: any[]) => calls.map((r) => [r.type, r.force]);
+        const expected = [['object_extension', true], ['view', undefined], ['dashboard', undefined]];
+        expect(forced(judge.mock.calls.map(([, request]) => request))).toEqual(expected);
+        expect(forced(h.saveMetaItem.mock.calls.map(([request]: any[]) => request))).toEqual(expected);
+    });
+
     it('a body that drops the held sharing model names it as not set', async () => {
         const h = await mount(dir, { heldExtensions: [{ extend: 'showcase_task', sharingModel: 'private' }] });
         const res = await h.install(exportedPair({ objectExtensions: [{ extend: 'showcase_task', label: 'Task (ours)' }] }));
@@ -399,8 +410,6 @@ describe('[#44074] install-local — a pair is checked whole before its first it
         await h.install(exportedPair());
         const asked = judge.mock.calls.map(([, request, earlier]) => ({ request, earlier: earlier.map((e: any) => [e.type, e.name]) }));
         expect(asked.map(({ request }) => request)).toEqual(h.saveMetaItem.mock.calls.map(([request]: any[]) => request));
-        // The door's refusals name what THIS install can do: the route reads no `force`.
-        expect(asked.map(({ request }) => request.writeFace)).toEqual(['package-pair-install', 'package-pair-install']);
         expect(asked.map(({ earlier }) => earlier)).toEqual([[], [['view', 'showcase_task.in_progress']]]);
         expect(Math.max(...judge.mock.invocationCallOrder)).toBeLessThan(h.saveMetaItem.mock.invocationCallOrder[0]!);
     });

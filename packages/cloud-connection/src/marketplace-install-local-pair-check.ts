@@ -69,6 +69,15 @@ export type PairInstallCheck =
     | { outcome: 'failed'; item: PairInstallItem; error: unknown };
 
 /**
+ * What an object extension of the file states beside its body, in the check
+ * and in the write alike: `force`. The file replaces the extension the pair
+ * holds here, and one that moved from one field to another drops the old field
+ * by design; this route has no way for the installer to answer the save door's
+ * question about it. An `object` is asked, as before.
+ */
+export const replacesLiveFields = (type: string): { force?: true } => (type === 'object_extension' ? { force: true } : {});
+
+/**
  * Ask the save door about every item, in the order the install writes them,
  * and write none. `refusalText` is the door's own reading of a refusal's
  * sentence, so an item is told here what its save would be told.
@@ -87,7 +96,7 @@ export async function checkPairItems(args: {
         let error: unknown;
         try {
             const verdict = await judgeMetaItemSave(protocol, {
-                type, name, item: item.item, mode: 'publish', packageId, writeFace: 'package-pair-install', ...(actor ? { actor } : {}),
+                type, name, item: item.item, mode: 'publish', packageId, ...replacesLiveFields(type), ...(actor ? { actor } : {}),
             }, items.slice(0, at));
             if (verdict.accepted) continue;
             error = verdict.error;

@@ -51,9 +51,8 @@
  * | 6 | {@link ObjectStackProtocolImplementation.duplicatePackage} | `row.type` incl. `object` | no | **yes** | `failed[].error` on a **200** | ⛔ **NO — sole carrier** |
  * | 7 | `plugin-security` permission-set projection ×4 | `'permission'` | no | no — type | n/a | n/a |
  * | 8 | `@objectstack/service-datasource` external-table import (`persistObject`) | `'object'` | never — the import route reads no `force` | **yes** | the import route's `400 EXTERNAL_IMPORT_ERROR`, message only | ⛔ **NO — sole carrier** |
- * | 9 | `@objectstack/cloud-connection` paired customization install | any item of the file | never — the install route reads no `force` | **yes** | the install route's refusal: the message, and `details.refused[]` | **yes** — `details.refused[].issues` |
  *
- * Rows 1-3, 6, 8 and 9 are pinned below. Rows 4, 5 and 7 are eliminated by a
+ * Rows 1-3, 6 and 8 are pinned below. Rows 4, 5 and 7 are eliminated by a
  * constant in the call itself (a literal `type`, or `force: true`), which is
  * why they are argued rather than pinned: there is no runtime state that could
  * make them reach the gate.
@@ -837,38 +836,5 @@ describe('[#21841] [GUARD] the `external-import` face prescribes remedies that e
         expect(imported.message).toBe(plain.message);
         expect(imported.issues.length).toBeGreaterThan(0);
         for (const i of imported.issues.slice(0, 3)) expect(imported.message).toContain(i.message);
-    });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
-// 7. [GUARD] Inventory row 9 — the install of a paired customization package,
-//    whose file can lack a field that is live here
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe('[GUARD] the `package-pair-install` face prescribes remedies that exist', () => {
-    it('declares the ADR-0112 envelope, with the findings in the sentence', async () => {
-        const err = await destructiveRefusal('package-pair-install');
-
-        expect(err.code).toBe('DESTRUCTIVE_CHANGE');
-        expect(err.status).toBe(409);
-        expect(err.issues).toEqual(expect.arrayContaining([
-            expect.objectContaining({ code: 'field_removed', field: 'b' }),
-        ]));
-        expect(err.message).toContain(FINDING_PROSE);
-    });
-
-    it('⛔ never prescribes `?force=true`; it names the file and Studio', async () => {
-        const err = await destructiveRefusal('package-pair-install');
-
-        expect(err.message).not.toContain('force=true');
-        expect(err.message).toContain('this install cannot be forced');
-        expect(err.message).toContain('in the file');
-        expect(err.message).toContain("'crm_task' here first, in Studio");
-    });
-
-    it('⛔ no other face borrows it', async () => {
-        for (const face of [undefined, 'meta-envelope', 'meta-dispatch', 'external-import']) {
-            expect((await destructiveRefusal(face)).message).not.toContain('this install cannot be forced');
-        }
     });
 });
