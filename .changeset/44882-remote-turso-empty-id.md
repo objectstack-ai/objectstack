@@ -12,9 +12,9 @@ A create that sent `id: null` or `id: ''` was stored under no key or under an em
 
 On an external object of a remote Turso database, for `create`, `bulkCreate` and `upsert`:
 
-- FROM `id: null` or `id: ''` being stored as sent, TO the same call without an `id`: the row gets a key. An `upsert` with `id: ''` therefore adds a row, and no longer reaches one stored under an empty text.
+- FROM `id: null` or `id: ''` being stored as sent, TO the same call without an `id`: the row gets a key. An `upsert` with `id: ''` therefore adds a row, and no longer reaches one stored under an empty text. Where the database makes the key and the conflict key is empty too, it is a plain insert, which never overwrites a stored row.
 - FROM a row without an `id` being refused on an `INTEGER PRIMARY KEY`, TO the database's own number, read back into the answer.
 - FROM the platform's text id on a key column declared `uuid`, TO a uuid.
-- The column type is read once per table and connection, and only for a row that has no key. If that read fails, the call ends with a `500` and nothing is written.
+- The column type is read once per table and connection, and only for a row that has no key. If that read fails, the call ends with that error (a `500`, or a `504` for a timeout) and nothing is written.
 
 The platform's own tables, and an `id` that is sent, are unchanged. `@objectstack/driver-sql` exports `assignInsertKeys` for a driver that sends its own INSERT.

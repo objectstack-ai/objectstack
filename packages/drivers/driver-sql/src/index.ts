@@ -26,11 +26,12 @@ export { FLAT_GROUP_MAX_MEMBERS, joinBalancedGroup } from './sql-driver-balanced
 // [#43784] The rule for a key text the database would round, and the form a
 // 64-bit integer is read in. Exported because the Turso remote face compiles
 // and runs its own statements, and must refuse and answer what the knex path does.
-export { assignInsertKeys } from './sql-driver-federated-key.js';
-export type { InsertKeyHost } from './sql-driver-federated-key.js';
 export { assertExactKeyText, assertExactKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 export type { KeyCatalog, KeyColumnHost, KeyTextFilterHost } from './sql-driver-federated-key-text.js';
 export { integerTextAsRead } from './exact-integer-read.js';
+// [#44882] The key of a new row of an external table, for the same reason.
+export { assignInsertKeys } from './sql-driver-federated-key.js';
+export type { InsertKeyHost } from './sql-driver-federated-key.js';
 // [#37345] Which declared fields get a column DEFAULT, and that DEFAULT's SQLite
 // text. Exported because the Turso remote face writes its DDL as text, and must
 // give a column the DEFAULT the knex path gives it from the same rule.

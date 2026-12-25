@@ -2025,12 +2025,19 @@ export class RemoteTransport {
       toUpsert.id = nanoid(DEFAULT_ID_LENGTH);
     }
 
+    const mergeKeys = conflictKeys && conflictKeys.length > 0 ? conflictKeys : ['id'];
+    // [#44882] A row whose key the database makes, and that leaves its conflict
+    // key empty, matches no stored row, so it is a plain INSERT, as on the knex
+    // path (#43023): with a merge clause, a column default that meets a stored
+    // row would overwrite it. A target that nothing backs is still refused.
+    if (toUpsert.id === undefined && mergeKeys.some((k) => toUpsert[k] === undefined || toUpsert[k] === null)) {
+      if (!mergeKeys.includes('id')) await this.assertConflictTargetBacked(object, table, mergeKeys);
+      return this.create(object, toUpsert, table, true);
+    }
+
     const columns = Object.keys(toUpsert);
-    // Nothing to write and nothing to conflict on: a row of defaults, under the database's key.
-    if (columns.length === 0) return this.create(object, {}, table, keyed);
     const placeholders = columns.map(() => '?').join(', ');
     const values = columns.map((col) => this.serializeValue(toUpsert[col]));
-    const mergeKeys = conflictKeys && conflictKeys.length > 0 ? conflictKeys : ['id'];
 
     // Build ON CONFLICT ... DO UPDATE SET
     const updateCols = columns.filter((c) => !mergeKeys.includes(c) && !insertOnlyColumns.includes(c));
@@ -2061,8 +2068,6 @@ export class RemoteTransport {
     // statement inserted and the row carries this call's `id`. On the default
     // `['id']` target the two readings are the same statement.
     const keyColumns = mergeKeys.every((k) => toUpsert[k] !== undefined && toUpsert[k] !== null) ? mergeKeys : ['id'];
-    // [#44882] The database made this row's key, as in {@link insertStatements}.
-    const databaseKey = keyColumns !== mergeKeys && toUpsert.id === undefined;
     // [#21185] A fenced call reads back under the written organization exactly
     // (the local face's own read-back, not the chokepoint scope the other
     // doors carry since #21226: that scope admits a row with no organization),
@@ -2072,8 +2077,8 @@ export class RemoteTransport {
     const fenceSql = fence ? ` AND "${fence.column}" = ?` : '';
     const fenceArgs = fence ? [this.serializeValue(fence.value)] : [];
     const readBack: InStatement = {
-      sql: `SELECT * FROM ${this.tableSql(table)} WHERE ${databaseKey ? '"id" = last_insert_rowid()' : keyColumns.map((k) => `"${k}" = ?`).join(' AND ')}${fenceSql}`,
-      args: [...(databaseKey ? [] : keyColumns.map((k) => this.serializeValue(toUpsert[k]))), ...fenceArgs],
+      sql: `SELECT * FROM ${this.tableSql(table)} WHERE ${keyColumns.map((k) => `"${k}" = ?`).join(' AND ')}${fenceSql}`,
+      args: [...keyColumns.map((k) => this.serializeValue(toUpsert[k])), ...fenceArgs],
     };
 
     let result: ResultSet;
@@ -2091,6 +2096,24 @@ export class RemoteTransport {
     const rows = this.mapRows(result);
     if (fence) return rows[0] ?? null;
     return rows[0] || toUpsert;
+  }
+
+  /**
+   * Refuse a conflict target no PRIMARY KEY or UNIQUE index backs, for an
+   * upsert that sends no `ON CONFLICT` clause of its own. SQLite judges the
+   * clause when it compiles, so an INSERT of no rows asks it and writes nothing.
+   */
+  private async assertConflictTargetBacked(object: string, table: string, mergeKeys: string[]): Promise<void> {
+    const target = mergeKeys.map((k) => `"${k}"`).join(', ');
+    try {
+      await this.sendStatement({
+        sql: `INSERT INTO ${this.tableSql(table)} (${target}) SELECT ${mergeKeys.map(() => 'NULL').join(', ')} WHERE 0 ON CONFLICT(${target}) DO NOTHING`,
+        args: [],
+      });
+    } catch (e) {
+      if (isUnbackedConflictTargetError(e)) throw refuseUnbackedConflictTarget(object, mergeKeys, e);
+      throw e;
+    }
   }
 
   async delete(

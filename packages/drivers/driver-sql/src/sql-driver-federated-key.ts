@@ -26,7 +26,8 @@
  * One catalog query per table per connection pool, the first time a row
  * arrives without a key. A read that fails, or finds no such column (a synonym,
  * a table the login cannot see), answers `'nanoid'` and records nothing, so the
- * next insert asks again.
+ * next insert asks again. A host with a `keyCatalog` of its own gets the error
+ * of a failed read instead, and its insert is not sent.
  *
  * # A number nothing fills in
  *
@@ -42,7 +43,8 @@
  * external table carrying one is a row without a key ({@link dropEmptyKey}).
  *
  * The module imports `sql-driver.ts` for types only, so the two modules form no
- * evaluation cycle. `index.ts` re-exports nothing from this module.
+ * evaluation cycle. `index.ts` re-exports {@link assignInsertKeys} for a driver
+ * that sends its own INSERT.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -313,11 +315,12 @@ export function assignInsertKey(row: Record<string, any>, source: InsertKeySourc
  */
 export async function assignInsertKeys(host: InsertKeyHost, object: string, rows: readonly Record<string, any>[]): Promise<void> {
   if (!isExternal(host, object)) return;
+  let source: InsertKeySource | undefined;
   for (const row of rows) {
     if (row.id === undefined) row.id = row._id;
     delete row._id;
     dropEmptyKey(host, object, row);
-    if (row.id === undefined) assignInsertKey(row, await insertKeySource(host, object));
+    if (row.id === undefined) assignInsertKey(row, source ??= await insertKeySource(host, object));
   }
 }
 

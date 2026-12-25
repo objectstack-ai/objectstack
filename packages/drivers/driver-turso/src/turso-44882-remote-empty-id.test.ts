@@ -103,6 +103,47 @@ describe('[#44882] a new row without a key, on the remote face', () => {
     }
   });
 
+  it('an upsert whose key the database makes never overwrites a stored row', async () => {
+    await client.batch([
+      `create table defaulted (id integer primary key, title text, code text unique default 'x')`,
+      `insert into defaulted (title) values ('old')`,
+    ], 'write');
+    driver.registerExternalObject({ name: 'ext_defaulted', external: { remoteName: 'defaulted' }, fields: { id: text, title: text, code: text } } as never);
+    await expect(driver.upsert('ext_defaulted', { title: 'new' }, ['code'], BYPASS)).rejects.toThrow();
+    expect(await stored('defaulted')).toEqual([{ id: 1, title: 'old' }]);
+  });
+
+  it('a conflict key that no index backs is refused, also for a row that leaves it empty', async () => {
+    for (const row of [{ id: null }, { code: 'c' }, { title: 'new', code: 'c' }]) {
+      await expect(driver.upsert('ext_numbers', row, ['title'], BYPASS)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    }
+    expect(await stored('numbers')).toEqual([]);
+  });
+
+  it('a text key gets one in a composite key and in a table without a rowid', async () => {
+    await client.batch([
+      'create table pairs (id text, part text, title text, primary key (id, part))',
+      'create table plain (id text primary key, title text) without rowid',
+    ], 'write');
+    for (const table of ['pairs', 'plain']) {
+      driver.registerExternalObject({ name: `ext_${table}`, external: { remoteName: table }, fields: { id: text, title: text } } as never);
+      const answer = await driver.create(`ext_${table}`, { id: '', title: 'new' }, BYPASS);
+      expect(answer.id, table).toMatch(NANOID);
+      expect(await stored(table)).toEqual([{ id: answer.id, title: 'new' }]);
+    }
+  });
+
+  it('in a short transaction each answer carries the key of its own row', async () => {
+    const unit = await driver.beginShortTransaction();
+    const inside = { ...(BYPASS as object), transaction: unit } as never;
+    expect(await driver.create('ext_numbers', { id: '', title: 'a' }, inside)).toMatchObject({ id: 1, title: 'a' });
+    expect(await driver.create('ext_texts', { id: '', title: 't' }, inside)).toMatchObject({ title: 't' });
+    expect(await driver.upsert('ext_numbers', { title: 'b' }, ['code'], inside)).toMatchObject({ id: 2, title: 'b' });
+    expect((await driver.bulkCreate('ext_numbers', [{ title: 'c' }, { title: 'd' }], inside)).map(({ id }) => id)).toEqual([3, 4]);
+    await driver.commit(unit as never);
+    expect((await stored('numbers')).map(({ title }) => title)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
   it("the caller's row is not changed", async () => {
     const row = { id: null, title: 'new' };
     await driver.create('ext_texts', row, BYPASS);
