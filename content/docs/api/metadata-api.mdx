@@ -334,8 +334,14 @@ requests it covers:
   disabled packages hold answers `404` (the by-name draft read, `404
   NO_DRAFT`; an object read by name, `404 OBJECT_PACKAGE_DISABLED`). Naming the
   disabled package does not bring its item back. A row stored under no package
-  at such a name is that package's customization and is hidden with it, as is a
-  draft stored under no package.
+  at such a name is that package's customization and is hidden with it, however
+  many disabled packages hold the name, as is a draft stored under no package.
+  Beside a disabled package's stored row, the by-name read answers the item the
+  type's list shows, whichever row was loaded first: the one enabled package's
+  item where one enabled package holds the name. An `object` the environment
+  itself defines, and an `action` of the environment's own on an object no
+  package's action of that name uses, stay the environment's item. A delete that
+  names no package never removes a row this read does not serve.
 - **Saves and other writes that name no package.** A save, draft save, draft
   discard, per-item publish, rollback or delete is refused `409
   RESOURCE_CONFLICT`, and changes nothing, where it would reach a disabled
