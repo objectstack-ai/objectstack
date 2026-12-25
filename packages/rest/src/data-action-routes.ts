@@ -1867,7 +1867,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                     if (format === 'xlsx' && firstChunk) {
                         // A read that gives no total leaves the colours on.
-                        if (limitParam === undefined) styled = !(Number(result?.total) > STYLE_ROW_CAP);
+                        if (limitParam === undefined) styled = !(typeof result?.total === 'number' && result.total > STYLE_ROW_CAP);
                         // Signal whether select-option colours were applied.
                         // 'dropped' means the file may exceed the style cap, so
                         // the workbook is colourless but complete.
