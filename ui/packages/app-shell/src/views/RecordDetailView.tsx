@@ -4278,7 +4278,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // stack has no right column), no ⤡ (there is no drawer to collapse to).
   const phonePushed = phonePage && isRecordPagePushed(location.state);
   const phoneBackClass =
-    'inline-flex min-h-[44px] min-w-0 items-center gap-0.5 rounded-md py-1 pr-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+    'inline-flex min-h-[44px] min-w-0 items-center gap-0.5 rounded-md py-1 pe-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
   const phoneBack = phonePage ? (() => {
     const plural = objectDef ? servedObjectPluralLabel(objectDef, language, objectPluralLabel) : objectName;
     const parent = pageTrail.length > 0 ? pageTrail[pageTrail.length - 1] : undefined;
@@ -4454,7 +4454,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             <div className="mt-4">
               <Button asChild variant="outline" size="sm">
                 <Link to={`/apps/${appName}/system/approvals`} data-testid="record-access-ended-inbox">
-                  <Inbox className="mr-1.5 h-4 w-4" />
+                  <Inbox className="me-1.5 h-4 w-4" />
                   {t('notifications.openApprovalsInbox', { defaultValue: 'Open Approvals Inbox' })}
                 </Link>
               </Button>
@@ -4526,7 +4526,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
               data-testid="record-load-failed-retry"
               onClick={() => reloadPageRecordRef.current?.()}
             >
-              <RotateCw className="mr-1.5 h-4 w-4" />
+              <RotateCw className="me-1.5 h-4 w-4" />
               {t('common.retry', { defaultValue: 'Retry' })}
             </Button>
           </div>
@@ -5633,7 +5633,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       {!pageDeclaresPrint && (
         <div
           className={cn(
-            'absolute right-2 sm:right-4 z-50 flex items-center gap-2',
+            'absolute end-2 sm:end-4 z-50 flex items-center gap-2',
             // Under a phone's one 44 px bar row; in a pane, over the page's
             // top-right corner, level with its first row (objectstack#35745).
             pageBar

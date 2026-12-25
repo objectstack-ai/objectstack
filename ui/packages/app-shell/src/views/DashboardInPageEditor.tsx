@@ -403,7 +403,7 @@ export function DashboardEditPanel({
     <aside
       ref={ref}
       aria-label={tt('dashboard.inPageEdit.panelTitle', 'Properties')}
-      className="w-full shrink-0 overflow-auto border-t bg-background p-3 sm:w-80 sm:border-l sm:border-t-0"
+      className="w-full shrink-0 overflow-auto border-t bg-background p-3 sm:w-80 sm:border-s sm:border-t-0"
       data-testid="dashboard-edit-panel"
     >
       {languageNote && (

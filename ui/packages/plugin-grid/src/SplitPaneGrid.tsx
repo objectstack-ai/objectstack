@@ -53,12 +53,14 @@ export function SplitPaneGrid({
       e.preventDefault();
       dragging.current = true;
       startX.current = e.clientX;
+      // Right to left, the frozen pane is on the right and grows to the left.
+      const outward = e.currentTarget.closest('[dir]')?.getAttribute('dir') === 'rtl' ? -1 : 1;
       startWidth.current = frozenWidth;
 
       const onPointerMove = (ev: PointerEvent) => {
         if (!dragging.current || !containerRef.current) return;
         const containerWidth = containerRef.current.offsetWidth;
-        const delta = ev.clientX - startX.current;
+        const delta = outward * (ev.clientX - startX.current);
         let newWidth = startWidth.current + delta;
 
         // Enforce constraints.

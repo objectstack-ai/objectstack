@@ -339,6 +339,22 @@ function isFieldReferenceComparand(value: any): boolean {
   return !!value && typeof value === 'object' && !Array.isArray(value) && '$field' in value;
 }
 
+/** The ordering operators, in both dialects. */
+const ORDERING_OPERATORS = new Set(['$gt', '$gte', '$lt', '$lte', '>', '>=', '<', '<=']);
+
+/**
+ * objectstack#45477 — is this an ordering between two of the record's own
+ * values with one of them empty? No record matches it, as in SQL, where a
+ * comparison with NULL is not true. JavaScript would answer it: `null < 3` and
+ * `2 > null` are both true, because `null` converts to `0`, so a list held in
+ * memory showed records the server leaves out. Read for a `{ $field }`
+ * comparand only; a stored value ordered against a written one is unchanged.
+ */
+function isOrderingWithEmptySide(rawTarget: any, operator: string, value: any, target: any): boolean {
+  if (!isFieldReferenceComparand(rawTarget) || !ORDERING_OPERATORS.has(operator)) return false;
+  return value === null || value === undefined || target === null || target === undefined;
+}
+
 /**
  * Resolve `{ $field: 'other_column' }` against the record being matched
  * (objectui#8515), or refuse it with the reason.
@@ -836,6 +852,7 @@ function matchesComparisonNode(
     )
     : rawTarget;
   if (target === REFUSED_COMPARAND) return false;
+  if (isOrderingWithEmptySide(rawTarget, operator, value, target)) return false;
 
   switch (operator) {
     // -- Null-ness. Direction comes from the operator NAME; the value slot is
@@ -1128,6 +1145,7 @@ function matchesDollarOperator(
     )
     : rawTarget;
   if (target === REFUSED_COMPARAND) return false;
+  if (isOrderingWithEmptySide(rawTarget, operator, value, target)) return false;
 
   switch (operator) {
     // objectui#10829 — the same helper as the AST twins above.

@@ -202,6 +202,8 @@ const fr = {
       importComplete: "Importation terminée",
       importPartial: "Importation terminée avec des erreurs",
       importFailed: "Échec de l'importation",
+      importInterrupted: "L'import a été interrompu avant la fin. Au moins {{processed}} lignes sur {{total}} ont été traitées. Les lignes déjà écrites sont conservées ; les suivantes n'ont peut-être pas été importées.",
+      importInterruptedUndo: "Vous pouvez annuler cet import : rouvrez cette boîte de dialogue, choisissez « Historique », puis « Annuler l'import ».",
       imported: "{{count}} importé(s)",
       skippedCount: "{{count}} ignoré(s)",
       moreErrors: "…et {{count}} erreur(s) de plus",
