@@ -222,18 +222,6 @@
   "from": "console"
  },
  {
-  "page": "/apps/setup/sys_business_unit",
-  "rule": "english",
-  "text": "Collapse",
-  "from": "console"
- },
- {
-  "page": "/apps/setup/sys_business_unit",
-  "rule": "english",
-  "text": "Expand",
-  "from": "console"
- },
- {
   "page": "/apps/setup/sys_knowledge_sync_state",
   "rule": "internal",
   "text": "showcase-showcase_task_notes",
@@ -264,12 +252,6 @@
   "from": "showcase app"
  },
  {
-  "page": "/apps/showcase_app/page/showcase_task_board",
-  "rule": "english",
-  "text": "Kanban board",
-  "from": "console"
- },
- {
   "page": "/apps/showcase_app/page/showcase_task_calendar",
   "rule": "english",
   "text": "Task Calendar",
@@ -284,50 +266,8 @@
  {
   "page": "/apps/showcase_app/page/showcase_task_map",
   "rule": "english",
-  "text": "Drag to rotate map, click to reset north",
-  "from": "console"
- },
- {
-  "page": "/apps/showcase_app/page/showcase_task_map",
-  "rule": "english",
-  "text": "Map",
-  "from": "console"
- },
- {
-  "page": "/apps/showcase_app/page/showcase_task_map",
-  "rule": "english",
-  "text": "Search locations…",
-  "from": "console"
- },
- {
-  "page": "/apps/showcase_app/page/showcase_task_map",
-  "rule": "english",
-  "text": "Show my location",
-  "from": "console"
- },
- {
-  "page": "/apps/showcase_app/page/showcase_task_map",
-  "rule": "english",
-  "text": "Toggle attribution",
-  "from": "console"
- },
- {
-  "page": "/apps/showcase_app/page/showcase_task_map",
-  "rule": "english",
   "text": "Work Map",
   "from": "showcase app"
- },
- {
-  "page": "/apps/showcase_app/page/showcase_task_map",
-  "rule": "english",
-  "text": "Zoom in",
-  "from": "console"
- },
- {
-  "page": "/apps/showcase_app/page/showcase_task_map",
-  "rule": "english",
-  "text": "Zoom out",
-  "from": "console"
  },
  {
   "page": "/apps/showcase_app/page/showcase_task_schedule",
@@ -424,60 +364,6 @@
   "rule": "internal",
   "text": "approval_revise",
   "from": "console"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/job/new",
-  "rule": "english",
-  "text": "Cron expression — cron`# # * * *` for daily at midnight. Build emits {dialect:\"cron\",source} envelope.",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/job/new",
-  "rule": "english",
-  "text": "Expression",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/job/new",
-  "rule": "english",
-  "text": "Human-readable label",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/job/new",
-  "rule": "english",
-  "text": "Job description / purpose",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/job/new",
-  "rule": "english",
-  "text": "Job name (snake_case)",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/job/new",
-  "rule": "english",
-  "text": "Job schedule configuration",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/job/new",
-  "rule": "english",
-  "text": "Timezone",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/job/new",
-  "rule": "english",
-  "text": "Whether the job is enabled",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/job/new",
-  "rule": "internal",
-  "text": "IANA time zone the cron expression is evaluated in (e.g., \"America/New_York\"). Refused at parse unless it is a member of `iana_time_zone` — the same closed doma…",
-  "from": "platform metadata"
  },
  {
   "page": "/studio/com.example.showcase/metadata/report/new",
