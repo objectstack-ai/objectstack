@@ -3551,6 +3551,14 @@ the command reads the draft back and prints the publish verdict the runtime serv
 on it (`valid`, its errors and warnings; `publishVerdict` on `--format json`).
 `--mode draft` without `--package` is refused before any request.
 
+**Repeated code (`repeated-code`).** Five or more equal lines inside function
+bodies, in two or more places of `src/`, are one suggestion that names the
+places. Comments, layout, imports, tests and definitions (two views that look
+alike) do not count, and neither does a body written as text. The console lists
+the ten largest blocks, `--json` lists all with every place in `places`. It
+never fails a run. The way out is a function in `src/logic/` that each place
+imports: see [Shared code](/docs/automation/hook-bodies#shared-code--a-handler-from-logic).
+
 It does not replace `os validate`: `os lint` never parses the stack against the
 Zod schema (a schema error is `os validate`'s verdict to give), and it emits no
 artifact. What it does guarantee is the direction that matters for a pre-flight
