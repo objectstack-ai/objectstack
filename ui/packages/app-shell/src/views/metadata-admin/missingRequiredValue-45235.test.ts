@@ -13,6 +13,10 @@ import { describe, expect, it } from 'vitest';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // First loads of the validator's dynamic imports, paid at collection
 // (`check:test-source-alias`).
+import '@object-ui/core';
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import '@objectstack/spec/system';
 import '@objectstack/spec/ui';
 import '@objectstack/spec/automation';
