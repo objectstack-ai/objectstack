@@ -86,12 +86,14 @@ export class SourceTrialError extends Error {
     }
 }
 
-/** Ends one try could give and the next not: they say nothing of how the source answers this request. */
-const PASSING: ReadonlySet<Report['outcome']> = new Set(['timed_out', 'unreachable', 'rate_limited', 'source_error']);
-
-/** Ends the test with what is known: the source was asked. */
+/**
+ * Ends the test with what is known: the source was asked. `passing` marks an
+ * end that the next try may not give, so it says nothing of how the source
+ * answers this request. The outcome alone does not tell: a `408` is `rejected`,
+ * and a credential store that cannot be read is `unauthorized`.
+ */
 class TrialEnd extends Error {
-    constructor(readonly outcome: Report['outcome'], readonly sourceStatus?: number) {
+    constructor(readonly outcome: Report['outcome'], readonly sourceStatus?: number, readonly passing = false) {
         super(outcome);
     }
 }
@@ -504,6 +506,9 @@ interface TrialRead {
     declaredQuery: ReadonlySet<string> | undefined;
 }
 
+/** The statuses a connector sends its call again after, by default (`retryConfig.retryableStatusCodes`), and every other 5xx. */
+const mayPass = (status: number): boolean => status === 408 || status === 429 || status >= 500;
+
 /** What an answer that is not a page says. */
 function outcomeOfStatus(status: unknown): TrialEnd {
     const answered = typeof status === 'number' ? status : undefined;
@@ -511,15 +516,17 @@ function outcomeOfStatus(status: unknown): TrialEnd {
         : answered === 401 || answered === 403 ? 'unauthorized'
             : answered === 404 || answered === 410 ? 'not_found'
                 : answered === 429 ? 'rate_limited' : answered >= 500 ? 'source_error' : 'rejected';
-    return new TrialEnd(outcome, answered);
+    return new TrialEnd(outcome, answered, answered === undefined || mayPass(answered));
 }
 
 /** What a call that threw says: the connector's own refusal of its credential, a body it could not read, or no answer. */
 function outcomeOfThrown(err: unknown): TrialEnd {
     const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown };
-    if (code === 'SERVICE_UNAVAILABLE') return new TrialEnd('unauthorized');
+    if (code === 'SERVICE_UNAVAILABLE') return new TrialEnd('unauthorized', undefined, true);
     if (code === 'VALIDATION_ERROR') return new TrialEnd('rejected');
-    return new TrialEnd(typeof message === 'string' && message.endsWith('a body that is not valid JSON') ? 'not_json' : 'unreachable');
+    // `readConnectorAnswer`'s words, which name the status: a gateway's error page is not the source's answer.
+    const notJson = typeof message === 'string' ? /(?:HTTP (\d{3}) with )?a body that is not valid JSON$/.exec(message) : null;
+    return notJson ? new TrialEnd('not_json', undefined, mayPass(Number(notJson[1] ?? 0))) : new TrialEnd('unreachable', undefined, true);
 }
 
 async function readTrial(read: TrialRead): Promise<Report> {
@@ -541,7 +548,7 @@ async function readTrial(read: TrialRead): Promise<Report> {
         const going = read.call(sent);
         read.out.push(going);
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TrialEnd('timed_out')), Math.max(0, until - Date.now())); });
+        const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TrialEnd('timed_out', undefined, true)), Math.max(0, until - Date.now())); });
         let result: unknown;
         try {
             result = await Promise.race([going, late]);
@@ -654,7 +661,7 @@ async function readTrial(read: TrialRead): Promise<Report> {
         if (!(err instanceof TrialEnd || err instanceof PageRefused)) throw err;
         // A source may need the parameter: where it refuses the request without one, or answers it in another shape, there is
         // nothing to compare and the declared way stands. A failure that may pass says nothing. A pull needs page 1.
-        const stands = paging !== undefined && !(err instanceof TrialEnd && PASSING.has(err.outcome));
+        const stands = paging !== undefined && !(err instanceof TrialEnd && err.passing);
         const failed = stands ? { state } : { state: 'second_page_failed' as const, ...(err instanceof TrialEnd && err.sourceStatus !== undefined ? { sourceStatus: err.sourceStatus } : {}) };
         return answer('records', { ...page, paging: { ...by, ...failed } });
     }

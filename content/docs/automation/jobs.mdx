@@ -825,11 +825,13 @@ this list, nothing is compared: the report stands on the pages the source did an
 it does not say so. For such a source, check in its own documentation that it counts its
 pages from 1.
 
-Where that last call runs into a rate limit, an error of the source or the time limit,
-`paging` answers `second_page_failed`: send the test again a little later. If the source
-always fails without the parameter, put page 1 in the fixed `query` too, such as
-`{ "page": 1 }` beside `param: "page"`. The test then compares page 1 with itself, so
-check in the source's documentation that it counts its pages from 1.
+Where that last call runs into a rate limit, a network failure, an error of the source or
+the time limit, `paging` answers `second_page_failed`: send the test again a little later. If the source
+always fails without the parameter, put page 0 in the fixed `query` too, such as
+`{ "page": 0 }` beside `param: "page"`: the test then compares page 1 with page 0. If
+page 0 fails as well, or the operation does not take 0, put page 1 there. The test then
+compares page 1 with itself, so check in the source's documentation that it counts its
+pages from 1. A pull sends its own page number in place of either.
 
 To test the parameter that asks for changed records, send `watermark` with the
 `field`, the parameter's name as `param`, and the `testFrom` of that field as

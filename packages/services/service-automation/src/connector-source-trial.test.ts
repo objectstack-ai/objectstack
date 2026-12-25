@@ -370,7 +370,11 @@ describe('whether every page can be read', () => {
 
         it.each<[string, Answer, Rec]>([
             ['a rate limit', ok({}, 429), { sourceStatus: 429 }],
+            ['a request it waited too long for', ok({}, 408), { sourceStatus: 408 }],
             ['an error of its own', ok({}, 503), { sourceStatus: 503 }],
+            ['a gateway\'s error page', new Error('connector \'shop\': the upstream answered HTTP 502 with a body that is not valid JSON'), {}],
+            ['a failure with no status', { ok: false }, {}],
+            ['a credential store that cannot be read', Object.assign(new Error('the store cannot be read'), { code: 'SERVICE_UNAVAILABLE' }), {}],
             ['no answer', new Error('ECONNRESET'), {}],
             ['no answer in time', new Promise<never>(() => {}), {}],
         ])('a declared page is not taken where the comparison may only have failed for now: %s', async (_what, without, status) => {
@@ -387,16 +391,24 @@ describe('whether every page can be read', () => {
         });
 
         it.each<[string, Answer]>([
-            ['400', ok({}, 400)], ['403', ok({}, 403)], ['404', ok({}, 404)], ['422', ok({}, 422)],
-            ['an answer that is not JSON', ok('<html>')], ['no list', ok({ error: 'page is required' })], ['a list of ids', ok(['c1', 'c2'])],
+            ['400', ok({}, 400)], ['401', ok({}, 401)], ['403', ok({}, 403)], ['404', ok({}, 404)], ['422', ok({}, 422)],
+            ['input the connector refuses', Object.assign(new Error('no page'), { code: 'VALIDATION_ERROR' })],
+            ['an answer that is not JSON', ok('<html>')], ['a body that cannot be parsed', new Error('connector \'shop\': the upstream answered HTTP 200 with a body that is not valid JSON')], ['no list', ok({ error: 'page is required' })], ['a list of ids', ok(['c1', 'c2'])],
         ])('a declared page is taken where the source refuses the request without it, or answers in another shape: %s', async (_what, without) => {
             expect((await source(plainly(without, 1)).run({ paging: PAGE })).paging).toEqual({ ...PAGE, state: 'proven' });
         });
 
-        it('a source that cannot be read without the parameter can still be saved: name page 1 in the fixed query', async () => {
-            const s = source(plainly(ok({}, 500), 1));
-            expect((await s.run({ query: { page: 1 }, paging: PAGE })).paging).toEqual({ ...PAGE, state: 'proven' });
-            expect(s.sent.map((i) => i.query)).toEqual([{ page: 1 }, { page: 2 }, { page: 1 }]);
+        it.each<[string, number, Answer, 0 | 1, Rec]>([
+            ['page 0, of a source that counts from 0', 0, ok(range(1, 100)), 0, { state: 'zero_based' }],
+            ['page 0, which a source that counts from 1 answers with nothing', 1, ok([]), 0, { state: 'proven' }],
+            ['page 0, which it refuses', 1, ok({}, 400), 0, { state: 'proven' }],
+            ['page 0, which it reads as page 1', 1, ok(range(1, 100)), 0, { state: 'proven' }],
+            ['page 0, on which it fails', 1, ok({}, 500), 0, { state: 'second_page_failed', sourceStatus: 500 }],
+            ['page 1, which is compared with itself', 1, ok({}, 500), 1, { state: 'proven' }],
+        ])('a source that always fails without the parameter is asked for a page in the fixed query: %s', async (_what, base, zero, fixed, paging) => {
+            const s = source((q) => (q.page === 0 ? zero : plainly(ok({}, 500), base)(q)));
+            expect((await s.run({ query: { page: fixed }, paging: PAGE })).paging).toEqual({ ...PAGE, ...paging });
+            expect(s.sent.map((i) => i.query)).toEqual([{ page: 1 }, { page: 2 }, { page: fixed }]);
         });
 
         describe('a slow source', () => {
