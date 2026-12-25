@@ -10,6 +10,8 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+// Reached by a dynamic import of the source: its first load is paid here, not inside a clocked case.
+import '@objectstack/lint';
 import {
     OBJECT_COLUMN_CHANGES_NOT_APPLIED,
     OBJECT_REGISTRY_REFUSED,
