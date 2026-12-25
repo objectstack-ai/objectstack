@@ -35,7 +35,7 @@ import { createMemoryI18n } from '@objectstack/core';
 import { SysOrganization } from '@objectstack/platform-objects/identity';
 import { SysPlatformSetting, SysPlatformSettingAudit, SysSetting, SysSettingAudit } from '@objectstack/platform-objects/system';
 import { SettingsService, builtinSettingsManifests } from '@objectstack/service-settings';
-import type { EngineQueryOptions } from '@objectstack/spec/data';
+import type { DataEngineInsertOptions, EngineQueryOptions } from '@objectstack/spec/data';
 import { actionBodyRunnerFactory, hookBodyRunnerFactory } from './body-runner.js';
 import { hookRefusalI18nReader } from './hook-refusal-catalogue.js';
 import { QuickJSScriptRunner } from './quickjs-runner.js';
@@ -373,6 +373,7 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
   }
 
   const executionContext = { userId: 'u_probe', tenantId: TX_ORG, timezone: 'UTC' };
+  const asCaller: DataEngineInsertOptions & EngineQueryOptions = { context: executionContext };
 
   function action(source: string, capabilities = ['api.read', 'api.write', 'api.transaction']) {
     const handler = actionBodyRunnerFactory(new QuickJSScriptRunner(), options())({
@@ -410,9 +411,9 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
   }
 
   it('a hook body that opens a transaction of its own answers: a read runs it in none', async () => {
-    await engine.insert(CONTACT.name, { name: 'seen' }, { context: executionContext } as any);
+    await engine.insert(CONTACT.name, { name: 'seen' }, asCaller);
     bindHook({ events: ['afterFind'] }, TX_BODY.replace('SUBJECT', "'read'"), ['api.read', 'api.write', 'api.transaction']);
-    await engine.find(CONTACT.name, { context: executionContext } as any);
+    await engine.find(CONTACT.name, asCaller);
     expect(await subjects()).toEqual(['邮件：read']);
   }, 30_000);
 
@@ -428,7 +429,7 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
 
   it('a hook on every object does not read the language under the settings read it fires on', async () => {
     bindHook({ object: '*', events: ['beforeFind'] }, `if (ctx.never) await ctx.text('email_subject', { subject: 'x' });`, ['api.read', 'api.transaction']);
-    await engine.find(CONTACT.name, { context: executionContext } as any);
+    await engine.find(CONTACT.name, asCaller);
     // The contact's own read asked once; the settings tables' reads asked for nothing.
     expect(reads).toEqual(['locale']);
   }, 30_000);
