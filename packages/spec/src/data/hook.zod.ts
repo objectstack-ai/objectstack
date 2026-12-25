@@ -1949,7 +1949,8 @@ export const HookContextSchema = lazySchema(() => z.object({
    * second channel: the engine binds it from the write's options at every
    * `insert` / `update` dispatch (`before*` and `after*`, one record or each
    * row of a batch), and a call hands the message to that listener, which
-   * `metadata-protocol`'s `createData` / `updateData` answer as `notice`.
+   * `metadata-protocol`'s `createData` / `updateData` answer as `notice`, and
+   * the cross-object `POST {basePath}/batch` as its operation's in `notices`.
    *
    * It is the one spelling every hook face can reach. An in-process handler
    * calls it like the cast `ctx.input.options` listener; a sandboxed `body`
@@ -1963,8 +1964,9 @@ export const HookContextSchema = lazySchema(() => z.object({
    * - One message per write, the listener's rule: a later call replaces an
    *   earlier one, so the last call before the write answers wins.
    * - Present on every `insert` / `update` dispatch, whether or not anyone
-   *   listens: a write no person is waiting on (a batch, a seed, an import, a
-   *   flow node's write) passes no listener, and then the call sets nothing.
+   *   listens: a write no person is waiting on (a seed, an import, a flow
+   *   node's write), and a per-object bulk write, passes no listener, and then
+   *   the call sets nothing.
    *   Absent on `find` and `delete` dispatches, whose answers carry no notice.
    * - A refused write answers its error, never a notice, even if a `before*`
    *   hook set one first. A nested write a hook or a flow makes inside this one

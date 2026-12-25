@@ -393,6 +393,8 @@
     "CreateRequestSchema (const)",
     "CrossObjectBatchDroppedFields (type)",
     "CrossObjectBatchDroppedFieldsSchema (const)",
+    "CrossObjectBatchNotice (type)",
+    "CrossObjectBatchNoticeSchema (const)",
     "CrossObjectBatchOperation (type)",
     "CrossObjectBatchOperationParsed (type)",
     "CrossObjectBatchOperationSchema (const)",

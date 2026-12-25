@@ -3147,8 +3147,9 @@ async function readWriteWarnings(result: unknown): Promise<ValidateDataIssue[]> 
 }
 
 /**
- * Read a single-record write answer's `notice` — the message a hook set for
- * the requester (objectstack-ai/objectstack#28000). The spec declares it a
+ * Read a write answer's `notice` — the message a hook set for the requester
+ * (objectstack-ai/objectstack#28000), off a single-record answer or off one
+ * entry of a cross-object batch's `notices`. The spec declares it a
  * non-empty string; anything else, the key's absence included, answers
  * `undefined`, so an answer from a runtime that predates it adds nothing.
  */
@@ -4774,6 +4775,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     operations: BatchTransactionOperation[],
     payload: unknown,
   ): void {
+    this.notifyBatchNotices(operations, payload);
     const dropped = (payload as { droppedFields?: unknown } | null | undefined)?.droppedFields;
     if (!Array.isArray(dropped) || dropped.length === 0) return;
     const results = (payload as { results?: unknown[] } | null | undefined)?.results;
@@ -4837,6 +4839,43 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         resource: object,
         ...(op?.id !== undefined && op?.id !== null ? { id: op.id } : {}),
         droppedFields: [live],
+      });
+    }
+  }
+
+  /**
+   * The same batch answer's `notices` (objectstack-ai/objectstack#45421): what a
+   * hook on an operation's write told the person who saves, each tagged with
+   * the `index` of its operation. Each becomes the event a single write's
+   * `notice` does, naming its record (a create's from the echo), so the save
+   * surface that claims its write shows it on that write's one toast.
+   *
+   * A sentence several records of one object share is emitted once: a hook on
+   * the lines of a document runs for every line saved.
+   */
+  private notifyBatchNotices(operations: BatchTransactionOperation[], payload: unknown): void {
+    const { notices, results } = (payload ?? {}) as { notices?: unknown; results?: unknown };
+    if (!Array.isArray(notices)) return;
+    const said = new Set<string>();
+    for (const entry of notices) {
+      const notice = readWriteNotice(entry);
+      const index = (entry as { index?: unknown } | null)?.index;
+      const op = typeof index === 'number' ? operations[index] : undefined;
+      if (notice === undefined || !op) continue;
+      const operation: 'create' | 'update' = (op.action ?? 'create') === 'create' ? 'create' : 'update';
+      const key = JSON.stringify([operation, op.object, notice]);
+      if (said.has(key)) continue;
+      said.add(key);
+      const echo = Array.isArray(results)
+        ? (results[index as number] as { id?: string; _id?: string } | null | undefined)
+        : undefined;
+      const id = op.id ?? echo?.id ?? echo?._id;
+      this.emitWriteWarning({
+        operation,
+        resource: op.object,
+        ...(id !== undefined && id !== null ? { id } : {}),
+        droppedFields: [],
+        notice,
       });
     }
   }

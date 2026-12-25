@@ -132,7 +132,8 @@ export interface WriteObservabilityOptions {
    * validation finding and never rides `onValidationAdvisory`.
    * `metadata-protocol`'s `createData` and `updateData` pass one and answer the
    * message as `notice`, on the requester's own answer to that request and
-   * nowhere else.
+   * nowhere else. The cross-object `POST {basePath}/batch` answers each of its
+   * operations' as `notices`.
    *
    * The ENGINE never calls it. A hook reaches it the way every member of this
    * bag reaches a hook — on `ctx.input.options`, the caller's own bag, which a
@@ -144,9 +145,9 @@ export interface WriteObservabilityOptions {
    *   const opts = ctx.input.options as WriteObservabilityOptions | undefined;
    *   opts?.onNotice?.('Sent to your manager for approval');
    *
-   * Absent is normal: a write no person is waiting on (a seed, a flow node, a
-   * batch, an import) passes no listener, so a hook always calls it
-   * optionally. The sandboxed `body` face (including a `handler` the build
+   * Absent is normal: a write no person is waiting on (a seed, a flow node, an
+   * import), and a per-object bulk write, passes no listener, so a hook always
+   * calls it optionally. The sandboxed `body` face (including a `handler` the build
    * lowers into a body) does not see it on `ctx.input.options`, which is the
    * frozen `{ multi, where }` projection, never the caller's bag: every face
    * reaches it as `ctx.notice(message)` instead (`HookContext.notice`, #28251),
