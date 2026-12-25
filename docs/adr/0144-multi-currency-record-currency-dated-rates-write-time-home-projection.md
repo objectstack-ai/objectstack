@@ -320,9 +320,11 @@ a parent's code field, while the finding answers a metadata save that changes wh
 > **The pointer.** `rateFrom` is optional and spelled `LOOKUP.AMOUNT`, beside `rateDate` and `rateField`. `LOOKUP`
 > is a single-valued `lookup` of the amount's own object that writes out `deleteBehavior: 'restrict'`: the default
 > clears it when the named record is deleted, and the amount would then convert by its date. A `master_detail` is
-> refused. `AMOUNT` is a `record`-mode amount with its own `homeAmount` on the object the lookup references. The
-> object's parse judges `LOOKUP` (`packages/spec/src/data/object.zod.ts#refuseDishonestHomeAmount`). The stack
-> judges `AMOUNT`, and so does the engine registry at a save, an install and a reload, extensions included
+> refused. `AMOUNT` is a `record`-mode amount with its own `homeAmount` on the object the lookup references.
+> Amounts that share one `rateField` must take their rate through the same lookup, from amounts that share one
+> too: one column cannot hold two rates. The object's parse judges `LOOKUP`
+> (`packages/spec/src/data/object.zod.ts#refuseDishonestHomeAmount`). The stack judges `AMOUNT`, and so does the
+> engine registry at a save, an install and a reload, extensions included
 > (`packages/objectql/src/record-currency-aggregate-door.ts#recordCurrencyFollowRefusal`). `currencyField` is not
 > widened: its path through a `lookup` stays refused (D2). Units get no twin (`unitConfig.baseQuantity`,
 > [ADR-0158](./0158-units-of-measure-standard-unit-table-org-units-quantity-unit-declaration-base-quantity.md)).
@@ -344,12 +346,15 @@ a parent's code field, while the finding answers a metadata save that changes wh
 >
 > **The lock.** The ruling picks the lock over a cascade, as D2's amendment did. Its reason: one edit of the
 > original must not leave the pair apart, and a cascade "would re-rate stored history". While a row names a record
-> through such a lookup, an update of that record is refused when it changes its document date, its currency, the
-> record it follows itself, or its amount where the write would store another rate or none. The ruling names the
-> first two; the others move the same stored rate. The answer is D2's `invalid_value`, before anything is written.
-> Its limits: the same value again passes, and so does a first date or code over a blank one. A follower in the
-> recycle bin counts, as in D2. The lock lifts once no row names the record. The explicit recompute is not held. A
-> delete is `restrict`'s to refuse, on live rows.
+> through such a lookup, an update of that record is refused when it changes its document date, its currency or
+> the record it follows itself, or when it would convert the amount again at another rate than the stored one, or
+> at none. The ruling names the first two; the others move the same stored rate. The answer is D2's
+> `invalid_value`, before anything is written. Its limits: the same value again passes where the stored rate stays
+> the same, and so does a first date or code over a blank one. A follower in the recycle bin counts, as in D2. The
+> lock lifts once no row names the record. For a write refused as converting again, the remedy is to recompute
+> first, then write: the explicit recompute is not held, for the record it writes and nothing else. A `validate()`
+> preview sees no converted rate, so it does not name that refusal; the write does. A delete is `restrict`'s to
+> refuse, on live rows.
 >
 > **The recompute.** Amounts that name no record convert first, then the others, the shortest chain first. Under
 > `--since`, an amount that names a record is in the window when the record its chain ends at is, so a pair moves
