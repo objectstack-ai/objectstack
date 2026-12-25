@@ -54,6 +54,7 @@ import { ReadonlyFieldRejectedError } from './readonly-strict-errors.js';
 import { enrolSecretRows, expectingInputsAsRead, onFreshMatchedRows, onFreshRow, storesAnExpression, type FreshMatchedRows } from './stored-expression-fresh-row.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { UpdateHookResultNotWriteShapeError, isUpdateResultShape } from './verb-hook-result-shape.js';
+import { refuseUnanswerableWrite } from './stored-write-refusal.js';
 import { DuplicateRecordError } from './duplicate-record-error.js';
 import { NotNullRefusalError, envelopeDriverWriteRefusal } from './not-null-refusal-error.js';
 import { redactBoundStatement } from '@objectstack/types';
@@ -2769,6 +2770,7 @@ export class UpdateFacet {
            hookContext.result = Array.isArray(result)
              ? result.map((r) => coerceBooleanFields(updateSchema as any, r as any))
              : coerceBooleanFields(updateSchema as any, result as any);
+           const engineAnswer = hookContext.result;
            if (priorRecord) hookContext.previous = coerceBooleanFields(updateSchema as any, priorRecord as any);
            // [#44539] What the event says of the write, taken before a hook can change it.
            const publishes = Boolean(this.realtimeService) && !noOpUpdate && !isPredicateWrite;
@@ -2818,12 +2820,13 @@ export class UpdateFacet {
            // whichever of them tripped over it first. AFTER the per-row
            // `afterUpdate` fan-out (#5038), because the batch context is the
            // one this call returns and a per-row handler can reassign it.
+           // A write that is stored is told so and finished first.
            if (!isUpdateResultShape(hookContext.result)) {
-             throw new UpdateHookResultNotWriteShapeError({
+             refuseUnanswerableWrite(this, new UpdateHookResultNotWriteShapeError({
                object,
                event: 'afterUpdate',
                result: hookContext.result,
-             });
+             }), hookContext, { engine: engineAnswer, stored: isUpdateResultShape(engineAnswer) && engineAnswer !== 0 }, opCtx.context);
            }
 
            // [#44539] The record as stored: a hook above may have edited the row the driver answered.

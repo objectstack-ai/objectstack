@@ -158,6 +158,9 @@ export * from './connector-credential-source.js';
 // `/data` domain. `rest` has the protocol as a dev dependency only; all three
 // already depend on this package, so the seam adds no edge.
 export * from './summary-recompute-answer.js';
+// A write's refusal that says the write is stored, read by the actions door above
+// and by the import runner in `@objectstack/core`.
+export * from './stored-write-refusal.js';
 // [#27966] The one sentence a refused switched-off packaged item reads as,
 // action or flow. Its producers (objectql, service-automation) cannot import
 // each other; both already depend on this package.
