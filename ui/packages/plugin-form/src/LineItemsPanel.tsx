@@ -35,6 +35,7 @@ import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './mas
 import { masterDetailBaseRecords } from './masterDetailVersions';
 import { useOccSave } from './occSave';
 import { LinesLoadFailed } from './linesRead';
+import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { applyColumnPermissions } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { hydrateColumns, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
@@ -265,6 +266,10 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     && String(record.recordId) === String(parentId)
     && record.objectName === parentObject;
   const { saveBatchWithOcc, conflictDialog } = useOccSave();
+  // objectstack#45230 — a file reaches its line only when its upload settles, so
+  // Save waits for every upload in these lines. The scope chains: a page save
+  // around this panel still sees the same uploads.
+  const uploadGate = useUploadGate();
 
   const [rows, setRows] = useState<Record<string, any>[]>([]);
   const [original, setOriginal] = useState<Record<string, any>[]>([]);
@@ -755,6 +760,9 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     // The Save button is off in this state; this is the write contract's own
     // guard, on the function every caller of it reaches.
     if (!linesRead) return;
+    // A picked file is not in its line yet (objectstack#45230); the notice
+    // beside the button says so.
+    if (uploadGate.uploading) return;
     // objectui#10712 — the parent this save is for. Its batch may land after
     // the host has moved the panel to another parent, whose own load has by
     // then committed (or failed) over these rows. The save's reload and its
@@ -837,7 +845,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     } finally {
       setSaving(false);
     }
-  }, [dataSource, parentId, linesRead, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc, perms]);
+  }, [dataSource, parentId, linesRead, uploadGate.uploading, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc, perms]);
 
   // objectstack#44855 — the page is told of lines not saved and of a save under
   // way: its record actions wait, and leaving it (or its Edit) asks first.
@@ -996,18 +1004,22 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   }).split('{{property}}');
 
   return (
+    <UploadGateProvider gate={uploadGate}>
     <Card className={cn('shadow-none')}>
       <CardHeader className="flex-row items-center justify-between gap-2 pb-2">
         <CardTitle className="text-sm font-medium">{pickLocalized(schema.title, language) || t('form.lineItems.title')}</CardTitle>
         {!schema.readonly && (
-          <Button
-            type="button"
-            size="sm"
-            onClick={save}
-            disabled={saving || loading || !dirty || !linesRead}
-          >
-            {saving ? t('detail.saving') : t('common.save')}
-          </Button>
+          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+            <UploadInFlightNotice gate={uploadGate} />
+            <Button
+              type="button"
+              size="sm"
+              onClick={save}
+              disabled={saving || loading || !dirty || !linesRead || uploadGate.uploading}
+            >
+              {uploadGate.uploading ? uploadGate.busyLabel : saving ? t('detail.saving') : t('common.save')}
+            </Button>
+          </div>
         )}
       </CardHeader>
       <CardContent>
@@ -1132,5 +1144,6 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       </CardContent>
       {conflictDialog}
     </Card>
+    </UploadGateProvider>
   );
 };
