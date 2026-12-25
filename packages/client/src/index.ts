@@ -9893,6 +9893,8 @@ export class ScopedEnvironmentClient {
      * Atomic cross-object batch, environment-scoped
      * (`POST /api/v1/environments/:id/batch`).
      * See {@link ObjectStackClient} `data.batchTransaction` for semantics.
+     * For `idempotencyKey`, the `idempotentBatch` that counts is the one in
+     * the environment's own discovery document.
      */
     batchTransaction: async (
       operations: CrossObjectBatchOperation[],

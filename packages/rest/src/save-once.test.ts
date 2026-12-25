@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import { saveReceiptOf } from './save-once.js';
+import { answeringFailedSave, saveReceiptOf } from './save-once.js';
 
 /** An engine whose default driver stores one save per key. */
 const engine = {
@@ -34,5 +34,21 @@ describe('[#44544] the key a request names its save by', () => {
 
     it('is not read where the engine keeps no receipt', () => {
         expect(ask({ 'idempotency-key': 'x' }, undefined, {})).toEqual({ receipt: undefined, sent: [] });
+    });
+
+    it('a refusal inside a short transaction is never answered 404, 405 or 501, whether or not it names an operation', () => {
+        const statusOf = (status: number, inShortTransaction: boolean, op?: { index: number; object: string }) => {
+            const sent: unknown[] = [];
+            const res = { status: (code: number) => { sent.push(code); return res; }, json: (body: unknown) => { sent.push(body); } };
+            answeringFailedSave(res, new Error('no'), op, inShortTransaction).status(status).json({ code: 'X' });
+            return sent;
+        };
+        const op = { index: 1, object: 'line' };
+        for (const status of [404, 405, 501]) {
+            expect(statusOf(status, true, op)).toEqual([422, { code: 'X', failedOperation: op }]);
+            expect(statusOf(status, true)).toEqual([422, { code: 'X' }]);
+            expect(statusOf(status, false, op)).toEqual([status, { code: 'X', failedOperation: op }]);
+        }
+        expect(statusOf(403, true)).toEqual([403, { code: 'X' }]);
     });
 });

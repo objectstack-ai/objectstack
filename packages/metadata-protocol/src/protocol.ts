@@ -5739,16 +5739,7 @@ export class ObjectStackProtocolImplementation implements
      * prior write — and the response says so, rather than reporting rows that
      * no longer exist as successes.
      */
-    private runAtomicBatchData(args: {
-        object: string;
-        operation: BatchUpdateRequest['operation'];
-        records: BatchUpdateRequest['records'];
-        options: BatchUpdateRequest['options'];
-        batchSchema: any;
-        context: any;
-        matchPlan?: MatchFieldsUpsertPlan;
-        receipt?: SaveReceipt;
-    }): Promise<BatchUpdateResponse> {
+    private runAtomicBatchData(args: Parameters<typeof runAtomicBatchData>[0]): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const host: ThisParameterType<typeof runAtomicBatchData> = {
             buildBatchDataResponse: (...a) => this.buildBatchDataResponse(...a),

@@ -279,8 +279,9 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
             // [#35726] The op being run when a throw left the transaction; see
             // {@link FailedBatchOperation}.
             let failedOperation: FailedBatchOperation | undefined;
-            // [#44544] The save runs in a short transaction, if in any.
+            // [#44544] The save runs in a short transaction, if in any; and it has begun.
             let inShortTransaction = false;
+            let entered = false;
             // [#42729] Set only while the version phase runs: its refusal is
             // the single-record door's, so it is answered for the op's object
             // as `PATCH` / `DELETE /data/:object/:id` answer it (`object` in
@@ -542,7 +543,6 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // `entered` keeps the mapping to the engine's own up-front
                 // refusal: an error carrying that code from inside the callback
                 // is not "this runtime cannot roll back", and keeps its own answer.
-                let entered = false;
                 // [#43202] Asked as the caller, and before the transaction opens
                 // (`batch-version-lock.ts`): which versioned rows it may lock.
                 const lockable = await lockableVersionedRows(
@@ -718,7 +718,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // [#32250] A package-scoped refusal names its candidates
                 // (`details.candidates`), as on every `/data` door.
                 // [#35726] An op's own failure names that op (`failedOperation`).
-                handleRouteError(answeringFailedSave(res, error, failedOperation, inShortTransaction), error, versionPhaseObject, PACKAGE_SCOPED_CANDIDATES);
+                handleRouteError(answeringFailedSave(res, error, failedOperation, entered && inShortTransaction), error, versionPhaseObject, PACKAGE_SCOPED_CANDIDATES);
             }
         },
         metadata: {
@@ -772,6 +772,8 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     if (parsedBatch.data.operation !== 'create' && refuseRowVersionToken(res, parsedBatch.data.records)) return;
                     const receipt = saveReceiptOf(req, res, engine, context, ['POST /data/:object/batch', req.params.object, req.body]);
                     if (receipt === 'refused') return;
+                    // `receipt` is for the platform's own protocol. Another
+                    // implementation that ignores it stores a repeat again.
                     const batchRequest: ServerScopedDataRequest<BatchDataRequest> & { receipt?: SaveReceipt } = {
                         object: req.params.object,
                         request: req.body,

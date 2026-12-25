@@ -26,8 +26,8 @@ import { applyRetryAfter, sendError } from '@objectstack/types';
 import type { BatchUpdateResponse } from '@objectstack/spec/api';
 
 /**
- * The status of an operation's own refusal at `POST /batch`, where the save runs
- * in a short transaction. A page that read discovery before those were switched
+ * The status of a refusal by an operation of `POST /batch`, or by the work
+ * between two of them, where the save runs in a short transaction. A page that read discovery before those were switched
  * on takes 404, 405 and 501 from this door as "no transactions here", and then
  * saves the records one by one, without the one that was refused. So an
  * operation is refused with 422 there. The code and the sentence stay.
@@ -80,7 +80,9 @@ export function saveSizeLimit(engine: unknown, configured: number): number {
  */
 export function repeatedSave(res: any, error: unknown): readonly StoredSaveRecord[] | undefined {
     const records = storedSaveRecordsOf(error);
-    if (records) res.header?.(REPEATED_SAVE_HEADER, 'true');
+    if (!records) return undefined;
+    if (typeof res.header === 'function') res.header(REPEATED_SAVE_HEADER, 'true');
+    else res.setHeader?.(REPEATED_SAVE_HEADER, 'true');
     return records;
 }
 
@@ -103,7 +105,8 @@ export function repeatedBatchAnswer(
  * `res`, for the answer to a save that failed. When the whole save was refused,
  * and not one operation, the body says after how many seconds the same request
  * may be sent again (`retryable`, `retryAfterSeconds`), where it may. Otherwise
- * it names the operation, if there is one.
+ * it names the operation, if there is one. `inShortTransaction`: the save had
+ * begun in one, so its status is {@link operationRefusalStatus}'s.
  *
  * The retry fields are added here and not where the error is made: only this
  * door knows that the refused transaction was all the request did.
@@ -118,10 +121,10 @@ export function answeringFailedSave(
     const extra = isSaveUnitOver(error)
         ? retryAfterSeconds !== undefined && { retryable: true, retryStrategy: 'retry_after', retryAfterSeconds }
         : failedOperation && { failedOperation };
-    if (!extra) return res;
+    if (!extra && !inShortTransaction) return res;
     const adding = Object.create(res);
     adding.status = (code: number) => {
-        res.status(failedOperation ? operationRefusalStatus(code, inShortTransaction) : code);
+        res.status(operationRefusalStatus(code, inShortTransaction));
         return adding;
     };
     adding.json = (body: unknown) => {

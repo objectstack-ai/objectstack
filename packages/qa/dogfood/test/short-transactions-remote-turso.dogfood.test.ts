@@ -315,7 +315,7 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
     expect(await stored('lost-form')).toBe(1);
   }, 60_000);
 
-  it('[#44544] a refused key: other content, another shape, and one that belongs to somebody else says nothing', async () => {
+  it('[#44544] a refused key: other content under it, or not the shape of a key', async () => {
     await postAs('shared-key-1', '/batch', order('mine', 1));
     const other = await postAs('shared-key-1', '/batch', order('mine-changed', 1));
     expect([other.status, codeOf(other.body), other.repeated]).toEqual([422, 'ERR_IDEMPOTENCY_KEY_REUSED', null]);
