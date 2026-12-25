@@ -1,11 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { formatDateTime, setDisplayTimeZone } from '@object-ui/core';
 import type { ResultDialogSpec, ResultDialogFieldSpec } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { ActionResultDialog, ResultField } from '../ActionResultDialog';
+// Imported here so that the dialog's lazy `import()` of it resolves at once.
+import '@object-ui/plugin-report';
 
 /**
  * The display language the dialog resolves an `I18nLabel` against, mutable per
@@ -31,7 +33,10 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
 }));
 // The writer has its own tests (`ReportExport.drawnTables-45170`); here, what it is handed.
 const downloadDrawnTables = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => {}));
-vi.mock('@object-ui/plugin-report', () => ({ downloadDrawnTables }));
+vi.mock('@object-ui/plugin-report', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@object-ui/plugin-report')>()),
+  downloadDrawnTables,
+}));
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { error: toastError } }));
 // jsdom has no canvas; the qrcode path is not under test.
@@ -838,7 +843,7 @@ describe('ActionResultDialog — a table can be printed and exported (objectstac
     open(spec, data);
     await exportAs('XLSX');
 
-    expect(downloadDrawnTables).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(downloadDrawnTables).toHaveBeenCalledTimes(1));
     const [format, tables, fileLabel] = downloadDrawnTables.mock.calls[0]! as [string, Array<Record<string, unknown>>, string];
     expect(format).toBe('xlsx');
     expect(fileLabel).toBe('Batch trail');
@@ -862,7 +867,7 @@ describe('ActionResultDialog — a table can be printed and exported (objectstac
     open(spec, data);
     await exportAs('CSV');
 
-    expect(toastError).toHaveBeenCalledWith('dashboardActions.exportFailed(message=disk full)');
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('dashboardActions.exportFailed(message=disk full)'));
     expect(screen.getByRole('button', { name: 'list.export' })).toHaveAttribute('aria-busy', 'false');
   });
 });
