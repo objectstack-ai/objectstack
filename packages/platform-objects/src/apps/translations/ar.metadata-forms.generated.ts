@@ -3540,7 +3540,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "الأساسيات",
-        description: "اسم هذه الترجمة ولغتها. بعد الحفظ تعرض صفحتها النصوص المطلوب ترجمتها."
+        description: "اسم هذه الترجمة ولغتها. تُضاف النصوص المطلوب ترجمتها بعد الحفظ."
       }
     },
     fields: {
@@ -3616,11 +3616,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       bodyText: {
         label: "متن النص",
-        helpText: "لبرامج البريد التي لا تعرض HTML. فارغ: يُنشأ من نص HTML."
+        helpText: "لبرامج البريد التي لا تعرض HTML. فارغ: يُنشأ من متن HTML."
       },
       variables: {
         label: "المتغيرات",
-        helpText: "مثال: [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "صف لكل قيمة مكتوبة بين الأقواس، مثل {{user.name}}."
       },
       "variables.name": {
         label: "الاسم",
@@ -3649,7 +3649,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       fromOverride: {
         label: "تجاوز المُرسِل",
-        helpText: "مثال: { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "يُرسل هذا البريد من عنوان آخر. فارغ: المُرسِل المعتاد."
       },
       "fromOverride.name": {
         label: "اسم المرسل",

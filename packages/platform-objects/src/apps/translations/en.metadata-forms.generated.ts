@@ -3540,7 +3540,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Basics",
-        description: "What this translation is called, and its language. Once it is saved, its page lists the texts to translate."
+        description: "What this translation is called, and its language. The texts to translate are added after it is saved."
       }
     },
     fields: {
@@ -3620,7 +3620,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variables",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "One row for each value written between braces, such as {{user.name}}."
       },
       "variables.name": {
         label: "Name",
@@ -3649,7 +3649,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       fromOverride: {
         label: "From Override",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Sends this mail from another address. Blank: the usual sender."
       },
       "fromOverride.name": {
         label: "Sender name",

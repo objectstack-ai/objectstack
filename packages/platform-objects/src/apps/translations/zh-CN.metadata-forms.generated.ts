@@ -3540,7 +3540,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "基础信息",
-        description: "这份翻译叫什么、是哪种语言。保存后，它的页面会列出要翻译的文字。"
+        description: "这份翻译叫什么、是哪种语言。要翻译的文字在保存后再添加。"
       }
     },
     fields: {
@@ -3620,7 +3620,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "变量",
-        helpText: "示例：[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "每个写在花括号里的值填一行，例如 {{user.name}}。"
       },
       "variables.name": {
         label: "名称",
@@ -3649,7 +3649,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       fromOverride: {
         label: "发件人覆盖",
-        helpText: "示例：{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "用另一个地址发送这封邮件。留空则使用平常的发件人。"
       },
       "fromOverride.name": {
         label: "发件人名称",

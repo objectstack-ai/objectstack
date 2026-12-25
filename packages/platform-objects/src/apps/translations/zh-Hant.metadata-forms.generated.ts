@@ -3540,7 +3540,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
     sections: {
       basics: {
         label: "基礎資訊",
-        description: "這份翻譯叫什麼、是哪種語言。儲存後，它的頁面會列出要翻譯的文字。"
+        description: "這份翻譯叫什麼、是哪種語言。要翻譯的文字在儲存後再新增。"
       }
     },
     fields: {
@@ -3620,7 +3620,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       variables: {
         label: "變數",
-        helpText: "示例：[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "每個寫在大括號裡的值填一列，例如 {{user.name}}。"
       },
       "variables.name": {
         label: "名稱",
@@ -3649,7 +3649,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       fromOverride: {
         label: "寄件者覆寫",
-        helpText: "示例：{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "用另一個地址寄送這封郵件。留空則使用平常的寄件者。"
       },
       "fromOverride.name": {
         label: "寄件人名稱",

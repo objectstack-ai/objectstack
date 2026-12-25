@@ -7,6 +7,7 @@
  * Both keys were drawn from the schema, which names their boxes in English
  * only. They now have declared rows, which a translation names. Pins:
  *  - each box and each kind of value is drawn with the form's own words;
+ *  - the kinds of value offered are those the schema takes;
  *  - what the rows write passes the save door's schema;
  *  - a sender that was filled in and emptied again leaves no half entry.
  */
@@ -48,6 +49,13 @@ describe('the email template form over the served schema (objectstack#44830)', (
     expect(screen.getByText('As written between the braces, such as user.name.')).toBeInTheDocument();
     expect(screen.getByText('Refuse to send while this value is missing.')).toBeInTheDocument();
     expect(screen.getByText('Yes or no')).toBeInTheDocument();
+  });
+
+  it('the kinds of value the form offers are the kinds the schema takes', () => {
+    const rows = METADATA_FORM_REGISTRY.email_template.sections!.flatMap((s) => s.fields) as Array<{ field: string; fields?: Array<{ field: string; options?: Array<{ value: string }> }> }>;
+    const offered = rows.find((r) => r.field === 'variables')!.fields!.find((r) => r.field === 'type')!.options!.map((o) => o.value);
+    const taken = (SCHEMA as { properties: Record<string, { items: { properties: Record<string, { enum: string[] }> } }> }).properties.variables.items.properties.type.enum;
+    expect([...offered].sort()).toEqual([...taken].sort());
   });
 
   it('⭐ a sender written in the rows passes the save door', () => {

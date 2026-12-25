@@ -3540,7 +3540,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "Informações básicas",
-        description: "Como esta tradução se chama e em que idioma está. Depois de salva, a página dela lista os textos a traduzir."
+        description: "Como esta tradução se chama e em que idioma está. Os textos a traduzir são adicionados depois de salvar."
       }
     },
     fields: {
@@ -3620,7 +3620,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "Variáveis",
-        helpText: "Exemplo: [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Uma linha para cada valor escrito entre chaves, como {{user.name}}."
       },
       "variables.name": {
         label: "Nome",
@@ -3649,7 +3649,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       fromOverride: {
         label: "Substituição do remetente",
-        helpText: "Exemplo: { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Envia este e-mail de outro endereço. Em branco: o remetente habitual."
       },
       "fromOverride.name": {
         label: "Nome do remetente",

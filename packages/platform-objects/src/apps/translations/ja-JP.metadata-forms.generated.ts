@@ -3540,7 +3540,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "基本",
-        description: "この翻訳の名前と言語です。保存すると、翻訳するテキストの一覧がこのページに表示されます。"
+        description: "この翻訳の名前と言語です。翻訳するテキストは保存した後に追加します。"
       }
     },
     fields: {
@@ -3620,7 +3620,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "変数",
-        helpText: "例: [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "{{user.name}} のように波かっこで書いた値ごとに 1 行追加します。"
       },
       "variables.name": {
         label: "名前",
@@ -3649,7 +3649,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       fromOverride: {
         label: "送信者オーバーライド",
-        helpText: "例: { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "このメールを別のアドレスから送信します。空欄なら通常の送信者を使います。"
       },
       "fromOverride.name": {
         label: "差出人名",
@@ -3895,7 +3895,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       permissionSets: {
         label: "権限セット",
-        helpText: "この役職が配布する権限セット（名前で指定、snake_case）。"
+        helpText: "このポジションが配布する権限セット（名前で指定、snake_case）。"
       },
       delegatable: {
         label: "セルフ委任を許可",

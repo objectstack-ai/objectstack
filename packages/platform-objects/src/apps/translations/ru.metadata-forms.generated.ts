@@ -3540,7 +3540,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Основное",
-        description: "Как называется этот перевод и на каком он языке. После сохранения на его странице появится список текстов для перевода."
+        description: "Как называется этот перевод и на каком он языке. Тексты для перевода добавляются после сохранения."
       }
     },
     fields: {
@@ -3616,11 +3616,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       bodyText: {
         label: "Обычный текст",
-        helpText: "Для почтовых программ, которые не показывают HTML. Пусто: создаётся из HTML-текста."
+        helpText: "Для почтовых программ, которые не показывают HTML. Пусто: создаётся из поля «Текст в HTML»."
       },
       variables: {
         label: "Переменные",
-        helpText: "Пример: [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Одна строка на каждое значение в фигурных скобках, например {{user.name}}."
       },
       "variables.name": {
         label: "Имя",
@@ -3649,7 +3649,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       fromOverride: {
         label: "Переопределение отправителя",
-        helpText: "Пример: { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Отправляет это письмо с другого адреса. Пусто: обычный отправитель."
       },
       "fromOverride.name": {
         label: "Имя отправителя",

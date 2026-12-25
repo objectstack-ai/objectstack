@@ -91,7 +91,8 @@ describe.each(TYPES)('objectstack#44830: the %s form reads in the reader’s lan
   it('the source gives every row a label and a help line', () => {
     const form = METADATA_FORM_REGISTRY[type] as { sections?: Array<{ fields?: unknown[] }> };
     const declared = (form.sections ?? []).flatMap((s) => rows(s.fields));
-    expect(declared.length).toBeGreaterThan(2);
+    // The translation form has three rows by ruling; the others have more.
+    expect(declared.length).toBeGreaterThan(type === 'translation' ? 2 : 4);
     const missing = declared.flatMap((path) => ['label', 'helpText'].map((leaf) => `${type}.${path}.${leaf}`))
       .filter((path) => !source.get(path));
     expect(missing).toEqual([]);

@@ -3540,7 +3540,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Informations de base",
-        description: "Le nom de cette traduction et sa langue. Une fois enregistrée, sa page liste les textes à traduire."
+        description: "Le nom de cette traduction et sa langue. Les textes à traduire s’ajoutent après l’enregistrement."
       }
     },
     fields: {
@@ -3620,7 +3620,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variables",
-        helpText: "Exemple : [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Une ligne par valeur écrite entre accolades, par exemple {{user.name}}."
       },
       "variables.name": {
         label: "Nom",
@@ -3649,7 +3649,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       fromOverride: {
         label: "Remplacement de l’expéditeur",
-        helpText: "Exemple : { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Envoie cet e-mail depuis une autre adresse. Vide : l’expéditeur habituel."
       },
       "fromOverride.name": {
         label: "Nom de l’expéditeur",

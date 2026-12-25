@@ -3540,7 +3540,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "기본 정보",
-        description: "이 번역의 이름과 언어입니다. 저장하면 번역할 텍스트 목록이 이 페이지에 나타납니다."
+        description: "이 번역의 이름과 언어입니다. 번역할 텍스트는 저장한 뒤에 추가합니다."
       }
     },
     fields: {
@@ -3620,7 +3620,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "변수",
-        helpText: "예: [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "{{user.name}}처럼 중괄호 안에 쓴 값마다 한 행씩 추가합니다."
       },
       "variables.name": {
         label: "이름",
@@ -3649,7 +3649,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       fromOverride: {
         label: "보내는 사람 재정의",
-        helpText: "예: { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "이 메일을 다른 주소에서 보냅니다. 비워 두면 평소 보내는 사람을 사용합니다."
       },
       "fromOverride.name": {
         label: "발신자 이름",

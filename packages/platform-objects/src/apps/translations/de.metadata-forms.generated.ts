@@ -3540,7 +3540,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Grundlagen",
-        description: "Wie diese Übersetzung heißt und in welcher Sprache sie ist. Nach dem Speichern listet ihre Seite die zu übersetzenden Texte auf."
+        description: "Wie diese Übersetzung heißt und in welcher Sprache sie ist. Die zu übersetzenden Texte kommen nach dem Speichern hinzu."
       }
     },
     fields: {
@@ -3616,11 +3616,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       bodyText: {
         label: "Textinhalt",
-        helpText: "Für E-Mail-Programme, die kein HTML anzeigen. Leer: wird aus dem HTML-Text erzeugt."
+        helpText: "Für E-Mail-Programme, die kein HTML anzeigen. Leer: wird aus dem HTML-Inhalt erzeugt."
       },
       variables: {
         label: "Variablen",
-        helpText: "Beispiel: [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Eine Zeile je Wert, der in Klammern steht, zum Beispiel {{user.name}}."
       },
       "variables.name": {
         label: "Name",
@@ -3649,7 +3649,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       fromOverride: {
         label: "Absenderüberschreibung",
-        helpText: "Beispiel: { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Sendet diese E-Mail von einer anderen Adresse. Leer: der übliche Absender."
       },
       "fromOverride.name": {
         label: "Absendername",

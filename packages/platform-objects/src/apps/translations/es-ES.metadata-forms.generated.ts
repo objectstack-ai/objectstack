@@ -3540,7 +3540,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "Aspectos básicos",
-        description: "Cómo se llama esta traducción y en qué idioma está. Una vez guardada, su página muestra los textos por traducir."
+        description: "Cómo se llama esta traducción y en qué idioma está. Los textos por traducir se añaden después de guardarla."
       }
     },
     fields: {
@@ -3620,7 +3620,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "Variables de plantilla",
-        helpText: "Ejemplo: [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Una fila por cada valor escrito entre llaves, como {{user.name}}."
       },
       "variables.name": {
         label: "Nombre",
@@ -3649,7 +3649,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       fromOverride: {
         label: "Sobrescritura de remitente",
-        helpText: "Ejemplo: { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Envía este correo desde otra dirección. En blanco: el remitente habitual."
       },
       "fromOverride.name": {
         label: "Nombre del remitente",

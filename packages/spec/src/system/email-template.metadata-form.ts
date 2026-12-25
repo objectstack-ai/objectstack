@@ -67,10 +67,9 @@ export const emailTemplateForm = defineMetadataForm({
       description: 'The values this template needs. Sending is refused while a required one is missing.',
       columns: 1,
       fields: [
-        // Drawn as rows, not as a JSON box: the sub-rows carry the words, which the
-        // schema gives in English only.
+        // The sub-rows carry the words; the schema gives them in English only.
         {
-          field: 'variables', type: 'repeater', widget: 'json', helpText: '[{ "name": "user.name", "type": "string", "required": true, "description": "..." }]',
+          field: 'variables', type: 'repeater', helpText: 'One row for each value written between braces, such as {{user.name}}.',
           fields: [
             { field: 'name', type: 'text', required: true, helpText: 'As written between the braces, such as user.name.' },
             { field: 'type', type: 'select', helpText: 'Kind of value. Blank: text.', options: [
@@ -94,7 +93,7 @@ export const emailTemplateForm = defineMetadataForm({
       columns: 2,
       fields: [
         {
-          field: 'fromOverride', type: 'composite', widget: 'json', colSpan: 2, helpText: '{ "name": "Acme Sales", "address": "sales@acme.com" }',
+          field: 'fromOverride', type: 'composite', colSpan: 2, helpText: 'Sends this mail from another address. Blank: the usual sender.',
           fields: [
             { field: 'name', label: 'Sender name', type: 'text', helpText: 'Name shown beside the address.' },
             { field: 'address', label: 'Email address', type: 'text', required: true, helpText: 'Address the mail is sent from.' },

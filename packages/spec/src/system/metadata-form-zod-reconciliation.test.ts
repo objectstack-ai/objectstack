@@ -901,7 +901,7 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     kind: 'subset',
     type: 'translation',
     path: ROOT_PATH,
-    why: "the form holds the item's `name`, `label` and `locale`; its text groups are edited on the same Studio page, in the translation table or in the JSON view below it (ruling record 8066577365, for this type only). The describe block `the translation form offers every key that is not a text group` holds the row to that",
+    why: "the form holds the item's `name`, `label` and `locale`; its text groups are edited on the same Studio page, in the translation table or the JSON view below it, or in the Source tab of an item page that has neither (ruling record 8066577365, for this type only). The describe block `the translation form offers every key that is not a text group` holds the row to that",
   },
   {
     kind: 'omit',
@@ -1748,8 +1748,10 @@ describe('the ledger has a root coordinate, and the overlay is not surface', () 
 // The root `subset` row for `translation` excuses every key its form leaves
 // out, so this holds what it was ruled to excuse (record 8066577365): the text
 // groups. The groups are read off `TranslationDataSchema`, the bundle entry
-// that is nothing but those groups, so a new group needs no edit here and a new
-// key of any other kind is red until the form offers it.
+// that is nothing but those groups today, so a new group needs no edit here, and
+// a key added to the item alone is red until the form offers it. A key of another
+// kind added to that shared shape would pass as a group: this cannot tell them
+// apart.
 describe('the translation form offers every key that is not a text group', () => {
   it('its other root keys are the three rows, the protection envelope and the override declaration', () => {
     const textGroups = new Set(keysOf(TranslationDataSchema));
