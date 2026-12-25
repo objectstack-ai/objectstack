@@ -12,7 +12,7 @@ export function DocsVersionLine() {
   const { before, release, after } = docsVersionParts(DOCS_VERSION);
 
   return (
-    <p className="text-sm text-fd-muted-foreground">
+    <p className="text-sm text-fd-foreground/70">
       {before}
       <a
         href={`https://www.npmjs.com/package/@objectstack/spec/v/${release}`}
