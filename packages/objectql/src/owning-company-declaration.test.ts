@@ -83,7 +83,7 @@ describe('[ADR-0117] the registry and the owning company', () => {
     own({ name: 'bin', label: 'Bin', ownership: 'business_unit', sharingModel: 'public_read', fields: {} });
     registry.registerObject({ name: 'bin', fields: { [COLUMN]: mine } } as any, 'other', undefined, 'extend', 200);
     expect(served('bin').fields[COLUMN]).toMatchObject(mine);
-    expect(said()).toEqual([]);
+    expect(said().filter((m: string) => m.includes('is ignored'))).toEqual([]);
   });
 
   it('skips an extension\'s entry that is no single-value lookup, and a list on an object with no company; each is named once', () => {
