@@ -15,7 +15,14 @@ import {
   errorCodeFields,
   isExitSignal,
 } from '../../utils/format.js';
-import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { bootSchemaStack, compositionBeforeWriting } from '../../utils/schema-migrate.js';
+import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  incompleteAnswer,
+  installedPackagesOf,
+  printInstalledPackages,
+  verifiedRunRefusal,
+} from '../../utils/installed-packages-reading.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
 import { isNarrowedRun, narrowedFlagNote, refuseUndeclaredObjects } from '../../utils/migrate-object-scope.js';
 import { formatWithheldColumns, withheldColumns } from '../../utils/migrate-withheld-columns.js';
@@ -46,6 +53,14 @@ async function confirm(question: string): Promise<boolean> {
  * `--object` reads only the named objects, so it records no flag and says so;
  * and a name the deployment does not declare is refused (`OBJECT_NOT_FOUND`)
  * rather than scanned as nothing (`utils/migrate-object-scope.ts`).
+ *
+ * The apps installed on the deployment (`os package install`, Setup) are
+ * composed as the served boot registers them, and their tables are scanned. A
+ * full-scope `--apply` is refused, naming the app, while one of them could not
+ * be read: the flag would vouch for tables the scan never read. The refusal is
+ * given on a boot that writes nothing, before the boot that may create tables.
+ * A directory with neither a config nor a compiled artifact composes nothing,
+ * installed apps included, and is refused as before.
  *
  * ## No backfill, deliberately
  *
@@ -151,19 +166,54 @@ export default class MigrateValueShapes extends Command {
       printStep(apply ? 'Booting data stack (APPLY mode)…' : 'Booting data stack (scan only)…');
     }
 
+    // The flag vouches for every table, the installed apps' included.
+    type Composition = Awaited<ReturnType<typeof compositionBeforeWriting>>;
+    const refusal = (composition: Composition) =>
+      apply && !narrowed
+        ? verifiedRunRefusal(composition, 'their tables cannot be scanned, and the flag would vouch for them.',
+            describeUnloadableHostConfig(composition))
+        : null;
+    const refuse = async (
+      refused: { error: string; message: string },
+      composition: Composition,
+    ): Promise<void> => {
+      if (flags.json) {
+        await emitJson({ ...refused, installedPackages: installedPackagesOf(composition) }, 0, { compact: true });
+      } else {
+        printInstalledPackages(composition, 'Its tables are not scanned.');
+        printError(refused.message);
+      }
+      this.exit(1);
+    };
+
     let stack;
     try {
+      // The deployment's composition with the apps installed on it, whose
+      // datasources are connected as `os serve` connects them. Without a config
+      // or a compiled artifact it composes nothing (`plan`'s rule).
+      const composed = {
+        jsonOutput: flags.json,
+        databaseUrl: flags['database-url'],
+        composeHostStack: true,
+        composeInstalledPackages: true,
+        composeDeclaredDatasources: true,
+      };
+      if (apply && !narrowed) {
+        const composition = await compositionBeforeWriting(composed);
+        const refused = refusal(composition);
+        if (refused !== null) { await refuse(refused, composition); return; }
+      }
       // [#21391] The scan boots READ-ONLY, the boot `os migrate plan`
       // takes: `deferSchemaDdl` holds schema DDL back on every SQL datasource,
       // and `readOnlyProbe` keeps a missing sqlite file from being created.
       // `--apply` keeps the plain boot: the tables must exist before it writes.
       stack = await bootSchemaStack({
-        jsonOutput: flags.json,
-        databaseUrl: flags['database-url'],
+        ...composed,
         extraPlugins: await buildDataMigrationPlugins(),
         ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
       });
     } catch (error: any) {
+      if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
@@ -191,6 +241,9 @@ export default class MigrateValueShapes extends Command {
       // registry does not declare would be dropped without a word and the run
       // would read as clean. Refused here, against the set the scan draws from.
       refuseUndeclaredObjects(flags.object, loadedObjects);
+      // Asked again of what this boot read: the ledger may have changed since.
+      const refused = refusal(stack.composition);
+      if (refused !== null) { await refuse(refused, stack.composition); return; }
 
       const { scanValueShapes, valueShapeScanPassed, formatValueShapeScanReport } =
         await import('@objectstack/objectql');
@@ -276,6 +329,7 @@ export default class MigrateValueShapes extends Command {
         if (narrowedNote) logger.info(narrowedNote);
         await emitJson({
           database: stack.dbLabel,
+          installedPackages: installedPackagesOf(stack.composition),
           apply,
           // [#21644] Recorded in the document, so a narrowed run cannot be
           // mistaken for a full one (the shape `os migrate duplicates` keeps).
@@ -291,6 +345,8 @@ export default class MigrateValueShapes extends Command {
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printInstalledPackages(stack.composition, 'Its tables were not scanned.');
+      const incomplete = incompleteAnswer(stack.composition, 'No violation found');
       console.log('');
       console.log([...formatValueShapeScanReport(report), ...formatWithheldColumns(withheld)].join('\n'));
       console.log('');
@@ -306,6 +362,8 @@ export default class MigrateValueShapes extends Command {
           `Scan clean — recorded the deployment flag. Reference and structured-JSON value shapes ` +
             `are now enforced on this deployment (${timer.elapsed()}).`,
         );
+      } else if (passed && incomplete !== null) {
+        printWarning(`${incomplete} --apply is refused until each can be read (${timer.elapsed()}).`);
       } else if (passed) {
         printSuccess(`Scan clean (${timer.elapsed()}). Re-run with --apply to record the flag and enforce.`);
       } else if (apply) {

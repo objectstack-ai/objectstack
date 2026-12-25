@@ -22,6 +22,10 @@
  * host kernel) serves no ledger either: {@link InstalledPackagesProbe.reading}
  * stays `null`, which every `os migrate` face says is NOT covered, never "none"
  * (`os audit verify` carries the `null` in its `--json` only).
+ *
+ * `os migrate value-shapes` and `files-to-references` read them too: the
+ * verified run each records vouches for the tables of every installed app, so
+ * neither records one while an app could not be read ({@link verifiedRunRefusal}).
  */
 
 import chalk from 'chalk';
@@ -342,6 +346,24 @@ export function refusalWhileUnread(composition: ReadComposition, because: string
   return `Refused: ${notRead.length} installed package(s) could not be read (${named}), so ${because} ${untouched} Install a `
     + 'version of each that this release loads, or uninstall it on the release you are running, then run this again. An install '
     + 'record that cannot be read is repaired, or removed.';
+}
+
+/**
+ * Why a run may not record a verified scan of every table, or `null`. A data
+ * migration's verified record vouches for the stored values of the whole
+ * deployment, so it is refused while an installed package could not be read
+ * (its tables were not scanned), and while the host config could not be loaded
+ * (`unloadable`, `describeUnloadableHostConfig`): which packages are installed
+ * is not known then. `because` completes "…could not be read, so …".
+ */
+export function verifiedRunRefusal(
+  composition: ReadComposition,
+  because: string,
+  unloadable: string | null,
+): { error: string; message: string } | null {
+  if (unloadable !== null) return { error: 'host_config_unloadable', message: unloadable };
+  const refused = refusalWhileUnread(composition, because);
+  return refused === null ? null : { error: INSTALLED_PACKAGES_NOT_READ, message: refused };
 }
 
 /**
