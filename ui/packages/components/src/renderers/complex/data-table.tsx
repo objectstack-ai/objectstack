@@ -2293,6 +2293,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const editHoldsRef = useRef<Set<() => void>>(new Set());
   const saveHoldsRef = useRef<Map<PendingRowKey, () => void>>(new Map());
   const tableGoneRef = useRef(false);
+  const keepWaitingCommitsRef = useRef<() => void>(() => {});
   /** Count a record as being edited; call the answer when that is over. */
   const holdRowEdit = (rowKey: PendingRowKey): (() => void) => {
     if (!rowEdits || tableGoneRef.current || rowKey === null || typeof rowKey === 'object') return () => {};
@@ -2313,6 +2314,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     tableGoneRef.current = false;
     return () => {
       tableGoneRef.current = true;
+      keepWaitingCommitsRef.current();
       for (const release of Array.from(holds)) release();
     };
   }, []);
@@ -3183,6 +3185,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   useEffect(() => {
     saveEditRef.current = saveEdit;
     commitCellValueRef.current = commitCellValue;
+    keepWaitingCommitsRef.current = keepWaitingCommits;
   });
 
   // The injected-editor commit contract (objectui#12664): before the table
@@ -3431,8 +3434,29 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     setAutosaveTick((tick) => tick + 1);
   };
 
-  // Values confirmed once the table was gone, waiting for their row's running save.
-  const leftEditsRef = useRef<Map<PendingRowKey, PendingRow>>(new Map());
+  // What a table that is gone still has to send once a row's running save is
+  // over: commits that waited for it, and values confirmed since.
+  const leftEditsRef = useRef<PendingChanges>(new Map());
+
+  /**
+   * The table goes away: no render is to come, so each row with a commit that
+   * waits for its running save leaves its edits to that save's end
+   * (objectstack#45227). What an open editor staged was not committed, and stays out.
+   */
+  const keepWaitingCommits = () => {
+    const editing = editingCellRef.current;
+    const before = editRevertRef.current;
+    for (const rowKey of saveAgainRef.current) {
+      const pending = pendingChanges.get(rowKey);
+      if (!pending) continue;
+      const changes = { ...pending.changes };
+      if (editing && before && editing.rowKey === rowKey) {
+        if (before.had) changes[editing.columnKey] = before.value;
+        else delete changes[editing.columnKey];
+      }
+      leftEditsRef.current.set(rowKey, { ...pending, changes });
+    }
+  };
 
   /**
    * A row's save is over: an edit it sent, kept aside by the open editor or by
@@ -3467,7 +3491,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     }
     if (runningSavesRef.current.has(rowKey)) {
       saveAgainRef.current.add(rowKey);
-      if (tableGoneRef.current) leftEditsRef.current.set(rowKey, { ...pending, changes: { ...leftEditsRef.current.get(rowKey)?.changes, ...sentChanges } });
+      if (tableGoneRef.current) {
+        const left = leftEditsRef.current.get(rowKey);
+        leftEditsRef.current.set(rowKey, { ...pending, ...left, changes: { ...left?.changes, ...sentChanges } });
+      }
       return;
     }
     runningSavesRef.current.add(rowKey);
@@ -3486,6 +3513,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
         else await schema.onRowSave?.(rowIndexOf(rowKey), sentChanges, row, startedOn);
       });
       setPendingChanges((prev) => removeSentEdits(prev, sent));
+      leftEditsRef.current = removeSentEdits(leftEditsRef.current, sent);
       settleKeptEdits(rowKey, sentChanges, null);
       setRowCellErrors(rowKey, null);
       setRowRefusals((prev) => {
