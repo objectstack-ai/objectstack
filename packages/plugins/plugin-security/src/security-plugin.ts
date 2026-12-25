@@ -4487,7 +4487,8 @@ export class SecurityPlugin implements Plugin {
    * The count discloses who holds what in the organization, so it is served only
    * to a caller who may read the assignment rows themselves
    * ({@link canReadObject} on `sys_user_position`, the read the position page's
-   * holder list makes); anyone else is told `null`, never `0`.
+   * holder list makes, asked `byGrant` because a count applies no row scope);
+   * anyone else is told `null`, never `0`.
    *
    * A read that fails throws: the caller serves no description, never an
    * invented one.
@@ -4499,7 +4500,7 @@ export class SecurityPlugin implements Plugin {
     const names = positions.filter((n): n is string => typeof n === 'string' && n !== '');
     const { inForce, addresses, disabledPositions } = await readPositionGrantsInForce(this.ql, names);
     const tenantId = typeof context?.tenantId === 'string' && context.tenantId !== '' ? context.tenantId : undefined;
-    const holders = tenantId && await this.canReadObject('sys_user_position', context)
+    const holders = tenantId && await this.canReadObject('sys_user_position', context, { byGrant: true })
       ? await countPositionHolders(this.ql, tenantId, names)
       : new Map<string, number>();
     const summaries: PositionGrantSummary[] = [];
@@ -4548,8 +4549,8 @@ export class SecurityPlugin implements Plugin {
    * rules (the sets a position grants in force, who holds a position, which
    * direct grants apply) — ⛔ never a second copy. The people counts disclose
    * who holds what in the organization, so they are served only to a caller
-   * who may read both kinds of assignment row ({@link canReadObject} on
-   * `sys_user_position` and `sys_user_permission_set`); anyone else is told
+   * who may read both kinds of assignment row by a grant ({@link canReadObject}
+   * on `sys_user_position` and `sys_user_permission_set`); anyone else is told
    * `null`, never `0`. The positions are the catalog's, served to every caller
    * who may read the list.
    *
@@ -4563,8 +4564,8 @@ export class SecurityPlugin implements Plugin {
     const names = permissionSets.filter((n): n is string => typeof n === 'string' && n !== '');
     const tenantId = typeof context?.tenantId === 'string' && context.tenantId !== '' ? context.tenantId : undefined;
     const mayCount = tenantId !== undefined
-      && await this.canReadObject('sys_user_position', context)
-      && await this.canReadObject('sys_user_permission_set', context);
+      && await this.canReadObject('sys_user_position', context, { byGrant: true })
+      && await this.canReadObject('sys_user_permission_set', context, { byGrant: true });
     // [#42697] One `Server-Timing` member per step, as the access overview records its own.
     const reach = await measureServerTiming(
       'usage-reach',

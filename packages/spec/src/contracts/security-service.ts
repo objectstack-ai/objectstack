@@ -1688,8 +1688,11 @@ export interface ISecurityService {
    *
    *   - a caller that applies `getReadFilter`, or reads the rows as the caller
    *     through the engine middleware, asks as written: `canReadObject(o, ctx)`;
-   *   - a caller that applies NO row scope to what it then serves (a title or a
-   *     value held elsewhere, a verdict about the object's fields) passes
+   *   - a caller that serves the object's DEFINITION asks as written too: whoever
+   *     may read one record of it needs its definition, and no record is served;
+   *   - a caller that applies NO row scope to what it then serves (a count over
+   *     every row, a title or a value held elsewhere, a verdict about which of the
+   *     object's fields to serve) passes
    *     `{ byGrant: true }`: may this principal read the object by a grant? A
    *     read admitted for particular records only is `false` there. Whoever
    *     holds the grant gets the same answer either way, a grant that row-level
@@ -1717,7 +1720,9 @@ export interface ISecurityService {
    * for an absent method is NOT "admit": the caller composes the same verdict
    * from {@link explain}, which is NOT optional and whose `allowed` is the same
    * bottom line ("would the middleware allow this operation?") computed by the
-   * same enforcement walk. Declaring it optional is what keeps a partial
+   * same enforcement walk. `explain` answers the first question above and has no
+   * `byGrant`: a caller that asks that one ⛔ never reads an `explain` yes as a
+   * yes to it. Declaring it optional is what keeps a partial
    * implementation legal without making its absence a hole.
    */
   canReadObject?(object: string, context?: SecurityContext, question?: { readonly byGrant?: boolean }): Promise<boolean>;

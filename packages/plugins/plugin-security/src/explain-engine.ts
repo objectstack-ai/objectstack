@@ -3615,7 +3615,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
         : pendingApprover !== null
         ? `${operation} on '${object}' is granted via approval request ${pendingApprover.requestIds.join(', ')}: ` +
           `the principal may read, as a pending approver, the records the request's pending step waits on ` +
-          `them for${pendingApprover.detailOf ? `, themselves or as the '${pendingApprover.detailOf}' record they stand directly under` : ''}` +
+          `them for${pendingApprover.detailOf ? ` and the '${object}' records directly under such a '${pendingApprover.detailOf}' record` : ''}` +
           `, and no other, until the step resolves (see readFilter). No resolved permission set ` +
           `grants ${operation} on '${object}'.`
         : (transferHalves

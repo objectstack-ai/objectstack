@@ -15,7 +15,7 @@
 //
 //   - while the step is pending the approver reads the record's lines by id, in
 //     the list and in a list filtered on the record;
-//   - the same rows and no other through the global search;
+//   - the same rows and no other through the global search and over MCP;
 //   - nothing else opens: a line of another record of the same object, and what
 //     hangs off a line (one level only);
 //   - read only: an edit, a delete, a new line and an export are refused and
@@ -27,7 +27,7 @@
 //   - a colleague on no slate, with the same sets, is refused;
 //   - the read ends with the step: decided, recalled, or handed to someone else.
 //
-// Fixtures are synthetic. The doors are the REST doors of a real boot.
+// Fixtures are synthetic. The doors are the REST and MCP doors of a real boot.
 
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, promises as fs } from 'node:fs';
@@ -38,6 +38,7 @@ import { ApprovalsServicePlugin } from '@objectstack/plugin-approvals';
 import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
 import { StorageServicePlugin } from '@objectstack/service-storage';
 import { AuditPlugin } from '@objectstack/plugin-audit';
+import { MCPServerPlugin } from '@objectstack/mcp';
 import { defineStack, defineFlow } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { PermissionSetSchema, type PermissionSet } from '@objectstack/spec/security';
@@ -182,6 +183,7 @@ describe('[#44501] the pending approver reads the lines of the record under revi
           new ApprovalsServicePlugin(),
           new StorageServicePlugin({ adapter: 'local', local: { rootDir }, bindToSettings: false }),
           new AuditPlugin(),
+          new MCPServerPlugin(),
         ],
       });
       try {
@@ -211,6 +213,22 @@ describe('[#44501] the pending approver reads the lines of the record under revi
           if (res.status !== 200) return res.status;
           const list = (await res.json()) as { records?: any[]; data?: any[] };
           return (list.records ?? list.data ?? []).map((r) => String(r.id)).sort();
+        };
+        /** One MCP `tools/call` over the live transport; the refusal's code, or the parsed answer. */
+        const tool = async (token: string, name: string, args: Record<string, unknown>): Promise<any> => {
+          const res = await stack.api('/mcp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+          });
+          expect(res.status, await res.clone().text()).toBe(200);
+          const { result } = (await res.json()) as any;
+          const payload = JSON.parse(String(result?.content?.[0]?.text));
+          return result.isError === true ? payload.error?.code : payload;
+        };
+        const queried = async (token: string, objectName: string) => {
+          const answer = await tool(token, 'query_records', { objectName });
+          return typeof answer === 'string' ? answer : answer.records.map((r: any) => String(r.id)).sort();
         };
         const accountId = await create(ACCOUNT, { name: 'The account' });
 
@@ -250,6 +268,12 @@ describe('[#44501] the pending approver reads the lines of the record under revi
           };
           expect(await search(submitter), 'the control: search finds both lines').toEqual([true, true]);
           expect.soft(await search(approver), `${f.line}: search`).toEqual([true, false]);
+          expect(await queried(submitter, f.line), 'the control: MCP answers both lines').toEqual([review.line, sibling.line].sort());
+          expect.soft(await queried(approver, f.line), `${f.line}: over MCP`).toEqual([review.line]);
+          expect.soft((await tool(approver, 'get_record', { objectName: f.line, recordId: review.line }))?.name ?? 'refused', `${f.line}: over MCP, by id`).toBe('line of under review');
+          expect(await tool(approver, 'get_record', { objectName: f.line, recordId: sibling.line }), `${f.line}: another record's line over MCP`).toBe('RECORD_NOT_FOUND');
+          expect(await queried(approver, f.part), `${f.part}: one level only, over MCP`).toBe('PERMISSION_DENIED');
+          expect(await queried(colleague, f.line), `${f.line}: a colleague over MCP`).toBe('PERMISSION_DENIED');
           // What hangs off a line by name follows the read of the line, and no write of it opens.
           const attach = async (token: string, line: string, fileId: string) =>
             stack.apiAs(token, 'POST', '/data/sys_attachment', {
@@ -309,6 +333,7 @@ describe('[#44501] the pending approver reads the lines of the record under revi
           await act(approver, review.record, 'reject', { comment: 'Over budget.' });
           expect(await listIds(approver, f.line), 'decided').toBe(403);
           expect(await statusOf(approver, 'GET', `/data/${f.line}/${review.line}`), 'decided, by id').toBe(403);
+          expect(await queried(approver, f.line), 'decided, over MCP').toBe('PERMISSION_DENIED');
           expect(await download(approver, review.line), 'decided, its attachment').toBe(403);
           expect(await comments(approver, review.line), 'decided, its comments').toEqual([]);
         }

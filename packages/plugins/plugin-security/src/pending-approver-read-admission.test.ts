@@ -730,7 +730,7 @@ describe('[#44501] the details directly under the record under review, with no g
     await refusedByEveryDoor(h, MENTION, NONE, 'a plain lookup to the record');
   });
 
-  it('the detail object\'s other gates stay: a capability it requires, its own row rules, and its field permissions', async () => {
+  it('the detail object\'s other gates stay: a capability it requires, its own row rules, its field permissions, and an `internal` field', async () => {
     const [GATED, RULED, SECRET] = ['qa_pa_gated', 'qa_pa_ruled_line', 'qa_pa_secret'];
     const detail = (name: string, over: Record<string, unknown> = {}, fields: Record<string, unknown> = {}) =>
       ({ name, label: name, sharingModel: 'controlled_by_parent', ...over, fields: { name: textField('name'), request: master('request', REQUEST), ...fields } });
@@ -738,17 +738,22 @@ describe('[#44501] the details directly under the record under review, with no g
     const h = await bootWith([
       detail(GATED, { requiredPermissions: ['qa_pa_capability'] }),
       detail(RULED),
-      detail(SECRET, {}, { cost: { ...textField('cost'), requiredPermissions: ['qa_pa_capability'] } }),
+      detail(SECRET, {}, { cost: { ...textField('cost'), requiredPermissions: ['qa_pa_capability'] }, digest: { ...textField('digest'), internal: true } }),
     ], [
       [GATED, { id: 'gated1', request: 'r_review' }],
       [RULED, { id: 'shown', request: 'r_review' }], [RULED, { id: 'ruled_out', request: 'r_review' }],
-      [SECRET, { id: 'secret1', request: 'r_review', cost: 'forty' }],
+      [SECRET, { id: 'secret1', request: 'r_review', cost: 'forty', digest: 'd1' }],
     ], [set]);
     const ctx = holding(set.name);
     await refusedByEveryDoor(h, GATED, ctx, 'a capability the object requires');
     expect(await rowsByDoor(h, RULED, ctx), 'its own row rule').toEqual(reads('shown'));
-    const [row]: any[] = await h.engine.find(SECRET, { context: ctx });
-    expect([row.id, 'cost' in row], 'a field that requires a capability').toEqual(['secret1', false]);
+    for (const query of [{}, { fields: ['id', 'cost', 'digest'] }]) {
+      const read = await outcome(async () => (await h.engine.find(SECRET, { ...query, context: ctx })).map((row: any) => [row.id, 'cost' in row, 'digest' in row]));
+      if (read.status === 200) expect(read.value, 'a field that requires a capability, and an internal one').toEqual([['secret1', false, false]]);
+      else expect([read.status, 'fields' in query], 'refused only where the query names them').toEqual([403, true]);
+    }
+    const [stored]: any[] = await h.engine.getDriverForObject(SECRET)!.find(SECRET, { object: SECRET, where: {} } as any);
+    expect([stored.cost, stored.digest], 'the control: both are stored').toEqual(['forty', 'd1']);
   });
 
   it('what reaches a detail through another object is held to the same rows: $expand, a condition through a reference, a computed field', async () => {
