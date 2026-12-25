@@ -4077,7 +4077,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       document_counts: {
         label: "伝票と明細",
-        help: "伝票を明細とともに取り込むインポートが終わると設定されます。伝票の件数と明細の件数です。上の各件数はファイルの行数です"
+        help: "伝票を明細とともに取り込むインポートが終わると設定されます。伝票の件数と明細の件数です。途中で中断したインポートでは空のままのことがあります。上の各件数はファイルの行数です"
       },
       write_mode: {
         label: "書き込みモード",
