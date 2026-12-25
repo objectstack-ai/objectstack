@@ -43,6 +43,8 @@
  * - A delete of a record that is not on the default datasource, or whose
  *   cascade reaches an object that is not. It runs in no transaction
  *   (`planCascadeAtomicity`), so there is nothing to hold a lock to.
+ * - An entry of `updateEach`. It runs on a stand-in for the driver, which
+ *   {@link holdOf} does not take for the driver of the named record.
  * - A restore from the recycle bin. It looks for the parents and then writes
  *   through the driver, past this module.
  * - A save whose links the reference check does not judge

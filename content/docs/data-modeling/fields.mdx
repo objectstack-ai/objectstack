@@ -377,6 +377,7 @@ A link to a deleted record can still be stored in these cases:
 - One of the two objects is stored in [rotated tables](/docs/data-modeling/objects#data-lifecycle-retention--rotation).
 - The record with the link is restored from the recycle bin while the record it
   names is deleted.
+- The link is changed through `updateEach`.
 - The save is a system write, or the link was filled in by a hook or a default value
   and not sent by the caller. Neither is checked for missing records at all. A flow
   that runs as the system is checked.
