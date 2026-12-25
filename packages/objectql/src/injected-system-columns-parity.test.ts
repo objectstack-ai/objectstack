@@ -10,6 +10,7 @@ import {
   TENANT_SCOPE_FIELD_DEF,
   OWNER_FIELD_DEF,
   OWNING_BUSINESS_UNIT_FIELD_DEF,
+  OWNING_COMPANY_FIELD_DEF,
   AUDIT_FIELD_DEFS,
   platformProvisionsStorage,
   resolveInjectedColumnProvenance,
@@ -99,6 +100,8 @@ describe('[#5378] resolveInjectedSystemColumns ↔ applySystemFields parity', ()
       expect(plan.owner, `${label}: owner`).toBe(injected.has('owner_id') || declared.has('owner_id'));
       expect(plan.owningBusinessUnit, `${label}: owningBusinessUnit`)
         .toBe(injected.has('owning_business_unit_id') || declared.has('owning_business_unit_id'));
+      expect(plan.owningCompany, `${label}: owningCompany`)
+        .toBe(injected.has('owning_company_id') || declared.has('owning_company_id'));
       expect(plan.sync, `${label}: sync`).toBe(injected.has('_sync_source') || declared.has('_sync_source'));
     }
   });
@@ -146,6 +149,7 @@ describe('[#5378] resolveInjectedSystemColumns ↔ applySystemFields parity', ()
       expect(afterFields.organization_id).toEqual(TENANT_SCOPE_FIELD_DEF);
       expect(afterFields.owner_id).toEqual(OWNER_FIELD_DEF);
       expect(afterFields.owning_business_unit_id).toEqual(OWNING_BUSINESS_UNIT_FIELD_DEF);
+      expect(afterFields.owning_company_id).toEqual(OWNING_COMPANY_FIELD_DEF);
       for (const [name, tableDef] of Object.entries(AUDIT_FIELD_DEFS)) {
         expect(afterFields[name], name).toEqual(tableDef);
       }

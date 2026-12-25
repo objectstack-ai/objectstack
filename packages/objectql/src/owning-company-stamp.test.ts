@@ -519,7 +519,7 @@ describe('[ADR-0117] the company of a new record', () => {
     expect(['opportunity', 'stock', 'code', 'remote', 'sys_user'].map((o) => carriesOwningCompany(engine.registry.getObject(o))))
       .toEqual([true, false, false, false, false]);
     expect(await marked('stock', { name: 's' }, as('zhang'))).toBeNull();
-    // Still read-only to a caller there: no level is ruled for it.
-    expect(await marked('stock', { name: 's', owning_company_id: 'east' }, as('zhang'))).toBeNull();
+    // No such field there, so a caller who names it is told so.
+    await expect(create('stock', { name: 's', owning_company_id: 'east' }, as('zhang'))).rejects.toThrow("Unknown field 'owning_company_id'");
   });
 });

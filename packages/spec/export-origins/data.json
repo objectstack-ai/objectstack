@@ -628,6 +628,7 @@
     "ORGANIZATION_UNIT_CODE_PATTERN": "src/data/standard-units.ts#ORGANIZATION_UNIT_CODE_PATTERN (const)",
     "OWNER_FIELD_DEF": "src/data/injected-system-column-provenance.ts#OWNER_FIELD_DEF (const)",
     "OWNING_BUSINESS_UNIT_FIELD_DEF": "src/data/injected-system-column-provenance.ts#OWNING_BUSINESS_UNIT_FIELD_DEF (const)",
+    "OWNING_COMPANY_FIELD_DEF": "src/data/injected-system-column-provenance.ts#OWNING_COMPANY_FIELD_DEF (const)",
     "ObjectAccessConfig": "src/data/object.zod.ts#ObjectAccessConfig (type)",
     "ObjectAccessConfigParsed": "src/data/object.zod.ts#ObjectAccessConfigParsed (type)",
     "ObjectAccessConfigSchema": "src/data/object.zod.ts#ObjectAccessConfigSchema (const)",

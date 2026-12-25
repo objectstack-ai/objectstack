@@ -638,6 +638,7 @@
     "ORGANIZATION_UNIT_CODE_PATTERN (const)",
     "OWNER_FIELD_DEF (const)",
     "OWNING_BUSINESS_UNIT_FIELD_DEF (const)",
+    "OWNING_COMPANY_FIELD_DEF (const)",
     "ObjectAccessConfig (type)",
     "ObjectAccessConfigParsed (type)",
     "ObjectAccessConfigSchema (const)",

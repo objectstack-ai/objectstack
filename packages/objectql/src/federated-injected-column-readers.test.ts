@@ -720,6 +720,10 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'the name the injection writes the ADR-0117 D1 anchor under',
   },
+  'registry-top-level.ts#<module> :: owning_company_id': {
+    disposition: 'not-a-read',
+    why: 'the name the injection writes the ADR-0117 company column under',
+  },
   'registry-top-level.ts#<module> :: queue': {
     disposition: 'not-a-read',
     why: 'the name the injection writes the ADR-0142 D3 ownership-queue column under',

@@ -38,8 +38,8 @@ const SEVEN_ANCHORS = [
   'owning_business_unit_id',
 ] as const;
 
-/** Every injected anchor today: the measured seven plus the ownership `queue` (ADR-0142 D3). */
-const INJECTED_ANCHORS = [...SEVEN_ANCHORS, 'queue'] as const;
+/** Every injected anchor today: the measured seven, the owning company, and the ownership `queue` (ADR-0142 D3). */
+const INJECTED_ANCHORS = [...SEVEN_ANCHORS, 'owning_company_id', 'queue'] as const;
 
 const remoteFields = () => ({
   name: { type: 'text', label: 'Name' },
@@ -226,7 +226,7 @@ describe('[#7865] resolveInjectedColumnProvenance — the marker', () => {
 });
 
 describe('[#7865] unprovisionedInjectedColumns — the enumerable marker', () => {
-  it('lists exactly the injected anchors (the seven measured plus `queue`) for the showcase-shaped federated object', () => {
+  it('lists exactly the injected anchors (the seven measured plus `owning_company_id` and `queue`) for the showcase-shaped federated object', () => {
     expect(unprovisionedInjectedColumns(external()).sort()).toEqual([...INJECTED_ANCHORS].sort());
     expect(unprovisionedInjectedColumns(withInjectedAnchors(external())).sort()).toEqual(
       [...INJECTED_ANCHORS].sort(),
