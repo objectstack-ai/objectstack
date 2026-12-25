@@ -237,6 +237,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'saves, installs and reloads on a running server; not the cold boot a stack makes',
   },
+  '19:resume-supplies-what-the-step-asks-for': {
+    class: 'deployment',
+    why: 'what clients, producers and host code send to resume a paused run',
+  },
   '19:seed-object-unknown-refused': { class: 'deployment', why: 'a seed saved through the metadata save door' },
   '19:self-registration-permission-set-reaches-invited-sign-ups': {
     class: 'deployment',
@@ -261,6 +265,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
   '19:stack-package-duplicate-entry-refused-at-every-door': {
     class: 'every-stack',
     why: 'a duplicate in any named collection of a composed package: no key set narrower than the whole stack',
+  },
+  '19:timed-wait-ends-at-its-time': {
+    class: 'deployment',
+    why: 'a resume that clients or host code send to a run waiting for its time',
   },
   '19:trust-proxy-range-floor': {
     class: 'code',
@@ -360,6 +368,7 @@ const ACTION_BODY = [
   'body-delete-options-invalid-refused',
   'body-regexp-pattern-refused',
   'body-unrunnable-writes-refused',
+  'body-update-each-write-refused',
   'body-update-fields-as-options-refused',
   'hook-action-body-system-identity-assignment-update-by-id-refused',
   'hook-and-action-bodies-calling-an-ungranted-gate-refused',
@@ -404,6 +413,7 @@ const FIELD = [
   'transfer-cascade-never-offered-refused',
   'transfer-cascade-publish-door-refused',
   'publish-refuses-data-model-fields-that-save-and-do-not-work',
+  'roll-up-over-unreturned-column-refused',
   'injected-column-field-type-judged',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
 ];
@@ -501,6 +511,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'body-delete-options-invalid-refused',
       'body-regexp-pattern-refused',
       'body-unrunnable-writes-refused',
+      'body-update-each-write-refused',
       'body-update-fields-as-options-refused',
       'flow-hook-condition-stamped-column-null-guard-at-build',
       'hook-action-body-system-identity-assignment-update-by-id-refused',
@@ -531,7 +542,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'jobs[]',
     stack: { jobs: [{ name: 'j' }] },
-    entries: ['system-work-names-the-organization-day', 'body-regexp-pattern-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
+    entries: ['system-work-names-the-organization-day', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
   },
   {
     site: 'flows[]',
@@ -561,7 +572,8 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   },
   { site: 'assignmentRules[]', stack: { assignmentRules: [{ name: 'ar' }] }, entries: ['system-work-names-the-organization-day'] },
   { site: 'sharingRules[]', stack: { sharingRules: [{ name: 's' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'sharing-rule-condition-injected-column-type-judged'] },
-  { site: 'permissions[]', stack: { permissions: [{ name: 'p' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused', 'external-member-record-without-owner-needs-row-rule'] },
+  { site: 'permissions[]', stack: { permissions: [{ name: 'p' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused', 'external-member-record-without-owner-needs-row-rule', 'default-permission-set-holds-no-recycle-bin-management'] },
+  { site: 'permissionExtensions[]', stack: { permissionExtensions: [{ extend: 'p' }] }, entries: ['default-permission-set-holds-no-recycle-bin-management'] },
   { site: 'data[] (a seed dataset)', stack: { data: [seed] }, entries: ['system-work-names-the-organization-day', ...SEED] },
   {
     site: 'manifest.data (a seed dataset the stack\'s own manifest declares)',

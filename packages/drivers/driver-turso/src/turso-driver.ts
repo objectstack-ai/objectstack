@@ -4575,7 +4575,15 @@ export class TursoDriver extends SqlDriver {
       throw err;
     }
     const root = this.remoteTransport!;
+    const receipts = this.tursoConfig.shortTransactions === true;
     if (this.writeReceipts === undefined) await this.lookForWriteReceipts();
+    if (receipts && this.writeReceipts === 'missing') {
+      // `supports.shortTransactions` was still on: the look at connect had failed.
+      throw Object.assign(new Error(`The table \`${WRITE_RECEIPT_TABLE}\` is missing, so no short transaction can be opened. Run the schema sync of this database. Nothing was stored.`), {
+        code: StandardErrorCode.enum.NOT_IMPLEMENTED,
+        status: 501,
+      });
+    }
     // On the root connection, before the lock is held: no DDL runs in a unit. If
     // it fails, only a save that needs a record number is refused, with this error.
     const counterFault = await this.ensureRemoteSequencesTable(root).then(() => undefined, (error: unknown) => ({ error }));
@@ -4590,7 +4598,7 @@ export class TursoDriver extends SqlDriver {
         if (counterFault) this.shortTransactionCounterFaults.set(transport, counterFault.error);
         this.shortTransactions.set(handle, { unit: owner, transport });
       },
-    }, options, this.writeReceipts === 'there' || options?.receipt ? new WriteReceipt(options?.receipt) : undefined);
+    }, options, receipts || options?.receipt ? new WriteReceipt(options?.receipt) : undefined);
     this.openShortTransactions.add(unit);
     await unit.claimKey();
     return unit.handle;

@@ -198,7 +198,7 @@ describe('rearmSuspendedWaitTimers — functional degradations stay at warn (#46
     // A host that never composed a job service never had auto-resume; nothing
     // was promised and then lost. It says so, at warn, with the remedy.
     expect(cap.text('warn')).toMatch(/no job service is registered/);
-    expect(cap.text('warn')).toMatch(/resume it externally/);
+    expect(cap.text('warn')).toMatch(/an operator may continue it through the resume route/);
     expect(cap.text('error')).toBe('');
     expect(await store.list()).toHaveLength(1);
   });

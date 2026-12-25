@@ -51,7 +51,9 @@
 
 import * as React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { OVERRIDE_DECLARATION_FIELD_KEYS } from '@objectstack/spec/browser-safe';
 import type { ActionLocation } from '@objectstack/spec/ui';
+import { isElevatedSelfTriggered } from '@objectstack/types';
 import {
   ACTION_PARAM_FIELD_TYPES,
   OBJECTUI_LOCAL_PARAM_FIELD_TYPES,
@@ -347,7 +349,11 @@ const TARGET_META_TYPE: Record<string, string> = { flow: 'flow', modal: 'page', 
  *  value is preserved as a synthesized option so it is never silently dropped —
  *  `InspectorSelectField` owns that rule now (objectui#8488); this call site
  *  used to hand-roll it, in the same `VALUE (not found)` wording the primitive
- *  defaults to, so deleting the copy changes no text. */
+ *  defaults to, so deleting the copy changes no text.
+ *
+ *  A flow the server refuses every person who starts it is not offered
+ *  (objectstack#42846). One the draft already names stays listed: it exists, so
+ *  "not found" would be false. */
 function ActionTargetField({ type, value, onCommit, cfg, readOnly }: {
   type: string;
   value: string;
@@ -356,7 +362,10 @@ function ActionTargetField({ type, value, onCommit, cfg, readOnly }: {
   readOnly?: boolean;
 }) {
   const metaType = TARGET_META_TYPE[type] ?? null;
-  const { options } = useMetaOptions(metaType);
+  const { options: served } = useMetaOptions(metaType);
+  const options = metaType === 'flow'
+    ? served.filter((o) => o.value === value || !isElevatedSelfTriggered(o.item))
+    : served;
   const usePicker = !!metaType && options.length > 0;
   return (
     <div className="space-y-1">
@@ -490,6 +499,15 @@ const CURATED_FIELDS = [
  * the Console keyboard stack and have its handler invoke the action by name.
  */
 const RETIRED_FIELDS = ['bulkEnabled', 'shortcut'];
+
+/**
+ * Keys hidden from the fallback form because the platform writes them, not the
+ * author (objectstack#42846): the declaration an installed app's customized copy
+ * carries, which names the item it replaces. The fallback form draws the served
+ * schema flat, so it showed as a block of raw inputs on every action. A draft
+ * that carries it keeps it.
+ */
+const PLATFORM_WRITTEN_FIELDS: readonly string[] = OVERRIDE_DECLARATION_FIELD_KEYS;
 
 /**
  * Keys this inspector draws from their SERVED form row (objectstack#35650),
@@ -1343,7 +1361,7 @@ export function ActionDefaultInspector({
           <SchemaForm
             schema={fallbackSchema}
             value={draft}
-            hiddenFields={[...CURATED_FIELDS, ...RETIRED_FIELDS, ...(servedRowsForm ? servedRows.map((row) => row.field) : [])]}
+            hiddenFields={[...CURATED_FIELDS, ...RETIRED_FIELDS, ...PLATFORM_WRITTEN_FIELDS, ...(servedRowsForm ? servedRows.map((row) => row.field) : [])]}
             readOnly={readOnly}
             issues={issues}
             revealIssues={revealIssues}

@@ -148,3 +148,33 @@ export const WRITE_EPOCH_OPERATIONS = new Set(['insert', 'update', 'delete', 'pu
 export function isWriteEpochOperation(operation: unknown): boolean {
   return typeof operation === 'string' && WRITE_EPOCH_OPERATIONS.has(operation);
 }
+
+/** Whether a transaction handle can key the count: any object, and knex's handle is a function. */
+function isCountable(transaction: unknown): transaction is object {
+  return (typeof transaction === 'object' && transaction !== null) || typeof transaction === 'function';
+}
+
+/** Writes that entered the engine, by the open transaction they run in. */
+const WRITES_BY_TRANSACTION = new WeakMap<object, number>();
+
+/**
+ * [#44290] Count a write against the transaction it runs in, for
+ * {@link writesInTransaction}. Called at the same seam as the epoch.
+ */
+export function countWriteInTransaction(transaction: unknown): void {
+  if (!isCountable(transaction)) return;
+  WRITES_BY_TRANSACTION.set(transaction, (WRITES_BY_TRANSACTION.get(transaction) ?? 0) + 1);
+}
+
+/**
+ * How many writes have entered the engine in this open transaction. A caller
+ * that holds row locks in it compares two readings: while they agree, nothing
+ * has written the locked rows, because no other transaction can. The epoch
+ * above cannot answer that, it moves with every writer of the process.
+ *
+ * `undefined` for a handle that is not an object, which cannot be counted.
+ */
+export function writesInTransaction(transaction: unknown): number | undefined {
+  if (!isCountable(transaction)) return undefined;
+  return WRITES_BY_TRANSACTION.get(transaction) ?? 0;
+}

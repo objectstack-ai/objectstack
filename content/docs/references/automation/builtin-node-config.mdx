@@ -154,8 +154,11 @@ Value the variable takes: a CEL value envelope `{ dialect: 'cel', source }` eval
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **objectName** | `string` | ✅ | Object to insert into |
-| **fields** | `Record<string, any>` | optional | Field values to write on the new record: each key is a field name, each value a CEL value envelope, a text envelope (a sentence written in the organization's language) or a literal |
-| **outputVariable** | `string` | optional | Flow variable bound to the created record — a name without a leading `$` (the `$` names are the flow engine's own), read as `{{ name }}` |
+| **fields** | `Record<string, any>` | optional | Field values to write on the new record: each key is a field name, each value a CEL value envelope, a text envelope (a sentence written in the organization's language) or a literal. With `collection`, computed once per item |
+| **collection** | `any[] \| { dialect: 'cel'; source: string; ast?: any; meta?: object }` | optional | Create one record per item of this list, at most 10,000: a CEL value envelope `{ dialect: 'cel', source }` evaluated in the run's scope to a list, or an inline array of the items. Omit it to create one record |
+| **iteratorVariable** | `string` | optional | With `collection`: variable holding the current item while `fields` is computed (default `item`) — a name without a leading `$` (the `$` names are the flow engine's own) |
+| **indexVariable** | `string` | optional | With `collection`: optional variable holding the current zero-based index while `fields` is computed — a name without a leading `$` (the `$` names are the flow engine's own) |
+| **outputVariable** | `string` | optional | Flow variable bound to the created record, or with `collection` to `{ total, created, refused, ids, refusals }` (`refusals` holds the first 200 as `{ index, message, code? }`, with `refusalsTruncated: true` when there were more) — a name without a leading `$` (the `$` names are the flow engine's own), read as `{{ name }}` |
 
 
 ---

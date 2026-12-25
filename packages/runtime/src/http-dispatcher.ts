@@ -2520,6 +2520,8 @@ export class HttpDispatcher {
                 // gets the honest `true` from the REST producer, which ANDs the
                 // runtime verdict with its own `api.enableBatch`.
                 transactionalBatch: { enabled: false },
+                // The same route's repeat protection, so the same answer.
+                idempotentBatch: { enabled: false },
                 // DERIVED, from the metadata protocol's own predicate
                 // (`hierarchyResolverMounted`: a service under
                 // `hierarchy-scope-resolver`, ADR-0057 D1) — the one the

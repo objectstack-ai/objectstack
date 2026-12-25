@@ -105,6 +105,7 @@ export {
   type RowCrudPredicates,
 } from '../data/crud-affordances';
 export { CURRENCY_FRACTION_DIGITS } from '../data/currency-fraction-digits';
+export { bucketKeyToCalendarRange, type BucketGranularity } from '../data/date-bucket';
 export { DATE_MACRO_ALIAS_TOKENS, DATE_MACRO_WRAPPED_RE, isDateMacroToken } from '../data/date-macros';
 export {
   DATE_RANGE_PRESETS,

@@ -249,11 +249,14 @@ describe('[#18546] §1 the `objectQLProvider` consumer census is mechanical', ()
         // [ADR-0158 U7 R1] 9: the unit code backfill door, its one site in
         // `meta-unit-code-backfill-route.ts`. [#35402] 10: the Change Owner
         // doors, one site in `change-owner-routes.ts` shared by both routes.
+        // [#44544] 11: the per-object batch door's `atomic` branch, which reads
+        // the save's size limit and its receipt from the engine. The second
+        // site in `batch-routes.ts`.
         const sites = censusInvocationSites('objectQLProvider');
         // The message carries the sites, so a failure here hands the next
         // reader the new census instead of a bare number.
         expect(sites.map((s) => `${s.file}:${s.line}: ${s.text}`).join('\n')).toBeTruthy();
-        expect(sites).toHaveLength(10);
+        expect(sites).toHaveLength(11);
     });
 
     it('⭐ [#18559] ALL FIVE consumers reach the slot through `wiredEngineOrLoud` — none reads it directly', () => {
@@ -269,7 +272,7 @@ describe('[#18546] §1 the `objectQLProvider` consumer census is mechanical', ()
         // the site rather than a bare number.
         expect(direct.map((s) => `${s.file}:${s.line}: ${s.text}`).join('\n')).toBe('');
         expect(direct).toHaveLength(0);
-        expect(viaSeam).toHaveLength(10);
+        expect(viaSeam).toHaveLength(11);
 
         // ⭐ CONTROL for the window predicate itself, on BOTH axes. It reads a
         // WINDOW of source text, so "3 of 3" is only a reading if the same

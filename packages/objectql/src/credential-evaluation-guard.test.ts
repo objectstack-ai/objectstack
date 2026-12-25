@@ -10,7 +10,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ObjectQL } from './engine.js';
-import { isCredentialPresenceCondition } from './credential-evaluation-guard.js';
+import { assertNoCredentialEvaluated, isCredentialPresenceCondition } from './credential-evaluation-guard.js';
 import type { EngineAggregateOptions, EngineDeleteOptions, EngineQueryOptions, EngineUpdateOptions } from '@objectstack/spec/data';
 
 function makeRecordingDriver() {
@@ -240,6 +240,89 @@ describe('ADR-0100 credential-column guard — filter and sort keys', () => {
     await ctx.engine.find('cg_vault', { search: 'p@ss', context: USER });
     expect(JSON.stringify(seenWhere)).toContain('"name"');
     expect(JSON.stringify(seenWhere)).not.toContain('"pin"');
+  });
+});
+
+describe('a condition on a credential column is judged wherever it stands in a filter', () => {
+  type Where = NonNullable<EngineQueryOptions['where']>;
+  const nest: Record<string, (inner: Where, level: number) => Where> = {
+    $and: (inner) => ({ $and: [inner] }),
+    $or: (inner) => ({ $or: [{ name: 'alpha' }, inner] }),
+    $not: (inner) => ({ $not: inner }),
+    'the three in turn': (inner, level) => [{ $and: [inner] }, { $or: [inner] }, { $not: inner }][level % 3] as Where,
+  };
+  const under = (shape: string, levels: number, inner: Where): Where => {
+    let where = inner;
+    for (let level = 0; level < levels; level++) where = nest[shape]!(where, level);
+    return where;
+  };
+  const LEVELS = Array.from({ length: 13 }, (_, n) => n);
+
+  let ctx: Awaited<ReturnType<typeof buildEngine>>;
+  beforeEach(async () => { ctx = await buildEngine(); });
+
+  for (const shape of Object.keys(nest)) {
+    it(`under ${shape}: a condition, a comparand, an aggregation filter and a related object's condition are refused`, async () => {
+      for (const levels of LEVELS) {
+        const at = (inner: Where) => under(shape, levels, inner);
+        await expectRefused(() => ctx.engine.find('cg_vault', { where: at({ pin: { $startsWith: 'p' } }), context: USER }), 'pin', 'where');
+        await expectRefused(() => ctx.engine.find('cg_vault', { where: at({ name: { $eq: { $field: 'token' } } }), context: USER }), 'token', 'where');
+        await expectRefused(
+          () => ctx.engine.aggregate('cg_vault', {
+            aggregations: [{ function: 'count', alias: 'n', filter: at({ pin: 'x' }) }],
+          } satisfies EngineAggregateOptions, { context: USER }),
+          'pin', 'aggregations[0].filter',
+        );
+        expect(ctx.calls, `${levels} levels`).toEqual([]);
+        await expectRefused(() => ctx.engine.find('cg_vault', { where: at({ holder: { pin: '1234' } }), context: USER }), 'pin', 'where');
+        ctx.calls.length = 0;
+      }
+    });
+
+    it(`under ${shape}: a has-a-value check is served`, async () => {
+      for (const levels of LEVELS) {
+        for (const check of [{ pin: null }, { pin: { $null: false } }, { token: { $ne: null } }]) {
+          await expect(ctx.engine.find('cg_vault', { where: under(shape, levels, check), context: USER })).resolves.toBeInstanceOf(Array);
+        }
+      }
+    });
+
+    it(`under ${shape}: the judgement that binds a system caller refuses it on the object and on a related one`, () => {
+      const schemaOf = (name: string) => ctx.engine.registry.getObject(name);
+      for (const levels of LEVELS) {
+        for (const inner of [{ pin: 'x' }, { holder: { pin: 'x' } }]) {
+          expect(() => assertNoCredentialEvaluated('cg_vault', 'aggregate', { where: under(shape, levels, inner) }, schemaOf))
+            .toThrow(expect.objectContaining({ code: 'INVALID_FIELD', field: 'pin' }));
+        }
+      }
+    });
+  }
+
+  it('names the columns in the order the filter writes them', async () => {
+    const where = { $or: [{ $and: [{ token: 'x' }] }, { name: { $eq: { $field: 'pin' } } }] };
+    await expect(ctx.engine.find('cg_vault', { where, context: USER })).rejects.toMatchObject({ field: 'token', fields: ['token', 'pin'] });
+  });
+
+  it('a filter that holds itself is judged once and ends', () => {
+    const schemaOf = (name: string) => ctx.engine.registry.getObject(name);
+    const loop: Record<string, unknown> = { name: 'alpha' };
+    loop.$and = [loop];
+    expect(() => assertNoCredentialEvaluated('cg_vault', 'find', { where: loop }, schemaOf)).not.toThrow();
+    loop.pin = 'x';
+    expect(() => assertNoCredentialEvaluated('cg_vault', 'find', { where: loop }, schemaOf)).toThrow(expect.objectContaining({ field: 'pin' }));
+  });
+
+  it('a query over a longer chain of related objects than is judged is refused', async () => {
+    const chain = { name: 'cg_chain', label: 'Chain', fields: { id: { type: 'text' }, next: { type: 'lookup', reference: 'cg_chain' }, pin: { type: 'password' } } };
+    ctx.engine.registry.registerObject(chain as any);
+    const refused = { code: 'INVALID_QUERY', status: 400, httpStatus: 400 };
+    let expand: any = { object: 'cg_chain', where: { pin: 'x' } };
+    let where: Where = { pin: 'x' };
+    for (let i = 0; i < 12; i++) { expand = { object: 'cg_chain', expand: { next: expand } }; where = { next: where }; }
+    await expect(ctx.engine.find('cg_chain', { expand: { next: expand }, context: USER })).rejects.toMatchObject(refused);
+    expect(() => assertNoCredentialEvaluated('cg_chain', 'aggregate', { where }, (name) => ctx.engine.registry.getObject(name)))
+      .toThrow(expect.objectContaining(refused));
+    expect(ctx.calls).toEqual([]);
   });
 });
 
