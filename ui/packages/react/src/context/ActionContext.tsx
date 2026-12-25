@@ -246,21 +246,25 @@ ActionProvider.displayName = 'ActionProvider';
  * Falls back to a local ActionRunner if no ActionProvider is present.
  *
  * `execute` hands on the record this place draws (`PressedRecordProvider`) to
- * the page an action opens. A caller of `runner.execute` states it itself.
+ * the page an action opens. A caller of `runner.execute` states it itself, or
+ * the page is told there is none.
  */
 export function useAction(): ActionContextValue {
   const ctx = useContext(ActionCtxReact);
   const pressed = usePressedRecord();
-  const inPlace = useMemo<ActionContextValue | null>(() => {
-    if (!ctx || pressed === undefined) return ctx;
-    return {
-      ...ctx,
-      execute: (action, callContext) => {
-        const stated = withActionRecord(action, pressed, callContext);
-        return stated ? ctx.execute(action, stated) : ctx.execute(action);
-      },
+  const execute = ctx?.execute;
+  // Keyed on the function alone, so it keeps its identity while `loading` and `result` move.
+  const executeHere = useMemo<ActionContextValue['execute'] | undefined>(() => {
+    if (!execute || pressed === undefined) return execute;
+    return (action, callContext) => {
+      const stated = withActionRecord(action, pressed, callContext);
+      return stated ? execute(action, stated) : execute(action);
     };
-  }, [ctx, pressed]);
+  }, [execute, pressed]);
+  const inPlace = useMemo(
+    () => (ctx && executeHere && executeHere !== ctx.execute ? { ...ctx, execute: executeHere } : ctx),
+    [ctx, executeHere],
+  );
   if (!ctx) {
     // Graceful fallback: create a local runner
     // This allows action components to work even without an ActionProvider

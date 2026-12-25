@@ -23,6 +23,7 @@ import {
   useSafeFieldLabel,
   useSettledSchema,
   useRelatedRecordActions,
+  usePressedRecord,
   type ElementDataSourceMapping,
   type RelatedRowActionDef,
 } from '@object-ui/react';
@@ -323,6 +324,7 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
       : ((toPredicateRecord(ctx?.data as Record<string, unknown> | null | undefined, ctx?.objectSchema?.fields) as any)?.[relationshipValueField] ?? null);
 
   const relatedActions = useRelatedRecordActions();
+  const pressedRecord = usePressedRecord();
   // The list's own filter, resolved the way `RelatedList` resolves it for its
   // query (same hook, same scope, at the same place in the tree), so the host
   // scopes "View all" by the value the rows were read with (objectstack#25888).
@@ -351,9 +353,10 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
             relationshipField: schema.relationshipField,
             parentId: parentLinkValue,
             filter: resolvedListFilter,
+            pressedRecord,
           }) ?? null)
         : null,
-    [relatedActions, objectName, schema.relationshipField, parentLinkValue, resolvedListFilter],
+    [relatedActions, objectName, schema.relationshipField, parentLinkValue, resolvedListFilter, pressedRecord],
   );
 
   /**

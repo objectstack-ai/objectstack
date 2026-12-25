@@ -13,15 +13,15 @@
  *
  * Real: the console runtime, the action runner, `useActionModal`, the page
  * compiled from its source, and each surface that draws a record of its own.
- * Stood in: the network, the router and the page's metadata read.
+ * Stood in: the network and the page's metadata read.
  */
 
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { MemoryRouter } from 'react-router-dom';
 
-vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAuth: () => ({ user: { id: 'u1', name: 'User', image: null }, activeOrganization: null }),
@@ -33,9 +33,10 @@ import '@objectstack/formula/eval-permissions';
 import { CAP_REACT_PAGES, enableCapability } from '@object-ui/core';
 import { ActionProvider, MetadataCtx, RecordContextProvider, SchemaRendererProvider, useAction } from '@object-ui/react';
 import { registerAllFields } from '@object-ui/fields';
-import { DetailView, RecordQuickActionsRenderer } from '@object-ui/plugin-detail';
+import { DetailView, RecordQuickActionsRenderer, RecordRelatedListRenderer } from '@object-ui/plugin-detail';
 import { ObjectGrid } from '@object-ui/plugin-grid';
 import { DeclaredActionsBar } from '../../views/DeclaredActionsBar';
+import { RelatedRecordActionsBridge } from '../../views/RelatedRecordActionsBridge';
 import { useConsoleActionRuntime } from '../useConsoleActionRuntime';
 
 registerAllFields();
@@ -43,7 +44,9 @@ enableCapability(CAP_REACT_PAGES);
 afterEach(cleanup);
 
 const PICK_PERSON = { name: 'pick_person', label: 'Pick person', type: 'modal', target: 'pick_person_dialog', locations: ['record_page', 'list_item'] };
-const ORDER = { name: 'crm_order', label: 'Order', fields: { name: { type: 'text', label: 'Name' } }, actions: [PICK_PERSON] };
+const PICK_FOR_LIST = { ...PICK_PERSON, name: 'pick_for_list', label: 'Pick for list', locations: ['list'] };
+const ORDER = { name: 'crm_order', label: 'Order', fields: { name: { type: 'text', label: 'Name' }, account: { type: 'lookup', label: 'Account', reference: 'crm_account' } }, actions: [PICK_PERSON, PICK_FOR_LIST] };
+const ACCOUNT = { name: 'crm_account', label: 'Account', fields: { name: { type: 'text', label: 'Name' } } };
 const ROW = { id: 'o1', name: 'Order one' };
 const PAGE = {
   name: 'pick_person_dialog',
@@ -63,15 +66,15 @@ function Page() {
 const NEXT_PAGE = { ...PAGE, name: 'next_dialog', source: PAGE.source.replace('"record"', '"second"').replace('"Next page"', '"Another"') };
 
 const METADATA = {
-  objects: [ORDER], pages: [], loading: false, error: null,
+  objects: [ORDER, ACCOUNT], pages: [], loading: false, error: null,
   refresh: async () => {}, invalidate: () => {}, ensureType: async () => [], getItemsByType: () => [],
   getItem: async (_type: string, name: string) => ([PAGE, NEXT_PAGE].find((page) => page.name === name) ?? null),
 } as any;
 
 const dataSource = {
-  find: vi.fn(async () => ({ data: [{ ...ROW }], total: 1 })),
+  find: vi.fn(async (object: string) => ({ data: [object === 'crm_account' ? { id: 'a2', name: 'Bound account' } : { ...ROW }], total: 1 })),
   findOne: vi.fn(async () => ({ ...ROW })),
-  getObjectSchema: vi.fn(async () => ORDER),
+  getObjectSchema: vi.fn(async (object: string) => (object === 'crm_account' ? ACCOUNT : ORDER)),
 } as any;
 
 /** A page of the console: `record` is the one it draws and its runner starts from, as the record page's does. */
@@ -84,7 +87,7 @@ function Host({ page, children }: { page?: { objectName: string; record: { id: s
     </ActionProvider>
   );
   return page
-    ? <RecordContextProvider objectName={page.objectName} recordId={page.recordId ?? page.record.id} data={page.record}>{drawn}</RecordContextProvider>
+    ? <RecordContextProvider objectName={page.objectName} recordId={page.recordId ?? page.record.id} data={page.record} dataSource={dataSource}>{drawn}</RecordContextProvider>
     : drawn;
 }
 
@@ -96,9 +99,11 @@ function PageButton({ action = PICK_PERSON }: { action?: Record<string, unknown>
 
 function draw(children: React.ReactNode, page?: React.ComponentProps<typeof Host>['page']) {
   render(
-    <MetadataCtx.Provider value={METADATA}>
-      <Host page={page}>{children}</Host>
-    </MetadataCtx.Provider>,
+    <MemoryRouter>
+      <MetadataCtx.Provider value={METADATA}>
+        <Host page={page}>{children}</Host>
+      </MetadataCtx.Provider>
+    </MemoryRouter>,
   );
 }
 
@@ -134,6 +139,21 @@ const boundQuickActions = (row: { id: string; name: string } | undefined) => (
   <RecordContextProvider objectName="crm_order" recordId={row?.id} data={row}>
     <RecordQuickActionsRenderer schema={{ actions: [PICK_PERSON] } as any} />
   </RecordContextProvider>
+);
+
+/** A related list of orders. `bound`: it hangs from an account of its own, not from the page's record. */
+const relatedOrders = (bound: boolean, page?: { objectName: string; record: { id: string } }) => (
+  <RelatedRecordActionsBridge
+    appName="crm" objects={[ORDER, ACCOUNT]} dataSource={dataSource}
+    {...(page ? { parentObjectName: page.objectName, parentRecordId: page.record.id } : { parentFromList: true })}
+  >
+    <RecordRelatedListRenderer
+      schema={{
+        type: 'record:related_list', objectName: 'crm_order', relationshipField: 'account', columns: ['name'],
+        ...(bound ? { parentDataSource: { object: 'crm_account', limit: 1 } } : {}),
+      } as any}
+    />
+  </RelatedRecordActionsBridge>
 );
 
 describe('the record a modal page was opened from (objectstack#45410)', () => {
@@ -181,6 +201,15 @@ describe('the record a modal page was opened from (objectstack#45410)', () => {
     draw(<>{boundQuickActions(row)}<PageButton /></>, page);
     if (row) await blockButton();
     expect(await pressAndRead(pageButton())).toBe(expected);
+  });
+
+  it.each([
+    ["is the page's, for the toolbar of a related list", false, ACCOUNT_PAGE, 'crm_account/a1'],
+    ['is the record a related list is bound to, for its toolbar', true, ACCOUNT_PAGE, 'crm_account/a2'],
+    ['is the record a related list is bound to, for its toolbar on a page that shows no record', true, undefined, 'crm_account/a2'],
+  ])('%s', async (_case, bound, page, expected) => {
+    draw(relatedOrders(bound, page), page);
+    expect(await pressAndRead(screen.findByTestId('related-toolbar-action-pick_for_list'))).toBe(expected);
   });
 
   it("is the page's own while the row it draws is still the one a step left behind", async () => {
