@@ -15,6 +15,8 @@
  * What is pinned:
  *   - a flattened answer, shaped as the served list is: the option text is the
  *     label alone, and the runs panel is headed by it (objectstack#45396);
+ *   - a flow the app translates: its name in the reader's language, in the
+ *     picker and on the runs panel (objectstack#45396);
  *   - two flows under one label: each has its name behind the label;
  *   - a `spec`-wrapped item is NOT read (objectui#12829): no server serves that
  *     shape, so the page keeps no arm for it and such an item lists no flow;
@@ -29,6 +31,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createI18n, I18nProvider } from '@object-ui/i18n';
 
 const { catalog, ADAPTER } = vi.hoisted(() => {
   const catalog: { answer: unknown } = { answer: [] };
@@ -108,6 +111,21 @@ describe('the flow picker names a labelled flow by its label (objectui#12783)', 
     // The picker's trigger and the panel's heading.
     await waitFor(() => expect(screen.getAllByText('Batch Task Reminders (Loop)')).toHaveLength(2));
     expect(document.body.textContent).not.toContain('showcase_batch_reminders');
+  });
+
+  it("a flow the app translates is named in the reader's language", async () => {
+    catalog.answer = { type: 'flow', items: [SERVED_BATCH_REMINDERS, SERVED_UNLABELLED] };
+    const instance = createI18n({ defaultLanguage: 'de', detectBrowserLanguage: false });
+    instance.addResourceBundle(
+      'de',
+      'translation',
+      { showcase: { flows: { showcase_batch_reminders: { label: 'Aufgabenerinnerungen' } } } },
+      true,
+      true,
+    );
+    render(<I18nProvider instance={instance}><FlowRunsPage /></I18nProvider>);
+    await waitFor(() => expect(screen.getAllByText('Aufgabenerinnerungen')).toHaveLength(2));
+    expect(document.body.textContent).not.toContain('Batch Task Reminders (Loop)');
   });
 
   it('two flows under one label are told apart by their names', async () => {

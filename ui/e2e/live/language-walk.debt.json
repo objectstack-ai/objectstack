@@ -1,11 +1,5 @@
 [
  {
-  "page": "/apps/setup/component/audit/log",
-  "rule": "internal",
-  "text": "<id>",
-  "from": "console"
- },
- {
   "page": "/apps/setup/component/data/recycle-bin",
   "rule": "english",
   "text": "Account (Success Overlay)",
@@ -68,49 +62,13 @@
  {
   "page": "/apps/setup/component/metadata/resource?type=datasource",
   "rule": "english",
-  "text": "Default",
-  "from": "server"
- },
- {
-  "page": "/apps/setup/component/metadata/resource?type=datasource",
-  "rule": "english",
   "text": "External Analytics (SQLite)",
   "from": "showcase app"
  },
  {
   "page": "/apps/setup/component/metadata/resource?type=datasource",
   "rule": "english",
-  "text": "code",
-  "from": "console"
- },
- {
-  "page": "/apps/setup/component/metadata/resource?type=datasource",
-  "rule": "english",
   "text": "sqlite",
-  "from": "console"
- },
- {
-  "page": "/apps/setup/component/security/access-directory/permission?scope=environment",
-  "rule": "internal",
-  "text": "每位成员对附件（sys_attachment）的读取与新建权限，由存储服务随附件的行级访问检查一并提供。成员可为自己能编辑的记录添加文件，并查看自己能读取的记录的文件。",
-  "from": "platform metadata"
- },
- {
-  "page": "/apps/setup/developer/flow-runs",
-  "rule": "internal",
-  "text": "Notify on Task Completed (showcase_task_completed)",
-  "from": "console"
- },
- {
-  "page": "/apps/setup/developer/flow-runs",
-  "rule": "internal",
-  "text": "showcase_task_completed",
-  "from": "console"
- },
- {
-  "page": "/apps/setup/sys_approval_action",
-  "rule": "internal",
-  "text": "<id>",
   "from": "console"
  },
  {
@@ -198,54 +156,6 @@
   "from": "console"
  },
  {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "internal",
-  "text": "<id>",
-  "from": "console"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "internal",
-  "text": "usr_showcase_auditor_demo",
-  "from": "console"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "internal",
-  "text": "usr_showcase_phone_demo",
-  "from": "console"
- },
- {
-  "page": "/apps/setup/sys_approval_request/view/all_requests",
-  "rule": "internal",
-  "text": "<id>",
-  "from": "console"
- },
- {
-  "page": "/apps/setup/sys_knowledge_sync_state",
-  "rule": "internal",
-  "text": "showcase-showcase_task_notes",
-  "from": "platform metadata"
- },
- {
-  "page": "/apps/setup/sys_notification_delivery/view/recent",
-  "rule": "internal",
-  "text": "<id>",
-  "from": "platform metadata"
- },
- {
-  "page": "/apps/setup/sys_notification_delivery/view/recent",
-  "rule": "internal",
-  "text": "usr_showcase_auditor_demo",
-  "from": "platform metadata"
- },
- {
-  "page": "/apps/setup/sys_record_share/view/all_shares",
-  "rule": "internal",
-  "text": "<id>",
-  "from": "console"
- },
- {
   "page": "/apps/showcase_app/dashboard/showcase_ops_dashboard",
   "rule": "english",
   "text": "Total Spent",
@@ -306,28 +216,10 @@
   "from": "console"
  },
  {
-  "page": "/apps/workbench/component/approvals/inbox",
-  "rule": "internal",
-  "text": "<id>",
-  "from": "console"
- },
- {
-  "page": "/apps/workbench/component/approvals/inbox",
-  "rule": "internal",
-  "text": "usr_showcase_phone_demo",
-  "from": "console"
- },
- {
   "page": "/studio/com.example.showcase/metadata/email_template/new",
   "rule": "english",
   "text": "Display label",
   "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/email_template/new",
-  "rule": "english",
-  "text": "Writable per ADR-# overlay opt-in",
-  "from": "console"
  },
  {
   "page": "/studio/com.example.showcase/metadata/email_template/new",
@@ -348,22 +240,10 @@
   "from": "platform metadata"
  },
  {
-  "page": "/studio/com.example.showcase/metadata/flow",
-  "rule": "internal",
-  "text": "record_change",
-  "from": "console"
- },
- {
   "page": "/studio/com.example.showcase/metadata/flow/showcase_budget_approval",
   "rule": "english",
   "text": "Project Budget Approval",
   "from": "showcase app"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/flow/showcase_budget_approval",
-  "rule": "internal",
-  "text": "approval_revise",
-  "from": "console"
  },
  {
   "page": "/studio/com.example.showcase/metadata/report/new",
@@ -436,47 +316,5 @@
   "rule": "english",
   "text": "Value",
   "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/view",
-  "rule": "internal",
-  "text": "showcase_business_unit",
-  "from": "console"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/view",
-  "rule": "internal",
-  "text": "showcase_contact",
-  "from": "console"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/view",
-  "rule": "internal",
-  "text": "showcase_field_zoo",
-  "from": "console"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/view",
-  "rule": "internal",
-  "text": "showcase_inquiry",
-  "from": "console"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/view",
-  "rule": "internal",
-  "text": "showcase_project",
-  "from": "console"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/view",
-  "rule": "internal",
-  "text": "showcase_task",
-  "from": "console"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/view/new",
-  "rule": "english",
-  "text": "Writable per ADR-# overlay opt-in",
-  "from": "console"
  }
 ]

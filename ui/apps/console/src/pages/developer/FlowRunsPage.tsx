@@ -18,7 +18,13 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { formatDateTimeStamp } from '@object-ui/core';
-import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import {
+  activeFlowsBundle,
+  flowLabelTranslations,
+  flowsResolveOptions,
+  useDisplayLocale,
+  useObjectTranslation,
+} from '@object-ui/i18n';
 import { ConsolePageHeader, useAdapter, useMetadata, FlowRunner, type ScreenFlowState, DeveloperNamespaceGate } from '@object-ui/app-shell';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import {
@@ -234,7 +240,7 @@ export function FlowRunsPage() {
 }
 
 function FlowRunsPageBody() {
-  const { t } = useObjectTranslation();
+  const { t, i18n, language } = useObjectTranslation();
   const adapter = useAdapter();
   const client: any = adapter?.getClient?.();
 
@@ -289,7 +295,17 @@ function FlowRunsPageBody() {
     [flows, selectedFlowName],
   );
 
-  const options = useMemo(() => flowOptions(flows), [flows]);
+  // The list serves each flow's authored label; its name in the reader's
+  // language is in the app's `flows` translations, resolved as the flow runner
+  // resolves it. Read on every render, because a fallback language's
+  // translations can load after the list is drawn.
+  const resolveOptions = flowsResolveOptions(i18n, language);
+  const options = flowOptions(
+    flows.map((f) => {
+      const translated = flowLabelTranslations(activeFlowsBundle(i18n, language, f.name), f.name, language, resolveOptions);
+      return { ...f, label: translated?.flowLabel ?? f.label };
+    }),
+  );
 
   return (
     <div>
