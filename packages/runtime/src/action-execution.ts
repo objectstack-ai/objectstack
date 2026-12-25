@@ -69,6 +69,7 @@ import {
     classifyFlowRefusal,
     flowFailureDetails,
     flowFailureEnvelope,
+    flowFailureMessage,
     flowIsUnknown,
     flowNotFoundMessage,
     FLOW_NOT_FOUND_STATUS,
@@ -3114,6 +3115,7 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
     // available and ignored. A disabled flow invoked through an action told the
     // caller a run had failed when no node ever executed.
     const refusal = classifyFlowRefusal(action.target, result);
+    const describeFailure = (error: string | undefined) => `Flow '${action.target}' failed: ${error ?? 'unknown error'}`;
     if (refusal) {
         // The ran-and-failed row keeps THIS door's wording, byte for byte:
         // it has been on the wire since #3962, the ruling is about status
@@ -3140,7 +3142,7 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
             // the carrier for the handler to put at the envelope's top level.
             // The message keeps this door's wording byte for byte.
             throw new FlowActionRefusal(
-                `Flow '${action.target}' failed: ${result.error ?? 'unknown error'}`,
+                flowFailureMessage(result, describeFailure),
                 refusal,
                 flowFailureDetails(result),
                 flowFailureEnvelope(result)?.userMessage,
@@ -3159,7 +3161,7 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
     // narrowing which refusals reach it is this card's change, re-labelling
     // the residual is not.
     if (result && typeof result === 'object' && 'success' in result && result.success === false) {
-        const err: any = new Error(`Flow '${action.target}' failed: ${result.error ?? 'unknown error'}`);
+        const err: any = new Error(flowFailureMessage(result, describeFailure));
         err.status = 400;
         err.code = 'FLOW_FAILED';
         throw err;

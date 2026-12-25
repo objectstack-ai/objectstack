@@ -184,7 +184,7 @@ export default {
   "packages/app-shell/src/views/metadata-admin/ResourceListPage.pairCreate-36897.test.tsx": ["81b0ec02c7","8645f885ab","9a1506862d"],
   "packages/app-shell/src/views/metadata-admin/ResourceListPage.positionGrants-25333.test.tsx": ["88f2741a3e"],
   "packages/app-shell/src/views/metadata-admin/datasetNameCell.test.tsx": ["3a6f90e0ab"],
-  "packages/app-shell/src/views/metadata-admin/datasource/DatasourceResourcePage.locale-13460.test.tsx": ["3d55dcdff5","7c283b270a"],
+  "packages/app-shell/src/views/metadata-admin/datasource/DatasourceResourcePage.locale-13460.test.tsx": ["3d55dcdff5"],
   "packages/app-shell/src/views/metadata-admin/inspectors/ConditionBuilder.contextSubjects.test.tsx": ["7fd0932852"],
   "packages/app-shell/src/views/metadata-admin/inspectors/FlowEdgeInspector.readOnlyReason-29077.test.tsx": ["55ade7a0f7","55ade7a0f7"],
   "packages/app-shell/src/views/metadata-admin/inspectors/FlowNodeInspector.readOnlyReason-28985.test.tsx": ["55ade7a0f7","55ade7a0f7"],

@@ -33,11 +33,13 @@
  *
  * ## The allowlist is a decision, not an escape hatch
  *
- * Two entries survive, and they are the SHAPE question asked about a data ROW
+ * Two entries survived, and they are the SHAPE question asked about a data ROW
  * rather than a config bag: "did a row bind?", whose answer carries its own
  * pinned meaning (binding NOTHING rather than an empty row is what keeps a
  * host-supplied `record` from being shadowed — `usePredicateRecordContext`).
- * If "config bag" ever narrows, those two must not follow. Adding an entry
+ * If "config bag" ever narrows, those two must not follow. A third asks it of a
+ * VALUE inside a data row, when two answers for one related list are compared
+ * (objectstack#45359). Adding an entry
  * here is how you say a new site asks a different question; importing
  * {@link isConfigBag} is how you say it asks this one.
  */
@@ -93,7 +95,7 @@ function findSpellings(): string[] {
 }
 
 /**
- * The definition, plus the two ROW sites. Every entry names the question it
+ * The definition, plus the ROW sites. Every entry names the question it
  * answers; a new line here without one is the drift this file exists to stop.
  */
 const ALLOWED = [
@@ -106,10 +108,13 @@ const ALLOWED = [
   // The same row question, one layer down — `usePredicateRecordContext`'s
   // "no row → bind NOTHING" rule.
   "hooks/useExpression.ts: typeof record !== 'object' || Array.isArray(record)",
+  // A value inside a data row: whether a field holds an object, such as a
+  // reference one of two answers resolved, to compare it key by key.
+  "relatedReaders.ts: typeof value === 'object' && !Array.isArray(value)",
 ].sort();
 
 describe('objectui#6761 — one config-bag predicate', () => {
-  it('has no spelling outside the definition and the two row sites', () => {
+  it('has no spelling outside the definition and the row sites', () => {
     expect(findSpellings()).toEqual(ALLOWED);
   });
 

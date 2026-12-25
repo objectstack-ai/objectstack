@@ -24,7 +24,7 @@ import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-li
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { toast } from 'sonner';
-import { t, tFormat } from '../i18n.js';
+import { twoLanguageSay, type SetupAccessKey, type WordValues } from '../../setup/positions/setupAccessWords.js';
 
 type Reply = { ok: boolean; status: number; text: () => Promise<string> };
 
@@ -46,11 +46,20 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), message: vi.fn() },
 }));
 
+// Pay the source's dynamic imports at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { DatasourceResourcePage } from './DatasourceResourcePage';
 
 // The zh rows (d) reads live in the `studio` namespace's lazily fetched `zh`
 // catalogue; resident before any case, so they read synchronously.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+
+/** The page's own word, read from the catalogue the page draws (objectstack#44832). */
+const word = (key: SetupAccessKey<'datasources'>, locale: string, values?: WordValues) =>
+  twoLanguageSay('datasources', locale)(key, values);
 await loadStudioCatalogue('zh');
 
 beforeEach(() => {
@@ -143,14 +152,14 @@ describe('DatasourceResourcePage — Sync result links the new objects and names
     const dialog = await sync(['spare_parts']);
     const result = await within(dialog).findByTestId('datasource-sync-result');
     expect(state.saved).toEqual(['spare_parts']);
-    expect(result.textContent).toContain(tFormat('engine.datasource.syncedOne', EN, { name: 'parts_db' }));
+    expect(result.textContent).toContain(word('synced', EN, { count: 1, name: 'parts_db' }));
     const link = within(result).getByTestId('datasource-sync-object-link');
     expect(link.textContent).toBe('Spare Parts (spare_parts)');
     expect(link.getAttribute('href')).toBe('/apps/setup/spare_parts');
-    expect(result.textContent).toContain(t('engine.datasource.syncNextStepsOne', EN));
+    expect(result.textContent).toContain(word('syncNextStepsOne', EN));
     const steps = within(result).getAllByRole('listitem').map((li) => li.textContent);
-    expect(steps).toContain(t('engine.datasource.syncNextStepApp', EN));
-    expect(steps).toContain(t('engine.datasource.syncNextStepAccess', EN));
+    expect(steps).toContain(word('syncNextStepApp', EN));
+    expect(steps).toContain(word('syncNextStepAccess', EN));
     // The result replaces the toast, so it is said once.
     expect(toast.success).not.toHaveBeenCalled();
     // The link is a router link: following it moves the console, not the page.
@@ -162,14 +171,14 @@ describe('DatasourceResourcePage — Sync result links the new objects and names
     renderPage(['spare_parts', 'suppliers', 'broken'], ['broken']);
     const dialog = await sync(['spare_parts', 'suppliers', 'broken']);
     const result = await within(dialog).findByTestId('datasource-sync-result');
-    expect(result.textContent).toContain(tFormat('engine.datasource.synced', EN, { count: 2, name: 'parts_db' }));
-    expect(result.textContent).toContain(t('engine.datasource.syncNextSteps', EN));
+    expect(result.textContent).toContain(word('synced', EN, { count: 2, name: 'parts_db' }));
+    expect(result.textContent).toContain(word('syncNextSteps', EN));
     const hrefs = within(result).getAllByTestId('datasource-sync-object-link').map((a) => a.getAttribute('href'));
     expect(hrefs).toEqual(['/apps/setup/spare_parts', '/apps/setup/suppliers']);
     expect(toast.error).toHaveBeenCalledTimes(1);
     expect(String(vi.mocked(toast.error).mock.calls[0][0])).toContain('broken: cannot draft broken');
     // The footer's Close leaves the result.
-    const close = within(dialog).getAllByRole('button', { name: t('engine.close', EN) }).find((b) => b.textContent === t('engine.close', EN));
+    const close = within(dialog).getAllByRole('button', { name: word('close', EN) }).find((b) => b.textContent === word('close', EN));
     if (!close) throw new Error('no footer Close button');
     fireEvent.click(close);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -185,15 +194,15 @@ describe('DatasourceResourcePage — Sync result links the new objects and names
   });
 
   it('(d) zh: the result and both steps read in Chinese', async () => {
-    for (const key of ['engine.datasource.syncNextStepsOne', 'engine.datasource.syncNextStepApp', 'engine.datasource.syncNextStepAccess']) {
-      expect(t(key, ZH), key).toMatch(/\p{Script=Han}/u);
+    for (const key of ['syncNextStepsOne', 'syncNextStepApp', 'syncNextStepAccess'] as const) {
+      expect(word(key, ZH), key).toMatch(/\p{Script=Han}/u);
     }
     renderPage(['spare_parts'], [], 'zh');
     const dialog = await sync(['spare_parts']);
     const result = await within(dialog).findByTestId('datasource-sync-result');
-    expect(result.textContent).toContain(tFormat('engine.datasource.syncedOne', ZH, { name: 'parts_db' }));
-    expect(result.textContent).toContain(t('engine.datasource.syncNextStepsOne', ZH));
-    expect(result.textContent).toContain(t('engine.datasource.syncNextStepApp', ZH));
-    expect(result.textContent).toContain(t('engine.datasource.syncNextStepAccess', ZH));
+    expect(result.textContent).toContain(word('synced', ZH, { count: 1, name: 'parts_db' }));
+    expect(result.textContent).toContain(word('syncNextStepsOne', ZH));
+    expect(result.textContent).toContain(word('syncNextStepApp', ZH));
+    expect(result.textContent).toContain(word('syncNextStepAccess', ZH));
   });
 });

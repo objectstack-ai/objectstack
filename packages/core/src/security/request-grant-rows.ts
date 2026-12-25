@@ -87,9 +87,20 @@ interface HeldRows {
   openedAtMs: number;
 }
 
+/**
+ * [#45653] The inbound request the running code belongs to, as the layers below
+ * the transport may know it. The object is the request's identity: one per
+ * request, and never one a caller passes on.
+ */
+export interface InboundRequest {
+  /** When it arrived, on the clock of `performance.now()`. */
+  readonly arrivedAt: number;
+}
+
 interface RequestGrantRowsScope {
   /** False once the request has answered. */
   open: boolean;
+  request: InboundRequest;
   /** {@link observerClock} when the scope opened. */
   openedAt: number;
   /** Outer key: the engine, or the open transaction the rows were read in. Inner key: the read. */
@@ -99,11 +110,22 @@ interface RequestGrantRowsScope {
 const scopeStorage = new AsyncLocalStorage<RequestGrantRowsScope>();
 
 /**
+ * [#45653] The request the caller runs for, or `undefined` outside one and once
+ * it has answered. A request served in process from inside another is a part of
+ * the outer one, so both answer the outer one's.
+ */
+export function currentInboundRequest(): InboundRequest | undefined {
+  const scope = scopeStorage.getStore();
+  return scope?.open ? scope.request : undefined;
+}
+
+/**
  * Run `fn`, one inbound request, inside a scope of its own, and close the scope
  * when it settles.
  */
 export async function withRequestGrantRows<T>(fn: () => Promise<T>): Promise<T> {
-  const scope: RequestGrantRowsScope = { open: true, openedAt: observerClock(), held: new WeakMap() };
+  const request = currentInboundRequest() ?? { arrivedAt: performance.now() };
+  const scope: RequestGrantRowsScope = { open: true, request, openedAt: observerClock(), held: new WeakMap() };
   try {
     return await scopeStorage.run(scope, fn);
   } finally {

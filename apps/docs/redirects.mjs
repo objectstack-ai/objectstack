@@ -218,6 +218,14 @@ export const blogRedirects = BLOG_PATH_PREFIXES.flatMap((prefix) => [
 export const DOCS_SITE_ORIGIN = 'https://objectstack.ai';
 
 /**
+ * Where the next docs are served: a fixed alias on a preview deployment of the
+ * same Vercel project. To move them to `next.objectstack.ai`, change the address
+ * here; the new host also needs its own Deployment Protection Exception
+ * (docs/releases-maintenance.md, "The docs site").
+ */
+export const NEXT_DOCS_ORIGIN = 'https://objectstack-docs-next.vercel.app';
+
+/**
  * The hosts the retired ObjectUI docs site answered on. `has` values are
  * anchored regular expressions in Next (`^…$`), matched against the request's
  * hostname with any port removed.

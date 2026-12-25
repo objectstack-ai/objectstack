@@ -15,10 +15,14 @@
  * the rest pins the classes the browser reads; it is no screenshot.
  */
 
+// The source loads these on demand; loading them here keeps that out of a test's time limit.
+import '@objectstack/spec/kernel';
+import '@objectstack/formula/formula-return';
 import '@testing-library/jest-dom/vitest';
 // The source under test reaches these through dynamic imports: their first load is paid at collection.
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@objectstack/spec/identity';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -46,7 +50,6 @@ import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 // collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/formula/formula-return';
 import '@objectstack/spec/kernel';
-import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
@@ -114,16 +117,19 @@ function layOut(pane: HTMLElement, box: { scrollLeft: number; scrollWidth: numbe
   });
 }
 
-const PINNED_LEFT = ['sticky', 'left-0', 'bg-background'];
+const PINNED_LEFT = ['sticky', 'start-0', 'bg-background'];
 
 describe('readPaneOverflow (objectstack#27866)', () => {
   it('reads a cut right edge and a scrolled-off left edge', () => {
-    expect(readPaneOverflow({ scrollLeft: 0, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ right: true, left: false });
-    expect(readPaneOverflow({ scrollLeft: 120, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ right: false, left: true });
-    expect(readPaneOverflow({ scrollLeft: 60, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ right: true, left: true });
+    expect(readPaneOverflow({ scrollLeft: 0, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ end: true, start: false });
+    expect(readPaneOverflow({ scrollLeft: 120, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ end: false, start: true });
+    expect(readPaneOverflow({ scrollLeft: 60, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ end: true, start: true });
+    // Right to left the pane counts its scroll down from 0 (objectstack#44676).
+    expect(readPaneOverflow({ scrollLeft: -120, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ end: false, start: true });
+    expect(readPaneOverflow({ scrollLeft: -60, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ end: true, start: true });
     // A grid that fits, and a sub-pixel remainder, cut nothing.
-    expect(readPaneOverflow({ scrollLeft: 0, scrollWidth: 1184, clientWidth: 1184 })).toEqual({ right: false, left: false });
-    expect(readPaneOverflow({ scrollLeft: 0, scrollWidth: 1184.5, clientWidth: 1184 })).toEqual({ right: false, left: false });
+    expect(readPaneOverflow({ scrollLeft: 0, scrollWidth: 1184, clientWidth: 1184 })).toEqual({ end: false, start: false });
+    expect(readPaneOverflow({ scrollLeft: 0, scrollWidth: 1184.5, clientWidth: 1184 })).toEqual({ end: false, start: false });
   });
 });
 
@@ -176,7 +182,7 @@ describe('the permission grid (objectstack#27866)', () => {
     for (const c of cells) expect(c).toHaveClass('sticky', 'top-9', 'bg-background');
     // objectstack#29677 — the name header pins to the top only, like the
     // others: the field panel around it holds it in view sideways.
-    expect(cells[0]).not.toHaveClass('left-0');
+    expect(cells[0]).not.toHaveClass('start-0');
     // CONTROL: field rows are not pinned to the top.
     expect(screen.getByLabelText('a_project.owner readable').closest('td')).not.toHaveClass('top-9');
   });

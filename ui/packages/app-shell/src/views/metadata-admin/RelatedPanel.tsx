@@ -244,7 +244,7 @@ export function RelatedPanel({
             <div className="w-full flex items-center gap-2 px-3 py-2 bg-muted/40">
               <button
                 type="button"
-                className="flex items-center gap-2 flex-1 text-left hover:opacity-80"
+                className="flex items-center gap-2 flex-1 text-start hover:opacity-80"
                 onClick={() =>
                   setCollapsed((s) => ({ ...s, [g.childType]: !isCollapsed }))
                 }
