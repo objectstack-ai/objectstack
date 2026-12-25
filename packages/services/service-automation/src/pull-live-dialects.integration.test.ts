@@ -19,13 +19,14 @@
  */
 
 import { createHash } from 'node:crypto';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { pullConnectorSource, type ConnectorPullDeps } from './connector-pull.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 import { testLeases } from './sync-lease.testkit.js';
 import { ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT } from './sync-run-ledger.js';
+import { SyncPurger } from './sync-purge.js';
 import { SysSyncRun } from './sys-sync-run.object.js';
 
 type Rec = Record<string, any>;
@@ -159,8 +160,18 @@ async function rig(cell: Cell, mapping: Rec) {
         runs: new ObjectStoreSyncRunLedger(ql),
         leases: testLeases(),
     };
+    const purger = new SyncPurger(() => ({ engine: ql, logger: deps.logger, mappingByPackage: () => undefined, leases: deps.leases! }));
     return {
         ql, state, remote,
+        /** Purge the rows of one of the environment's mappings, to its end. */
+        purge: async (mapping: string) => {
+            const { runId } = await purger.start({ object: 'order_copy', mapping, package: '_env', organizationId: DEFAULT_ORGANIZATION_ID });
+            return vi.waitFor(async () => {
+                const row = (await ql.find(SYNC_RUN_OBJECT, { where: { id: runId }, context: SYS }))[0] as Rec;
+                expect(row.status).toBe('completed');
+                return row;
+            }, { timeout: 10_000 });
+        },
         put: (no: string, ms: number, amount = 1, gone: number | null = 0) =>
             remote('insert into ERP_ORDERS values (?, ?, ?, ?, ?)', [no, at(ms), amount, gone, DEFAULT_ORGANIZATION_ID]),
         pull: (mapping = 'orders') => pullConnectorSource(deps, { mapping, context: SYS }),
@@ -273,6 +284,25 @@ function declareCell(cell: Cell): void {
             expect(refused).toEqual(other === 'orders' ? ['pull_running'] : []);
             expect(ended.reduce((n, e) => n + (e.status === 'fulfilled' ? e.value.summary.created : 0), 0)).toBe(49);
             expect(await h.ql.count('order_copy', { context: SYS })).toBe(49);
+        });
+
+        it.each([
+            ['incremental', DATASOURCE()], ['full', DATASOURCE({ full: true, deletedField: undefined })],
+        ])('two mappings fill one object, %s: after the rows of one are purged, the next pull of the other writes them all again', async (_what, mapping) => {
+            const h = await rig(cell, mapping);
+            for (const [no, ms] of [['A', 1], ['B', 2], ['C', 3]] as const) await h.put(no, ms);
+            await h.pull();
+            await h.pull('orders_again');
+            const before = await h.copies();
+            expect(Object.keys(before)).toEqual(['A', 'B', 'C']);
+            expect((await h.purge('orders_again')).purged_count).toBe(3);
+            expect(await h.copies()).toEqual({});
+            const next = await h.pull();
+            expect([next.summary.created, next.summary.updated]).toEqual([3, 0]);
+            expect(await h.copies()).toEqual(before);
+            // Once: the pull after it reads from the position again.
+            const again = await h.pull();
+            expect(again.pulled).toBe(mapping.datasourceSource.full ? 3 : 1);
         });
 
         it('connector: the position is stored and sent, and a full pull marks what the answer left out', async () => {

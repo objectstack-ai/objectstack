@@ -32,6 +32,9 @@ export const NO_SOURCE_MAPPING = '(no source)';
 /** The reason a run a stopped server left `running` is closed with. */
 export const SYNC_RUN_INTERRUPTED = 'interrupted';
 
+/** `sys_sync_run.operation` of a purge (`./sync-purge.ts`); every other row is a pull. */
+export const PURGE_OPERATIONS = ['purge', 'purge_without_package', 'purge_without_source'] as const;
+
 export const SYSTEM_CONTEXT = { isSystem: true, positions: [], permissions: [] } as const;
 
 /** How a run ended. */
@@ -175,6 +178,10 @@ export interface SyncRunLedger {
      * earlier, so retention keeps the run committed last. `open`, the rows
      * refused and not written since, is stored in the same write, and leaves
      * the earlier runs with the position.
+     *
+     * [ADR-0153 D4] Where a purge of rows on the run's target ran beside it,
+     * the position is recorded and not held: the purge can have removed rows
+     * the run read before that position, so the next pull reads from the start.
      */
     commit(runId: string, scope: SyncRunScope, position: string | number, open?: OpenRefusedRows): Promise<void>;
     /**
@@ -304,7 +311,7 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
         const open = rowsOf(await this.engine.find(SYNC_RUN_OBJECT, {
             where: {
                 target_object: targetObject, status: 'running',
-                operation: { $in: ['purge', 'purge_without_package', 'purge_without_source'] }, ...organizationWhere(scope.organizationId),
+                operation: { $in: [...PURGE_OPERATIONS] }, ...organizationWhere(scope.organizationId),
             },
             fields: ['id', 'operation', 'mapping', 'mapping_package'],
             context: SYSTEM_CONTEXT,
@@ -317,7 +324,7 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
     async lastCommitted(scope: SyncRunScope): Promise<SyncRunPosition | undefined> {
         const found = await this.engine.find(SYNC_RUN_OBJECT, {
             // `holds_position` is true on the run committed last until a purge of
-            // the mapping's rows takes the position away (`./sync-purge.ts`).
+            // rows on its target takes the position away (`./sync-purge.ts`).
             where: { ...scopeWhere(scope), watermark_committed: { $null: false }, holds_position: true },
             orderBy: [{ field: 'committed_at', order: 'desc' }],
             limit: 1,
@@ -360,6 +367,14 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             holds_position: true,
             open_refused_rows: open ?? null,
         }, { where: { id: runId }, context: SYSTEM_CONTEXT });
+        // After the write, never before it: a purge that opens later than this
+        // read finds the position and drops it itself.
+        if (await this.purgedMeanwhile(runId)) {
+            await this.engine.update(SYNC_RUN_OBJECT, { holds_position: false, open_refused_rows: null }, {
+                where: { id: runId }, context: SYSTEM_CONTEXT,
+            });
+            return;
+        }
         // This row holds the position first, then every run committed EARLIER
         // lets it go: between the two writes both are kept, never neither. Only
         // earlier ones: two runs of one mapping interleaving their commits each
@@ -375,6 +390,29 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             multi: true,
             context: SYSTEM_CONTEXT,
         });
+    }
+
+    /**
+     * [ADR-0153 D4] Has a purge of rows on this run's target, in its
+     * organization, been open at any moment since the run started? Whichever
+     * mapping's rows it removed: two mappings may write the same rows.
+     */
+    private async purgedMeanwhile(runId: string): Promise<boolean> {
+        const run = rowsOf(await this.engine.find(SYNC_RUN_OBJECT, {
+            where: { id: runId }, fields: ['id', 'target_object', 'organization_id', 'started_at'], limit: 1, context: SYSTEM_CONTEXT,
+        }))[0];
+        const targetObject = text(run?.target_object);
+        if (!run || targetObject === undefined) return false;
+        const purges = await this.engine.find(SYNC_RUN_OBJECT, {
+            where: {
+                target_object: targetObject, operation: { $in: [...PURGE_OPERATIONS] }, ...organizationWhere(text(run.organization_id)),
+                $or: [{ status: 'running' }, { ended_at: { $gt: new Date(run.started_at as string | Date).toISOString() } }],
+            },
+            fields: ['id'],
+            limit: 1,
+            context: SYSTEM_CONTEXT,
+        });
+        return rowsOf(purges).length > 0;
     }
 
     async openRefusedSince(runId: string, scope: SyncRunScope, since: Date): Promise<OpenRefusedRows[]> {

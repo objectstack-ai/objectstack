@@ -59,18 +59,28 @@
  * 4. The rows are walked once: counted, and asked for references that would
  *    refuse their delete (`findRestrictingReferences`). One is enough to refuse
  *    `409 DELETE_RESTRICTED`, naming the rows.
- * 5. The mapping's read position is dropped. Kept, an incremental pull would
- *    start past the removed rows and never bring them back. It goes before the
- *    first batch, so a purge that stops half-way leaves no such position, and
- *    again when the purge ends, against a pull that ran beside it: a boot of
- *    another replica closes the open run records, a live one's too where the
- *    replicas share no cluster lock (`./interrupted-sync-runs.ts`).
+ * 5. The read position of every mapping that fills the object, in the
+ *    organization, is dropped. Kept, an incremental pull would start past the
+ *    removed rows and never bring them back, and that is so for every one of
+ *    them, not only for the purged mapping: two mappings with one `upsertKey`
+ *    write the same rows, and a row names only the one that wrote it last. It
+ *    goes before the first batch, so a purge that stops half-way leaves no such
+ *    position, and again when the purge ends, against the pulls of the other
+ *    mappings, which run beside it. A pull that is still running then commits
+ *    its position later: the commit finds this purge on the record and does not
+ *    hold it (`ObjectStoreSyncRunLedger.commit`, `./sync-run-ledger.ts`). The
+ *    cost is one read from the source's start per mapping of the object.
  *
  * The batches then run in the background, and the run row carries the count. A
  * purge that stops (the server stopped, a reference written meanwhile or one
  * that restricts a record the rows' delete cascades to, a hook that refused)
  * keeps what it removed and says so on the row; running it again removes the
  * rest.
+ *
+ * What does not come back: a removed row the source still sends is created
+ * again under a new id. A reference with `deleteBehavior: 'set_null'` was
+ * emptied by the delete itself and stays empty, so keeping the id would not
+ * bring the link back.
  *
  * A job that pulls the mapping is not stopped: its next run fills the table
  * again, from the start. The answer names those jobs.
@@ -87,7 +97,7 @@ import { SyncSourceRows, rowsWithoutPackage, rowsWithoutSource, syncSourceOf, ty
 import type { HeldLease } from '@objectstack/service-cluster';
 import { SYNC_WRITE_WAIT_MS, SyncLeaseLostError, SyncWriteBusyError, type SyncLeases } from './sync-lease.js';
 import {
-    NO_SOURCE_MAPPING, ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT, SYSTEM_CONTEXT, affectedRows, nextSyncRunId, organizationWhere, rowsOf,
+    NO_SOURCE_MAPPING, ObjectStoreSyncRunLedger, PURGE_OPERATIONS, SYNC_RUN_OBJECT, SYSTEM_CONTEXT, affectedRows, nextSyncRunId, organizationWhere, rowsOf,
 } from './sync-run-ledger.js';
 
 type Rec = Record<string, unknown>;
@@ -211,7 +221,9 @@ function addressOf(request: SyncPurgeRequest): PurgeAddress {
 }
 
 /** `sys_sync_run.operation` of each purge. */
-const OPERATION = { mapping: 'purge', without_package: 'purge_without_package', without_source: 'purge_without_source' } as const;
+const OPERATION = {
+    mapping: 'purge', without_package: 'purge_without_package', without_source: 'purge_without_source',
+} as const satisfies Record<PurgeAddress['rows'], (typeof PURGE_OPERATIONS)[number]>;
 
 /** The purges of one process: starts them, and stops them with the plugin. */
 export class SyncPurger {
@@ -406,7 +418,7 @@ class Purge {
             return ofMapping && (this.address.rows === 'without_package' || run.operation === OPERATION.without_package || (run.mapping_package ?? undefined) === this.address.mappingPackage);
         });
         if (!other) return;
-        const isPurge = (Object.values(OPERATION) as unknown[]).includes(other.operation);
+        const isPurge = (PURGE_OPERATIONS as readonly unknown[]).includes(other.operation);
         const what = other.operation === OPERATION.without_source ? 'the rows with no source' : `mapping "${String(other.mapping)}"`;
         throw new SyncPurgeError(
             { code: 'RESOURCE_CONFLICT', status: 409, reason: isPurge ? 'purge_running' : 'pull_running' },
@@ -464,18 +476,15 @@ class Purge {
     private left = 0;
 
     /**
-     * Take the read position away from the mapping, or from every
-     * mapping of the name for the rows with no package, or from every mapping
-     * for the rows with no source, on this target in this organization: nobody
-     * can say which of them wrote the rows. The open refused rows go with it
-     * (ADR-0153 D2): the next pull starts at the source's start, so it reads
-     * those rows again and lists the ones it still refuses.
+     * Take the read position away from every mapping on this target in this
+     * organization: a removed row does not say which of them had read it too.
+     * The open refused rows go with it (ADR-0153 D2): the next pull starts at
+     * the source's start, so it reads those rows again and lists the ones it
+     * still refuses.
      */
     async dropPosition(): Promise<void> {
         await this.engine.update(SYNC_RUN_OBJECT, { holds_position: false, open_refused_rows: null }, {
             where: {
-                ...(this.address.mapping === null ? {} : { mapping: this.address.mapping }),
-                ...(this.address.rows === 'mapping' ? { mapping_package: this.address.mappingPackage ?? { $null: true } } : {}),
                 target_object: this.request.object,
                 holds_position: true,
                 ...organizationWhere(this.organizationId),
