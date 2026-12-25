@@ -108,6 +108,8 @@ const ko = {
       upToDate: "최신 버전입니다",
       about: "정보",
       noReadme: "사용 가능한 README 없음.",
+      unlisted: "이 앱은 마켓플레이스에 등록되어 있지 않습니다(예: 파일에서 설치한 경우). 이 페이지에는 이 시스템이 알고 있는 정보가 표시됩니다.",
+      disabledBadge: "비활성화됨",
       versions: "버전",
       noApprovedVersions: "승인된 버전 없음.",
       prerelease: "프리릴리즈",

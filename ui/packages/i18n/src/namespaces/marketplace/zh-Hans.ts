@@ -72,6 +72,8 @@ const zh = {
         upToDate: '已是最新版本',
         about: '简介',
         noReadme: '未提供 README。',
+        unlisted: '应用市场里没有这个应用，例如它是从文件安装的。这里显示的是本系统掌握的信息。',
+        disabledBadge: '已禁用',
         versions: '版本',
         noApprovedVersions: '暂无已审核版本。',
         prerelease: '预发布',
