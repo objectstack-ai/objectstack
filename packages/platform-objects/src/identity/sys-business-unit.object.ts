@@ -142,7 +142,7 @@ export const SysBusinessUnit = ObjectSchema.create({
       label: 'Kind',
       required: true,
       defaultValue: 'department',
-      description: 
+      description:
         'For grouping and reporting. A unit of kind Company also has a company profile on its form: legal name, tax number, address, bank account and logo. The kind does not change where the unit sits in the organization or who it covers.',
       group: 'Identity',
       options: [
