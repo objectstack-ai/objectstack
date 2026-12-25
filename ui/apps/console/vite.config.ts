@@ -1396,6 +1396,26 @@ export default defineConfig({
             { name: 'i18n-ns-settings-pages-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]ja\.ts$/, priority: 84 },
             { name: 'i18n-ns-settings-pages-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]ko\.ts$/, priority: 84 },
             //
+            // The `setup-access` namespace (objectstack#44832): the words of Setup's
+            // access pages, one group per catalogue, `import()`ed by
+            // `packages/i18n/src/namespaces/setup-access/index.ts` when one of those
+            // pages mounts. `en` and `zh-Hans` are also static imports of the reader
+            // (app-shell's `views/setup/positions/setupAccessWords.tsx`), whose
+            // importers are all lazy, so they load with those chunks. The loader
+            // module gets a group for the reason above.
+            { name: 'i18n-ns-setup-access', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]index\.ts$/, priority: 84, includeDependenciesRecursively: false },
+            { name: 'i18n-ns-setup-access-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]ko\.ts$/, priority: 84 },
+            //
             // ⛔ `i18n-runtime` takes `includeDependenciesRecursively: false`
             // for the reason `data-adapter` below does (objectui#9345, read out
             // there in full): it outranks `framework` (83 over 80), and since

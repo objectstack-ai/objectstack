@@ -36,6 +36,10 @@ const OBJECTS = [
   { name: 'line', fields: { id: text, header: text, qty: { type: 'integer' } } },
   { name: 'stock', fields: { id: text, qty: { type: 'integer' } } },
 ];
+const RECEIPT = {
+  name: 'sys_write_receipt',
+  fields: { id: text, state: text, fingerprint: text, result: { type: 'textarea' }, created_at: { type: 'datetime' } },
+};
 
 const sleep = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
 const freePort = (): Promise<number> =>
@@ -64,7 +68,7 @@ describe.skipIf(!SQLD)('[#44244] a short transaction on a real sqld', () => {
   let warnings: string[];
 
   /** A driver of its own, as one server process has it. `requests` lists the bodies it sent. */
-  async function connect(tripMs = 0) {
+  async function connect(tripMs = 0, shortTransactions = false) {
     const requests: string[] = [];
     const fates = new Map<string, Fate>();
     const client = createClient({
@@ -82,10 +86,10 @@ describe.skipIf(!SQLD)('[#44244] a short transaction on a real sqld', () => {
         return answer;
       },
     });
-    const driver = new TursoDriver({ url: 'libsql://bench.turso.io', client });
+    const driver = new TursoDriver({ url: 'libsql://bench.turso.io', client, shortTransactions });
     (driver as unknown as { logger: unknown }).logger = { debug() {}, info() {}, warn: (message: string) => warnings.push(message), error() {} };
     await driver.connect();
-    await driver.initObjects(OBJECTS as never);
+    await driver.initObjects([...OBJECTS, ...(shortTransactions ? [RECEIPT] : [])] as never);
     drivers.push(driver);
     requests.length = 0;
     return { driver, client, requests, fates };
@@ -198,6 +202,25 @@ describe.skipIf(!SQLD)('[#44244] a short transaction on a real sqld', () => {
     expect(await idsOf('header')).toEqual(['h0', 'h1', 'n3']);
   }, CASE_TIMEOUT_MS);
 
+  it('every write beside a nested part that is undone is stored (#45124)', async () => {
+    const { driver } = await connect();
+    const unit = await driver.beginShortTransaction();
+    const written = (id: string, on = unit) => driver.create('header', { id, title: id }, inUnit(on));
+    await written('h1');
+    let begun!: () => void;
+    const inside = new Promise<void>((resolve) => { begun = resolve; });
+    const undone = expect(unit.transaction(async (nested) => {
+      await written('n1', nested);
+      begun();
+      await written('n2', nested);
+      throw new Error('undo');
+    })).rejects.toThrow('undo');
+    await inside;
+    await Promise.all([undone, ...['w0', 'w1', 'w2', 'w3'].map((id) => written(id))]);
+    await driver.commit(unit);
+    expect(await idsOf('header')).toEqual(['h1', 'w0', 'w1', 'w2', 'w3']);
+  }, CASE_TIMEOUT_MS);
+
   it('a text the server cannot parse ends it: that answer does not say which statement was refused', async () => {
     const { driver } = await connect();
     for (const sql of ['SELECT 1; SELECT 2', `SELECT 'open`]) {
@@ -281,7 +304,7 @@ describe.skipIf(!SQLD)('[#44244] a short transaction on a real sqld', () => {
       const unit = await opened(driver, 'h1', { maxHoldMs: 500 });
       fates.set('COMMIT', fate);
       const error = await refusal(driver.commit(unit));
-      expect(error).toMatchObject({ reason: 'commit-unknown', code: 'TIMEOUT' });
+      expect(error).toMatchObject({ reason: 'commit-unknown', code: 'ERR_TRANSACTION_OUTCOME_UNKNOWN' });
       expect(await refusal(driver.rollback(unit))).toBe(error);
       expect(await idsOf('header')).toEqual(rows);
     },
@@ -314,7 +337,7 @@ describe.skipIf(!SQLD)('[#44244] a short transaction on a real sqld', () => {
     const held = await opened(holder, 'h1');
     const unit = await buyer.beginShortTransaction({ maxWaitMs: 200 });
     const since = performance.now();
-    expect(await refusal(buyer.create('header', { id: 'h2', title: 'h2' }, inUnit(unit)))).toMatchObject({ reason: 'wait', code: 'LOCK_CONFLICT', status: 409 });
+    expect(await refusal(buyer.create('header', { id: 'h2', title: 'h2' }, inUnit(unit)))).toMatchObject({ reason: 'wait', code: 'ERR_TRANSACTION_BUSY', status: 409 });
     expect(performance.now() - since).toBeLessThan(1_000);
     await holder.commit(held);
     expect(await nextWriterMs()).toBeLessThan(1_000);
@@ -356,4 +379,62 @@ describe.skipIf(!SQLD)('[#44244] a short transaction on a real sqld', () => {
     expect(requests.length).toBe(13);
     expect(held).toBeLessThan(1_000);
   }, CASE_TIMEOUT_MS);
+
+  describe('[#44543] the receipt', () => {
+    const records = (id: string) => [{ object: 'header', id, action: 'create' }];
+    const saveUnder = async (driver: TursoDriver, id: string, key?: string, content = 'one') => {
+      const unit = await driver.beginShortTransaction(key ? { receipt: { id: key, fingerprint: content, records: () => records(id) } } : {});
+      try {
+        await driver.create('header', { id, title: id }, inUnit(unit));
+        await driver.commit(unit);
+      } catch (error) {
+        await driver.rollback(unit);
+        throw error;
+      }
+    };
+    const stateOf = async (key: string) => (await bench.execute({ sql: 'SELECT state FROM sys_write_receipt WHERE id = ?', args: [key] })).rows[0]?.state;
+
+    it('the answer to COMMIT is lost, before and after the server ran it: the caller is told the truth', async () => {
+      const { driver, fates } = await connect(0, true);
+      // The last request of a save under a key, and of one without. The question after it is neither.
+      const [underKey, withoutKey] = ['SET result = ?', `WHERE state = 'void'`];
+      fates.set(underKey, 'answer lost');
+      await saveUnder(driver, 'h1', 'k1');
+      fates.set(underKey, 'never sent');
+      expect(await refusal(saveUnder(driver, 'h2', 'k2'))).toMatchObject({ code: 'ERR_TRANSACTION_ENDED' });
+      fates.set(withoutKey, 'never answered');
+      await saveUnder(driver, 'h3');
+      expect(await idsOf('header')).toEqual(['h1', 'h3']);
+      expect([await stateOf('k1'), await stateOf('k2')]).toEqual(['done', 'void']);
+      fates.clear();
+      await saveUnder(driver, 'h4', 'k2', 'two');
+      expect(await stateOf('k2')).toBe('done');
+    }, CASE_TIMEOUT_MS);
+
+    it('the same key ten times at the same time, from two processes: one document, and every answer names it', async () => {
+      const processes = [(await connect(0, true)).driver, (await connect(0, true)).driver];
+      const answers = await Promise.all(Array.from({ length: 10 }, (_, n) => saveUnder(processes[n % 2]!, `h${n}`, 'same').then(
+        () => `h${n}`,
+        (error: { storedSaveRecords?: Array<{ id: string }> }) => error.storedSaveRecords?.[0]?.id ?? error,
+      )));
+      const stored = await idsOf('header');
+      expect(stored).toHaveLength(1);
+      expect(new Set(answers)).toEqual(new Set(stored));
+      expect(await refusal(saveUnder(processes[0]!, 'other', 'same', 'two'))).toMatchObject({ code: 'ERR_IDEMPOTENCY_KEY_REUSED', status: 422 });
+    }, CASE_TIMEOUT_MS);
+
+    it('costs no request without a key, and one with it', async () => {
+      const counts: number[] = [];
+      for (const [withReceipts, key] of [[false], [true], [true, 'k']] as Array<[boolean, string?]>) {
+        const { driver, requests } = await connect(0, withReceipts);
+        await saveUnder(driver, `warm-${counts.length}`);
+        await sleep(100);
+        requests.length = 0;
+        await saveUnder(driver, `h-${counts.length}`, key);
+        await sleep(100);
+        counts.push(requests.length);
+      }
+      expect(counts).toEqual([counts[0], counts[0], counts[0]! + 1]);
+    }, CASE_TIMEOUT_MS);
+  });
 });

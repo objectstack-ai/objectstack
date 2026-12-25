@@ -39,6 +39,12 @@
  * rollback takes the grants with it and drops them. With none open they run in
  * place, and the pass answers when they are done.
  *
+ * The one exception is the engine's own (`runAwaitedAfterOpenUnitsCommit` in
+ * objectql's `unit-detach.ts`): a transaction opened on the driver directly,
+ * whose end the engine is never told of, and one the engine opened whose
+ * handle was passed on from another async context. Neither gives a commit to
+ * wait for here, so the later runs run where they are, before it commits.
+ *
  * Every read of a rule pass is an ordinary engine read, and a datasource has
  * one connection for its reads and its writes, so a reading outside the
  * transaction sees what is committed.
@@ -46,11 +52,12 @@
  * ## A read that failed is not an answer
  *
  * In the runs after the first every read must succeed. One that fails
- * withdraws nothing and confirms nothing: the pass rejects with
+ * withdraws nothing and confirms nothing, and a write that fails there ends
+ * the run as well. Either way the pass rejects with
  * {@link RulePassUnconfirmedError} where its caller can still hear it, and it
- * is logged at `error` either way, naming the rule and the remedy, because
- * grants then stand that no reading has confirmed. After a commit nobody else
- * hears it, so the service is told as well, and leaves the rule owed a whole pass
+ * is logged at `error`, naming the rule and the remedy, because grants then
+ * stand that no reading has confirmed. After a commit nobody else hears it, so
+ * the service is told as well, and leaves the rule owed a whole pass
  * (`rule-pass-progress.ts`).
  */
 
@@ -75,25 +82,36 @@ export interface RulePassEngine {
   runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>): Promise<void>;
 }
 
+/** Where and by whom a rule is evaluated: the route covers the organizations its caller administers. */
+const EVALUATE_ROUTE =
+  '(POST /api/v1/sharing/rules/:idOrName/evaluate), as a platform operator or as a sharing administrator of each ' +
+  'organization it is served in';
+
 /**
  * What an administrator does when a pass could not confirm its grants. It holds
  * for every rule: one declared in code cannot be saved, and a restart does not
  * read its records again (`declared-rule-backfill.ts`).
  */
-export const RULE_PASS_REMEDY = 'evaluate the rule again (POST /api/v1/sharing/rules/:idOrName/evaluate)';
+export const RULE_PASS_REMEDY = `evaluate the rule again ${EVALUATE_ROUTE}`;
 
-/** A pass wrote grants of `rule` and a read it confirms them with failed. */
+/** {@link RULE_PASS_REMEDY} for a message about several rules. */
+export const RULE_PASSES_REMEDY = `evaluate each of those rules again ${EVALUATE_ROUTE}`;
+
+/**
+ * A pass wrote grants of `rule`, and a later run of it, which confirms them,
+ * failed. The remedy stands before the cause: the evaluate route cuts a long
+ * message at its end, and a cause has any length.
+ */
 export class RulePassUnconfirmedError extends Error {
   /** The rule's name. */
   readonly rule: string;
-  /** The read that failed. */
+  /** What the later run failed with: a read or a write of it. */
   readonly cause: unknown;
   constructor(rule: Pick<SharingRuleRow, 'id' | 'name'>, cause: unknown) {
     const name = String(rule.name ?? rule.id);
     super(
-      `[sharing-rule] sharing rule '${name}' wrote grants, and reading the rule, its recipients and its records again ` +
-        `to confirm them failed (${messageOf(cause)}), so nothing was withdrawn, and those grants may not match the ` +
-        `rule until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+      `[sharing-rule] the grants of sharing rule '${name}' may not match the rule: a pass wrote grants and could not ` +
+        `confirm them. Remedy: ${RULE_PASS_REMEDY}. Cause: ${messageOf(cause)}`,
     );
     this.name = 'RulePassUnconfirmedError';
     this.rule = name;

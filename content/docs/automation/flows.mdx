@@ -449,11 +449,9 @@ notification:
   record without a `sku` shares the key `low-stock-`. Use a value every record
   has, such as `record.id`.
 - **In a flow that runs before the save.** Two saves that overlap with one
-  new key are both stored: one sends, the other skips. Do not let another branch
-  of such a flow write records at the same moment as this step, for example in a
-  `parallel` block. On PostgreSQL, when the step finds its key just taken, that
-  write can fail, or be undone without an error. Put it before or after the step.
-  A flow that runs after the save is not affected.
+  new key are both stored: one sends, the other skips. What another branch of
+  such a flow writes at the same moment, for example in a `parallel` block, is
+  stored too.
 
 **A `notify` node mails a person who is not a user through an email field.**
 An applicant who came in through a public form has no account, so no user id
@@ -1150,9 +1148,8 @@ Every `end` used to mean "completed". The terminal node now declares its
 **outcome**, so a flow can say *refuse this, and here is why, for this record*
 instead of dressing a refusal up as a message-only `screen` — an input step that
 renders **Submit** and, on submit, resumes to `end`, whose runner then toasts
-`Flow "…" completed` at a user who was just told the opposite (maintainer
-ruling 2026-09-05, option 2′: a first-class outcome on the existing node, not a
-second terminal node type).
+`Flow "…" completed` at a user who was just told the opposite. The refusal is a
+first-class outcome on the existing node, not a second terminal node type.
 
 ```typescript
 {
@@ -2136,8 +2133,9 @@ the chain resolves from either end:
 
 **A calling flow waits for the flow it called.** The parent goes on only when the
 child has ended. While the child is being resumed, a resume of the parent answers
-**409** `RESUME_IN_PROGRESS`: neither run changes, and the same resume can be sent
-again once the child has paused again or ended. If the process that resumed the
+**409** `RESUME_IN_PROGRESS`: neither run changes, and the parent can be resumed
+again once the child has paused again or ended. Read the run first: it can be at
+another step by then. If the process that resumed the
 child stopped before it was done, or the child's result could not be handed to
 the parent, the answer stays the same; the message and the server log name the
 parent run, and an operator ends it by cancelling that run
@@ -2747,7 +2745,10 @@ characters, and a space becomes `_`; a step's boxes take the dots of a name like
 A flow published with such a name before the rule keeps loading, running and
 resuming, and an expression still reads it as `vars["金额"]`. Editing it saves and
 publishes with a warning for each name the live flow already has; a new one is
-refused. To rename it, change the name where it is bound and every place that
+refused. Duplicating its package leaves the flow out: the answer lists it under
+`failed` and copies the rest, so rename the variable before you duplicate.
+
+To rename it, change the name where it is bound and every place that
 reads it together: `{{ }}` holes, conditions and CEL values (`vars["金额"]`), script
 functions that read `variables`, the inputs a caller or a `subflow` passes, and
 the outputs they read. A run paused before the rename holds the old name, so let
@@ -3202,8 +3203,9 @@ date-time. A schedule's `timezone` decides when a flow runs, never which day
 this is. A run with no user (a schedule, a record change made by a system write)
 reads the organization's day too. The zone is read when the run starts and again
 each time it resumes after a pause. `now()` is an instant and has no zone, so
-`isoDate(now())` is always the UTC day. In a screen field's `visibleWhen` and an
-approval step's `expression` approver, `today()` is still the UTC day.
+`isoDate(now())` is always the UTC day. An approval step's `expression` approver
+reads the run's day too. In a screen field's `visibleWhen`, `today()` is still the
+UTC day.
 
 Every CEL expression in a flow — a condition or a value envelope — sees
 **`current_user`**, the run's user: `current_user.id`, `current_user.positions`,

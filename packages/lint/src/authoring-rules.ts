@@ -166,6 +166,7 @@ import { validateActionBodyCompiles } from './validate-action-body-compiles.js';
 import { validateActionBodyCapabilities } from './validate-action-body-capabilities.js';
 import { validateBodyUpdateOptions } from './validate-body-update-options.js';
 import { validateBodyDeleteOptions } from './validate-body-delete-options.js';
+import { validateAsyncHookResultWrites } from './validate-async-hook-result-writes.js';
 import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
@@ -451,7 +452,7 @@ export interface AuthoringRuleContext {
   /**
    * [#32666] Set by the runtime gate on its SUBJECT pass only, which judges
    * the subject collections it withholds from every other pass
-   * (`RuntimeStackContext.flows` on an object write). Read by the
+   * (`RuntimeStackContext.flows` on an object or a permission-set write). Read by the
    * reference-integrity suite, the one entry whose members declare a subject;
    * the gate runs no other entry on that pass.
    */
@@ -1637,8 +1638,12 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // it is never cancelled; no context collection is added. Measured before
     // crossing: at 19.0.0 this door ran no suite and stored a group naming no
     // inbound relationship, which drew nothing (a narrowing).
+    // `permission` joins, NARROW by the same mechanism and ADVISORY: a
+    // permission-set write reaches exactly `validateDeciderWriteUngranted`,
+    // which judges the package's live approval flows, carried as subjects,
+    // against the written set and never refuses.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation', 'object_extension'],
+    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation', 'object_extension', 'permission'],
     run: (stack, ctx) => validateReferenceIntegrity(stack, ctx),
     members: REFERENCE_INTEGRITY_RULES,
   },
@@ -3840,6 +3845,24 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['hook'],
     run: (stack, ctx) => validateHookAndJobBodyCompiles(stack, ctx),
+  },
+  // An `async: true` hook on an `after*` event whose L2 body changes
+  // `ctx.result` (`hook-async-result-write`): the caller does not wait for the
+  // hook, so the change is not used. Advisory: the hook runs, and its other work
+  // may be all it is for. The body is PARSED, and the source parsers load at no
+  // runtime door, so this is the CLI's alone; a hook published without it says
+  // the same once at run time.
+  {
+    name: 'validateAsyncHookResultWrites',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-async-hook-result-writes.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason:
+      'The rule parses the body with the TypeScript compiler, which loads at no runtime door; the runtime itself warns ' +
+      'once per hook when a run of an async hook changed the result.',
+    run: (stack, ctx) => validateAsyncHookResultWrites(stack, ctx),
   },
   // #5178 — the residual half of #5029, which registering `ajv-formats` does
   // NOT close: under `strict: false` a MISSPELLED format name (`emial`) is

@@ -491,6 +491,16 @@ open, join it and roll back with it. Its bounds:
   `ctx.api.transaction(fn, { require: true })` is refused with
   `ERR_TRANSACTION_UNSUPPORTED` before `fn` runs. Joining an open unit satisfies
   it.
+- **Turso's remote transport with `shortTransactions: true`** opens a short unit
+  that ends by itself after 5 seconds, because every other write to the database
+  waits meanwhile. Collect what the callback needs before it, and call no other
+  service inside. A refused unit stored nothing and can be run again:
+  `409 ERR_TRANSACTION_BUSY` (it did not get its turn),
+  `409 ERR_TRANSACTION_TIME_LIMIT` or `409 ERR_TRANSACTION_ENDED`.
+  When the answer to the commit is lost, the platform asks the database whether
+  the unit was stored and answers with that. `500 ERR_TRANSACTION_OUTCOME_UNKNOWN`
+  means that it could not find out: look for the records before you save them
+  again.
 
 ### `async: true` after hooks run after the commit
 

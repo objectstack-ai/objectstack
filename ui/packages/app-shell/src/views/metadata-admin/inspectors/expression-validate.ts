@@ -21,19 +21,22 @@
  * publish refuses an `expression-invalid` with — so a source that is not CEL
  * (a dangling operator: `record.name ==`) is flagged before it is saved, at the
  * condition and in the Problems panel. That refusal is the formula package's
- * own words and passes through as it is in every locale, as the screen
- * `visibleWhen` parse refusal does. The `value` and `template` roles keep the
+ * own words, said in the `locale` where the designer catalogue has rows for its
+ * code (`celRefusalWords.ts`) and as served otherwise. The `value` and `template` roles keep the
  * shape checks only.
  */
 
 import { validateExpression } from '@objectstack/formula';
-import { tFormat } from '../i18n.js';
+import { celRefusalRows, celRefusalText } from '../celRefusalWords.js';
+import { tFormat, tOptional } from '../i18n.js';
 
 export type ExprFieldRole = 'predicate' | 'value' | 'template';
 
 export interface ExprClientIssue {
   /** Self-correcting message: what is wrong + the correct form. */
   message: string;
+  /** The formula package's own sentence, on a refusal of its own: what the server serves for the same fault. */
+  served?: string;
 }
 
 /** A bare `{x}` that is NOT part of a `{{x}}` mustache hole. */
@@ -94,7 +97,14 @@ export function validateExpressionClient(role: ExprFieldRole, raw: unknown, loca
   }
   if (role === 'predicate') {
     const verdict = validateExpression('predicate', dialect ? { dialect, source } : source);
-    if (verdict.errors.length > 0) return { message: verdict.errors.map((e) => e.message).join(' ') };
+    if (verdict.errors.length > 0) {
+      const say = (e: (typeof verdict.errors)[number]) =>
+        celRefusalText(celRefusalRows(e), (key) => tOptional(key, locale)) ?? e.message;
+      return {
+        message: verdict.errors.map(say).join(' '),
+        served: verdict.errors.map((e) => e.message).join(' '),
+      };
+    }
   }
   return null;
 }

@@ -35,13 +35,23 @@ pnpm dev
 
 ## Building
 
+A build has to be told which version it describes, and stops if it is not:
+
 ```bash
 # From repository root
-pnpm docs:build
+OS_DOCS_CHANNEL=next pnpm docs:build
 
 # Or from apps/docs
-pnpm build
+OS_DOCS_CHANNEL=next pnpm build
 ```
+
+- `next`: the development version, which is what `main` is. `vercel.json` says this for the
+  deployment and for CI, and the `dev` script says it for a local preview.
+- `released`: the version npm serves as `latest`.
+
+The release number is not typed anywhere: `docs-version-inputs.mjs` reads the newest stable heading
+of `packages/spec/CHANGELOG.md`. `lib/version.ts` owns the sentence the pages, the Markdown routes,
+`/llms.txt` and `/llms-full.txt` show.
 
 ## Deployment
 

@@ -232,6 +232,7 @@ export const ar: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: 'مقاييس المستخدمين',
       measures: {
         user_count: {
           label: 'المستخدمون',
@@ -240,6 +241,7 @@ export const ar: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: 'مقاييس المؤسسات',
       measures: {
         org_count: {
           label: 'المؤسسات',
@@ -248,6 +250,7 @@ export const ar: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: 'مقاييس الجلسات',
       measures: {
         session_count: {
           label: 'الجلسات',
@@ -256,6 +259,7 @@ export const ar: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: 'مقاييس تثبيت الحزم',
       measures: {
         package_count: {
           label: 'عمليات التثبيت',
@@ -264,6 +268,7 @@ export const ar: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: 'مقاييس سجل التدقيق',
       dimensions: {
         action: {
           label: 'الإجراء',

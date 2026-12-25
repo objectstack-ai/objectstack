@@ -552,9 +552,9 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
       // or a pending SSO person refuses both doors with 409
       // `RESOURCE_CONFLICT`, whose server text is English in every language.
       // Any other code keeps the server's own message: in English as it is,
-      // and in another language the sentence the server wrote for it. That
-      // sentence comes last, because this request states the browser's
-      // language, which may not be the console's.
+      // and in another language the sentence the server wrote for it, in the
+      // console's language. The page's own sentence comes first, so a code reads
+      // the same on all of these pages.
       const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined;
       if (code === 'PASSWORD_TOO_SHORT' || code === 'PASSWORD_TOO_LONG') setRuleStale(true);
       if (!(err instanceof Error)) setError(String(err));

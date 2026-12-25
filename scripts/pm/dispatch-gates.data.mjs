@@ -1461,7 +1461,7 @@ export const CHANGE_KIND_ROWS = [
         ciJob: 'Test Core',
         ciRunner: 'set -- pnpm turbo run test',
         ciSubset: 'packages/metadata-protocol/src/protocol.meta-types-degenerate-derivation.test.ts',
-        why: "its CARD_PROPERTY_COUNTS control counts the top-level properties the protocol serves for thirteen metadata types, and a sibling case counts `action`'s, so a key added to or removed from one of those schemas, or from the protection fields or override declaration they spread, moves a count by one and reds it until the pin is moved with a line naming the key; a sibling control holds `view` to a four-arm union, so an arm added to or removed from the union's member record reds it the same way. A rename moves no count, and the row still names the test for one: the question it answers is the key set, read the same way for every pin. It is a metadata-protocol test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases only the sdui-parser, so the spec and six other workspace packages are read from their BUILT dist and a stale one answers for your edit: build the closure first, pnpm --filter '@objectstack/metadata-protocol^...' build . Repair by moving that type's count and its comment line in the test",
+        why: "its CARD_PROPERTY_COUNTS control counts the top-level properties the protocol serves for thirteen metadata types, and a sibling case counts `action`'s, so a key added to or removed from one of those schemas, or from the protection fields or override declaration they spread, moves a count by one and reds it until the pin is moved with a line naming the key; a sibling control holds `view` to a three-arm union, so an arm added to or removed from the union's member record reds it the same way. A rename moves no count, and the row still names the test for one: the question it answers is the key set, read the same way for every pin. It is a metadata-protocol test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases only the sdui-parser, so the spec and six other workspace packages are read from their BUILT dist and a stale one answers for your edit: build the closure first, pnpm --filter '@objectstack/metadata-protocol^...' build . Repair by moving that type's count and its comment line in the test",
       },
     ],
   },
@@ -1478,7 +1478,7 @@ export const CHANGE_KIND_ROWS = [
     ],
   },
   {
-    kind: "changes the KEY SET of a served repeater row the protocol's unauthorable-columns pins hold whole (PageComponentSchema, the `page.regions[].components` row, or DashboardWidgetSchema, the `dashboard.widgets` row: a key added, removed or renamed, tombstones included), or the member list of the `view` union (VIEW_METADATA_MEMBERS), read from the DIFF against the merge base",
+    kind: "changes the KEY SET of a served repeater row the protocol's unauthorable-columns pins hold whole (PageComponentSchema, the `page.regions[].components` row, or DashboardWidgetSchema, the `dashboard.widgets` row: a key added, removed or renamed, tombstones included), or the member list of the `view` union (VIEW_METADATA_MEMBERS), or RETIRES a key in place, or restores one, in PageComponentSchema or in a shape `dashboard` serves, in whichever file it is declared (the value becomes or stops being a `retiredKey` call), read from the DIFF against the merge base",
     matches: 'served-row-key-set',
     gates: [
       {
@@ -1486,7 +1486,7 @@ export const CHANGE_KIND_ROWS = [
         ciJob: 'Test Core',
         ciRunner: 'set -- pnpm turbo run test',
         ciSubset: 'packages/metadata-protocol/src/protocol.meta-types-unauthorable-columns.test.ts',
-        why: "its control counts the pre-strip `page.regions[].components` row at a fixed number of columns (the live ones plus the two tombstones) and holds the served row equal to a named list of the live ones, holds the `dashboard.widgets` row equal to a named list both before and after the strip, and holds `view` to a four-arm union, so a key added to, removed from or renamed in PageComponentSchema or DashboardWidgetSchema, or an arm added to or removed from the `view` union, reds it until the count or the list moves with the key. It is a metadata-protocol test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases only the sdui-parser, so the spec and the other workspace packages are read from their BUILT dist and a stale one answers for your edit: build the closure first, pnpm --filter '@objectstack/metadata-protocol^...' build . Repair by moving the count or the named column list in the test, with the key",
+        why: "its control counts the pre-strip `page.regions[].components` row at a fixed number of columns (the live ones plus the two tombstones) and holds the served row equal to a named list of the live ones, holds the `dashboard.widgets` row equal to a named list both before and after the strip, and holds `view` to a three-arm union. It also holds what the strip removes from `dashboard`, at every depth, equal to a closed list, so a key retired in place there, or in PageComponentSchema, reds it with no key set moved. So a key added to, removed from or renamed in PageComponentSchema or DashboardWidgetSchema, or an arm added to or removed from the `view` union, reds it until the count or the list moves with the key. It is a metadata-protocol test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases only the sdui-parser, so the spec and the other workspace packages are read from their BUILT dist and a stale one answers for your edit: build the closure first, pnpm --filter '@objectstack/metadata-protocol^...' build . Repair by moving the count or the named column list in the test, with the key",
       },
     ],
   },
@@ -2952,7 +2952,7 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * (the ui re-measure paragraph below says how and what a green there means). In the class this table serves (a schema nested in a metadata type's declaration, or a served
  * union's member list, held whole so a key ADDED reds it), the rows read eleven key sets and one arm count:
  * metadata-core's five nested reference tables (the inline grid column, the list column and its prefix and summary, the
- * lookupAutofill pair), metadata-protocol's four-arm `view` controls (in the property-count test and the
+ * lookupAutofill pair), metadata-protocol's three-arm `view` controls (in the property-count test and the
  * unauthorable-columns test), the unauthorable-columns test's two repeater rows (the page component row and the
  * dashboard widget row), the ui dashboard census of the widget options, service-datasource's pool block, the two ui
  * chart normalizer tests that each keep a sample over ChartAxisSchema's keys (the axis keys test and the x-axis
@@ -2963,8 +2963,8 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * sets, the hook body union's arm list, and each arm's language literal (a `within` step into the arm's `z.literal(…)`,
  * read as a one-value set, so a language renamed moves its row). NOT in this
  * table: the TOMBSTONE sets the unauthorable-columns test holds whole. A key retired in place keeps its name in the
- * literal and changes only its VALUE (a `retiredKey(…)` call), so no key set moves; deriving it needs a member-value
- * reader, which no row here has; follow-up card #38757 carries that reader. The ui spec-parity battery and the whole-set pins over schemas no metadata type nests are outside
+ * literal and changes only its VALUE (a `retiredKey(…)` call), so no key set moves; the member-value reader in
+ * `dispatch-gates.tombstone-sets.mjs` carries those, on the same `served-row-key-set` row. The ui spec-parity battery and the whole-set pins over schemas no metadata type nests are outside
  * this class and are rowed under the next paragraph.
  *
  * The pins OUTSIDE that class, measured at e4a02bee: the non-metadata whole-set pins are read (each test's assertion

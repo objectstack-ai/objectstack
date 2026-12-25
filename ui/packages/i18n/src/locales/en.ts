@@ -950,6 +950,7 @@ const en = {
     selectRow: 'Select row',
     selectAllRows: 'Select all rows',
     rowActions: 'Row actions',
+    filterByColumn: 'Filter by this column',
     hideColumn: 'Hide column',
     pageInfo: 'Page {{current}} of {{total}}',
     firstPage: 'First page',
@@ -1382,6 +1383,11 @@ const en = {
     readOnly: {
       short: 'Read-only',
     },
+    synced: {
+      title: 'Synced from another system',
+      body: 'A sync writes these records, so they are read-only here. Change them in the source system; the next sync brings the change over.',
+      note: 'Synced from another system, read-only here. Edit it there',
+    },
     config: {
       short: 'Configured here',
       title: 'Administrator configuration',
@@ -1628,8 +1634,8 @@ const en = {
     addView: 'Add View',
     moreViews: '{{count}} more',
     manageViews: 'Manage views',
-    manageAllViews: 'Manage all views…',
-    manageViewsDescription: 'Reorder, rename, pin, or delete every view in this object.',
+    manageAllViews: 'Manage shared views…',
+    manageViewsDescription: 'Reorder, rename, pin, or delete the shared views of this object. Your own views are renamed and deleted in the view switcher, under “My views”.',
     searchViews: 'Search views',
     addNewView: 'Add new view',
     done: 'Done',
@@ -1727,6 +1733,7 @@ const en = {
     bodyTableRow: 'Row {{row}}',
     bodyTablesReadOnlyBulk: 'These line tables stay read-only while you edit: saving them together with the record needs bulk writes enabled on their objects. The record\'s own fields can still be edited and saved.',
     discardInlineEditsMessage: 'You have unsaved changes to this record\'s fields. Discard them to edit the whole record, or keep editing and save them first.',
+    editWaitsForUpload: 'A file is still uploading. You can edit when it finishes.',
     writeStrippedTitle: 'Saved — but some fields did not take effect',
     writeWarningsTitle: 'Saved — with warnings',
     writeStrippedReadonly: 'Read-only, so it did not take effect: {{fields}}',
@@ -3634,6 +3641,18 @@ const en = {
       gridOnly: 'To change the owner of several records at once, switch to a grid view.',
     },
     objectView: {
+      // objectstack#44746 — Setup → Work Queues, Assignment Rules, Sharing Rules: the installed apps' own.
+      installedItems: {
+        queue: 'Installed apps have {{count}} work queues in force that are not in this list.',
+        queue_one: 'Installed apps have {{count}} work queue in force that is not in this list.',
+        queue_other: 'Installed apps have {{count}} work queues in force that are not in this list.',
+        assignmentRule: 'Installed apps have {{count}} assignment rules in force that are not in this list.',
+        assignmentRule_one: 'Installed apps have {{count}} assignment rule in force that is not in this list.',
+        assignmentRule_other: 'Installed apps have {{count}} assignment rules in force that are not in this list.',
+        sharingRule: 'Installed apps have {{count}} sharing rules in force that are not in this list.',
+        sharingRule_one: 'Installed apps have {{count}} sharing rule in force that is not in this list.',
+        sharingRule_other: 'Installed apps have {{count}} sharing rules in force that are not in this list.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: 'Managed from the cloud: add people here, on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
@@ -4536,6 +4555,13 @@ const en = {
     docConflictTitle: 'Choose a package',
     docConflictDescription: 'More than one installed package provides a document named {{name}}. Open the one you want to read.',
     docConflictCandidates: 'Packages that provide this document',
+    docAccessDenied: 'You do not have access to this documentation',
+    docNotFoundTitle: 'Documentation not found',
+    docNotFoundDescription: 'No document named {{name}} is installed. It may belong to a package that is not installed, or it was removed in a newer version.',
+    bookNotFoundTitle: 'Book not found',
+    bookNotFoundDescription: 'No book named {{name}} is installed.',
+    bookOrDocNotFoundDescription: 'No book or document named {{name}} is installed.',
+    bookEmpty: 'This book has no documents yet.',
     documentation: 'Documentation',
     uncategorized: 'Uncategorized',
     backToApp: 'Back to {{app}}',

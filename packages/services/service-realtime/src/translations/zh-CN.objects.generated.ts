@@ -24,8 +24,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "在线状态 ID"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and their presence status (computed on read)"
+        label: "标题",
+        help: "记录标题：用户及其在线状态（读取时计算）"
       },
       created_at: {
         label: "创建时间"
