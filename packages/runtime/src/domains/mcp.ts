@@ -3166,9 +3166,11 @@ async function refuseUnresumableAdmittedRun(
     if (given !== undefined && screenNodeIdOf(screen) !== given) {
         throw resumeDoorError(
             deps,
-            `Run '${runId}' has moved on: ${boundScreenNodeId !== undefined ? 'this approval was' : 'these values were'} given `
-                + `for screen '${given}', and the run is `
-                + `now paused on ${screenNodeIdOf(screen) !== undefined ? `screen '${screenNodeIdOf(screen)}'` : 'another screen'}. `
+            (boundScreenNodeId !== undefined
+                ? `Run '${runId}' has moved on: this approval was given for screen '${given}'`
+                : `Run '${runId}' is not at screen '${given}', which these values are for`)
+                + ', and the run is now paused on '
+                + `${screenNodeIdOf(screen) !== undefined ? `screen '${screenNodeIdOf(screen)}'` : 'another screen'}. `
                 + 'Nothing was resumed and the run stays where it is; ask again on the screen it is on now.',
             409,
         );

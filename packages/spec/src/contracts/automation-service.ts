@@ -1165,7 +1165,9 @@ export interface ResumeSignal {
      * `getSuspendedScreen` answers it: for a run that waits for a run it called,
      * the called run's. Otherwise, a step that shows no screen included, it is
      * refused `'RESUME_IN_PROGRESS'`, nothing is applied and the run stays
-     * suspended. A signal without this member is taken by whichever screen the
+     * suspended. At a `map` step whose item is still paused the refusal is
+     * `'RESUME_CHILD_PENDING'`, as without this member, and names the item run
+     * to resume. A signal without this member is taken by whichever screen the
      * run shows.
      *
      * Send it with every answer to a screen. An answer that arrives twice (a
@@ -1173,10 +1175,13 @@ export interface ResumeSignal {
      * taken by the next screen: a field of the same name is filled, and a screen
      * with no fields is confirmed by an answer that carries no values.
      *
-     * It names a screen, not one showing of it. A flow that comes back to the
-     * same screen, or whose next screen has the same node id (a second call of
-     * one flow, two called flows that both name a node `form`), takes the late
-     * answer there.
+     * It names a screen by its node id alone, not one showing of it. A flow that
+     * comes back to the same screen, or whose next screen has the same node id,
+     * takes the late answer there: a second call of one flow, two called flows,
+     * or a flow and the flow it calls. The screens of a flow and of the flows it
+     * calls therefore need node ids that differ. Studio names the nodes of every
+     * flow `node_1`, `node_2` and so on, so flows drawn there share ids until
+     * the author changes one.
      *
      * Not judged where a restored pause holds the result which the called run
      * handed over: the run goes on with that result and takes nothing from the

@@ -81,7 +81,7 @@ import {
 } from './engine.js';
 import { isEngineBuilt, tellsEndOf } from './engine-resume.js';
 import { handedOverBy, keptResultSignal } from './handed-over-result.js';
-import { refuseOtherScreen } from './resume-named-screen.js';
+import { namedForCaller, refuseOtherScreen } from './resume-named-screen.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
@@ -2067,10 +2067,11 @@ export async function resumeInternal(
                 // `RUN_NOT_FOUND`.
                 //
                 // The child's envelope is answered VERBATIM but for the
-                // parent's `durationMs`. Propagating the `code` is half the
-                // fix: a code-less envelope is exactly what forced the
-                // transport onto `400 FLOW_FAILED`, and leaving both pauses
-                // alive while still answering one repairs the state and
+                // parent's `durationMs`, and for the run id in the refusal of
+                // an answer to another screen: the caller reads its own.
+                // Propagating the `code` is half the fix: a code-less
+                // envelope is exactly what forced the transport onto
+                // `400 FLOW_FAILED`, and leaving both pauses alive while still answering one repairs the state and
                 // leaves the caller equally misled. The child's `error` is
                 // the actionable half — `Screen field "kind" is required` —
                 // where the failure text below names neither the problem
@@ -2080,7 +2081,7 @@ export async function resumeInternal(
                 // advance.
                 if (!childRes.success && isRetryableResumeRefusal(childRes.code)) {
                     delegatedRunId = undefined;
-                    return { ...childRes, durationMs: Date.now() - run.startTime };
+                    return Object.assign(namedForCaller(runId, childRes), { durationMs: Date.now() - run.startTime });
                 }
                 // Ended before it went on, with the runs that wait on it, by a
                 // node type that judges it: this run has not failed.

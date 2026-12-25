@@ -13,6 +13,9 @@
 import type { AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';
 import type { SuspendedRun } from './engine-resume.js';
 
+/** The words of each refusal given here, for the id of the run they are told about. */
+const wordsOf = new WeakMap<AutomationResult, (runId: string) => string>();
+
 /**
  * The refusal of an answer that names another screen than the one `run` shows,
  * or `null`: for one that names it, and for one that names none. `runId` is the
@@ -27,11 +30,23 @@ export function refuseOtherScreen(runId: string, run: SuspendedRun, signal: Resu
     const named = signal?.screenNodeId;
     if (named === undefined || named === run.screen?.nodeId) return null;
     const at = run.screen ? `at screen '${run.screen.nodeId}'` : `at step '${run.nodeId}', which shows no screen`;
-    return {
-        success: false,
-        code: 'RESUME_IN_PROGRESS',
-        error:
-            `Run '${runId}' has moved on: the answer is for screen '${String(named)}', and the run is now ${at} — ` +
-            `nothing was changed. Read the run again before resuming it`,
-    };
+    return refusal(runId, (told) =>
+        `Run '${told}' is not at screen '${String(named)}', which the answer is for: it is now ${at} — nothing was changed. ` +
+        `An answer sent twice is taken once. Read the run again before resuming it`);
+}
+
+/**
+ * `refused` as the caller of `runId` reads it, where the run it called gave the
+ * refusal: with the id of the run the caller resumed. Any other answer is
+ * copied as it is.
+ */
+export function namedForCaller(runId: string, refused: AutomationResult): AutomationResult {
+    const words = wordsOf.get(refused);
+    return words ? refusal(runId, words) : { ...refused };
+}
+
+function refusal(runId: string, words: (runId: string) => string): AutomationResult {
+    const refused: AutomationResult = { success: false, code: 'RESUME_IN_PROGRESS', error: words(runId) };
+    wordsOf.set(refused, words);
+    return refused;
 }

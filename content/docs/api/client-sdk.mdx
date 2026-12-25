@@ -946,7 +946,7 @@ re-arm the run. The shape is `ResumeFailureDetailsSchema` from
 import { ResumeFailureDetailsSchema } from '@objectstack/spec/api';
 
 try {
-  await client.automation.resume('order_approval', runId, { inputs });
+  await client.automation.resume('order_approval', runId, { inputs, screenNodeId: screen.nodeId });
 } catch (err) {
   if (!isApiError(err) || err.code !== 'FLOW_FAILED') throw err;
   const verdict = ResumeFailureDetailsSchema.safeParse(err.details);

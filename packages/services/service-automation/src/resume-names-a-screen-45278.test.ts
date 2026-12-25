@@ -187,7 +187,9 @@ describe.each(['memory', 'database'] as const)('an answer that names its form, o
 
     it.each(['unknown', '', 7 as never])('that names %j, no form of the run, is refused and nothing moves', async (screenNodeId) => {
         const runId = await start(engine, 'claim');
-        expect(await engine.resume(runId, { variables: { amount: '120' }, screenNodeId })).toMatchObject(MOVED_ON);
+        const refused = await engine.resume(runId, { variables: { amount: '120' }, screenNodeId });
+        expect(refused).toMatchObject(MOVED_ON);
+        expect(refused.error).toContain(`Run '${runId}' is not at screen '${screenNodeId}'`);
         expect(await shown(engine, runId)).toBe('amount');
     });
 
@@ -328,6 +330,28 @@ describe('an answer that names its form, in two processes over one database', ()
         expect(await late.resume(runId, { variables: {}, screenNodeId: 'amount' })).toMatchObject(MOVED_ON);
         expect(meanwhile).toBeUndefined();
         expect(await shown(other, runId)).toBe('confirm');
+        expect(ran).toEqual([]);
+    });
+
+    it('that a called run refuses, is refused by the id the caller sent', async () => {
+        const boot = database();
+        const other = await boot();
+        let reads = 0;
+        let moveAt = 0;
+        let move: (() => Promise<unknown>) | undefined;
+        const late = await boot(async () => { if (++reads === moveAt) await move?.(); });
+        const answer = { variables: { one: '1' }, screenNodeId: 'first' };
+        // The other process gets in after each read of the late copy but the last,
+        // where the late copy loses the claim instead.
+        for (const at of [1, 2, 3, 4]) {
+            const runId = await start(other, 'caller');
+            await other.resume(runId, { variables: { topic: 'x' }, screenNodeId: 'intro' });
+            [reads, moveAt, move] = [0, at, () => other.resume(runId, answer)];
+            const refused = await late.resume(runId, answer);
+            expect(refused).toMatchObject(MOVED_ON);
+            expect(refused.error).toContain(`Run '${runId}' is not at screen 'first'`);
+            expect(await shown(other, runId)).toBe('second');
+        }
         expect(ran).toEqual([]);
     });
 

@@ -1761,7 +1761,15 @@ run shows another screen, or waits at a step that shows none, the resume answers
 **409** `RESUME_IN_PROGRESS`, nothing is stored, and the run stays where it is.
 Read the pending screen (`GET /api/v1/automation/{flow}/runs/{runId}/screen`)
 before you send anything else. For a run that waits on a flow it called, the
-screen is the called flow's.
+screen is the called flow's. A batch whose item is still paused answers **409**
+`RESUME_CHILD_PENDING` instead, with or without a screen named, and names the
+item's run: answer that one.
+
+One run is not judged by the screen you name: a parent run whose pause was
+[restored](#a-resume-that-fails-downstream-says-whether-the-run-is-stranded) and
+which still keeps the result of the flow it called. It goes on with that result,
+and the answer is stored nowhere. The `resume_run` tool does compare there, with
+the screen the run shows.
 
 **Send it with every answer to a screen.** Without it a resume is taken by
 whichever screen the run shows: a field of the same name gets the first screen's
@@ -1772,10 +1780,15 @@ package does not add it by itself. An empty string, `null` or a value that is no
 text answers **400** `VALIDATION_FAILED`. A server older than this key answers
 **400** as well, naming it as unknown, and the run stays parked.
 
-It names a screen, not one visit to it. A late answer is still taken where the run
-next shows a screen with the same node id: a flow that loops back to the same
-form, the same flow called a second time, or two called flows whose forms share
-an id.
+**Give the screens of a flow, and of the flows it calls, different node ids.** The
+answer names a screen by its node id alone, so a late answer is still taken where
+the run next shows a screen with the same id. Studio names the nodes of every flow
+`node_1`, `node_2` and so on: a form in one flow and a form in the flow it calls
+often share an id until you change one, to `enter_amount` for example. Two called
+flows can share one in the same way.
+
+Different ids do not help where the run shows the same screen again: a flow that
+loops back to its form, or the same flow called a second time.
 
 ### A timed wait ends when its time comes
 
@@ -2437,7 +2450,7 @@ exit, terminal. The child's own resume genuinely succeeded, so its resumer
 the parent's run id — the `runId` `resumeFailure` names, not the child's. Then
 resume the parent with nothing in the request: the child's result was kept with
 the parent's pause, and the parent goes on with it. Nothing the resume sends
-(`inputs`, `output`, `branchLabel`) is taken in its place, and none of it is judged:
+(`inputs`, `output`, `branchLabel`, `screenNodeId`) is taken in its place, and none of it is judged:
 only a name reserved to the engine is still refused. A batch is repaired the
 same way when a step after the `map` node fails: the last item's output was kept,
 and the batch records it and goes on.

@@ -409,7 +409,7 @@ describe('MCP resumeRun — values that name the screen they answer (`screenNode
 
         const refused = await refusalOf(h.bridgeFor('u1').resumeRun(runId, call));
         expect(refused).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
-        expect(refused.message).toContain("these values were given for screen 'screen_1'");
+        expect(refused.message).toContain("is not at screen 'screen_1', which these values are for");
         expect(refused.message).toContain("now paused on screen 'screen_2'");
         expect(h.engine.resume).toHaveBeenCalledTimes(1);
 
