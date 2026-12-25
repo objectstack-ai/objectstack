@@ -1438,6 +1438,12 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // print-service-render.dogfood.test.ts runs only where the Console bundle is built.
       'packages/console/dist/index.html',
       'packages/services/service-realtime/src/**',
+      'packages/services/service-cache/src/**',
+      'packages/services/service-i18n/src/**',
+      'packages/services/service-job/src/**',
+      'packages/services/service-package/src/**',
+      'packages/services/service-queue/src/**',
+      'packages/services/service-settings/src/**',
       // The three ledgers test/route-ledger-live-mount-parity.dogfood.test.ts
       // IMPORTS, which no read named and nothing declared until #10452 taught
       // this gate specifiers. That test mounts the live app and asserts every

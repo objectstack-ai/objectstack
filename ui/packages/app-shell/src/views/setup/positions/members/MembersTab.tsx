@@ -71,6 +71,10 @@ import {
   AlertDialogTitle,
   Badge,
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Input,
   Skeleton,
   Table,
@@ -86,7 +90,7 @@ import { resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { useLocalization } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useAdapter, useMetadata } from '@object-ui/react';
-import { AlertCircle, Info, Plus } from 'lucide-react';
+import { AlertCircle, Info, MoreVertical, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useDelegableScope } from '../../../metadata-admin/AssignedUsersSection.js';
 import { membershipOrganization } from '../../../metadata-admin/organization-members.js';
@@ -210,8 +214,9 @@ function viewOf(row: MemberRow, data: MembersData, nowMs: number, zone: string, 
     );
     if (left !== null && left <= ENDING_SOON_DAYS) {
       parts.push(
+        // The space stands outside both spans, which never break inside: the line may break there.
+        ' ',
         <span key="left" className="whitespace-nowrap text-amber-700 dark:text-amber-400">
-          {' '}
           {c('validity.left', { count: left })}
         </span>,
       );
@@ -232,7 +237,9 @@ function viewOf(row: MemberRow, data: MembersData, nowMs: number, zone: string, 
 export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   const adapter = useAdapter() as unknown as DataSource | null;
   const { c } = useMembersCopy();
-  const colon = usePositionsCopy().c('ops.colon');
+  const { c: pageWord } = usePositionsCopy();
+  const colon = pageWord('ops.colon');
+  const more = pageWord('page.more');
   const { timezone } = useLocalization();
   const zone = calendarZone(timezone);
   const auth = useAuth();
@@ -616,14 +623,16 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
               <TableBody>
                 {views.map((v) => (
                   <TableRow key={v.row.id} data-testid="position-members-row" data-user={v.row.userId}>
-                    <TableCell className="align-top">
+                    <TableCell className="min-w-40 align-top [overflow-wrap:anywhere]">
                       <div className="font-medium">{v.personLabel}</div>
                       {v.person?.email && v.person.email !== v.personLabel && (
-                        <div className="text-xs text-muted-foreground">{v.person.email}</div>
+                        <div className="text-xs text-muted-foreground">
+                          <EmailText email={v.person.email} />
+                        </div>
                       )}
                     </TableCell>
                     <TableCell
-                      className={cn('whitespace-nowrap align-top text-xs', !v.row.businessUnitId && 'text-muted-foreground')}
+                      className={cn('min-w-36 align-top text-xs', !v.row.businessUnitId && 'text-muted-foreground')}
                       data-testid="position-members-department"
                     >
                       {v.department}
@@ -631,7 +640,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                     <TableCell className="align-top text-sm" data-testid="position-members-validity">
                       {v.validity}
                     </TableCell>
-                    <TableCell className="max-w-[16rem] align-top text-sm" data-testid="position-members-note">
+                    <TableCell className="min-w-[17rem] align-top text-sm" data-testid="position-members-note">
                       <MemberNote view={v} c={c} />
                     </TableCell>
                     <TableCell className="align-top text-xs text-muted-foreground">
@@ -639,7 +648,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                       {v.addedOn && <div className="whitespace-nowrap">{v.addedOn}</div>}
                     </TableCell>
                     <TableCell className="whitespace-nowrap align-top text-end">
-                      <RowActions {...rowActions(v)} wrap={false} />
+                      <TableRowActions {...rowActions(v)} more={more} />
                     </TableCell>
                   </TableRow>
                 ))}
@@ -750,6 +759,19 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   );
 }
 
+/** An address that has to take two lines breaks before its `@`, not inside a word. */
+function EmailText({ email }: { email: string }): React.ReactElement {
+  const at = email.lastIndexOf('@');
+  if (at < 1) return <>{email}</>;
+  return (
+    <>
+      {email.slice(0, at)}
+      <wbr />
+      {email.slice(at)}
+    </>
+  );
+}
+
 /** A row's note: a delegation is labelled and names whom it stands in for. */
 function MemberNote({ view, c }: { view: RowView; c: MembersCopy }): React.ReactElement {
   if (view.delegator !== null) {
@@ -774,29 +796,91 @@ interface RowActionsProps {
   onReAdd: (() => void) | null;
   onMove: (() => void) | null;
   onRemove: (() => void) | null;
-  /** Cards wrap their actions; a table row keeps them on one line. */
-  wrap?: boolean;
+}
+
+interface RowAction {
+  testId: string;
+  text: string;
+  run: () => void;
+  destructive?: boolean;
 }
 
 /** A row's writes: Edit, Move and Remove on a current row, Add again on an ended one, End early on a delegation. */
-function RowActions({ view, c, onEdit, onReAdd, onMove, onRemove, wrap = true }: RowActionsProps): React.ReactElement {
-  const delegation = view.row.delegatedFrom !== null;
-  const button = (testId: string, text: string, onClick: () => void) => (
-    <Button key={testId} size="sm" variant="outline" className="h-7 shrink-0" onClick={onClick} data-testid={testId}>
-      {text}
+function actionsOf({ view, c, onEdit, onReAdd, onMove, onRemove }: RowActionsProps): RowAction[] {
+  const actions: RowAction[] = [];
+  if (onEdit) actions.push({ testId: 'position-members-edit', text: c('action.edit'), run: onEdit });
+  if (onReAdd) actions.push({ testId: 'position-members-re-add', text: c('action.reAdd'), run: onReAdd });
+  if (onMove) actions.push({ testId: 'position-members-move', text: c('action.move'), run: onMove });
+  if (onRemove) {
+    actions.push(
+      view.row.delegatedFrom !== null
+        ? { testId: 'position-members-end-early', text: c('action.endEarly'), run: onRemove }
+        : { testId: 'position-members-remove', text: c('action.remove'), run: onRemove, destructive: true },
+    );
+  }
+  return actions;
+}
+
+function RowActionButton({ action }: { action: RowAction }): React.ReactElement {
+  return (
+    <Button size="sm" variant="outline" className="h-7 shrink-0" onClick={action.run} data-testid={action.testId}>
+      {action.text}
     </Button>
   );
+}
+
+/** A card's actions: every one a button, wrapping. */
+function RowActions(props: RowActionsProps): React.ReactElement {
   return (
-    <span className={cn('inline-flex justify-end gap-1.5', wrap ? 'flex-wrap' : 'flex-nowrap')}>
-      {onEdit && button('position-members-edit', c('action.edit'), onEdit)}
-      {onReAdd && button('position-members-re-add', c('action.reAdd'), onReAdd)}
-      {onMove && button('position-members-move', c('action.move'), onMove)}
-      {onRemove &&
-        button(
-          delegation ? 'position-members-end-early' : 'position-members-remove',
-          delegation ? c('action.endEarly') : c('action.remove'),
-          onRemove,
-        )}
+    <span className="inline-flex flex-wrap justify-end gap-1.5">
+      {actionsOf(props).map((action) => (
+        <RowActionButton key={action.testId} action={action} />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * A table row's actions, kept narrow so that none is cut off on a laptop
+ * (objectstack#45085): a lone action is a button; of several, Edit is a button
+ * and the others are in the row's menu.
+ */
+function TableRowActions({ more, ...props }: RowActionsProps & { more: string }): React.ReactElement {
+  const actions = actionsOf(props);
+  const inline = actions.length > 1 ? actions.filter((a) => a.testId === 'position-members-edit') : actions;
+  const folded = actions.filter((a) => !inline.includes(a));
+  return (
+    <span className="inline-flex items-center justify-end gap-1">
+      {inline.map((action) => (
+        <RowActionButton key={action.testId} action={action} />
+      ))}
+      {folded.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7 shrink-0 text-muted-foreground data-[state=open]:text-foreground"
+              aria-label={more}
+              data-testid="position-members-more"
+            >
+              <MoreVertical className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {folded.map((action) => (
+              <DropdownMenuItem
+                key={action.testId}
+                className={cn(action.destructive && 'text-destructive focus:text-destructive')}
+                onSelect={action.run}
+                data-testid={action.testId}
+              >
+                {action.text}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </span>
   );
 }
