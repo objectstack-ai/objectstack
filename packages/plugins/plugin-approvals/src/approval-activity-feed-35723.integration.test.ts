@@ -591,6 +591,7 @@ describe('a hand-off entry\'s parties', () => {
       stepLabel: () => undefined,
       objectLabel: () => undefined,
       positionLabel: (name) => (name === 'finance_lead' ? '财务主管' : undefined),
+      queueLabel: () => undefined,
       sentence: (key, params) => zh[key]?.replace(/\{\{(\w+)\}\}/g, (_, n) => params[n] ?? ''),
     });
     expect(row.summary).toBe('Ada 将审批由 财务主管 转给 Cy');

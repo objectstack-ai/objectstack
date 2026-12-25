@@ -154,6 +154,7 @@
     "DriverIncrement (interface)",
     "DriverIncrementChange (interface)",
     "DriverQuery (type)",
+    "DriverRowHold (type)",
     "EMBEDDER_SERVICE (const)",
     "EffectiveAccess (interface)",
     "EffectivePermissionSet (interface)",

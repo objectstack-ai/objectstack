@@ -87,6 +87,7 @@ export interface ReadFilterHost {
   computeControlledByParentFilter: SecurityPlugin['computeControlledByParentFilter'];
   computeDelegatedReadFilter: SecurityPlugin['computeDelegatedReadFilter'];
   computeRlsFilter: SecurityPlugin['computeRlsFilter'];
+  controlledByParentReadFilter: SecurityPlugin['controlledByParentReadFilter'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
   pendingApproverReadAdmission: SecurityPlugin['pendingApproverReadAdmission'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
@@ -95,7 +96,7 @@ export interface ReadFilterHost {
 
 /** The body of `SecurityPlugin#getReadFilter`; the method's docblock there is its contract. */
 export async function getReadFilter(
-  this: Pick<ReadFilterHost, 'computeControlledByParentFilter' | 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'>,
+  this: Pick<ReadFilterHost, 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'>,
   object: string,
   context?: any,
 ): Promise<Record<string, unknown> | undefined> {
@@ -162,7 +163,10 @@ export async function getReadFilter(
     // sentinel for an unresolvable relation, `$in: []` for a chain the
     // registry walk refuses); a THROW propagates to the catch below, which
     // denies — the same posture as the surrounding layers.
-    const cbpFilter = this.computeControlledByParentFilter(object, 'find', context, permissionSets);
+    //
+    // [#44501] With the records a pending approval step waits on the caller
+    // for, whatever master they stand under: the middleware's own answer.
+    const cbpFilter = await this.controlledByParentReadFilter(object, 'find', context, permissionSets, null);
     // [ADR-0090 D12, ruling of record 6663849489] The THIRD thing the
     // middleware ANDs in for a read: where no set grants it, the delegated
     // business-unit read it admits beside the grant (step 2) is confined to

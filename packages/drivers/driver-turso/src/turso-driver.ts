@@ -32,6 +32,7 @@ import {
   assignInsertKeys,
   assertExactKeyText,
   assertExactKeys,
+  databaseMakesKey,
   primeKeyColumnTypes,
   SqlDriver,
   GLOBAL_TENANT,
@@ -1155,6 +1156,8 @@ export const REMOTE_FACE_ANSWERS = {
   // face's own `getNextSequenceValue`, `autoNumberValueExists` and
   // `resyncSequenceToDataMax` (see "Autonumber on the remote face" above).
   issueAutonumbers: 'inherited',
+  // [#44981] Who makes a new row's key, read from the remote catalog.
+  databaseMakesKey: 'remote',
   // Knex-only reads.
   findWithWindowFunctions: 'refused',
   analyzeQuery: 'refused',
@@ -1261,6 +1264,10 @@ export const REMOTE_FACE_ANSWERS = {
   // reads `'single-value-media'` here on every deployment, as it does locally
   // inside the ADR-0104 window.
   jsonColumnFieldClass: 'inherited',
+  // [#44795] `undefined`: this face has no row locks (`supports.lockRows` is
+  // off), and the inherited body reads that bit before anything else could
+  // reach a connection. The engine then saves and deletes without a hold.
+  rowHoldFor: 'inherited',
 } as const satisfies Record<keyof SqlDriver, RemoteFaceAnswer>;
 
 // ── Remote operation timeout ─────────────────────────────────────────────────
@@ -2529,6 +2536,21 @@ export class TursoDriver extends SqlDriver {
       throw this.backendStatementFault(object, error);
     }
     return true;
+  }
+
+  /**
+   * [#44981] Whether the database makes the key of a new row of `object`. The
+   * remote arm reads the remote catalog, as {@link assignRemoteKeys} does for
+   * the write itself: the inherited read goes through Knex.
+   */
+  override async databaseMakesKey(object: string, options?: DriverOptions): Promise<boolean> {
+    if (!this.isRemote) return super.databaseMakesKey(object, options);
+    const transport = this.transportFor(options, 'databaseMakesKey');
+    try {
+      return await databaseMakesKey(this.remoteKeyTextHost(transport), object);
+    } catch (error) {
+      throw this.backendStatementFault(object, error);
+    }
   }
 
   /** [#43784] Read the key column types the filter's compile will ask for ({@link primeKeyColumnTypes}). One that fails ends the call, as above. */

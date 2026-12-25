@@ -94,9 +94,11 @@ Two consequences worth stating plainly:
 - **`viewAllRecords` / `modifyAllRecords` do not imply it.** Separating "may see
   all data" from "may take a bulk copy of it" is the segregation-of-duties case
   the axis exists for. No built-in set carries `allowExport`: not
-  `admin_full_access`, not `organization_admin`, not `member_default`. An
-  admin holding only the built-in sets sees no Export control, and the export
-  route answers `403 EXPORT_NOT_PERMITTED`. To let an admin export, bind them
+  `admin_full_access`, not `organization_admin`, not `member_default`. For
+  an admin holding only the built-in sets the export route answers
+  `403 EXPORT_NOT_PERMITTED`. One who may edit permission sets sees Export
+  disabled on the object list and data pages, with a link to the permission
+  sets; any other admin sees no Export control. To let an admin export, bind them
   to an app or environment permission set that names each object to export
   with `allowRead: true, allowExport: true`.
 
@@ -405,6 +407,14 @@ uninstall and package publish. No caller writes the definition itself (see
   bit the `everyone` anchor forbids is refused with `403 PERMISSION_DENIED`;
   if a later publish adds such a bit to an accepted set, the derivation
   withholds it and logs why.
+- **An acceptance can stop being in force.** An accepted set also leaves
+  `everyone` when its package no longer marks it `isDefault`, no longer
+  ships it, or is switched off. The decision stays on record, and an accepted row in the list says
+  whether the set is given now (`in_force`) and, when it is withheld, why
+  (`not_in_force.kind`: `forbidden_bit`, `not_default`, `not_served`,
+  `other_package` or `name_refused`). Studio, the Marketplace and the Everyone
+  position in Setup show it with the reason, and it can still be revoked. When
+  a later version is eligible again, the acceptance takes effect again.
 - **Revoke** an acceptance by dismissing the accepted suggestion; uninstalling
   the package removes its suggestions and its sets leave `everyone`.
 - A set the baseline already names (the served app's own `isDefault` set) is

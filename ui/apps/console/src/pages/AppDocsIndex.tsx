@@ -29,7 +29,7 @@ import { buildBookCards, pkgOfBook, type Book } from './book-nav';
 export default function AppDocsIndex() {
   const { appName } = useParams<{ appName?: string }>();
   const { t } = useObjectTranslation();
-  const { books, docs, state, error } = useBookData();
+  const { books, docs, state, error, booksFailure } = useBookData();
 
   const myBooks = useMemo<Book[]>(
     () => books.filter((b) => pkgOfBook(b) === appName),
@@ -45,11 +45,11 @@ export default function AppDocsIndex() {
     );
   }
 
-  // The lists were never read, so nothing can be said to be missing from them.
-  if (state === 'error') {
+  // A list that was never read cannot be said to lack this app's documentation.
+  if (state === 'error' || (booksFailure && cards.length === 0)) {
     return (
       <DocShell>
-        <DocsLoadFailure message={error} />
+        <DocsLoadFailure message={error ?? booksFailure?.message} />
       </DocShell>
     );
   }

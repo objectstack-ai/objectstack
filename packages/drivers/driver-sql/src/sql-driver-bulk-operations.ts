@@ -36,6 +36,7 @@ import { AUTONUMBER_COLLISION_RETRIES, isUnresolvableColumnError } from './sql-d
 import type { AutoNumberReservation } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
 import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys, insertsRowByRow } from './sql-driver-federated-key.js';
 import { textKeyFromNumber } from './text-key-number.js';
@@ -555,6 +556,8 @@ export class BulkOperationsFacet {
 
     if (query?.where) {
       this.applyFilters(builder, query.where, options);
+      // [ADR-0170 D3] MySQL: the plan of a fixed-read leaf, stated on the top SELECT.
+      hintFixedReadLeafPlan(builder, query.where);
     }
 
     // [#8790] `count()` has no recovery ladder and needs none — it carries no
