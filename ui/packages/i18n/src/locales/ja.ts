@@ -5938,6 +5938,7 @@ const ja = {
   filterBuilder: {
     currency: '通貨',
     currencyNeedsAnd: '通貨金額は、すべての条件を満たす必要がある場合（AND）にのみ、選択した通貨で比較されます。',
+    compareWithValue: '値と比較する',
     and: "かつ",
     or: "または",
     clearAll: "すべてクリア",
