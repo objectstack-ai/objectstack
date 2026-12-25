@@ -320,7 +320,7 @@ export default class MigrateApply extends Command {
       // [#32653] The runtime-owned indexes this run's flush builds once the
       // held-back DDL is done. The drift counted is the drift this run applies,
       // not the destructive entries it skips. [#42938] Read for both faces and
-      // ahead of the in-sync answer, because three of them are work of their
+      // ahead of the in-sync answer, because four of them are work of their
       // own: a database whose tables are all in place can still lack them.
       const kernel = stack.kernel as { getService?: (n: string) => unknown };
       const readIndexSteps = (

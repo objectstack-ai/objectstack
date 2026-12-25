@@ -138,12 +138,13 @@ import {
  *
  * [#32460] Nor is the plan silent about an index `apply` builds beside its DDL,
  * when its flush announces the schema-sync pass: the package-less guards of the
- * permission-set grant and the connector connection, and since #42938 the keys
- * of `sys_setting`, `sys_notification_preference` and `sys_metadata_activation`.
+ * permission-set grant and the connector connection, since #42938 the keys of
+ * `sys_setting`, `sys_notification_preference` and `sys_metadata_activation`, and
+ * since #44073 the guard of `sys_user_position`.
  * They are listed in their own section, after the held-back work and before the
  * drift (the order `apply` performs them in), and under `--json` as
  * `schemaSyncIndexes`. An index that already stands is no step, because `apply`
- * leaves it as it is. The last three are work of their own, so a plan with
+ * leaves it as it is. The last four are work of their own, so a plan with
  * nothing else to apply still lists one that is missing or refused; the two
  * guards it then does not (`utils/schema-sync-indexes.ts` says why).
  *
