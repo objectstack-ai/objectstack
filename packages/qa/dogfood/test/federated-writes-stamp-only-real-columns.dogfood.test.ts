@@ -80,6 +80,7 @@ const DIALECTS: readonly Dialect[] = [
     column: (name) => name,
     text: 'varchar(100)',
     stamp: 'datetime(3)',
+    uuid: 'binary(16) PRIMARY KEY',
     identity: 'bigint AUTO_INCREMENT PRIMARY KEY',
   },
   {
@@ -272,6 +273,31 @@ for (const dialect of DIALECTS) {
         } else {
           expect(Object.keys(row).sort()).toEqual(['id', 'title']);
         }
+      });
+
+      it(`${f.object}: the id a list shows opens, changes and deletes its row (#43139)`, async () => {
+        // An empty id is no id, so the row is not stored without a key.
+        const created = await call('POST', `/data/${f.object}`, { id: null, title: 'listed' });
+        expect(created.status, JSON.stringify(created.body)).toBe(201);
+        const blank = await call('POST', `/data/${f.object}`, { id: '', title: 'blank' });
+        expect(blank.status, JSON.stringify(blank.body)).toBe(201);
+        expect(String(recordOf(blank.body).id)).not.toMatch(/^0?$/);
+        const get = async (path: string): Promise<{ status: number; body: any }> => {
+          const res = await stack.apiAs(token, 'GET', path);
+          return { status: res.status, body: await res.json() };
+        };
+        const listed = await get(`/data/${f.object}?title=listed`);
+        const rows = (listed.body?.data?.records ?? listed.body?.records) as Array<{ id: unknown }>;
+        expect(rows, JSON.stringify(listed.body)).toHaveLength(1);
+        const id = rows[0]!.id;
+        expect(id).toEqual(recordOf(created.body).id);
+        const opened = await get(`/data/${f.object}/${id}`);
+        expect([opened.status, recordOf(opened.body).title]).toEqual([200, 'listed']);
+        expect((await call('PATCH', `/data/${f.object}/${id}`, { title: 'changed' })).status).toBe(200);
+        expect((await remote.findOne(f.object, { where: { id } } as never, { bypassTenantAudit: true }))?.title).toBe('changed');
+        const removed = await stack.apiAs(token, 'DELETE', `/data/${f.object}/${id}`);
+        expect(removed.status).toBe(200);
+        expect((await get(`/data/${f.object}/${id}`)).status).toBe(404);
       });
 
       it(`${f.object}: a batch insert lands, each row under its own key`, async () => {

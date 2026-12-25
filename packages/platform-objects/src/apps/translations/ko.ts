@@ -233,6 +233,7 @@ export const ko: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: '사용자 지표',
       measures: {
         user_count: {
           label: '사용자',
@@ -241,6 +242,7 @@ export const ko: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: '조직 지표',
       measures: {
         org_count: {
           label: '조직',
@@ -249,6 +251,7 @@ export const ko: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: '세션 지표',
       measures: {
         session_count: {
           label: '세션',
@@ -257,6 +260,7 @@ export const ko: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: '패키지 설치 지표',
       measures: {
         package_count: {
           label: '설치',
@@ -265,6 +269,7 @@ export const ko: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: '감사 로그 지표',
       dimensions: {
         action: {
           label: '작업',

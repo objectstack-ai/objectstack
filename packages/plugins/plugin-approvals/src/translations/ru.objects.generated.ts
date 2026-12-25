@@ -36,8 +36,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Происхождение запроса — `flow:<flowName|nodeId>` для согласований, запускаемых узлом"
       },
       process_package: {
-        label: "Source Package",
-        help: "The app the flow that opened this request comes from. Filled in by the platform; empty for flows created here."
+        label: "Приложение-источник",
+        help: "Приложение, из которого взят поток, открывший этот запрос. Заполняется платформой; пусто у потоков, созданных здесь."
       },
       process_label: {
         label: "Поток",
@@ -432,12 +432,23 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "Завершить делегирование",
+        successMessage: "Делегирование теперь завершится в указанное вами время.",
+        params: {
+          valid_until: {
+            helpText: "Новое время окончания должно быть раньше текущего. Чтобы убрать делегирование, которое ещё не началось, удалите его."
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."
+        message: "«Действует до» должно быть позже, чем «Действует с». Делегирование действует с момента «Действует с» и до момента «Действует до», не включая его, поэтому период, который заканчивается в момент начала или раньше, никогда не перенаправит согласование. Чтобы период был без ограничения, оставьте одно из полей пустым."
       },
       delegate_not_delegator: {
-        message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+        message: "Заместителем должен быть не сам делегирующий, а другой человек. Делегирование передаёт ваши согласования другому пользователю, пока вас нет, поэтому, назначив заместителем себя, вы не перенаправите ни одного согласования."
       }
     }
   },

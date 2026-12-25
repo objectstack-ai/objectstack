@@ -435,6 +435,11 @@ const LOCKED_ON_EVERY_ROW = 'true';
  * every row a narrower lock would. Rows are untouched: whether a line may be
  * added or removed stays the container's own answer.
  *
+ * A refused column also carries `writeDenied`, an in-memory mark the grid's
+ * lookup pick reads: it must not fill a cell whose value the save leaves out
+ * (objectstack#44719). The lock alone cannot say that, because an author's own
+ * `readonlyWhen` locks cells a pick does fill.
+ *
  * `mode` is the form the grid sits in, and picks the question the cells ask
  * the same way it does for a form's fields (objectui#12082): a CREATE form's
  * lines are all new child records, so their cells ask the create question. A
