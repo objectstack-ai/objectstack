@@ -194,6 +194,8 @@ const ja = {
       importComplete: "インポート完了",
       importPartial: "インポートは完了しましたが、エラーがあります",
       importFailed: "インポートに失敗しました",
+      importInterrupted: "インポートは完了前に中断されました。{{total}} 行中、少なくとも {{processed}} 行を処理しました。書き込み済みの行はそのまま残ります。それ以降の行はインポートされていない可能性があります。",
+      importInterruptedUndo: "このインポートは取り消せます。このダイアログをもう一度開き、「履歴」から「インポートを取り消す」を選んでください。",
       imported: "{{count}} 件インポートされました",
       skippedCount: "{{count}} 件スキップされました",
       moreErrors: "…他 {{count}} 件のエラー",
