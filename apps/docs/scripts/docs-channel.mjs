@@ -4,8 +4,9 @@
 /**
  * The decisions of `.github/workflows/docs-deploy.yml`: which commit a channel
  * builds, whether that commit holds the version npm serves as `latest`, which
- * rules its branch must be under, which address the result goes to, and what the build is told about the other
- * channel. The workflow holds no such rule itself. Nothing here deploys.
+ * rules its branch must be under, which address the result goes to, and what the
+ * build is told about the other channel. The workflow holds no such rule itself.
+ * Nothing here deploys.
  *
  *   node scripts/docs-channel.mjs plan  --channel released|next --other-file FILE
  *   node scripts/docs-channel.mjs check [--commit COMMIT]
