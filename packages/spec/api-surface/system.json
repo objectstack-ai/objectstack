@@ -987,6 +987,7 @@
     "translateQueue (function)",
     "translateReport (function)",
     "translateView (function)",
+    "translationForm (const)",
     "validationMessageTranslationKey (function)",
     "walkAddressedPageComponents (function)"
   ]

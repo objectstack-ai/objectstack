@@ -1876,7 +1876,7 @@ function ApprovalsQueue() {
                     ) : (
                       <div className="flex flex-wrap items-center gap-1.5 text-sm">
                         <UserIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                        <span className="min-w-0 break-words" title={r.submitter_id || ''}>{submitterDisplay(r)}</span>
+                        <span className="min-w-0 break-words" title={r.submitter_name ? undefined : r.submitter_id || undefined}>{submitterDisplay(r)}</span>
                         {tab !== 'submitted' && r.viewer?.is_submitter === true && (
                           <SelfSubmittedBadge label={tr('submittedByYou', 'You submitted this')} />
                         )}

@@ -36,6 +36,21 @@ describe('drillListConditions', () => {
     expect(rest).toEqual({ $and: [{ account: { industry: 'tech' } }, { $or: [{ a: 1 }, { b: 2 }] }, { owner: { $regex: 'x' } }] });
   });
 
+  it('reads a field compared with another field of the record as a chip row (objectstack#45477)', () => {
+    const { chips, rest } = drillListConditions(
+      { left: { $gt: { $field: 'on_order' } }, sent_on: { $lt: { $field: 'due_on' } }, item: { $contains: { $field: 'code' } } },
+      { dateFields: new Set(['sent_on', 'due_on']) },
+    );
+    expect(chips.conditions.map(({ field, operator, value }) => ({ field, operator, value }))).toEqual([
+      { field: 'left', operator: 'greater_than', value: { $field: 'on_order' } },
+      { field: 'sent_on', operator: 'before', value: { $field: 'due_on' } },
+    ]);
+    // An operator that compares no two fields, and `addDays`, stay as they were.
+    expect(rest).toEqual({ item: { $contains: { $field: 'code' } } });
+    const shifted = { sent_on: { $lt: { $field: 'due_on', addDays: 3 } } };
+    expect(drillListConditions(shifted)).toMatchObject({ chips: { conditions: [] }, rest: shifted });
+  });
+
   it('draws a condition stated twice as one chip', () => {
     expect(rows({
       $and: [{ close_date: { $gte: '2026-10-01' } }, { close_date: { $gte: '2026-10-01', $lt: '2027-01-01' } }],

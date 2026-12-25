@@ -302,6 +302,8 @@ async function openServedPage(row: Record<string, unknown>): Promise<HTMLElement
 }
 
 const chips = (panel: HTMLElement) => within(panel).queryAllByTestId('approver-chip');
+const chipTexts = (panel: HTMLElement) => chips(panel).map((chip) => chip.textContent);
+const hoverTexts = () => [...document.body.querySelectorAll('[title]')].map((el) => el.getAttribute('title') ?? '');
 const pageText = () => document.body.textContent ?? '';
 
 afterEach(() => {
@@ -325,30 +327,27 @@ describe('the served request page names who the pending step waits on (objectui#
 
     // The sheet's characterization case: two people sharing one name, in two
     // groups, are two labelled chips, not one chip with a count.
-    expect(within(panel).getByTitle('u_fin').textContent).toBe('Dev Admin· Finance');
-    expect(within(panel).getByTitle('u_leg').textContent).toBe('Dev Admin· Legal');
+    expect(chipTexts(panel).slice(0, 2)).toEqual(['Dev Admin· Finance', 'Dev Admin· Legal']);
 
     // The sheet's objectui#12110 case: a position reads its registry label.
     // Re-queried each time: the chip is keyed by its label, so it is a new
     // element once the label resolves.
     await waitFor(
-      () =>
-        expect(within(panel).getByTitle('position:sales_manager').textContent).toBe(
-          'Regional Sales Manager· Grace Hopper· Legal',
-        ),
+      () => expect(chipTexts(panel)[2]).toBe('Regional Sales Manager· Grace Hopper· Legal'),
       { timeout: 8000 },
     );
     expect(chips(panel)).toHaveLength(3);
   });
 
-  it('no pending approver id is shown anywhere on the page, only on hover', async () => {
+  it('no pending approver id is shown anywhere on the page, nor on hover (objectstack#45396)', async () => {
     const panel = await openServedPage(COUNTERSIGN_ROW);
     await waitFor(
-      () => expect(within(panel).getByTitle('position:sales_manager').textContent).toContain('Regional Sales Manager'),
+      () => expect(chipTexts(panel)[2]).toContain('Regional Sales Manager'),
       { timeout: 8000 },
     );
     for (const raw of ['u_fin', 'u_leg', 'position:', 'positi…']) {
       expect(pageText(), `${raw} is not printed`).not.toContain(raw);
+      expect(hoverTexts().filter((title) => title.includes(raw)), `${raw} is no hover text`).toEqual([]);
     }
   });
 
@@ -384,7 +383,7 @@ describe('the served request page names who the pending step waits on (objectui#
     const unnamed = 'zzUnresolvedIdXyz123';
     const panel = await openServedPage({ ...QUORUM_ROW, pending_approvers: [unnamed], pending_approver_names: {} });
     const [chip] = chips(panel);
-    expect(chip.getAttribute('title')).toBe(unnamed);
+    expect(chip.getAttribute('title')).toBeNull();
     // The `sys_user` lookup renderer, as on the record's approvals panel and
     // the owner field: the whole id, inside its unresolved-reference mark.
     const mark = await waitFor(() => {

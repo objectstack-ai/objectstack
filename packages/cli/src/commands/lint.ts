@@ -1233,7 +1233,10 @@ export default class Lint extends Command {
       const { refusals, warnings: remarks } = loaded.handlerBundling;
       issues.push(
         ...refusals.map((r) => ({ severity: 'error' as const, rule: 'handler-not-bundled', message: r.message, path: `${r.slot}s` })),
-        ...remarks.map((r) => ({ severity: 'warning' as const, rule: 'handler-bundle', message: r.message, path: `${r.slot}s` })),
+        ...remarks.map((r) => ({
+          severity: r.severity === 'info' ? 'suggestion' as const : r.severity,
+          rule: 'handler-bundle', message: r.message, path: `${r.slot}s`,
+        })),
       );
 
       // ── Translation coverage ──

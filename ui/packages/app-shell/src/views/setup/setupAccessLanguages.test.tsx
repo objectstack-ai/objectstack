@@ -743,7 +743,7 @@ describe('the Datasources page in a language that is neither Chinese nor English
   /** Latin words but the names the server gave, the product's own name and the drawn example of a name. */
   const latin = (root: HTMLElement) =>
     texts(root)
-      .flatMap((text) => text.replace(/ObjectStack|my_database|\bds_\w+|\bdrv\b|\bruntime\b|\bo_id\b/g, '').match(/[A-Za-z]{3,}/g) ?? [])
+      .flatMap((text) => text.replace(/ObjectStack|my_database|\bds_\w+|\bdrv\b|\bo_id\b/g, '').match(/[A-Za-z]{3,}/g) ?? [])
       // The dialog's own close button is `@object-ui/components`'.
       .filter((word) => word !== 'Close');
   const bare = (text: string | null | undefined) => (text ?? '').replace(/[\u2066-\u2069]/g, '');
@@ -758,7 +758,7 @@ describe('the Datasources page in a language that is neither Chinese nor English
     client.list = async () => [{ name: 'ob_1', label: 'B1', datasource: 'ds_a' }, { name: 'ob_2', datasource: 'ds_a' }];
     const { container } = render(<MemoryRouter>{inLanguage(language, <DatasourceResourcePage />)}</MemoryRouter>);
     const row = (await screen.findByText('ds_a', { selector: 'code' })).closest<HTMLElement>('div.flex.items-center.gap-3')!;
-    for (const word of [words.title, words.statusOk, words.statusUnvalidated, words.statusError, words.statusBlocked, words.noSyncManaged]) {
+    for (const word of [words.title, words.statusOk, words.statusUnvalidated, words.statusError, words.statusBlocked, words.originRuntime, words.noSyncManaged]) {
       expect(container).toHaveTextContent(word);
     }
     expect(latin(container)).toEqual([]);
