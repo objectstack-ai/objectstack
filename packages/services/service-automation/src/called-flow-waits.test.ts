@@ -627,31 +627,47 @@ describe('a restored pause keeps the result that was handed to it', () => {
         expect(trail).toEqual(['sign', 'other:[{"signed":"no"},null]']);
     });
 
-    it.each([
-        ['with the last output kept', true],
-        ['with none kept', false],
-    ])('a batch goes on only past an item it could read, whichever read of the resume fails, alone or with all after it: %s', async (_name, kept) => {
-        const find = b.ql.find.bind(b.ql);
-        const codes = new Set<unknown>();
-        // A resume that makes fewer reads than `place` ends the round.
-        for (const onwards of [false, true]) for (let place = 1, reads = place; reads >= place; place++) {
+    describe('a batch goes on only past an item it could read, whichever read of the resume fails, alone or with all after it', () => {
+        // Every read the resume makes when none fails is a round of its own, so that no case pays for more than one.
+        // The case `the rounds fail every read` holds these counts: change them where it says so.
+        const READS = { 'with the last output kept': 6, 'with none kept': 3 };
+        const kinds = Object.keys(READS) as (keyof typeof READS)[];
+        const rounds = kinds.flatMap((kind) => ['alone', 'and all after it'].flatMap((which) =>
+            Array.from({ length: READS[kind] }, (_, i) => [kind, i + 1, which] as const)));
+
+        /** A restored batch, and its row. */
+        async function restored(kind: keyof typeof READS) {
             const outer = await stranded('batch_signing');
-            if (!kept) {
+            if (kind === 'with none kept') {
                 const history = (await rows(a)).find((r) => r.id === `run_${outer}`)!;
                 const { $handedOver: _dropped, ...variables } = JSON.parse(history.variables_json);
                 await a.ql.update(TABLE, { id: history.id, variables_json: JSON.stringify(variables) }, { context: SYSTEM } as never);
             }
             expect(await b.engine.restoreConsumedSuspension(outer)).toMatchObject({ restored: true });
-            const parked = (await rows(b)).find((r) => r.id === outer)!;
+            return { outer, parked: (await rows(b)).find((r) => r.id === outer)! };
+        }
+        /** Counts the reads `b` makes of the runs, and fails those `fails` names. */
+        function watchReads(fails: (read: number) => boolean) {
+            const find = b.ql.find.bind(b.ql);
+            const watch = { reads: 0, end: () => spy.mockRestore() };
+            const spy = vi.spyOn(b.ql, 'find').mockImplementation(((object: string, ...rest: any[]) =>
+                object === TABLE && fails(++watch.reads) ? Promise.reject(new Error('connection lost')) : (find as any)(object, ...rest)) as never);
+            return watch;
+        }
 
-            reads = 0;
-            const outage = vi.spyOn(b.ql, 'find').mockImplementation(((object: string, ...rest: any[]) =>
-                object === TABLE && (++reads === place || (onwards && reads > place)) ? Promise.reject(new Error('connection lost')) : (find as any)(object, ...rest)) as never);
+        it.each(rounds)('%s: read %i %s', async (kind, place, which) => {
+            const kept = kind === 'with the last output kept';
+            const { outer, parked } = await restored(kind);
+
+            const outage = watchReads((read) => read === place || (which === 'and all after it' && read > place));
             const first = await b.engine.resume(outer, other as never);
-            outage.mockRestore();
-            const at = `read ${place}${onwards ? ' and later' : ''} of ${reads} failed, answered ${first.code ?? first.status}`;
+            // The last read of a run that went on is its history's, which the resume does not wait for.
+            await vi.waitFor(() => expect(outage.reads, 'the read this round fails was never made').toBeGreaterThanOrEqual(place));
+            outage.end();
+            const at = `${outage.reads} reads, answered ${first.code ?? first.status}`;
+            // With every read failing, there is nothing to go on.
+            if (place === 1 && which === 'and all after it') expect(first.code, at).toBe('STORE_UNAVAILABLE');
             if (!first.success) {
-                codes.add(first.code);
                 expect(trail, at).toEqual([]);
                 expect((await rows(b)).find((r) => r.id === outer), at).toEqual(parked);
             }
@@ -659,8 +675,17 @@ describe('a restored pause keeps the result that was handed to it', () => {
             expect(last.success, at).toBe(kept);
             expect(trail, at).toEqual(kept ? ['after:[{"signed":"yes"},{"signed":"yes"}]'] : []);
             if (!kept) expect(last.code, at).toBe('RESUME_CHILD_PENDING');
-        }
-        expect([...codes]).toContain('STORE_UNAVAILABLE');
+        });
+
+        it.each(kinds)('the rounds fail every read: %s', async (kind) => {
+            const { outer } = await restored(kind);
+            const watch = watchReads(() => false);
+            const { success } = await b.engine.resume(outer, other as never);
+            // Read through `a`, so that this wait is not counted.
+            if (success) await vi.waitFor(async () => expect((await rows(a)).find((r) => r.id === `run_${outer}`)?.status).toBe('completed'));
+            watch.end();
+            expect(watch.reads, `a resume ${kind} makes ${watch.reads} reads and the rounds above fail the first ${READS[kind]}: set READS['${kind}'] to ${watch.reads}`).toBe(READS[kind]);
+        });
     });
 
     it.each(['judged', 'batch_signing'])('is no variable of the run, for a step or for a read of the run: %s', async (caller) => {
