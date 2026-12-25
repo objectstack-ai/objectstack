@@ -114,6 +114,18 @@ export interface FlowTrigger {
      * as a silence and record every due time of it as `missed`.
      */
     release?(flowName: string): void;
+    /**
+     * Optional. Is the flow armed right now, as this trigger's own state has
+     * it: `true` only while whatever {@link start} arms is in place, or on its
+     * way there. The engine asks it before it leaves an unchanged flow armed
+     * across a metadata reload; `false`, or no such method, re-arms the flow
+     * through {@link stop} and {@link start}.
+     *
+     * A trigger whose `start()` returns before its event source has answered
+     * must answer `false` once that source refused: the reload is what retries
+     * it, and the engine cannot see the refusal.
+     */
+    isArmed?(flowName: string): boolean;
 }
 
 // ─── Connector Registry (Plugin Extension Point) ────────────────────
@@ -421,6 +433,19 @@ export type FlowUserGrantsResolver = (
  */
 export type FlowTenantCurrencyResolver = (
   tenantId: string | undefined,
+) => Promise<string | undefined> | string | undefined;
+
+/**
+ * Resolves the time zone a run's CEL names days in
+ * ({@link AutomationContext.timezone}), from the organization and the user the
+ * run names; a run may name neither. Injected by the host: the automation
+ * plugin bridges it to the data engine's own step for a context with no zone
+ * (ADR-0053 D-D1 item 16), so `today()` and a filter of the same run name one
+ * day. `undefined` is UTC. When unwired, a run keeps the zone its caller
+ * handed, else UTC.
+ */
+export type FlowTimezoneResolver = (
+  run: { readonly tenantId?: string; readonly userId?: string },
 ) => Promise<string | undefined> | string | undefined;
 
 /**

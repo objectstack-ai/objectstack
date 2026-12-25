@@ -43,9 +43,10 @@
  * answer is the same in every registration order. `permission` keeps its own
  * holders-meet predicate (#34226). A type that opens an environment overlay
  * (`dashboard`, `report`, `email_template`) is never sealed, so the seal and
- * the write doors never judge it; the holder count of a door naming no
- * package still does ({@link isNameHolderRow}), since its items are
- * `(package, name)` too.
+ * the write doors never judge it. Its items are `(package, name)` too, so
+ * every other reader does ({@link isNameHolderRow}): the holder count of a
+ * door naming no package, and [#44110, #44111] the registry slot, which is
+ * what a send or a render naming the package resolves over, and the lists.
  */
 
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -70,10 +71,10 @@ import { ProtocolWriteGatesTables } from './protocol-write-gates-tables.js';
  * ({@link PACKAGE_SCOPED_TYPES}) the registry does not open to an environment
  * overlay (`allowEnvironmentOverlay`: `dashboard`, `report`,
  * `email_template`, which the seal never judges) and an item of which can be
- * authored at runtime (`allowRuntimeCreate`). A code-only type (`job`,
- * `sharing_rule`, `queue`, `assignment_rule`, `picklist`, `api`; `agent` left
- * this class when ADR-0164 D1 opened it to runtime authoring) is
- * left out: no item of it is authored as a stored row, so a stored row of one
+ * authored at runtime (`allowRuntimeCreate`). A code-only type
+ * (`sharing_rule`, `queue`, `assignment_rule`, `picklist`, `api`; `agent` left
+ * this class when ADR-0164 D1 opened it to runtime authoring, and `job` when
+ * ADR-0153 D11 opened its `pull` form) is left out: no item of it is authored as a stored row, so a stored row of one
  * is never a package's own item, and the reads keep declining it. Derived, so
  * a type that joins the package-scoped list, or a sealed type the static
  * registry does not list (`webhook`, `connector`, `analytics_cube`: the seal
@@ -148,9 +149,9 @@ export function isOwnPackageItem(
  * `(package, name)`, so a stored row of one bound to a package that is no
  * shipper of the name, no shipper's pair, meets no shipper and declares no
  * `overrides` is that package's own item, a HOLDER of the name beside the
- * shipper. Only the holder count of a door naming no package asks this
- * ({@link isNameHolderRow}); the seal and every write door keep asking
- * {@link isOwnPackageItem}.
+ * shipper. The holder count of a door naming no package, the registry slot
+ * and the lists ask this ({@link isNameHolderRow}); the seal and every write
+ * door keep asking {@link isOwnPackageItem}.
  */
 const OVERLAY_PACKAGE_ITEM_TYPES: readonly PackageScopedType[] = Object.freeze(
     PACKAGE_SCOPED_TYPES.filter((type) => ProtocolWriteGatesTables.OVERLAY_ALLOWED_TYPES.has(type)),
@@ -164,8 +165,8 @@ function nameHolderType(type: string): PackageScopedType | undefined {
 }
 
 /**
- * [#42012] Is `type` (singular or plural) one whose stored rows a door naming
- * no package counts as holders of a name ({@link isNameHolderRow})? Every
+ * [#42012] Is `type` (singular or plural) one whose stored rows can hold a
+ * name beside the packages that ship it ({@link isNameHolderRow})? Every
  * type {@link isOwnPackageItemType} answers, and the package-scoped types
  * that open an environment overlay.
  */
@@ -176,9 +177,12 @@ export function isNameHolderType(type: string): boolean {
 /**
  * [#42012] Does a stored row make its package a holder of `(type, name)`
  * beside the packages that ship it: {@link isOwnPackageItemRow}'s verdict,
- * judged for {@link isNameHolderType}'s types, so the doors naming no package
- * count an own item of `dashboard`, `report` or `email_template` as they
- * count a `page`'s, whatever the registration order.
+ * judged for {@link isNameHolderType}'s types, so an own item of `dashboard`,
+ * `report` or `email_template` counts as a `page`'s does, whatever the
+ * registration order. [#44110, #44111] The doors naming no package, the
+ * registry slot ({@link takesOwnPackageSlot}) and the lists ask it alike: a
+ * holder one of them counted and another did not left the item's own package
+ * unable to render its email template, and listed the item under the shipper.
  */
 export function isNameHolderRow(
     engine: unknown,
@@ -194,6 +198,43 @@ export function isNameHolderRow(
     if (packageId === undefined || packageId === '') return false;
     if (declaresOverride(row.metadata ?? {})) return false;
     return !overridesShippedItem(engine, singular, packageId, name, shippers ?? ownItemShippersOf(engine, singular, name));
+}
+
+/**
+ * [#44110] `items`, a list of one type, with each package's own `dashboard`,
+ * `report` or `email_template` placed after the shipped items of its name, and
+ * every other item where it was. A reader that takes the first item of a name
+ * (an app that holds none of its own, say) so keeps the shipped one it got
+ * before the own item was listed, whichever package registered first.
+ */
+export function shippedItemsFirst<T>(engine: unknown, type: string, items: T[]): T[] {
+    if (!isNameHolderType(type) || isOwnPackageItemType(type)) return items;
+    const stampOf = (item: T) => (item ?? {}) as { name?: unknown; _packageId?: unknown };
+    const last = new Map<unknown, number>();
+    items.forEach((item, index) => last.set(stampOf(item).name, index));
+    // [#44110 N1] The shippers of a name are read once and shared with every
+    // row of that name, rather than read again for each repeated name.
+    const shippersByName = new Map<string, ReadonlySet<string>>();
+    const own = (item: T): boolean => {
+        const { name, _packageId } = stampOf(item);
+        if (typeof name !== 'string' || name === '') return false;
+        let shippers = shippersByName.get(name);
+        if (shippers === undefined) {
+            shippers = ownItemShippersOf(engine, type, name);
+            shippersByName.set(name, shippers);
+        }
+        return isNameHolderRow(engine, type, name, { package_id: _packageId, metadata: item }, shippers);
+    };
+    const held = new Map<unknown, T[]>();
+    const placed: T[] = [];
+    items.forEach((item, index) => {
+        const { name } = stampOf(item);
+        const end = last.get(name) === index;
+        if ((!end || held.has(name)) && own(item)) held.set(name, [...(held.get(name) ?? []), item]);
+        else placed.push(item);
+        if (end) placed.push(...(held.get(name) ?? []));
+    });
+    return placed;
 }
 
 /** {@link isOwnPackageItem} for a stored `sys_metadata` row: its `package_id` column and its body. */
@@ -212,7 +253,8 @@ export function isOwnPackageItemRow(
 /**
  * [#43714] Does a stored row take its OWN package's slot in the registry: the
  * hydration's one question of a bound row? It does when it is that package's
- * own item ({@link isOwnPackageItemRow}), and, for a `flow`, also when no
+ * own item ({@link isNameHolderRow}: [#44110] an own `dashboard`, `report` or
+ * `email_template` included), and, for a `flow`, also when no
  * package ships the name (#42773, ADR-0150 D4): two packages may each store
  * one, and in the one bare slot the last row read dropped the other, so one
  * of the two flows never ran. A row declaring `overrides` is no own item.
@@ -230,7 +272,7 @@ export function takesOwnPackageSlot(
     row: { package_id?: unknown; metadata?: unknown } | null | undefined,
     shippers: ReadonlySet<string>,
 ): boolean {
-    if (isOwnPackageItemRow(engine, type, name, row, shippers)) return true;
+    if (isNameHolderRow(engine, type, name, row, shippers)) return true;
     return ownPackageItemType(type) === 'flow' && shippers.size === 0
         && typeof row?.package_id === 'string' && row.package_id !== ''
         && !declaresOverride(row.metadata);
@@ -283,6 +325,16 @@ export function packageHoldersMeet(
 }
 
 /**
+ * The registry slice {@link overridesShippedItem} reads: the closure's, and the
+ * namespace a multi-package stack declares under the id its own top-level
+ * items register with (ADR-0130 D4), which has no package record. Optional: an
+ * engine without it answers by the package record alone.
+ */
+type HolderNamespaceRegistry = PackageClosureRegistry & {
+    residualOwnerNamespaceOf?: (id: string) => string | undefined;
+};
+
+/**
  * Does an item of `(type, name)` addressed to the package `writer` override
  * an item a package ships? It does when `writer`:
  * - is a shipper's customization pair (ADR-0146: the pair customizes its
@@ -296,15 +348,41 @@ export function packageHoldersMeet(
  * name, on any object: the seal reads the name, and an override of any of
  * them is sealed. `true` when no shipping package can be read: the seal then
  * judges the name as it always did.
+ *
+ * [#44079] A holder's namespace is its package record's, and, for an id with
+ * no record, the one the stack holding its own items under that id declares:
+ * the reading the install's bare-name rule judges by
+ * (`BareNamesFacet.bareNameHolderOrStackNamespace`, `@objectstack/objectql`),
+ * so for the types of that rule, `permission` and `action` apart (below), an
+ * item the install admits beside a stack's own is one the seal admits. The install judges `page`, `app`, `hook`, `book`,
+ * `analytics_cube`, `ai_context` and `knowledge_source` by its co-owner rule
+ * alone (`namespace-co-owner-names.ts`, the same package), which passes over a
+ * holder with no namespace; the seal refuses beside one, a stack's or an
+ * ordinary package's.
+ * A record always answers for its id, also with none declared. Three readings
+ * keep to the record alone. `permission`, as its install gate and its save
+ * gate do: a stack's own permission set shares its name with nobody.
+ * [#44079 M2] `action`, until #44492 gives a stack's own action a namespace
+ * address: were the stack's item read here, a bare call of it would go from a
+ * run to `409` with no address to move to (`getNamespaceOwners` lists no
+ * stack's own id, and `/actions/NS/global/ACTION` answers 404). So a save of
+ * an action beside a stack's keeps today's refusal, as `permission` does, and
+ * the account of it follows once #44492 builds the address. And the types the
+ * seal never judges ({@link OVERLAY_PACKAGE_ITEM_TYPES}): their saves are not
+ * refused, and the holder count of a door naming no package
+ * ({@link isNameHolderRow}) keeps the answer it gives beside a stack's item.
  */
 function overridesShippedItem(
     engine: unknown, type: PackageScopedType, writer: string, name: string, shippers: ReadonlySet<string>,
 ): boolean {
     if (shippers.size === 0) return true;
-    const registry = (engine as { registry?: PackageClosureRegistry } | null)?.registry;
+    const registry = (engine as { registry?: HolderNamespaceRegistry } | null)?.registry;
+    const readsStackNamespace = type !== 'permission' && type !== 'action' && ownPackageItemType(type) !== undefined;
     const namespaceOf = (packageId: string): string | undefined => {
-        const manifest = registry?.getPackage?.(packageId)?.manifest as { namespace?: unknown } | undefined;
-        const namespace = manifest?.namespace;
+        const record = registry?.getPackage?.(packageId);
+        const namespace = record === undefined && readsStackNamespace
+            ? registry?.residualOwnerNamespaceOf?.(packageId)
+            : (record?.manifest as { namespace?: unknown } | undefined)?.namespace;
         return typeof namespace === 'string' && namespace !== '' ? namespace : undefined;
     };
     const installed = installedManifestsOfEngine(engine);

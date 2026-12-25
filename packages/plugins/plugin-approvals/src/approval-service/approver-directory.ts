@@ -21,14 +21,14 @@ import { packageScopedRefusalOf, refusalRemedy } from './package-scoped-refusal.
 export const OOO_MAX_CHAIN = 8;
 
 /**
- * Row cap on the single `sys_member` read that screens an expanded team slate
- * (#10547, `ApproverHolders.dropMembersProvablyOutsideOrg`).
+ * Row cap on the single `sys_member` read that screens an approver slate to the
+ * current members of its organization (`peopleOutsideOrganization`,
+ * `current-members.ts`).
  *
- * Sized above the 10000-member cap the `sys_team_member` expansion itself
- * carries, because the screen reads MEMBERSHIP rows and a person may hold
- * several. A result that comes back at the cap is treated as no evidence at
- * all — see the truncation note on that method; the cap is therefore a
- * fail-open threshold, never a silent trim of the slate.
+ * Sized above the page a holder expansion reads ({@link HOLDER_PAGE_ROWS}),
+ * because the screen reads MEMBERSHIP rows and a person may hold several. A
+ * result that comes back at the cap is treated as no evidence at all; the cap
+ * is therefore a fail-open threshold, never a silent trim of the slate.
  */
 export const MEMBER_SCREEN_READ_LIMIT = 50000;
 
@@ -259,11 +259,19 @@ export const APPROVER_EXPRESSION_ROOTS = new Set(['current', 'trigger', 'vars'])
 /**
  * Evaluation context an approval node hands to `expression` approvers
  * (#3447 P2). `current` (the live record) is supplied by openNodeRequest's
- * re-read; these two carry the other roots.
+ * re-read; `trigger` and `vars` carry the other roots, and `timezone` the
+ * calendar the expression reads.
  */
 export interface ApproverExpressionContext {
   /** Submit-time snapshot (the flow's `$record`) — bound as `trigger.*`. */
   trigger?: Record<string, unknown> | null;
   /** Flow variables at node entry (nested by dotted key) — bound as `vars.*`. */
   vars?: Record<string, unknown> | null;
+  /**
+   * The IANA time zone whose calendar `today()`, `daysFromNow()` and
+   * `daysAgo()` read: the run's (`AutomationContext.timezone`), so an approver
+   * and a condition of one run name one day. Absent is UTC (ADR-0053 D-D1
+   * item 16).
+   */
+  timezone?: string;
 }

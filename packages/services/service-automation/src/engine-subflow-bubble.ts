@@ -21,10 +21,12 @@ import type { FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, Logger, ResumeSignal } from '@objectstack/spec/contracts';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { carryChildEndingDelegation } from './run-parent-delegation.js';
+import { wasEndedByJudge } from './resume-judges.js';
 import { carriedRefusalOfResult } from './inner-refusal.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { failSuspendedRun, failAncestors, takeSubflowParentStrand } from './run-resume.js';
 import { MAX_CONSUMED_SUSPENSIONS } from './engine-run-log.js';
+import { calledRunResultSignal, itemResultSignal } from './handed-over-result.js';
 import type { ChildRunRefusal } from './engine-signals.js';
 import { engineBuilt, type ConsumedSuspension, type SubflowParentStrand, type SuspendedRun } from './engine-resume.js';
 import type { AutomationEngine } from './engine.js';
@@ -34,9 +36,13 @@ import type { RunModule } from './engine-run.js';
 import type { SuspendedRunsModule } from './engine-suspended-runs.js';
 import type { ResumeAdmissionModule } from './engine-resume-admission.js';
 import type { SuspensionModule } from './engine-suspension.js';
+import type { ResumeGate } from './late-branch-watch.js';
 
-/** How long an ended run's result waits for a resume of its parent under way in this process. */
+/** How long an ended run's result, or its failure, waits for its parent, under way in some process, to park. */
 const PARENT_GATE_WAIT_MS = 10_000;
+
+/** The first and the longest pause between two reads of a parent that another process has under way. */
+const STORED_PARENT_POLL_MS = { first: 10, longest: 250 } as const;
 
 /** Whether `free` settles before `deadline` (epoch ms). */
 async function settlesBefore(free: Promise<void>, deadline: number): Promise<boolean> {
@@ -69,7 +75,7 @@ export class SubflowBubbleModule {
      */
     private subflowParentStrands = new Map<string, SubflowParentStrand>();
 
-    /** @param collaborators the engine's holder of its logger, read at call time. */
+    /** @param collaborators the engine's holder of its logger and of the runs in their first run, read at call time. */
     constructor(
         private readonly collaborators: EngineCollaborators,
         private readonly engineResumeInternal: AutomationEngine['resumeInternal'],
@@ -81,6 +87,7 @@ export class SubflowBubbleModule {
         private readonly recordLog: RunModule['recordLog'],
         private readonly readResuming: () => SuspensionModule['resuming'],
         private readonly keepAdvance: ResumeAdmissionModule['keepAdvance'],
+        private readonly storedUnderWay: ResumeAdmissionModule['storedUnderWay'],
     ) {}
 
     private get logger(): Logger { return this.collaborators.logger; }
@@ -94,15 +101,9 @@ export class SubflowBubbleModule {
      * child's context carries one (`$parentOutputVariable`).
      */
     buildSubflowResumeSignal(childContext: AutomationContext | undefined, childOutput: unknown): ResumeSignal {
-        const outVar = (childContext as Record<string, unknown> | undefined)?.$parentOutputVariable;
-        // Engine-built: `outVar` is the author's `config.outputVariable`, so the
+        // Engine-built: the variable is the author's `config.outputVariable`, so the
         // reserved-name check would be a false positive on an oddly-named one.
-        return engineBuilt({
-            output: { output: childOutput ?? null },
-            ...(typeof outVar === 'string' && outVar
-                ? { variables: { [outVar]: childOutput ?? null } }
-                : {}),
-        });
+        return calledRunResultSignal(childOutput, (childContext as Record<string, unknown> | undefined)?.$parentOutputVariable);
     }
 
     /**
@@ -120,6 +121,78 @@ export class SubflowBubbleModule {
         if (!waits || !this.keepAdvance(runId)) return '';
         return ` The result was not handed over and nothing hands it over later, so the parent goes on waiting for run ` +
             `'${runId}': end it with cancelRun('${parentRunId}') and start it again.`;
+    }
+
+    /**
+     * The gate that holds `parentRunId` while this process is taking it to its
+     * next pause: its first run, or a resume of it. A nested run stores its
+     * pause before the run that waits for it does, so it can be answered, and
+     * end, in between. `undefined` when neither is under way here.
+     */
+    private parentUnderWay(parentRunId: string): ResumeGate | undefined {
+        return [this.collaborators.firstRuns, this.readResuming()].find((gate) => gate.has(parentRunId));
+    }
+
+    /**
+     * Wait until `parentRunId` is not under way, here or in another process;
+     * `false` when it still is at `deadline` (epoch ms). On `true` it is not
+     * under way here, and nothing was awaited since that was read.
+     */
+    private async parentParked(parentRunId: string, deadline: number): Promise<boolean> {
+        do {
+            for (let gate = this.parentUnderWay(parentRunId); gate; gate = this.parentUnderWay(parentRunId)) {
+                if (!(await settlesBefore(gate.whenFree(parentRunId), deadline))) return false;
+            }
+            if (!(await this.parentParkedElsewhere(parentRunId, deadline))) return false;
+        } while (this.parentUnderWay(parentRunId));
+        return true;
+    }
+
+    /**
+     * The same wait for a parent that another process has under way, which only
+     * its stored mark says (./parent-run-mark.ts). Nothing wakes this process
+     * when the pause lands, so the store is read again until it does. A store
+     * that cannot be read at first is left to the caller's own read of the
+     * parent, which says so; once a mark was seen, a failed read is read again.
+     */
+    private async parentParkedElsewhere(parentRunId: string, deadline: number): Promise<boolean> {
+        let underWay = await this.storedUnderWay(parentRunId);
+        if (!underWay) return true;
+        for (let pause: number = STORED_PARENT_POLL_MS.first; underWay !== false; pause = Math.min(pause * 2, STORED_PARENT_POLL_MS.longest)) {
+            const left = deadline - Date.now();
+            if (left <= 0) return false;
+            await new Promise<void>((resolve) => { setTimeout(resolve, Math.min(pause, left)); });
+            underWay = await this.storedUnderWay(parentRunId);
+        }
+        return true;
+    }
+
+    /**
+     * The parked run `parentRunId`, which waits for the failed run
+     * `childRunId`, read once it is not under way in any process. `null` when it is not
+     * parked, or did not store its pause by `deadline` (epoch ms). Never throws.
+     *
+     * A parent that did not park in time goes on waiting. A resume of it is
+     * refused when it waits for a failed `map` item, or for a called run that is
+     * still marked here: the run whose own resume failed. A called run further
+     * up was failed by this walk and has no mark, so a resume can take its
+     * caller past it, after a wait that ran out and during one. The log line
+     * says to cancel, not to resume.
+     *
+     * A run resumed through its parent never asks: that parent's own frame
+     * fails it, under the gate this would wait for.
+     */
+    private async loadParkedAncestor(parentRunId: string, childRunId: string | undefined, deadline: number): Promise<SuspendedRun | null> {
+        if (await this.parentParked(parentRunId, deadline)) return this.loadSuspendedRun(parentRunId);
+        if (childRunId !== undefined) this.keepAdvance(childRunId);
+        this.logger.error(
+            `[automation] ${childRunId === undefined ? 'a nested run' : `run '${childRunId}'`} failed, but its parent run '${parentRunId}' did ` +
+                `not store its pause within ${PARENT_GATE_WAIT_MS} ms, so the failure was not handed to it and the parent stays ` +
+                `parked, waiting for a run that has ended; nothing hands it over later. Do not resume the parent, which can take it ` +
+                `past the failed run: end it with cancelRun('${parentRunId}') and start it again. If no such run is parked, the ` +
+                `process that had it under way has stopped: only start it again.`,
+        );
+        return null;
     }
 
     /**
@@ -192,35 +265,43 @@ export class SubflowBubbleModule {
         const parentRunId = ctx?.$parentRunId;
         if (typeof parentRunId !== 'string' || !parentRunId) return;
         try {
+            // The parent waits for this run, so it is not taken past it without
+            // this result: the result waits while the parent is still on its
+            // way to the pause that waits for it, and when that pause does not
+            // come in time the parent goes on waiting for this run.
+            const deadline = Date.now() + PARENT_GATE_WAIT_MS;
+            let mapItem: boolean;
+            // Asked again after each wait and each read: another resume may
+            // have entered first. Nothing is awaited after the last check, so
+            // the resume below finds the parent free.
+            do {
+                if (!(await this.parentParked(parentRunId, deadline))) {
+                    this.keepAdvance(run.runId);
+                    const item = !!ctx?.$parentMapNode && !ctx.$parentNodeId;
+                    this.logger.error(
+                        `[automation] ${item ? 'map item' : 'subflow'} run '${run.runId}' completed, but its parent run '${parentRunId}' did ` +
+                            `not store its pause within ${PARENT_GATE_WAIT_MS} ms, so the result was not handed to it and the parent stays ` +
+                            `parked, waiting for this run; nothing hands it over later${item ? ', and the items after this one do not start' : ''}. ` +
+                            `End the parent with cancelRun('${parentRunId}') and start it again. If no such run is parked, the process ` +
+                            `that had it under way has stopped: only start it again.`,
+                    );
+                    return;
+                }
+                mapItem = await this.isMapItem(run, parentRunId);
+            } while (this.parentUnderWay(parentRunId));
             // A `map` child (ADR-0037 A2): hand the unit's output to the map
             // node + flag the completion, so on re-entry it records this item
             // and starts the next. A plain subflow child uses the 1:1 mapping.
-            const mapNode = (await this.isMapItem(run, parentRunId)) ? ctx?.$parentMapNode : undefined;
+            const mapNode = mapItem ? ctx?.$parentMapNode : undefined;
             const sig = typeof mapNode === 'string' && mapNode
                 // Engine-built: these ARE the reserved handoff keys, and this is
                 // the one writer allowed to set them (#3853 follow-up).
-                ? engineBuilt({ variables: { [`${mapNode}.$mapItemOutput`]: output ?? null, [`${mapNode}.$mapItemDone`]: true } }, run.runId)
+                ? engineBuilt(itemResultSignal(output, mapNode), run.runId)
                 : engineBuilt(this.buildSubflowResumeSignal(run.context, output), run.runId);
             carryChildEndingDelegation(sig, endingContext ?? run.context);
-            // A calling flow waits for the flow it called, so it is not taken
-            // past it without this result: the result waits for a resume of
-            // the parent that is under way here, and when that one does not
-            // finish in time the parent goes on waiting for this run.
-            const resuming = this.readResuming();
-            const deadline = Date.now() + PARENT_GATE_WAIT_MS;
-            // Asked again after each wait: another resume may have entered first.
-            while (!mapNode && resuming.has(parentRunId)) {
-                if (await settlesBefore(resuming.whenFree(parentRunId), deadline)) continue;
-                this.keepAdvance(run.runId);
-                this.logger.error(
-                    `[automation] subflow run '${run.runId}' completed, but a resume of its parent run '${parentRunId}' did ` +
-                        `not finish within ${PARENT_GATE_WAIT_MS} ms, so the result was not handed to it and the parent stays ` +
-                        `parked, waiting for this run; nothing hands it over later. End the parent with ` +
-                        `cancelRun('${parentRunId}') and start it again.`,
-                );
-                return;
-            }
             const parentRes = await this.engineResumeInternal(parentRunId, sig, false, summary, refusal, droppedFields);
+            // The parent was ended as it was asked, by the one that says why.
+            if (wasEndedByJudge(parentRes)) return;
             if (!parentRes.success) {
                 // #6499 — `parentRes.error` is the envelope field that carries
                 // a failing node's / driver's text VERBATIM (#5912 left it
@@ -299,7 +380,7 @@ export class SubflowBubbleModule {
                             `downstream, so no resume, timer or restart will move it again, while this child's ` +
                             `resumer (an approvals decision door, a wait timer) was told the resume SUCCEEDED and ` +
                             `nothing else reports the parent. Repair it with ` +
-                            `restoreConsumedSuspension('${parentRunId}') and re-issue the continuation. The ` +
+                            `restoreConsumedSuspension('${parentRunId}') and resume it with nothing: the result is kept with it. The ` +
                             `parent's failure envelope is in this record's meta.`,
                         undefined,
                         { error: parentRes.error ?? 'unknown error', parentRunId, status: parentRes.status },
@@ -369,11 +450,13 @@ export class SubflowBubbleModule {
      *   descendant is beyond repair promises a chain repair that cannot be
      *   completed, and an operator acting on that promise resumes the ancestor
      *   past a nested node whose child never ran.
+     * @param durableRecordAlreadyConsumed - `forgetSuspendedRun`'s own: the
+     *   delegation path has claimed this pause, so its stored row is gone.
      *
      * ⛔ The snapshot is taken BEFORE `forgetSuspendedRun`, from a `run` no
-     * traversal has touched: this seam is reached with the pause still live
-     * (the ancestor never resumed at all, or — on the delegation path — its
-     * own resume has not passed the consumption point yet), so `run.steps` is
+     * traversal has touched: this seam is reached with no node run since the
+     * pause (the ancestor never resumed at all, or — on the delegation path —
+     * its own resume took the pause only to fail it), so `run.steps` is
      * the pause's own step log and `run.variables` the pause's own scope. That
      * is why there is no {@link ConsumedSuspensionModule.cloneVariablesAtPause} here: the #15660
      * aliasing hazard is a FAILED ATTEMPT writing through a shared scope
@@ -383,6 +466,7 @@ export class SubflowBubbleModule {
         run: SuspendedRun,
         error: string,
         repairableDescendant?: string,
+        durableRecordAlreadyConsumed?: boolean,
     ): Promise<void> {
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof failSuspendedRun> = {
@@ -390,13 +474,17 @@ export class SubflowBubbleModule {
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
             recordLog: (...a) => this.recordLog(...a),
         };
-        return failSuspendedRun.call(host, run, error, repairableDescendant);
+        return failSuspendedRun.call(host, run, error, repairableDescendant, durableRecordAlreadyConsumed);
     }
 
     /**
      * Walk a failed run's `$parentRunId` chain and fail each suspended
      * ancestor (see {@link SubflowBubbleModule.failSuspendedRun}). Bounded so a corrupt context
      * can't loop forever.
+     *
+     * An ancestor still on its way to the pause that waits for the run below it
+     * is waited for ({@link SubflowBubbleModule.loadParkedAncestor}), with one
+     * deadline for the whole walk.
      *
      * [#15222] Each hop carries the run BELOW it, so every ancestor's pause is
      * journalled for as long as the thing under it is repairable — the leaf on
@@ -414,8 +502,9 @@ export class SubflowBubbleModule {
         strandedRunId?: string,
     ): Promise<void> {
         // The body lives in ./run-resume.ts (#25222).
+        const deadline = Date.now() + PARENT_GATE_WAIT_MS;
         const host: ThisParameterType<typeof failAncestors> = {
-            loadSuspendedRun: (...a) => this.loadSuspendedRun(...a),
+            loadParkedAncestor: (parentRunId, childRunId) => this.loadParkedAncestor(parentRunId, childRunId, deadline),
             failSuspendedRun: (...a) => this.failSuspendedRun(...a),
             consumedSuspensions: this.consumedSuspensions,
         };

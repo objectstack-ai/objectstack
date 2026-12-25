@@ -772,8 +772,16 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
     census: PMAIN,
     fate: 'column-drop',
     citation:
-      `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: the lifecycle sweeper's clock state, one row per ` +
-      'datastore, written by the sweep under the system context, never by organization',
+      `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: the periodic passes' clock state, one row per ` +
+      'clock and datastore, written by each pass under the system context, never by organization',
+  },
+  {
+    object: 'sys_write_receipt',
+    census: PMAIN,
+    fate: 'column-drop',
+    citation:
+      `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: whether a save was stored, written by the driver in the ` +
+      'transaction of the save, with the organization only inside the hash that is its id',
   },
   {
     object: 'sys_knowledge_sync_state',
@@ -831,6 +839,14 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
     citation:
       `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: one row per declared sharing rule, the rule version whose ` +
       'grants the background backfill completed, written under the system context, never by organization',
+  },
+  {
+    object: 'sys_sharing_rule_pass',
+    census: PMAIN,
+    fate: 'column-drop',
+    citation:
+      `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: one row per sharing rule, how far its whole recompute has ` +
+      'come, written under the system context, never by organization',
   },
   // #30959 (ruling record 6718345088, fork 1 (a)) — an identity-provider group
   // mapping is saved by the platform administrator for one SCIM connection and

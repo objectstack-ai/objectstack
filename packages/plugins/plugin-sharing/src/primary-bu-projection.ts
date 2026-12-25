@@ -17,13 +17,22 @@
  * It is a *projection*, not a second source of truth: `sys_business_unit_member`
  * still owns matrix / effective-dated membership.
  *
+ * A membership counts within its dates (`isUnitMembershipActive`,
+ * `@objectstack/core`), here as for every reader of the table: one that ended
+ * or has not begun is not the primary unit, and a person with no other primary
+ * membership has none (`null`), as if the row were deleted. A date that passes
+ * with no write is followed by `passed-date-recompute.ts`, through
+ * {@link reprojectPrimaryBu}.
+ *
  * Home: plugin-sharing — always loaded, owns the BU graph domain
  * (`BusinessUnitGraphService`), and already binds engine hooks on
  * `kernel:ready`. NOT plugin-org-scoping (that is multi-tenant-only; BU
  * membership is usable single-tenant too).
  */
 
+import { isUnitMembershipActive, storedHookRow, UNIT_MEMBERSHIP_DATE_COLUMNS } from '@objectstack/core';
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
+import { bindBusinessUnitMemberWriteRules } from './business-unit-member-write-rules.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
@@ -43,21 +52,59 @@ interface MinimalEngine {
   unregisterHooksByPackage(packageId: string): number;
   find(object: string, query?: any, options?: any): Promise<any[]>;
   update(object: string, data: any, options?: any): Promise<any>;
+  getSchema?(object: string): any;
+}
+
+/**
+ * Rows of one person's `is_primary` memberships read at once. Several are
+ * possible (the flag is not unique, and a person who moved keeps the ended
+ * row), a page of them is not.
+ */
+const PERSON_PRIMARY_ROWS = 1000;
+
+/**
+ * The unit of the person's `is_primary` membership that is within its dates now,
+ * the one with the lowest id when several are, or `null` when they have none.
+ */
+async function primaryUnitOf(engine: Pick<MinimalEngine, 'find'>, userId: string): Promise<string | null> {
+  const rows = await engine.find('sys_business_unit_member', {
+    where: { user_id: userId, is_primary: true },
+    fields: ['business_unit_id', ...UNIT_MEMBERSHIP_DATE_COLUMNS],
+    orderBy: [{ field: 'id', order: 'asc' }],
+    limit: PERSON_PRIMARY_ROWS,
+    context: SYSTEM_CTX,
+  });
+  const nowMs = Date.now();
+  return (rows ?? []).find((row) => isUnitMembershipActive(row, nowMs))?.business_unit_id ?? null;
+}
+
+/**
+ * Bring one person's `primary_business_unit_id` in step with their memberships,
+ * writing only when it differs: the pass over the people whose membership dates
+ * passed (`passed-date-recompute.ts`). Unlike the hooks' recompute, a read or
+ * write that fails throws, so that pass keeps the person for its next run.
+ */
+export async function reprojectPrimaryBu(engine: Pick<MinimalEngine, 'find' | 'update'>, userId: string): Promise<boolean> {
+  const buId = await primaryUnitOf(engine, userId);
+  const users = await engine.find('sys_user', {
+    where: { id: userId }, fields: ['id', 'primary_business_unit_id'], limit: 1, context: SYSTEM_CTX,
+  });
+  const user = users?.[0];
+  if (!user || (user.primary_business_unit_id || null) === buId) return false;
+  await engine.update('sys_user', { id: userId, primary_business_unit_id: buId }, { context: SYSTEM_CTX });
+  return true;
 }
 
 /** Recompute one user's primary_business_unit_id from their `is_primary` member
- * row (null when they have none). Idempotent. */
+ * row within its dates (null when they have none). Idempotent. Rows stored
+ * before the write rules (`business-unit-member-write-rules.ts`) can still hold
+ * several for one user: of those within their dates the lowest id is taken, the
+ * one {@link backfillPrimaryBu} takes too. */
 async function recompute(engine: MinimalEngine, userId: string, logger?: OptionalSharingLogger): Promise<void> {
   if (!userId) return;
   let buId: string | null = null;
   try {
-    const rows = await engine.find('sys_business_unit_member', {
-      where: { user_id: userId, is_primary: true },
-      fields: ['business_unit_id'],
-      limit: 1,
-      context: SYSTEM_CTX,
-    });
-    buId = rows?.[0]?.business_unit_id ?? null;
+    buId = await primaryUnitOf(engine, userId);
   } catch (err: any) {
     logger?.warn?.('[primary-bu] member lookup failed', { userId, error: err?.message });
     return;
@@ -69,12 +116,14 @@ async function recompute(engine: MinimalEngine, userId: string, logger?: Optiona
   }
 }
 
-/** Affected user_ids reachable from a member-write hook context. */
+/** Affected user_ids reachable from a member-write hook context: the row and
+ * its pre-image as stored, whatever an app's hook made of the two. */
 function collectUserIds(ctx: any): string[] {
   const ids = new Set<string>();
   const add = (v: unknown) => { if (v != null && v !== '') ids.add(String(v)); };
-  add(ctx?.result?.user_id);
-  add(ctx?.previous?.user_id);
+  const { result, previous } = storedHookRow(ctx) as { result: any; previous: any };
+  add(result?.user_id);
+  add(previous?.user_id);
   // `input.data` is the ONE key a write hook's payload arrives under — measured
   // and pinned by objectql's `hook-input-shape-contract.test.ts` ("insert carries
   // `data` — never `doc`", #5273). An `input.doc` alias limb sat below this read
@@ -91,9 +140,13 @@ function collectUserIds(ctx: any): string[] {
  * sharing-rule hooks, these run for **system-context writes too** — the
  * projection must stay correct regardless of who mutates membership (seeds,
  * HRIS sync, admin UI).
+ *
+ * The membership write rules are bound here with them: they are what keeps the
+ * flag this projection reads on one membership per person.
  */
 export function bindPrimaryBuHooks(engine: MinimalEngine, logger?: OptionalSharingLogger): void {
   if (typeof engine.registerHook !== 'function') return;
+  bindBusinessUnitMemberWriteRules(engine);
   if (typeof engine.unregisterHooksByPackage === 'function') {
     engine.unregisterHooksByPackage(PRIMARY_BU_HOOK_PACKAGE);
   }
@@ -156,9 +209,12 @@ const SCAN_NOT_APPLIED = 'so the boot backfill of sys_user.primary_business_unit
  */
 async function readPrimaryMemberships(engine: MinimalEngine, logger?: OptionalSharingLogger): Promise<any[] | null> {
   const rows: any[] = [];
+  const fields = ['id', 'user_id', 'business_unit_id', ...UNIT_MEMBERSHIP_DATE_COLUMNS];
+  // Injected, so a lean composition may register the object without it.
+  if (engine.getSchema?.('sys_business_unit_member')?.fields?.organization_id) fields.push('organization_id');
   const walk = keysetWalk<Record<string, unknown>>(
     (page) => engine.find('sys_business_unit_member', {
-      ...page, fields: ['id', 'user_id', 'business_unit_id'], context: SYSTEM_CTX,
+      ...page, fields, context: SYSTEM_CTX,
     }),
     { where: { is_primary: true }, pageSize: BACKFILL_PAGE_ROWS },
   );
@@ -187,6 +243,9 @@ async function readPrimaryMemberships(engine: MinimalEngine, logger?: OptionalSh
  * One-time boot reconcile: set every user's primary_business_unit_id from their
  * `is_primary` member row, so pre-existing memberships (seeds, prior data)
  * project even though their inserts pre-dated the hooks. Idempotent.
+ *
+ * A person whose `is_primary` memberships are all outside their dates is
+ * written `null`, so a value projected before a date passed is cleared here too.
  */
 export async function backfillPrimaryBu(
   engine: MinimalEngine,
@@ -194,6 +253,20 @@ export async function backfillPrimaryBu(
 ): Promise<{ updated: number; refused: number }> {
   const rows = await readPrimaryMemberships(engine, logger);
   if (rows === null) return { updated: 0, refused: 0 };
+  // One unit per person: the membership with the lowest id within its dates,
+  // `null` when none is. The walk reads in id order, so that is the first.
+  const nowMs = Date.now();
+  const units = new Map<string, string | null>();
+  const perOrganization = new Set<string>();
+  const several = new Set<string>();
+  for (const m of rows) {
+    if (!m?.user_id) continue;
+    const userId = String(m.user_id);
+    const key = JSON.stringify([userId, m.organization_id ?? null]);
+    if (perOrganization.has(key)) several.add(userId);
+    perOrganization.add(key);
+    if (!units.get(userId)) units.set(userId, isUnitMembershipActive(m, nowMs) ? m.business_unit_id ?? null : null);
+  }
   let updated = 0;
   // [#12981] Refused row writes are COUNTED, never swallowed. `catch { }` alone
   // made a backfill in which EVERY row was refused byte-identical to one with
@@ -203,14 +276,22 @@ export async function backfillPrimaryBu(
   // `permission-set-drift.ts` carried before #12970 repaired it, and it is
   // repaired here the same way.
   let refused = 0;
-  for (const m of rows ?? []) {
-    if (!m?.user_id) continue;
+  for (const [userId, unitId] of units) {
     try {
-      await engine.update('sys_user', { id: m.user_id, primary_business_unit_id: m.business_unit_id }, { context: SYSTEM_CTX });
+      await engine.update('sys_user', { id: userId, primary_business_unit_id: unitId }, { context: SYSTEM_CTX });
       updated++;
     } catch {
       refused++;
     }
+  }
+  if (several.size > 0) {
+    logger?.warn?.(
+      `[primary-bu] ${several.size} user(s) have more than one primary business unit in one organization, stored `
+        + 'before a person was held to one. Nothing was changed: each keeps the one with the lowest membership id, '
+        + 'among those within their dates, as sys_user.primary_business_unit_id. Turn on Primary Assignment on the '
+        + 'right membership of each; that turns it off on the others.',
+      { users: several.size, sample: [...several].slice(0, 20) },
+    );
   }
   // Before the counts, so an operator reads WHY the count is short in the same
   // place they read the count.
@@ -235,7 +316,7 @@ export async function backfillPrimaryBu(
         + 'for them. Nothing else fails, so this line is the only notice. The projection self-heals '
         + 'for a user on their next sys_business_unit_member write; a full repair is another boot '
         + 'once the sys_user write can land.',
-      { refused, updated, scanned: rows?.length ?? 0 },
+      { refused, updated, scanned: rows.length },
     );
   }
   if (updated > 0 || refused > 0) {

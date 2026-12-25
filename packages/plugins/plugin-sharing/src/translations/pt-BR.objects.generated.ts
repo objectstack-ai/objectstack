@@ -440,6 +440,33 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "Posição do rodízio de atribuição",
+    pluralLabel: "Posições do rodízio de atribuição",
+    description: "Em qual membro o rodízio de atribuição parou, para cada entrada de regra de atribuição.",
+    fields: {
+      rule: {
+        label: "Regra de atribuição",
+        help: "O nome da regra de atribuição."
+      },
+      rule_package: {
+        label: "App da regra de atribuição",
+        help: "O app de onde vem a regra de atribuição."
+      },
+      entry: {
+        label: "Entrada da regra",
+        help: "O nome da entrada da regra a que este rodízio pertence."
+      },
+      last_user_id: {
+        label: "Último usuário atribuído",
+        help: "O membro a quem esta entrada atribuiu um registro por último."
+      },
+      version: {
+        label: "Versão",
+        help: "Aumenta em um a cada atribuição; uma atribuição simultânea que leu um valor mais antigo é tentada de novo."
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "Sharing Rule Backfill",
     pluralLabel: "Sharing Rule Backfills",
@@ -456,6 +483,41 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       completed_at: {
         label: "Completed At",
         help: "When the backfill for this version completed."
+      }
+    }
+  },
+  sys_sharing_rule_pass: {
+    label: "Recálculo de regra de compartilhamento",
+    pluralLabel: "Recálculos de regras de compartilhamento",
+    description: "Indica se ainda falta um recálculo completo de cada regra de compartilhamento e até onde chegou um que foi interrompido.",
+    fields: {
+      rule: {
+        label: "Regra de compartilhamento",
+        help: "O ID da regra de compartilhamento armazenada, ou o nome da declarada."
+      },
+      owed: {
+        label: "Pendente",
+        help: "Indica se um recálculo completo da regra está em andamento, interrompido ou aguardando."
+      },
+      pass: {
+        label: "Passagem",
+        help: "A passagem que pode registrar aqui o seu progresso. Cada nova passagem, e cada gravação que exige uma, a substitui."
+      },
+      version: {
+        label: "Versão",
+        help: "O hash da regra para a qual este ponto foi alcançado. Um ponto alcançado para outra versão não é usado."
+      },
+      settled_through: {
+        label: "Processado até",
+        help: "O ID do último registro cujos acessos a passagem processou. Vazio quando ela começa pelo primeiro registro."
+      },
+      records_changed: {
+        label: "Registros alterados",
+        help: "Registros que mudaram durante a passagem até este ponto."
+      },
+      finished_at: {
+        label: "Concluído em",
+        help: "Quando o último recálculo completo da regra foi concluído."
       }
     }
   }

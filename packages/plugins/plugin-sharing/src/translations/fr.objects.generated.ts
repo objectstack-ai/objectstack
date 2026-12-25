@@ -440,6 +440,33 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "Position de l’attribution à tour de rôle",
+    pluralLabel: "Positions de l’attribution à tour de rôle",
+    description: "Le membre auquel l’attribution à tour de rôle s’est arrêtée, pour chaque entrée de règle d’attribution.",
+    fields: {
+      rule: {
+        label: "Règle d’attribution",
+        help: "Le nom de la règle d’attribution."
+      },
+      rule_package: {
+        label: "Application de la règle d’attribution",
+        help: "L’application d’où vient la règle d’attribution."
+      },
+      entry: {
+        label: "Entrée de la règle",
+        help: "Le nom de l’entrée de règle à laquelle appartient ce tour de rôle."
+      },
+      last_user_id: {
+        label: "Dernier utilisateur attribué",
+        help: "Le membre auquel cette entrée a attribué un enregistrement en dernier."
+      },
+      version: {
+        label: "Version",
+        help: "Augmente de un à chaque attribution ; une attribution simultanée qui a lu une valeur plus ancienne est retentée."
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "Sharing Rule Backfill",
     pluralLabel: "Sharing Rule Backfills",
@@ -456,6 +483,41 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       completed_at: {
         label: "Completed At",
         help: "When the backfill for this version completed."
+      }
+    }
+  },
+  sys_sharing_rule_pass: {
+    label: "Recalcul d’une règle de partage",
+    pluralLabel: "Recalculs des règles de partage",
+    description: "Indique si un recalcul complet de chaque règle de partage reste à faire, et jusqu’où un recalcul interrompu est allé.",
+    fields: {
+      rule: {
+        label: "Règle de partage",
+        help: "L’ID de la règle de partage enregistrée, ou le nom de la règle déclarée."
+      },
+      owed: {
+        label: "À recalculer",
+        help: "Indique si un recalcul complet de la règle est en cours, interrompu ou en attente."
+      },
+      pass: {
+        label: "Passage",
+        help: "Le passage qui peut inscrire ici sa progression. Chaque nouveau passage, et chaque écriture qui en demande un, le remplace."
+      },
+      version: {
+        label: "Version",
+        help: "Le hachage de la règle pour laquelle ce point a été atteint. Un point atteint pour une autre version n’est pas utilisé."
+      },
+      settled_through: {
+        label: "Traité jusqu’à",
+        help: "L’ID du dernier enregistrement dont le passage a traité les accès. Vide lorsqu’il commence au premier enregistrement."
+      },
+      records_changed: {
+        label: "Enregistrements modifiés",
+        help: "Les enregistrements modifiés pendant le passage, jusqu’à ce point."
+      },
+      finished_at: {
+        label: "Terminé le",
+        help: "La date du dernier recalcul complet terminé de la règle."
       }
     }
   }

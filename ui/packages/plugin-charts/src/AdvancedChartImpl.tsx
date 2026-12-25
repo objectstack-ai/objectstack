@@ -51,6 +51,8 @@ import {
   type LegendSwatch,
   ChartContainerConfig
 } from './ChartContainerImpl';
+import { CategoryAtPointer, type LocateCategory } from './CategoryAtPointer';
+import { fitRadarLabel, radarOuterRadius, RadarBoxReporter, type RadarBox } from './radarLabels';
 import { mapScatterClick, mapTreemapClick, mapSankeyClick } from './chartDrillEvents';
 import { formatterFor, compactTickFormatter, measureTickFormatter, sharedMeasureFormat, valueTickExponent, valueAxisTickCandidates, domainFor, ticksFor, plotsWholeNumbers, wholeNumberTickCount, RENDERABLE, SINGLE_VALUE_CHART_TYPES, TABULAR_CHART_TYPES, effectiveChartFamily, comboBaseFamily, placeYAxes, type DeclaredChartFamily, type NormalizedAxis, type NormalizedSeries, type ValueAxisSlot, type YAxisPlacement } from './normalizeChartSchema';
 import { buildCategoryRank, CHART_BUCKET_ID_KEY, chartRowBucketId, formatMonthBucketLabel, isRealCalendarDate, toDateInputValue, toDisplayDate, type ChartSegmentClickEvent } from '@object-ui/core';
@@ -75,6 +77,32 @@ const THEME_CHART_PALETTE: string[] = [
   'hsl(var(--chart-9))',
   'hsl(var(--chart-10))',
 ];
+
+/**
+ * recharts sorts a legend by its text unless told not to, so a priority donut
+ * drew Low, Medium, High, Urgent and listed High, Low, Medium, Urgent
+ * (objectstack#42846). `null` keeps the order the slices and series are drawn
+ * in, which is the declared option order wherever the field declares one.
+ */
+const LEGEND_IN_DRAWN_ORDER = null;
+
+/**
+ * The legend of a chart whose entries are its categories. The legend keys an
+ * entry by its name, and two slices can share one (two customers of one name):
+ * redrawn in another order, an entry with a repeated key is kept as a ghost or
+ * lost. Each repeat gets a key of its own through zero-width spaces, which draw
+ * nothing and are not read out.
+ */
+function PieLegendContent({ payload, ...props }: React.ComponentProps<typeof ChartLegendContent>) {
+  const repeats = new Map<string, number>();
+  const entries = payload?.map((item: { value?: unknown }) => {
+    const name = String(item.value ?? '');
+    const repeat = repeats.get(name) ?? 0;
+    repeats.set(name, repeat + 1);
+    return repeat === 0 ? item : { ...item, value: name + '\u200b'.repeat(repeat) };
+  });
+  return <ChartLegendContent {...props} payload={entries} />;
+}
 
 // Simple color map for Tailwind names (Mock - ideal would be computed styles)
 const TW_COLORS: Record<string, string> = {
@@ -207,6 +235,15 @@ const gestureIdOf = (value: unknown): unknown => {
   }
   return undefined;
 };
+
+/**
+ * Whether a chart-level callback was handed an event with a position in it.
+ * Its `currentTarget` is the chart's wrapper, which the position is relative to.
+ */
+function hasPointerPosition(event: unknown): event is React.MouseEvent<HTMLElement> {
+  const e = event as Partial<React.MouseEvent<HTMLElement>> | null | undefined;
+  return e != null && typeof e === 'object' && typeof e.clientX === 'number' && e.currentTarget != null;
+}
 
 /**
  * The gesture identity out of an ITEM handler's arguments, whose shape differs
@@ -478,6 +515,19 @@ const RECHARTS_TICK_SIZE = 6;
  */
 const AXIS_TICK_STYLE = { fill: 'hsl(var(--muted-foreground))' };
 
+/**
+ * Line and gap colours for the marks whose Recharts default is a literal.
+ * Undeclared, a grid, a radar's radius line and the mark behind the hovered
+ * category are drawn `#ccc` and a pie or funnel segment is stroked `#fff`,
+ * which are the brightest things on a dark theme's card. A segment's stroke
+ * reads as the gap between segments, so it is the surface the chart sits on.
+ */
+const GRID_STROKE = 'hsl(var(--border))';
+const SEGMENT_GAP_STROKE = 'hsl(var(--card))';
+/** The mark behind the hovered category: a filled band on a bar chart, a line on every other. */
+const HOVER_BAND = { fill: GRID_STROKE };
+const HOVER_LINE = { stroke: GRID_STROKE };
+
 /** The axis tick text's font size: `ChartContainer`'s `text-xs`. */
 const AXIS_TICK_FONT_PX = 12;
 
@@ -560,8 +610,8 @@ const CATEGORY_TICK_INSET_PX = RECHARTS_TICK_SIZE + 2;
 const PHONE_X_LABEL_MAX_CHARS = 8;
 
 /**
- * The x axis's category tick: recharts' own tick text, drawn from the axis's
- * `tickFormatter`, plus the full label (`fullLabel`) as a tooltip whenever the
+ * The category tick of the x axis and of a radar: recharts' own tick text, drawn
+ * from its `tickFormatter`, plus the full label (`fullLabel`) as a tooltip whenever the
  * formatter had to cut it, so a phone's "In Progr…" still names its bucket.
  */
 function TitledCategoryTick(props: any) {
@@ -2257,6 +2307,8 @@ function AdvancedChartImplInner({
     ...(description ? { role: 'img' as const, 'aria-label': description } : {}),
   };
   const [isMobile, setIsMobile] = React.useState(false);
+  // The box a radar is laid out in; `undefined` until it has a size.
+  const [radarBox, setRadarBox] = React.useState<RadarBox | undefined>(undefined);
 
   // objectui#13241 — the drawn width of the cartesian chart surface, so the x
   // axis rotates only labels that do not fit their band. `undefined` until a
@@ -2279,11 +2331,12 @@ function AdvancedChartImplInner({
   }, [chartSurface]);
 
   // Recharts' top-level onClick payload: { activeLabel, activeTooltipIndex, … }
-  // — `MouseHandlerDataParam`, which carries an INDEX into this chart's `data`
-  // and no row of its own. So the clicked bucket's row (and with it the
-  // objectui#4508 identity) is read out of OUR OWN array rather than out of the
-  // event: nothing in the payload can be stale or copied, because none of it
-  // came from recharts.
+  // — `MouseHandlerDataParam`, which names the chart's ACTIVE category and
+  // carries no row of its own. So the clicked bucket's row (and with it the
+  // objectui#4508 identity) is read out of OUR OWN array. WHICH row is not
+  // taken from that payload either: on a tap its active category is still the
+  // one tapped before, or none. A bar names its own row; every other click is
+  // placed by its position (`CategoryAtPointer`).
   //
   // The measure VALUE is read the same way, off that row — for the same reason,
   // and because the payload has no value either. (recharts 2 carried both in an
@@ -2319,8 +2372,12 @@ function AdvancedChartImplInner({
   //
   // It also has to be this way round for line and area, whose item handlers are
   // handed the curve's props and no datum: the mark knows its series and only
-  // the chart-level payload knows the category. Each contributes what it has.
-  const clickedMark = React.useRef<{ gesture: unknown; dataKey: string } | null>(null);
+  // the chart-level click knows the category. Each contributes what it has. A
+  // bar's handler is handed its datum, so a bar's record carries its row too.
+  const clickedMark = React.useRef<{ gesture: unknown; dataKey: string; row?: Record<string, any> } | null>(null);
+  const locateCategory = React.useRef<LocateCategory>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `data` is `rawData`, or a fresh empty array
+  const categoryAxisValues = React.useMemo(() => data.map(categories.keyOf), [rawData, categories]);
 
   const handleMarkClick = React.useCallback(
     (s: NormalizedSeries) => (...args: unknown[]) => {
@@ -2331,9 +2388,15 @@ function AdvancedChartImplInner({
       // its key is its own label — and `''` is falsy, so any truthiness test on
       // the way out would send `series: undefined` and hand that bar's click to
       // whichever group an absent key happens to coerce to.
-      clickedMark.current = { gesture, dataKey: String(s.dataKey) };
+      const datum = (args[0] as { payload?: unknown } | null | undefined)?.payload;
+      clickedMark.current = {
+        gesture,
+        dataKey: String(s.dataKey),
+        row: data.find((row) => row === datum),
+      };
     },
-    [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `data` is `rawData`, or a fresh empty array
+    [rawData],
   );
 
   const markClickProps = onChartClick
@@ -2357,14 +2420,14 @@ function AdvancedChartImplInner({
   // and the two branches disagree about reachability alone.
   const emitCartesianClick = React.useCallback((payload: any, event: any, requireMark: boolean) => {
     if (!onChartClick || !payload) return;
-    // A click with no active tick (the plot margins, an axis label) reports a
-    // NULL index, not an absent one — and `Number(null)` is 0, which would
-    // resolve to bucket ZERO and drill the wrong bucket. Only a real index
-    // selects a row.
-    const rawIdx = payload.activeTooltipIndex ?? payload.activeIndex;
-    const idx = rawIdx == null ? Number.NaN : Number(rawIdx);
-    const row = categories.rowOf(payload.activeLabel)
-      ?? (Number.isInteger(idx) && idx >= 0 ? data[idx] : undefined);
+    const rowAt = (index: number | undefined) => (index === undefined ? undefined : data[index]);
+    const activeRowOf = (active: any) => {
+      // No active tick is a NULL index, not an absent one — and `Number(null)`
+      // is 0, which would resolve to bucket ZERO and drill the wrong bucket.
+      const rawIdx = active.activeTooltipIndex ?? active.activeIndex;
+      const idx = rawIdx == null ? Number.NaN : Number(rawIdx);
+      return categories.rowOf(active.activeLabel) ?? rowAt(Number.isInteger(idx) && idx >= 0 ? idx : undefined);
+    };
     // The mark handler runs first and only for THIS gesture; anything left over
     // from a click that never reached here belongs to a different DOM event and
     // can never be adopted by this one.
@@ -2375,11 +2438,17 @@ function AdvancedChartImplInner({
     // The record is cleared above whether or not it is used, so a combo's
     // silent surface click cannot leave a stale series behind for the next one.
     if (requireMark && !onMark) return;
+    // The bar's own row, else the category under the click. A click over no
+    // category (the plot margins, an axis label) names none, whatever category
+    // the chart still has active: another bar's records are worse than nothing.
+    // Only a payload that comes with no position is read for its active one.
+    const row = (onMark ? mark.row : undefined)
+      ?? (hasPointerPosition(event) ? rowAt(locateCategory.current?.(event)) : activeRowOf(payload));
     const clickedKey = onMark
-      ? mark!.dataKey
+      ? mark.dataKey
       : resolveClickedSeriesKey(payload.activeDataKey, series);
     const cell = clickedKey != null && row ? (row as Record<string, any>)[clickedKey] : undefined;
-    const label = categoryLabelOf(payload.activeLabel);
+    const label = row?.[xAxisKey];
     onChartClick({
       category: label != null ? String(label) : undefined,
       categoryId: chartRowBucketId(row),
@@ -2389,7 +2458,7 @@ function AdvancedChartImplInner({
       seriesLabel: seriesLabelForKey(clickedKey, series),
       value: typeof cell === 'number' ? cell : undefined,
     });
-  }, [onChartClick, data, series, categories, categoryLabelOf]);
+  }, [onChartClick, data, series, categories, xAxisKey]);
 
   const handleCartesianClick = React.useCallback((payload: any, event?: any) => {
     emitCartesianClick(payload, event, false);
@@ -2838,6 +2907,7 @@ function AdvancedChartImplInner({
   const gridProps = {
     vertical: xAxisSpec?.showGridLines === true,
     horizontal: showYGrid,
+    stroke: GRID_STROKE,
   };
 
   // Spec `xAxis.position` — which side the category axis sits on, or the side
@@ -3110,6 +3180,7 @@ function AdvancedChartImplInner({
             dataKey={pieDataKey}
             nameKey={xAxisKey || 'name'}
             innerRadius={innerRadius}
+            stroke={SEGMENT_GAP_STROKE}
             strokeWidth={5}
             paddingAngle={2}
             outerRadius="85%"
@@ -3127,7 +3198,8 @@ function AdvancedChartImplInner({
             <ChartLegend
               verticalAlign="bottom"
               wrapperStyle={{ fontSize: isMobile ? '11px' : '12px', paddingTop: '8px' }}
-              content={<ChartLegendContent nameKey={xAxisKey} className="flex-wrap" />}
+              itemSorter={LEGEND_IN_DRAWN_ORDER}
+              content={<PieLegendContent nameKey={xAxisKey} className="flex-wrap" />}
             />
           ) : null}
         </PieChart>
@@ -3210,6 +3282,7 @@ function AdvancedChartImplInner({
             dataKey={dataKey}
             data={funnelData}
             nameKey={xAxisKey}
+            stroke={SEGMENT_GAP_STROKE}
             {...animProps}
             {...funnelClickProps}
           >
@@ -3256,8 +3329,8 @@ function AdvancedChartImplInner({
           note={
             cells.omitted.length > 0 ? (
               <>
-                {cells.omitted.map((c) => (
-                  <React.Fragment key={c.label}>{unsizedRowsNote(c.shown, c.total, c.label)}</React.Fragment>
+                {cells.omitted.map((c, index) => (
+                  <React.Fragment key={index}>{unsizedRowsNote(c.shown, c.total, c.label)}</React.Fragment>
                 ))}
               </>
             ) : null
@@ -3341,8 +3414,8 @@ function AdvancedChartImplInner({
           note={
             flows.omitted.length > 0 ? (
               <>
-                {flows.omitted.map((c) => (
-                  <SankeyOmittedRowsNote key={c.label} shown={c.shown} total={c.total} dataKey={c.label} />
+                {flows.omitted.map((c, index) => (
+                  <SankeyOmittedRowsNote key={index} shown={c.shown} total={c.total} dataKey={c.label} />
                 ))}
               </>
             ) : null
@@ -3495,16 +3568,41 @@ function AdvancedChartImplInner({
     );
   }
 
+  // Recharts keeps its marks in the order they were first added, so a chart
+  // that stays mounted while a refresh brings a new series draws that series
+  // last, in its bars and in its legend, whatever the declared order says
+  // (objectstack#42846). Keyed by the ordered series, the chart is rebuilt when
+  // a series joins, leaves or moves, and only then: new values for the same
+  // series keep the mounted chart.
+  const seriesOrderKey = JSON.stringify(series.map((s: any) => String(s.dataKey)));
+
   // Radar chart
   if (chartType === 'radar') {
+    const spokeLabelOf = (axisValue: any) => String(categoryLabelOf(axisValue) ?? '');
+    const outerRadius = radarBox && radarOuterRadius(radarBox, data.map((row) => String(row?.[xAxisKey] ?? '')), estimateLabelWidthPx);
     return (
       <ChartContainer config={config} className={className} {...containerProps}>
-        <RadarChart data={data}>
-          <PolarGrid />
-          <PolarAngleAxis dataKey={categoryAxisKey} tick={AXIS_TICK_STYLE} {...(categories.repeats ? { tickFormatter: categoryLabelOf } : {})} />
-          <PolarRadiusAxis tick={AXIS_TICK_STYLE} />
-          <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} />
+        <RadarChart key={seriesOrderKey} data={data} {...(outerRadius != null ? { outerRadius } : {})}>
+          <RadarBoxReporter onBox={setRadarBox} />
+          <PolarGrid stroke={GRID_STROKE} />
+          <PolarAngleAxis
+            dataKey={categoryAxisKey}
+            tick={(tickProps: any) => (
+              <TitledCategoryTick
+                {...tickProps}
+                className="recharts-polar-angle-axis-tick-value"
+                fullLabel={spokeLabelOf}
+                tickFormatter={(value: any) => {
+                  const label = spokeLabelOf(value);
+                  return radarBox ? fitRadarLabel(label, tickProps.payload.coordinate, radarBox, outerRadius, estimateLabelWidthPx) : label;
+                }}
+              />
+            )}
+          />
+          <PolarRadiusAxis tick={AXIS_TICK_STYLE} axisLine={{ stroke: GRID_STROKE }} />
+          <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} />} />
           <ChartLegend
+            itemSorter={LEGEND_IN_DRAWN_ORDER}
             content={<ChartLegendContent />}
             {...(isMobile && { verticalAlign: "bottom", wrapperStyle: { fontSize: '11px', paddingTop: '8px' } })}
           />
@@ -3662,7 +3760,7 @@ function AdvancedChartImplInner({
               prop sitting here. Variable-area marks remain possible — they need
               a `dataKey` and a schema key to feed it, which is a new capability
               and its own card, not a prop restored here (objectui#9681). */}
-          <ChartTooltip content={<ChartTooltipContent />} />
+          <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent />} />
           {/* `nameKey` is REQUIRED here, for a reason unique to scatter
               (objectui#7248). `ChartLegendContent` resolves a label as
               `config[nameKey || item.dataKey || 'value']`, and a `<Scatter>`
@@ -3729,7 +3827,8 @@ function AdvancedChartImplInner({
             happens at chart level because that is the only place the CATEGORY
             is known — a line/area item handler is handed the curve's props and
             no datum. */}
-        <ComposedChart ref={setChartSurface} data={data} {...(showDataLabels ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...comboClickProps}>
+        <ComposedChart key={seriesOrderKey} ref={setChartSurface} data={data} {...(showDataLabels ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...comboClickProps}>
+          {onChartClick ? <CategoryAtPointer locateRef={locateCategory} axisValues={categoryAxisValues} categoriesRunDown={false} /> : null}
           <CartesianGrid {...gridProps} {...valueAxisIdFor(valueAxesHaveIds, categoriesRunDown)} />
           <XAxis dataKey={categoryAxisKey} {...xAxisCommonProps} />
           {/* A combo always draws both value axes (an authored combo binds an
@@ -3739,9 +3838,10 @@ function AdvancedChartImplInner({
               only, and its title is not drawn on both sides (objectui#10654). */}
           <YAxis yAxisId="left" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={leftYTickFormatter} width={leftYAxisWidth} {...yAxisSpecProps(leftY, 'left')} />
           <YAxis yAxisId="right" orientation="right" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={rightYTickFormatter} width={rightYAxisWidth} {...yAxisSpecProps(rightY, 'right')} />
-          {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
+          {tooltipsEnabled ? <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
           {legendVisible ? (
             <ChartLegend
+              itemSorter={LEGEND_IN_DRAWN_ORDER}
               content={<ChartLegendContent />}
               {...(isMobile && { verticalAlign: "bottom", wrapperStyle: { fontSize: '11px', paddingTop: '8px' } })}
             />
@@ -3853,7 +3953,8 @@ function AdvancedChartImplInner({
     <ChartFrame title={title} subtitle={subtitle}>
     <ChartFootnote note={joinNotes(xPositionNote, yPositionNote)}>
     <ChartContainer config={config} className={className} {...containerProps}>
-      <ChartComponent ref={setChartSurface} data={data} layout={isHorizontal ? 'vertical' : 'horizontal'} {...(showDataLabels && !isHorizontal ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...cartesianClickProps}>
+      <ChartComponent key={seriesOrderKey} ref={setChartSurface} data={data} layout={isHorizontal ? 'vertical' : 'horizontal'} {...(showDataLabels && !isHorizontal ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...cartesianClickProps}>
+        {onChartClick ? <CategoryAtPointer locateRef={locateCategory} axisValues={categoryAxisValues} categoriesRunDown={isHorizontal} /> : null}
         <defs>
           {gradColors.map((c) => (
             <React.Fragment key={gslug(c)}>
@@ -3966,9 +4067,10 @@ function AdvancedChartImplInner({
             )}
           </>
         )}
-        {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
+        {tooltipsEnabled ? <ChartTooltip cursor={chartType === 'bar' || chartType === 'horizontal-bar' ? HOVER_BAND : HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
         {legendVisible ? (
           <ChartLegend
+            itemSorter={LEGEND_IN_DRAWN_ORDER}
             content={<ChartLegendContent swatches={legendSwatches} />}
             {...(isMobile && { verticalAlign: "bottom", wrapperStyle: { fontSize: '11px', paddingTop: '8px' } })}
           />

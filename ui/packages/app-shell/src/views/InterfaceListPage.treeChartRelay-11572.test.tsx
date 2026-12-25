@@ -49,6 +49,7 @@ vi.mock('react-router-dom', () => ({
   useSearchParams: () => [new URLSearchParams(), vi.fn()],
   useNavigate: () => vi.fn(),
   useParams: () => ({}),
+  useHref: (to: string) => to,
 }));
 
 vi.mock('@object-ui/i18n', async (importOriginal) => {
@@ -85,6 +86,9 @@ vi.mock('@object-ui/react', async (importOriginal) => {
   };
 });
 
+// Reached through an `import()` inside a function body: the first load is paid
+// at collection, never inside a case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { InterfaceListPage } from './InterfaceListPage';
 
 const OBJECT_NAME = 'duly_task';

@@ -19,9 +19,11 @@
  *  - On a read-only base: nothing until Customize is pressed. The first saved
  *    edit asks the ensure door for the base's pair (`<base>.custom`) and
  *    writes the pair's draft, declaring `overrides: { package, basedOn }`
- *    (`overrideDraftBody`). Publish is the Studio header's, on the pair's
- *    drafts. "Restore package original" deletes the pair's draft and row.
+ *    (`overrideDraftBody`). "Restore package original" deletes the pair's draft and row.
  *    These are N-17's controls (`StudioCustomizeControls.tsx`), reused.
+ *
+ * A pending draft, on either, is published or discarded here
+ * (`StudioItemDraftStrip.tsx`), that one item and member alone.
  *
  * ## One member at a time
  *
@@ -60,12 +62,34 @@
  * type's registered inspector. The canvas stands first and wider, with a
  * Design / Preview switch. A page made from source has no blocks: its source
  * is the settings form's field, and the other pane is the live result alone.
+ *
+ * ## A part selected in the settings (objectstack#44476)
+ *
+ * The settings hand on a selection too, for every type that registers an
+ * inspector of its parts: a click on a view's column opens the column's panel
+ * in the settings' place, a dashboard's component its own. Closing the panel
+ * comes back to the settings. Before Customize the panel shows the values and
+ * takes none; a page's canvas takes no selection then. Beside the settings the
+ * preview of these types stays a rendering, no canvas. Settings left broken
+ * for a panel hold the save until they are open again and report themselves.
+ *
+ * ## The names, in the session's language (objectstack#43802)
+ *
+ * The buffer is the item as stored. For a read-only base's item the settings,
+ * the canvas and the preview are handed that document with the names readers
+ * of the session's language see (`itemTextBuffer.ts`), and a name typed in
+ * another language than the source language is saved as a draft of that
+ * language's translation in the pair (`useItemTexts.ts`), never as the stored
+ * text every other language reads. The Source tab shows the stored document.
+ * A column's label is not one of these names: no translation holds it, so it
+ * is stored as typed and read in every language.
  */
 
 import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { cn } from '@object-ui/components';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { extractDraftBody, formatMetadataError } from '@object-ui/data-objectstack';
 import { Eye, Link2, Lock, MousePointer2 } from 'lucide-react';
 import { SchemaForm } from '../metadata-admin/SchemaForm.js';
@@ -77,7 +101,7 @@ import { SourcePageEditor } from '../metadata-admin/previews/SourcePageEditor.js
 import { useRegisteredMetadataDefaultInspector } from '../metadata-admin/default-inspector-registry.js';
 import { useReferencesScan, type ReferencesState } from '../item-tools/ReferencesPanel.js';
 import { useMetadataClient, useMetadataTypes } from '../metadata-admin/useMetadata.js';
-import { readDraftForSave, useDraftSaveGuard } from '../metadata-admin/DraftConflictDialog.js';
+import { loadDraftPinSchemas, readDraftForSave, useDraftSaveGuard } from '../metadata-admin/DraftConflictDialog.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from '../metadata-admin/i18n.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import { plainRefusal, type StudioRefusal } from './metadataError.js';
@@ -92,8 +116,13 @@ import {
   type CustomizeBlock,
 } from './StudioCustomizeControls.js';
 import type { StudioBaseCustomization } from './StudioDesignSurface.js';
+import { removeItemTexts } from '../itemTextTranslation.js';
+import { isTextItemType } from '../itemTextSlots.js';
+import { loadItemTexts, useItemTexts } from './useItemTexts.js';
 import { StudioTranslationTable } from './StudioTranslationTable.js';
 import { readAuthoredDraft } from './authoredDraft.js';
+import { publishedPinOfLayers } from './studioSaveBar.js';
+import { useStudioItemDraft, type ItemDrafts, type ItemSaveOutcome } from './StudioItemDraftStrip.js';
 import { ResourceDetailHeader } from '../metadata-admin/ResourceDetailHeader.js';
 import { ItemToolTabPanel, ItemToolTabStrip, offeredItemToolTabs, useItemToolTab } from '../item-tools/ItemToolTabs.js';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
@@ -136,7 +165,7 @@ function pageSurfaceOf(draft: Record<string, unknown>): 'blocks' | 'config' | 's
   return draft.kind === 'html' || draft.kind === 'react' ? 'source' : 'blocks';
 }
 
-/** The stored text of the page block a canvas selection names, or `undefined` when the draft has none there. */
+/** The stored text of the page block or view column a selection names, or `undefined` when the draft has none there. */
 function selectedBlockText(draft: Record<string, unknown>, selection: MetadataSelection): string | undefined {
   const slots = draft.slots as Record<string, unknown> | undefined;
   const path = selection.id
@@ -191,12 +220,17 @@ function PageCanvasModeSwitch({
   );
 }
 
-/** The referring items of a references read, one per item: a dashboard binding it twice is one dashboard. */
+/**
+ * The referring items of a references read, one per item: a dashboard binding
+ * it twice is one dashboard. A translation names the item and shows nothing of
+ * its own, so it is none of them (objectstack#43802).
+ */
 function referringItems(state: ReferencesState): Array<{ type: string; name: string; label: string }> {
   if (state.status !== 'loaded') return [];
   const seen = new Set<string>();
   const out: Array<{ type: string; name: string; label: string }> = [];
   for (const ref of state.items) {
+    if (ref.fromType === 'translation') continue;
     const key = `${ref.fromType}/${ref.fromName}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -335,6 +369,7 @@ export function StudioBundleItemEditor({
   publishRefusal = null,
 }: StudioBundleItemEditorProps): React.ReactElement {
   const locale = useMetadataLocale();
+  const navigate = useNavigate();
   const client = useMetadataClient();
   const { entries } = useMetadataTypes(client);
   const entry = entries.find((e) => e.type === type);
@@ -362,14 +397,16 @@ export function StudioBundleItemEditor({
   const [blocking, setBlocking] = React.useState(0);
   const memberScope = React.useMemo(() => (member ? { member } : {}), [member]);
   const target = JSON.stringify([packageId, type, name, member ?? '']);
-  // objectstack#43590 — the block selected on a page's canvas, for the item it was selected on.
-  const RegisteredInspector = useRegisteredMetadataInspector(type);
-  const BlockInspector = type === 'page' && Preview ? RegisteredInspector : undefined;
+  // The part selected, for the item it was selected on: a block on a page's
+  // canvas (objectstack#43590), a column or a component in the settings (objectstack#44476).
+  const PartInspector = useRegisteredMetadataInspector(type);
   const [picked, setPicked] = React.useState<{ target: string; selection: MetadataSelection } | null>(null);
   const [previewOnly, setPreviewOnly] = React.useState(false);
   // A block left while its inspector reported it broken holds the save for as
   // long as the draft carries that same block text, wherever it is moved to.
   const [heldBlocks, setHeldBlocks] = React.useState<Array<{ selection: MetadataSelection; text: string }>>([]);
+  // The settings were left broken for the part now open: only they can report themselves whole again.
+  const [settingsLeftBroken, setSettingsLeftBroken] = React.useState(false);
 
   // The customization as last handed down, read by the load and the saves, so
   // the pair the ensure door answers mid-edit never reloads the buffer.
@@ -382,6 +419,7 @@ export function StudioBundleItemEditor({
   const [draft, setDraft] = React.useState<Record<string, unknown>>({});
   const [loadedFor, setLoadedFor] = React.useState('');
   const [hasDraft, setHasDraft] = React.useState(false);
+  const [neverPublished, setNeverPublished] = React.useState(false);
   const [dirty, setDirty] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [restoring, setRestoring] = React.useState(false);
@@ -397,9 +435,20 @@ export function StudioBundleItemEditor({
   const reload = React.useCallback(() => setReloadNonce((n) => n + 1), []);
   const guard = useDraftSaveGuard(client, reload);
   // Stable for the editor's life: the guard's own members.
-  const { recordRead, forget } = guard;
-  // The package the buffer's draft read was asked at: the address its pin describes.
-  const readAtRef = React.useRef<string | null>(null);
+  const { recordRead, recordPublished, forget } = guard;
+  const texts = useItemTexts({ type, stored: draft, guard, locale });
+  const { install: installTexts, patch: patchShown, replace: replaceStored, save: saveTexts } = texts;
+  // The language the texts are read in follows the session's once no edit is waiting to be saved.
+  const { language: sessionLanguage } = useObjectTranslation();
+  const [textLanguage, setTextLanguage] = React.useState(sessionLanguage);
+  React.useEffect(() => {
+    if (!dirty && !saving) setTextLanguage(sessionLanguage);
+  }, [sessionLanguage, dirty, saving]);
+  // What the last load opened, one object per load: a save started on it writes
+  // here and not on the item opened next. `packageId`: where the buffer's draft
+  // read was asked, the address its pin describes. `stored`: the document as
+  // last read or saved, which a save of names alone leaves as it is.
+  const openedRef = React.useRef<ItemDrafts & { stored: string }>({ packageId: null, item: false, beside: null, stored: '' });
 
   React.useEffect(() => {
     let cancelled = false;
@@ -419,6 +468,7 @@ export function StudioBundleItemEditor({
       // nothing is shown to edit and the autosave has nothing to send.
       if ('refused' in draftRead) {
         setDraft({});
+        installTexts(null);
         setLoadedFor('');
         setHasDraft(true);
         setDirty(false);
@@ -435,6 +485,7 @@ export function StudioBundleItemEditor({
       if (cancelled) return;
       if (authored?.kind === 'unserved') {
         setDraft({});
+        installTexts(null);
         setLoadedFor('');
         setHasDraft(true);
         setDirty(false);
@@ -449,14 +500,54 @@ export function StudioBundleItemEditor({
         ? null
         : await client.layered<Record<string, unknown>>(type, name, { packageId, ...memberScope });
       if (cancelled) return;
+      // The published version at the address the item's own publish writes:
+      // what a Publish of this buffer is pinned to. A read that fails pins nothing.
+      const layAtDraft =
+        lay && readAt === packageId
+          ? lay
+          : readAt
+            ? await client.layered(type, name, { packageId: readAt, ...memberScope }).catch(() => undefined)
+            : undefined;
+      const publishedPin = layAtDraft ? publishedPinOfLayers(await loadDraftPinSchemas(), layAtDraft) : null;
+      if (cancelled) return;
       const baseline = (lay?.effective ?? lay?.code ?? {}) as Record<string, unknown>;
+      // objectstack#43802 — a base's names, as this language reads them. The
+      // published document beside a pending draft is what was translated.
+      let names: Awaited<ReturnType<typeof loadItemTexts>> = null;
+      if (custom && textLanguage && isTextItemType(type)) {
+        const published = body
+          ? await client.layered<Record<string, unknown>>(type, name, { packageId }).catch(() => null)
+          : lay;
+        names = await loadItemTexts(client, {
+          type,
+          name,
+          packageId,
+          pair: custom.pairId,
+          language: textLanguage,
+          stored: body ?? baseline,
+          published: (published?.effective ?? published?.code ?? null) as Record<string, unknown> | null,
+        });
+        if (cancelled) return;
+      }
       setDraft(body ?? baseline);
       setLoadedFor(target);
-      setHasDraft(!!body);
+      setHasDraft(!!body || !!names?.drafted);
       setDirty(false);
-      if (readAt) recordRead(type, name, readAt, draftRead.pin);
-      else forget();
-      readAtRef.current = readAt;
+      // A read-only base's own version stays behind its pair's draft.
+      setNeverPublished(
+        !readOnly && !!layAtDraft && layAtDraft.code == null && layAtDraft.overlay == null && layAtDraft.effective == null,
+      );
+      if (readAt) {
+        recordRead(type, name, readAt, draftRead.pin);
+        recordPublished(type, name, readAt, publishedPin);
+      } else forget();
+      installTexts(names);
+      openedRef.current = {
+        packageId: readAt,
+        item: !!body,
+        beside: names?.drafted ? { type: 'translation', name: names.item.name } : null,
+        stored: JSON.stringify(body ?? baseline),
+      };
     })().catch((e: unknown) => {
       if (!cancelled) setLoadError(plainRefusal(e));
     });
@@ -476,7 +567,10 @@ export function StudioBundleItemEditor({
     publishNonce,
     reloadNonce,
     recordRead,
+    recordPublished,
     forget,
+    installTexts,
+    textLanguage,
   ]);
 
   // Customize (N-17): the served declaration, the button's block and its press.
@@ -516,7 +610,8 @@ export function StudioBundleItemEditor({
   }, []);
 
   const doSave = React.useCallback(
-    async (sent: DraftSend) => {
+    async (sent: DraftSend): Promise<ItemSaveOutcome> => {
+      const opened = openedRef.current;
       setSaving(true);
       setError(null);
       try {
@@ -525,50 +620,78 @@ export function StudioBundleItemEditor({
         let entering = false;
         if (readOnly) {
           const custom = customizationRef.current;
-          if (!custom) return;
+          if (!custom) return 'stopped';
           let pair: string;
           try {
             pair = await pairFor(custom);
           } catch (e) {
             setError(plainRefusal(e));
-            return;
+            return 'stopped';
           }
           const declared = await overrideDraftBody(draft, custom.base, custom.basedOn);
           if (declared === null) {
             setError({ message: tFormat('engine.studio.customize.noVersion', locale, { package: custom.baseLabel }) });
-            return;
+            return 'stopped';
           }
           // Read at another package (the base, before its pair was listed):
           // the pair is taken to hold no draft of this member, so one there is
           // a conflict the author is asked about, never overwritten.
-          if (readAtRef.current !== pair) {
+          if (opened.packageId !== pair) {
             recordRead(type, name, pair, { ifNoneMatch: '*' });
-            readAtRef.current = pair;
+            recordPublished(type, name, pair, { ifNoneMatch: '*' });
+            opened.packageId = pair;
           }
           entering = !inPairRef.current;
           at = pair;
           body = declared;
+          // objectstack#43802 — first the names typed in this language, so a
+          // refused save never leaves the document ahead of them. A save of
+          // names alone still writes an item not customized yet: its
+          // declaration is what marks it, and Restore hangs on the mark.
+          const named = await saveTexts(pair);
+          if (named === 'reloaded') return 'stopped';
+          if (named) {
+            opened.beside = { type: 'translation', name: named.name };
+            if (openedRef.current === opened) setHasDraft(true);
+            onDraftSaved?.({ type: 'translation', name: named.name });
+          }
+          if (!entering && JSON.stringify(draft) === opened.stored) {
+            const unmoved = sent.unmoved();
+            if (unmoved) setDirty(false);
+            return unmoved ? 'clean' : 'moved';
+          }
         }
         const outcome = await guard.save(type, name, body, { mode: 'draft', packageId: at, surface: 'studio' });
-        if (outcome === 'reloaded') return;
+        if (outcome === 'reloaded') return 'stopped';
+        opened.stored = JSON.stringify(draft);
+        opened.item = true;
         // The badge reads the declaration the server now serves.
         if (entering) setServedNonce((n) => n + 1);
-        setHasDraft(true);
-        if (sent.unmoved()) setDirty(false);
+        if (openedRef.current === opened) setHasDraft(true);
+        const unmoved = sent.unmoved();
+        if (unmoved) setDirty(false);
         onDraftSaved?.({ type, name });
+        return unmoved ? 'clean' : 'moved';
       } catch (e) {
         setError(plainRefusal(e));
+        return 'stopped';
       } finally {
         setSaving(false);
       }
     },
-    [draft, guard, locale, name, onDraftSaved, packageId, pairFor, readOnly, recordRead, type],
+    [draft, guard, locale, name, onDraftSaved, packageId, pairFor, readOnly, recordPublished, recordRead, saveTexts, type],
   );
-  const selection = editable && BlockInspector && picked?.target === target ? picked.selection : null;
+  const pickedPart = PartInspector && picked?.target === target ? picked.selection : null;
+  const partShown =
+    pickedPart !== null &&
+    (type === 'page' ? editable : pickedPart.kind !== 'column' || selectedBlockText(draft, pickedPart) !== undefined);
+  const selection = partShown ? pickedPart : null;
   const draftText = heldBlocks.length > 0 ? JSON.stringify(draft) : '';
   const heldBlock = heldBlocks.find((held) => draftText.includes(held.text)) ?? null;
+  const heldSettings = settingsLeftBroken && selection !== null;
   const onSelectionChange = (next: MetadataSelection | null) => {
     if (next?.kind === selection?.kind && next?.id === selection?.id) return;
+    if (!selection) setSettingsLeftBroken(blocking > 0);
     const text = selection && blocking > 0 ? selectedBlockText(draft, selection) : undefined;
     if (selection && text !== undefined) {
       setHeldBlocks((prev) => [...prev.filter((held) => held.text !== text), { selection, text }]);
@@ -577,18 +700,63 @@ export function StudioBundleItemEditor({
     setBlocking(0);
     setPicked(next ? { target, selection: next } : null);
   };
-  useDraftAutoSave({
+  const label = (typeof texts.shown.label === 'string' && texts.shown.label) || name;
+  const held = blocking > 0 || heldBlock !== null || heldSettings;
+  /** The page's own marks (a selection, a held block) belong to the version left behind. */
+  const leaveVersion = () => {
+    setAsked(false);
+    setDirty(false);
+    if (PartInspector) {
+      setPicked(null);
+      setPreviewOnly(false);
+      setHeldBlocks([]);
+      setBlocking(0);
+    }
+    setServedNonce((n) => n + 1);
+    reload();
+  };
+  const snapshot = texts.unsaved.length > 0 ? { draft, names: texts.unsaved } : draft;
+  const itemDraft = useStudioItemDraft({
+    client,
+    guard,
+    target,
+    type,
+    name,
+    member,
+    label,
+    locale,
+    neverPublished,
+    drafts: () => openedRef.current,
+    bodyOf: () => savedBody(draft),
+    saveNow: async () => {
+      if (!dirty) return 'clean';
+      const claim = autosave.sending(snapshot);
+      return claim ? doSave(claim) : 'stopped';
+    },
+    onPublished: () => {
+      setHasDraft(false);
+      setNeverPublished(false);
+      setServedNonce((n) => n + 1);
+    },
+    onDiscarded: () => {
+      // Never published, the discard deleted the item: back to its list.
+      if (neverPublished) navigate(`${basePath}/${encodeURIComponent(type)}?${new URLSearchParams({ package: packageId })}`);
+      else leaveVersion();
+    },
+  });
+  const autosave = useDraftAutoSave({
     target,
     loadedFor,
     dirty,
-    blocked: !editable || restoring || blocking > 0 || heldBlock !== null,
-    snapshot: draft,
-    save: doSave,
+    blocked: !editable || restoring || held || itemDraft.acting,
+    snapshot,
+    save: async (sent) => {
+      await itemDraft.track(doSave(sent));
+    },
   });
 
   const [restoreOpen, setRestoreOpen] = React.useState(false);
-  const label = (typeof draft.label === 'string' && draft.label) || name;
-  const restoreOriginal = React.useCallback(async () => {
+  const restoreOriginal = async (): Promise<void> => {
     const custom = customizationRef.current;
     if (!custom) return;
     const held = pairRef.current ? await pairRef.current.catch(() => null) : null;
@@ -597,19 +765,12 @@ export function StudioBundleItemEditor({
     setRestoring(true);
     setError(null);
     try {
+      // objectstack#43802 — the names typed for it in other languages go too.
+      await removeItemTexts(client, { type, name }, pair);
       await client.reset(type, name, { state: 'draft', packageId: pair, ...memberScope });
       await client.reset(type, name, { packageId: pair, ...memberScope });
       pairRef.current = null;
-      setAsked(false);
-      setDirty(false);
-      if (type === 'page') {
-        setPicked(null);
-        setPreviewOnly(false);
-        setHeldBlocks([]);
-        setBlocking(0);
-      }
-      setServedNonce((n) => n + 1);
-      reload();
+      leaveVersion();
       emitMetadataRefresh();
       toast.success(tFormat('engine.studio.customize.restoreDone', locale, { item: label, package: custom.baseLabel }));
     } catch (e) {
@@ -617,17 +778,23 @@ export function StudioBundleItemEditor({
     } finally {
       setRestoring(false);
     }
-  }, [client, label, locale, memberScope, name, reload, type]);
+  };
 
-  const onChange = React.useCallback((next: Record<string, unknown>) => {
-    setDraft(next);
-    setDirty(true);
-  }, []);
-  // The designer's shallow patch, as the generic item page applies it.
-  const onPatch = React.useCallback((patch: Record<string, unknown>) => {
-    setDraft((prev) => ({ ...prev, ...patch }));
-    setDirty(true);
-  }, []);
+  const onChange = React.useCallback(
+    (next: Record<string, unknown>) => {
+      setDraft(replaceStored(next));
+      setDirty(true);
+    },
+    [replaceStored],
+  );
+  // The designer's shallow patch over the document it is shown.
+  const onPatch = React.useCallback(
+    (patch: Record<string, unknown>) => {
+      setDraft(patchShown(patch));
+      setDirty(true);
+    },
+    [patchShown],
+  );
 
   const baseLabel = customization?.baseLabel ?? packageId;
   // The member the URL names, else the one the canonical read served.
@@ -644,6 +811,11 @@ export function StudioBundleItemEditor({
     : (loadError ?? error);
   const pageSurface = type === 'page' && Preview ? pageSurfaceOf(draft) : null;
   const blocksCanvas = pageSurface === 'blocks' && editable;
+  const draftStrip = itemDraft.strip({
+    hasDraft: hasDraft && !draftRefused && loadedFor === target,
+    canAct: canAuthor && !customization?.walled,
+    publishDisabled: dirty && held,
+  });
   const status = saving
     ? t('engine.studio.autoSaving', locale)
     : hasDraft
@@ -737,9 +909,10 @@ export function StudioBundleItemEditor({
       {customizing && type === 'dataset' && (
         <StudioBundleUsedBy type={type} name={name} packageId={packageId} basePath={basePath} locale={locale} />
       )}
-      {customizing && unlocked && (
+      {customizing && unlocked && !draftStrip && (
         <p className="border-b px-4 py-1.5 text-[11px] text-muted-foreground">{t('engine.studio.customize.draftFooter', locale)}</p>
       )}
+      {draftStrip}
       {publishRefusal && (
         <div data-testid="studio-bundle-editor-publish-refusal" className="border-b px-4 py-2">
           <StudioRefusalStrip refusal={publishRefusal} locale={locale} className="px-2 py-1.5 text-xs" />
@@ -759,7 +932,7 @@ export function StudioBundleItemEditor({
         </div>
       )}
 
-      {heldBlock && dirty && (
+      {(heldBlock || heldSettings) && dirty && (
         <div
           role="status"
           data-testid="studio-bundle-editor-held"
@@ -768,7 +941,7 @@ export function StudioBundleItemEditor({
           <p className="min-w-0 flex-1">
             {tFormat('engine.studio.held.line', locale, {
               clause: tFormat('engine.studio.held.inspectorInvalid', locale, {
-                item: heldBlock.selection.label ?? heldBlock.selection.id,
+                item: heldBlock ? (heldBlock.selection.label ?? heldBlock.selection.id) : label,
               }),
             })}
           </p>
@@ -777,7 +950,7 @@ export function StudioBundleItemEditor({
             onClick={() => {
               itemTab.select('details');
               setPreviewOnly(false);
-              onSelectionChange(heldBlock.selection);
+              onSelectionChange(heldBlock?.selection ?? null);
             }}
             className="shrink-0 rounded border px-1.5 py-0.5 font-medium text-foreground hover:bg-muted"
           >
@@ -827,12 +1000,18 @@ export function StudioBundleItemEditor({
             )}
             data-testid="studio-bundle-editor-form"
           >
-            {selection && BlockInspector ? (
+            {/* A column's label is stored as typed, for every language: the note is not about it. */}
+            {editable && texts.note && selection?.kind !== 'column' && (
+              <p className="mb-3 text-xs text-muted-foreground" data-testid="studio-bundle-editor-language-note">
+                {texts.note}
+              </p>
+            )}
+            {selection && PartInspector ? (
               // eslint-disable-next-line react-hooks/static-components -- useRegisteredMetadataInspector returns a registered component (stable), not one created during render
-              <BlockInspector
+              <PartInspector
                 type={type}
                 name={name}
-                draft={draft}
+                draft={texts.shown}
                 selection={selection}
                 onPatch={onPatch}
                 onClearSelection={() => onSelectionChange(null)}
@@ -846,8 +1025,9 @@ export function StudioBundleItemEditor({
               <Designer
                 type={type}
                 name={name}
-                draft={draft}
+                draft={texts.shown}
                 onPatch={onPatch}
+                onSelectionChange={PartInspector ? onSelectionChange : undefined}
                 onBlockingIssuesChange={setBlocking}
                 readOnly={!editable}
                 locale={locale}
@@ -883,14 +1063,14 @@ export function StudioBundleItemEditor({
               )}
               <div className="min-h-0 flex-1 overflow-auto bg-muted/30 p-4">
                 {pageSurface === 'source' ? (
-                  <SourcePageEditor draft={draft} mode="preview" readOnly locale={locale} />
+                  <SourcePageEditor draft={texts.shown} mode="preview" readOnly locale={locale} />
                 ) : (
                   // eslint-disable-next-line react-hooks/static-components -- useRegisteredMetadataPreview returns a registered component (stable), not one created during render
                   <Preview
                     type={type}
                     name={name}
                     packageId={packageId}
-                    draft={draft}
+                    draft={texts.shown}
                     locale={locale}
                     editing={editable && !(blocksCanvas && previewOnly)}
                     selection={blocksCanvas && previewOnly ? null : selection}
@@ -904,7 +1084,7 @@ export function StudioBundleItemEditor({
           ) : Preview && (
             <div className="min-w-0 border-t lg:overflow-auto lg:border-l lg:border-t-0" data-testid="studio-bundle-editor-preview">
               {/* eslint-disable-next-line react-hooks/static-components -- useRegisteredMetadataPreview returns a registered component (stable), not one created during render */}
-              <Preview type={type} name={name} draft={draft} locale={locale} editing={editable} />
+              <Preview type={type} name={name} draft={texts.shown} locale={locale} editing={editable} />
             </div>
           )}
         </div>

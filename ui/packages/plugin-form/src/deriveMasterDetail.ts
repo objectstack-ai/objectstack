@@ -24,7 +24,15 @@ import {
 } from '@objectstack/spec/browser-safe';
 import type { Field as SpecField } from '@objectstack/spec/data';
 import { summaryDeclaresCurrency, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
-import { effectiveUiReadonlyWhen, fieldReadOnlyByHand, fieldStaticallyReadOnlyByHand, isExpressionComputedField } from '@object-ui/core';
+import {
+  declaresUnitCode,
+  effectiveUiReadonlyWhen,
+  fieldReadOnlyByHand,
+  fieldStaticallyReadOnlyByHand,
+  isExpressionComputedField,
+  quantityUnitCodePointers,
+  withUnitCodePointer,
+} from '@object-ui/core';
 
 /**
  * Minimal shape of a MASTER-DETAIL CHILD object's schema, as returned by
@@ -246,6 +254,43 @@ function withLookupPicker(col: GridColumn, d: Record<string, unknown> | null | u
 }
 
 /**
+ * The `unitConfig` of a unit code child field, carried onto its text column in
+ * memory (objectstack#44333), so the cell is the record form's unit picker and
+ * not a box for the raw code. Which fields are unit code fields is the form's
+ * answer (`withUnitCodePointer`): one declaring `unitMode: 'code'`, or the
+ * `unitField` a `record`-mode quantity of the same child object names. Like the
+ * picker keys above, never an authored `formColumns` key: the spec's inline
+ * column declares no `unitConfig`. A column an author gave another type keeps
+ * the control that type draws.
+ */
+function withUnitCode(
+  col: GridColumn,
+  d: Record<string, unknown> | null | undefined,
+  childSchema: ChildObjectSchemaLike | undefined,
+): GridColumn {
+  if (col.type !== 'text' || !d || typeof d !== 'object') return col;
+  const pointers = quantityUnitCodePointers(Object.values(childSchema?.fields ?? {}));
+  const unitField = withUnitCodePointer(d, pointers.get(col.name));
+  return declaresUnitCode(unitField) ? ({ ...col, unitConfig: unitField.unitConfig } as GridColumn) : col;
+}
+
+/**
+ * What a child field declares about its numbers (`type`, `scale`, `max`,
+ * `useGrouping`), carried onto its `number` column in memory
+ * (objectstack#44864), so a line's price shows the decimals of its field and a
+ * discount its percent sign, as in a list. Never an authored `formColumns`
+ * key; an authored column typed `number` over such a field gets it too. A
+ * field that declares none of it leaves the column as it is: a plain number.
+ */
+function withNumberField(col: GridColumn, d: Record<string, unknown> | null | undefined): GridColumn {
+  if (col.type !== 'number' || !d || typeof d !== 'object') return col;
+  const type = columnValueType(d) === 'percent' ? 'percent' : 'number';
+  const declared = Object.fromEntries(['scale', 'max', 'useGrouping'].filter((key) => d[key] != null).map((key) => [key, d[key]]));
+  if (type === 'number' && declared.scale === undefined && declared.useGrouping === undefined) return col;
+  return { ...col, numberField: { type, ...declared } } as GridColumn;
+}
+
+/**
  * Find the field on the child object that points back to the parent — the
  * master_detail/lookup field whose `reference` is the parent object. Prefer
  * `master_detail` over `lookup` when both exist.
@@ -366,7 +411,7 @@ function deriveColumn(
     col.required = false; // computed → never user-entered, so never required
     if (typeof d?.scale === 'number') col.scale = d.scale;
   }
-  return withLookupPicker(col, d);
+  return withNumberField(withUnitCode(withLookupPicker(col, d), d, childSchema), d);
 }
 
 /**
@@ -462,9 +507,10 @@ export function hydrateColumns(
       if (col.type === 'currency') reportCurrencyColumnScale(col, childSchema?.name, false);
       // explicit type — respect the author's choice, save the child field's
       // hand lock, which no authored column may open (objectstack#36806), and
-      // its lookup's picker keys, which no column declares (objectstack#41749)
+      // its lookup's picker keys and its unit code, which no column declares
+      // (objectstack#41749, objectstack#44333)
       const def = (fields as any)[col.name];
-      return withLookupPicker(withHandLock(col, def, childSchema), def);
+      return withNumberField(withUnitCode(withLookupPicker(withHandLock(col, def, childSchema), def), def, childSchema), def);
     }
     const d = (fields as any)[col.name];
     if (!d) return col; // unknown field — leave as-is (grid falls back to text)
@@ -495,7 +541,7 @@ export function hydrateColumns(
       next.required = false; // computed → never user-entered, so never required
       if (typeof d?.scale === 'number') next.scale = d.scale;
     }
-    return withLookupPicker(next, d);
+    return withNumberField(withUnitCode(withLookupPicker(next, d), d, childSchema), d);
   });
 }
 
@@ -710,10 +756,14 @@ export function resolveInlineMode(
  * (`fieldGroupsPlaceRelationship`: a bare child name names every FK of that
  * child, `object.field` one), read as {@link deriveDetail}'s overrides. Only a
  * declared value is returned; a key the group leaves out is absent, and then
- * nothing else answers for it: the child FK's `inlineEdit` /
+ * nothing else answers for it: the child FK's `inlineColumns` / `inlineEdit` /
  * `inlineAmountField` were retired in spec 19.1.0 (the ADR-0087 conversion
- * `field-inline-grid-keys-to-placing-group` moved them onto this group), so an
- * absent form factor is the grid and an absent totals column is no total.
+ * `field-inline-grid-keys-to-placing-group` moved them onto this group), so
+ * absent columns are derived from the child, an absent form factor is the grid
+ * and an absent totals column is no total.
+ *
+ * `columns` is the group's `formColumns` as declared, in its order, with every
+ * key an entry carries (ADR-0035, Derivation rules).
  *
  * A totals line (and the tax stack under it) is drawn only where the metadata
  * declares one (ruling 7720512413: only a total the metadata states is summed).
@@ -724,13 +774,14 @@ export function placingGroupOverrides(
   parentFieldGroups: unknown,
   childObject: string,
   relationshipField: string,
-): { inlineEdit?: InlineMode; amountField?: string } {
+): { columns?: GridColumn[]; inlineEdit?: InlineMode; amountField?: string } {
   if (!Array.isArray(parentFieldGroups)) return {};
   const group = parentFieldGroups.find((g) => fieldGroupsPlaceRelationship([g], childObject, relationshipField)) as
-    | { inlineEdit?: unknown; amountField?: unknown }
+    | { formColumns?: unknown; inlineEdit?: unknown; amountField?: unknown }
     | undefined;
   if (!group) return {};
   return {
+    ...(Array.isArray(group.formColumns) && group.formColumns.length > 0 ? { columns: group.formColumns as GridColumn[] } : {}),
     ...(group.inlineEdit === 'grid' || group.inlineEdit === 'form' ? { inlineEdit: group.inlineEdit } : {}),
     ...(typeof group.amountField === 'string' && group.amountField.length > 0 ? { amountField: group.amountField } : {}),
   };
@@ -760,7 +811,8 @@ export interface DerivedDetail {
  * Resolve a child collection's full config (FK + columns) from its object
  * schema. Throws when no relationship to the parent can be found. The caller
  * supplies any explicit overrides (relationshipField / columns / amountField),
- * which win over the derived values, and the required `booleanLabel`, which
+ * which win over the placing group's and the derived values, and the required
+ * `booleanLabel`, which
  * is not an override: it draws a `boolean` / `toggle` column's two option
  * labels in the session language (objectui#12924, see {@link deriveColumns}).
  */
@@ -776,8 +828,8 @@ export function deriveDetail(
     inlineEdit?: boolean | InlineMode;
     /**
      * The PARENT's served `fieldGroups` (objectstack#41414): the group that
-     * places this child answers the form factor and the totals column the
-     * caller leaves unset ({@link placingGroupOverrides}).
+     * places this child answers the columns, the form factor and the totals
+     * column the caller leaves unset ({@link placingGroupOverrides}).
      */
     parentFieldGroups?: unknown;
   },
@@ -790,10 +842,11 @@ export function deriveDetail(
     );
   }
   const { booleanLabel } = override;
-  const columns = override.columns?.length
-    ? hydrateColumns(override.columns, childSchema, { booleanLabel })
-    : deriveColumns(childSchema, { relationshipField, booleanLabel });
   const placed = placingGroupOverrides(override.parentFieldGroups, childObject, relationshipField);
+  const declaredColumns = override.columns?.length ? override.columns : placed.columns;
+  const columns = declaredColumns
+    ? hydrateColumns(declaredColumns, childSchema, { booleanLabel })
+    : deriveColumns(childSchema, { relationshipField, booleanLabel });
   const amountField = override.amountField || placed.amountField;
   const formFields = deriveFormFields(childSchema, { relationshipField });
   // Resolve mode from the explicit override, else the placing group's

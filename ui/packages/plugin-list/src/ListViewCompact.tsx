@@ -34,9 +34,10 @@
 
 import * as React from 'react';
 import { cn } from '@object-ui/components';
-import { getRecordDisplayName, isEmptyValue, columnIdentity, isDeadlineSettled } from '@object-ui/core';
+import { getRecordDisplayName, isEmptyValue, columnIdentity, isDeadlineSettled, declaresQuantityUnit, withObjectUnitCode } from '@object-ui/core';
 import { usePredicateScope } from '@object-ui/react';
 import { getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
+import { RelatedColumnCell, relatedCellValue, relatedRecordRefused, type RelatedColumnResolver } from '@object-ui/plugin-grid';
 import { useDisplayLocale, useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 
@@ -139,6 +140,8 @@ export interface ListViewCompactRowsProps {
   objectName?: string;
   /** The object's metadata, for the field types the cells format by. */
   objectDef?: { fields?: Record<string, Record<string, unknown>> } | null;
+  /** The columns that show a field of the related record (`useRelatedColumns`). */
+  relatedColumn?: RelatedColumnResolver;
   onRowClick?: (record: Record<string, unknown>) => void;
 }
 
@@ -147,7 +150,7 @@ export interface ListViewCompactRowsProps {
  * the compact and the capped rows. Values go through `getCellRenderer`, so a
  * date, a picklist label or a related record reads the way the grid draws it.
  */
-function useListCells(objectName: string | undefined, objectDef: ListViewCompactRowsProps['objectDef']) {
+function useListCells({ objectName, objectDef, relatedColumn }: Pick<ListViewCompactRowsProps, 'objectName' | 'objectDef' | 'relatedColumn'>) {
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
   // The host predicate scope a row's declared deadline is judged in (objectui#11815).
   const predicateScope = usePredicateScope();
@@ -170,23 +173,42 @@ function useListCells(objectName: string | undefined, objectDef: ListViewCompact
     return field;
   };
 
+  const labelFor = (name: string): string => relatedColumn?.(name)?.label ?? String(fieldFor(name).label ?? name);
+
   const cell = (record: Record<string, unknown>, name: string): React.ReactNode => {
+    const related = relatedColumn?.(name);
+    if (related && !(name in record)) {
+      // A related record the reader was not handed is said, not left out.
+      return isEmptyValue(relatedCellValue(record, related)) && !relatedRecordRefused(record, related)
+        ? null
+        : <RelatedColumnCell face={related} row={record} />;
+    }
     const value = record[name];
     if (isEmptyValue(value)) return null;
-    const field = fieldFor(name);
+    // A unit reads by its name, also where a quantity of this object points at
+    // the field (ADR-0158); the row says whose unit it is and holds the code of
+    // a quantity beside it.
+    const field = withObjectUnitCode(fieldFor(name), name, objectDef?.fields);
     const Cell = getCellRenderer(resolveCellRendererType(field as never));
     const deadlineSettled = isDeadlineSettled(objectDef?.fields?.[name], record, { scope: predicateScope, fields: objectDef?.fields });
-    return <Cell value={value} field={field as never} deadlineSettled={deadlineSettled} />;
+    return (
+      <Cell
+        value={value}
+        field={field as never}
+        deadlineSettled={deadlineSettled}
+        {...(declaresQuantityUnit(field) ? { dependentValues: record } : {})}
+      />
+    );
   };
 
-  return { fieldFor, cell };
+  return { labelFor, cell };
 }
 
 /** The compact list's rows: the first visible column over the second, muted. */
-export function ListViewCompactRows({ rows, fields, objectName, objectDef, onRowClick }: ListViewCompactRowsProps) {
+export function ListViewCompactRows({ rows, fields, objectName, objectDef, relatedColumn, onRowClick }: ListViewCompactRowsProps) {
   const { primary, secondary } = compactRowColumns(fields);
   const destination = React.useContext(CompactListDestinationContext);
-  const { cell } = useListCells(objectName, objectDef);
+  const { cell } = useListCells({ objectName, objectDef, relatedColumn });
 
   return (
     <>
@@ -271,17 +293,17 @@ export interface ListViewCappedRowsProps extends ListViewCompactRowsProps {
  * The first cell of each row is a button, so a keyboard reaches the record the
  * row opens; a click anywhere else on the row opens it too.
  */
-export function ListViewCappedRows({ rows, fields, objectName, objectDef, total, onRowClick }: ListViewCappedRowsProps) {
+export function ListViewCappedRows({ rows, fields, objectName, objectDef, relatedColumn, total, onRowClick }: ListViewCappedRowsProps) {
   const columns = cappedListColumns(fields);
   const destination = React.useContext(CompactListDestinationContext);
   const displayLocale = useDisplayLocale();
-  const { fieldFor, cell } = useListCells(objectName, objectDef);
+  const { labelFor, cell } = useListCells({ objectName, objectDef, relatedColumn });
 
   // A column entry's own label wins over the field's, as the grid's header reads it.
   const headerFor = ({ name, entry }: { name: string; entry: unknown }): string => {
     const own = entry && typeof entry === 'object' ? (entry as { label?: unknown }).label : undefined;
     const resolved = own != null ? resolveInlineI18nLabel(own as never, displayLocale) : undefined;
-    return typeof resolved === 'string' && resolved.length > 0 ? resolved : String(fieldFor(name).label ?? name);
+    return typeof resolved === 'string' && resolved.length > 0 ? resolved : labelFor(name);
   };
 
   const open = (record: Record<string, unknown>, target: EventTarget) => {
@@ -300,7 +322,7 @@ export function ListViewCappedRows({ rows, fields, objectName, objectDef, total,
                 <th
                   key={column.name}
                   scope="col"
-                  className="truncate px-3 py-2 text-left text-xs font-medium text-muted-foreground"
+                  className="truncate px-3 py-2 text-start text-xs font-medium text-muted-foreground"
                   data-testid="list-capped-header"
                 >
                   {headerFor(column)}

@@ -38,7 +38,8 @@
  * - **The customer's access adjustments** (ADR-0168 D2, D4): the
  *   `object_extension` `sharingModel`, `position_extension` and
  *   `permission_extension` rows of each upgraded app's paired `.custom`
- *   package, each cell compared with the INCOMING version of the app and
+ *   package, each cell compared with the INCOMING version of the app, beside
+ *   the fields its objects carry from elsewhere (`fieldsBesideApp`), and
  *   classified by the one rule the access upgrade boot report reads after the
  *   upgrade (`classifyAccessAdjustments`, `@objectstack/core`). The installed
  *   version is the previous side: it gives each cell's value before the
@@ -63,13 +64,16 @@
  * temporal column in its stored form and a seed blank in the form the write
  * door stores it, through the same `@objectstack/core` rules; a credential, a
  * file, a reference (resolved from a natural key on write) and an expression
- * (evaluated on each load) are never compared, so they count no row.
+ * (evaluated on each load) are never compared, so they count no row. A
+ * reference in a dataset's match key is matched as the replay matches it: by
+ * the id its authored value resolves to (`package-upgrade-seed-keys.ts`).
  */
 
 import {
   appAccessSideOf,
   blankAsNullColumns,
   classifyAccessUpgradeAdjustments,
+  fieldsBesideApp,
   readAccessAdjustmentRows,
   blankStorageForm,
   resolveStackCollection,
@@ -80,6 +84,7 @@ import {
   type AccessAdjustmentRegistry,
   type AppAccessSide,
   type BlankAsNullReach,
+  type FieldsBesideApp,
   type TemporalComparandKind,
 } from '@objectstack/core';
 import {
@@ -91,10 +96,11 @@ import {
   type PackageUpgradePlan,
   type PackageUpgradeSide,
 } from '@objectstack/metadata-core';
-import { FILE_REFERENCE_TYPES, isMaskedOnReadFieldType, isVirtualSearchField } from '@objectstack/spec/data';
+import { FILE_REFERENCE_TYPES, REFERENCE_VALUE_TYPES, isMaskedOnReadFieldType, isVirtualSearchField } from '@objectstack/spec/data';
 import { ASSEMBLED_VIEW_ITEMS_KEY, expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { METADATA_ARRAY_KEYS, registersManifestAsApp, resolveMetadataItemName } from './engine-top-level.js';
+import { asAuthoredKey, readSeedKeyReferences, storedKeyValues } from './package-upgrade-seed-keys.js';
 
 /** Why a column is read: what the upgrade does to it. */
 export type UpgradeColumnReason = 'removed' | 'renamed' | 'suspected_rename' | 'type_change';
@@ -276,8 +282,6 @@ export interface PlanPackageUpgradeOptions {
 export const EDITED_KEYS_SHOWN = 20;
 
 const SYSTEM_READ = { context: { isSystem: true } } as const;
-/** Columns a seed names by a natural key that the write resolves to an id. */
-const REFERENCE_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail', 'user']);
 
 type Bag = Record<string, any>;
 const isBag = (value: unknown): value is Bag => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -440,7 +444,8 @@ function comparandsOf(definition: unknown): Comparands {
       isVirtualSearchField({ type } as Parameters<typeof isVirtualSearchField>[0])
       || isMaskedOnReadFieldType(type, object?.managedBy)
       || FILE_REFERENCE_TYPES.has(type)
-      || REFERENCE_TYPES.has(type)
+      // A seed names these by a natural key that the write resolves to an id.
+      || REFERENCE_VALUE_TYPES.has(type)
     ) skipped.add(name);
   }
   return { temporal, blankAsNull: blankAsNullColumns(object as Parameters<typeof blankAsNullColumns>[0]), skipped };
@@ -531,16 +536,27 @@ async function readSeedOverwrites(
     }
     const first = Array.isArray(dataset.externalId) ? dataset.externalId[0] : dataset.externalId;
     const firstValues = [...new Set(dataset.records.map((r) => r[first]).filter((v) => v !== undefined && v !== null && v !== ''))];
-    const rows = await reading(options, { object: dataset.object, dataset: key }, () =>
-      engine.find(dataset.object, { where: { [first]: { $in: firstValues } } }, SYSTEM_READ));
-    if (rows === null) continue;
+    const definition = options.getObject?.(dataset.object);
+    const read = await reading(options, { object: dataset.object, dataset: key }, async () => {
+      const references = await readSeedKeyReferences({
+        definition,
+        keyFields: Array.isArray(dataset.externalId) ? dataset.externalId : [dataset.externalId],
+        records: dataset.records,
+        datasets: after.values(),
+        getObject: options.getObject,
+        find: (object, query) => engine.find(object, query, SYSTEM_READ),
+      });
+      const where = { [first]: { $in: storedKeyValues(first, firstValues, references) } };
+      return { references, rows: await engine.find(dataset.object, { where }, SYSTEM_READ) };
+    });
+    if (read === null) continue;
 
-    const comparands = comparandsOf(options.getObject?.(dataset.object));
+    const comparands = comparandsOf(definition);
     let matched = 0;
     let edited = 0;
-    for (const row of rows) {
+    for (const row of read.rows) {
       if (!isBag(row)) continue;
-      const k = naturalKey(row, dataset.externalId);
+      const k = naturalKey(asAuthoredKey(row, read.references), dataset.externalId);
       const incomingRecord = incomingByKey.get(k);
       if (!incomingRecord) continue;
       matched++;
@@ -749,20 +765,23 @@ function readAccessAdjustments(
   incoming: unknown,
   options: PlanPackageUpgradeOptions,
 ): AccessAdjustmentFinding[] | null {
-  const registry = engine.registry as (AccessAdjustmentRegistry & { getPackage?: (id: string) => { manifest?: unknown } | undefined }) | undefined;
+  const registry = engine.registry as AccessAdjustmentRegistry | undefined;
   if (typeof registry?.listItems !== 'function') return null;
   const before = packageBodiesById(installed);
   const after = packageBodiesById(incoming);
   const sides = new Map<string, AppAccessSide | undefined>();
-  const sideOfBody = (key: string, body: unknown): AppAccessSide | undefined => {
-    if (!sides.has(key)) sides.set(key, body === undefined ? undefined : appAccessSideOf(body));
+  const sideOfBody = (key: string, body: unknown, beside: () => FieldsBesideApp): AppAccessSide | undefined => {
+    if (!sides.has(key)) sides.set(key, body === undefined ? undefined : appAccessSideOf(body, beside()));
     return sides.get(key);
   };
   try {
-    const rows = readAccessAdjustmentRows(registry, new Set([...before.keys(), ...after.keys()]));
+    const bases = new Set([...before.keys(), ...after.keys()]);
+    // The upgrade replaces every package of the artifact at once: the incoming side reads them all from it.
+    const incomingBodies = new Map([...bases].map((id) => [id, after.get(id)] as const));
+    const rows = readAccessAdjustmentRows(registry, bases);
     return classifyAccessUpgradeAdjustments(rows, {
-      current: (base) => sideOfBody(`after\u0000${base}`, after.get(base)),
-      previous: (base) => sideOfBody(`before\u0000${base}`, before.get(base) ?? registry.getPackage?.(base)?.manifest),
+      current: (base) => sideOfBody(`after\u0000${base}`, after.get(base), () => fieldsBesideApp(registry, base, incomingBodies)),
+      previous: (base) => sideOfBody(`before\u0000${base}`, before.get(base) ?? registry.getPackage?.(base)?.manifest, () => fieldsBesideApp(registry, base)),
     });
   } catch (error) {
     options.warn?.('[planUpgrade] the access adjustments of an upgraded app could not be read; they are answered null, never none', {

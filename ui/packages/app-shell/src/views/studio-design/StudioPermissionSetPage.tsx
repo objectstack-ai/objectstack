@@ -356,7 +356,7 @@ export function StudioPermissionSetPage({
                     setNewSimilarOpen(true);
                   }}
                 >
-                  <Copy className="mr-2 h-3.5 w-3.5" />
+                  <Copy className="me-2 h-3.5 w-3.5" />
                   {t('perm.clone.action', locale)}
                 </DropdownMenuItem>
               )}
@@ -366,7 +366,7 @@ export function StudioPermissionSetPage({
                 <p
                   id={newSimilarReasonId}
                   data-testid="access-new-similar-reason"
-                  className="max-w-64 pb-1.5 pl-10 pr-2 text-xs leading-snug text-muted-foreground"
+                  className="max-w-64 pb-1.5 ps-10 pe-2 text-xs leading-snug text-muted-foreground"
                 >
                   {newSimilarBlocked}
                 </p>

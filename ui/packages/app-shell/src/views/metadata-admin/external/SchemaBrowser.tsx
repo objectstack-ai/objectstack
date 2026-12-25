@@ -26,6 +26,7 @@ import {
   type RemoteTableImport,
 } from './api.js';
 import { ImportObjectDialog } from './ImportObjectDialog.js';
+import { OrganizationScopeChoice, useOrganizationScope } from './OrganizationScopeChoice.js';
 import { t as tr, tFormat, useMetadataLocale } from '../i18n.js';
 import { withNodes } from '../previews/row-nodes.js';
 
@@ -61,6 +62,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
   const [batchWritable, setBatchWritable] = React.useState(false);
+  const batchScope = useOrganizationScope();
   const [batch, setBatch] = React.useState<BatchState>({ phase: 'idle' });
 
   const load = React.useCallback(async () => {
@@ -123,9 +125,12 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
     setBatch({ phase: 'running', done: 0, count: chosen.length });
     const results = await importRemoteTables(datasource, chosen, {
       writable: allowWrites === true && batchWritable,
+      organizationScope: batchScope.organizationScope,
       onProgress: (done) => setBatch({ phase: 'running', done, count: chosen.length }),
     });
     setSelected(new Set());
+    // The answer was about those tables; the next selection is asked again.
+    batchScope.setValue(undefined);
     setBatch({ phase: 'done', results });
   };
   const running = batch.phase === 'running';
@@ -138,12 +143,12 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
     <div className="space-y-3">
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
-          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <Search className="absolute start-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={tr('engine.externalDatasource.browser.filter', locale)}
-            className="w-full rounded border bg-background pl-7 pr-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
+            className="w-full rounded border bg-background ps-7 pe-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
           />
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()} disabled={state === 'loading'}>
@@ -152,12 +157,21 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
           ) : (
             <RefreshCw className="h-3.5 w-3.5" />
           )}
-          <span className="ml-1.5">{tr('engine.externalDatasource.browser.refresh', locale)}</span>
+          <span className="ms-1.5">{tr('engine.externalDatasource.browser.refresh', locale)}</span>
         </Button>
       </div>
 
       {(selected.size > 0 || running) && (
         <div className="flex flex-wrap items-center gap-3">
+          {batchScope.asked && (
+            <div className="w-full">
+              <OrganizationScopeChoice
+                state={batchScope}
+                tables={tables.filter((t) => selected.has(tableKey(t)))}
+                disabled={running}
+              />
+            </div>
+          )}
           {allowWrites && (
             <label className="flex items-center gap-2 text-xs">
               <Checkbox
@@ -168,9 +182,9 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
               {tr('engine.externalDatasource.import.writable', locale)}
             </label>
           )}
-          <Button size="sm" className="ml-auto" onClick={() => void importSelected()} disabled={running}>
+          <Button size="sm" className="ms-auto" onClick={() => void importSelected()} disabled={running || !batchScope.ready}>
             {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-            <span className="ml-1.5">
+            <span className="ms-1.5">
               {batch.phase === 'running'
                 ? tFormat('engine.externalDatasource.browser.importingSelected', locale, {
                     done: batch.done,
@@ -205,7 +219,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
       )}
 
       {filtered.length > 0 && (
-        <div className="rounded border bg-background overflow-hidden">
+        <div className="rounded border bg-background overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-muted/40 text-muted-foreground">
               <tr>
@@ -217,7 +231,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
                     aria-label={tr('engine.externalDatasource.browser.selectAll', locale)}
                   />
                 </th>
-                <th className="px-2.5 py-1.5 text-left font-medium">
+                <th className="px-2.5 py-1.5 text-start font-medium">
                   {tr('engine.externalDatasource.browser.colTable', locale)}
                 </th>
                 <th className="px-2.5 py-1.5 text-right font-medium">
@@ -263,7 +277,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
                     <td className="px-2.5 py-1.5">
                       <Button variant="ghost" size="sm" onClick={() => openImport(t)}>
                         <Download className="h-3.5 w-3.5" />
-                        <span className="ml-1.5">{tr('engine.externalDatasource.browser.import', locale)}</span>
+                        <span className="ms-1.5">{tr('engine.externalDatasource.browser.import', locale)}</span>
                       </Button>
                     </td>
                   </tr>

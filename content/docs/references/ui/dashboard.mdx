@@ -32,7 +32,7 @@ const result = DashboardSchema.parse(data);
 | **label** | `string \| Record<string, string>` | ✅ | Dashboard label |
 | **description** | `string \| Record<string, string>` | optional | Dashboard description |
 | **header** | `{ showTitle?: boolean; showDescription?: boolean; actions?: object[] }` | optional | Dashboard header configuration |
-| **widgets** | `{ id: string; title?: string \| Record<string, string>; description?: string \| Record<string, string>; type?: Enum<'bar' \| 'horizontal-bar' \| 'column' \| 'line' \| 'area' \| 'pie' \| 'donut' \| …>; … }[]` | ✅ | Widgets to display |
+| **widgets** | `{ id: string; title?: string \| Record<string, string>; description?: string \| Record<string, string>; emptyState?: object; … }[]` | ✅ | Widgets to display |
 | **columns** | `integer` | optional | Number of grid columns. When absent, inferred from the widgets: 12 if any widget layout reaches past column 4 (x + w > 4), otherwise 4 |
 | **gap** | `integer` | optional | Space between widgets, in steps of 0.25rem (4 = 1rem) |
 | **refreshIntervalSeconds** | `number` | optional | Auto-refresh interval in seconds |
@@ -65,6 +65,7 @@ const result = DashboardSchema.parse(data);
 | **id** | `string` | ✅ | Unique widget identifier (snake_case) |
 | **title** | `string \| Record<string, string>` | optional | Widget title |
 | **description** | `string \| Record<string, string>` | optional | Widget description text below the header |
+| **emptyState** | `{ title?: string \| Record<string, string>; message?: string \| Record<string, string>; icon?: string; link?: object }` | optional | What the widget shows in place of its rows when there are none: `{ title, message, icon, link }`, the list view's own empty-state shape. For a list where empty is the good answer, such as overdue tasks. With none declared, the widget shows the platform's default text. Refused on a widget that draws one number, which is 0 and never empty: a metric-family `type`, or no `dimensions` (unless the widget draws two or more `values` as a table or a chart). |
 | **type** | `Enum<'bar' \| 'horizontal-bar' \| 'column' \| 'line' \| 'area' \| 'pie' \| 'donut' \| …>` | optional (default: `"metric"`) | Visualization type |
 | **chartConfig** | `{ title?: string \| Record<string, string>; subtitle?: string \| Record<string, string>; description?: string \| Record<string, string>; colors?: string[] \| Record<string, string>; … }` | optional | Chart appearance: title, subtitle, description, colors, height, legend, data labels, annotations, interaction. The bound dataset decides which series exist and which column each one reads (ADR-0021), so `type` (the widget's own `type` wins), `xAxis`, `yAxis` and `series` are refused here — select `dimensions` / `values` instead. |
 | **colorVariant** | `Enum<'default' \| 'blue' \| 'teal' \| 'orange' \| 'purple' \| 'success' \| 'warning' \| 'danger'>` | optional | Widget color variant for theming |
@@ -172,6 +173,7 @@ Dashboard header action
 | **id** | `string` | ✅ | Unique widget identifier (snake_case) |
 | **title** | `string \| Record<string, string>` | optional | Widget title |
 | **description** | `string \| Record<string, string>` | optional | Widget description text below the header |
+| **emptyState** | `{ title?: string \| Record<string, string>; message?: string \| Record<string, string>; icon?: string; link?: object }` | optional | What the widget shows in place of its rows when there are none: `{ title, message, icon, link }`, the list view's own empty-state shape. For a list where empty is the good answer, such as overdue tasks. With none declared, the widget shows the platform's default text. Refused on a widget that draws one number, which is 0 and never empty: a metric-family `type`, or no `dimensions` (unless the widget draws two or more `values` as a table or a chart). |
 | **type** | `Enum<'bar' \| 'horizontal-bar' \| 'column' \| 'line' \| 'area' \| 'pie' \| 'donut' \| 'funnel' \| 'scatter' \| 'treemap' \| 'sankey' \| 'combo' \| 'gauge' \| 'solid-gauge' \| … +6 more>` | optional (default: `"metric"`) | Visualization type |
 | **chartConfig** | `{ title?: string \| Record<string, string>; subtitle?: string \| Record<string, string>; description?: string \| Record<string, string>; colors?: string[] \| Record<string, string>; … }` | optional | Chart appearance: title, subtitle, description, colors, height, legend, data labels, annotations, interaction. The bound dataset decides which series exist and which column each one reads (ADR-0021), so `type` (the widget's own `type` wins), `xAxis`, `yAxis` and `series` are refused here — select `dimensions` / `values` instead. |
 | **colorVariant** | `Enum<'default' \| 'blue' \| 'teal' \| 'orange' \| 'purple' \| 'success' \| 'warning' \| 'danger'>` | optional | Widget color variant for theming |
@@ -209,6 +211,15 @@ Dashboard header action
 * `radar`
 * `table`
 * `pivot`
+
+### Nested Shape: `DashboardWidget.emptyState`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **title** | `string \| Record<string, string>` | optional | Heading of the empty state |
+| **message** | `string \| Record<string, string>` | optional | Line of text below the heading |
+| **icon** | `string` | optional | Icon name drawn above the heading; a name that resolves to no icon draws the default empty-state glyph |
+| **link** | `{ label: string \| Record<string, string>; url: string }` | optional | The one next step an empty list names: a link the user follows, `{ label, url }` — for example to the how-to page that explains what belongs here when nobody can add a row. It opens a page or an address and runs no action. The console draws it in a list's empty state (the `grid` and `gallery` visualizations) and in an `object-grid` block's, beside the add-record action where one is offered. |
 
 ### Nested Shape: `DashboardWidget.chartConfig`
 

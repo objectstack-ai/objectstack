@@ -1226,6 +1226,12 @@ export const CEILINGS = new Map([
   // router target (decision record 6943107981, S3 = A) by record 7701941824 and by no more than
   // it.
   //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 20) / 4) == ceil(9233 / 4)
+  // 2309 -> 2309: trap 1's refusal sentence reaches, in a validation rule, a nullable field of
+  // the referenced record, and one sentence sends an optional reference to the `conditional`
+  // rule of `objectstack-data`. PAID IN FULL inside the file, no raise: the title's suffix, the
+  // type name beside the envelope, six asides that state no rule, one tightened clause in trap
+  // 2 and the tail of trap 1's flow example. 9256 -> 9254 bytes (9236 -> 9234 priced).
+  //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 20) / 4) == ceil(9234 / 4)
   ['skills/objectstack-formula/SKILL.md', 2309], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088), then +9 (was 2243), then +57 (was 2252)
   // 6333 -> 6315: the top-level group list gains `packages` (`name` / `description` by
   // `manifest.id`, the `os lint` warning `i18n/missing-package` and what clears it), and the
@@ -1722,8 +1728,26 @@ export const CEILINGS = new Map([
   // 10122 -> 10120: -2, re-locked at the measurement (ceil(40479 / 4)).
   // 10120 -> 10119 (#35605, the all-dropped no-op update): the new paragraph is paid in full by
   // same-file restatement cuts, no raise; re-locked at ceil(40474 / 4).
-  ['skills/objectstack-data/references/data-hooks.md', 10119],
-  ['skills/objectstack-data/rules/datasources.md', 911],
+  // 10119 -> 10117: the two-axes note names one walled posture; re-locked at ceil(40468 / 4).
+  // 10117 -> 9933: Common Patterns names the field keys for masking a value in place of the
+  // "Data Masking on Read" pattern; re-locked at ceil(39730 / 4).
+  // 9933 -> 9931: Gotcha 1 says afterUpdate's `ctx.result` is the whole record, and its
+  // example reads it in place of a second query; re-locked at ceil(39722 / 4).
+  // 9931 -> 9931: the read-event paragraph says which request members every read sets and
+  // that each other step takes its own `has(...)`. PAID IN FULL inside the file, no raise: the
+  // note on what the example gate skips, two asides that state no rule and a count of the
+  // capability tokens. 39722 -> 39724 bytes.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(39724 / 4)
+  // 9931 -> 10031 (#44246, `increment`): the cross-object repo section teaches changing a stored
+  // number by an amount in one write, and the `api.transaction` row names remote Turso. Raise
+  // path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B).
+  // PAID DOWN FIRST: two query examples that the methods table and the `findOne` and `$and`
+  // examples show, and half of the `ctx.log` advice. 39724 -> 40121 bytes; pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(40121 / 4)
+  ['skills/objectstack-data/references/data-hooks.md', 10031],
+  // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
+  ['skills/objectstack-data/rules/datasources.md', 908],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187
   // (the two `tree` rows) and PR #16369 (the ASCII decision tree deleted)
   // both merged. Lowering to the landed count is the ratchet's ordinary
@@ -2260,7 +2284,8 @@ export const CEILINGS = new Map([
   // `check` is a string predicate (the example and "Predicates are canonical CEL" say it).
   // 21648 -> 23374 bytes -> 5844 tokens, the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(23374 / 4)
-  ['skills/objectstack-data/rules/security.md', 5844],
+  // 5844 -> 5842: § Multi-tenancy names one walled posture; re-locked at the measurement.
+  ['skills/objectstack-data/rules/security.md', 5842],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
@@ -2364,7 +2389,13 @@ export const CEILINGS = new Map([
   // tokens, no headroom to absorb any of it, ceiling +136, the measured amount, pinned AT the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18984 / 4)
-  ['skills/objectstack-data/rules/validation.md', 4746],
+  // 4746 -> 4741: § Expression Syntax says the operator null guard covers a nullable field of
+  // the referenced record and that `has(...)` is no guard, and the § Conditional Validation
+  // example tests both operands. PAID DOWN FIRST inside the file: the note on what the example
+  // gate skips and the example comment the new test replaces. 18982 -> 18961 bytes; LOWERED to
+  // the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18961 / 4)
+  ['skills/objectstack-data/rules/validation.md', 4741],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)
@@ -3216,7 +3247,10 @@ export const CEILINGS = new Map([
   // `feeds: true` / `activities: true`, the defaults the § Object Capabilities table states.
   // 15290 -> 15345 bytes -> 3837 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15345 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3837],
+  // 3837 -> 3820: the search paragraph no longer says that `fields` / `sort` / `filters`
+  // resolve a dotted path. 15348 -> 15278 bytes; LOWERED to the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15278 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3820],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.

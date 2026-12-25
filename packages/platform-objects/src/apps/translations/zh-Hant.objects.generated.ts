@@ -287,7 +287,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "主管電子郵件",
-            helpText: "選填。此人主管的電子郵件地址，須為本環境中的使用者。"
+            helpText: "選填。此人主管的電子郵件地址，須為本系統中的使用者。"
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "退出組織",
-        confirmText: "要退出該組織嗎？退出後你將失去對其環境和成員的存取權限。",
+        confirmText: "要退出該組織嗎？退出後你將失去對其系統和成員的存取權限。你在該組織的 API 金鑰、行事曆連結和已連接的應用程式將永久失效，重新加入後需要重新設定。",
         successMessage: "你已退出該組織"
       }
     },
@@ -982,7 +982,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "移除成員",
-        confirmText: "要將該成員移出組織嗎？移除後其將失去對該組織所有資源的存取權限。",
+        confirmText: "要將該成員移出組織嗎？移除後其將失去對該組織所有資源的存取權限。其在該組織的 API 金鑰、行事曆連結和已連接的應用程式將永久失效，重新加入後需要重新設定。",
         successMessage: "成員已移除"
       },
       transfer_ownership: {
@@ -1323,7 +1323,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "啟用",
-        help: "關閉後即停用該單位：授予該單位或其上級單位的共用等存取權限，將不再覆蓋其成員及下級單位。"
+        help: "關閉後即停用該單位：授予該單位或其上級單位的共用等存取權限，將不再覆蓋其成員及下級單位。上級單位中按單位獲得記錄存取的人，仍可看到其成員的記錄。在該單位任職的人仍保留其職位帶來的權限；如需收回，請在該職位指派上設定「失效時間」，或移除該指派。"
       },
       effective_from: {
         label: "生效時間",
@@ -1398,13 +1398,15 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主任職",
-        help: "當使用者屬於多個業務單位時，用於標記報表上的主業務單位。"
+        help: "此人的主業務單位，每人在一個組織內最多一個。此人在該組織加入的第一個業務單位就是主業務單位。在這裡開啟後，此人在該組織其他業務單位的這一項會自動關閉。"
       },
       effective_from: {
-        label: "生效時間"
+        label: "生效時間",
+        help: "該成員關係從何時起生效。在此之前它不給予任何權限：沒有按單位的記錄存取，看不到共用給該單位的記錄，也不參與該單位的佇列和審批步驟。已經生效的請留空。"
       },
       effective_to: {
-        label: "失效時間"
+        label: "失效時間",
+        help: "該成員關係從何時起失效。此後它不再給予任何權限：沒有按單位的記錄存取，看不到共用給該單位的記錄，也不再參與該單位的佇列和新的審批請求。由規則共用的記錄會在幾分鐘內隨之收回，已經發起的審批請求仍留在原審批人處。請先移交該人員的記錄：這些記錄將不再算該單位的。"
       },
       created_at: {
         label: "建立時間"
@@ -1767,7 +1769,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_calendar_feed: {
     label: "行事曆訂閱",
     pluralLabel: "行事曆訂閱",
-    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    description: "私人行事曆訂閱連結。每個連結把一個日曆檢視顯示到行事曆應用程式中，依連結擁有者的權限讀取。",
     fields: {
       id: {
         label: "行事曆訂閱 ID"
@@ -1780,19 +1782,19 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "擁有者",
-        help: "The person this link belongs to. The link reads with this person's access."
+        help: "這個連結屬於誰。連結依此人的權限讀取資料。"
       },
       label: {
         label: "名稱",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        help: "日曆檢視的名稱，依連結擁有者的語言顯示；行事曆應用程式會把它顯示為日曆名稱。"
       },
       object_name: {
         label: "物件",
-        help: "The object the calendar view lists (its machine name)."
+        help: "日曆檢視所列的物件（物件的機器名稱）。"
       },
       view_source: {
         label: "檢視來源",
-        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        help: "連結提供的是物件的日曆檢視，還是擁有者自己的檢視。",
         options: {
           package: "日曆檢視",
           personal: "我的檢視"
@@ -1800,23 +1802,23 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       view_name: {
         label: "檢視",
-        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+        help: "連結提供的日曆檢視：日曆檢視為檢視名稱，我的檢視為檢視 ID。"
       },
       record_url_base: {
         label: "記錄位址",
-        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+        help: "每個日程中「在平台中開啟」連結開頭的主控台位址，在建立連結時記錄。"
       },
       token_prefix: {
         label: "連結字首",
-        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+        help: "連結密鑰的開頭幾碼，用來區分不同連結。密鑰的其餘部分從不儲存。"
       },
       token_hash: {
         label: "連結密鑰雜湊",
-        help: "Hash of the link's secret — never exposed to clients."
+        help: "連結密鑰的雜湊值，絕不會向用戶端暴露。"
       },
       last_used_at: {
         label: "最近使用時間",
-        help: "When a calendar app last read this link, recorded at most once an hour."
+        help: "行事曆應用程式最近一次讀取此連結的時間，每小時最多記錄一次。"
       }
     },
     _views: {
@@ -2449,7 +2451,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       sign_out_of_idp: {
         label: "同時登出公司登入",
-        help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
+        help: "有人登出時，同時讓其從身分提供方登出，下次再透過它登入時需要重新輸入憑證（適用於共用電腦）。SAML：單一登出，需要填寫 IdP 登出 URL；身分提供方傳來的登出訊息只有經過簽章才會被接受。OIDC：使用身分提供方的結束工作階段端點，從其發現文件中讀取。預設關閉：登出只結束本系統的工作階段。請透過「編輯登入選項」修改。"
       },
       user_id: {
         label: "註冊者",
@@ -2505,15 +2507,15 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           authorizationEndpoint: {
             label: "授權端點 URL",
-            helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
+            helpText: "可選。OIDC 授權端點 URL（https），取代發現文件中列出的端點。在此填寫的端點會被此提供者信任：當註冊因發現文件列出的授權主機不受伺服器信任而被拒絕時，請在此填寫。"
           },
           tokenEndpoint: {
             label: "權杖端點 URL",
-            helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
+            helpText: "可選。OIDC 權杖端點 URL（https），取代發現文件中列出的端點。在此填寫的端點會被此提供者信任：當註冊因發現文件列出的權杖主機不受伺服器信任而被拒絕時，請在此填寫。Google：https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
             label: "JWKS 端點 URL",
-            helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
+            helpText: "可選。IdP 簽章金鑰集的 URL（JWKS，https），取代發現文件中列出的位址。在此填寫的端點會被此提供者信任：當註冊因發現文件列出的金鑰集主機不受伺服器信任而被拒絕時，請在此填寫。Google：https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
             label: "Userinfo 端點 URL",
@@ -2575,7 +2577,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "IdP 登出 URL",
-            helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
+            helpText: "可選。IdP 的 SAML 單一登出（重新導向）端點。只有要在「編輯登入選項」中開啟「同時登出公司登入」時才需要填寫。"
           },
           mapEmail: {
             label: "對應：電子郵件屬性",
@@ -2604,7 +2606,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           mapAccountKey: {
             label: "對應：帳號識別屬性",
-            helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
+            helpText: "可選。每個人都有一個固定值的斷言屬性，由 IdP 設定且使用者無法修改（Entra ID 的物件 ID、Okta 的使用者 ID；請勿使用電子郵件、姓名等使用者可以變更的屬性）。它代替 NameID 作為帳號識別，因此從你的登入頁登入和從 IdP 應用程式入口登入會進入同一個帳號，更換電子郵件後帳號也保持不變。留空則使用預設值：Microsoft Entra ID（IdP 實體 ID 位於 sts.windows.net 或 login.microsoftonline.com）使用 http://schemas.microsoft.com/identity/claims/objectidentifier，其他 IdP 使用 NameID。請在註冊提供方時設定：已建立的帳號沿用建立時的識別。",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
         }
@@ -2672,7 +2674,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "IdP 登出 URL",
-            helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
+            helpText: "IdP 的 SAML 單一登出（重新導向）端點，在開啟「同時登出公司登入」時使用。留空則保留已儲存的值。"
           }
         },
         resultDialog: {
@@ -3617,6 +3619,92 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "帳號郵件",
+    pluralLabel: "帳號郵件",
+    description: "外發帳號郵件日誌：與個人而非組織有關的驗證、密碼重設和登入郵件",
+    fields: {
+      id: {
+        label: "郵件 ID"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "傳輸層指派的 RFC-5322 Message-ID"
+      },
+      from_address: {
+        label: "寄件者"
+      },
+      to_addresses: {
+        label: "收件者",
+        help: "以逗號分隔的收件者地址"
+      },
+      cc_addresses: {
+        label: "副本"
+      },
+      bcc_addresses: {
+        label: "密件副本"
+      },
+      reply_to: {
+        label: "回覆地址"
+      },
+      subject: {
+        label: "主旨"
+      },
+      body_text: {
+        label: "內文（文字）"
+      },
+      body_html: {
+        label: "內文（HTML）"
+      },
+      headers_json: {
+        label: "郵件標頭（JSON）",
+        help: "傳送郵件時隨附的自訂郵件標頭，以 name → value 的 JSON 物件儲存。兩種傳送模式下都會寫入（它既是傳送輸入，也是稽核證據）。在該列出現之前寫入的列沒有此值，讀回時依「無自訂郵件標頭」處理。"
+      },
+      attachments_json: {
+        label: "附件（JSON）",
+        help: "附件的 JSON 陣列，元素形狀為 { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }。在 plugin-email 預算（SYS_EMAIL_ATTACHMENT_LIMIT_BYTES，合計原始大小 256 KiB —— 最壞約 350 KB 的 base64）以內的內容以 base64 存放在 `inline`；超出的內容存入 file-storage 能力，元素改為攜帶 `storageKey`，因此兩種情況下列體積都有界。filename/contentType/size/hash 是**永久**稽核證據；列外內容屬於傳送工件，在列到達終態並經過寬限窗後被刪除，屆時 `storageKey` 由 `contentReclaimedAt` 取代。"
+      },
+      status: {
+        label: "狀態",
+        help: "生命週期狀態——郵件提交發送時即進入排隊，早於首次傳送嘗試",
+        options: {
+          queued: "排隊中",
+          sent: "已傳送",
+          logged: "僅記錄（未投遞）",
+          failed: "失敗"
+        }
+      },
+      error: {
+        label: "錯誤",
+        help: "status=failed 時的傳輸錯誤資訊"
+      },
+      attempt_count: {
+        label: "嘗試次數",
+        help: "服務執行的傳送嘗試次數"
+      },
+      sent_at: {
+        label: "寄送時間",
+        help: "當狀態切換為 `sent` 時設定"
+      },
+      related_object: {
+        label: "關聯物件",
+        help: "關聯記錄的物件名稱（例如 lead、opportunity）"
+      },
+      related_id: {
+        label: "關聯記錄",
+        help: "related_object 中的記錄 ID"
+      },
+      sent_by: {
+        label: "傳送者"
+      },
+      created_at: {
+        label: "建立時間"
+      },
+      updated_at: {
+        label: "更新時間"
+      }
+    }
+  },
   sys_email_template: {
     label: "郵件範本",
     pluralLabel: "郵件範本",
@@ -3962,6 +4050,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "失敗原因"
       },
+      error_code: {
+        label: "失敗代碼",
+        help: "失敗原因旁的代碼，匯入被中斷時設定（IMPORT_JOB_INTERRUPTED）"
+      },
       results: {
         label: "列結果（樣本）",
         help: "供 UI 使用的依列結果樣本（失敗項目優先，數量有上限）"
@@ -4031,7 +4123,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       bundle_member: {
         label: "集合成員",
-        help: "Bundle member (e.g. the locale of an email template) this overlay row customizes. Null = the canonical member."
+        help: "此覆蓋列所自訂的集合成員（例如郵件範本的某個語言版本）。為空表示標準成員。"
       },
       metadata: {
         label: "中繼資料",
@@ -4233,7 +4325,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_metadata_commit: {
     label: "中繼資料提交",
     pluralLabel: "中繼資料提交",
-    description: "Package-scoped commit log grouping a turn’s metadata changes.",
+    description: "依套件記錄的提交日誌，把一輪操作中的中繼資料變更歸為一組。",
     fields: {
       id: {
         label: "ID"
@@ -4250,7 +4342,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       message: {
         label: "說明",
-        help: "Change summary; for AI turns, the user instruction that produced it."
+        help: "變更摘要；AI 輪次下為產生該變更的使用者指令。"
       },
       actor: {
         label: "執行人"
@@ -4269,7 +4361,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "項目",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
+        help: "JSON：[{ type, name, existedBefore, prevVersion }]——復原計畫。"
       },
       item_count: {
         label: "項目數"
@@ -4659,6 +4751,274 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_migration_journal: {
+    label: "遷移日誌項目",
+    pluralLabel: "遷移日誌",
+    description: "遷移執行的僅附加記錄：哪些分塊已提交，哪些已補償，以及被中止的執行停在哪裡。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "執行 ID",
+        help: "識別某個計畫的一次執行。每列由（run_id, seq）唯一確定。"
+      },
+      seq: {
+        label: "序號",
+        help: "單次執行內從 0 開始遞增的序號。先後順序以它為準：created_at 在時鐘精度較低時可能相同，也可能有偏差，因此復原時從不依它排序。"
+      },
+      kind: {
+        label: "類型",
+        help: "事件類型。參見 @objectstack/spec/system 中的 MIGRATION_JOURNAL_KINDS。",
+        options: {
+          run_started: "執行已開始",
+          chunk_started: "分塊已開始",
+          chunk_done: "分塊已完成",
+          compensated: "已補償",
+          run_done: "執行已完成",
+          run_failed: "執行失敗"
+        }
+      },
+      migration_id: {
+        label: "遷移 ID",
+        help: "本次執行所屬的具名遷移（如有），對應 sys_migration.id。"
+      },
+      plan_hash: {
+        label: "計畫雜湊",
+        help: "僅「執行已開始」事件：計畫結構的雜湊。繼續執行時若計畫雜湊不同，會被拒絕，因為依舊日誌繼續已變更的計畫，會套用日誌從未記錄過的分塊邊界。"
+      },
+      chunk_index: {
+        label: "分塊序號",
+        help: "「分塊已開始」「分塊已完成」「已補償」事件：該分塊在本次執行中的序號。"
+      },
+      attempt: {
+        label: "嘗試",
+        help: "產生此事件的是第幾次嘗試。大於 1 表示上一次的結果未知，回呼被要求先依自然鍵複查，再重新寫入。"
+      },
+      detail: {
+        label: "詳細資料（JSON）",
+        help: "JSON 內容：「執行已開始」時為分塊計畫，「執行失敗」或補償失敗時為錯誤訊息。"
+      },
+      created_at: {
+        label: "建立時間",
+        help: "系統時鐘時間，供人查看記錄時參考。先後順序不以它為準，以 seq 為準。"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "中繼資料啟用狀態",
+    pluralLabel: "中繼資料啟用狀態",
+    description: "中繼資料成品的啟用台帳：啟用狀態被改為非預設值的成品各佔一列。沒有對應列表示預設狀態，即啟用。套件自帶的成品，以及在本系統中建立的職位和權限集，都記錄在這裡。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "中繼資料類型",
+        help: "成品的註冊類型（'flow'、'action'、'position'、'permission'、'sharing_rule'、'webhook'、'queue'、'assignment_rule'、'agent'）。"
+      },
+      name: {
+        label: "名稱",
+        help: "成品的機器名稱。"
+      },
+      package_id: {
+        label: "套件",
+        help: "提供該成品的套件。留空表示沒有套件提供它，即在本系統中建立的項目。"
+      },
+      active: {
+        label: "啟用",
+        help: "該成品在此範圍內是否啟用。"
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "受信任的金鑰",
+    pluralLabel: "受信任的金鑰",
+    description: "本環境認可其外掛成品簽章的發行者公鑰。僅存公鑰，由 `os plugin trust` 寫入。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "金鑰 ID",
+        help: "簽章中指明的金鑰 ID（`ed25519:KEYID:SIG`，由 `os plugin sign --key-id` 設定）。在本環境中唯一且永不重複使用，已撤銷的列也算在內。"
+      },
+      public_key: {
+        label: "公鑰",
+        help: "Ed25519 公鑰，SPKI PEM 格式。絕不是私鑰。"
+      },
+      fingerprint: {
+        label: "指紋",
+        help: "金鑰 SPKI DER 位元組的 sha256：`sha256:` 加 64 位小寫十六進位數字。"
+      },
+      source: {
+        label: "來源",
+        help: "金鑰的來源。`local`：在本主機上透過 `os plugin trust add` 新增。`platform` 和 `cloud` 預留給從市集簽章鏈快取的金鑰，目前沒有任何功能寫入。",
+        options: {
+          local: "本機",
+          platform: "平台",
+          cloud: "雲端"
+        }
+      },
+      status: {
+        label: "狀態",
+        help: "啟用（`active`）的金鑰用於驗證外掛簽章；已撤銷（`revoked`）的金鑰會被依名稱拒絕，且不會重新啟用。",
+        options: {
+          active: "啟用",
+          revoked: "已撤銷"
+        }
+      },
+      added_by: {
+        label: "新增者",
+        help: "誰新增了該金鑰：對於 `local` 金鑰，是執行 `os plugin trust add` 的作業系統帳號。"
+      },
+      added_at: {
+        label: "新增時間",
+        help: "金鑰新增到本環境的時間。"
+      },
+      created_at: {
+        label: "建立時間"
+      },
+      updated_at: {
+        label: "更新時間"
+      }
+    },
+    _views: {
+      all: {
+        label: "所有受信任的金鑰"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "生命週期狀態",
+    pluralLabel: "生命週期狀態",
+    description: "定期任務的時鐘狀態：每個任務在此資料儲存上已處理到的時間。每個時鐘一列。",
+    fields: {
+      id: {
+        label: "時鐘 ID",
+        help: "約定的時鐘 ID。`lifecycle` 是 ObjectQL 的生命週期清理，`sharing_passed_dates` 是在業務單位成員關係和崗位分配的日期到點時使其生效的任務。每個時鐘一列。"
+      },
+      last_swept_at: {
+        label: "上次清理時間",
+        help: "`lifecycle`：上一次清理在此資料儲存上無政策錯誤完成的時間；如果資料儲存是由本程序從空庫建立的，則為發現庫為空的時間，因為其中不可能有更早的列。`sharing_passed_dates`：在此時間之前到點的日期均已處理。"
+      },
+      created_at: {
+        label: "建立時間"
+      },
+      updated_at: {
+        label: "更新時間"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "回收站項目",
+    pluralLabel: "回收站",
+    description: "每次刪除操作一個項目：保存被刪除的列，直到清除期限為止，以便依原 ID 還原。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "項目 ID。每次刪除操作一個項目。"
+      },
+      object_name: {
+        label: "物件",
+        help: "刪除操作所針對的物件，即級聯集合的主記錄所屬物件。"
+      },
+      record_id: {
+        label: "記錄 ID",
+        help: "刪除操作所針對記錄的 ID，還原後保持不變。"
+      },
+      record_count: {
+        label: "列數",
+        help: "快照包含的列數：主記錄及其級聯刪除的明細。"
+      },
+      snapshot: {
+        label: "快照",
+        help: "刪除時的級聯集合：先是主記錄，然後依級聯順序是其明細，再加上刪除時被清空的 set_null 參照。不包含秘密通道的參照。"
+      },
+      deleted_by: {
+        label: "刪除者",
+        help: "刪除這些列的主體。每個人可以還原自己刪除的項目。"
+      },
+      deleted_at: {
+        label: "刪除時間",
+        help: "刪除操作在級聯走訪之前開始的時間：即開始擷取的時刻，而不是項目寫入的時刻。"
+      },
+      retention_days: {
+        label: "保留期（天）",
+        help: "刪除時由保留期解析器給出的天數，沒有時取設定的預設值：正整數。"
+      },
+      purge_after: {
+        label: "清除期限",
+        help: "清除期限，刪除時依 deleted_at 加 retention_days 寫入。在此之前不會清除任何項目。"
+      },
+      organization_id: {
+        label: "組織",
+        help: "項目所保存記錄的所屬組織。刪除該組織會同時刪除其項目。"
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "已寫入的種子鍵",
+    pluralLabel: "已寫入的種子鍵",
+    description: "哪些已宣告的種子列已寫入本組織，每個種子鍵一列：某列被刪除後，重放種子資料時不會再次插入已記錄的鍵。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "物件",
+        help: "該鍵所屬的種子資料物件。"
+      },
+      seed_key: {
+        label: "種子鍵",
+        help: "種子列的自然鍵：其資料集的 externalId 欄位名稱，以及比對該列時所用的值，以 JSON 編碼（`[[\"name\",\"Acme\"]]`）。"
+      },
+      organization_id: {
+        label: "組織",
+        help: "種子列寫入的組織。刪除該組織會同時刪除其列。"
+      },
+      created_at: {
+        label: "寫入時間",
+        help: "種子載入器首次在本組織中記錄該鍵的時間。"
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "儲存回執",
+    pluralLabel: "儲存回執",
+    description: "一次儲存是否已存入，每次儲存一列：用同一個鍵再次送出的儲存由它作答，不會重複存入。鍵中的使用者是寫入授權所依據的使用者：API 金鑰的擁有者，或智慧體所代表的人。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "組織、使用者與儲存鍵的雜湊值。"
+      },
+      state: {
+        label: "狀態",
+        help: "該次儲存是否已存入。",
+        options: {
+          done: "已存入",
+          void: "未存入"
+        }
+      },
+      fingerprint: {
+        label: "內容指紋",
+        help: "所送出內容的雜湊值。同一個鍵配上不同內容會被拒絕。"
+      },
+      result: {
+        label: "結果",
+        help: "該次儲存寫入的記錄，依物件、ID 與操作以 JSON 列出，不含欄位值。"
+      },
+      created_at: {
+        label: "建立時間",
+        help: "該次儲存開始的時間。"
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "匯率",
     pluralLabel: "匯率",
@@ -4703,22 +5063,22 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "計量單位",
     pluralLabel: "計量單位",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    description: "組織自訂的計量單位，與所有組織共有的標準單位並列——每個單位一列，以組織命名空間中的代碼識別。",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "代碼",
-        help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
+        help: "數量所儲存的代碼，須為大寫：字母、數字和底線，至少 4 個字元或包含底線（如 BOX_12、JIN1）。KGM、H87 等標準代碼所有組織均可使用，無需在此新增。單位建立後代碼不可變更。"
       },
       label: {
         label: "名稱",
-        help: "The name shown beside a quantity in this unit, in the organization's own language."
+        help: "數量旁顯示的單位名稱，使用組織自己的語言填寫。"
       },
       dimension: {
         label: "計量類別",
-        help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
+        help: "該單位度量的是什麼。包裝單位（箱、袋）沒有固定換算比例。單位建立後計量類別不可變更。",
         options: {
           mass: "質量",
           length: "長度",
@@ -4731,21 +5091,21 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       ratio: {
         label: "換算比例",
-        help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
+        help: "1 個本單位 = 換算比例 × 其計量類別的基本單位（質量 KGM、長度 MTR、面積 MTK、體積 MTQ、時間 SEC、計數 H87）。例：「質量」類別中半公斤的單位，換算比例為 0.5。包裝單位沒有換算比例。修改換算比例只影響之後儲存的記錄；已儲存的記錄保留儲存時的數量和換算。規格變了應新建單位，而不是修改比例。"
       },
       decimal_places: {
         label: "小數位數",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
+        help: "該單位的數量預設顯示幾位小數。它從不對已儲存的值取整，儲存的位數仍受欄位自身的小數位數限制。"
       },
       retired: {
         label: "已停用",
-        help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
+        help: "停用的單位仍保留在檔，其代碼永不再用，已使用它的記錄照常顯示。新記錄不能使用已停用的單位。停用無法復原。"
       }
     },
     _views: {
       all_units: {
         label: "全部",
-        description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
+        description: "1 個本單位 = 換算比例 × 其計量類別的基本單位（質量 KGM、長度 MTR、面積 MTK、體積 MTQ、時間 SEC、計數 H87）。例：「質量」類別中半公斤的單位，換算比例為 0.5。包裝單位沒有換算比例。",
         emptyState: {
           title: "還沒有計量單位",
           message: "公斤（KGM）、件（H87）等標準單位已可直接使用。僅當組織需要標準單位未涵蓋的單位時，才在此新增。"
@@ -4776,24 +5136,24 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "標準單位設定",
     pluralLabel: "標準單位設定",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    description: "本組織中以標準計量單位（KGM、H87 等）表示的數量顯示幾位小數，組織設定過的每個標準單位一列。",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "標準單位",
-        help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
+        help: "標準單位代碼（UN/ECE 第 20 號建議），須為大寫，例如公斤 KGM、公克 GRM、件 H87。本組織自己的單位在「計量單位」中各自設定小數位數。設定建立後不能變更代碼。"
       },
       decimal_places: {
         label: "小數位數",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
+        help: "以此單位表示的數量預設顯示幾位小數。它不會對已儲存的值做捨入，欄位自身的小數位數仍限制儲存和顯示的位數。刪除這項設定即可清除。"
       }
     },
     _views: {
       all_settings: {
         label: "全部",
-        description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
+        description: "本組織中以標準單位表示的數量顯示的小數位數。欄位自身的小數位數仍限制儲存和顯示的位數。",
         emptyState: {
           title: "還沒有標準單位設定",
           message: "標準單位依存放數量的欄位的小數位數顯示。新增一項設定，可以為公克、公斤等標準單位指定自己的小數位數。"

@@ -19,12 +19,13 @@ import {
 } from '../../ui';
 import { renderChildren, renderNodeSlot, renderTriggerSlot } from '../../lib/utils';
 import { RecordHeaderBarContext } from '../layout/record-header-bar-context';
+import { triggerReturnFocus } from './trigger-return-focus';
 
 ComponentRegistry.register('dialog', 
   ({ schema, className, ...props }: { schema: DialogSchema; className?: string; [key: string]: unknown }) => (
     <Dialog modal={schema.modal} defaultOpen={schema.defaultOpen} {...props}>
       {renderTriggerSlot(DialogTrigger, schema.trigger)}
-      <DialogContent className={className}>
+      <DialogContent {...triggerReturnFocus} className={className}>
         <DialogHeader>
           {schema.title && <DialogTitle>{schema.title}</DialogTitle>}
           {schema.description && <DialogDescription>{schema.description}</DialogDescription>}

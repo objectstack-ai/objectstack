@@ -80,7 +80,10 @@ function makeEnvironmentKernel() {
         },
         objectql: {
             registry: { getObject: () => null, getRegisteredTypes: () => [] },
-            find: async () => [],
+            // Each caller is a member of an organization, as who starts a flow by name is.
+            find: async (object: string, query: any) => (object === 'sys_member' && query?.where?.user_id
+                ? [{ id: 'm_1', user_id: query.where.user_id, organization_id: 'org_1', role: 'member' }]
+                : []),
         },
         // The environment's own `auth`: its policy gate is active, and `u_held` is held by it.
         auth: sessionAuth('x-env-user', true, { u_held: MFA_REQUIRED, u_env: undefined }),

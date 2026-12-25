@@ -298,16 +298,16 @@ describe('#7682 — the refusal discriminates on package writability', () => {
     });
 
     it('a runtime-only create names the base: WRITABLE_PACKAGE_REQUIRED / 422 vs NOT_CREATABLE / 403', async () => {
-      // `job` is code-only (no allowRuntimeCreate, no allowEnvironmentOverlay), so
+      // `api` is code-only (no allowRuntimeCreate, no allowEnvironmentOverlay), so
       // both bases are refused — and the codes still differ, because "you
       // named a read-only base" and "this type has no create channel" are
       // different facts. 422 + the wording mirror `saveMetaItem`'s ADR-0070 D1
       // emitter exactly: one condition, one vocabulary, two enforcement points.
       const readOnly = await putWith(repo, {
-        type: 'job', name: 'nightly', intent: 'runtime-only', packageId: READ_ONLY_PKG,
+        type: 'api', name: 'nightly', intent: 'runtime-only', packageId: READ_ONLY_PKG,
       });
       const writable = await putWith(repo, {
-        type: 'job', name: 'nightly', intent: 'runtime-only', packageId: WRITABLE_PKG,
+        type: 'api', name: 'nightly', intent: 'runtime-only', packageId: WRITABLE_PKG,
       });
 
       expect(readOnly).toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, packageId: READ_ONLY_PKG });
@@ -353,7 +353,7 @@ describe('#7682 — the refusal discriminates on package writability', () => {
       const override = await putWith(repo, {
         type: 'object', name: 'showcase_task', intent: 'override-artifact',
       });
-      const create = await putWith(repo, { type: 'job', name: 'nightly', intent: 'runtime-only' });
+      const create = await putWith(repo, { type: 'api', name: 'nightly', intent: 'runtime-only' });
 
       expect(override).toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
       expect(create).toMatchObject({ code: 'NOT_CREATABLE', status: 403 });
@@ -430,12 +430,12 @@ describe('#7682 — the refusal discriminates on package writability', () => {
     });
 
     it('a runtime-only hatch write into a read-only base: WRITABLE_PACKAGE_REQUIRED / 422', async () => {
-      // `job` has neither channel, so the hatch is the only thing that could
+      // `api` has neither channel, so the hatch is the only thing that could
       // have allowed this. Naming a read-only base takes it back — with the
       // code whose prescription is TRUE for a create (a writable base helps).
-      openHatch('job');
+      openHatch('api');
       const err = await putWith(repo, {
-        type: 'job', name: 'nightly', intent: 'runtime-only', packageId: READ_ONLY_PKG,
+        type: 'api', name: 'nightly', intent: 'runtime-only', packageId: READ_ONLY_PKG,
       });
       expect(err).toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, packageId: READ_ONLY_PKG });
     });
@@ -457,7 +457,7 @@ describe('#7682 — the refusal discriminates on package writability', () => {
 
       expect(message).not.toMatch(/OS_METADATA_WRITABLE/);
       expect(message).not.toContain("Retry without '?package='");
-      expect(message).toContain('Clone it under a new name to customize it');
+      expect(message).toContain('or clone it under a new name to customize it');
     });
 
     // ── [ADR-0131 D6] SEALED: what NARROW used to keep working ──────────
@@ -522,11 +522,11 @@ describe('#7682 — the refusal discriminates on package writability', () => {
     });
 
     it('control: the hatch keeps its TYPE-level unlock for an item no managed package ships (runtime-only)', async () => {
-      // `job` has no create channel: the hatch is what admits this write, and
+      // `api` has no create channel: the hatch is what admits this write, and
       // the seal does not reach it — a `runtime-only` intent names no managed
       // item. Package-less, so no package door is asked.
-      openHatch('job');
-      const err = await putWith(repo, { type: 'job', name: 'nightly', intent: 'runtime-only' });
+      openHatch('api');
+      const err = await putWith(repo, { type: 'api', name: 'nightly', intent: 'runtime-only' });
       expect(err).toBeNull();
       expect(Array.from(engine.rows.values()).filter((r) => r.__table === 'sys_metadata')).toHaveLength(1);
     });
@@ -551,8 +551,9 @@ describe('#7682 — the refusal discriminates on package writability', () => {
       // opening the hatch on a package-less write was a real answer, so the
       // sentence offered it. Managed content is sealed now, so that offer is
       // the false prescription: the sentence names the seal and says the hatch
-      // does not open a managed item, hatch shut or open, and keeps the source
-      // remedy. A type with no regime row (`page`); the envelope is unchanged.
+      // does not open a managed item, hatch shut or open. [#43562] The remedy
+      // is the declared override, never the source of an app the reader only
+      // installed. A type with no regime row (`page`); the envelope is unchanged.
       for (const hatch of [undefined, 'page']) {
         if (hatch) openHatch(hatch);
         const err = await putWith(repo, {
@@ -563,13 +564,14 @@ describe('#7682 — the refusal discriminates on package writability', () => {
         const message = String(err.message);
         expect(message, String(hatch)).not.toMatch(/set OS_METADATA_WRITABLE/);
         expect(message, String(hatch)).toContain('OS_METADATA_WRITABLE does not open a managed item');
-        expect(message, String(hatch)).toContain('Edit the source artifact and redeploy.');
+        expect(message, String(hatch)).toContain("save the whole item under its name in the app's paired `.custom` package, with `overrides: {package, basedOn}`");
+        expect(message, String(hatch)).not.toContain('redeploy');
       }
     });
 
     it('[ADR-0126 §2] …while a Regime C type with the hatch CLOSED is told its sanctioned path, not the hatch', async () => {
       // The pin above, on a type that HAS a regime row: same limb, same
-      // envelope, and the remedy is the row's — `permission`'s is its clone.
+      // envelope, and the remedy is the row's — `permission`'s are its adjustment and its clone.
       const err = await putWith(repo, {
         type: 'permission', name: 'showcase_contributor',
         intent: 'override-artifact', packageId: READ_ONLY_PKG,
@@ -583,8 +585,9 @@ describe('#7682 — the refusal discriminates on package writability', () => {
       // The clone route is the catalog's clone door: the data route of the
       // `sys_permission_set` object retired with it (C3 stage 8).
       expect(message).toContain(
-        'Clone it under a new name to customize it (the "Save as new" action on the permission set, '
-        + 'or POST /api/v1/security/permission-sets/:name/clone with a new name).',
+        'Adjust it in Setup (PUT /api/v1/security/permission-sets/:name/adjustment; not a platform set), '
+        + 'or clone it under a new name to customize it (the "Save as new" action on the permission set, '
+        + 'or POST /api/v1/security/permission-sets/:name/clone).',
       );
       expect(message).not.toContain('OS_METADATA_WRITABLE');
       expect(message).not.toContain('redeploy');
@@ -1012,18 +1015,20 @@ describe('#8361 — the create-side hatch clause reaches saveMetaItem', () => {
   /** Not artifact-backed under {@link boot}, so `saveMetaItem` intends `runtime-only`. */
   const runtimePermissionBody = { name: 'runtime_reviewer', label: 'Reviewer', objects: {} };
   /**
-   * `job` is `allowEnvironmentOverlay: false` AND `allowRuntimeCreate: false`, so the
+   * `api` is `allowEnvironmentOverlay: false` AND `allowRuntimeCreate: false`, so the
    * hatch is the ONLY thing that can carry this write as far as D1 — which is
    * what makes it the honest test of "the clause is reachable", as opposed to
    * `permission`, which reaches D1 either way. Spec-valid on purpose: the Zod
-   * gate runs BEFORE D1, and a body missing `schedule`/`handler` answers
+   * gate runs BEFORE D1, and a body the schema refuses answers
    * `INVALID_METADATA` / 422 — measured, while writing this block.
    */
-  const jobBody = {
+  const apiBody = {
     name: 'nightly_sweep',
-    label: 'Nightly Sweep',
-    schedule: { type: 'interval', intervalMs: 60_000 },
-    handler: 'nightlySweep',
+    path: '/api/v1/apps/showcase/sweep',
+    method: 'GET',
+    type: 'object_operation',
+    target: 'showcase_task',
+    objectParams: { object: 'showcase_task', operation: 'find' },
   };
 
   /** @param environmentId `undefined` = host-config kernel; a string = per-env kernel. */
@@ -1162,24 +1167,24 @@ describe('#8361 — the create-side hatch clause reaches saveMetaItem', () => {
   // ── the hatch really is what carries the write to D1 ───────────────────
 
   it('a type with NO create channel reaches D1 only through the hatch', async () => {
-    // Both halves in one case, because either alone is ambiguous. `job` has
+    // Both halves in one case, because either alone is ambiguous. `api` has
     // neither `allowEnvironmentOverlay` nor `allowRuntimeCreate`: shut, the code-only
     // refusal answers first and D1 is never consulted (so a hatch clause there
     // would be unreachable for this type); open, `isOverlayAllowed` folds the
     // hatch in and the write lands on D1 — carrying the clause.
     const shutBoot = boot();
     const shut = await save(shutBoot.protocol, {
-      type: 'job', name: 'nightly_sweep', item: jobBody, packageId: READ_ONLY_PKG,
+      type: 'api', name: 'nightly_sweep', item: apiBody, packageId: READ_ONLY_PKG,
     }) as { code?: string; status?: number };
     expect(shut).toMatchObject({ code: 'NOT_CREATABLE', status: 403 });
 
-    openHatch('job');
+    openHatch('api');
     const openBoot = boot();
     const open = await save(openBoot.protocol, {
-      type: 'job', name: 'nightly_sweep', item: jobBody, packageId: READ_ONLY_PKG,
+      type: 'api', name: 'nightly_sweep', item: apiBody, packageId: READ_ONLY_PKG,
     }) as { code?: string; status?: number; message?: string };
     expect(open).toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 });
-    expect(String(open.message)).toContain("OS_METADATA_WRITABLE is set for 'job'");
+    expect(String(open.message)).toContain("OS_METADATA_WRITABLE is set for 'api'");
   }, 30_000);
 
   // ── ⛔ the acceptance set does not move ────────────────────────────────
@@ -1243,14 +1248,14 @@ describe('#8361 — the create-side hatch clause reaches saveMetaItem', () => {
       engine: engine as never, orgLabel: 'env',
     });
     const err = await putWith(repo, {
-      type: 'job', name: 'nightly_sweep', intent: 'runtime-only', packageId: READ_ONLY_PKG,
+      type: 'api', name: 'nightly_sweep', intent: 'runtime-only', packageId: READ_ONLY_PKG,
     }) as { message?: string };
 
     expect(err.message).toBe(
-      SysMetadataRepository.readOnlyBaseCreateError('job', READ_ONLY_PKG, false).message,
+      SysMetadataRepository.readOnlyBaseCreateError('api', READ_ONLY_PKG, false).message,
     );
-    // The name-less spelling, verbatim: no `job/nightly_sweep` at this seam.
-    expect(String(err.message)).toContain(`Cannot create job in package '${READ_ONLY_PKG}'`);
+    // The name-less spelling, verbatim: no `api/nightly_sweep` at this seam.
+    expect(String(err.message)).toContain(`Cannot create api in package '${READ_ONLY_PKG}'`);
   }, 30_000);
 });
 
@@ -1267,14 +1272,16 @@ describe('[#20910] the repository doors name a Regime C type\'s sanctioned path,
     + 'operator-only where one install serves several organizations).';
   // The clone route is the catalog's clone door: the data route of the
   // `sys_permission_set` object retired with it (C3 stage 8).
-  const PERMISSION_CLONE = 'Clone it under a new name to customize it (the "Save as new" action on the permission set, '
-    + 'or POST /api/v1/security/permission-sets/:name/clone with a new name).';
+  // [#43562, ADR-0168 D3.3] The adjustment in place comes before it.
+  const PERMISSION_PATHS = 'Adjust it in Setup (PUT /api/v1/security/permission-sets/:name/adjustment; not a platform set), '
+    + 'or clone it under a new name to customize it (the "Save as new" action on the permission set, '
+    + 'or POST /api/v1/security/permission-sets/:name/clone).';
   const FLOW_PATHS = 'Clone it under a new name to customize it (POST /api/v1/automation/:name/clone, body {name, label}), '
     + 'or switch it off (POST /api/v1/automation/:name/toggle, body {enabled: false}; '
     + 'operator-only where one install serves several organizations).';
   /** Each Regime C row's prescription, spelled out — never read back from the table under test. */
   const PATHS: ReadonlyArray<readonly [MetaRef['type'], string]> = [
-    ['flow', FLOW_PATHS], ['action', ACTION_SWITCH], ['permission', PERMISSION_CLONE],
+    ['flow', FLOW_PATHS], ['action', ACTION_SWITCH], ['permission', PERMISSION_PATHS],
   ];
 
   let engine: ReturnType<typeof makeFakeEngine>;
@@ -1333,7 +1340,9 @@ describe('[#20910] the repository doors name a Regime C type\'s sanctioned path,
     // [#23577] The one sentence every write over a sealed, package-held name reads.
     expect(String(err.message)).toBe(
       "'object/showcase_task' is provided by a managed package and is sealed: it cannot be written here. "
-      + 'GET /api/v1/meta/object lists the names in use.',
+      + 'GET /api/v1/meta/object lists the names in use. To add fields or validation rules (named `…__c`) to an installed '
+      + "app's object, or relabel it, save an `object_extension` under its name in the app's paired `.custom` package "
+      + '(PUT /api/v1/meta/object_extension/:name, {extend, fields}). Kernel objects take none.',
     );
   });
 

@@ -23,7 +23,7 @@ resolver the matrix is a **hand-maintained** ledger, not a checked one.
 
 ---
 
-## The three-way separation (ADR-0066)
+## The three-way separation [#the-three-way-separation-adr-0066]
 
 Authorization splits into three concerns that stay decoupled:
 
@@ -34,10 +34,9 @@ Authorization splits into three concerns that stay decoupled:
    resource merely *references* one by name (see Requirement, below).
 2. **Assignment** — *who holds it* — permission sets and positions, which are
    catalog definitions served by name from the environment registry (a
-   position names the sets it distributes in its `permissionSets`; ADR-0131
-   D3), handed to users by the assignment rows `sys_user_permission_set` and
+   position names the sets it distributes in its `permissionSets`), handed to users by the assignment rows `sys_user_permission_set` and
    `sys_user_position`, which name the set or position. The assignment rows are
-   runtime records, maintained by admins in Setup — and, since ADR-0090 D12, a
+   runtime records, maintained by admins in Setup — and a
    **governed** surface: writing them requires tenant-level administration or a
    covering delegated `adminScope`, never just CRUD on the tables.
 3. **Requirement** — *what a resource needs* — an object / field / action
@@ -51,18 +50,18 @@ site — the file you read when behavior surprises you.
 
 | # | Gate | What it decides | Enforcement site | Failure direction |
 |---|---|---|---|---|
-| 1 | **Anonymous deny** | No identity → HTTP 401. **Uniform across every HTTP surface that reaches object data** (#2567): REST `/data` and the metadata endpoints (`/meta`) — the raw-hono standard `/data` routes left the matrix when that duplicate surface was deleted in v17 (#4073), and the dispatcher GraphQL endpoint left when the GraphQL surface was removed (`/graphql` now 404s) — one shared decision, so a caller denied on `/data` can't read the same rows through a sibling door. **Unconditional** (#3963, closing out ADR-0056 D2): the `api.requireAuth: false` opt-out was retired in v17 — the key is tombstoned, so authoring it is a parse error, and anonymous callers are denied on every data surface with no deployment-level escape hatch. Narrower public surfaces do **not** need it — each derives its own authorization from a declaration rather than from the deployment posture: control plane (`/auth`, `/health`, `/discovery`) is allow-listed; public form submission carries a `publicFormGrant` (ADR-0056 Option A); share-links validate their token then read as SYSTEM; and an anonymous **GET** of the book/doc read surface is admitted so `book.audience: 'public'` works under the secure default, with the ADR-0046 §6.7 audience gate — `'public'` only, fail-closed — doing the authorizing (#3963). | `packages/core/src/security/anonymous-deny.ts` `shouldDenyAnonymous` — called by `rest-server.ts` `enforceAuth` and the dispatcher `handleMetadata`/`handleAI` (default in `packages/spec/src/api/rest-server.zod.ts`); a ratchet in `authz-conformance.test.ts` enumerates these entry points from source across a curated file list, and fails CI if a new surface ships ungated in one of those files | fail-closed |
-| 2 | **Public-form grant** | An anonymous form submission carries a declaration-derived `publicFormGrant` authorizing ONLY create + read-back on the form's declared target object — never anything else (ADR-0056 Option A). No guest-portal configuration needed (anonymous principals hold the `guest` position). | `packages/plugins/plugin-security/src/security-plugin.ts` (ObjectQL middleware) | scope-limited allow |
-| 3 | **Object CRUD** | `allowRead/Create/Edit/Delete` (+ the destructive lifecycle class `allowTransfer/Restore/Purge`, gated ahead of the M2 operations — #1883) resolved across the caller's permission sets. | `packages/plugins/plugin-security/src/permission-evaluator.ts` `checkObjectPermission` | fail-closed 403 |
-| 4 | **OWD / sharing** | Org-wide default (`private` / `public_read` / `public_read_write` / `controlled_by_parent`; **unset or unknown ⇒ `private`, fail-closed** — ADR-0090 D1), manual record shares, criteria sharing rules (owner-type rules were removed from the authoring surface in v17 rather than left declared-but-skipped — [Sharing Rules](/docs/permissions/sharing-rules#recipient-types)), business-unit hierarchy widening (ADR-0057 D5: scope-depth hierarchy lives on `sys_business_unit`, not positions). | `packages/plugins/plugin-sharing/src/sharing-service.ts` + `sharing-rule-service.ts` | fail-closed to owner-only |
+| 1 | **Anonymous deny** | No identity → HTTP 401. **Uniform across every HTTP surface that reaches object data**: REST `/data` and the metadata endpoints (`/meta`) — the raw-hono standard `/data` routes left the matrix when that duplicate surface was deleted in v17, and the dispatcher GraphQL endpoint left when the GraphQL surface was removed (`/graphql` now 404s) — one shared decision, so a caller denied on `/data` can't read the same rows through a sibling door. **Unconditional**: the `api.requireAuth: false` opt-out was retired in v17 — the key is tombstoned, so authoring it is a parse error, and anonymous callers are denied on every data surface with no deployment-level escape hatch. Narrower public surfaces do **not** need it — each derives its own authorization from a declaration rather than from the deployment posture: control plane (`/auth`, `/health`, `/discovery`) is allow-listed; public form submission carries a `publicFormGrant`; share-links validate their token then read as SYSTEM; and an anonymous **GET** of the book/doc read surface is admitted so `book.audience: 'public'` works under the secure default, with the audience gate — `'public'` only, fail-closed — doing the authorizing. | `packages/core/src/security/anonymous-deny.ts` `shouldDenyAnonymous` — called by `rest-server.ts` `enforceAuth` and the dispatcher `handleMetadata`/`handleAI` (default in `packages/spec/src/api/rest-server.zod.ts`); a ratchet in `authz-conformance.test.ts` enumerates these entry points from source across a curated file list, and fails CI if a new surface ships ungated in one of those files | fail-closed |
+| 2 | **Public-form grant** | An anonymous form submission carries a declaration-derived `publicFormGrant` authorizing ONLY create + read-back on the form's declared target object — never anything else. No guest-portal configuration needed (anonymous principals hold the `guest` position). | `packages/plugins/plugin-security/src/security-plugin.ts` (ObjectQL middleware) | scope-limited allow |
+| 3 | **Object CRUD** | `allowRead/Create/Edit/Delete` (+ the destructive lifecycle class `allowTransfer/Restore/Purge`, gated ahead of the M2 operations) resolved across the caller's permission sets. | `packages/plugins/plugin-security/src/permission-evaluator.ts` `checkObjectPermission` | fail-closed 403 |
+| 4 | **OWD / sharing** | Org-wide default (`private` / `public_read` / `public_read_write` / `controlled_by_parent`; **unset or unknown ⇒ `private`, fail-closed**), manual record shares, criteria sharing rules (owner-type rules were removed from the authoring surface in v17 rather than left declared-but-skipped — [Sharing Rules](/docs/permissions/sharing-rules#recipient-types)), business-unit hierarchy widening (scope-depth hierarchy lives on `sys_business_unit`, not positions). | `packages/plugins/plugin-sharing/src/sharing-service.ts` + `sharing-rule-service.ts` | fail-closed to owner-only |
 | 5 | **Row-level security** | CEL predicates (`using` read filter, `check` write post-image) compiled into the query. If applicable policies exist but **none of them compiles**, the result is a deny-all sentinel (fail-closed); an object with **no** applicable policy is simply unfiltered at this layer — RLS narrows what the earlier gates already allowed, it never denies on its own. An uncompilable policy alongside compilable ones is excluded from the OR-union **with a logged warning** — exclusion can only narrow access, never widen it. Tenant isolation is a wildcard RLS rule AND-ed on top. | `packages/plugins/plugin-security/src/rls-compiler.ts` + `security-plugin.ts` | fail-closed |
 | 6 | **Field-level security** | Read mask (strip non-readable fields) + write deny per `fields` rules. Caller queries that **filter, sort, group, or aggregate by** a non-readable field are rejected outright (HTTP 403, `field_predicate_denied`) — masking only the output would leave row presence as a value oracle. RLS-injected predicates are exempt (they run after the guard and may reference hidden fields like `owner_id`). | `packages/plugins/plugin-security/src/field-masker.ts` + `predicate-guard.ts` | fail-closed on predicates; see posture note below |
 
-Two orthogonal identity-layer gates run before all of this: the ADR-0069
+Two orthogonal identity-layer gates run before all of this: the
 **authentication-policy gate** (password expiry / enforced MFA blocks a gated
 session from protected resources while keeping remediation reachable), and
 **anti-escalation** — RBAC tables are read-only for `organization_admin`, and
-since ADR-0090 D12 every RBAC-table write is additionally checked by the
+every RBAC-table write is additionally checked by the
 **[delegated-admin gate](/docs/permissions/delegated-administration)**: tenant admins pass, delegates are confined to their
 `adminScope` (BU subtree + assignable-set allowlist, no self-escalation,
 strict containment for scope grants), and everyone else is denied. No caller
@@ -74,10 +73,10 @@ package publish) leaves out a baseline, accepted or host-declared set that
 carries a forbidden bit and logs it; and the author-time rule
 `security-anchor-high-privilege` reports such an `isDefault` set as an error in
 `os validate`, `os build` and `os lint`, and the metadata door refuses to
-publish it (`422`). No door binds a set to `guest` until ADR-0138 D3 item 5's
+publish it (`422`). No door binds a set to `guest` until the
 bind door is built ([Permission sets](/docs/permissions/permission-sets#package-suggestion--isdefault-adr-0090-d5)).
 
-### The MCP execution surface (ADR-0096 / ADR-0101)
+### The MCP execution surface [#the-mcp-execution-surface-adr-0096--adr-0101]
 
 The serve-side MCP server (`@objectstack/mcp`) is a first-class **execution
 surface**, not a side door around the chain above. Whatever an agent does over
@@ -89,14 +88,14 @@ boundary**, and both transports hold an `enforced` row in the conformance
 matrix (`mcp-http-identity`, `mcp-stdio-authority`), so a fail-open regression
 breaks CI like any other surface.
 
-- **HTTP** (`/api/v1/mcp`, default-on — ADR-0096). The dispatcher resolves the
+- **HTTP** (`/api/v1/mcp`, default-on). The dispatcher resolves the
   same `ExecutionContext` a REST call would; **no `userId` and not `isSystem` ⇒
   401** (advertising RFC 9728 OAuth metadata in `WWW-Authenticate` when the
   OAuth track is live, else a plain 401). An OAuth token additionally narrows
   the exposed tool families to its granted scopes (`403` on none). Enforcement:
   `packages/runtime/src/http-dispatcher.ts` `handleMcp` +
   `buildMcpBridge(context)`.
-- **stdio** (opt-in — ADR-0101). The long-lived local transport has no ambient
+- **stdio** (opt-in). The long-lived local transport has no ambient
   identity: it mints its principal solely from `OS_MCP_STDIO_API_KEY`, resolved
   through the **same** `resolveAuthzContext` chain and re-resolved per call
   (revocation takes effect live). It is **fail-closed** — a missing / unknown /
@@ -106,7 +105,7 @@ breaks CI like any other surface.
 
 ## Combination semantics (the fixed order)
 
-From ADR-0066 *Precedence / combination semantics* — the contract, not an
+This order is the contract, not an
 implementation detail:
 
 1. **AND-gates first (hard prerequisites).** A resource's
@@ -123,11 +122,11 @@ implementation detail:
    only the declared checks decide (OR-combined) and a USING-only policy adds
    nothing; otherwise each `using` stands in (OR-combined) — see
    [the fail-closed contract](/docs/permissions/rls#the-fail-closed-contract).
-   The tenant wall (Layer 0, ADR-0095 D1) is a separate always-first AND
+   The tenant wall (Layer 0) is a separate always-first AND
    conjunct, not an OR-mergeable policy.
    `viewAllRecords` / `modifyAllRecords` (super-user bypass, posture-gated)
    short-circuit the object's *business* RLS. Crossing the **tenant wall**,
-   though, requires the **`PLATFORM_ADMIN` posture** (ADR-0099 D1). That posture
+   though, requires the **`PLATFORM_ADMIN` posture**. That posture
    is derived at one site, and which anchors it reads depends on the
    deployment's [tenancy posture](/docs/deployment/tenancy-modes). The
    deployment's **configured administrator list** — an address declared in
@@ -149,11 +148,10 @@ implementation detail:
 4. **Explicit deny — reserved.** There is no deny layer yet; the only implicit
    denies are the AND-gates in (1) and fail-closed defaults. Permission-set
    groups + subtractive *muting* (Salesforce-style) are the planned step 4
-   (ADR-0066 ⑦) — when they land they must cover **field** grants too
-   (ADR-0066 ⑧).
+   — when they land they must cover **field** grants too.
 
 <Callout type="warn">
-**FLS posture (ADR-0066 ⑧):** runtime field security is block-list-shaped —
+**FLS posture:** runtime field security is block-list-shaped —
 an **undeclared** field is visible by default, and field grants union (one
 set's `readable: true` out-votes another's `false`). View All
 (`viewAllRecords`) and Modify All (`modifyAllRecords`) widen records only and
@@ -175,14 +173,14 @@ in the sets that need them, and treat "sensitive field on a
 public object" as a review smell.
 </Callout>
 
-## Package provenance & composition (ADR-0086)
+## Package provenance & composition [#package-provenance--composition-adr-0086]
 
 The metadata↔config boundary follows one line: **definitions travel with the
 package (metadata); subject bindings and env-specific values stay as config.**
 
 - A package ships **its own permission sets** (Shape B): its
   `stack.permissions` are registry items stamped with the owning package
-  (`_packageId`), served by name from the security catalog (ADR-0131 D3). The
+  (`_packageId`), served by name from the security catalog. The
   boot writes no `sys_permission_set` row for them, and a package never
   writes into a foreign definition.
 - The environment admin **assigns** sets to positions/users; the runtime unions
@@ -190,13 +188,13 @@ package (metadata); subject bindings and env-specific values stay as config.**
   env-admin-only construct.
 - This is what makes package **uninstall** well-defined (drop the package's
   own sets) and the objectui Access matrix scopable to `{ packageId }`.
-- Declared sharing rules seed the same way (ADR-0057 D6) — a
-  declarable-but-never-seeded array is exactly the inert-metadata smell
-  ADR-0078 prohibits. Declared positions need no row at all: the security
+- Declared sharing rules seed the same way — a
+  declarable-but-never-seeded array is exactly the inert metadata
+  the platform prohibits. Declared positions need no row at all: the security
   catalog serves them from the registry, and no boot step writes a
-  `sys_position` row (ADR-0131 D2).
+  `sys_position` row.
 
-### Package capability declaration (ADR-0066 D1)
+### Package capability declaration [#package-capability-declaration-adr-0066-d1]
 
 A package DEFINES its own authorization capabilities with **`defineCapability`**,
 collected on the stack's `capabilities` array — the declaration-side counterpart
@@ -224,7 +222,7 @@ export default defineStack({
 ```
 
 At boot each declaration becomes a registry item owned by its package — the
-capability's one home (ADR-0131 D3). No `sys_capability` row is written for it.
+capability's one home. No `sys_capability` row is written for it.
 The registry's one-holder rule refuses a second holder of a name at boot with a
 `422`, so a package can neither take a curated platform capability nor take
 over another package's.
@@ -235,7 +233,7 @@ in `systemPermissions[]`. That derivation is retired: a reference with no
 declaration still matches by name at runtime but gets no `sys_capability` row.
 An explicit `defineCapability` is the attributable form: its label,
 description, scope and owning package live on the registry item, and it gets
-no row either. This is the ADR-0066 D1
+no row either. This is the
 direction: retire the implicit `managed_by`-guessing back-doors in favour of
 explicit, attributable declarations.
 
@@ -243,7 +241,7 @@ Remember the three-way separation: a capability is **not** a contract. You
 **DEFINE** it here, **GRANT** it via a permission set's `systemPermissions`, and
 **REQUIRE** it on a resource via `requiredPermissions`. There is no `inputs`.
 
-### Two doors, one metadata (ADR-0086 D6/D7)
+### Two doors, one metadata [#two-doors-one-metadata-adr-0086-d6d7]
 
 Package provenance is not just descriptive — the registry records the owning
 package on every item it serves and the metadata door **gates on it**, so
@@ -254,8 +252,8 @@ only what it owns:
   package's own set is **metadata**, so **Save** writes a **draft** stamped with
   the `packageId` (`saveMetaItem` `mode:'draft'`) and publishes it in the same
   stroke, exactly like an object or a flow. On publish, the security
-  catalog serves the published body from the registry, owned by the package
-  (ADR-0131 D3); no row is written for it. The landed publish fires
+  catalog serves the published body from the registry, owned by the package;
+  no row is written for it. The landed publish fires
   `onMetadataMutation`, which runs the audience-binding suggestion reconcile
   and re-derives the `everyone` anchor's accepted package defaults.
   Enforcement is unaffected while a set is still a draft (drafts never enter
@@ -265,7 +263,7 @@ only what it owns:
   **live** (config); the sets a position distributes are its definition's
   `permissionSets`. It owns environment-authored sets and assignments — not
   package sets. The set **definition** has one authoritative store, the
-  metadata layer (ADR-0094 D1, ADR-0131 D3): Setup → Access & Sharing →
+  metadata layer: Setup → Access & Sharing →
   **Permission Sets** lists the catalog
   (`/apps/setup/component/security/access-directory/permission?scope=environment`;
   the old environment-scope lists in Studio and Setup, the addresses ending in
@@ -275,21 +273,21 @@ only what it owns:
   beside the packages' sets. No row mirrors it: the `sys_permission_set`
   object is no longer registered, so no data route serves one. The save
   requires `manage_metadata`; under a `group` or `isolated` tenancy posture it
-  is the platform operator's, and anyone else is refused `403` (ADR-0131 D3).
+  is the platform operator's, and anyone else is refused `403`.
   The name is the item's identity, so there is no rename — clone instead. A
   delete cannot remove a set a package ships: its definition stays served from
   the package. Subject assignments remain plain config rows, unchanged.
 - **Packaged sets are sealed** — an **edit of a set whose definition ships as a
   code artifact is refused with `403 NOT_OVERRIDABLE`**, loudly, at the moment
   of the write: `permission` declares `allowEnvironmentOverlay: false`
-  (ADR-0005's security row — overlays of the authorization surface would
+  (overlays of the authorization surface would
   create silent privilege drift), so no environment-scope overlay is minted,
   and the refusal names the clone (the "Save as new" action on the set, or
   `POST /api/v1/security/permission-sets/:name/clone`). Narrowing the packaged
-  set itself takes the channel ADR-0086 two-doors always named: **edit the
-  package and re-publish**. (ADR-0094 D5's 2026-07-14 direction — translate
-  such an edit into a first-class ADR-0005 env-scope overlay — was **retired
-  on 2026-08-09**; see ADR-0094 D5-R.) A set authored in the environment,
+  set itself takes one channel: **edit the
+  package and re-publish**. (An earlier direction — translate
+  such an edit into a first-class env-scope overlay — was **retired
+  on 2026-08-09**.) A set authored in the environment,
   whose definition lives only in `sys_metadata`, rides the still-open
   `allowRuntimeCreate` tier and stays editable. System / boot writes carry
   `isSystem` and pass the door's capability gate, so the platform's own writes
@@ -299,15 +297,15 @@ only what it owns:
 
 ## Lifecycle coverage (five stages)
 
-| Stage | What holds today | Owned by |
-|---|---|---|
-| 1 · Package development | Zod-validated authoring; sharingRules seeded at boot with provenance; permission sets and positions served from the registry, with no seeded row (ADR-0131 D2/D3) | ADR-0057 D6, ADR-0086 D5, ADR-0131 D2, ADR-0049/0078 gates |
-| 2 · Distribution / install / upgrade / uninstall | Install-consent scopes (ADR-0025 — consent ≠ RBAC grants); namespaced, collision-free composition; provenance axis makes uninstall well-defined | ADR-0025/0028/0048/0086 |
-| 3 · Environment composition / assignment | Platform-owned assignment records (`sys_user_position` etc.); anti-escalation; union semantics | ADR-0057 D4 |
-| 4 · Runtime enforcement | The six-gate chain above; each enforced primitive holds a row naming its enforcement site — the matrix file is the authority on the count and on which rows CI can check | ADR-0056 D10 matrix |
-| 5 · Production / enterprise | ADR-0056 D8 dispositions settled (2026-07): compliance configs, data masking, the global RLSConfig, and agent `visibility` were **removed** (never enforced — for `visibility`, correct owner/org enforcement is undesigned, so it was dropped rather than carried; re-introduce under #1901); field encryption stays honestly `[EXPERIMENTAL]` (roadmap — stable schema shape). Enterprise authentication hardening staged per ADR-0069 | ADR-0049/0056 D8, ADR-0069 |
+| Stage | What holds today |
+|---|---|
+| 1 · Package development | Zod-validated authoring; sharingRules seeded at boot with provenance; permission sets and positions served from the registry, with no seeded row |
+| 2 · Distribution / install / upgrade / uninstall | Install-consent scopes (consent ≠ RBAC grants); namespaced, collision-free composition; provenance axis makes uninstall well-defined |
+| 3 · Environment composition / assignment | Platform-owned assignment records (`sys_user_position` etc.); anti-escalation; union semantics |
+| 4 · Runtime enforcement | The six-gate chain above; each enforced primitive holds a row naming its enforcement site — the matrix file is the authority on the count and on which rows CI can check |
+| 5 · Production / enterprise | Dispositions settled (2026-07): compliance configs, data masking, the global RLSConfig, and agent `visibility` were **removed** (never enforced — for `visibility`, correct owner/org enforcement is undesigned, so it was dropped rather than carried); field encryption stays honestly `[EXPERIMENTAL]` (roadmap — stable schema shape). Enterprise authentication hardening is staged |
 
-## Explaining a decision (ADR-0090 D6)
+## Explaining a decision [#explaining-a-decision-adr-0090-d6]
 
 The `security` kernel service exposes `explain(request, callerContext)` — the
 first-class answer to "why can 张三 PATCH 李四's leave_request?". It walks the
@@ -331,7 +329,7 @@ The same report is reachable over REST as `GET/POST /api/v1/security/explain`
 `ExplainRequestSchema`). The endpoint is authenticated-only and delegates to
 the service, so both surfaces share one authorization rule: explaining
 **another** user requires the `manage_users` capability **or** a delegated
-`adminScope` whose business-unit subtree covers that user (ADR-0090 D12) —
+`adminScope` whose business-unit subtree covers that user —
 an administrator who can rewire a user's grants may read why they resolve as
 they do. Studio ships a "why can this user access?" panel on top of this
 endpoint: **Explain access** on a permission set's page.
@@ -339,7 +337,7 @@ endpoint: **Explain access** on a permission set's page.
 Full request/response walkthrough, layer vocabulary, and caller-authorization
 details: **[Explain Engine](/docs/permissions/explain)**.
 
-## Grant lifecycle: validity windows (ADR-0091 L1)
+## Grant lifecycle: validity windows [#grant-lifecycle-validity-windows-adr-0091-l1]
 
 Every user-grant row (`sys_user_position`, `sys_user_permission_set`) carries
 optional **effective-dating columns** — `valid_from` / `valid_until` (half-open
@@ -351,11 +349,10 @@ for the rule and for the writes it does not judge. The read-only
 with, which has no end date by design. It changes nothing about what the grant
 gives.
 
-ADR-0091 D1 declared four further nullable columns on both grant tables:
+Four further nullable columns were declared on both grant tables:
 `reason`, `delegated_from`, `last_certified_at`, `certified_by`. Three of the
 four are still declared on both; `delegated_from` now exists **only on
-`sys_user_position`** — it was retired from `sys_user_permission_set` under
-ADR-0049 enforce-or-remove (maintainer ruling 2026-08-18): the runtime
+`sys_user_position`** — it was retired from `sys_user_permission_set`: the runtime
 delegation gate is structurally scoped to the position table, so on the
 permission-set table the column was writable provenance no runtime consumer
 ever read. The columns are declared together but **enforced separately**, so
@@ -368,25 +365,25 @@ here" are very different statements:
 
 | Column | On `sys_user_position` | On `sys_user_permission_set` |
 |---|---|---|
-| `reason` | **Enforced at runtime.** The D3 delegation gate rejects a delegation insert whose row carries no non-empty `reason` — the dual-audit half described below. | **Required when a set is given to a person directly.** The engine refuses the write with `400` when it is empty, or when an update clears it. No resolver or lint reads the text back. The org-admin grant auto-derived from a membership grade stamps its own provenance here. |
-| `delegated_from` | **Enforced at runtime, and load-bearing.** Stamping it is what *makes* a write a delegation: the gate requires it to name the writer and refuses to re-delegate a row that itself arrived by delegation, and the explain engine attributes the position "via delegation from X, until Y". | **Not declared — retired.** Removed under ADR-0049 enforce-or-remove (maintainer ruling 2026-08-18): both runtime readers opposite are guarded on `sys_user_position`, so here the column was provenance an author could record and nothing checked or acted on. A row written with the key today is refused as an undeclared field (`400 INVALID_FIELD`). If permission-set-granularity delegation is ever wanted, the column returns together with a runtime reader in the same change. |
-| `last_certified_at` / `certified_by` | **Inert** — the ADR-0091 D5 recertification *substrate*, storage and nothing more. | **Inert** — identically. |
+| `reason` | **Enforced at runtime.** The delegation gate rejects a delegation insert whose row carries no non-empty `reason` — the dual-audit half described below. | **Required when a set is given to a person directly.** The engine refuses the write with `400` when it is empty, or when an update clears it. No resolver or lint reads the text back. The org-admin grant auto-derived from a membership grade stamps its own provenance here. |
+| `delegated_from` | **Enforced at runtime, and load-bearing.** Stamping it is what *makes* a write a delegation: the gate requires it to name the writer and refuses to re-delegate a row that itself arrived by delegation, and the explain engine attributes the position "via delegation from X, until Y". | **Not declared — retired.** Both runtime readers opposite are guarded on `sys_user_position`, so here the column was provenance an author could record and nothing checked or acted on. A row written with the key today is refused as an undeclared field (`400 INVALID_FIELD`). If permission-set-granularity delegation is ever wanted, the column returns together with a runtime reader in the same change. |
+| `last_certified_at` / `certified_by` | **Inert** — the recertification *substrate*, storage and nothing more. | **Inert** — identically. |
 
-The D5 pair is worth spelling out, because it is the pair a compliance reader
+The certification pair is worth spelling out, because it is the pair a compliance reader
 is likeliest to over-read: no framework code writes either column and none
 reads either one, on either table — no resolution path, gate or lint consults
 them, and nothing derives "never certified" or "certification stale" from
 them. A null therefore means *the recertification workflow does not exist
 here*, not that the grant went unreviewed; a value means some client wrote one,
 and the platform checked nothing about it. Their field descriptions on both
-objects say the same in the same words, and ADR-0091 D5 is where that split
-was decided: framework ships the substrate, cloud ships the campaign.
+objects say the same in the same words. The split is deliberate:
+framework ships the substrate, cloud ships the campaign.
 
-Correctness lives in **resolution-time filtering, fail-closed** (ADR-0091 D2):
+Correctness lives in **resolution-time filtering, fail-closed**:
 a row outside its window simply stops resolving — in `resolveAuthzContext`,
 the explain engine, sharing-rule position expansion, and (transitively) the
 delegated-admin gate's held-scope resolution. No background cleanup job is
-involved (ADR-0049); the clock is checked on every resolution. An expired
+involved; the clock is checked on every resolution. An expired
 `admin_full_access` grant no longer derives `platform_admin` — a
 statement about the *grant* anchor. The configured-administrator anchor is not
 a stored grant row at all, so it carries no validity window and nothing here
@@ -394,7 +391,7 @@ dates it; it is revoked by changing the configuration.
 
 Because the date arrives without a write, the last-administrator guard judges
 every write that can change administrator standing at the later dates it
-leaves, not only at the moment it is written (ADR-0135 D5.2). Those dates are
+leaves, not only at the moment it is written. Those dates are
 every future instant an `admin_full_access` grant, as stored or as the write
 leaves it, enters or leaves its window. At each one the guard reads the same
 population it reads now (platform administrators for a grant or
@@ -418,21 +415,21 @@ The explain engine reports an expired-but-present row as a dedicated
 contributor state ("held until 2026-08-01 — expired"), so "why did access
 disappear" is self-answering. The state member is one shared "held but not
 resolving, because X" vocabulary: a closed enumeration of reasons (`expired`
-here; `deactivated` for the ADR-0049 `active` switch below), extended only
+here; `deactivated` for the `active` switch below), extended only
 deliberately — every lifecycle control that silently drops a held grant
 answers through the same member rather than growing its own shape. Two authoring lint rules cover seed grants: one
-mirrors D2 — a seed grant whose `valid_until` is already past (or unparseable)
-is dead on arrival (error) — and one mirrors the D3 dual audit: a delegation
+mirrors the validity window — a seed grant whose `valid_until` is already past (or unparseable)
+is dead on arrival (error) — and one mirrors the dual audit: a delegation
 row (`delegated_from`) without `reason` is an error. The first runs on **both**
 grant tables; the second runs on `sys_user_position` only, the one table that
 declares `delegated_from` — on `sys_user_permission_set` this lint used to be
 the retired column's only enforcement, which is precisely why the column is
 gone rather than still linted.
 
-**Delegation of duty (职务代理, ADR-0091 D3)** builds on this substrate and is
+**Delegation of duty (职务代理)** builds on this substrate and is
 enforced today. A position opts in with `delegatable: true`; a holder may then
 **self-service** assign it to a delegate WITHOUT being an administrator — the
-D12 gate grows a branch that approves a `sys_user_position` insert iff it is a
+delegated-admin gate grows a branch that approves a `sys_user_position` insert iff it is a
 well-formed delegation: `delegated_from` = the writer, a mandatory `valid_until`
 within the 30-day ceiling, a mandatory `reason`, and the writer holds the
 position **directly** (a grant that itself arrived via delegation is not
@@ -440,16 +437,16 @@ re-delegatable — chains are cut). Delegation is insert-only, so a "temporary"
 grant can't be silently rolled forever (no self-renewal); continuing past
 expiry needs a fresh delegation, leaving a new audit record. A `delegatable`
 position may never distribute an `adminScope`-carrying set — administration is
-never self-delegated (that would bypass the D12 containment). The write is
+never self-delegated (that would bypass the delegated-admin containment). The write is
 dual-audited (`granted_by` = writer, `delegated_from` = authority source) and
 the explain engine attributes a delegated hat "via delegation from X, until Y".
 
 Break-glass *activation* and recertification *campaigns* remain enterprise
-product — see ADR-0091 D4–D7 for the open-core line; their community *shapes*
+product; their community *shapes*
 (a time-boxed direct grant with a reason; certification stamps) are the L1
 substrate above.
 
-## Grant lifecycle: the `active` switch (ADR-0049)
+## Grant lifecycle: the `active` switch [#grant-lifecycle-the-active-switch-adr-0049]
 
 Validity windows above date a **user's grant row**. The second lifecycle
 control switches off the **permission set or position itself**: a
@@ -463,7 +460,7 @@ discipline: **resolution-time filtering, fail-closed**, in
 No definition carries the switch, and no row does: the `active` column of the
 retired catalog row objects (`sys_permission_set.active`,
 `sys_position.active`) decides nothing, and neither object is registered any
-more (ADR-0131 D3). The on/off switch on a position's or a permission set's
+more. The on/off switch on a position's or a permission set's
 page in Studio's **All metadata** area writes the ledger row, through the door
 below.
 
@@ -472,13 +469,13 @@ The ledger row is written through
 `position` or `permission` and the body `{ enabled }` (`false` switches the
 grant off, `true` back on). The caller needs `manage_metadata`; under a `group`
 or `isolated` tenancy posture the caller must also be the platform operator,
-because the row reaches every organization (ADR-0126 §5). The name must resolve
+because the row reaches every organization. The name must resolve
 in the security catalog, or the route answers `404`. That covers a position or
 permission set the environment authored through the metadata door as well as
 one a package ships: the ledger row records the package when there is one and
 leaves `package_id` empty when there is none, and the resolver honours both
 alike, because it keys the row by type and name. For a permission set two
-packages hold, `?package=<id>` names one (ADR-0150 D3): without it the route
+packages hold, `?package=<id>` names one: without it the route
 answers `409` `RESOURCE_CONFLICT` with `details.candidates`, a package that does
 not hold the set answers `409` too, and the row records the named package.
 Each holder keeps its own row (the permission ledger is keyed by package and
@@ -560,9 +557,9 @@ platform administrator.** A ledger row switching `admin_full_access` off
 un-makes every platform admin who holds it *through a grant row*, in one write —
 and switching it back on needs `manage_metadata`, the permission just lost. The
 last-administrator guard judges such a ledger write like every other write that
-can take standing away (ADR-0135 D5.2), refusing it when nobody who can sign in
+can take standing away, refusing it when nobody who can sign in
 would still administer the environment, and it also refuses it when no unbanned
-**platform** administrator would remain (#33082). An organization owner or admin
+**platform** administrator would remain. An organization owner or admin
 can sign in but cannot switch the set back on, so they do not make the
 switch-off safe, and neither does a second grant holder, who loses the set in
 the same write. A configured, verified administrator (`OS_PLATFORM_OWNER_EMAIL`)
@@ -585,18 +582,19 @@ opposite of switching access off.
 Five mechanisms — four CI-time, one runtime — make the security posture a
 **checked artifact** rather than a belief:
 
-- **Security publish linter** (ADR-0090 D7, `validateSecurityPosture` in
-  `@objectstack/lint`, gating `os compile` — and, since the #7891 rollout
-  completed with #8310, the **runtime publish door** for `object` /
+- **Security publish linter** (`validateSecurityPosture` in
+  `@objectstack/lint`, gating `os compile` — and the **runtime publish door** for `object` /
   `permission` / `book` / seed writes, where a gating finding refuses the
   save with `422 INVALID_METADATA` and the rule id in `issues`): unset OWD
   on custom objects (`security-owd-unset` — an object publish with no
   authored `sharingModel` is refused; absence is not a decision, at the CLI
-  and at the runtime door alike), retired OWD aliases, `'*'`
+  and at the runtime door alike), a `private` object whose records have no owner
+  the platform can read (`security-private-no-readable-owner` — `ownership:
+  'org'`, `'none'` or `'business_unit'`, or no `owner_id` at all), retired OWD aliases, `'*'`
   wildcards carrying View/Modify All outside the platform admin set,
   high-privilege `isDefault` (everyone-suggested) sets, the reserved word
   "role" in security identifiers, a `controlled_by_parent` object without
-  exactly one master to derive access from (ADR-0055 §1 as amended: one
+  exactly one master to derive access from (one
   `master_detail` declared `required: true`, or, with none, its only
   `master_detail` declared `required: false`, an optional master;
   `security-controlled-by-parent-no-relation` when it declares none — two
@@ -604,43 +602,40 @@ Five mechanisms — four CI-time, one runtime — make the security posture a
   and a required `lookup` derive nothing — and
   `security-controlled-by-parent-ambiguous-relation` when it declares two or
   more required ones; either way the runtime denies every read and refuses
-  every write), and the ADR-0091
+  every write), and the
   grant-lifecycle rules (a seed grant already expired at authoring time; a
   delegation row missing its mandatory `reason`) — every error rule mirrors
   a runtime gate.
-- **Runtime OWD posture gate** (#3050, `objectPostureGate` in
+- **Runtime OWD posture gate** (`objectPostureGate` in
   `@objectstack/plugin-security`, registered on the metadata protocol's
   pre-persistence `registerAuthoringGate` seam): the packaged-baseline rule
   no lint rule can judge, enforced on every runtime-authored object body —
   Studio drafts, REST saves, AI builders. An environment overlay of a
   **packaged** object is refused outright, whether it tightens or widens
   `sharingModel`, and with `OS_METADATA_WRITABLE`
-  set or not (`403 NOT_OVERRIDABLE` — managed content is sealed, ADR-0131
-  D6): change the posture in the package source and publish instead. The
+  set or not (`403 NOT_OVERRIDABLE` — managed content is sealed): change the posture in the package source and publish instead. The
   package door answers ahead of this gate, so its packaged-baseline rule
-  (`403 owd_widening_forbidden`, ADR-0086 D1) is not reached through the
+  (`403 owd_widening_forbidden`) is not reached through the
   metadata API. Write-path only:
   stored metadata keeps loading unchanged. The gate's former second rule
   (`403 owd_external_wider`, external ≤ internal) was **retired as a
-  duplicate** when the lint block crossed to the runtime door (#8310
-  maintainer ruling): the 422 lint door answers first for unauthored-OWD
+  duplicate** when the lint block crossed to the runtime door: the 422 lint door answers first for unauthored-OWD
   bodies, and the 403 gate remains for packaged-baseline widening only. The
-  key that rule ordered, `externalSharingModel`, has since been removed
-  (ADR-0049): the object schema refuses it with the prescription "delete the
+  key that rule ordered, `externalSharingModel`, has since been removed:
+  the object schema refuses it with the prescription "delete the
   key".
-- **Access-matrix snapshot** (ADR-0090 D6, `buildAccessMatrix` /
+- **Access-matrix snapshot** (`buildAccessMatrix` /
   `diffAccessMatrix`): with `access-matrix.json` committed next to the config,
   `os compile` fails on any capability drift with semantic lines
   (`'crm_admin' gains delete on 'crm_lead'`) until the snapshot is updated via
   `--update-access-matrix` — the snapshot's git diff is the review artifact.
   Opt-in, format, and workflow: **[Access-Matrix Snapshot Gate](/docs/permissions/access-matrix)**.
 
-- **Conformance matrix** (`packages/qa/dogfood/test/authz-conformance.matrix.ts`,
-  ADR-0056 D10): every authorization primitive sits in exactly one honest
+- **Conformance matrix** (`packages/qa/dogfood/test/authz-conformance.matrix.ts`): every authorization primitive sits in exactly one honest
   state — `enforced` (must name its enforcement site; high-risk rows must
   reference an end-to-end dogfood proof), `experimental`, or `removed`. CI
   checks the row shape, that every cited proof file exists, and that the row ↔
-  proof pairing is **mutual** in both directions (#7976) — a cited proof must
+  proof pairing is **mutual** in both directions — a cited proof must
   **name the rows it proves** via a header `// authz-row: <id>` line, so a row
   cannot cite a test that exercises a neighbouring primitive, and a shared proof
   file has to say which rows it covers. A **surface ratchet** additionally
@@ -659,21 +654,20 @@ Five mechanisms — four CI-time, one runtime — make the security posture a
   review. Read a row as "this is where the check lives", not as "CI proves
   nothing was forgotten"; the matrix header carries the measured breakdown.
 
-- **Liveness ledger** (`packages/spec/liveness/`, ADR-0049/0054): every
+- **Liveness ledger** (`packages/spec/liveness/`): every
   governed spec property is classified live / experimental / dead, with
   author-time warnings for declared-but-unenforced flags.
 
-The operating rule behind both (ADR-0049): **never advertise a capability the
+The operating rule behind both: **never advertise a capability the
 runtime doesn't deliver** — enforce it, mark it experimental, or remove it.
 
 ## Known gaps & roadmap
 
-The complete, prioritized gap map lives in issue **#2561** (the production
-"definition of done" for authorization). The headline items:
+The headline items:
 
-- **Deny/muting layer** (ADR-0066 ⑦⑧) — union-only grants can't take access
+- **Deny/muting layer** — union-only grants can't take access
   away; needed for large-org governance and packaged-set adjustment.
-- **Capability registry** (ADR-0066 D1, ADR-0131 D3) — **landed**: the
+- **Capability registry** — **landed**: the
   platform's curated capabilities, from the canonical list in
   `@objectstack/spec` (`security/capabilities.ts` → `PLATFORM_CAPABILITIES`),
   are declared `capability` metadata served by the registry
@@ -684,13 +678,13 @@ The complete, prioritized gap map lives in issue **#2561** (the production
   served by the registry with owning-package provenance (no row is written for
   it) — replacing the implicit
   derive-from-`systemPermissions` back-door (now retired).
-  The authoring lint (ADR-0066 ⑨) is also **landed**: `validateCapabilityReferences`
+  The authoring lint is also **landed**: `validateCapabilityReferences`
   (`@objectstack/lint`) warns at author time (`os validate` / `os lint`) when a
   `requiredPermissions` names a capability registered nowhere — no built-in, no
   `defineCapability` declaration, no permission set grants it via
   `systemPermissions`. A `sys_capability` seed row is not counted: no runtime
   reader consults one.
-- **Per-operation `requiredPermissions`** (ADR-0066 ⑤) — **landed**: an
+- **Per-operation `requiredPermissions`** — **landed**: an
   object's `requiredPermissions` may be a `string[]` (gates all CRUD) or a
   `{ read, create, update, delete }` map (read-open / write-gated), enforced
   per operation by plugin-security (`security-plugin.ts` capability AND-gate).
@@ -698,7 +692,7 @@ The complete, prioritized gap map lives in issue **#2561** (the production
   without the read capability change records it cannot read: an update or
   delete from a caller the read door refuses is refused, by id or by
   predicate.
-- **Secure-by-default rollout** (ADR-0066 ④) — **system-object slice landed**:
+- **Secure-by-default rollout** — **system-object slice landed**:
   the raw secret/credential stores (`sys_secret`, `sys_jwks`,
   `sys_verification`, `sys_oauth_access_token`, `sys_oauth_refresh_token`,
   `sys_device_code`) declare `access: { default: 'private' }` — no wildcard
@@ -708,28 +702,10 @@ The complete, prioritized gap map lives in issue **#2561** (the production
   `sys_api_key`, `sys_oauth_application`, `sys_two_factor`) deliberately stay
   public-posture (the Account app reads them as the member; row scoping is
   their guard). Still open: Studio posture surfacing (objectui).
-- **Deny/muting subtract layer** (ADR-0005 overlay; ADR-0066 precedence step 4)
+- **Deny/muting subtract layer** (precedence step 4)
   — how an environment adjusts a *packaged* set without forking it; deferred
-  until proven need (ADR-0086 P2).
-- **Enterprise authentication** (ADR-0069) — password policy, lockout, enforced
+  until proven need.
+- **Enterprise authentication** — password policy, lockout, enforced
   MFA (P1) and session lifecycle + global IP allowlist + shared multi-node
   rate-limit store (P2) are **landed**; the remaining gap is per-org
-  `allowed_ip_ranges` (#2571). SSO/SCIM is P3.
-
-## ADR index
-
-| ADR | Owns |
-|---|---|
-| [0049](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0049-no-unenforced-security-properties.md) | No unenforced security properties (enforce / mark / remove) |
-| [0054](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0054-runtime-proof-for-authorable-surface.md) | Prove-it-runs — high-risk classes need runtime proofs |
-| [0056](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0056-permission-model-landing-verification.md) | Permission-model landing: OWD, anonymous deny default, D10 matrix |
-| [0057](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0057-erp-authorization-core-business-units-and-scope-depth.md) | Business units, scope depth, declarative RBAC seeding, platform-owned assignment |
-| [0066](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0066-unified-authorization-model.md) | Unified model: capability registry, posture, precedence, future refinements |
-| [0068](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0068-unified-user-context-and-built-in-identity-roles.md) | Built-in identity positions (formerly "identity roles"), `EvalUser` |
-| [0069](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0069-enterprise-authentication-hardening.md) | Enterprise authentication hardening (phased) |
-| [0078](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0078-no-silently-inert-metadata.md) | No inert declarable metadata |
-| [0086](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0086-authz-metadata-config-boundary-and-cross-package-composition.md) | Metadata↔config boundary, package provenance, cross-package composition |
-| 0090 | Permission Model v2: position rename + vocabulary freeze, profile removal, fail-closed OWD default + external dial, audience anchors, principal taxonomy, publish linter, delegated administration, explain engine + access matrix |
-| 0091 | Grant lifecycle: validity windows + resolution-time filtering (L1, landed), delegation, break-glass, recertification substrate |
-| [0096](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0096-execution-surface-identity-admission.md) | Execution-surface identity admission — no data-engine call without an explicit principal (the MCP HTTP surface admits identity here) |
-| [0101](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0101-mcp-stdio-principal-admission.md) | MCP stdio principal admission — env-supplied API-key identity, fail-closed, no `system` bypass |
+  `allowed_ip_ranges`. SSO/SCIM is P3.

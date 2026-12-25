@@ -20,6 +20,7 @@ import {
   ORG_AXIS_PERMISSION_INHERITANCE,
   ORG_AXIS_CROSS_ORG_BU_GRANT,
 } from './validate-org-axis-red-lines.js';
+import { withPlainReads } from './subject-reads.test-util.js';
 import { explainRule } from './rule-explanations.js';
 
 // [#22161] Each `org-axis-cross-org-bu-grant` finding is one verdict sentence;
@@ -184,7 +185,7 @@ describe('validateOrgAxisRedLines — ① no permission inheritance on the org a
       path: 'permissions[0].rowLevelSecurity[0].using',
     });
     // The fix-it must point at membership, the mechanism that actually works.
-    expect(findings[0].hint).toMatch(/accessible_org_ids/);
+    expect(findings[0].hint).toMatch(/member of each, working in one at a time/);
   });
 
   it('flags a `check` clause too (write-side inheritance is the same defect)', () => {
@@ -322,7 +323,7 @@ describe('validateOrgAxisRedLines — ① no permission inheritance on the org a
     });
     expect(findings[0].message).toMatch(/^RLS using reads `parent_organization_id`/);
     expect(`${findings[0].where} ${findings[0].message}`).not.toMatch(/permission set/);
-    expect(findings[0].hint).toMatch(/accessible_org_ids/);
+    expect(findings[0].hint).toMatch(/member of each, working in one at a time/);
   });
 
   it('flags a default row scope `check` that walks the org parent', () => {
@@ -690,7 +691,7 @@ describe('validateOrgAxisRedLines — ② business-unit trees stay org-internal'
 const RULE_SOURCE = readFileSync(new URL('./validate-org-axis-red-lines.ts', import.meta.url), 'utf8');
 
 /** The rule's CODE — comments stripped, since the guards below scan reads, not prose. */
-const RULE_CODE = RULE_SOURCE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+const RULE_CODE = withPlainReads(RULE_SOURCE).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 
 /** Distinct property names read off `receiver` in the rule's code. */
 function keysReadOff(receiver: string): string[] {
@@ -1067,7 +1068,7 @@ describe('[#22161] one-line fixes — the two org-axis ids', () => {
     const facts: Record<string, readonly string[]> = {
       [ORG_AXIS_PERMISSION_INHERITANCE]: [
         'Cross-organization visibility comes from MEMBERSHIP',
-        '`organization_id IN accessible_org_ids`',
+        'made a member of each and works in one at a time',
         'a Layer-1 policy cannot widen the engine\'s Layer 0 wall',
         '`unit_and_subordinates` sharing, or a depth scope anchored on `sys_user_position`',
       ],

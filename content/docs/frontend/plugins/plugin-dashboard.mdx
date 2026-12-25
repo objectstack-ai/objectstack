@@ -45,8 +45,7 @@ schema types. The keys below are read off those calls.
 | `plugin-dashboard:object-data-table` | `object-data-table` | `ObjectDataTable` — table queried from an object |
 
 `ComponentRegistry.register` publishes `namespace:type`, and — unless the call
-passes `skipFallback: true` — the bare `type` as a back-compat fallback
-(`packages/core/src/registry/Registry.ts:194`, fallback branch at `:226`). Every
+passes `skipFallback: true` — the bare `type` as a back-compat fallback. Every
 call behind the table above leaves `skipFallback` unset except `metric` and
 `metric-card`, so each other type there resolves under both spellings; the schema
 snippets on this page use the bare one.
@@ -54,16 +53,16 @@ snippets on this page use the bare one.
 `metric` and `metric-card` are two vocabularies that share a spelling: the
 dashboard WIDGET types (`widgets[].type: 'metric'`, and the `metric-card` slot
 entry above) and the internal NODE keys the dashboard renders them through. The
-widget types are unchanged. The node keys register with `skipFallback: true`
-(objectui#10859 batch 8), and both dashboard surfaces emit the namespaced keys, so
+widget types are unchanged. The node keys register with `skipFallback: true`,
+and both dashboard surfaces emit the namespaced keys, so
 only `plugin-dashboard:metric` / `plugin-dashboard:metric-card` resolve as nodes.
 
-`dashboard-grid` is no longer registered (objectui#10859 batch 8: builder chrome,
+`dashboard-grid` is no longer registered (it was builder chrome,
 with no producer and no runtime emitter). `DashboardGridLayout` is still exported;
 a host that wants the drag/resize grid mounts the component directly.
 
-⛔ One further registration is deliberately absent from the table above. Until
-objectui#9533 the dashboard renderer was published as `view:dashboard`, while
+⛔ One further registration is deliberately absent from the table above. In earlier
+releases the dashboard renderer was published as `view:dashboard`, while
 `apps/console`'s lazy stubs and the CLI's known-type whitelist already spelled it
 `plugin-dashboard:dashboard`; the bare `dashboard` key therefore declared one
 namespace before the chunk loaded and the other after it, and the
@@ -100,8 +99,8 @@ ComponentRegistry.register('my-metric', MetricCard, {
 ```
 
 The package also exports a `dashboardComponents` object: the manual-integration
-map, keyed by the **same seven schema types** as the table above (objectui#5064
-re-keyed it from component class names; since objectui#10859 batch 8 the `metric`
+map, keyed by the **same seven schema types** as the table above (it used to be
+keyed by component class names; the `metric`
 and `metric-card` entries are keyed `plugin-dashboard:metric` /
 `plugin-dashboard:metric-card`, the type each serves, so iterating the map cannot
 re-create their retired bare keys). Each key maps to the exact component
@@ -110,7 +109,7 @@ internal data-source-gate wrapper, not the exported widget. Iterating it with
 `ComponentRegistry.register(type, component)` therefore re-registers the seven
 types the import has already claimed, which is still not the registration above:
 each such call passes no `meta`, so it trips the no-namespace deprecation
-warning in `register` (`packages/core/src/registry/Registry.ts:198`) and
+warning in `register` and
 rewrites each bare-name registry entry without its `label`/`category` metadata
 (the `namespace:type` entries are untouched).
 
@@ -120,7 +119,7 @@ Widget texts have a client translation channel: bundle keys under
 `dashboards.<name>.widgets.<id>` (`title`, `description`), plus
 `dashboards.<name>.label` and `.description`. There is no `subCaption` key:
 the translation schema in `@objectstack/spec` refuses it by name in a bundle,
-and the renderer reads no such key (objectui#11389). A document read from
+and the renderer reads no such key. A document read from
 ObjectStack's `/meta` route does not need it. The server has already applied
 those keys for the request's locale, and it keeps a published edit over them:
 an explicit override beats the packaged default.
@@ -129,7 +128,7 @@ So the host tells the renderer which kind of document it holds. The `localized`
 prop on `DashboardRenderer` says the document was served, and the console's
 dashboard page sets it. Those texts are then drawn as served. Without the prop,
 the client bundle translates them. That covers an inline `dashboard` block, a
-preview or a design surface (objectui#11295).
+preview or a design surface.
 
 ## Dataset widgets share one request per render
 

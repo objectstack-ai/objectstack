@@ -52,7 +52,7 @@ import { zodIssuesToFields } from '@objectstack/spec/api';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 // The write-response rules (credential-class mask, `internal` omit) for
 // the cross-object batch's direct-engine update arm.
-import { omitInternalFieldsFromWriteResponse } from '@objectstack/core';
+import { omitInternalFieldsFromWriteResponse, saveUnitOf } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the rule every other data
 // route of this server asks at `enforceApiAccess`, asked per op here because
 // this route judges each op's object itself.
@@ -370,7 +370,9 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 );
                 // [#32604] One body for both "no transaction" answers: below, and the engine's refusal on a driver that cannot roll back.
                 const refuseNoTransaction = () => { res.status(501).json({ error: 'Transactional batch not supported by this runtime', code: 'NOT_IMPLEMENTED' }); };
-                if (!ql || typeof ql.transaction !== 'function') {
+                // [#44542] `transaction()`, or a short one where the driver has only that (ADR-0119 D4).
+                const openSave = saveUnitOf(ql);
+                if (!openSave) {
                     // Typed like every other 501 on this server (clone/search,
                     // #4067) so a client can key on the code, not the prose.
                     refuseNoTransaction();
@@ -658,10 +660,24 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                             out.push(await ql.delete(op.object, { where: { id: batchOpRowAddress(op, data) }, context: trxCtx }));
                         }
                     }
-                    // Every op ran: a failure from here on (the commit) is no one op's.
+                    // Every op ran: a failure from here on (the roll-up
+                    // recompute, the commit) is no one op's.
                     failedOperation = undefined;
                     return out;
                 };
+                // [#44239] One roll-up batch: a header saved with ten lines
+                // recomputes its totals once, before the commit, where each
+                // line used to pay a recompute. `readsCurrent` keeps every
+                // answer what it was: an op, a hook, a filter or a sharing
+                // check that reads a total in the middle finds it current
+                // (the engine contract says when it recomputes early). A recompute that fails at
+                // the end leaves the transaction as an op's throw does, so
+                // the batch rolls back and the answer names no operation.
+                // Optional on the contract: an engine without the member
+                // recomputes after each op, the same values.
+                const runOnce = (trxCtx: any): Promise<any[]> => typeof ql.deferSummaryRecompute === 'function'
+                    ? ql.deferSummaryRecompute(() => runOps(trxCtx), { readsCurrent: true })
+                    : runOps(trxCtx);
                 let results: any[];
                 // Who owns this unit: with none open, the engine opens it and
                 // commits or rolls it back itself; inside a unit an outer
@@ -674,7 +690,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // never takes back a metadata write a cached read still serves.
                 // `rest-batch-no-rollback-driver.test.ts` pins both halves.
                 try {
-                    results = await ql.transaction(runOps, context, { require: true });
+                    results = await openSave(runOnce, context, { require: true });
                 } catch (error: unknown) {
                     if (!entered && isTransactionUnsupportedRefusal(error)) {
                         refuseNoTransaction();

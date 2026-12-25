@@ -40,6 +40,8 @@ import {
   DRAWER_EMBEDDED_ITEM_ID_SCOPE,
   type SchemaFormIssue,
 } from './SchemaForm.js';
+import { describeIssuePath, issuePathHead } from './issuePath.js';
+import { validationSummary } from './validationSummary.js';
 import { useRegisteredMetadataPreview } from './preview-registry.js';
 import { useMetadataClient, useMetadataTypes } from './useMetadata.js';
 import type { FormViewSpec } from './form-spec.js';
@@ -133,6 +135,9 @@ export function EmbeddedItemEditor({
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [issues, setIssues] = React.useState<SchemaFormIssue[]>([]);
+  // objectstack#43585 — the rows the form reports it draws: the summary of a
+  // refused save names the problems none of them shows.
+  const inlineIssueFieldsRef = React.useRef<ReadonlySet<string>>(new Set());
   const [savedAt, setSavedAt] = React.useState<number | null>(null);
 
   // Resync if a different item is opened in the drawer.
@@ -257,9 +262,12 @@ export function EmbeddedItemEditor({
         });
         setIssues(mapped);
         setError(
-          mapped.length === 1
-            ? t('engine.validation.failedOne', locale)
-            : tFormat('engine.validation.failed', locale, { count: mapped.length }),
+          validationSummary({
+            issues: mapped,
+            drawn: inlineIssueFieldsRef.current,
+            labelFor: (path) => labelForItemPath(schema, path, draft),
+            locale,
+          }).text,
         );
       } else {
         setError(err?.message ?? String(err));
@@ -294,16 +302,16 @@ export function EmbeddedItemEditor({
           }}
         />
         {error && (
-          <div className="text-sm text-destructive border border-destructive/30 rounded p-2 bg-destructive/5">
-            <AlertTriangle className="h-4 w-4 inline mr-1" /> {error}
+          <div className="whitespace-pre-line text-sm text-destructive border border-destructive/30 rounded p-2 bg-destructive/5">
+            <AlertTriangle className="h-4 w-4 inline me-1" /> {error}
           </div>
         )}
         <div className="flex justify-end">
           <Button onClick={doSave} disabled={saving || !embeddedPath || parentReadOnly}>
             {saving ? (
-              <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+              <Loader2 className="h-4 w-4 me-1 animate-spin" />
             ) : (
-              <Save className="h-4 w-4 mr-1" />
+              <Save className="h-4 w-4 me-1" />
             )}
             {tFormat('engine.embedded.saveIntoParent', locale, { parentType: 'parent' })}
           </Button>
@@ -315,7 +323,10 @@ export function EmbeddedItemEditor({
   return (
     <div className="p-4 space-y-4">
       {error && (
-        <div className="text-sm text-destructive border border-destructive/30 rounded p-3 bg-destructive/5">
+        <div
+          data-testid="embedded-item-error"
+          className="whitespace-pre-line text-sm text-destructive border border-destructive/30 rounded p-3 bg-destructive/5 [overflow-wrap:anywhere]"
+        >
           {error}
         </div>
       )}
@@ -356,6 +367,9 @@ export function EmbeddedItemEditor({
         value={draft}
         onChange={setDraft}
         issues={issues}
+        onInlineIssueFieldsChange={(fields) => {
+          inlineIssueFieldsRef.current = fields;
+        }}
         // objectstack#42402 — a schema read off the parent is the spec's own
         // derivation: its `.describe()` prose is developer documentation, so
         // it is not drawn as help. The served sub-type entry and the inline
@@ -367,9 +381,9 @@ export function EmbeddedItemEditor({
       <div className="flex justify-end gap-2 pt-2 border-t">
         <Button onClick={doSave} disabled={saving || !embeddedPath || parentReadOnly}>
           {saving ? (
-            <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+            <Loader2 className="h-4 w-4 me-1 animate-spin" />
           ) : (
-            <Save className="h-4 w-4 mr-1" />
+            <Save className="h-4 w-4 me-1" />
           )}
           {tFormat('engine.embedded.saveIntoParent', locale, { parentType })}
         </Button>
@@ -383,6 +397,13 @@ export function EmbeddedItemEditor({
       )}
     </div>
   );
+}
+
+/** The name the sub-form's schema gives the field a problem is at, and the trail below it. */
+function labelForItemPath(schema: Record<string, unknown> | undefined, path: string, draft: unknown): string {
+  const head = issuePathHead(path);
+  const props = (schema?.properties ?? {}) as Record<string, { title?: unknown } | undefined>;
+  return describeIssuePath(String(props[head]?.title ?? head), path, draft);
 }
 
 /**

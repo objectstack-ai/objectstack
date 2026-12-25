@@ -28,6 +28,7 @@ import {
   checkWebhookCompleteness,
   type CompletenessFinding,
 } from '@objectstack/spec/kernel';
+import { subjectCollection } from './subject-reads.js';
 
 export type FunctionalCompletenessSeverity = 'error' | 'warning';
 
@@ -82,14 +83,22 @@ function push(
 
 /**
  * Walk every field definition and every list-view definition in the stack
- * through the shared completeness predicate.
+ * through the shared completeness predicate, and every webhook.
+ *
+ * `activeWebhooksOnly` skips a webhook that is switched off (`isActive:
+ * false`). The runtime write door states it: such a webhook is not meant to
+ * fire, and the save that switches it on is judged. The commands do not: a
+ * webhook a package declares can be switched on later without an edit.
  */
-export function validateFunctionalCompleteness(stack: unknown): FunctionalCompletenessFinding[] {
+export function validateFunctionalCompleteness(
+  stack: unknown,
+  options: { activeWebhooksOnly?: boolean } = {},
+): FunctionalCompletenessFinding[] {
   const out: FunctionalCompletenessFinding[] = [];
   if (!isRec(stack)) return out;
 
   // ── Fields: objects[].fields (map or array) ─────────────────────────────
-  for (const [oi, obj] of entriesOf(stack.objects).entries()) {
+  for (const [oi, obj] of entriesOf(subjectCollection(stack, 'objects')).entries()) {
     for (const field of entriesOf(obj.def.fields)) {
       push(
         out,
@@ -113,17 +122,20 @@ export function validateFunctionalCompleteness(stack: unknown): FunctionalComple
   // `data.object` retarget first (ADR-0047), then the container's binding —
   // and handed over. Absent from the stack, nothing is handed and the
   // predicate stays silent on that rule; the dangling `data.object` itself
-  // is `validate-object-references`' finding.
-  const objectsByName = new Map(entriesOf(stack.objects).map((o) => [o.name, o.def]));
+  // is `validate-object-references`' finding. Read on the first list view that
+  // names an object, so a stack with none is judged without it.
+  let objectsByName: Map<string, AnyRec> | undefined;
   const strName = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
   const byName = (name: string | undefined): AnyRec | undefined =>
-    name ? objectsByName.get(name) : undefined;
+    name
+      ? (objectsByName ??= new Map(entriesOf(stack.objects).map((o) => [o.name, o.def]))).get(name)
+      : undefined;
   /** A list view's own `data.object` retarget (ADR-0047), when it declares one. */
   const ownObjectOf = (view: AnyRec): string | undefined =>
     (isRec(view.data) ? strName(view.data.object) : undefined);
   const boundObjectOf = (view: AnyRec, container: AnyRec): AnyRec | undefined =>
     byName(ownObjectOf(view) ?? strName(container.objectName) ?? strName(container.object));
-  for (const [vi, container] of entriesOf(stack.views).entries()) {
+  for (const [vi, container] of entriesOf(subjectCollection(stack, 'views')).entries()) {
     const where = container.def.object ? `view container "${container.name}"` : `view container [${vi}]`;
     if (isRec(container.def.list)) {
       push(
@@ -162,7 +174,7 @@ export function validateFunctionalCompleteness(stack: unknown): FunctionalComple
   // shared with the field walk directly above: a positional `objects[<i>]`
   // (both spellings normalize to one ordered list) and the slot's authored
   // key.
-  for (const [oi, obj] of entriesOf(stack.objects).entries()) {
+  for (const [oi, obj] of entriesOf(subjectCollection(stack, 'objects')).entries()) {
     const where = `object "${obj.name}"`;
     if (isRec(obj.def.list)) {
       push(
@@ -187,7 +199,8 @@ export function validateFunctionalCompleteness(stack: unknown): FunctionalComple
   // pass. A webhook materializes into `sys_webhook` and looks armed in Setup
   // whether or not it declares a trigger, so the omission is invisible on every
   // surface an author can see.
-  for (const hook of entriesOf(stack.webhooks)) {
+  for (const hook of entriesOf(subjectCollection(stack, 'webhooks'))) {
+    if (options.activeWebhooksOnly && hook.def.isActive === false) continue;
     push(
       out,
       checkWebhookCompleteness(hook.def),

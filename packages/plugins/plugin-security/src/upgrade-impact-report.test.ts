@@ -90,7 +90,7 @@ function fakeEngine(fake: Fake) {
 }
 
 /** One registered item: a code artifact unless `tenant`. */
-interface Item { type: string; name: string; packageId?: string; member?: string; tenant?: boolean }
+interface Item { type: string; name: string; packageId?: string; member?: string; tenant?: boolean; body?: Row }
 
 /** One served object: its owner, its overlay and extenders, and the actions it serves. */
 interface ObjectFixture {
@@ -98,7 +98,7 @@ interface ObjectFixture {
   owner?: { packageId: string; fields: string[] };
   overlay?: { packageId?: string; fields: string[] };
   extenders?: Array<{ packageId: string; fields: string[] }>;
-  actions?: Array<{ name: string; packageId?: string; tenant?: boolean }>;
+  actions?: Array<{ name: string; packageId?: string; tenant?: boolean; body?: Row }>;
 }
 
 const bodyOf = (i: Item) => ({
@@ -106,6 +106,7 @@ const bodyOf = (i: Item) => ({
   _packageId: i.packageId ?? 'sys_metadata',
   _provenance: i.tenant ? 'org' : 'package',
   ...(i.member === undefined ? {} : { locale: i.member }),
+  ...(i.body ?? {}),
 });
 
 /** A double of the `SchemaRegistry` reads, answering as the real one does. */
@@ -134,8 +135,9 @@ function fakeRegistry(r: {
       const found = artifacts.find((i) => i.packageId === packageId) ?? artifacts[0];
       return found ? bodyOf(found) : undefined;
     },
-    listItems(type, packageId) {
-      return items.filter((i) => i.type === type && (!packageId || i.packageId === packageId) && !disabled(i.packageId)).map(bodyOf);
+    listItems(type, packageId, options) {
+      return items.filter((i) => i.type === type && (!packageId || i.packageId === packageId)
+        && (options?.includeDisabledPackages === true || !disabled(i.packageId))).map(bodyOf);
     },
     getAllObjects() {
       return objects.map((o) => ({
@@ -145,6 +147,7 @@ function fakeRegistry(r: {
           name: a.name,
           ...(a.packageId ? { _packageId: a.packageId } : {}),
           ...(a.tenant ? { _provenance: 'org' } : {}),
+          ...(a.body ?? {}),
         })),
       }));
     },
@@ -158,6 +161,8 @@ function fakeRegistry(r: {
     },
     getPackage: (id) => packages[id],
     isPackageDisabled: disabled,
+    isObjectPackageDisabled: (name) => disabled(objects.find((o) => o.name === name)?.owner?.packageId),
+    isActionWithheldByDisabledPackage: (action) => disabled((action as { _packageId?: string })._packageId),
     packageScopedHoldersOf(type, name, _caller, options) {
       const ids = items.filter((i) => i.type === type && i.name === name && !i.tenant && i.packageId).map((i) => i.packageId!);
       return [...new Set(ids)].filter((id) => options?.includeDisabledPackages === true || !disabled(id));
@@ -307,12 +312,73 @@ describe('flow: a switched-off flow renamed by the vendor', () => {
     expect((await collectUpgradeImpactFindings(d.engine, d)).orphans).toEqual([]);
   });
 
-  it('a tenant-authored flow of the switched name is no shipped flow: the switch is still an orphan', async () => {
+  it('[#44069] a tenant-authored flow of the switched name is no shipped flow, and the row still holds it off: no orphan', async () => {
     const d = deployment({
       ledger: [switchedOff('flow', 'acme_lead_router')],
       registry: { items: [{ type: 'flow', name: 'acme_lead_router', packageId: VENDOR, tenant: true }] },
     });
-    expect((await collectUpgradeImpactFindings(d.engine, d)).orphans.map((o) => o.name)).toEqual(['acme_lead_router']);
+    expect((await collectUpgradeImpactFindings(d.engine, d)).orphans).toEqual([]);
+  });
+
+  it('[#44069] beside a re-enablement the row stays listed, whoever has the name: the notice and its key are the ones already told', async () => {
+    const renamed = (own: Item[]) => deployment({
+      ledger: [switchedOff('flow', 'acme_lead_router')],
+      registry: { items: [{ type: 'flow', name: 'acme_lead_routing', packageId: VENDOR }, ...own] },
+    });
+    const bare = await boot(renamed([]), 'single');
+    const own = await boot(renamed([{ type: 'flow', name: 'acme_lead_router', tenant: true }]), 'single');
+    expect(own.report).toEqual(bare.report);
+    expect(own.report.reEnablements.map((r) => r.candidates)).toEqual([['acme_lead_routing']]);
+    // The key `main` gave this finding set before a name the environment has was counted.
+    expect(upgradeImpactDedupKey(own.report)).toBe('system.upgrade_impact:644fa185146fa54713d29cc52ac514bc');
+  });
+});
+
+// [#44069] A switch is a leftover only when nothing here has its name.
+describe('a switched-off flow or action the environment wrote itself', () => {
+  /** The keys `main` gave a real leftover before a name the environment has was counted. */
+  const KEY_ON_MAIN = {
+    flow: 'system.upgrade_impact:c3bcebf52b42d70fb35038a884cbf668',
+    action: 'system.upgrade_impact:10086426efc8fb302b598e041fd877f5',
+  };
+  for (const type of ['flow', 'action'] as const) {
+    const run = async (item: Partial<Item> | null, row: Row = {}, disabled = false) => {
+      const d = deployment({
+        ledger: [{ ...switchedOff(type, 'env_own', item?.packageId ?? null), ...row }],
+        registry: {
+          items: item === null ? [] : [{ type, name: 'env_own', tenant: true, ...item }],
+          packages: { [AUTHORED]: { source: 'authored', disabled } },
+        },
+      });
+      return boot(d, 'single');
+    };
+
+    it(`${type}: in no package, in a customization package, and in a disabled one it is no leftover, and nobody is told`, async () => {
+      for (const r of [await run({}), await run({ packageId: AUTHORED }), await run({ packageId: AUTHORED }, {}, true), await run({}, { active: true })]) {
+        expect(r.report.orphans).toEqual([]);
+        expect(r.delivery.outcome).toBe('clean');
+      }
+    });
+
+    it(`${type}: with its package uninstalled, nothing has the name: a leftover, told in the words and under the key it already had`, async () => {
+      const r = await run(null, { package_id: AUTHORED });
+      expect(r.report.orphans).toEqual([{ type, name: 'env_own', packageId: AUTHORED, switchedOff: true }]);
+      expect((r.messaging.emit.mock.calls[0][0].payload as any).body).toContain("'env_own': you switched it off, and no installed package ships it any more");
+      expect(upgradeImpactDedupKey(r.report)).toBe(KEY_ON_MAIN[type]);
+    });
+
+    it(`${type}: another item's name, or the name in the other type, does not keep the row in use`, async () => {
+      expect((await run({ name: 'env_other' })).report.orphans.map((o) => o.name)).toEqual(['env_own']);
+      expect((await run({ type: type === 'flow' ? 'action' : 'flow' })).report.orphans.map((o) => o.name)).toEqual(['env_own']);
+    });
+  }
+
+  it('webhook: a webhook row is its package\'s switch alone, so an own item of the name changes nothing', async () => {
+    const d = deployment({
+      ledger: [switchedOff('webhook', 'acme_hook')],
+      registry: { items: [{ type: 'webhook', name: 'acme_hook', tenant: true }] },
+    });
+    expect((await collectUpgradeImpactFindings(d.engine, d)).orphans.map((o) => o.name)).toEqual(['acme_hook']);
   });
 });
 
@@ -355,6 +421,63 @@ describe('action: a switched-off action, renamed or declared on a second object'
       registry: { objects: objects({ second: true }) },
     });
     expect((await collectUpgradeImpactFindings(d.engine, d)).sharedActionSwitches).toEqual([]);
+  });
+
+  // [#43760] "No object" is one more place a switched-off name can be in use.
+  const objectLess = (over: Partial<Item> = {}): Item => ({ type: 'action', name: 'acme_convert', packageId: OTHER_VENDOR, ...over });
+  const shared = async (registry: Parameters<typeof fakeRegistry>[0]) => {
+    const d = deployment({ ledger: [switchedOff('action', 'acme_convert')], registry });
+    return (await collectUpgradeImpactFindings(d.engine, d)).sharedActionSwitches;
+  };
+  const NO_OBJECT = { name: 'acme_convert', packageId: VENDOR, objects: ['lead'], onNoObject: true };
+
+  it('[#43760] on one object and by an action on no object: a finding, told to the administrator in words for it', async () => {
+    const d = deployment({ ledger: [switchedOff('action', 'acme_convert')], registry: { objects: objects({}), items: [objectLess()] } });
+    const r = await boot(d, 'single');
+    expect(r.report.sharedActionSwitches).toEqual([NO_OBJECT]);
+    expect(errorLines(r).some((m) => m.includes('by an action that belongs to no object'))).toBe(true);
+    expect((r.messaging.emit.mock.calls[0][0].payload as any).body).toContain(
+      "Action 'acme_convert': you switched it off, and the name is now used on lead and also by an action that belongs to no object, so");
+  });
+
+  it('[#43760] on two objects and on no object: the finding names all three places', async () => {
+    expect(await shared({ objects: objects({ second: true }), items: [objectLess()] })).toEqual([{ ...NO_OBJECT, objects: ['contact', 'lead'] }]);
+  });
+
+  it('[#43760] an action on no object the environment wrote, or host code registered with no package, counts: the row stops it too', async () => {
+    expect(await shared({ objects: objects({}), items: [objectLess({ packageId: undefined, tenant: true })] })).toEqual([NO_OBJECT]);
+    expect(await shared({ objects: objects({}), items: [objectLess({ packageId: undefined })] })).toEqual([NO_OBJECT]);
+  });
+
+  it('[#43760] CONTROL: on no object alone, once or in two packages, is one place', async () => {
+    expect(await shared({ items: [objectLess()] })).toEqual([]);
+    expect(await shared({ items: [objectLess(), objectLess({ packageId: VENDOR })] })).toEqual([]);
+  });
+
+  it('[#43760] CONTROL: a standalone action that names an object is that object\'s, counted once', async () => {
+    for (const body of [{ objectName: 'lead' }, { object: 'lead' }]) {
+      expect(await shared({ objects: objects({}), items: [objectLess({ packageId: VENDOR, body })] })).toEqual([]);
+    }
+  });
+
+  it('[#43760] only what the server serves counts: not a disabled package\'s action, nor its object\'s', async () => {
+    const packages = { [OTHER_VENDOR]: { source: 'code', disabled: true } };
+    expect(await shared({ objects: objects({}), items: [objectLess()], packages })).toEqual([]);
+    expect(await shared({ objects: objects({ second: true }), packages })).toEqual([]);
+  });
+
+  it('[#43760] only what the row stops counts: not an api action on another origin, which the browser calls itself', async () => {
+    const api = (target: string) => ({ type: 'api', target });
+    expect(await shared({ objects: objects({}), items: [objectLess({ body: api('https://partner.example/x') })] })).toEqual([]);
+    expect(await shared({ objects: objects({}), items: [objectLess({ body: api('/api/v1/x') })] })).toEqual([NO_OBJECT]);
+    const [lead, contact] = objects({ second: true });
+    expect(await shared({ objects: [lead, { ...contact, actions: [{ name: 'acme_convert', body: api('//partner.example/x') }] }] })).toEqual([]);
+  });
+
+  it('[#43760] a finding on objects alone keeps its shape, so the key under which it was already told', async () => {
+    const d = deployment({ ledger: [switchedOff('action', 'acme_convert')], registry: { objects: objects({ second: true }) } });
+    // The key `main` gave this finding set before "no object" was counted.
+    expect(upgradeImpactDedupKey(await collectUpgradeImpactFindings(d.engine, d))).toBe('system.upgrade_impact:31f73ce398fe88b2e29a4a7be5d618e5');
   });
 });
 

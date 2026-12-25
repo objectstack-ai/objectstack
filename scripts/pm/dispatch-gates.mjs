@@ -496,6 +496,8 @@ import {
   SUSPECT_TIER_GLOB_ROWS,
   GENERATED_MODULE_SOURCES,
 } from './dispatch-gates.data.mjs';
+// The second reader behind the `served-row-key-set` row: a key retired in place (a sibling module, its header says why).
+import { changesTombstoneSet } from './dispatch-gates.tombstone-sets.mjs';
 
 export {
   POPULATION_MARKER_KEYS,
@@ -12679,6 +12681,16 @@ function matchingOpen(masked, close) {
 }
 
 /**
+ * The whole span of the literal a declaration row names, in the masked text, or null when it is not where the row says
+ * it is or does not close: the locator `dispatch-gates.tombstone-sets.mjs` is handed.
+ */
+export function declaredLiteralSpan(masked, row) {
+  const place = rowLiteral(masked, row);
+  const close = place === null ? -1 : matchingClose(masked, place.open);
+  return close < 0 ? null : { open: place.open, close };
+}
+
+/**
  * The chain one `SERVED_KEY_SET_DECLARATIONS` row's literal sits in, as the links that can move the set the row
  * reads: in source order, every `.name(…)` call chained before the row's call (back to the name the chain starts
  * from, which is read as `root:` and that name) and every one chained after it, except a link `KEY_NEUTRAL_CHAIN_LINKS`
@@ -12932,6 +12944,15 @@ function servedKeySetPredicates(pins = SERVED_KEY_SET_PINS) {
 }
 
 /**
+ * The `served-row-key-set` row's question: did a key set its test holds move, or a TOMBSTONE set (a key retired in
+ * place keeps its name, so no key set moves)? The second half is `dispatch-gates.tombstone-sets.mjs`.
+ */
+export function changesServedRow(path, { readHead = readTrackedSource, readBase = readReadmeNetBase } = {}) {
+  return changesServedKeySet(path, SERVED_KEY_SET_PINS['served-row-key-set'], { readHead, readBase })
+    || changesTombstoneSet(path, { readHead, readBase, literalSpan: declaredLiteralSpan });
+}
+
+/**
  * The one shape a PACKAGE-TEST subset gate's name may take: `pnpm --filter PKG exec vitest run FILE`, FILE
  * relative to that package, one file and no other argument. Returns the FILE, or null.
  *
@@ -13005,6 +13026,7 @@ const CHANGE_KIND_PREDICATES = Object.freeze({
   'os-regen-merge-input': (path) => changesOsRegenRouting(path),
   // One per served key-set pin, each bound to the types and nested schemas its test holds.
   ...servedKeySetPredicates(),
+  'served-row-key-set': (path) => changesServedRow(path),
   // One per population net (#31257), each bound to its own net.
   ...Object.fromEntries(Object.entries(POPULATION_NETS).map(([key, net]) => [key, (path) => reachesPopulationNet(path, net)])),
   'published-readme-claim': (path) => takesAReadmeClaim(path),
@@ -14189,8 +14211,9 @@ export function changedLineLines(size, base = null) {
   return [
     `${reading} ⛔ OVER — this PR lands as a Tier H surface does: an authorized APPROVED review (GOVERNED_APPROVERS, on ANY` +
       ' commit) and then the owning seat, or a HUMAN MERGE (maintainer rulings 2026-09-18 and 2026-09-27; no exemption for' +
-      ' generated files, regen artefacts, docs builds or reverts). The governed terminal: no seat flips it ready, enqueues' +
-      ' it, or arms auto-merge before that — ACCEPT on the card, `pm:awaiting-merge` on the PR, the final 维护者速读,' +
+      ' generated files, regen artefacts, docs builds or reverts). The governed terminal: no seat enqueues it or arms' +
+      ' auto-merge before that, and its seat flips it ready only once ACCEPT and a same-head contract review PASS are on' +
+      ' record, so that `Test Core` and `Test UI` run — ACCEPT on the card, `pm:awaiting-merge` on the PR, the final 维护者速读,' +
       ' review requested from GOVERNED_APPROVERS. The landing pre-check `check-governed-merges.mjs --pr <n>` reads the' +
       ' PR\'s own number.',
   ];

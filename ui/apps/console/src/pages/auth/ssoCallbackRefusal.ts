@@ -68,7 +68,7 @@ const NETWORK_NOT_ALLOWED: RefusalCopy = {
 const ACCESS_DENIED: RefusalCopy = {
   key: 'auth.login.errors.ssoAccessDenied',
   defaultValue:
-    "The account you signed in with does not have access to this environment. Sign in with an account that has access, or ask an administrator of this environment's organization to add you as a member.",
+    "The account you signed in with does not have access to this system. Sign in with an account that has access, or ask an administrator of this system's organization to add you as a member.",
 };
 
 /**
@@ -83,12 +83,12 @@ const ACCESS_DENIED_BY_REASON: Readonly<Record<string, RefusalCopy>> = {
   not_member: {
     key: 'auth.login.errors.ssoAccessDeniedNotMember',
     defaultValue:
-      "The account you signed in with is not a member of this environment's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.",
+      "The account you signed in with is not a member of this system's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.",
   },
   invitation_pending: {
     key: 'auth.login.errors.ssoAccessDeniedInvitationPending',
     defaultValue:
-      "You have been invited to this environment's organization, but the invitation has not been accepted yet. Accept the invitation from your email, then sign in again.",
+      "You have been invited to this system's organization, but the invitation has not been accepted yet. Accept the invitation from your email, then sign in again.",
   },
 };
 
@@ -217,8 +217,7 @@ const INSECURE_ADDRESS_DESCRIPTION = 'Redirect URI must use HTTPS';
  * signing in to. The ObjectStack provider refuses such an authorize request
  * before it trusts the address, so it answers on its own login page instead of
  * redirecting there, and every retry is refused the same way until an
- * administrator corrects the address. A signed-in person is held on the login
- * page for it (`./RefusedAddressNotice`).
+ * administrator corrects the address.
  *
  *  - `invalid_redirect`: the address is not registered for the system. The
  *    provider sends the code for nothing else.
@@ -299,8 +298,8 @@ const LINK_UNABLE_TO_LINK: RefusalCopy = {
  * `oauth2/link-account.mjs`, `email_does_not_match` answered through its
  * `validateUserInfo` gate), redirected by the callback to the error URL.
  *
- * Only these codes travel; any other `error` a signed-in person arrives with
- * is left where it was, and nothing from the URL is ever shown as it came.
+ * Only these codes travel, and only the code: any other `error` is told on the
+ * login page itself ({@link holdsSignedInPerson}).
  */
 const SIGNED_IN_LINK_REFUSALS: Readonly<Record<string, RefusalCopy>> = {
   email_does_not_match: LINK_EMAIL_MISMATCH,
@@ -318,6 +317,39 @@ export function signedInLinkRefusalMessage(t: TranslateFn, code: string): string
   if (!isSignedInLinkRefusal(code)) return null;
   const copy = SIGNED_IN_LINK_REFUSALS[code];
   return t(copy.key, { defaultValue: copy.defaultValue });
+}
+
+/**
+ * Whether a person who arrives ALREADY signed in is held on the login page with
+ * the refusal (`./RefusedSignInNotice`) instead of being sent on. Every code
+ * holds them, known or not, except the ones whose reason is told where they
+ * land: a refused link ({@link isSignedInLinkRefusal}) and `signup_disabled`,
+ * which goes to Linked Accounts.
+ */
+export function holdsSignedInPerson(error: SsoCallbackError): boolean {
+  return !isSignedInLinkRefusal(error.code) && error.code !== SIGNUP_DISABLED;
+}
+
+/**
+ * The title and the sentence a held person reads ({@link holdsSignedInPerson}).
+ * A refused address has its own. Any other code reads as one general sentence,
+ * true whatever the code: the sentences of {@link ssoCallbackRefusalMessage}
+ * are written for the sign-in form, which a signed-in person does not see.
+ */
+export function refusedSignInNotice(t: TranslateFn, error: SsoCallbackError): { title: string; message: string } {
+  if (isRefusedAddress(error)) {
+    return {
+      title: t('auth.login.errors.ssoAddressRefusedTitle', { defaultValue: 'The system could not be opened' }),
+      message: ssoCallbackRefusalMessage(t, error),
+    };
+  }
+  return {
+    title: t('auth.login.errors.signInStoppedTitle', { defaultValue: 'Sign-in was not completed' }),
+    message: t('auth.login.errors.signInStopped', {
+      defaultValue:
+        'Something stopped this sign-in. You are still signed in here with your account. If it happens again, tell your administrator.',
+    }),
+  };
 }
 
 /** The technical cause, for the details toggle: the code, then the server's description when it sent one. */

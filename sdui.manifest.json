@@ -318,7 +318,7 @@
         {
           "name": "emptyState",
           "type": "object",
-          "description": "What the list draws when no record comes back, the spec's `EmptyState`: `{ title, message, icon, link }`. `title`, `message` and the link's `label` each take a plain string or an inline per-locale map."
+          "description": "What the list draws when no record comes back, the spec's `EmptyState`: `{ title, message, icon, link }`. `title`, `message` and the link's `label` each take a plain string or an inline per-locale map. Not drawn while the reader's own search or filter is applied: the list then says that nothing matches."
         },
         {
           "name": "hiddenFields",
@@ -669,7 +669,7 @@
         {
           "name": "resetOnSuccess",
           "type": "boolean",
-          "description": "Clear the form after a successful submit instead of keeping the saved values."
+          "description": "`true` clears a create form after a save, for another entry, when it declares no `submitBehavior`. Left out, a `mode: \"create\"` form placed in a page clears as well and shows a line naming the new record, unless it declares `submitBehavior` or `navigateOnSuccess`; a tabbed form reads neither, so it clears then too. `false` keeps the saved values. A `formType` \"drawer\" or \"modal\" form does not read this key."
         },
         {
           "name": "mobile",
@@ -1419,7 +1419,7 @@
         {
           "name": "drillDown",
           "type": "object",
-          "description": "Segment drill config: { enabled?, filter?, title?, target?: 'drawer' | 'dialog', columns?, maxRows? }. Present = on; {} is enough. Clicking a segment opens the underlying records filtered by the clicked category."
+          "description": "Segment drill config: { enabled?, filter?, title?, target?: 'drawer' | 'dialog', columns?, maxRows? }. Present = on; {} is enough. Clicking a segment opens the underlying records filtered by the clicked category, and on a chart split by a second dimension by the clicked series too; there ${event.series} in `filter` is the stored value of that second grouping."
         },
         {
           "name": "dataSource",
@@ -1864,8 +1864,11 @@
         },
         {
           "name": "title",
-          "type": "string",
-          "description": "Heading of the panel. Defaults to \"Line Items\" in the active UI language. A plain string, drawn as authored."
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "Heading of the panel. Defaults to \"Line Items\" in the active UI language. Accepts either a plain string or an inline per-locale map (`{ en: \"Invoice lines\", \"zh-CN\": \"发票明细\" }`), and the panel resolves the map against the active UI language, falling back through base language, a region-qualified sibling, `default`, then `en`, and finally to any remaining entry."
         },
         {
           "name": "readonly",

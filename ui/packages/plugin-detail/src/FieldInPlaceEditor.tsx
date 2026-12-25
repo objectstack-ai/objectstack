@@ -20,6 +20,7 @@
  * - A two-state value (`toggle`) flips and saves on the click itself; its
  *   layer is drawn only to say why a save was refused.
  * - An unchanged value writes nothing.
+ * - While a file uploads, a save is refused: the editor stays open and says so.
  * - A `markdown`, `html` or `richtext` value is edited in the long-content
  *   panel (`LongContentEditorPanel`, objectstack#40011): its own size, the
  *   type's editor (for `markdown`, the record form's visual / source editor,
@@ -45,6 +46,7 @@ import {
 import {
   DISCRETE_EDIT_TYPES,
   FieldEditWidget,
+  UploadInFlightNotice,
   hasFieldEditWidget,
   hasInCellPanelEditWidget,
 } from '@object-ui/fields';
@@ -52,6 +54,7 @@ import { InlineEditProvider, useInlineEdit } from '@object-ui/react';
 import type { FieldMetadata } from '@object-ui/types';
 import { InlineEditSaveBar, type InlineEditSave } from './InlineEditSaveBar';
 import { InlineFieldInput } from './InlineFieldInput';
+import { InlineEditUploadGateProvider, useInlineEditUploadGate } from './inlineEditUploadGate';
 import {
   LONG_CONTENT_LAYER_CLASS,
   LongContentEditorPanel,
@@ -120,7 +123,9 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 export const FieldInPlaceEditor: React.FC<FieldInPlaceEditorProps> = (props) => (
   <InlineEditProvider canEdit>
-    <FieldInPlaceSession {...props} />
+    <InlineEditUploadGateProvider>
+      <FieldInPlaceSession {...props} />
+    </InlineEditUploadGateProvider>
   </InlineEditProvider>
 );
 
@@ -134,6 +139,8 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   label,
 }) => {
   const session = useInlineEdit();
+  const uploadGate = useInlineEditUploadGate();
+  const uploading = !!uploadGate?.uploading;
   const saveRef = React.useRef<InlineEditSave | null>(null);
   const savedValue = record?.[name];
   const [value, setValue] = React.useState<unknown>(toggle ? savedValue !== true : savedValue);
@@ -158,14 +165,17 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   }, [editing]);
 
   const commit = React.useCallback(() => {
-    if (!session || session.saving) return;
+    // While a file uploads nothing is staged yet, so a save here would end the
+    // edit and drop the file. The editor stays open and says why; Esc still
+    // discards (objectstack#44729).
+    if (!session || session.saving || uploading) return;
     const staged = stagedRef.current;
     if (!staged || sameValue(staged.value, savedValue)) {
       session.cancel();
       return;
     }
     void saveRef.current?.({ [name]: staged.value });
-  }, [session, savedValue, name]);
+  }, [session, uploading, savedValue, name]);
 
   // A two-state value saves on the click that opened the session.
   const toggledRef = React.useRef(false);
@@ -189,6 +199,9 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   const multiLine = !!type && MULTI_LINE_TYPES.has(type);
   const longContent = isLongContentType(type);
   const reason = session?.fieldErrors?.[name] ?? session?.error ?? undefined;
+  // The reason while it says "not submitted, the environment is starting"
+  // (objectstack#43218): a warning, not a failure.
+  const [notExecutedNotice, setNotExecutedNotice] = React.useState<string | null>(null);
   // The long-content panel's own state: its face, its discard question, and
   // whether the editing moved to the fullscreen dialog.
   const [mode, setMode] = React.useState<LongContentMode>('write');
@@ -214,6 +227,7 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
       recordId={writer.recordId}
       data={record}
       refresh={writer.refresh}
+      onNotExecuted={setNotExecutedNotice}
     />
   );
 
@@ -347,14 +361,25 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || e.defaultPrevented || isImeKey(e) || e.shiftKey) return;
           if (multiLine && !(e.metaKey || e.ctrlKey)) return;
+          // On a picker's closed button Enter opens its list; once a pick changed
+          // the value, Enter saves it.
+          if (!changed && (e.target as HTMLElement).closest('button[role="combobox"]')) return;
           e.preventDefault();
           if (toggle) session?.cancel();
           else commit();
         }}
       >
         {editor}
+        {uploadGate?.uploading && (
+          <div className="px-2 py-1" data-in-place-upload-notice="">
+            <UploadInFlightNotice gate={uploadGate} />
+          </div>
+        )}
         {reason && (
-          <p role="alert" data-inline-field-hint={name} className="px-2 py-1 text-xs text-destructive">
+          <p role="alert" data-inline-field-hint={name} className={cn(
+              'px-2 py-1 text-xs',
+              reason === notExecutedNotice ? 'bg-warning-subtle text-warning-subtle-foreground' : 'text-destructive',
+            )}>
             {reason}
           </p>
         )}

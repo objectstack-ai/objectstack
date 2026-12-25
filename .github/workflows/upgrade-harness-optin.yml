@@ -28,7 +28,7 @@
 #
 # Three shapes were weighed. Running it on every PR taxes the whole repository
 # for one release line. Dispatching `ci.yml` by hand on a line PR's branch needs
-# no diff but runs the entire full battery (three dogfood shards, Temporal
+# no diff but runs the entire full battery (the dogfood shards, Temporal
 # Conformance, the console pin) for one file, and is a manual act with no
 # trigger a PR carries. The label lane runs one file, only where asked: the
 # shape `pack-smoke-optin.yml` already ruled for a pre-merge check that most

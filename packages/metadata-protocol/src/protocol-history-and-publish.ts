@@ -72,6 +72,7 @@ import type { HistoryVersionOwner } from './sys-metadata-repository.js';
 import { historySlotOf, refusePackageSelectorOutsideSlottedTypes } from './protocol-history-slots.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange, type StoredExpressionFillCapture } from './protocol-stored-expression-fill.js';
 import { OBJECT_REGISTRY_REFUSED, reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
+import { jobScheduleAdvisory } from './protocol-job-schedule-advisory.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
@@ -272,7 +273,7 @@ function disabledPublishAddressRefusal(
 
 export class ProtocolHistoryAndPublishFacet {
     /** The body of `ObjectStackProtocolImplementation#historyMetaItem`; the method's docblock there is its contract. */
-    static async historyMetaItem(host: Pick<ProtocolHost, 'declinesStoredRow' | 'engine' | 'findServedOverlayRow' | 'getOverlayRepo' | 'historyMetaItem' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'packagelessAddress' | 'readItemActiveRows' | 'resolveRowlessExpandedView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf' | 'storedHashDigest'>, request: {
+    static async historyMetaItem(host: Pick<ProtocolHost, 'declinesStoredRow' | 'engine' | 'findServedOverlayRow' | 'getOverlayRepo' | 'historyMetaItem' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'packagelessAddress' | 'packagelessReadAddress' | 'readItemActiveRows' | 'resolveRowlessExpandedView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf' | 'storedHashDigest'>, request: {
             type: string;
             name: string;
             sinceSeq?: number;
@@ -1634,6 +1635,9 @@ export class ProtocolHistoryAndPublishFacet {
                 // fires while looking like it does. Filed rather than widened
                 // here, because `MetadataItem` is a `packages/spec` contract.
                 ...(request.packageId !== undefined ? { packageId: request.packageId } : {}),
+                // [#43823] The active row this promotion replaces: the address
+                // resolved above, which a publish naming no package does not state.
+                replacesPackageId: promoteInto,
                 // [#10377] The batch's own pending drafts, when this promotion
                 // is part of one. The package closure above says WHICH packages
                 // this write may resolve against; this says which of its own
@@ -3048,6 +3052,9 @@ export class ProtocolHistoryAndPublishFacet {
                     element.advisories = [...(element.advisories ?? []), eff.storageRefused];
                     storageRefusedObjects.add(p.d.name);
                 }
+                // [ADR-0153 D11] What became of a published job's schedule rides its element too.
+                const schedule = jobScheduleAdvisory(p.singularType, p.d.name, eff.projectionApplied);
+                if (schedule) element.advisories = [...(element.advisories ?? []), schedule];
                 if (eff.materializeApplied) {
                     materialize.any = true;
                     materialize.inserted += eff.materializeApplied.inserted;

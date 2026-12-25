@@ -52,6 +52,7 @@ import {
   useObjectDesignerTab,
   type ObjectDesignerView,
 } from './objectDesignerTabs.js';
+import { SyncRunsPanel } from '../sync-wizard/SyncRunsPanel.js';
 import { RECORDS_SCROLLBAR_VISIBLE, revealColumn } from './recordsGridChrome.js';
 import { StudioRefusalStrip } from './StudioRefusalStrip.js';
 import { pairIdOf } from './AutomationsFlowRail.js';
@@ -135,7 +136,7 @@ import {
   type StudioHeld,
   type StudioRefusal,
 } from './metadataError.js';
-import { refusedRules, refusedSaveOf, standingRefusal, type RefusedSave } from './refusedPublishVerdict.js';
+import { refusedRules, refusedSaveOf, standingDraftVerdict, standingRefusal, type RefusedSave } from './refusedPublishVerdict.js';
 import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
 import { type Surface } from './navSurface.js';
 import { useSurfaceActionDeepLink } from './useSurfaceDeepLink.js';
@@ -670,6 +671,17 @@ export function DataPillar({
   // Each load and each save's re-read replaces both; the later one wins.
   const [objVerdict, setObjVerdict] = React.useState<ServerDiagnostics | undefined>(undefined);
   const [objVerdictBody, setObjVerdictBody] = React.useState<unknown>(undefined);
+  // objectstack#44267 — and the buffer that load installed, to see what was
+  // edited since; the panel is handed the verdict with every rule at its position.
+  const [objVerdictLoaded, setObjVerdictLoaded] = React.useState<Record<string, unknown> | null>(null);
+  const draftStanding = React.useMemo(
+    () => standingDraftVerdict(objVerdict, objVerdictBody, objVerdictLoaded, objDraft),
+    [objVerdict, objVerdictBody, objVerdictLoaded, objDraft],
+  );
+  // objectstack#42818 — a refused Save's own findings come first: they judged
+  // what is on the page. objectstack#39471 — the object's served verdict is on
+  // its served rules, not the extension's, so an extension is handed none.
+  const rulesStanding = refusalStanding ?? (pairRules ? null : draftStanding);
   const objVerdictSeq = React.useRef(0);
   // Either source closes the door: a malformed field formula and a malformed
   // rule guard are both unsaveable, and neither excuses the other.
@@ -786,6 +798,7 @@ export function DataPillar({
       objVerdictSeq.current += 1;
       setObjVerdict(undefined);
       setObjVerdictBody(undefined);
+      setObjVerdictLoaded(null);
       setObjRefused(null);
       setDirty(false);
     };
@@ -858,6 +871,7 @@ export function DataPillar({
         const draftVerdict = draftEnvelopeDiagnostics(draftRead.answer);
         setObjVerdict(editedItemDiagnostics({ hasDraft: !!draftBody, draftDiagnostics: draftVerdict, layered: lay }));
         setObjVerdictBody(draftBody && draftVerdict ? draftBody : lay.effective);
+        setObjVerdictLoaded(authored.body);
         setObjDraftFor(`object:${current.name}`);
         // objectstack#36904 — the header's label, icon and colour: the draft
         // when there is one (a draft-only object's own label, objectui#11843),
@@ -1872,7 +1886,8 @@ export function DataPillar({
   // the five power panels are flat tabs beside them when the content column
   // has room, and fold into "More" when it does not, Hooks and API first
   // (the rule lives in `dataTabsFold.ts`).
-  const dataTabs = OBJECT_DESIGNER_VIEWS.map((v) => ({ key: v.view, label: t(v.label, locale) }));
+  const dataTabs = OBJECT_DESIGNER_VIEWS.filter((v) => v.view !== 'sync' || (objDraft as { managedBy?: unknown } | null)?.managedBy === 'synced')
+    .map((v) => ({ key: v.view, label: t(v.label, locale) }));
   const advancedDataTabs = dataTabs.filter((tab) => !OBJECT_DESIGNER_ALWAYS_FLAT.includes(tab.key));
   const foldFirstTabs = advancedDataTabs.filter((tab) => OBJECT_DESIGNER_FOLD_FIRST.includes(tab.key));
   // objectui#12450 — the Records grid draws flush with the content column.
@@ -2052,7 +2067,7 @@ export function DataPillar({
           </AlertDialogHeader>
           <ul className="max-h-64 space-y-1 overflow-auto text-sm">
             {destructive?.findings.map((f, i) => (
-              <li key={i} className="border-l-2 border-amber-500 pl-2">
+              <li key={i} className="border-s-2 border-amber-500 ps-2">
                 {f.message}
               </li>
             ))}
@@ -2261,7 +2276,7 @@ export function DataPillar({
                       {t('engine.studio.aiDraft.notice', locale)}
                     </span>
                   )}
-                  <span className="ml-auto inline-flex items-center gap-3">
+                  <span className="ms-auto inline-flex items-center gap-3">
                     {!readOnly && (
                       <button
                         type="button"
@@ -2316,12 +2331,8 @@ export function DataPillar({
                   <span className="font-mono text-xs">{current.name}</span>
                 </div>
               ) : viewMode === 'rules' ? (
-                // objectstack#39471 — the object's served verdict indexes its
-                // served rules, not the extension's, so none is handed down there.
-                // objectstack#42818 — a refused Save's own findings come first: they
-                // judged what is on the page, on either mount.
-                <DraftVerdictContext.Provider value={refusalStanding?.verdict ?? (pairRules ? undefined : objVerdict)}>
-                  <DraftVerdictBodyContext.Provider value={refusalStanding?.judged ?? (pairRules ? undefined : objVerdictBody)}>
+                <DraftVerdictContext.Provider value={rulesStanding?.verdict}>
+                  <DraftVerdictBodyContext.Provider value={rulesStanding?.judged}>
                     <ObjectValidationsPanel
                       draft={pairRules ? pairRules.draft : objDraft}
                       onPatch={pairRules ? pairRules.onPatch : onPatch}
@@ -2333,6 +2344,8 @@ export function DataPillar({
                     />
                   </DraftVerdictBodyContext.Provider>
                 </DraftVerdictContext.Provider>
+              ) : viewMode === 'sync' ? (
+                <SyncRunsPanel objectName={current.name} locale={locale} />
               ) : viewMode === 'settings' ? (
                 <ObjectSettingsPanel
                   name={current.name}
@@ -2439,7 +2452,7 @@ export function DataPillar({
                     returnFocusTo={() => gridAddFieldButton.current}
                     extensionField={extendsBase}
                   >
-                    <span aria-hidden="true" className="pointer-events-none absolute right-4 top-2 h-0 w-0" />
+                    <span aria-hidden="true" className="pointer-events-none absolute end-4 top-2 h-0 w-0" />
                   </AddFieldPopover>
                 )}
                 <GridFieldAuthoringProvider
@@ -2690,7 +2703,7 @@ export function DataPillar({
             actions={
               fieldAgentMark || fieldRailHosted ? (
                 <>
-                  {fieldAgentMark && <DraftChip locale={locale} className="mr-1" />}
+                  {fieldAgentMark && <DraftChip locale={locale} className="me-1" />}
                   {fieldRailHosted && (
                     <span ref={setFieldHeaderSlot} data-testid="data-field-header-actions" className="flex shrink-0 items-center" />
                   )}

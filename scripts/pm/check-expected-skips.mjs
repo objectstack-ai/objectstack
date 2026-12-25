@@ -937,9 +937,28 @@ function suitesNotRun(runs, roster) {
   return [...new Set(roster.map((row) => row.context).filter((c) => typeof c === 'string' && !present.has(c)))].sort();
 }
 
-/** The sentence every reader prints for them, or null when none is missing. */
-export function notRunText(names) {
-  return names.length === 0 ? null : `NOT RUN on this head: ${names.join(', ')} (a draft does not run them; marking the PR ready starts them)`;
+/** What the line says of a DRAFT: the suites wait for the ready flip. */
+const NOT_RUN_ON_A_DRAFT = '(a draft does not run them; marking the PR ready starts them)';
+/** What it says of a READY pull: the run is under way, and a second flip would cancel it. */
+const NOT_RUN_ON_A_READY_PULL = 'the PR is ready, so the run that the ready flip started has not published them yet: wait for it, ⛔ do not flip it to draft and back';
+
+/**
+ * The sentence every reader prints for them, or null when none is missing.
+ *
+ * `draft` is the pull's own flag where the caller read it. On a READY pull the
+ * required names do not exist until the shards finish, and for that whole wait
+ * the draft sentence told a seat to mark ready a pull that already is — a
+ * second flip cancels the run under way. `true` prints the draft sentence,
+ * `false` the ready one, and a caller that read no flag (a bare sha, a
+ * pre-fetched payload) prints both, each under its condition, so the line is
+ * true either way.
+ */
+export function notRunText(names, draft) {
+  if (names.length === 0) return null;
+  const head = `NOT RUN on this head: ${names.join(', ')}`;
+  if (draft === true) return `${head} ${NOT_RUN_ON_A_DRAFT}`;
+  if (draft === false) return `${head} (${NOT_RUN_ON_A_READY_PULL})`;
+  return `${head} ${NOT_RUN_ON_A_DRAFT}; if ${NOT_RUN_ON_A_READY_PULL}`;
 }
 
 /** The exit code a judgement earns. */
@@ -1146,7 +1165,7 @@ export function renderReport(judgement, meta = {}) {
   if (judgement.kind !== 'judged') {
     L.push(`  ${judgement.reason}`);
     for (const p of judgement.pending ?? []) L.push(`    ${p.name} — ${p.status}`);
-    if (judgement.notRun?.length) L.push(`  ⚠️  ${notRunText(judgement.notRun)}`);
+    if (judgement.notRun?.length) L.push(`  ⚠️  ${notRunText(judgement.notRun, meta.pr?.draft)}`);
     return L;
   }
   const skipped = judgement.expected.reduce((n, e) => n + e.count, 0) + judgement.unexpected.length;
@@ -1171,7 +1190,7 @@ export function renderReport(judgement, meta = {}) {
     L.push(`  ⚠️  other conclusions (${judgement.other.length}) — NOT this check's verdict; the bar's success half reads these:`);
     for (const o of judgement.other) L.push(`    ${o.name} = ${o.conclusion}${o.suite !== null ? `  (check suite ${o.suite})` : ''}`);
   }
-  if (judgement.notRun.length > 0) L.push(`  ⚠️  ${notRunText(judgement.notRun)}`);
+  if (judgement.notRun.length > 0) L.push(`  ⚠️  ${notRunText(judgement.notRun, meta.pr?.draft)}`);
   const exit = verdictExit(judgement);
   const missing = judgement.notRun.length > 0 ? `; NOT RUN: ${judgement.notRun.join(', ')}` : '';
   // A live verdict names whose roster judged it; the offline line is unchanged.
@@ -1736,6 +1755,12 @@ export function selfTest() {
   const draftHead = judgeCheckRuns({ total_count: 2, check_runs: [fixtureRun('Lint & Repo Gates', 'success'), fixtureRun(HELD_SKIPPED, 'skipped')] }, draftFx.roster);
   t('draft head: the skip is expected and the suite is NOT RUN', JSON.stringify([verdictExit(draftHead), draftHead.notRun]), JSON.stringify([EXIT_OK, ['Test Core']]));
   t('draft head: …said on its own line', renderReport(draftHead).some((l) => l.includes('NOT RUN on this head: Test Core')), true);
+  // ⭐ The same missing name on a READY pull is a run under way: telling a seat to mark it ready makes it flip twice.
+  const notRunLine = (pr) => renderReport(draftHead, pr === undefined ? {} : { pr }).find((l) => l.includes('NOT RUN on this head')) ?? '';
+  t('⭐ a draft pull: the line says a draft does not run them and nothing about waiting', JSON.stringify([notRunLine({ number: 7, state: 'open', draft: true }).includes('marking the PR ready starts them'), notRunLine({ number: 7, state: 'open', draft: true }).includes('has not published them yet')]), JSON.stringify([true, false]));
+  t('⭐ a READY pull: the line says the run has not published them yet, and no longer tells the seat to mark it ready', JSON.stringify([notRunLine({ number: 7, state: 'open', draft: false }).includes('has not published them yet'), notRunLine({ number: 7, state: 'open', draft: false }).includes('marking the PR ready starts them'), notRunLine({ number: 7, state: 'open', draft: false }).includes('do not flip it to draft and back')]), JSON.stringify([true, false, true]));
+  t('no pull read (a bare sha): both halves, each under its condition, and the draft half word for word as a one-argument caller prints it', JSON.stringify([notRunLine().includes('(a draft does not run them; marking the PR ready starts them); if the PR is ready'), notRunText(['Test Core']) === notRunText(['Test Core'], undefined), notRunText([], false)]), JSON.stringify([true, true, null]));
+  t('the exit code does not read the flag: a ready head short of a suite still answers the skip question only', verdictExit(draftHead), EXIT_OK);
   t('draft head: …and again on the verdict line', renderReport(draftHead).at(-1), 'VERDICT check-expected-skips: OK — 1 skipped check-run(s), every one in the roster; NOT RUN: Test Core (exit 0)');
   const readyHead = judgeCheckRuns({ total_count: 2, check_runs: [fixtureRun(HELD_SKIPPED, 'skipped'), fixtureRun('Test Core', 'success')] }, draftFx.roster);
   t('ready head: a check-run under the required name ends the NOT RUN line', readyHead.notRun.length === 0 && renderReport(readyHead).every((l) => !l.includes('NOT RUN on this head') && !l.includes('; NOT RUN:')), true);

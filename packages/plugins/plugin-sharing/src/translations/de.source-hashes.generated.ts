@@ -18,6 +18,7 @@
  */
 
 export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "objects.sys_assignment_cursor.fields.version.label": "b74a37c0879ec50e",
   "objects.sys_assignment_rule.fields.name.label": "5274417ff1ccaf01",
   "objects.sys_queue_member.fields.queue_package.help": "2057e8ad7a69bc3f",
   "objects.sys_queue_member.fields.queue_package.label": "c9d3aa9107335996",
@@ -39,4 +40,5 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_sharing_rule_backfill.fields.version.label": "b74a37c0879ec50e",
   "objects.sys_sharing_rule_backfill.label": "5958ee991680ac09",
   "objects.sys_sharing_rule_backfill.pluralLabel": "1e06efbeec74ae79",
+  "objects.sys_sharing_rule_pass.fields.version.label": "b74a37c0879ec50e",
 };

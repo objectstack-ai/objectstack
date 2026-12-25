@@ -173,7 +173,7 @@ function MembersPageBody() {
     return (
       <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-6 text-center text-sm text-destructive">
         {error}
-        <Button variant="outline" size="sm" className="ml-4" onClick={fetchMembers}>
+        <Button variant="outline" size="sm" className="ms-4" onClick={fetchMembers}>
           {t('common.retry', { defaultValue: 'Retry' })}
         </Button>
       </div>
@@ -293,7 +293,7 @@ function MembersPageBody() {
                       disabled={member.role === role}
                       data-testid={`member-role-${role}`}
                     >
-                      <ShieldCheck className="mr-2 h-4 w-4" />
+                      <ShieldCheck className="me-2 h-4 w-4" />
                       {t(ORG_ROLE_LABELS[role].key, {
                         defaultValue: ORG_ROLE_LABELS[role].defaultValue,
                       })}
@@ -309,7 +309,7 @@ function MembersPageBody() {
                       className="text-destructive focus:text-destructive"
                       onClick={() => setRemovingMember(member)}
                     >
-                      <UserMinus className="mr-2 h-4 w-4" />
+                      <UserMinus className="me-2 h-4 w-4" />
                       {t('organization.members.removeMember', { defaultValue: 'Remove member' })}
                     </DropdownMenuItem>
                   )}
@@ -331,7 +331,7 @@ function MembersPageBody() {
             <AlertDialogDescription>
               {t('organization.members.removeConfirmDescription', {
                 defaultValue:
-                  'This will remove {{name}} from the organization. They will lose access immediately.',
+                  'This will remove {{name}} from the organization. They will lose access immediately. Their API keys, calendar links and connected apps for this organization stop working for good: if they are added back, they must set these up again.',
                 name: removingMember?.user?.name ?? removingMember?.userId ?? '',
               })}
             </AlertDialogDescription>

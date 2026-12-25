@@ -31,6 +31,7 @@ import {
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { refuseGatedResume, refuseUndeclaredSuspension, type GatedResumeContinuation } from './run-resume.js';
 import { calledRunMarksOf, isCalledRun, type CalledRunMarks } from './called-run-mark.js';
+import { ParentRunMarks, parentLinkOf } from './parent-run-mark.js';
 import { warnAdvanceClaimDegraded } from './dispatch-claims.js';
 import type { NodeExecutionResult } from './engine-node-contract.js';
 import {
@@ -106,6 +107,8 @@ export class ResumeAdmissionModule {
     private readonly handedAdvances = new Map<string, MarkedAdvance>();
     /** The ones whose next advance here goes on under the mark they kept: parked again in this process only, or claimed with no answer. */
     private readonly retainedAdvances = new Map<string, MarkedAdvance>();
+    /** The runs no `subflow` node called that a resume here is advancing: marked only once a run they start parks. */
+    private readonly resumedRunMarks: ParentRunMarks;
 
     /** @param collaborators the engine's holder of its logger, read at call time. */
     constructor(
@@ -118,7 +121,9 @@ export class ResumeAdmissionModule {
         private readonly getRun: AutomationEngine['getRun'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
         private readonly resolveCanonicalDescriptor: ExtensionsModule['resolveCanonicalDescriptor'],
-    ) {}
+    ) {
+        this.resumedRunMarks = new ParentRunMarks(collaborators.logger);
+    }
 
     private get logger(): Logger { return this.collaborators.logger; }
     private get flows(): AutomationEngine['flows'] { return this.readFlows(); }
@@ -211,7 +216,11 @@ export class ResumeAdmissionModule {
      * goes on under it.
      */
     async claimMarkedAdvance(run: SuspendedRun): Promise<AdvanceClaim> {
-        if (!isCalledRun(run)) return this.claimAdvance(run);
+        if (!isCalledRun(run)) {
+            const claim = await this.claimAdvance(run);
+            if (claim.kind === 'claimed' || claim.kind === 'unguarded') this.resumedRunMarks.begin(run);
+            return claim;
+        }
         const marks = calledRunMarksOf(this.store);
         let markId: string | undefined;
         try {
@@ -235,11 +244,39 @@ export class ResumeAdmissionModule {
      * with {@link ResumeAdmissionModule.releaseHandedAdvance}.
      */
     async releaseAdvance(runId: string, handOver: boolean): Promise<void> {
+        const resumed = this.resumedRunMarks.end(runId);
         const advance = this.advances.get(runId);
-        if (!advance) return;
+        if (!advance) return resumed;
         this.advances.delete(runId);
         if (handOver) this.handedAdvances.set(runId, advance);
         else await this.settleAdvance(runId, advance);
+    }
+
+    /**
+     * `child` is about to store its pause. When this process has the run that
+     * waits for it under way, that run is marked first, so a process that
+     * answers `child` knows the pause it reports to is still to come
+     * (./parent-run-mark.ts). A called run that a resume is advancing has its
+     * mark already. Answers `undefined` when there is nothing to wait for.
+     */
+    markParentUnderWay(child: SuspendedRun): Promise<void> | undefined {
+        const link = parentLinkOf(child);
+        if (!link) return undefined;
+        const holder = [this.collaborators.firstRunMarks, this.resumedRunMarks].find((held) => held.has(link.runId));
+        const marks = holder && calledRunMarksOf(this.store);
+        return marks && holder.mark(link, marks);
+    }
+
+    /**
+     * Whether the store says `runId` is on its way to its next pause, in any
+     * process: it is marked and its pause is not there. `undefined` when the
+     * store could not be read; `false` for a store that keeps no marks, and for
+     * a run this process holds in memory only.
+     */
+    async storedUnderWay(runId: string): Promise<boolean | undefined> {
+        const marks = calledRunMarksOf(this.store);
+        if (!marks || this.cacheOnlySuspensions.has(runId)) return false;
+        return marks.read(runId).then((rows) => rows.advancing && !rows.parked, () => undefined);
     }
 
     /** The calling run's frame is done with the called run it resumed. */
@@ -291,26 +328,37 @@ export class ResumeAdmissionModule {
      * read, may still be going on:
      *
      * - `advancing`: a resume has it;
-     * - `ended`: it has ended, so the run that called it goes on. Said from the
+     * - `completed`: its history says it ended with a result, and the run that
+     *   called it was not given that result;
+     * - `ended`: it has ended without one, so the run that called it goes on. Said from the
      *   absence of both its pause and its mark, so it holds after the run's
      *   history row is deleted;
      * - `unknown`: the attached store keeps no marks and no history row says
      *   the run ended.
      *
-     * Throws when the store cannot be read.
+     * Throws when the store cannot be read, or when this process still holds the
+     * run in memory only: the read that found no pause then failed, and the
+     * absence of a stored pause says nothing about such a run.
      */
-    async calledRunStanding(runId: string): Promise<'advancing' | 'ended' | 'unknown'> {
+    async calledRunStanding(runId: string): Promise<'advancing' | 'completed' | 'ended' | 'unknown'> {
         if (this.advances.has(runId) || this.handedAdvances.has(runId)) return 'advancing';
         const store = this.store;
-        if (!store) return 'ended';
+        if (!store) return (await this.getRun(runId))?.status === 'completed' ? 'completed' : 'ended';
+        if (this.cacheOnlySuspensions.has(runId)) {
+            throw new Error(`run '${runId}' is held in memory, and the store could not say whether it has ended`);
+        }
         const marks = calledRunMarksOf(store);
         if (marks) {
             const rows = await marks.read(runId);
             // A pause seen now was not there a moment ago: the run parked again.
-            return rows.parked || rows.advancing ? 'advancing' : 'ended';
+            if (rows.parked || rows.advancing) return 'advancing';
+            // Read strictly: a history that cannot be read is no end without a result.
+            const ended = await this.getRun(runId, { strict: true });
+            return ended?.status === 'completed' ? 'completed' : 'ended';
         }
         const status = (await this.getRun(runId))?.status;
         if (status === 'running' || status === 'paused') return 'advancing';
+        if (status === 'completed') return 'completed';
         return status === undefined ? 'unknown' : 'ended';
     }
 
@@ -373,17 +421,22 @@ export class ResumeAdmissionModule {
     }
 
     /**
-     * [#29333] {@link ResumeAdmissionModule.resolveSuspensionChain} for a caller that is about to
-     * CANCEL the chain, read through the STRICT loader
+     * [#29333] {@link ResumeAdmissionModule.resolveSuspensionChain} for a caller that acts on
+     * what the chain holds, read through the STRICT loader
      * ({@link SuspendedRunsModule.loadSuspendedRunStrict}, the read {@link AutomationEngine.cancelRun} itself takes).
+     * Two do: one about to CANCEL the chain, and a resume that has loaded a
+     * run waiting for a `map` item (`refuseTakenPause` in ./run-resume.ts).
      *
      * The degrading walk answers a link it cannot read as "nothing suspended
-     * there" and stops, which is right for the incidental readers (the resume
-     * gate) and wrong for a cancel: the runs below that link are left parked
-     * and nothing at `error` says so. This walk stops at the same place but
-     * says WHY: `unreadable` names the link whose read threw, with the cause,
-     * so the caller can still cancel what it read and record the rest. A link
-     * that is simply not found ends the chain as it does in the degrading walk.
+     * there" and stops. That is right for the resume gate at the public door,
+     * whose question the resume asks again of the pause it has loaded, and
+     * wrong for these two: a cancel would leave the runs below that link
+     * parked with nothing at `error` saying so, and a map goes on only past an
+     * item it could read. This walk stops at the same place but says WHY:
+     * `unreadable` names the link whose read threw, with the cause, so a
+     * cancel can still cancel what it read and record the rest, and a resume
+     * is refused. A link that is simply not found ends the chain as it does in
+     * the degrading walk.
      *
      * Same walk, same bounds: only the loader differs.
      */
@@ -441,6 +494,10 @@ export class ResumeAdmissionModule {
      * dead-end reproduced server-side. An unevaluable predicate is reported and
      * treated as hidden: the client decides what the user saw, and a broken
      * predicate is not evidence a field was shown.
+     *
+     * For the same reason its `today()` is the UTC day, not the run's: the
+     * console judges the predicate with no zone, and a day read here on
+     * another calendar would demand a field the user was not shown.
      */
     refuseInvalidScreenInput(
         run: SuspendedRun,
@@ -458,9 +515,10 @@ export class ResumeAdmissionModule {
         const scope = new Map<string, unknown>(Object.entries(run.variables));
         for (const [k, v] of Object.entries(bag)) scope.set(k, v);
 
+        const asRendered = { ...run.context, timezone: undefined };
         const visibility = (field: ScreenFieldSpec): ScreenFieldVisibility => {
             try {
-                return this.evaluateCondition(String(field.visibleWhen), scope, run.context);
+                return this.evaluateCondition(String(field.visibleWhen), scope, asRendered);
             } catch (err) {
                 // #6499 — BOTH spliced pieces were uncontrolled: the author's
                 // own `visibleWhen` source (metadata text of any shape) and

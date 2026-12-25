@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { applyMappingToRows, importMappingEntrySources, refuseUnknownMappingTargets, type MappingArtifactLike } from './import-mapping';
+import { applyMappingToRows, assembleFieldKeyedParts, importMappingEntrySources, refuseUnknownMappingTargets, type MappingArtifactLike } from './import-mapping';
 
 const artifact = (fieldMapping: MappingArtifactLike['fieldMapping']): MappingArtifactLike => ({
     name: 'm', targetObject: 'o', fieldMapping,
@@ -49,6 +49,50 @@ describe('applyMappingToRows — transform semantics', () => {
             artifact([{ source: 'S', target: 's', transform: 'map', params: { valueMap: { Open: 'draft' } } }]),
         );
         expect(r).toEqual({ ok: true, rows: [{ s: 'draft' }, { s: 'Weird' }] });
+    });
+
+    it('each row gets its own copy of an object or a list the mapping declares, under `constant` and under `valueMap`', () => {
+        const declared = () => [
+            { source: 'A', target: 'preset', transform: 'constant' as const, params: { value: { steps: [{ n: 1 }] } } },
+            { source: 'S', target: 'marks', transform: 'map' as const, params: { valueMap: { x: ['a'] } } },
+        ];
+        const mapping = artifact(declared());
+        const apply = () => {
+            const r = applyMappingToRows([{ S: 'x' }, { S: 'x' }], mapping);
+            if (!r.ok) throw new Error(r.error);
+            return r.rows as any[];
+        };
+        const [first, second] = apply();
+        first.preset.steps[0].n = 9;
+        first.marks.push('b');
+        expect(second).toEqual({ preset: { steps: [{ n: 1 }] }, marks: ['a'] });
+        expect(apply()).toEqual([second, second]);
+        expect(mapping.fieldMapping).toEqual(declared());
+    });
+
+    it('a value written in code keeps a function and an instance of a class as they are, and a date is copied', () => {
+        class Token { constructor(readonly hex: string) {} }
+        const value = { token: new Token('ab'), format: () => 'x', at: new Date(0) };
+        const r = applyMappingToRows([{ S: 'x' }], artifact([
+            { source: 'A', target: 'preset', transform: 'constant', params: { value } },
+            { source: 'S', target: 'listed', transform: 'map', params: { valueMap: { x: value } } },
+        ]));
+        if (!r.ok) throw new Error(r.error);
+        for (const taken of [r.rows[0]!.preset, r.rows[0]!.listed] as Array<typeof value>) {
+            expect(taken).toEqual(value);
+            expect(taken).not.toBe(value);
+            expect(taken.token).toBe(value.token);
+            expect(taken.format).toBe(value.format);
+            expect(taken.at).not.toBe(value.at);
+        }
+    });
+
+    it('a value map translates only the values it lists; any other cell passes through as it is', () => {
+        const cells = ['x', 'constructor', 'toString', '__proto__', 'y'];
+        const r = applyMappingToRows(cells.map((S) => ({ S })), artifact([
+            { source: 'S', target: 'code', transform: 'map', params: { valueMap: { x: 'listed' } } },
+        ]));
+        expect(r.ok && r.rows.map((row) => row.code)).toEqual(['listed', 'constructor', 'toString', '__proto__', 'y']);
     });
 
     it('split fans one column into positional targets (missing parts → undefined)', () => {
@@ -102,6 +146,42 @@ describe('applyMappingToRows — transform semantics', () => {
             artifact([{ source: 'A', target: 'a', transform: 'zip' as never }]),
         );
         expect(r).toMatchObject({ ok: false, status: 400, code: 'UNSUPPORTED_TRANSFORM' });
+    });
+});
+
+describe('applyMappingToRows — a header the import template marked as required (#44464)', () => {
+    const rowsOf = (row: Record<string, unknown>, fieldMapping: MappingArtifactLike['fieldMapping']) => {
+        const r = applyMappingToRows([row], artifact(fieldMapping));
+        if (!r.ok) throw new Error(r.error);
+        return r.rows[0];
+    };
+
+    it.each<[string, MappingArtifactLike['fieldMapping'][number], Record<string, unknown>]>([
+        ['none', { source: 'A', target: 'a' }, { a: 'x y' }],
+        ['lookup', { source: 'A', target: 'a', transform: 'lookup' }, { a: 'x y' }],
+        ['uppercase', { source: 'A', target: 'a', transform: 'uppercase' }, { a: 'X Y' }],
+        ['map', { source: 'A', target: 'a', transform: 'map', params: { valueMap: { 'x y': 'z' } } }, { a: 'z' }],
+        ['split', { source: 'A', target: ['a', 'b'], transform: 'split' }, { a: 'x', b: 'y' }],
+        ['join', { source: ['A', 'B'], target: 'a', transform: 'join', params: { separator: '-' } }, { a: 'x y-b' }],
+    ])('%s reads the marked column when the row has no column of the exact name', (_name, entry, mapped) => {
+        expect(rowsOf({ 'A *': 'x y', B: 'b' }, [entry])).toEqual(mapped);
+    });
+
+    it('the exact name wins, a blank cell included', () => {
+        expect(rowsOf({ A: 'own', 'A *': 'marked' }, [{ source: 'A', target: 'a' }])).toEqual({ a: 'own' });
+        expect(rowsOf({ 'A *': 'marked', A: '' }, [{ source: 'A', target: 'a' }])).toEqual({ a: '' });
+    });
+
+    it('a source that itself ends in the mark reads its own column, and keeps it from the unmarked source', () => {
+        expect(rowsOf({ 'A *': 'x' }, [{ source: 'A *', target: 'a' }])).toEqual({ a: 'x' });
+        expect(rowsOf({ 'A *': 'x' }, [{ source: 'A', target: 'a' }, { source: 'A *', target: 'b' }]))
+            .toEqual({ a: undefined, b: 'x' });
+    });
+
+    it('reads no other spelling: letter case and a star without its space stay the author\'s to match', () => {
+        for (const header of ['a *', 'A*', 'A  *', '* A']) {
+            expect(rowsOf({ [header]: 'x' }, [{ source: 'A', target: 'a' }]), header).toEqual({ a: undefined });
+        }
     });
 });
 
@@ -232,6 +312,60 @@ describe('applyMappingToRows — compound-field part assembly (#20149)', () => {
     it('control: without the object definition no target is read as a part (the door judged nothing either)', () => {
         const r = applyMappingToRows([{ Street: 'x' }], artifact([{ source: 'Street', target: 'mailing_address.street' }]));
         expect(r).toEqual({ ok: true, rows: [{ 'mailing_address.street': 'x' }] });
+    });
+});
+
+describe('assembleFieldKeyedParts — the parts of a field in rows already keyed by field (#44370)', () => {
+    const objectSchema = {
+        name: 'contact',
+        fields: { full_name: { type: 'text' }, home: { type: 'address' }, work: { type: 'address' } },
+    };
+
+    it('gives the row a saved mapping of the same columns gives', () => {
+        const rows = [
+            { full_name: 'Ada', 'home.street': ' 1 Main St ', 'home.city': 'Springfield', 'work.city': 'Paris' },
+            { full_name: 'Bea', 'home.street': '', 'home.city': 'N/A', 'work.city': ' ' },
+        ];
+        const options = { objectSchema, nullValues: ['N/A'] };
+        const targets = Object.keys(rows[0]);
+        const mapped = applyMappingToRows(rows, artifact(targets.map((t) => ({ source: t, target: t }))), options);
+        const keyed = assembleFieldKeyedParts(rows, options);
+        expect(keyed).toMatchObject(mapped);
+        expect(keyed.ok && keyed.rows).toEqual([
+            { full_name: 'Ada', home: { street: '1 Main St', city: 'Springfield' }, work: { city: 'Paris' } },
+            { full_name: 'Bea' },
+        ]);
+        expect(keyed.ok && Object.fromEntries(keyed.partFields)).toEqual({
+            'home.street': 'home', 'home.city': 'home', 'work.city': 'work',
+        });
+    });
+
+    it('a blank whole field yields to its parts, and a filled one stays beside blank parts', () => {
+        expect(assembleFieldKeyedParts([
+            { home: '', 'home.city': 'Springfield' }, { home: ' ', 'home.city': '' },
+        ], { objectSchema })).toMatchObject({ ok: true, rows: [{ home: { city: 'Springfield' } }, { home: ' ' }] });
+        const whole = { street: '2 Side St' };
+        expect(assembleFieldKeyedParts([{ home: whole, 'home.city': '' }], { objectSchema }))
+            .toMatchObject({ ok: true, rows: [{ home: whole }] });
+    });
+
+    it('refuses an import that fills the field whole and by part, in one row or in two, naming both columns', () => {
+        const refused = assembleFieldKeyedParts([
+            { home: '', 'home.city': 'Springfield' },
+            { home: '1 Main St, Paris', 'home.city': '' },
+        ], { objectSchema });
+        expect(refused).toMatchObject({ ok: false, status: 400, code: 'INVALID_FIELD' });
+        expect(!refused.ok && refused.error).toContain("whole, in the column 'home' (row 2), and by part, in the column 'home.city' (row 1)");
+        expect(assembleFieldKeyedParts([{ home: { city: 'Paris' }, 'home.city': 'Paris' }], { objectSchema })).toMatchObject({ ok: false });
+    });
+
+    it('leaves a dotted key that names no declared part to the write door, and rows without parts untouched', () => {
+        const rows = [{ 'home.stret': 'x', 'full_name.first': 'Ada' }];
+        const read = assembleFieldKeyedParts(rows, { objectSchema });
+        expect(read.ok && read.rows).toBe(rows);
+        const parts = [{ 'home.city': 'Paris' }];
+        const unresolved = assembleFieldKeyedParts(parts, {});
+        expect(unresolved.ok && unresolved.rows).toBe(parts);
     });
 });
 

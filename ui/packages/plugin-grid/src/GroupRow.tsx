@@ -9,7 +9,8 @@
 import React from 'react';
 import { ChevronRight, ChevronDown } from 'lucide-react';
 import { cn } from '@object-ui/components';
-import type { AggregationResult } from './useGroupedData';
+import { aggregationLabelOf, serverSummaryOf, type AggregationResult } from './useGroupedData';
+import { plainFigureLabel, useSummaryTranslation } from './useColumnSummary';
 
 export interface GroupRowProps {
   /** Unique key identifying this group */
@@ -64,7 +65,8 @@ export interface GroupRowProps {
 }
 
 /**
- * One aggregation as its chip reads: the cell's own text when the result
+ * The figure of an aggregation that came with no text of its own, for a host
+ * that draws this row itself: the cell's own text when the result
  * carries one (a date-family `min` / `max`), otherwise the number — whole as
  * is, fractional at two places. No answer, or no finite number, is a dash:
  * ⛔ never `NaN` (objectstack#32119).
@@ -76,17 +78,19 @@ function aggregateText(agg: AggregationResult): string {
 }
 
 /** Left inset of a band's content per nesting level (Tailwind steps, no inline style). */
-const DEPTH_INSET = ['pl-3', 'pl-8', 'pl-12', 'pl-16'] as const;
+const DEPTH_INSET = ['ps-3', 'ps-8', 'ps-12', 'ps-16'] as const;
 
 /**
  * GroupRow draws the content of one group BAND of a grouped grid
  * (objectui#12620): the chevron, the grouped field's caption, the value pill,
- * the count and the aggregations, in one 36 px line. The grid draws ONE table
+ * the count and the aggregations, in one 36 px line. Where the line is too
+ * narrow for the figures (a phone), they go below the heading, each one whole.
+ * The grid draws ONE table
  * with ONE header; `data-table` puts this content in a band row whose single
  * cell spans every column, followed by the group's rows. Collapsing a group
  * removes its rows from the table and keeps its band.
  *
- * The content sticks to the left edge of the grid's scroller, so a band stays
+ * The content sticks to the start edge of the grid's scroller, so a band stays
  * readable while the table is scrolled horizontally.
  */
 export const GroupRow: React.FC<GroupRowProps> = ({
@@ -101,40 +105,45 @@ export const GroupRow: React.FC<GroupRowProps> = ({
   depth = 0,
   onToggle,
 }) => {
+  const { t } = useSummaryTranslation();
   const pillClass = labelColorClass
     ? cn('inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium', labelColorClass)
     : 'inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-foreground';
 
   return (
-    <div data-testid={`group-row-${groupKey}`} className="group/grouprow sticky left-0 w-max max-w-full">
+    <div data-testid={`group-row-${groupKey}`} className="group/grouprow sticky start-0 w-max max-w-full">
       <button
         type="button"
         className={cn(
-          'flex h-9 items-center gap-2 pr-3 text-sm text-left rounded-md hover:bg-muted/40 transition-colors',
+          'flex min-h-9 items-center gap-2 py-1 pe-3 text-sm text-start rounded-md hover:bg-muted/40 transition-colors',
           DEPTH_INSET[Math.min(depth, DEPTH_INSET.length - 1)],
         )}
         onClick={() => onToggle(groupKey)}
         aria-expanded={!collapsed}
       >
         {collapsed
-          ? <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          ? <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground rtl:rotate-180" />
           : <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
-        {fieldLabel && (
-          <span className="text-xs font-medium text-muted-foreground tracking-wide group-label-caption">
-            {fieldLabel}
-          </span>
-        )}
-        <span className={cn(pillClass, 'group-label')} style={labelColorStyle}>{label}</span>
-        <span className="text-xs text-muted-foreground tabular-nums group-count">{count}</span>
-        {aggregations && aggregations.length > 0 && (
-          <span className="ml-2 text-xs text-muted-foreground group-aggregations">
-            {aggregations.map((agg) => (
-              <span key={`${agg.field}-${agg.type}`} className="mr-2">
-                {agg.type}: {aggregateText(agg)}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5">
+          <span className="flex min-w-0 items-center gap-2">
+            {fieldLabel && (
+              <span className="text-xs font-medium text-muted-foreground tracking-wide group-label-caption">
+                {fieldLabel}
               </span>
-            ))}
+            )}
+            <span className={cn(pillClass, 'group-label')} style={labelColorStyle}>{label}</span>
+            <span className="text-xs text-muted-foreground tabular-nums group-count">{count}</span>
           </span>
-        )}
+          {aggregations && aggregations.length > 0 && (
+            <span className="flex min-w-0 flex-wrap gap-x-2 text-xs text-muted-foreground group-aggregations">
+              {aggregations.map((agg) => (
+                <span key={`${agg.field}-${agg.type}`} className="whitespace-nowrap">
+                  {aggregationLabelOf(agg) ?? plainFigureLabel(serverSummaryOf(agg.type) ?? agg.type, aggregateText(agg), t)}
+                </span>
+              ))}
+            </span>
+          )}
+        </span>
       </button>
     </div>
   );

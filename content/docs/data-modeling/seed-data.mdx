@@ -52,7 +52,7 @@ which half TypeScript checks and which half the call checks.
 
 <Callout type="warn">
   Import `defineSeed` from `@objectstack/spec/data`. Do not confuse it with
-  `defineDataset` (from `@objectstack/spec/ui`), which is the unrelated ADR-0021
+  `defineDataset` (from `@objectstack/spec/ui`), which is the unrelated
   analytics-dataset helper — it takes a single config object and is **not** a seed
   factory.
 </Callout>
@@ -84,6 +84,9 @@ field, and the dataset's other records load. The check reads the key as written 
 seed, after the record's expressions resolve, so an expression that comes out empty is
 refused, while a reference the load cannot resolve yet (a person who has not signed
 up) is not blank.
+In every mode, a replay also repairs a roll-up `summary` total that an interrupted load
+left wrong: it checks the parents its rows point to, and writes only a total that differs
+from what the child records add up to.
 The unkeyed modes `insert` and `replace` are retired: see
 [Moving off `insert` and `replace`](#moving-off-insert-and-replace).
 
@@ -139,12 +142,12 @@ customer or a job owns, mark those columns create-only — see
 ### Moving off `insert` and `replace`
 
 `insert` and `replace` matched no existing row, so every replay inserted each
-record again: a 3-row fixture became 6, then 9
-([#3434](https://github.com/objectstack-ai/objectstack/issues/3434)), and a person
+record again: a 3-row fixture became 6, then 9,
+and a person
 reference the first load had to leave empty stayed empty on the first row while
 only a later copy named the person. `replace` expected the caller to clear the
 table first, and no load ever clears one. Both were removed in
-`@objectstack/spec` 19.0.0 ([#34613](https://github.com/objectstack-ai/objectstack/issues/34613)):
+`@objectstack/spec` 19.0.0:
 
 - **Authoring refuses them.** `defineSeed`, `defineStack`, `os validate`, `os build`
   and the metadata save and publish doors reject `mode: 'insert'` or
@@ -285,8 +288,8 @@ Two things do not keep a sample record:
 
 A seed is a curated snapshot of **established facts** — a project already
 `completed`, an opportunity already `closed_won` — not a record walking its
-lifecycle. So a seed write is **exempt from the object's `state_machine` rule**
-([#3433](https://github.com/objectstack-ai/objectstack/issues/3433)): it may be
+lifecycle. So a seed write is **exempt from the object's `state_machine` rule**:
+it may be
 born in any state, and neither `initialStates` (the insert entry guard) nor
 `transitions` (the update guard) is enforced. Without this exemption a fixture
 that seeds a mid-lifecycle status would be silently rejected on the first boot,
@@ -533,11 +536,7 @@ in for. Datasets without the marker load exactly as before.
   build their own seed-load request and pass no locale, so a `locale`-scoped
   dataset reaching one of them loads for every market and is named in that
   warning. Installing from the marketplace was locale-neutral too until the
-  install paths started picking by the organization's language, above (ruled
-  2026-11-05 on
-  [#30281](https://github.com/objectstack-ai/objectstack/issues/30281), which
-  reverses the install half of
-  [#17011](https://github.com/objectstack-ai/objectstack/issues/17011#issuecomment-5615361502)).
+  install paths started picking by the organization's language, above.
 </Callout>
 
 ---
@@ -622,6 +621,24 @@ const contactsSeed = defineSeed(Contact, {
 export const SeedData = [accountsSeed, contactsSeed];
 ```
 
+### Tree fields
+
+A `tree` field takes its parent's natural key in the same way. The parent is a
+record of the same object, and the rows may be listed in any order:
+
+```typescript
+const itemGroupsSeed = defineSeed(ItemGroup, {
+  externalId: 'name',
+  records: [
+    { name: 'Boards', parent_group: 'Materials' },
+    { name: 'Materials' },
+  ],
+});
+```
+
+A parent that does not exist is reported as it is for a `lookup`: the row is
+stored with the parent left empty, and the load reports the name it could not find.
+
 ### References on an organization's own load
 
 A load that seeds one organization (the per-organization replay, a reseed, a
@@ -699,7 +716,7 @@ const membershipsSeed = defineSeed(ProjectMembership, {
 
 Without a composite key such a table has nothing to match a replay on. The
 unkeyed `mode: 'insert'` it once fell back to duplicated on every replay boot
-([#3434](https://github.com/objectstack-ai/objectstack/issues/3434)) and is retired.
+and is retired.
 
 ---
 
@@ -707,7 +724,8 @@ unkeyed `mode: 'insert'` it once fell back to duplicated on every replay boot
 
 A load orders its datasets by the relationships between their objects: a `lookup`,
 `master_detail` or `user` field makes its object load after the object it points
-at, however the datasets are listed. The order of your `data` array only breaks
+at, however the datasets are listed. A field that points at its own object (every
+`tree` field does) orders nothing: its parents are resolved within the dataset. The order of your `data` array only breaks
 ties between objects that are ready at the same moment.
 
 Some dependencies are not fields. A `beforeInsert` hook that **reads** another
@@ -1028,7 +1046,7 @@ function defineSeed<
 function seedFile(path: string, options?: { name?: string; contentType?: string }): { $file: string; name?: string; contentType?: string }
 ```
 
-`SeedRecord` keys are the object's declared fields (a `lookup` / `master_detail`
+`SeedRecord` keys are the object's declared fields (a `lookup` / `master_detail` / `tree`
 field takes its target's natural-key string) plus the injectable system column
 names. Every record key, and every `columns` key, is checked again when the call
 runs.

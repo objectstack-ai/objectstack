@@ -651,6 +651,10 @@ describe('GridField / LineItemsField — editable line items', () => {
     expect(sumColumn([{ amount: 1 }, { amount: 2 }, { amount: null }], 'amount')).toBe(3);
   });
 
+  it('sumColumn adds exactly, as the save does (objectstack#45063)', () => {
+    expect(sumColumn([{ amount: 71.05 }, { amount: 720 }, { amount: 1451851.84 }], 'amount')).toBe(1452642.89);
+  });
+
   it('sumColumn skips a line still marked untouched, as the save does (objectstack#41424)', () => {
     const rows = [
       { amount: 10, [UNTOUCHED_NEW_ROW]: true },
@@ -672,7 +676,7 @@ describe('GridField / LineItemsField — editable line items', () => {
     it('leaves cells editable when the parent rule is FALSE', () => {
       render(
         <GridField
-          value={[{ product: 'Widget', qty: 2, unit_price: 10 }]}
+          value={[{ id: 'l1', product: 'Widget', qty: 2, unit_price: 10 }]}
           onChange={() => {}}
           field={lockField}
           contextRecord={{ status: 'draft' }}
@@ -685,7 +689,7 @@ describe('GridField / LineItemsField — editable line items', () => {
     it('locks cells whose readonlyWhen references the parent header', () => {
       render(
         <GridField
-          value={[{ product: 'Widget', qty: 2, unit_price: 10 }]}
+          value={[{ id: 'l1', product: 'Widget', qty: 2, unit_price: 10 }]}
           onChange={() => {}}
           field={lockField}
           contextRecord={{ status: 'paid' }}
@@ -707,7 +711,7 @@ describe('GridField / LineItemsField — editable line items', () => {
       } as any;
       render(
         <GridField
-          value={[{ qty: 1, note: 'a', invoiced: true }, { qty: 2, note: 'b', invoiced: false }]}
+          value={[{ id: 'l1', qty: 1, note: 'a', invoiced: true }, { id: 'l2', qty: 2, note: 'b', invoiced: false }]}
           onChange={() => {}}
           field={rowRule}
           contextRecord={{ status: 'paid' }}
@@ -763,7 +767,7 @@ describe('GridField — a boolean column read as a boolean by the cell rules (ob
       columns: [won, { name: 'note', label: 'Note', type: 'text' as const, readonlyWhen: 'record.won == true' }],
     } as any;
     render(
-      <GridField value={[{ won: 'true', note: 'a' }, { won: 'false', note: 'b' }]} onChange={() => {}} field={lockField} />,
+      <GridField value={[{ id: 'l1', won: 'true', note: 'a' }, { id: 'l2', won: 'false', note: 'b' }]} onChange={() => {}} field={lockField} />,
     );
     const notes = screen.getAllByLabelText('Note') as HTMLInputElement[];
     expect(notes[0].disabled).toBe(true);

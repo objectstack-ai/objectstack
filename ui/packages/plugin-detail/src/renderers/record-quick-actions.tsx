@@ -16,7 +16,7 @@
  */
 
 import React from 'react';
-import { useRecordContext, useActionEngine, useMetadataItem, useCondition, toPredicateInput, useActionTextLocalizer, usePreviewMode } from '@object-ui/react';
+import { useRecordContext, useActionEngine, useMetadataItem, useCondition, toPredicateInput, useActionTextLocalizer, useRecordActionHold, usePreviewMode } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import {
   Button,
@@ -467,7 +467,10 @@ function QuickActionButton({
   // a fact about the record, so only it earns the "not available" reason. A
   // button greyed out while its own action runs already says why — the spinner.
   const disabledByPredicate = hasDeclaredVisibilityGate((action as any).disabled) ? isDisabledPred : false;
-  const isDisabled = disabledByPredicate || running;
+  // objectstack#44855 — it waits while the page holds unsaved changes or a save
+  // is under way: it would run on the record as it was.
+  const heldReason = useRecordActionHold()(action);
+  const isDisabled = disabledByPredicate || heldReason !== undefined || running;
   // The action's declared `disabledReason` (objectstack#26619), already
   // resolved against the bundle by `localizeActionTexts` above, else the
   // generic reason (objectui#11811).
@@ -475,7 +478,7 @@ function QuickActionButton({
   const declaredReason = typeof localizedReason === 'string' ? localizedReason : '';
   const disabledReason = disabledByPredicate
     ? (declaredReason.trim() !== '' ? declaredReason : tt('actions.notAvailableForRecord', 'Not available for this record'))
-    : undefined;
+    : heldReason;
   // The declared `icon` (objectui#12772), resolved through the shared icon seam.
   // It sits beside the label and gives way to the spinner while the action
   // runs — the `action:button` order. `null` (none declared, or a name no glyph
@@ -492,10 +495,10 @@ function QuickActionButton({
         try { await onRun(); } finally { setRunning(false); }
       }}
     >
-      {running && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+      {running && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
       {/* Resolved from the shared icon seam, not a component created during render. */}
       {/* eslint-disable-next-line react-hooks/static-components */}
-      {!running && ActionIcon && <ActionIcon className="mr-2 h-4 w-4" />}
+      {!running && ActionIcon && <ActionIcon className="me-2 h-4 w-4" />}
       {label}
     </Button>
   );

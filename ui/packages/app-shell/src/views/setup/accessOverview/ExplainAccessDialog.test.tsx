@@ -18,7 +18,9 @@
  *  5. (#41642) 导出 is offered and asked as `export`, and a personal
  *     exception says the day it ends, or 「长期」 when it has none;
  *  6. (#41687) the groups are drawn in the order the objects arrive, a later
- *     run of a name never merged into an earlier one.
+ *     run of a name never merged into an earlier one;
+ *  7. (#42846) a row rule beside View All is said, never 「全部」 alone, and a
+ *     narrowing the answer cannot place is said as a possibility.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -26,11 +28,11 @@ import * as React from 'react';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ExplainDecisionSchema, type ExplainDecision } from '@objectstack/spec/security';
-import { accessOverviewCopy, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
-import { fill } from '../positions/positionsCopy.js';
+import { accessOverviewCopy, accessOverviewFormatter, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
+import { loadServedVocabulary, servedWords, type ServedVocabulary } from '../__tests__/accessVocabularyServed.js';
 import { endDayOf } from '../positions/members/membersModel.js';
 
 // Seeded from this file (the DOM environment's `URL` is not node's, so no `new URL(rel, import.meta.url)`).
@@ -68,10 +70,12 @@ const SETS: Record<string, string> = { crm_sales_user: 'CRM 销售用户', deal_
 const positionLabel = (name: string) => POSITIONS[name] ?? name;
 const setLabel = (name: string) => SETS[name] ?? name;
 
-function copy(locale: string) {
-  const table = accessOverviewCopy(locale);
-  return (key: AccessOverviewCopyKey, values?: Record<string, string | number>) => (values ? fill(table[key], values) : table[key]);
-}
+// The page's own formatter, over the words the server serves (objectstack#44018).
+let tables: ServedVocabulary;
+beforeAll(async () => {
+  tables = await loadServedVocabulary();
+});
+const copy = (locale: string) => accessOverviewFormatter(locale, servedWords(tables, locale));
 
 const wording = (locale: string) => ({
   c: copy(locale),
@@ -210,7 +214,7 @@ describe('[#42596] a held set\'s row rule is named, never the default', () => {
     contributors: names.map((name) => ({ kind: 'permission_set' as const, name, via: 'position:sales_rep' })),
   });
 
-  it('a set whose row rule narrows the read is named in place of 「按默认：所有人都能看和改」', () => {
+  it('a set whose row rule narrows the read is named in place of 「按默认：所有人可编辑」', () => {
     const said = explainAnswerOf(readUnder(ruledBy('crm_sales_user')), read('zh-CN'));
     expect(said.lines[1]).toBe('能查看哪些记录：只有权限集「CRM 销售用户」的行级规则放行的记录。');
     expect(said.lines.join('')).not.toContain('按默认');
@@ -226,7 +230,85 @@ describe('[#42596] a held set\'s row rule is named, never the default', () => {
   });
 
   it('a narrowing that names no set (the tenant wall alone) keeps the default sentence', () => {
-    expect(explainAnswerOf(readUnder(ruledBy()), read('zh-CN')).lines[1]).toBe('能查看哪些记录：按默认：所有人都能看和改。');
+    expect(explainAnswerOf(readUnder(ruledBy()), read('zh-CN')).lines[1]).toBe('能查看哪些记录：按默认：所有人可编辑。');
+  });
+});
+
+describe('[#42846] a row rule beside View All, and a narrowing the answer names no set for', () => {
+  type Layer = ExplainDecision['layers'][number];
+  /** The layers and filters the showcase answers, for a member of a set with a row rule and one with a bypass. */
+  function answered(
+    operation: 'read' | 'create' | 'update' | 'delete' | 'export',
+    over: { bypass?: string; rls: Layer['verdict']; names?: string[]; readFilter?: unknown; sharing?: Layer['verdict'] },
+  ): ExplainDecision {
+    const { readFilter: _seeded, ...d } = structuredClone(SEED.position);
+    d.operation = operation;
+    d.layers = d.layers.map((l): Layer => {
+      if (l.layer === 'owd_baseline') return { ...l, verdict: 'neutral', owd: { model: 'public_read_write', effect: 'public' } };
+      if (l.layer === 'depth') return { layer: 'depth', verdict: 'not_applicable', detail: 'x', contributors: [] };
+      if (l.layer === 'sharing') return { ...l, verdict: over.sharing ?? 'not_applicable' };
+      if (l.layer === 'vama_bypass' && over.bypass) {
+        return { ...l, verdict: 'widens', contributors: [{ kind: 'permission_set', name: over.bypass, via: 'position:sales_rep' }] };
+      }
+      if (l.layer === 'rls') {
+        return { ...l, verdict: over.rls, contributors: (over.names ?? []).map((name) => ({ kind: 'permission_set' as const, name, via: 'x' })) };
+      }
+      return l;
+    });
+    return ExplainDecisionSchema.parse('readFilter' in over ? { ...d, readFilter: over.readFilter } : d);
+  }
+  const reach = (d: ExplainDecision, locale = 'zh-CN') =>
+    explainAnswerOf(d, { ...wording(locale), objectLabel: '发票', operation: d.operation as 'read' }).lines[1];
+  const WALL = { organization_id: 'org_1' };
+  const OWN = { owner: 'wang@example.com' };
+
+  it('View All with a row rule: only the rows the rules admit, for a read and an export', () => {
+    for (const [operation, verb] of [['read', '查看'], ['export', '导出']] as const) {
+      const d = answered(operation, { bypass: 'deal_desk', rls: 'narrows', readFilter: OWN });
+      expect(reach(d)).toBe(`能${verb}哪些记录：只有行级规则放行的记录（虽然有「查看全部」，行级规则仍然生效）。`);
+    }
+    expect(reach(answered('read', { bypass: 'deal_desk', rls: 'narrows', readFilter: OWN }), 'en')).toBe(
+      'Which records they can view: only the ones the row rules let them see (they have View All, but the row rules still apply).',
+    );
+  });
+
+  it('the row rule beside the organization wall is still found; a set is named where the answer names one', () => {
+    const d = answered('read', { bypass: 'deal_desk', rls: 'narrows', readFilter: { $and: [WALL, OWN] } });
+    expect(reach(d)).toContain('只有行级规则放行的记录');
+    const named = answered('read', { bypass: 'deal_desk', rls: 'narrows', names: ['crm_sales_user'], readFilter: OWN });
+    expect(reach(named)).toBe('能查看哪些记录：只有权限集「CRM 销售用户」的行级规则放行的记录（虽然有「查看全部」，行级规则仍然生效）。');
+  });
+
+  it('CONTROL: View All with nothing but the organization wall, or with no filter, stays 全部', () => {
+    const said = '能查看哪些记录：全部（查看全部）。';
+    expect(reach(answered('read', { bypass: 'deal_desk', rls: 'not_applicable', readFilter: null }))).toBe(said);
+    expect(reach(answered('read', { bypass: 'deal_desk', rls: 'narrows', readFilter: WALL }))).toBe(said);
+    expect(reach(answered('read', { bypass: 'deal_desk', rls: 'narrows', readFilter: { $and: [WALL, { organization_id: { $in: ['org_1'] } }] } }))).toBe(said);
+  });
+
+  it('a read narrowed by a rule no set is named for is not 「按默认」; the wall alone is', () => {
+    expect(reach(answered('read', { rls: 'narrows', readFilter: OWN }))).toBe('能查看哪些记录：只有行级规则放行的记录。');
+    expect(reach(answered('read', { rls: 'narrows', readFilter: WALL }))).toBe('能查看哪些记录：按默认：所有人可编辑。');
+  });
+
+  it('a write carries no filter, so its narrowing is said as a possibility, for the default and for Modify All', () => {
+    expect(reach(answered('update', { rls: 'narrows' }))).toBe(
+      '能编辑哪些记录：按默认：所有人可编辑。行级规则可能再收窄，选一条具体记录可以查到底。',
+    );
+    expect(reach(answered('delete', { bypass: 'deal_desk', rls: 'narrows' }))).toBe(
+      '能删除哪些记录：全部（修改全部）。行级规则可能再收窄，选一条具体记录可以查到底。',
+    );
+    expect(reach(answered('update', { rls: 'narrows', sharing: 'widens' }), 'en')).toMatch(
+      /\. Sharing rules may open more and row rules may leave fewer; choose a specific record to check it all the way down\.$/,
+    );
+    expect(reach(answered('update', { bypass: 'deal_desk', rls: 'not_applicable' }))).toBe('能编辑哪些记录：全部（修改全部）。');
+  });
+
+  it('a create ends at the default: no advice to choose a record that does not exist yet', () => {
+    expect(reach(answered('create', { rls: 'narrows' }))).toBe('能创建哪些记录：按默认：所有人可编辑。');
+    expect(reach(answered('create', { bypass: 'deal_desk', rls: 'narrows' }), 'en')).toBe(
+      'Which records they can create: all of them (Modify All).',
+    );
   });
 });
 
@@ -436,8 +518,18 @@ describe('[#41802] an adjusted answer is marked as adjusted', () => {
   it('S3: the row is outside an adjusted baseline — the baseline is said first, with the app default', () => {
     const said = say(s3(), '商机', 'read');
     expect(said.headline).toBe('不能查看这条记录。');
-    expect(said.lines[0]).toBe('对象「商机」默认仅负责人可见（本组织已调整；应用默认：所有人可读写）。');
+    expect(said.lines[0]).toBe('对象「商机」的默认可见范围是「仅负责人」（本组织已调整；应用默认：所有人可编辑）。');
     expect(said.lines).toHaveLength(2);
+  });
+
+  it('S3 in English: the same baseline in the served words', () => {
+    expect(say(s3(), '商机', 'read', 'en').lines[0]).toBe(
+      'The default visibility of "商机" is "Only the owner" (adjusted by this organization; app default: Everyone can edit).',
+    );
+  });
+
+  it('[#44018] an English object name stands apart from the Chinese word before it', () => {
+    expect(say(s15(), 'Expense Line', 'export').headline).toBe('不能导出 Expense Line。');
   });
 
   it('S10: the granting set is marked as added to the position by this organization', () => {
@@ -460,7 +552,7 @@ describe('[#41802] an adjusted answer is marked as adjusted', () => {
     const widened = structuredClone(SEED.position);
     layerOf(widened, 'owd_baseline').owd = { model: 'public_read', effect: 'read', adjusted: true, appDefault: 'private' };
     layerOf(widened, 'depth').scope = undefined;
-    expect(say(widened, '联系人', 'read').lines.join('')).toContain('（本组织已放宽；应用默认：仅负责人可见）');
+    expect(say(widened, '联系人', 'read').lines.join('')).toContain('（本组织已放宽；应用默认：仅负责人）');
 
     const added = structuredClone(SEED.position);
     layerOf(added, 'object_crud').contributors![0]!.adjustment = { kind: 'row_added', permissionSet: 'crm_sales_user', cell: 'allowEdit' };
@@ -486,7 +578,7 @@ describe('[#41802] an adjusted answer is marked as adjusted', () => {
     }
     const zhTable = accessOverviewCopy('zh-CN');
     const enTable = accessOverviewCopy('en');
-    for (const key of Object.keys(zhTable).filter((k) => k.startsWith('explain.adj.') || k.startsWith('explain.owd.') || k.startsWith('impact.'))) {
+    for (const key of Object.keys(zhTable).filter((k) => k.startsWith('explain.adj.') || k.startsWith('impact.'))) {
       expect(enTable[key as AccessOverviewCopyKey], key).toBeTruthy();
       expect(enTable[key as AccessOverviewCopyKey], key).not.toMatch(/[\u4e00-\u9fff]/);
     }

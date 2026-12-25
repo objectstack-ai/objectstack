@@ -10,7 +10,10 @@ import {
   TITLE_ELIGIBLE,
   TITLE_ELIGIBLE_TYPES,
   TITLE_INELIGIBLE_TYPES,
+  type DisplayNameObjectMeta,
+  type TitleEligibleFieldDef,
 } from './display-name';
+import { injectedSystemColumnDefs } from './injected-system-column-provenance';
 
 describe('isTitleEligible', () => {
   it('accepts text-ish types', () => {
@@ -150,6 +153,41 @@ describe('resolveDisplayField — derivation ranking', () => {
     expect(resolveDisplayField({
       fields: { amount: { type: 'currency' }, when: { type: 'date' }, status: { type: 'select' }, ref: { type: 'lookup' } },
     })).toBeUndefined();
+  });
+});
+
+// [ADR-0153 D4] A `managedBy: 'synced'` object as the registry hands it to this
+// module: the injected columns FIRST, in the platform's own definitions, then
+// what the author declared.
+describe('derivation on a synced object — the injected `_sync_*` columns are never a title', () => {
+  const synced = (own: Record<string, TitleEligibleFieldDef>): DisplayNameObjectMeta & { fields: Record<string, TitleEligibleFieldDef> } => ({
+    fields: { ...injectedSystemColumnDefs({ name: 'shipment', managedBy: 'synced' }), ...own },
+  });
+
+  it('the fixture carries the injected text columns ahead of the author fields', () => {
+    const { fields } = synced({ code: { type: 'text' } });
+    expect(Object.keys(fields)).toEqual(expect.arrayContaining(['_sync_source', '_sync_external_id', '_sync_run_id']));
+    expect(Object.keys(fields).at(-1)).toBe('code');
+    expect(isTitleEligible(fields._sync_source)).toBe(true);
+  });
+
+  it('derives the author\'s own `code` when no field is name-ish', () => {
+    const object = synced({ code: { type: 'text' }, weight: { type: 'number' } });
+    expect(resolveDisplayField(object)).toBe('code');
+    expect(provisionPrimary(object, { synthesize: false }).nameField).toBe('code');
+    expect(resolveRecordDisplayName(object, { id: 'r1', code: 'SH-1', _sync_source: 'shipments_sync' })).toBe('SH-1');
+  });
+
+  it('derives nothing when the author declares no title-eligible field, so a record reads `Record #<id>`', () => {
+    const object = synced({ weight: { type: 'number' } });
+    expect(resolveDisplayField(object)).toBeUndefined();
+    expect(provisionPrimary(object, { synthesize: false })).toBe(object);
+    expect(objectTitleCompleteness(object)).toEqual({ status: 'none' });
+    expect(resolveRecordDisplayName(object, { id: 'r1', _sync_source: 'shipments_sync' })).toBe('Record #r1');
+  });
+
+  it('an explicit pointer at one is still honored', () => {
+    expect(resolveDisplayField({ ...synced({ code: { type: 'text' } }), nameField: '_sync_external_id' })).toBe('_sync_external_id');
   });
 });
 

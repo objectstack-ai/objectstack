@@ -8,7 +8,7 @@
  * Read from two doors that already exist, never a route of its own:
  *  - `GET /api/v1/packages/:id/export` — the package's published items, one
  *    collection key per metadata type (`PackageExportManifestSchema`). It does
- *    not carry a package's datasources or email templates.
+ *    not carry a package's datasources.
  *  - the data list with `$top: 0` — `total` is the number of rows the caller
  *    can read, the same count the object list's footer shows.
  *
@@ -26,10 +26,11 @@ export interface PackageRemovalContents {
 }
 
 /**
- * The export's one declared member that is a list but not a metadata
- * collection: the positions of maps it withheld from connectors.
+ * The export's declared members that are lists but not items of the package:
+ * the maps it withheld from connectors, what it left out, the install modes
+ * the package permits, and the menu entries it adds to other apps.
  */
-const NOT_A_COLLECTION = 'withheldMaps';
+const NOT_A_COLLECTION: ReadonlySet<string> = new Set(['withheldMaps', 'leftOut', 'installModes', 'navigationContributions']);
 
 /** Reads the export door's answer into what the dialog lists. */
 export function readPackageRemovalContents(manifest: unknown): PackageRemovalContents {
@@ -37,7 +38,7 @@ export function readPackageRemovalContents(manifest: unknown): PackageRemovalCon
   const byType = new Map<string, number>();
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return { objects, others: [] };
   for (const [key, value] of Object.entries(manifest as Record<string, unknown>)) {
-    if (!Array.isArray(value) || value.length === 0 || key === NOT_A_COLLECTION) continue;
+    if (!Array.isArray(value) || value.length === 0 || NOT_A_COLLECTION.has(key)) continue;
     // `viewItems` carries the views the `views` containers do not re-derive:
     // both are views of the package.
     const type = key === ASSEMBLED_VIEW_ITEMS_KEY ? 'view' : canonicalMetaUrlType(key);

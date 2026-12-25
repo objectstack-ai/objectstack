@@ -18,7 +18,9 @@
  *    `relatedRowDelete`), and neither where the caller's delegated-scope
  *    report puts the position outside what they may assign
  *    (`outsideDelegatedPositionScope`). A delegated administrator anchors
- *    rows only at the departments their report lets them place people in.
+ *    rows only at the departments their report lets them place people in, and
+ *    is offered changes only on rows there; the report lists what they may
+ *    give, so a removal the gate still admits elsewhere is not offered.
  *    The server decides every write regardless, and its refusal is shown in
  *    its own words, never swallowed.
  *  - A caller offered neither sees the same tab with every write control
@@ -78,15 +80,17 @@ import { useAuth } from '@object-ui/auth';
 import { resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { useLocalization } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
-import { extractWriteErrorMessage, useAdapter, useMetadata } from '@object-ui/react';
+import { useAdapter, useMetadata } from '@object-ui/react';
 import { AlertCircle, Info, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useDelegableScope } from '../../../metadata-admin/AssignedUsersSection.js';
 import { membershipOrganization } from '../../../metadata-admin/organization-members.js';
 import { setCarriesAdministratorCapability } from '../../permission-sets/permissionSetAdjustment.js';
 import { isAssignedPosition, listedSetsOf } from '../positionsModel.js';
+import { usePositionsCopy } from '../positionsCopy.js';
 import { usePositionsContext } from '../positionsUi.js';
 import { AddMembersDialog, type AddMembersChoice } from './AddMembersDialog.js';
+import { addMembers, reasonOf, said, type AddMembersTarget } from './addMembersWrite.js';
 import { MemberSettingsDialog, MoveMemberDialog } from './MemberSettingsDialogs.js';
 import { useMembersCopy, type MembersCopy } from './membersCopy.js';
 import {
@@ -102,23 +106,18 @@ import {
   filterCounts,
   inFilter,
   delegatePlaceableUnits,
-  isAuthorityRefusal,
   isHolding,
   isRowAlreadyGone,
   isRowAlreadyThere,
   matchesSearch,
   memberRowsOf,
-  newRowPayload,
   outsideDelegatedPositionScope,
-  planAdditions,
   rowInDelegateScope,
   planEdit,
   planMove,
   planReAdd,
   statusOf,
-  validUntilForEndDay,
   ENDING_SOON_DAYS,
-  type MemberBatchOp,
   type MemberBatchPlan,
   type MemberFilter,
   type MemberRow,
@@ -144,27 +143,14 @@ export interface MembersTabProps {
   position: MembersTabPosition;
 }
 
-type DataSource = {
+type DataSource = AddMembersTarget & {
   find: (object: string, query?: Record<string, unknown>) => Promise<unknown>;
-  create: (object: string, body: Record<string, unknown>) => Promise<unknown>;
   update: (object: string, id: string, body: Record<string, unknown>) => Promise<unknown>;
   delete: (object: string, id: string) => Promise<unknown>;
-  /** The cross-object `POST /batch`: every op commits, or none does. */
-  batchTransaction: (operations: MemberBatchOp[]) => Promise<unknown>;
 };
 
 const isRegistered = (objects: readonly unknown[] | null | undefined, name: string) =>
   (objects ?? []).some((o) => (o as { name?: unknown } | null)?.name === name);
-
-/** The server's sentence out of a refused call, or `''` when it gave none. */
-const said = (err: unknown): string => extractWriteErrorMessage(err) ?? '';
-
-/** A refused write's reason: the caller's authority in the UI's words, otherwise the server's sentence. */
-const reasonOf = (err: unknown, c: MembersCopy): string => {
-  const detail = said(err);
-  if (!isAuthorityRefusal(err)) return detail || c('write.refused');
-  return detail ? c('write.outsideAuthorityDetail', { detail }) : c('write.outsideAuthority');
-};
 
 function positionLabelOf(position: MembersTabPosition): string {
   return typeof position.label === 'string' && position.label.trim() ? position.label : position.name;
@@ -218,7 +204,7 @@ function viewOf(row: MemberRow, data: MembersData, nowMs: number, zone: string, 
       parts.push(
         <span key="left" className="whitespace-nowrap text-amber-700 dark:text-amber-400">
           {' '}
-          {c('validity.left', { n: left })}
+          {c('validity.left', { count: left })}
         </span>,
       );
     }
@@ -238,6 +224,7 @@ function viewOf(row: MemberRow, data: MembersData, nowMs: number, zone: string, 
 export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   const adapter = useAdapter() as unknown as DataSource | null;
   const { c } = useMembersCopy();
+  const colon = usePositionsCopy().c('ops.colon');
   const { timezone } = useLocalization();
   const zone = calendarZone(timezone);
   const auth = useAuth();
@@ -322,43 +309,22 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         .sort((a, b) => (b.row.createdAt ?? 0) - (a.row.createdAt ?? 0))
     : [];
 
-  /** Write an add (module doc): an ended row of the person is removed first, then the fresh row is written. */
+  /** Write an add (module doc), then re-read. */
   const add = React.useCallback(
     async (choice: AddMembersChoice): Promise<string | null> => {
       if (!adapter) return c('write.refused');
       setNotice(null);
-      const validUntil = choice.endDay ? validUntilForEndDay(choice.endDay, zone) : null;
-      const now = Date.now();
-      const plan = planAdditions(choice.userIds, rows, now, activeOrganizationId);
-      const failures: string[] = [];
-      let conflict = plan.length < new Set(choice.userIds).size;
-      let added = 0;
-      for (const step of plan) {
-        const who = members?.people.get(step.userId)?.label ?? choice.labels[step.userId] ?? step.userId;
-        try {
-          if (step.replaces) {
-            // One request: the ended row goes and the fresh one lands, or neither.
-            await adapter.batchTransaction(
-              planReAdd(name, step.userId, step.replaces, choice, zone).operations,
-            );
-          } else {
-            await adapter.create(
-              MEMBER_OBJECT,
-              newRowPayload(name, step.userId, { validUntil, businessUnitId: choice.businessUnitId, reason: choice.reason }),
-            );
-          }
-          added += 1;
-        } catch (err) {
-          if (isRowAlreadyThere(err) || isRowAlreadyGone(err)) conflict = true;
-          else failures.push(c('add.failedLine', { name: who, reason: reasonOf(err, c) }));
-        }
-      }
+      const { added, refusal } = await addMembers(adapter, choice, {
+        position: name,
+        rows,
+        activeOrganizationId,
+        zone,
+        nameOf: (userId) => members?.people.get(userId)?.label,
+        c,
+      });
       await reloadAfterWrite();
-      if (added > 0) toast.success(c('add.done', { n: added }));
-      const lines: string[] = [];
-      if (conflict) lines.push(c('write.conflict'));
-      if (failures.length > 0) lines.push(c('add.someFailed', { n: failures.length }), ...failures);
-      return lines.length > 0 ? lines.join('\n') : null;
+      if (added.length > 0) toast.success(c('add.done', { count: added.length }));
+      return refusal;
     },
     [adapter, c, zone, rows, activeOrganizationId, members, name, reloadAfterWrite],
   );
@@ -489,7 +455,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   const rowActions = (v: RowView): RowActionsProps => {
     const ended = statusOf(v.row, nowMs) === 'ended';
     const delegation = v.row.delegatedFrom !== null;
-    // A delegated administrator changes only a row anchored at one of their departments (the server's gate).
+    // A delegated administrator is offered changes only on a row in a department their report lists (`rowInDelegateScope`).
     const mine = rowInDelegateScope(v.row, placeable);
     const open = (set: (view: RowView) => void) => () => {
       // The dialog's day arithmetic reads the clock as of opening it, never during a render.
@@ -550,7 +516,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         {canAdd && (
           <Button
             size="sm"
-            className="ml-auto gap-1"
+            className="ms-auto gap-1"
             onClick={() => {
               // The dialog's day arithmetic reads the clock as of opening it, never during a render.
               setNowMs(Date.now());
@@ -559,7 +525,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
             data-testid="position-members-add"
           >
             <Plus className="h-3.5 w-3.5" />
-            {c('add')}
+            {c('action.add')}
           </Button>
         )}
       </div>
@@ -636,7 +602,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                       <div>{v.grantedBy ?? c('none')}</div>
                       {v.addedOn && <div className="whitespace-nowrap">{v.addedOn}</div>}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap align-top text-right">
+                    <TableCell className="whitespace-nowrap align-top text-end">
                       <RowActions {...rowActions(v)} wrap={false} />
                     </TableCell>
                   </TableRow>
@@ -657,13 +623,13 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                 </div>
                 <div className="text-sm">{v.validity}</div>
                 <div className={cn('text-xs', !v.row.businessUnitId && 'text-muted-foreground')}>
-                  {c('col.department')}: {v.department}
+                  {c('col.department')}{colon}{v.department}
                 </div>
                 <div className="text-sm">
                   <MemberNote view={v} c={c} />
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  {c('col.addedBy')}: {v.grantedBy ?? c('none')}
+                  {c('col.addedBy')}{colon}{v.grantedBy ?? c('none')}
                   {v.addedOn ? ` · ${v.addedOn}` : ''}
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-1 empty:hidden">
@@ -750,7 +716,7 @@ function MemberNote({ view, c }: { view: RowView; c: MembersCopy }): React.React
   if (view.delegator !== null) {
     return (
       <span>
-        <Badge variant="secondary" className="mr-1 px-1.5 py-0 text-[11px] font-normal">
+        <Badge variant="secondary" className="me-1 px-1.5 py-0 text-[11px] font-normal">
           {c('delegation.tag')}
         </Badge>{' '}
         {c('delegation.for', { name: view.delegator })}
@@ -783,13 +749,13 @@ function RowActions({ view, c, onEdit, onReAdd, onMove, onRemove, wrap = true }:
   );
   return (
     <span className={cn('inline-flex justify-end gap-1.5', wrap ? 'flex-wrap' : 'flex-nowrap')}>
-      {onEdit && button('position-members-edit', c('edit'), onEdit)}
-      {onReAdd && button('position-members-re-add', c('reAdd'), onReAdd)}
-      {onMove && button('position-members-move', c('move'), onMove)}
+      {onEdit && button('position-members-edit', c('action.edit'), onEdit)}
+      {onReAdd && button('position-members-re-add', c('action.reAdd'), onReAdd)}
+      {onMove && button('position-members-move', c('action.move'), onMove)}
       {onRemove &&
         button(
           delegation ? 'position-members-end-early' : 'position-members-remove',
-          delegation ? c('endEarly') : c('remove'),
+          delegation ? c('action.endEarly') : c('action.remove'),
           onRemove,
         )}
     </span>
@@ -848,7 +814,7 @@ function RemoveMemberDialog({
               }
             }}
           >
-            {busy ? c('write.working') : delegation ? c('endEarly') : c('remove')}
+            {busy ? c('write.working') : delegation ? c('action.endEarly') : c('action.remove')}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

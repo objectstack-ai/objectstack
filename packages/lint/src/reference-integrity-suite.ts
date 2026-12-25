@@ -140,14 +140,17 @@ import { validateReadonlyHookWrites } from './validate-readonly-hook-writes.js';
 import { validateReadonlyActionWrites } from './validate-readonly-action-writes.js';
 import { validateReactPageProps } from './validate-react-page-props.js';
 
-export type ReferenceIntegritySeverity = 'error' | 'warning';
+export type ReferenceIntegritySeverity = 'error' | 'warning' | 'info';
 
 /**
  * The shape every rule in the suite already returns. Declared here so callers
  * can hold one type instead of a six-way union.
  */
 export interface ReferenceIntegrityFinding {
-  /** `error` = the reference is dead; `warning` = it may resolve elsewhere, or the miss is inert. */
+  /**
+   * `error` = the reference is dead; `warning` = it may resolve elsewhere, or the miss is inert;
+   * `info` = the target is out of this run's sight, so the reference was not checked. Fails no run.
+   */
   severity: ReferenceIntegritySeverity;
   /** Diagnostic rule id (stable; used by allowlists and docs). */
   rule: string;
@@ -330,12 +333,11 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // by the sortability projection. [#30093] It also asks each page sort
   // existence (`page-field-unknown`, `error`) and provenance
   // (`page-field-unprovisioned`, `warning`), which `validatePageFieldBindings`
-  // no longer reads, so the page door refuses an unknown page sort field too.
+  // does not read, so the page door refuses an unknown page sort field too.
   // It resolves only against
   // `stack.objects`, which the per-write page snapshot carries, so it has no
   // missing-collection false-positive channel — the #9313 reason, one write
-  // type over. It is the only member that declares `page`, so a page write
-  // dispatches nothing else from this suite.
+  // type over.
   //
   // [#30095] `object` joins, on the #15254 note's terms (below, at
   // `validateObjectFieldRefs`) and its own measurement. Its first rung walks
@@ -585,7 +587,26 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // that is structurally unable to judge the snapshot has no business being
   // dispatched on it.
   { name: 'validateActionDispatchContract', run: validateActionDispatchContract },
-  { name: 'validatePageFieldBindings', run: validatePageFieldBindings },
+  // [#44030] `page` joins. A block's column or filter naming a field its object
+  // lacks makes the server refuse the block's read (`400 INVALID_FIELD`), and
+  // the page door said nothing: the page saved green and drew an error. The
+  // member reads `stack.objects` alone, which the per-write page snapshot
+  // carries, so it has no missing-collection channel, and an object outside the
+  // snapshot stays unjudged. Its warnings (a name only the renderer looks up)
+  // return as the save's advisories, those on `record:highlights` and
+  // `record:details` included. Its two errors on a section heading's
+  // `count.field` (`page-field-unknown`, `page-section-count-not-multi-value`)
+  // are advisories there too, off `ctx.runtimeWriteType`: that section draws, so
+  // only a page whose read breaks is refused. MEASURED before crossing, through the door's own
+  // shape, on the pages this repository ships (69 pages, 466 components, 152
+  // objects as context): 0 findings. The zero is the corpus', not a rule that
+  // reads nothing: with every object's fields renamed the same sweep gives 467.
+  {
+    name: 'validatePageFieldBindings',
+    runtimeTypes: ['flow', 'page'],
+    run: (stack, ctx) =>
+      validatePageFieldBindings(stack, ctx?.runtimeWriteType !== undefined ? { runtimeWriteType: ctx.runtimeWriteType } : undefined),
+  },
   // [#14073] The same page, one question out. `validatePageFieldBindings`
   // above resolves the field NAMES an interface page writes; this member
   // resolves the BINDING behind each visualization the page whitelists —

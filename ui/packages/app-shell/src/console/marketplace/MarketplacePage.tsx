@@ -51,6 +51,7 @@ import {
   listLocalInstalls,
   listOrgPackages,
   listInstalledPackages,
+  getCloudInstallationInfo,
   installPackage,
   installLocal,
   type MarketplaceFacetCount,
@@ -464,6 +465,12 @@ function MarketplacePageBody() {
     openAddresses?: OpenAddress[] | null;
   } | null>(null);
   const [orgDeploy, setOrgDeploy] = useState<OrgDeployState | null>(null);
+  // objectstack#43811 — what the control plane's install answer says the app
+  // opens to callers who are not signed in, for the install `orgDeploy` shows;
+  // `openAddresses` is `null` when they were not read, and `readOnceServed`
+  // marks the read made after the environment served the app, as on the package
+  // page (objectstack#44070).
+  const [orgOpen, setOrgOpen] = useState<{ packageId: string; openAddresses?: OpenAddress[] | null; readOnceServed?: boolean } | null>(null);
   // objectstack#39183 — an org card install the door stopped for a
   // confirmation: the package, the refusal's findings and what confirms them
   // (`pending`), the confirmations the stopped request already carried
@@ -636,6 +643,20 @@ function MarketplacePageBody() {
     settle({ phase: 'served', manifestId, version, name, app: filterActiveApps(wait.apps)[0] ?? null });
   };
 
+  // objectstack#43811 — an install answers before its environment serves the
+  // new version, so its addresses can be unread then. Once the environment
+  // serves it, they are read again, once, as on the package page.
+  const orgUnreadPackage = orgOpen?.openAddresses === null ? orgOpen.packageId : null;
+  const orgServed = orgDeploy?.phase === 'served';
+  useEffect(() => {
+    if (orgUnreadPackage === null || !orgServed) return;
+    let cancelled = false;
+    void getCloudInstallationInfo(orgUnreadPackage, getRuntimeConfig().defaultEnvironmentId ?? '').then((info) => {
+      if (!cancelled) setOrgOpen({ packageId: orgUnreadPackage, openAddresses: info ? info.openAddresses : null, readOnceServed: true });
+    });
+    return () => { cancelled = true; };
+  }, [orgUnreadPackage, orgServed]);
+
   // Install an org package into the current environment (ADR-0007 step ②).
   //
   // Two deployment shapes, two semantically-correct routes:
@@ -695,6 +716,7 @@ function MarketplacePageBody() {
         // unmount, as on the package page: an operator who leaves this page
         // while the app deploys still gets the refreshed cache when it lands.
         // It waits for the version the answer names (objectui#12098).
+        setOrgOpen({ packageId: pkg.id, openAddresses: installResp?.openAddresses });
         void awaitServedOrgInstall(pkg.manifest_id, installResp?.installation?.version, name);
         await load();
       }
@@ -787,6 +809,7 @@ function MarketplacePageBody() {
                 ? t('marketplace.install.deployed')
                 : t('marketplace.install.deployTimeout')}
           </div>
+          <OpenAddressesNote source={orgOpen} pending={!orgOpen?.readOnceServed} />
         </div>
         {orgDeployApp && appRouteSegment(orgDeployApp) ? (
           <Button size="sm" onClick={() => navigate(`/apps/${appRouteSegment(orgDeployApp)}`)}>
@@ -834,7 +857,7 @@ function MarketplacePageBody() {
             size="sm"
             onClick={() => navigate(packagesHref(basePath || '/apps/setup', 'marketplace'))}
           >
-            <Settings className="h-4 w-4 mr-1.5" aria-hidden="true" />
+            <Settings className="h-4 w-4 me-1.5" aria-hidden="true" />
             {installed.length > 0
               ? t('marketplace.installedCount', { count: installed.length })
               : t('marketplace.installed')}
@@ -937,18 +960,18 @@ function MarketplacePageBody() {
                     <div className="flex items-center gap-2 mt-auto pt-2 flex-wrap">
                       {pkg.latest_version && (
                         <Badge variant="outline" className="text-xs">
-                          <Package className="h-3 w-3 mr-1" aria-hidden="true" />
+                          <Package className="h-3 w-3 me-1" aria-hidden="true" />
                           {t('marketplace.versionBadge', { version: pkg.latest_version })}
                         </Badge>
                       )}
-                      <div className="ml-auto">
+                      <div className="ms-auto">
                         {notLoaded ? (
                           <Badge variant="destructive" className="text-xs">
                             {t('marketplace.notLoaded.badge')}
                           </Badge>
                         ) : isInstalled ? (
                           <Badge variant="default" className="text-xs bg-green-600 hover:bg-green-600">
-                            <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden="true" />
+                            <CheckCircle2 className="h-3 w-3 me-1" aria-hidden="true" />
                             {t('marketplace.org.installedBadge', { defaultValue: 'Installed' })}
                           </Badge>
                         ) : (
@@ -1098,7 +1121,7 @@ function MarketplacePageBody() {
                         className="text-xs bg-green-600 hover:bg-green-600"
                         data-testid="marketplace-card-installed"
                       >
-                        <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden="true" />
+                        <CheckCircle2 className="h-3 w-3 me-1" aria-hidden="true" />
                         {t('marketplace.installedBadge', { version: installEntry.version })}
                       </Badge>
                     ))}
@@ -1111,7 +1134,7 @@ function MarketplacePageBody() {
                     )}
                     {pkg.latest_version?.version && (
                       <Badge variant="outline" className="text-xs">
-                        <Package className="h-3 w-3 mr-1" aria-hidden="true" />
+                        <Package className="h-3 w-3 me-1" aria-hidden="true" />
                         {t('marketplace.versionBadge', { version: pkg.latest_version.version })}
                       </Badge>
                     )}
@@ -1128,7 +1151,7 @@ function MarketplacePageBody() {
                       </Badge>
                     )}
                     {pkg.latest_version?.published_at && (
-                      <span className="text-xs text-muted-foreground ml-auto">
+                      <span className="text-xs text-muted-foreground ms-auto">
                         {formatRelative(pkg.latest_version.published_at)}
                       </span>
                     )}

@@ -332,6 +332,61 @@ describe('[#8310] the 422 lint door through PUT /api/v1/meta/object/:name', () =
 });
 
 // ---------------------------------------------------------------------------
+// [ADR-0117 D1] A private object needs an owner the platform can read
+// ---------------------------------------------------------------------------
+
+describe('[ADR-0117 D1] a private object without a readable owner, at the object door', () => {
+    const RULE = 'security-private-no-readable-owner';
+    const unitOwned = { sharingModel: 'private', ownership: 'business_unit' };
+
+    it.each([
+        { door: 'the active path (bare PUT)', over: unitOwned, query: {} as Record<string, unknown> },
+        { door: 'package authoring (`?package=demo_pkg`)', over: unitOwned, query: { package: 'demo_pkg' } as Record<string, unknown> },
+        { door: 'package authoring, ownership org', over: { sharingModel: 'private', ownership: 'org' }, query: { package: 'demo_pkg' } },
+        { door: 'package authoring, ownership none', over: { sharingModel: 'private', ownership: 'none' }, query: { package: 'demo_pkg' } },
+    ])('is refused 422 with the choices, and nothing is stored, on $door', async ({ over, query }) => {
+        const { put, storedRows } = await boot();
+
+        const res = await put('qa_probe', probeObject(over), query);
+
+        expect(res._status).toBe(422);
+        expect(res._json?.code).toBe('INVALID_METADATA');
+        const issue = (res._json?.issues ?? []).find((i: any) => i.rule === RULE);
+        expect(issue, JSON.stringify(res._json?.issues)).toBeDefined();
+        expect(JSON.stringify(issue)).toContain("Declare ownership: 'user'");
+        expect(await storedRows('qa_probe')).toEqual([]);
+    }, 60_000);
+
+    it('saves as a draft, and its promotion is refused 422', async () => {
+        const { put, protocol } = await boot();
+
+        const res = await put('qa_probe', probeObject(unitOwned), { mode: 'draft', package: 'demo_pkg' });
+        expect(res._status, `draft save must pass ungated: ${JSON.stringify(res._json)}`).toBe(200);
+
+        const err = await (protocol as any).publishMetaItem({ type: 'object', name: 'qa_probe' })
+            .then(() => null, (e: any) => e);
+        expect(err).toBeInstanceOf(Error);
+        expect(err.status).toBe(422);
+        expect(err.code).toBe('INVALID_METADATA');
+        expect((err.issues ?? []).map((i: any) => i.rule)).toEqual([RULE]);
+    }, 60_000);
+
+    it.each([
+        { pair: 'public_read, owned by a unit', over: { sharingModel: 'public_read', ownership: 'business_unit' } },
+        { pair: 'private, owned by a user', over: { sharingModel: 'private', ownership: 'user' } },
+        { pair: 'public_read, ownership org', over: { sharingModel: 'public_read', ownership: 'org' } },
+        { pair: 'public_read_write, ownership none', over: { sharingModel: 'public_read_write', ownership: 'none' } },
+    ])('saves $pair', async ({ over }) => {
+        const { put, storedRows } = await boot();
+
+        const res = await put('qa_probe', probeObject(over), { package: 'demo_pkg' });
+
+        expect(res._status, `unexpected refusal: ${JSON.stringify(res._json)}`).toBe(200);
+        expect(await storedRows('qa_probe')).toHaveLength(1);
+    }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
 // R1 — ADR-0086 D1: an environment overlay may only TIGHTEN a packaged posture
 // ---------------------------------------------------------------------------
 

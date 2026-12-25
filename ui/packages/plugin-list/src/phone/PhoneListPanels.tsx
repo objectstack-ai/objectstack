@@ -36,7 +36,6 @@ import {
   cn,
   Button,
   Drawer,
-  DrawerContent,
   DrawerDescription,
   DrawerTitle,
   DropdownMenu,
@@ -44,6 +43,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  FocusedDrawerContent,
   type FilterBuilderRowGroup,
   type SortItem,
 } from '@object-ui/components';
@@ -55,6 +55,7 @@ import { isQuickRowApplied } from '../conditions/FilterValuePanel';
 import { FilterPanel, SortPanel, describeConditionValue, useLookupValueNames } from '../conditions/ListConditionControls';
 import { chipsAreIndependent, removeCondition, sortDirectionLabel, type ConditionField } from '../conditions/conditionModel';
 import { useListConditionTranslation } from '../conditions/conditionTranslations';
+import { FILTER_ADD_STOP, FILTER_STOP, useFocusAfterRemoval } from '../conditions/useFocusAfterRemoval';
 
 // ---------------------------------------------------------------------------
 // The toolbar's chips
@@ -165,6 +166,7 @@ export function PhoneListToolbar({
             : t('listConditions.chips.filter')}
           data-testid="phone-filter-chip"
           data-count={filterCount}
+          {...FILTER_ADD_STOP}
         >
           <ListFilter className="h-4 w-4" aria-hidden="true" />
           {filterCount > 0 && <CountBadge count={filterCount} testId="phone-filter-chip-count" />}
@@ -172,7 +174,7 @@ export function PhoneListToolbar({
       )}
       {trailing}
       {end ? (
-        <div className="ml-auto flex shrink-0 items-center gap-1 pl-1" data-testid="phone-list-toolbar-end">{end}</div>
+        <div className="ms-auto flex shrink-0 items-center gap-1 ps-1" data-testid="phone-list-toolbar-end">{end}</div>
       ) : null}
     </div>
   );
@@ -243,9 +245,9 @@ export function PhonePanelSheet({ open, onOpenChange, title, onApply, onBack, ch
     // The sheet follows the keyboard itself (`useKeyboardInset`), so vaul's
     // own input repositioning, which would also write its height, is off.
     <Drawer open={open} onOpenChange={onOpenChange} shouldScaleBackground={false} repositionInputs={false}>
-      <DrawerContent
+      <FocusedDrawerContent
         // Nearly the whole screen: a strip of the page stays in view above it.
-        className="mt-0 h-[calc(100dvh-2.5rem)] max-h-[calc(100dvh-2.5rem)] outline-none"
+        className="mt-0 h-[calc(100dvh-2.5rem)] max-h-[calc(100dvh-2.5rem)]"
         style={keyboard ? { bottom: keyboard.bottom, height: keyboardHeight, maxHeight: keyboardHeight } : undefined}
         data-keyboard-inset={keyboard ? keyboard.bottom : undefined}
         data-testid={testId}
@@ -287,7 +289,7 @@ export function PhonePanelSheet({ open, onOpenChange, title, onApply, onBack, ch
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid={`${testId}-body`}>
           {children}
         </div>
-      </DrawerContent>
+      </FocusedDrawerContent>
     </Drawer>
   );
 }
@@ -579,6 +581,8 @@ export function PhoneFilterSheet({ open, onOpenChange, fields, shownFields, valu
   const locale = useDisplayLocale();
   const independent = chipsAreIndependent(staged);
   const toList = () => setStep({ kind: 'list' });
+  const bodyRef = React.useRef<HTMLDivElement | null>(null);
+  const leaving = useFocusAfterRemoval(bodyRef);
 
   let body: React.ReactNode;
   if (!independent) {
@@ -611,7 +615,7 @@ export function PhoneFilterSheet({ open, onOpenChange, fields, shownFields, valu
     body = (
       <div className="flex flex-col items-center gap-4 px-4 py-10 text-center" data-testid="phone-filter-empty">
         <p className="text-sm text-muted-foreground">{t('listConditions.phone.filterEmpty')}</p>
-        <Button type="button" className="h-11 gap-2 px-5" onClick={() => setStep({ kind: 'add' })} data-testid="phone-filter-add">
+        <Button type="button" className="h-11 gap-2 px-5" onClick={() => setStep({ kind: 'add' })} data-testid="phone-filter-add" {...FILTER_ADD_STOP}>
           <Plus className="h-4 w-4" aria-hidden="true" />
           {t('listConditions.chips.addFilter')}
         </Button>
@@ -621,12 +625,12 @@ export function PhoneFilterSheet({ open, onOpenChange, fields, shownFields, valu
     body = (
       <div className="space-y-3">
         <div className="divide-y rounded-lg border" data-testid="phone-filter-items">
-          {applied.map((row) => {
+          {applied.map((row, at) => {
             const field = fields.find((f) => f.value === row.field);
             const label = field?.label ?? row.field;
             return (
-              <div key={row.id} className="flex min-h-14 items-center gap-2 py-1.5 pl-3 pr-1" data-testid="phone-filter-item" data-field={row.field}>
-                <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setStep({ kind: 'edit', id: row.id })} data-testid="phone-filter-item-open">
+              <div key={row.id} className="flex min-h-14 items-center gap-2 py-1.5 ps-3 pe-1" data-testid="phone-filter-item" data-field={row.field}>
+                <button type="button" className="min-w-0 flex-1 text-start" onClick={() => setStep({ kind: 'edit', id: row.id })} data-testid="phone-filter-item-open" {...FILTER_STOP}>
                   <div className="truncate text-sm font-medium">{label}</div>
                   <div className="truncate text-xs text-muted-foreground" data-testid="phone-filter-item-condition">
                     {describeConditionValue(field, row.operator, row.value, t, nameOf, locale)}
@@ -650,7 +654,10 @@ export function PhoneFilterSheet({ open, onOpenChange, fields, shownFields, valu
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="text-destructive focus:text-destructive"
-                      onSelect={() => setStaged((current) => removeCondition(current, row.id))}
+                      onSelect={() => {
+                        leaving(at);
+                        setStaged((current) => removeCondition(current, row.id));
+                      }}
                       data-testid="phone-filter-item-remove"
                     >
                       {t('listConditions.phone.remove')}
@@ -666,6 +673,7 @@ export function PhoneFilterSheet({ open, onOpenChange, fields, shownFields, valu
           onClick={() => setStep({ kind: 'add' })}
           className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-dashed text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
           data-testid="phone-filter-add"
+          {...FILTER_ADD_STOP}
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           {t('listConditions.chips.addFilter')}
@@ -688,7 +696,7 @@ export function PhoneFilterSheet({ open, onOpenChange, fields, shownFields, valu
       onBack={step.kind === 'list' || !independent ? undefined : toList}
       testId="phone-filter-panel"
     >
-      {body}
+      <div ref={bodyRef}>{body}</div>
     </PhonePanelSheet>
   );
 }

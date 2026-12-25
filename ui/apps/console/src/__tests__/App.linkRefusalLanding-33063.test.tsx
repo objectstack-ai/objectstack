@@ -25,7 +25,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, act, fireEvent } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import '@object-ui/react';
 import '@object-ui/app-shell';
@@ -72,22 +72,28 @@ function respond(input: unknown): Promise<Response> {
   return Promise.resolve(json({ success: true, data: {} }));
 }
 
+/**
+ * One object for every render, as the real provider's memoized value is: a
+ * login page that stays up reads the config again for each new `getAuthConfig`.
+ */
+const AUTH = {
+  user: USER,
+  session: { activeOrganizationId: ORG.id, createdAt: new Date() },
+  isAuthenticated: true,
+  isLoading: false,
+  organizations: [ORG],
+  activeOrganization: ORG,
+  isOrganizationsLoading: false,
+  switchOrganization: () => Promise.resolve(),
+  sessionEndedBySignOut: false,
+  getAuthConfig: () => Promise.resolve({ features: { multiOrgEnabled: true } }),
+};
+
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   AuthProvider: ({ children }: { children?: ReactNode }) => <>{children}</>,
   AuthGuard: ({ children }: { children?: ReactNode }) => <>{children}</>,
-  useAuth: () => ({
-    user: USER,
-    session: { activeOrganizationId: ORG.id, createdAt: new Date() },
-    isAuthenticated: true,
-    isLoading: false,
-    organizations: [ORG],
-    activeOrganization: ORG,
-    isOrganizationsLoading: false,
-    switchOrganization: () => Promise.resolve(),
-    sessionEndedBySignOut: false,
-    getAuthConfig: () => Promise.resolve({ features: { multiOrgEnabled: true } }),
-  }),
+  useAuth: () => AUTH,
   createAuthenticatedFetch: () => respond,
 }));
 
@@ -160,6 +166,20 @@ function openApp(url: string, language: string) {
 }
 
 /**
+ * Opens the login page at `search` with an `error` that is not a link refusal:
+ * the page holds the signed-in person and says so there (objectstack#43697),
+ * and hands nothing to the landing page.
+ */
+async function heldOnLoginPage(search: string): Promise<HTMLElement> {
+  openApp(`/login${search}`, 'en');
+  const notice = await screen.findByTestId('refused-sign-in-notice', undefined, { timeout: 5000 });
+  await settle();
+  expect(assign).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem(LINK_REFUSAL_STORAGE_KEY)).toBeNull();
+  return notice;
+}
+
+/**
  * Opens the login page at `search`, waits for it to send the signed-in person
  * on, and opens the console again where it sent them: the full page load.
  */
@@ -202,11 +222,13 @@ describe('a signed-in person whose link was refused for an email mismatch is tol
     expect(sessionStorage.getItem(LINK_REFUSAL_STORAGE_KEY)).toBeNull();
   });
 
-  it('CONTROL: a code with no sentence of its own is not carried, and nothing from the URL is shown', async () => {
-    await arriveSignedIn('?error=%3Cimg%20src%3Dx%3E');
-    await settle();
-    expect(screen.queryByTestId('link-refusal-notice')).toBeNull();
+  it('CONTROL: a code with no sentence of its own is told on the login page, not carried, and its markup stays text', async () => {
+    const notice = await heldOnLoginPage('?error=%3Cimg%20src%3Dx%3E');
+    expect(notice.querySelector('img')).toBeNull();
     expect(document.body.innerHTML).not.toContain('<img src="x">');
+
+    fireEvent.click(screen.getByTestId('refused-sign-in-continue'));
+    await waitFor(() => expect(assign).toHaveBeenCalled(), { timeout: 5000 });
     expect(sessionStorage.getItem(LINK_REFUSAL_STORAGE_KEY)).toBeNull();
   });
 });
@@ -260,11 +282,9 @@ describe('the other two link refusals are told where the signed-in person lands 
     expect(sessionStorage.getItem(LINK_REFUSAL_STORAGE_KEY)).toBeNull();
   });
 
-  it('CONTROL: a vendor callback code that is not a link refusal still shows nothing new', async () => {
-    const landed = await arriveSignedIn('?error=email_not_found');
-    expect(landed).toBe('/');
-    await settle();
+  it('CONTROL: a vendor callback code that is not a link refusal is told on the login page, not carried', async () => {
+    const notice = await heldOnLoginPage('?error=email_not_found');
+    expect(notice).toHaveTextContent(en.auth.login.errors.signInStopped);
     expect(screen.queryByTestId('link-refusal-notice')).toBeNull();
-    expect(sessionStorage.getItem(LINK_REFUSAL_STORAGE_KEY)).toBeNull();
   });
 });

@@ -33,6 +33,7 @@
 
 import type { ActionActivationRow, ActionActivationStore, ActionActivationWriteOptions } from './action-activation.js';
 import type { ObjectQL } from './engine.js';
+import { isCodeArtifactBody } from '@objectstack/metadata-core';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from './action-governance.js';
 import { actionHandlerCoordinate, ENVIRONMENT_ACTION_COORDINATE, HOST_ACTION_COORDINATE, isSharedHandlerCoordinate } from './action-handler-coordinate.js';
 
@@ -160,6 +161,16 @@ export interface ActionsHost {
  */
 export const ACTION_KERNEL_PACKAGE_SCOPES: readonly string[] = ['system', 'cloud'];
 
+/** [#30065] `entry`'s stack without the handlers `drop` names: an override's removal leaves the handler beneath it bound. */
+function withoutHandlers(entry: ActionHandlerEntry | undefined, drop: (entry: ActionHandlerEntry) => boolean): ActionHandlerEntry | undefined {
+  if (entry === undefined) return undefined;
+  if (drop(entry)) return withoutHandlers(entry.beneath, drop);
+  const beneath = withoutHandlers(entry.beneath, drop);
+  if (beneath === entry.beneath) return entry;
+  const { beneath: _dropped, ...rest } = entry;
+  return beneath === undefined ? rest : { ...rest, beneath };
+}
+
 /** Is `manifest` a kernel package's — scope `system` or `cloud`? */
 function isKernelPackageScope(manifest: unknown): boolean {
   const scope = (manifest as { scope?: unknown } | null | undefined)?.scope;
@@ -268,7 +279,8 @@ export class ActionsFacet {
    * the declared base's own handler: the registry's code artifact of the
    * action (`getArtifactItem`, which a package's items are registered in
    * before its handlers are bound) belongs to the package the override
-   * declares, on this object — the judgement the authored-action resync
+   * declares, on this object (that package's own, one per object, where it
+   * ships the name on several) — the judgement the authored-action resync
    * binds the override by once that artifact is registered. A registration
    * with no package is no package's. An override bound with no declared base
    * keeps taking any package's handler beneath it.
@@ -276,8 +288,10 @@ export class ActionsFacet {
   static arrivesAsDeclaredBase(this: Pick<ActionsHost, 'registry'>, override: ActionHandlerEntry, objectName: string, actionName: string, packageName: string | undefined): boolean {
     if (packageName === undefined) return false;
     if (override.base === undefined) return true;
-    const artifact: any = this.registry?.getArtifactItem?.('action', actionName);
-    return artifact?._packageId === override.base && standaloneActionOwnerKey(artifact) === objectName;
+    const base = override.base;
+    const isBases = (item: any): boolean => item?._packageId === base && standaloneActionOwnerKey(item) === objectName;
+    return isBases(this.registry?.getArtifactItem?.('action', actionName))
+      || (this.registry?.getPackageOwnActions?.(actionName, base) ?? []).some((own: unknown) => isCodeArtifactBody(own) && isBases(own));
   }
 
   /** The body of `ObjectQL#registerActionOverride`; the method's docblock there is its contract. */
@@ -545,19 +559,9 @@ export class ActionsFacet {
 
   /** The body of `ObjectQL#removeActionsByPackage`; the method's docblock there is its contract. */
   static removeActionsByPackage(this: Pick<ActionsHost, 'actions' | 'packageActions'>, packageName: string): void {
-    // [#30065] Drop the package's entries from each key's stack: an override's
-    // removal leaves the handler beneath it bound.
-    const without = (entry: ActionHandlerEntry | undefined): ActionHandlerEntry | undefined => {
-      if (entry === undefined) return undefined;
-      if (entry.package === packageName) return without(entry.beneath);
-      const beneath = without(entry.beneath);
-      if (beneath === entry.beneath) return entry;
-      const { beneath: _dropped, ...rest } = entry;
-      return beneath === undefined ? rest : { ...rest, beneath };
-    };
     const prune = (slot: Map<string, ActionHandlerEntry>): void => {
       for (const [key, entry] of Array.from(slot.entries())) {
-        const kept = without(entry);
+        const kept = withoutHandlers(entry, (each) => each.package === packageName);
         if (kept === undefined) slot.delete(key);
         else if (kept !== entry) slot.set(key, kept);
       }
@@ -585,6 +589,35 @@ export class ActionsFacet {
       for (const slot of this.packageActions.values()) remaining = slot.get(key) ?? remaining;
       if (remaining !== undefined) this.actions.set(key, remaining);
     }
+  }
+
+  /**
+   * [ADR-0150 D4] Unbind the environment's own handlers whose key `heldByPackage`
+   * says a package ships, and nothing else there: the package's handler and a
+   * customization of it stay as they are. For the engine plugin, which knows
+   * every package of the boot at `kernel:bootstrapped`. A key emptied in the
+   * unqualified slot takes back the handler of host code, a plugin or a package
+   * that holds it in its own coordinate's slot, as {@link removeActionsByPackage}
+   * restores one, and never one the authored-action resync bound: a stored row
+   * does not run in the place of a package's action that has no handler.
+   */
+  static removeEnvironmentActions(this: Pick<ActionsHost, 'actions' | 'packageActions'>, heldByPackage: (objectName: string, actionName: string) => boolean): void {
+    const slot = this.packageActions.get(ENVIRONMENT_ACTION_COORDINATE);
+    for (const [key, own] of Array.from(slot ?? [])) {
+      const at = key.indexOf(':');
+      if (own.override === true || !heldByPackage(key.slice(0, at), key.slice(at + 1))) continue;
+      slot!.delete(key);
+      let left = withoutHandlers(this.actions.get(key), (each) => each.handler === own.handler);
+      if (left === undefined) {
+        for (const each of this.packageActions.values()) {
+          const held = each.get(key);
+          if (held !== undefined && held.package !== ENVIRONMENT_ACTION_OWNER) left = held;
+        }
+      }
+      if (left === undefined) this.actions.delete(key);
+      else this.actions.set(key, left);
+    }
+    if (slot?.size === 0) this.packageActions.delete(ENVIRONMENT_ACTION_COORDINATE);
   }
 
   /** The body of `ObjectQL#setActionActivationStore`; the method's docblock there is its contract. */

@@ -52,6 +52,12 @@ export interface UserAssignedWorkCompanion {
   kind: 'user-assigned-work';
   /** The user the action is run on. */
   userId: string;
+  /**
+   * The row is an AI service account (`principal_kind: 'agent'`), not a
+   * person: the panel words its open work as the account's. Absent on a
+   * person row, whose wording stays as it was.
+   */
+  agentRow?: true;
 }
 
 /** The action's `preflight` block, as the spec declares it. */
@@ -168,5 +174,9 @@ function resolveHostChrome(
   if (objectName !== USER_OBJECT || actionName !== BAN_USER_ACTION) return undefined;
   const id = row?.id;
   if ((typeof id !== 'string' || id === '') && typeof id !== 'number') return undefined;
-  return { kind: 'user-assigned-work', userId: String(id) };
+  return {
+    kind: 'user-assigned-work',
+    userId: String(id),
+    ...(row?.principal_kind === 'agent' ? { agentRow: true as const } : {}),
+  };
 }

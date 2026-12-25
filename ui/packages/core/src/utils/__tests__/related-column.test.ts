@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { columnRequestField, columnRequestFields, parseRelatedColumn } from '../related-column';
+import { columnRequestField, columnRequestFields, parseRelatedColumn, readRelatedCell, relatedColumnTargets } from '../related-column';
 import type { FieldContainerLike } from '../predicate-record';
 
 const RECORD = {
@@ -30,8 +30,8 @@ describe.each([['the Record', RECORD], ['the array', ARRAY]])('related columns o
   const fields = shape as unknown as FieldContainerLike;
 
   it.each([
-    ['customer.industry', { lookup: 'customer', field: 'industry' }],
-    ['order.total', { lookup: 'order', field: 'total' }],
+    ['customer.industry', { lookup: 'customer', field: 'industry', target: 'crm_account' }],
+    ['order.total', { lookup: 'order', field: 'total', target: 'sales_order' }],
   ])('reads %s as a related column', (name, expected) => {
     expect(parseRelatedColumn(name, fields)).toEqual(expected);
     expect(parseRelatedColumn({ field: name, label: 'x' }, fields)).toEqual(expected);
@@ -71,6 +71,12 @@ describe.each([['the Record', RECORD], ['the array', ARRAY]])('related columns o
     expect(columnRequestFields(listed, fields)).toEqual(listed);
   });
 
+  it('names each object the related columns read from once', () => {
+    expect(relatedColumnTargets(['name', 'order.total', 'customer.industry', { field: 'customer.city' }, 'owner.name'], fields))
+      .toEqual(['sales_order', 'crm_account']);
+    expect(relatedColumnTargets(['name', 'customer'], fields)).toEqual([]);
+  });
+
   it('drops an entry with no name and a dotted one no request can carry', () => {
     expect(columnRequestFields([{ label: 'x' }, null, 'owner.name', 'name'], fields)).toEqual(['name']);
   });
@@ -79,4 +85,35 @@ describe.each([['the Record', RECORD], ['the array', ARRAY]])('related columns o
 it('judges nothing while the fields are not known', () => {
   expect(parseRelatedColumn('customer.industry', undefined)).toBeNull();
   expect(columnRequestFields(['customer.industry', 'name'], undefined)).toEqual(['customer.industry', 'name']);
+});
+
+describe('what a row holds for a related column', () => {
+  const column = { lookup: 'customer', field: 'industry' };
+
+  it('reads the field off the record the server handed over', () => {
+    const customer = { id: 'a1', name: 'Acme', industry: 'retail' };
+    expect(readRelatedCell({ id: 'd1', customer }, column)).toEqual({ state: 'value', record: customer, value: 'retail' });
+  });
+
+  it('keeps an empty field of a readable record apart from no record', () => {
+    const customer = { id: 'a1', name: 'Acme', industry: null };
+    expect(readRelatedCell({ customer }, column)).toEqual({ state: 'value', record: customer, value: null });
+  });
+
+  it.each([
+    ['null', { customer: null }],
+    ['an empty string', { customer: '' }],
+    ['nothing at all', { id: 'd1' }],
+    ['no row', undefined],
+  ])('reads %s as no related record', (_what, row) => {
+    expect(readRelatedCell(row, column)).toEqual({ state: 'none' });
+  });
+
+  it.each([
+    ['a bare id', { customer: 'a1' }],
+    ['a numeric id', { customer: 7 }],
+    ['the name alone, served with the refusal', { customer: { id: 'a1', name: 'Acme', readRefused: true } }],
+  ])('reads %s as a record the reader is refused', (_what, row) => {
+    expect(readRelatedCell(row, column)).toEqual({ state: 'refused' });
+  });
 });

@@ -440,6 +440,33 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "موضع الإسناد بالتناوب",
+    pluralLabel: "مواضع الإسناد بالتناوب",
+    description: "العضو الذي توقف عنده الإسناد بالتناوب، لكل بند من بنود قاعدة الإسناد.",
+    fields: {
+      rule: {
+        label: "قاعدة الإسناد",
+        help: "اسم قاعدة الإسناد."
+      },
+      rule_package: {
+        label: "تطبيق قاعدة الإسناد",
+        help: "التطبيق الذي تأتي منه قاعدة الإسناد."
+      },
+      entry: {
+        label: "بند القاعدة",
+        help: "اسم بند القاعدة الذي يخصه هذا التناوب."
+      },
+      last_user_id: {
+        label: "آخر مستخدم أُسند إليه",
+        help: "العضو الذي أسند إليه هذا البند سجلًا في آخر مرة."
+      },
+      version: {
+        label: "الإصدار",
+        help: "يزداد بمقدار واحد مع كل إسناد؛ وإذا قرأ إسناد متزامن قيمة أقدم فإنه يُعاد."
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "Sharing Rule Backfill",
     pluralLabel: "Sharing Rule Backfills",
@@ -456,6 +483,41 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       completed_at: {
         label: "Completed At",
         help: "When the backfill for this version completed."
+      }
+    }
+  },
+  sys_sharing_rule_pass: {
+    label: "إعادة احتساب قاعدة المشاركة",
+    pluralLabel: "عمليات إعادة احتساب قواعد المشاركة",
+    description: "يوضح ما إذا كانت كل قاعدة مشاركة ما زالت بحاجة إلى إعادة احتساب كاملة، وإلى أين وصلت العملية المتوقفة.",
+    fields: {
+      rule: {
+        label: "قاعدة المشاركة",
+        help: "معرّف قاعدة المشاركة المخزّنة، أو اسم القاعدة المعلنة."
+      },
+      owed: {
+        label: "بانتظار إعادة الاحتساب",
+        help: "ما إذا كانت إعادة الاحتساب الكاملة للقاعدة جارية أو متوقفة أو بانتظار التشغيل."
+      },
+      pass: {
+        label: "عملية الاحتساب",
+        help: "العملية التي يمكنها تسجيل موضعها هنا. تحل محلها كل عملية جديدة وكل كتابة تستدعي عملية."
+      },
+      version: {
+        label: "الإصدار",
+        help: "تجزئة القاعدة التي تم بلوغ هذا الموضع من أجلها. لا يُستخدم موضع تم بلوغه لإصدار آخر."
+      },
+      settled_through: {
+        label: "تمت المعالجة حتى",
+        help: "معرّف آخر سجل عالجت العملية صلاحيات الوصول إليه. يكون فارغًا عند البدء من أول سجل."
+      },
+      records_changed: {
+        label: "السجلات المتغيرة",
+        help: "السجلات التي تغيّرت أثناء العملية حتى هذا الموضع."
+      },
+      finished_at: {
+        label: "وقت الاكتمال",
+        help: "وقت اكتمال آخر إعادة احتساب كاملة للقاعدة."
       }
     }
   }

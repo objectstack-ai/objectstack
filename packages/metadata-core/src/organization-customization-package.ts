@@ -78,7 +78,8 @@ export const ORGANIZATION_CUSTOMIZATION_ENSURED_VERSION = '0.1.0';
  *   primitive: exactly the keys the ensure door writes, no other.
  * - `export` — the manifest of an export body (`GET /packages/:id/export`,
  *   `PackageExportManifestSchema`) arriving at the local install door. An
- *   export writes no `type` and no `scope`, and carries its items beside the
+ *   export writes `type` and `scope` as the package's record declares them (one
+ *   from an older server writes neither), and carries its items beside the
  *   manifest keys, so only the keys that describe the package
  *   (`UNMANAGED_INSTALL_KEY_DISPOSITIONS` `identity` and `base`) are judged:
  *   `type` and `scope` may be absent, `dependencies` absent or empty, and the
@@ -153,7 +154,7 @@ export function organizationCustomizationTypeRefusalMessage(
     verb: OrganizationCustomizationTypeVerb,
 ): string | undefined {
     if (isOrganizationCustomizationMetadataType(type)) return undefined;
-    const admitted = ORGANIZATION_CUSTOMIZATION_METADATA_TYPES.map((t) => `\`${t}\``).join(' and ');
+    const admitted = ORGANIZATION_CUSTOMIZATION_METADATA_TYPES.map((t) => `\`${t}\``).join(', ');
     const instead = verb === 'publish'
         ? 'Discard the draft, or save it into another writable package.'
         : verb === 'install'
@@ -164,8 +165,8 @@ export function organizationCustomizationTypeRefusalMessage(
     const done = verb === 'publish' ? 'published' : verb === 'install' ? 'installed' : verb === 'rollback' ? 'restored' : 'written';
     const act = verb === 'rollback' ? 'roll back' : verb;
     return `Cannot ${act} ${type} '${name}' into package '${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}': it is the `
-        + 'deployment\'s organization customization package (ADR-0146 D3), which takes positions and permission '
-        + `sets only (types ${admitted}). ${instead} Nothing was ${done}.`;
+        + 'deployment\'s organization customization package (ADR-0146 D3), which takes positions, permission '
+        + `sets, views and object extensions only (types ${admitted}). ${instead} Nothing was ${done}.`;
 }
 
 /**

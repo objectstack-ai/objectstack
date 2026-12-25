@@ -4722,7 +4722,7 @@ describe('AuthManager', () => {
       const m = mgr({ passwordRequireComplexity: true, passwordMinClasses: 3 });
       // only lowercase → 1 class < 3
       await expect((m as any).assertPasswordComplexity('alllowercase')).rejects.toMatchObject({
-        body: { code: 'PASSWORD_POLICY_VIOLATION' },
+        body: { code: 'PASSWORD_POLICY_VIOLATION', details: { cause: 'password_complexity' } },
       });
     });
 

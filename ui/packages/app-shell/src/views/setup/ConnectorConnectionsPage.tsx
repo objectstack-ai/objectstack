@@ -5,17 +5,28 @@
  * objectstack#26702).
  *
  * One row per declared `oauth2` `authorization_code` connector instance: the
- * instance's registry state (a `degraded` one with the server's reason beside
- * the connection that caused it), this organization's connection — `Not
- * connected`, `Connected` or `Reconnect required` with the reason the server
- * recorded — its scopes and dates, and Connect / Reconnect / Disconnect.
+ * instance's registry state when it says something the connection does not,
+ * this organization's connection (`Not connected`, `Connected` or `Reconnect
+ * required`), its scopes and dates, and Connect / Reconnect / Disconnect.
+ *
+ * The server's reasons (`degradedReason`, `statusReason`) are written for a
+ * log, so the row says what to do in the reader's language and keeps the
+ * server's text behind Details. Which sentence is chosen by the two states and
+ * by whether the declaration names a credential, never by reading that text.
  *
  * Connect opens the vendor's sign-in in its own window: the window is opened
  * on the click (a window opened after an await is blocked), detached from this
  * page (`opener` cleared), then sent to the `authorizationUrl` the server
  * answered. The vendor redirects that window to the server's callback, which
- * stores the connection; this page re-reads the status until the connect
- * lands, the window is closed, or the begun connect expires.
+ * stores the connection; this page re-reads the status until the connect is
+ * stored, the vendor refuses what was just stored, the window is closed, or
+ * the begun connect expires.
+ *
+ * A stored connect is not an accepted one: the server asks the vendor after it
+ * stored it, and may move the connection to `reconnect_required` then. Until
+ * the server has the vendor's answer (`checkStoredConnection`), the row says
+ * that the connection is being checked, and neither the row nor a notice says
+ * "Connected". That is bounded by `CHECK_LIMIT_MS`.
  *
  * An instance declaring `clientSource: 'installer'` (ADR-0143 D2.1, the
  * 2026-11-02 amendment) first asks for the OAuth client the administrator
@@ -31,6 +42,11 @@
  * the begin then sends no body, and the server reuses the kept client.
  * Replacing it shows the client fields again. Every other instance connects
  * with no form.
+ *
+ * Who connected an instance is stored as a user id and shown as that user's
+ * name. While the name is being read, and when the directory answers none (the
+ * person was deleted, or this reader may not see them: the two look the same
+ * from here), the line says only when it was connected, never the id.
  *
  * ⛔ It never displays a token, a code, a client secret or the authorization
  * URL: none of the door's status answers carries a token or a secret, and
@@ -63,15 +79,22 @@ import {
 } from '@object-ui/components';
 import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
 import type { ConnectorConnectionState } from '@objectstack/spec/contracts';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
+import { useHistoryActorNames } from '../item-tools/historyActors.js';
 import {
   beginConnection,
+  checkStoredConnection,
   fetchConnection,
   fetchConnectionListing,
+  fetchInstanceState,
   revokeConnection,
   type ConnectionListing,
   type ConnectionRead,
+  type ConnectionRow,
+  type InstanceState,
   type InstallerClientInput,
 } from './connectorConnections.js';
 
@@ -85,13 +108,32 @@ const STATUS_CLASS: Record<ConnectorConnectionState['status'], string> = {
 const SIGN_IN_WINDOW = 'objectstack-connector-connect';
 const SIGN_IN_FEATURES = 'popup,width=560,height=720';
 
+/**
+ * How long a stored connect is read as still being checked. It is as long as
+ * the server lets an MCP vendor be silent: 60 s for the handshake (the MCP
+ * SDK's default request timeout) and 30 s for the tool list
+ * (`MCP_REQUEST_TIMEOUT_MS` in `@objectstack/connector-mcp`). It ends a check
+ * the reads never settle: an instance degraded for the same reason before and
+ * after the connect, or a registry that cannot be read.
+ */
+const CHECK_LIMIT_MS = 90_000;
+
 interface Waiting {
   name: string;
   window: Window;
-  /** The connect being waited for has landed once `connectedAt` moves off this. */
+  /** The instance's registry state before the connect, when it could be read. */
+  instanceBefore?: InstanceState;
+  /** The connect being waited for was stored once `connectedAt` moves off this. */
   before?: string;
   /** When the begun connect stops being completable, as the server answered it. */
   until?: number;
+}
+
+/** A stored connect whose vendor may not have answered yet. */
+interface Checking {
+  name: string;
+  instanceBefore?: InstanceState;
+  until: number;
 }
 
 /** What the notice line says: a message this page words, or the server's own sentence. */
@@ -136,15 +178,34 @@ export interface ConnectorConnectionsPageProps {
   pollMs?: number;
 }
 
-export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnectionsPageProps) {
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
+export function ConnectorConnectionsPage(props: ConnectorConnectionsPageProps) {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-5xl">
+      <ConnectorConnectionsPageBody {...props} />
+    </I18nNamespaceGate>
+  );
+}
+
+function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPageProps) {
   const { t } = useObjectTranslation();
   const displayLocale = useDisplayLocale();
   const [nonce, setNonce] = useState(0);
   const [listing, setListing] = useState<ConnectionListing | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [waiting, setWaiting] = useState<Waiting | null>(null);
+  const [checking, setChecking] = useState<Checking[]>([]);
   const [revokeDraft, setRevokeDraft] = useState<RevokeDraft | null>(null);
   const [clientDraft, setClientDraft] = useState<ClientDraft | null>(null);
+  const connectedByNames = useHistoryActorNames(
+    listing?.kind === 'listed'
+      ? listing.rows.flatMap(({ connection }) => (connection.ok && connection.state.connectedBy ? [connection.state.connectedBy] : []))
+      : [],
+  );
   const clientIdInput = useId();
   const clientSecretInput = useId();
 
@@ -162,13 +223,25 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
     return () => controller.abort();
   }, [nonce]);
 
-  const applyConnection = (name: string, connection: ConnectionRead) => {
+  const applyConnection = (name: string, connection: ConnectionRead, descriptor?: InstanceState) => {
     setListing((cur) => (cur?.kind === 'listed'
-      ? { kind: 'listed', rows: cur.rows.map((r) => (r.instance.name === name ? { ...r, connection } : r)) }
+      ? {
+        kind: 'listed',
+        rows: cur.rows.map((r) => {
+          if (r.instance.name !== name) return r;
+          if (descriptor) return { instance: r.instance, descriptor, connection };
+          const same = r.connection.ok && connection.ok
+            && r.connection.state.status === connection.state.status
+            && r.connection.state.connectedAt === connection.state.connectedAt;
+          // The registry state was read before this connect or disconnect and
+          // is judged again by the server because of it: what was read is not said of it.
+          return same ? { ...r, connection } : { instance: r.instance, connection };
+        }),
+      }
       : cur));
   };
 
-  // A begun connect: re-read until it lands, its window closes, or it expires.
+  // A begun connect: re-read until it is stored, it is refused, its window closes, or it expires.
   useEffect(() => {
     if (!waiting) return;
     const current = waiting;
@@ -180,16 +253,30 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
       busy = true;
       const closed = current.window.closed;
       void fetchConnection(current.name).then((read) => {
-        busy = false;
         if (cancelled) return;
-        const landed = read.ok && read.state.status === 'connected' && read.state.connectedAt !== current.before;
+        // The server moves `connectedAt` only when it stores a connect, and keeps it when it then
+        // marks the connection `reconnect_required`: a reconnect's old refusal still reads `before`.
+        const stored = read.ok && read.state.connectedAt !== current.before ? read.state.status : undefined;
+        const connected = stored === 'connected';
+        const refused = stored === 'reconnect_required';
         const expired = Date.now() > deadline;
-        if (!landed && !closed && !expired) return;
-        applyConnection(current.name, read);
+        if (!connected && !refused && !closed && !expired) {
+          busy = false;
+          return;
+        }
+        // The wait is over. `busy` stays set: the interval runs until React cleans this effect up.
         if (!current.window.closed) current.window.close();
         setWaiting(null);
-        if (landed) setNotice({ tone: 'ok', kind: 'connected', name: current.name });
-        else if (expired && !closed) setNotice({ tone: 'error', kind: 'expired', name: current.name });
+        if (connected) {
+          setChecking((cur) => [
+            ...cur.filter((c) => c.name !== current.name),
+            { name: current.name, instanceBefore: current.instanceBefore, until: Date.now() + CHECK_LIMIT_MS },
+          ]);
+          return;
+        }
+        applyConnection(current.name, read);
+        // A refused connect has no notice: its row says "Reconnect required" and what to do.
+        if (expired && !closed && !refused) setNotice({ tone: 'error', kind: 'expired', name: current.name });
       }, () => { busy = false; });
     }, pollMs);
     return () => {
@@ -197,6 +284,36 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
       clearInterval(timer);
     };
   }, [waiting, pollMs]);
+
+  // A stored connect: ask at once, then again until the vendor's answer is known or the limit passes.
+  useEffect(() => {
+    let cancelled = false;
+    const timers = checking.map((check) => {
+      let busy = false;
+      const ask = async () => {
+        if (busy) return;
+        busy = true;
+        const expired = Date.now() > check.until;
+        const { outcome, connection, descriptor } = await checkStoredConnection(check.name, check.instanceBefore);
+        if (cancelled) return;
+        if (outcome === 'open' && !expired) {
+          busy = false;
+          return;
+        }
+        // The check is settled. `busy` stays set: the interval runs until React cleans this effect up.
+        applyConnection(check.name, connection, descriptor);
+        setChecking((cur) => cur.filter((c) => c !== check));
+        // Every other end is said by the row: "Reconnect required", or "Connected" beside why it does not work.
+        if (outcome === 'accepted') setNotice({ tone: 'ok', kind: 'connected', name: check.name });
+      };
+      void ask();
+      return setInterval(() => void ask(), pollMs);
+    });
+    return () => {
+      cancelled = true;
+      timers.forEach((timer) => clearInterval(timer));
+    };
+  }, [checking, pollMs]);
 
   /**
    * Begin a connect: open the sign-in window (on the click), begin, and wait.
@@ -213,14 +330,15 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
     }
     // Detach the window before it reaches the vendor: the vendor's page gets no handle on this one.
     signIn.opener = null;
-    const begun = await beginConnection(name, client);
+    // Read beside the begin, not from the listing: the registry may have moved since the page was loaded.
+    const [begun, instanceBefore] = await Promise.all([beginConnection(name, client), fetchInstanceState(name)]);
     if (!begun.ok) {
       signIn.close();
       return begun.message;
     }
     signIn.location.href = begun.authorizationUrl;
     const until = Date.parse(begun.expiresAt);
-    setWaiting({ name, window: signIn, before, ...(Number.isNaN(until) ? {} : { until }) });
+    setWaiting({ name, window: signIn, before, instanceBefore, ...(Number.isNaN(until) ? {} : { until }) });
     return null;
   };
 
@@ -324,6 +442,68 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
     }
   };
 
+  /** What to do about a reason, and the server's own text one click away. */
+  const reasonNote = (sentence: string | null, serverText: string | undefined, testId: string) => (
+    <div className="max-w-sm space-y-0.5 text-xs text-muted-foreground" data-testid={testId}>
+      {sentence ? <p className="break-words">{sentence}</p> : null}
+      {serverText ? (
+        <details>
+          <summary className="cursor-pointer select-none">{t('detail.details', { defaultValue: 'Details' })}</summary>
+          <p className="mt-0.5 break-words">{serverText}</p>
+        </details>
+      ) : null}
+    </div>
+  );
+
+  /**
+   * What a degraded instance adds to its row, `null` when the connection says
+   * it all. An instance nobody connected yet is degraded because of that, and
+   * so is one held for its reconnect (both reasons are then one text). A
+   * declared credential that is not set degrades it first, whatever the
+   * connection says, and the page cannot tell which it is: then the row names
+   * the credential to check.
+   */
+  const degradedNote = ({ instance, descriptor, connection }: ConnectionRow): ReactNode => {
+    if (descriptor?.state !== 'degraded') return null;
+    const status = connection.ok ? connection.state.status : undefined;
+    const text = descriptor.degradedReason;
+    const ref = instance.credentialRef;
+    if (status === 'not_connected' && !ref) return null;
+    if (status === 'reconnect_required' && connection.ok && text === connection.state.statusReason) return null;
+    const credentialsPage = t('connectorCredentials.title', { defaultValue: 'Connector credentials' });
+    let sentence: string | null = null;
+    if (status === 'not_connected' || status === 'reconnect_required') {
+      if (ref) {
+        sentence = t('connectorConnections.credentialBeforeConnect', {
+          defaultValue: 'Before you connect, check that {{ref}} is set in “{{page}}”.',
+          ref,
+          page: credentialsPage,
+        });
+      }
+    } else if (ref) {
+      sentence = t('connectorConnections.notWorkingCredential', {
+        defaultValue: 'This connector isn\'t working right now: check {{ref}} in “{{page}}”, then refresh this page.',
+        ref,
+        page: credentialsPage,
+      });
+    } else {
+      sentence = t('connectorConnections.notWorking', {
+        defaultValue:
+          'This connector isn\'t working right now: refresh this page in a few minutes, and if nothing changes, show the details to whoever runs this server.',
+      });
+    }
+    return (
+      <div className="mt-1 space-y-0.5" data-testid={`connection-degraded-${instance.name}`}>
+        {status === 'not_connected' ? null : (
+          <Badge variant="outline" className={STATUS_CLASS.not_connected}>
+            {t('connectorConnections.instanceDegraded', { defaultValue: 'Degraded' })}
+          </Badge>
+        )}
+        {reasonNote(sentence, text, `connection-degraded-reason-${instance.name}`)}
+      </div>
+    );
+  };
+
   const statusLabel = (status: ConnectorConnectionState['status']) => (status === 'connected'
     ? t('connectorConnections.statusConnected', { defaultValue: 'Connected' })
     : status === 'reconnect_required'
@@ -376,39 +556,42 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
           </TableRow>
         </TableHeader>
         <TableBody>
-          {listing.rows.map(({ instance, descriptor, connection }) => {
+          {listing.rows.map((listed) => {
+            const { instance, connection } = listed;
             const name = instance.name;
             const state = connection.ok ? connection.state : undefined;
-            const connectedAt = formatAt(state?.connectedAt);
             const expiresAt = formatAt(state?.expiresAt);
+            const connectedBy = state?.connectedBy ? connectedByNames.get(state.connectedBy) : undefined;
             const isWaiting = waiting?.name === name;
+            const isChecking = checking.some((c) => c.name === name);
+            // The date is of the stored connect: it reads "Connected", which is not known yet.
+            const connectedAt = isChecking ? null : formatAt(state?.connectedAt);
             return (
               <TableRow key={name} id={`connection-${name}`} data-testid={`connection-row-${name}`}>
                 <TableCell className="align-top">
                   <p className="text-sm font-medium">{instance.label}</p>
                   <code className="font-mono text-xs text-muted-foreground">{name}</code>
-                  {descriptor?.state === 'degraded' ? (
-                    <div className="mt-1 space-y-0.5" data-testid={`connection-degraded-${name}`}>
-                      <Badge variant="outline" className={STATUS_CLASS.not_connected}>
-                        {t('connectorConnections.instanceDegraded', { defaultValue: 'Degraded' })}
-                      </Badge>
-                      {descriptor.degradedReason ? (
-                        <p className="max-w-sm text-xs text-muted-foreground">{descriptor.degradedReason}</p>
-                      ) : null}
-                    </div>
-                  ) : null}
+                  {isChecking ? null : degradedNote(listed)}
                 </TableCell>
                 <TableCell className="align-top">
-                  {state ? (
+                  {isChecking ? (
+                    <p role="status" className="text-xs text-muted-foreground">
+                      {t('cloudConnection.checking', { defaultValue: 'Checking connection…' })}
+                    </p>
+                  ) : state ? (
                     <div className="space-y-1">
                       <Badge variant="outline" className={STATUS_CLASS[state.status]} data-status={state.status}>
                         {statusLabel(state.status)}
                       </Badge>
-                      {state.statusReason ? (
-                        <p className="max-w-sm text-xs text-destructive" data-testid={`connection-reason-${name}`}>
-                          {state.statusReason}
-                        </p>
-                      ) : null}
+                      {state.status === 'reconnect_required'
+                        ? reasonNote(
+                          t('connectorConnections.reconnectReason', {
+                            defaultValue: 'This connection stopped working: choose “Reconnect” and sign in to the vendor again.',
+                          }),
+                          state.statusReason,
+                          `connection-reason-${name}`,
+                        )
+                        : null}
                     </div>
                   ) : (
                     <p className="max-w-sm text-xs text-muted-foreground" data-testid={`connection-refused-${name}`}>
@@ -419,8 +602,8 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
                 <TableCell className="align-top text-xs text-muted-foreground">
                   {connectedAt ? (
                     <p>
-                      {state?.connectedBy
-                        ? t('connectorConnections.connectedBy', { defaultValue: 'Connected {{at}} by {{user}}', at: connectedAt, user: state.connectedBy })
+                      {connectedBy?.kind === 'resolved'
+                        ? t('connectorConnections.connectedBy', { defaultValue: 'Connected {{at}} by {{user}}', at: connectedAt, user: connectedBy.name })
                         : t('connectorConnections.connectedAt', { defaultValue: 'Connected {{at}}', at: connectedAt })}
                     </p>
                   ) : null}
@@ -446,7 +629,7 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
                   {!connectedAt && !state?.scopes && !expiresAt && !state?.client ? <p aria-hidden="true">{'—'}</p> : null}
                 </TableCell>
                 <TableCell className="align-top">
-                  {state ? (
+                  {state && !isChecking ? (
                     <div className="flex flex-wrap gap-2">
                       {isWaiting ? (
                         <p role="status" className="text-xs text-muted-foreground">

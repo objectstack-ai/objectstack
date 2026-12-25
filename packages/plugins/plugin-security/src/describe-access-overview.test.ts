@@ -22,7 +22,9 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { PerfTiming, runWithPerfTiming } from '@objectstack/observability';
+import { FileI18nAdapter } from '@objectstack/service-i18n';
 import { SecurityPlugin } from './security-plugin.js';
+import { SecurityTranslations } from './translations/index.js';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type { ISecurityService } from '@objectstack/spec/contracts';
 import { ACCESS_OVERVIEW_GRANT_ROW_LIMIT, ACCESS_OVERVIEW_TIMING } from './security-plugin-position-access.js';
@@ -100,7 +102,7 @@ function matches(row: Record<string, unknown>, where: Record<string, any> | unde
   return true;
 }
 
-async function boot(data = tables(), opts: { failOn?: string; extraSets?: PermissionSet[]; extraObjects?: string[]; extraPositions?: Array<{ name: string; permissionSets: string[] }> } = {}) {
+async function boot(data = tables(), opts: { failOn?: string; extraSets?: PermissionSet[]; extraObjects?: string[]; extraPositions?: Array<{ name: string; label?: string; permissionSets: string[] }>; i18n?: unknown } = {}) {
   const sets = [...SETS, ...(opts.extraSets ?? [])];
   const objects = [...OBJECTS, ...(opts.extraObjects ?? []).map((name) => ({ name, fields: {} }))];
   const positions = [...POSITIONS, ...(opts.extraPositions ?? [])];
@@ -122,7 +124,7 @@ async function boot(data = tables(), opts: { failOn?: string; extraSets?: Permis
     },
   };
   const metadata: any = { get: async () => null, list: async (type: string) => (type === 'position' ? positions : sets) };
-  const services: Record<string, any> = { manifest: { register: vi.fn() }, objectql: ql, metadata };
+  const services: Record<string, any> = { manifest: { register: vi.fn() }, objectql: ql, metadata, ...(opts.i18n ? { i18n: opts.i18n } : {}) };
   const ctx: any = {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     registerService: vi.fn(),
@@ -479,6 +481,44 @@ describe('describeObjectAccess — who may do what on one object', () => {
     expect(baseline).toMatchObject({ baseline: 'member', allowRead: true, positions: [], holderCount: 0 });
     const account = await svc.describeObjectAccess!('account', ADMIN);
     expect(account.permissionSets.every((s) => s.baseline === null)).toBe(true);
+  });
+
+  describe('[#43451] each row carries the name Setup shows for it', () => {
+    const LABELLED = {
+      extraSets: [{ ...set('crm_auditor', { account: { allowRead: true } }), label: 'Auditor' }, { ...set('nameless', { account: { allowRead: true } }), label: undefined } as any],
+      extraPositions: [{ name: 'crm_lead', label: 'Sales lead', permissionSets: ['crm_auditor'] }],
+    };
+    /** The deployment's service: this package's own packs, beside an app's zh-CN labels. */
+    const i18n = () => {
+      const service = new FileI18nAdapter({ defaultLocale: 'en', fallbackLocale: 'en' });
+      for (const [locale, data] of Object.entries(SecurityTranslations)) service.loadTranslations(locale, data as Record<string, unknown>);
+      service.loadTranslations('zh-CN', { permissions: { crm_auditor: { label: '审计员' } }, positions: { crm_lead: { label: '销售主管' } } });
+      return service;
+    };
+    const labels = async (locale: string | undefined, service?: unknown) => {
+      const { svc } = await boot(tables(), { ...LABELLED, ...(service ? { i18n: service } : {}) });
+      const out = await svc.describeObjectAccess!('account', { ...ADMIN, ...(locale ? { locale } : {}) });
+      return Object.fromEntries([...out.permissionSets.map((s) => [s.permissionSet, s.label]), ...out.positions.map((p) => [p.position, p.label])]);
+    };
+
+    it('translated into the caller\'s locale, a built-in position\'s label included', async () => {
+      const zh = await labels('zh-CN', i18n());
+      expect(zh).toMatchObject({ crm_auditor: '审计员', crm_lead: '销售主管', everyone: SecurityTranslations['zh-CN'].positions!.everyone!.label });
+      // A regional or bare tag reads the pack it matches, as the metadata route negotiates it.
+      expect(await labels('zh', i18n())).toMatchObject({ crm_auditor: '审计员', crm_lead: '销售主管' });
+    });
+
+    it('as authored where nothing translates it, and by machine name where it has no label', async () => {
+      const authored = { crm_auditor: 'Auditor', crm_lead: 'Sales lead', nameless: 'nameless', sales_rep: 'sales_rep' };
+      expect(await labels('fr-FR', i18n())).toMatchObject(authored);
+      expect(await labels(undefined, i18n())).toMatchObject(authored);
+      expect(await labels('zh-CN')).toMatchObject(authored);
+    });
+
+    it('a translation service that throws costs the language, never the answer', async () => {
+      expect(await labels('zh-CN', { getLocales: () => { throw new Error('packs unreadable'); }, getTranslations: () => ({}) }))
+        .toMatchObject({ crm_auditor: 'Auditor', crm_lead: 'Sales lead' });
+    });
   });
 
   it('throws when a read fails — never an answer that nobody may act', async () => {

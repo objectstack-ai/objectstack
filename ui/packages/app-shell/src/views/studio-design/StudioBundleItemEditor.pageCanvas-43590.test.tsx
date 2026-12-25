@@ -5,6 +5,9 @@
  * the page designer's canvas, through the mounted editor and its real autosave
  * over a server double. The canvas, the block inspector and the settings form
  * are probes of the props the three registries' components are handed.
+ *
+ * objectstack#44476 — and so is a part selected in the settings: a view's
+ * column over the real view inspectors, the rest over the probes.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -29,11 +32,13 @@ const srv = vi.hoisted(() => ({
   resets: [] as Array<Record<string, unknown>>,
 }));
 const mockClient = vi.hoisted(() => ({
+  withPreviewDrafts: (): unknown => mockClient,
   list: vi.fn(async () => []),
   listDrafts: vi.fn(async () => []),
   getDraft: vi.fn(async (type: string, name: string) =>
     srv.draft ? { type, name, item: structuredClone(srv.draft), version: 'v1' } : null,
   ),
+  get: vi.fn(async () => structuredClone(srv.base)),
   layered: vi.fn(async (_type: string, _name: string, opts: { packageId?: string } = {}) => ({
     code: opts.packageId === 'com.example.hotcrm' ? structuredClone(srv.base) : null,
     overlay: null,
@@ -66,7 +71,8 @@ import { StudioBundleItemEditor } from './StudioBundleItemEditor';
 import type { StudioBaseCustomization } from './StudioDesignSurface';
 import { registerMetadataPreview, type MetadataPreviewProps } from '../metadata-admin/preview-registry';
 import { registerMetadataInspector, type MetadataInspectorProps } from '../metadata-admin/inspector-registry';
-import { registerMetadataDefaultInspector } from '../metadata-admin/default-inspector-registry';
+import { registerMetadataDefaultInspector, type MetadataDefaultInspectorProps } from '../metadata-admin/default-inspector-registry';
+import { ViewDefaultInspector, ViewInspector } from '../metadata-admin/inspectors/ViewInspector';
 
 const FIRST = 'regions[0].components[0]';
 const SECOND = 'regions[0].components[1]';
@@ -126,6 +132,21 @@ function BlockProbe({ draft, selection, onPatch, onClearSelection, onBlockingIss
   );
 }
 
+/** The settings slot: a picked part, and a setting of their own; `broken` is what they report as blocking. */
+function SettingsProbe({ draft, onPatch, onSelectionChange, onBlockingIssuesChange }: MetadataDefaultInspectorProps) {
+  const theme = String(draft.theme ?? '');
+  React.useEffect(() => {
+    onBlockingIssuesChange?.(theme === 'broken' ? 1 : 0);
+  }, [theme, onBlockingIssuesChange]);
+  return (
+    <div data-testid="settings">
+      <input aria-label="Theme" value={theme} onChange={(e) => onPatch({ theme: e.target.value })} />
+      <button onClick={() => onSelectionChange?.({ kind: 'widget', id: FIRST })}>open part</button>
+      <button onClick={() => onSelectionChange?.({ kind: 'column', id: 'config.columns[9]' })}>open a column that is gone</button>
+    </div>
+  );
+}
+
 const PAGE: Doc = {
   name: 'home',
   label: 'Home',
@@ -140,8 +161,11 @@ beforeAll(() => {
   for (const type of ['page', 'dashboard']) {
     registerMetadataPreview(type, CanvasProbe);
     registerMetadataInspector(type, BlockProbe);
-    registerMetadataDefaultInspector(type, () => <p data-testid="settings">settings</p>);
+    registerMetadataDefaultInspector(type, SettingsProbe);
   }
+  registerMetadataPreview('view', CanvasProbe);
+  registerMetadataInspector('view', ViewInspector);
+  registerMetadataDefaultInspector('view', ViewDefaultInspector);
 });
 beforeEach(() => {
   srv.base = structuredClone(PAGE);
@@ -151,12 +175,13 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { headers: { 'content-type': 'application/json' } })));
 });
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.unstubAllGlobals();
 });
 
-function Host({ type }: { type: string }) {
-  const [pairId, setPairId] = React.useState<string | null>(null);
+function Host({ type, listedPair = null }: { type: string; listedPair?: string | null }) {
+  const [pairId, setPairId] = React.useState<string | null>(listedPair);
   const [customization] = React.useState(() => ({
     base: BASE,
     baseLabel: 'HotCRM',
@@ -190,6 +215,14 @@ async function open(type = 'page') {
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const edit = (value: string) => fireEvent.change(screen.getByLabelText('Text'), { target: { value } });
 const saved = (n: number) => waitFor(() => expect(srv.saves).toHaveLength(n), { timeout: 5000 });
+const restore = async () => {
+  // The mark reads the declaration the server serves for the pair's draft.
+  fireEvent.click(await screen.findByTestId('studio-override-chip', undefined, { timeout: 8000 }));
+  const popover = await screen.findByTestId('studio-override-popover');
+  await waitFor(() => expect(within(popover).getByTestId('studio-override-restore')).toBeEnabled());
+  fireEvent.click(within(popover).getByTestId('studio-override-restore'));
+  fireEvent.click(await screen.findByTestId('studio-restore-original-confirm'));
+};
 /** Longer than the autosave's debounce. */
 const pastAutosave = () => new Promise((r) => setTimeout(r, 1900));
 
@@ -259,12 +292,7 @@ describe('a customized page is edited on the page canvas (objectstack#43590)', (
     press('pick Hello');
     edit('Changed');
     await saved(1);
-    // The mark reads the declaration the server serves for the pair's draft.
-    fireEvent.click(await screen.findByTestId('studio-override-chip', undefined, { timeout: 8000 }));
-    const popover = await screen.findByTestId('studio-override-popover');
-    await waitFor(() => expect(within(popover).getByTestId('studio-override-restore')).toBeEnabled());
-    fireEvent.click(within(popover).getByTestId('studio-override-restore'));
-    fireEvent.click(await screen.findByTestId('studio-restore-original-confirm'));
+    await restore();
     await screen.findByRole('button', { name: 'pick Hello' });
     expect(srv.resets.map((r) => r.packageId)).toEqual([PAIR, PAIR]);
     expect(screen.queryByTestId('block-inspector')).toBeNull();
@@ -281,6 +309,30 @@ describe('a customized page is edited on the page canvas (objectstack#43590)', (
     expect(screen.getByTestId('settings')).toBeInTheDocument();
   });
 
+  it('Restore of a dashboard removes the names typed for it in other languages too (objectstack#43802)', async () => {
+    // Customized already: the editor opens on the pair's draft, with its mark.
+    srv.draft = { ...PAGE, overrides: { package: BASE, basedOn: '4.0.0' } };
+    mockClient.list.mockImplementation((async (type: string) =>
+      type === 'translation' ? [{ name: 'home_dashboard_zh_cn', locale: 'zh-CN' }, { name: 'home_page_zh_cn', locale: 'zh-CN' }] : []) as never);
+    try {
+      render(
+        <MemoryRouter initialEntries={[`/studio/${BASE}/metadata/dashboard/home`]}>
+          <Host type="dashboard" listedPair={PAIR} />
+        </MemoryRouter>,
+      );
+      await restore();
+      await waitFor(() => expect(srv.resets).toHaveLength(4));
+      expect(mockClient.reset.mock.calls.slice(-4).map(([type, name]) => `${type}/${name}`)).toEqual([
+        'translation/home_dashboard_zh_cn',
+        'translation/home_dashboard_zh_cn',
+        'dashboard/home',
+        'dashboard/home',
+      ]);
+    } finally {
+      mockClient.list.mockImplementation(async () => []);
+    }
+  });
+
   it('another type keeps its still preview after the form', async () => {
     fireEvent.click(await open('dashboard'));
     const canvas = await screen.findByTestId('canvas');
@@ -289,5 +341,87 @@ describe('a customized page is edited on the page canvas (objectstack#43590)', (
     expect(canvas).toHaveAttribute('data-can-patch', 'false');
     expect(screen.queryByTestId('studio-bundle-editor-canvas-mode')).toBeNull();
     expect(screen.getByTestId('studio-bundle-editor-form')).not.toHaveClass('order-last');
+  });
+});
+
+describe('a part selected in the settings opens its own panel (objectstack#44476)', () => {
+  const VIEW: Doc = {
+    name: 'home',
+    label: 'Contacts',
+    object: 'contact',
+    viewKind: 'list',
+    config: { type: 'grid', data: { provider: 'object', object: 'contact' }, columns: [{ field: 'name' }, { field: 'email' }, { field: 'company' }] },
+  };
+  const columnsOf = (body: Doc) => (body.config as { columns: Doc[] }).columns;
+  /** The row of a column in the list both panels draw, and whether it is the selected one. */
+  const row = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) });
+  const isColumn = () => screen.queryByRole('button', { name: 'Close column' }) !== null;
+
+  beforeEach(() => {
+    srv.base = structuredClone(VIEW);
+  });
+
+  it('a view’s column: shown before Customize, edited after it, saved in the pair’s draft as a customization', async () => {
+    const customize = await open('view');
+    await screen.findByText('Label');
+    fireEvent.click(row('company'));
+    expect(isColumn()).toBe(true);
+    expect(screen.getByLabelText('Header')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Remove column' })).toBeDisabled();
+
+    fireEvent.click(customize);
+    await waitFor(() => expect(screen.getByLabelText('Header')).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Header'), { target: { value: 'Employer' } });
+    fireEvent.blur(screen.getByLabelText('Header'));
+    await saved(1);
+    expect(srv.saves[0].opts).toMatchObject({ mode: 'draft', packageId: PAIR });
+    expect(srv.saves[0].body.overrides).toEqual({ package: BASE, basedOn: '4.0.0' });
+    expect(columnsOf(srv.saves[0].body)).toEqual([{ field: 'name' }, { field: 'email' }, { field: 'company', label: 'Employer' }]);
+
+    press('Close column');
+    expect(isColumn()).toBe(false);
+    expect(screen.getByText('Label')).toBeInTheDocument();
+  });
+
+  it('removing the open column comes back to the settings, and Restore lets go of an open one', async () => {
+    fireEvent.click(await open('view'));
+    fireEvent.click(row('company'));
+    press('Remove column');
+    expect(isColumn()).toBe(false);
+    await saved(1);
+    fireEvent.click(row('email'));
+    expect(isColumn()).toBe(true);
+    await restore();
+    expect(await screen.findByTestId('studio-customize')).toBeInTheDocument();
+    expect(isColumn()).toBe(false);
+    expect(row('company')).toBeInTheDocument();
+  });
+
+  it('a column the document no longer has leaves the settings open', async () => {
+    srv.base = structuredClone(PAGE);
+    fireEvent.click(await open('dashboard'));
+    press('open a column that is gone');
+    expect(screen.getByTestId('settings')).toBeInTheDocument();
+    expect(screen.queryByTestId('block-inspector')).toBeNull();
+  });
+
+  it('settings left broken hold the save while a part is open, and the line opens them again', async () => {
+    srv.base = structuredClone(PAGE);
+    fireEvent.click(await open('dashboard'));
+    const setTheme = (value: string) => fireEvent.change(screen.getByLabelText('Theme'), { target: { value } });
+    vi.useFakeTimers();
+    setTheme('broken');
+    press('open part');
+    edit('Everyone');
+    // Longer than the autosave's debounce.
+    await vi.advanceTimersByTimeAsync(1900);
+    vi.useRealTimers();
+    expect(srv.saves).toEqual([]);
+    fireEvent.click(within(screen.getByTestId('studio-bundle-editor-held')).getByRole('button'));
+    expect(screen.queryByTestId('studio-bundle-editor-held')).toBeNull();
+    setTheme('dark');
+    await saved(1);
+    expect(srv.saves[0].body.theme).toBe('dark');
+    expect(blocksOf(srv.saves[0].body)[0].text).toBe('Everyone');
   });
 });

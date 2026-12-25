@@ -22,6 +22,7 @@ import type { PercentScale } from '@objectstack/spec/data';
 
 import { formatDisplayNumber, type DisplayNumberFormatOptions } from './number-display.js';
 import { formatDate, formatDateTime, formatRelativeDate } from './date-display.js';
+import { optionalDecimals } from './pattern-decimals.js';
 import { resolveMeasureLabel, type BuiltinAggregateLabels } from './chart-series.js';
 import { composeDrillFilter } from './drill-down.js';
 import { FilterOperatorError } from './filter-converter.js';
@@ -384,7 +385,11 @@ export function formatMeasure(
     return asDate ?? String(v);
   }
 
-  const decimals = format ? (format.split('.')[1]?.match(/0/g)?.length ?? 0) : undefined;
+  // Zeros in brackets (`0,0.[00000]`) are drawn only when the number has them;
+  // any other pattern draws the zeros after its point, no more and no fewer.
+  const fixedDecimals = format ? (format.split('.')[1]?.match(/0/g)?.length ?? 0) : undefined;
+  const decimals = optionalDecimals(format)
+    ?? (fixedDecimals === undefined ? undefined : { min: fixedDecimals, max: fixedDecimals });
 
   if (currency) {
     try {
@@ -402,7 +407,7 @@ export function formatMeasure(
         currency,
         ...(decimals === undefined
           ? {}
-          : { minimumFractionDigits: decimals, maximumFractionDigits: decimals }),
+          : { minimumFractionDigits: decimals.min, maximumFractionDigits: decimals.max }),
       });
     } catch {
       // Unknown currency code → fall through to plain number formatting.
@@ -484,8 +489,8 @@ export function formatMeasure(
   // same convention by a route that does not touch the value.
   const body = formatNumberInLocale(display, locale, {
     style: isPercent ? 'percentPoints' : 'decimal',
-    minimumFractionDigits: decimals ?? 0,
-    maximumFractionDigits: decimals ?? 0,
+    minimumFractionDigits: decimals?.min ?? 0,
+    maximumFractionDigits: decimals?.max ?? 0,
   });
   return `${legacyDollar}${body}`;
 }

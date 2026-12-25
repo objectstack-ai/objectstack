@@ -329,7 +329,7 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
                 · {actionStepText(a)}
               </span>
             )}
-            <span className="ml-auto text-muted-foreground text-xs">
+            <span className="ms-auto text-muted-foreground text-xs">
               {formatDate(a.created_at, displayLocale)}
             </span>
           </div>

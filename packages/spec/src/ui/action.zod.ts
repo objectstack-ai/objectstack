@@ -58,6 +58,7 @@ import {
 } from './action-copy-template';
 import { templateExpressionInput } from '../shared/typed-expression-input';
 import { HookBodySchema } from '../data/hook-body.zod';
+import { actionScriptCapabilities, MEMORY_LIMIT_ONLY_IN_BODY, openHandlerFunction, refuseHandlerFunctionContradictions } from '../data/handler-function';
 // [#34273] An action's refusal catalogue: the hook catalogue's entry shape,
 // code spelling, literal-throw reading and sentences — import-free leaves.
 // [#34374 PR2] …and its declared texts: the hook texts' entry shape, key
@@ -574,6 +575,37 @@ export const ActionParamSchema = lazySchema(() => strictObject(
     + 'action\'s door stays the authority. Only on a lookup, master_detail, user or tree param.',
   ).meta({ title: 'Lookup Filters' }),
   /**
+   * [#40212, ruling 7879706667] Whether the action's door reads this param's
+   * record ids IN THE CALLER'S OWN SCOPE before anything runs. Absent means
+   * yes: on every action, every id a reference param carries (each element of
+   * a `multiple` one) is read with the caller's own read, as `recordId` and
+   * `_selectedIds` are, and an id the caller cannot read refuses the call with
+   * `404 RECORD_NOT_FOUND`. A hidden row and an id naming nothing are one
+   * answer. A value that is not an id (an object, a boolean, a nested list) is
+   * refused `400`, and a param whose field or target object the door cannot
+   * resolve declines `503`: no id reaches the body unread. This holds whichever arm runs (a script body, a handler, a flow, a
+   * declarative update or an api forward), because a body runs elevated and
+   * would otherwise act on a record its caller cannot see.
+   *
+   * `false` is the author's exemption, for an action whose param legitimately
+   * names a record the caller cannot read (an administrator's door that takes
+   * a user or an organization from outside the caller's own). The body then
+   * owns the check.
+   *
+   * Only a reference param is read: a param whose `type` is set to anything
+   * but `lookup`, `master_detail`, `user` or `tree` is refused with this key
+   * (the `.refine()` below).
+   */
+  checkAsCaller: z.boolean().optional().describe(
+    'Whether the door reads this reference param\'s record ids in the caller\'s own scope before a registered '
+    + 'action runs, on every arm (script, handler, flow, declarative update, api). Absent means yes: an id the caller '
+    + 'cannot read (each element of a multiple param) refuses the call with 404 RECORD_NOT_FOUND, the per-record '
+    + 'door\'s answer; a value that is not an id is refused 400, and a param whose object the door cannot resolve '
+    + 'declines 503. false is the author\'s exemption for an action whose param legitimately names a record the caller '
+    + 'cannot read; the body then owns the check. Only on a lookup, master_detail, user or tree param of a registered '
+    + 'action; an inline action\'s param refuses it.',
+  ).meta({ title: 'Check As Caller' }),
+  /**
    * When true, the param's default value is pulled from the current row record
    * (key = the resolved field name) when the action runs from a list row (`record_row` / `record`)
    * context. Useful for edit dialogs that pre-fill from the selected row.
@@ -620,8 +652,15 @@ export const ActionParamSchema = lazySchema(() => strictObject(
    * only accepts under an opt-in capability, e.g. the create-user `phoneNumber`
    * param gated on `features.phoneNumber` so the form never offers a field the
    * default backend rejects. Absent = always visible.
+   *
+   * On an action that declares a `preflight`, the scope also holds `preflight`:
+   * the answer the read's `path` selected, null until the answer to the current
+   * URL arrives and when the read fails. `has(preflight.x)` is false on both. A
+   * param a `${param.NAME}` hole of the read names is judged without it, since
+   * hiding that param would withdraw the read it asks about. The server never
+   * evaluates this predicate, so a param the answer may hide is not `required`.
    */
-  visible: EvaluatedExpressionInputSchema.optional().describe('Param visibility predicate (CEL); omits the param when false.').meta({ title: 'Visible When' }),
+  visible: EvaluatedExpressionInputSchema.optional().describe('Param visibility predicate (CEL); omits the param when false. On an action that declares a `preflight`, it also reads `preflight`: the answer the read selected, null until it arrives and when the read fails (`has(preflight.x)` is false then). Not bound for a param that a `${param.NAME}` hole of the read names. The server checks `required` and never evaluates this predicate, so leave a param this predicate may hide optional.').meta({ title: 'Visible When' }),
   /**
    * Declarative capability gate (#2874): name a public auth feature flag
    * (see `PUBLIC_AUTH_FEATURES` in `@objectstack/spec/kernel`) and the schema
@@ -674,6 +713,18 @@ export const ActionParamSchema = lazySchema(() => strictObject(
       'ActionParam "lookupFilters" narrows a record picker, so it applies only to a lookup, master_detail, user or '
       + 'tree param — a field-backed param on such a field, or an inline one declaring that `type`. This param draws '
       + 'no picker, so nothing would read the filters. Drop `lookupFilters`, or make the param a reference param.',
+  },
+).refine(
+  // [#40212] `checkAsCaller` governs the door's read of a REFERENCE param's
+  // ids: on any other param there are no ids to read.
+  (p) => p.checkAsCaller === undefined
+    || (p.type !== undefined ? REFERENCE_VALUE_TYPES.has(p.type) : Boolean(p.field)),
+  {
+    path: ['checkAsCaller'],
+    message:
+      'ActionParam "checkAsCaller" governs the door\'s caller-scope read of a reference param\'s record ids, so it '
+      + 'applies only to a lookup, master_detail, user or tree param: a field-backed param on such a field, or an '
+      + 'inline one declaring that `type`. This param carries no record id. Drop `checkAsCaller`.',
   },
 ).superRefine((p, ctx) => {
   // #6970 — an authored `defaultValue` is checked against the param's OWN
@@ -1480,11 +1531,14 @@ const actionObject = () => strictObject({
     // (ADR-0066 D4), enforced with a 403 on the platform action route. So the
     // near-misses of it must RENAME onto it, never be told the gate lives
     // somewhere else.
-    permissions: 'requiredPermissions', capabilities: 'requiredPermissions',
+    // `capabilities` is not among them: it is a declared key since #13718
+    // (what the script of a `handler` function may use).
+    permissions: 'requiredPermissions',
     requiresPermissions: 'requiredPermissions', requiredCapabilities: 'requiredPermissions',
     acl: 'requiredPermissions',
   },
   guidance: {
+    memoryMb: MEMORY_LIMIT_ONLY_IN_BODY,
     // `visible` / `disabled` are the trap worth naming on this surface: they
     // look like access control and are not. The real gate is
     // `requiredPermissions`, which is why the near-misses above rename onto it
@@ -1646,6 +1700,34 @@ const actionObject = () => strictObject({
    * (which is user-input-collection only).
    */
   openIn: z.enum(['self', 'new-tab']).optional().describe("For type:'url' — where to open `target`. 'new-tab' opens a new browser tab; 'self' navigates in place. When omitted, external/absolute URLs open in a new tab and relative URLs navigate in place. Static execution option — keep it OUT of `params` (which is user-input-collection only)."),
+
+  /**
+   * The code of a `script` action (#13718): a function that a file in the
+   * package's `logic/` folder (or the app's `src/logic/`) exports, called as
+   * `(input, ctx)`. `objectstack build` bundles it with what it imports into
+   * {@link body}, with {@link capabilities} and {@link timeoutMs}, and fails
+   * when it cannot. Beside `body` or `target` it is refused, as is any other
+   * `type`: those dispatch on `target`.
+   *
+   * Only a function: a stored or built action never carries this key, and a
+   * registered function is called by name through `target`.
+   */
+  handler: openHandlerFunction.optional().describe('The code of a `script` action: a function `(input, ctx)` exported by a file in `logic/`, with `capabilities` beside it. `os build` bundles it with its imports into `body` and fails when it cannot. Refused beside `body`, `target` or `operation: \'update\'`, and on any other `type`.'),
+
+  /**
+   * What the script of a {@link handler} function may use, as on a hook: the
+   * tokens of `body.capabilities`, where the build puts them. It is not a gate
+   * on the caller: who may run the action is `requiredPermissions`. Required
+   * beside a function, `[]` when it uses nothing; refused without one.
+   */
+  capabilities: actionScriptCapabilities.optional().describe('What the function in `handler` may use, the same tokens as `body.capabilities` (`[]` when it uses nothing). Required beside `handler`; refused without it. Not a permission gate: who may run the action is `requiredPermissions`. The build refuses a capability the code uses and this list does not name.'),
+
+  /**
+   * The time limit of a {@link handler} function's script, 1 to 30000 ms: the
+   * build moves it into `body.timeoutMs`. Refused without a function; a
+   * hand-written body states its own.
+   */
+  timeoutMs: z.number().optional().describe('Time limit of the function in `handler`, in milliseconds (1 to 30000); the build moves it into `body.timeoutMs`. Refused without a `handler` function: a hand-written `body` states its own.'),
 
   /**
    * Action Body (L1 expression or L2 sandboxed JS).
@@ -2397,12 +2479,16 @@ const actionObject = () => strictObject({
    */
   requiresMembershipReach: z.enum(MEMBERSHIP_REACH_NAMES).optional().describe('Organization endpoint (a MEMBERSHIP_REACH row) whose membership-grade gate this action follows; lowered into `visible` over current_user.positions at parse time.'),
   /**
-   * Whether the action is offered but refused. Same three arms as `visible`
-   * ({@link ActionConditionInputSchema}) — a disabled action stays on screen
-   * (usually greyed, with the reason in a tooltip) where a non-visible one is
-   * gone entirely.
+   * Whether the console shows the action greyed and does not run it. Same three
+   * arms as `visible` ({@link ActionConditionInputSchema}) — a disabled action
+   * stays on screen (greyed, with the reason in a tooltip) where a non-visible
+   * one is gone entirely.
+   *
+   * ⚠️ UX, not authorization, like `visible`: no server door reads this key, so
+   * it stops no call from the API or an agent. A rule that must hold there goes
+   * in a validation, a hook, `requiredPermissions` or the action itself.
    */
-  disabled: ActionConditionInputSchema.optional().describe('Disabled predicate — `true`/`false` literal, CEL string, or `{dialect, source}` envelope. The action is shown but refused when it evaluates TRUE. Omit = never disabled.'),
+  disabled: ActionConditionInputSchema.optional().describe('Disabled predicate — `true`/`false` literal, CEL string, or `{dialect, source}` envelope. While it evaluates TRUE the console shows the action greyed and does not run it. The server does not read it, so it stops no call from the API or an agent: put a rule that must hold there in a validation, a hook, `requiredPermissions` or the action itself. Omit = never disabled.'),
   /**
    * Why the action is greyed — the reason `disabled` gives the user. Display
    * only; the contract is on {@link actionDisabledReason}.
@@ -2943,12 +3029,15 @@ function refuseUndeclaredLiteralActionTextKey(
   data: {
     type?: string;
     body?: { language?: string; source?: unknown };
+    handler?: unknown;
     texts?: Record<string, unknown>;
   },
   ctx: z.core.$RefinementCtx,
 ): void {
   if (!data.texts) return;
   const type = data.type ?? 'script';
+  // [#13718] A `handler` function is judged after the build bundled it into `body`.
+  if (type === 'script' && typeof data.handler === 'function') return;
   if (type !== 'script' || data.body?.language !== 'js') {
     ctx.addIssue({ code: 'custom', path: ['texts'], message: actionTextsWithoutRunnableCode(type, data.body?.language) });
     return;
@@ -2974,12 +3063,15 @@ function refuseUndeclaredLiteralActionRefusalCode(
   data: {
     type?: string;
     body?: { language?: string; source?: unknown };
+    handler?: unknown;
     refusals?: Record<string, { reasons?: Record<string, unknown> } | undefined>;
   },
   ctx: z.core.$RefinementCtx,
 ): void {
   if (!data.refusals) return;
   const type = data.type ?? 'script';
+  // [#13718] A `handler` function is judged after the build bundled it into `body`.
+  if (type === 'script' && typeof data.handler === 'function') return;
   if (type !== 'script' || data.body?.language !== 'js') {
     ctx.addIssue({
       code: 'custom',
@@ -3020,7 +3112,8 @@ function refuseUndeclaredLiteralActionRefusalCode(
  * the handle or on a name the body bound it to — at every door that parses an
  * action, one issue per object at `body.source`. An expression (L1) body
  * performs no IO, and reads of the four objects stay legal, as at run time.
- * `HookSchema` carries the same check for a `runAs: 'system'` hook.
+ * `HookSchema` carries the same check for a `runAs: 'system'` hook, and
+ * `JobSchema` for a job.
  */
 function refuseIdentityAssignmentBodyWrite(
   data: { type?: string; body?: { language?: string; source?: unknown } },
@@ -3029,6 +3122,32 @@ function refuseIdentityAssignmentBodyWrite(
   if (data.type !== 'script' || data.body?.language !== 'js' || typeof data.body.source !== 'string') return;
   for (const object of identityAssignmentWritesNamedIn(data.body.source)) {
     ctx.addIssue({ code: 'custom', path: ['body', 'source'], message: identityAssignmentBodyWriteRefusal(object, 'action') });
+  }
+}
+
+/**
+ * [#13718] A `handler` function is the script of a `script` action. Beside a
+ * `target` one of the two would never run; on another `type`, or on a
+ * declarative `operation: 'update'`, nothing would run it at all.
+ */
+function refuseHandlerOffScriptRoute(
+  data: { type?: string; operation?: string; target?: unknown; handler?: unknown },
+  ctx: z.core.$RefinementCtx,
+): void {
+  if (data.handler === undefined) return;
+  const refuse = (message: string): void => { ctx.addIssue({ code: 'custom', path: ['handler'], message }); };
+  const type = data.type ?? 'script';
+  if (type !== 'script') {
+    refuse(`\`handler\` runs only for \`type: 'script'\`; a \`type: '${type}'\` action dispatches on \`target\`. `
+      + "Use `type: 'script'`, or remove `handler`.");
+    return;
+  }
+  if (data.operation === 'update') {
+    refuse("`operation: 'update'` is performed by the platform from `patch`, so a `handler` beside it would never run. "
+      + 'Keep one of the two.');
+  }
+  if (data.target !== undefined) {
+    refuse('`target` names a function that is registered already, and `handler` is the function itself. Keep one of the two.');
   }
 }
 
@@ -3280,13 +3399,14 @@ export const ActionSchema = lazySchema(() => actionObject().refine((data) => {
   // `operation: 'update'` (#14092) rides this same route with NEITHER: the
   // platform performs the write from the declaration, so there is no handler
   // to bind — and the block below refuses a `body`/`target` beside it.
-  if (data.type === 'script' && data.operation !== 'update' && !data.body && !data.target) {
+  if (data.type === 'script' && data.operation !== 'update' && !data.body && !data.target && !data.handler) {
     return false;
   }
   return true;
 }, {
   message:
-    "A 'script' action requires either an inline `body` (sandboxed L1/L2 handler) or a `target` (a registered bundle function name).",
+    "A 'script' action requires either an inline `body` (sandboxed L1/L2 handler) or a `target` (a registered bundle function name). "
+    + 'In code it takes a `handler` too: a function that a file in `logic/` exports, with `capabilities` beside it.',
   path: ['body'],
 }).refine((data) => {
   // The mirror image of the rule above: a `body` on a NON-script action never
@@ -3541,6 +3661,9 @@ export const ActionSchema = lazySchema(() => actionObject().refine((data) => {
   .superRefine(refuseUndeclaredLiteralActionRefusalCode)
   .superRefine(refuseUndeclaredLiteralActionTextKey)
   .superRefine(refusePreflightContradictions)
+  // [#13718] The function form of the script: what may stand beside it.
+  .superRefine(refuseHandlerFunctionContradictions('action'))
+  .superRefine(refuseHandlerOffScriptRoute)
   // Grade gate first, feature gate last: `requiresFeature` composes onto
   // whatever `visible` it finds, so this order keeps `features.*` the final
   // term — the convention the platform-objects feature-gate guard reads. One
@@ -3709,8 +3832,29 @@ export const InlineActionSchema = lazySchema(() => z.preprocess(
     DOUBLED_POST_SUCCESS_NAVIGATION_REFUSAL,
   ).superRefine(refuseUnopenableUrlTarget(
     "An inline `type: 'url'` action's `target` (or its legacy spelling `to`)",
-  )).superRefine(refuseMisspeltBrowserTimeZoneHole("An inline action's `target`")),
+  )).superRefine(refuseMisspeltBrowserTimeZoneHole("An inline action's `target`"))
+    .superRefine((data, ctx) => {
+      // [#40212 L2 S3] `checkAsCaller` governs the server's read of a REGISTERED
+      // action's declared params; an inline action's own param list never reaches
+      // that door (the runner posts a registered action by name, or an `api` call
+      // to its target), so the key would parse here and change nothing.
+      (Array.isArray(data.params) ? data.params : []).forEach((p, i) => {
+        if (p && (p as { checkAsCaller?: unknown }).checkAsCaller !== undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['params', i, 'checkAsCaller'],
+            message: INLINE_CHECK_AS_CALLER_REFUSAL,
+          });
+        }
+      });
+    }),
 ));
+
+/** [#40212 L2 S3] The refusal of `checkAsCaller` on an inline action's param. */
+const INLINE_CHECK_AS_CALLER_REFUSAL =
+  'An inline action\'s param cannot declare "checkAsCaller": the key governs the server\'s caller-scope read of a '
+  + 'REGISTERED action\'s declared params, and an inline action\'s own param list never reaches that door. Drop the key, '
+  + 'or register the action and declare it there.';
 
 /**
  * An inline action as an author writes it: the INPUT type of the object {@link InlineActionSchema}

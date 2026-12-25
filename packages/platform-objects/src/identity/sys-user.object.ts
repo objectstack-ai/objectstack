@@ -686,7 +686,7 @@ export const SysUser = ObjectSchema.create({
           type: 'email',
           label: 'Manager Email',
           required: false,
-          helpText: "Optional. The email address of this person's manager, a user of this environment.",
+          helpText: "Optional. The email address of this person's manager, a user of this system.",
         },
       ],
       refreshAfter: true,

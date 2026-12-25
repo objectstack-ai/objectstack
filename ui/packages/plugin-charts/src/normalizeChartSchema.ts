@@ -7,7 +7,7 @@
  */
 
 import { pickLocalized } from '@object-ui/i18n';
-import { formatMeasure, isIntegerAggregate } from '@object-ui/core';
+import { formatMeasure, isIntegerAggregate, keepCurrencySymbolOrder, optionalDecimals } from '@object-ui/core';
 import type { ObjectChartSchema } from '@object-ui/types';
 
 /**
@@ -957,6 +957,9 @@ export function effectiveChartFamily<T extends DeclaredChartFamily | undefined>(
  * as authored, and only a pattern too coarse for the step (`'0%'` over a
  * 0.85-point step) prints the further digits the step needs. Omitted (the
  * category axis, scatter's measure axis), the pattern alone decides.
+ *
+ * Decimals in brackets (`'0.[00]%'`) print only where the tick has them, by
+ * the rule a measure's cell reads (`optionalDecimals`, `@object-ui/core`).
  */
 export function formatterFor(
   format: string | undefined,
@@ -967,7 +970,8 @@ export function formatterFor(
   const isPercent = format.includes('%');
   const currencyMatch = /^([$£€¥₹])/.exec(format);
   const grouped = format.includes(',');
-  const decimals = /\.(0+)/.exec(format)?.[1].length ?? 0;
+  const optional = optionalDecimals(format);
+  const decimals = optional?.max ?? /\.(0+)/.exec(format)?.[1].length ?? 0;
   const CURRENCY_BY_SYMBOL: Record<string, string> = {
     $: 'USD', '£': 'GBP', '€': 'EUR', '¥': 'CNY', '₹': 'INR',
   };
@@ -978,7 +982,7 @@ export function formatterFor(
   // places fewer than the fraction it plots.
   const stepPlaces = tickExponent === undefined ? 0 : Math.max(0, -tickExponent - (isPercent ? 2 : 0));
   const opts: Intl.NumberFormatOptions = {
-    minimumFractionDigits: decimals,
+    minimumFractionDigits: optional?.min ?? decimals,
     maximumFractionDigits: Math.min(MAX_FRACTION_DIGITS, Math.max(decimals, stepPlaces)),
     useGrouping: grouped,
   };
@@ -1150,7 +1154,7 @@ export function compactTickFormatter(locale: string, tickExponent?: number, curr
       ? { ...opts, style: 'currency', currency, minimumFractionDigits: 0 }
       : undefined;
     try {
-      return new Intl.NumberFormat(locale, money ?? opts).format(num);
+      return keepCurrencySymbolOrder(new Intl.NumberFormat(locale, money ?? opts).format(num));
     } catch {
       if (money) {
         try {
@@ -1202,14 +1206,18 @@ export function measureTickFormatter(
   if (!format?.includes('%')) return undefined;
   const scale = measure.percentScale ?? 'fraction';
   // `formatMeasure`'s own count of the pattern's places.
-  const patternPlaces = format.split('.')[1]?.match(/0/g)?.length ?? 0;
+  const optional = optionalDecimals(format);
+  const patternPlaces = optional?.max ?? format.split('.')[1]?.match(/0/g)?.length ?? 0;
   const stepPlaces = tickExponent === undefined
     ? 0
     : Math.max(0, -tickExponent - (scale === 'fraction' ? 2 : 0));
   const places = Math.min(MAX_FRACTION_DIGITS, Math.max(patternPlaces, stepPlaces));
   // The measure's pattern at the places the step needs: `formatMeasure` reads
-  // a pattern's places and its `%`, and groups on its own.
-  const pattern = `0${places > 0 ? `.${'0'.repeat(places)}` : ''}%`;
+  // a pattern's places and its `%`, and groups on its own. Optional places stay
+  // optional, so a `0.[00]%` axis prints `5%`, never `5.00%`.
+  const fixedPlaces = Math.min(places, optional?.min ?? places);
+  const optionalPlaces = places > fixedPlaces ? `[${'0'.repeat(places - fixedPlaces)}]` : '';
+  const pattern = `0${places > 0 ? `.${'0'.repeat(fixedPlaces)}${optionalPlaces}` : ''}%`;
   return (value: any): string => {
     if (value == null || value === '') return '';
     const num = typeof value === 'number' ? value : Number(value);

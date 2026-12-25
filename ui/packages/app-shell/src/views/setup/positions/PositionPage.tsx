@@ -29,7 +29,8 @@ import {
 import { ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
-import { fill, positionsCopy, sentenceGap, usePositionsCopy } from './positionsCopy.js';
+import { sentenceGap, usePositionsCopy, type PositionsTableKey } from './positionsCopy.js';
+import type { WordValues } from './setupAccessWords.js';
 import {
   holderCountOf,
   isBuiltinIdentityPosition,
@@ -63,6 +64,7 @@ import { MEMBER_OBJECT, MEMBER_PAGE_SIZE, MEMBER_POSITION_FIELD, memberRowsOf, t
 import { deletePosition, draftUnreadableSentence, refusalSentence, restoreAppDefault } from './positionWrites.js';
 import { overviewReturnOf } from './overviewReturn.js';
 import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
+import { HeaderAssistantGroup } from '../HeaderAssistantGroup.js';
 import { UpgradeNoticeBanner } from '../upgradeNotices/UpgradeNoticeBanner.js';
 
 function introOf(
@@ -71,7 +73,7 @@ function introOf(
   canWrite: boolean,
   c: ReturnType<typeof usePositionsCopy>['c'],
   adjustable = false,
-): string {
+): React.ReactNode {
   if (isEveryone(position.name)) return c('page.intro.everyone');
   if (isGuest(position.name)) return c('page.intro.guest');
   // Held through derived standing, so nobody here decides who holds it.
@@ -97,7 +99,13 @@ function introOf(
         : c(canWrite ? 'page.intro.own' : 'page.intro.ownReadOnly');
   // A description's closing full stop is dropped: the intro follows it after a dot.
   const description = typeof position.description === 'string' ? position.description.trim().replace(/[。.]+$/u, '') : '';
-  return description ? `${description} · ${intro}` : intro;
+  if (!description) return intro;
+  // The app wrote it, in its own language: its direction is its own, not the page's.
+  return (
+    <>
+      <span dir="auto">{description}</span> · {intro}
+    </>
+  );
 }
 
 /**
@@ -118,15 +126,14 @@ export function joinSentences(locale: string, sentences: readonly string[]): str
  * back, and who it reaches (`people` null when the count is unknown).
  */
 export function restoreConfirmBody(
-  locale: string,
+  { locale, c }: { locale: string; c: (key: PositionsTableKey, values?: WordValues) => string },
   { added, removed, people }: { added: number; removed: number; people: number | null },
 ): string {
-  const t = positionsCopy(locale);
-  const who = people === null ? t['remove.whoUnknown'] : fill(t['remove.whoCount'], { n: people });
+  const who = people === null ? c('remove.whoUnknown') : c('remove.whoCount', { count: people });
   return joinSentences(locale, [
-    added > 0 ? fill(t['restore.dropAdded'], { n: added }) : '',
-    removed > 0 ? fill(t['restore.bringBack'], { n: removed }) : '',
-    fill(t['restore.effect'], { who }),
+    added > 0 ? c('restore.dropAdded', { count: added }) : '',
+    removed > 0 ? c('restore.bringBack', { count: removed }) : '',
+    c('restore.effect', { who }),
   ]);
 }
 
@@ -221,6 +228,7 @@ export function PositionPage(): React.ReactElement {
             </Link>
             <span className="text-muted-foreground"> /</span>
           </nav>
+          <HeaderAssistantGroup className="ms-auto shrink-0" />
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <h1 className="text-lg font-semibold" data-testid="position-page-title">
@@ -230,11 +238,11 @@ export function PositionPage(): React.ReactElement {
           {adjusted && <AdjustedBadge />}
           {count !== null && (
             <span className="text-sm text-muted-foreground" data-testid="position-page-people">
-              {c('page.people', { n: count })}
+              {c('page.people', { count })}
             </span>
           )}
           {showMore && (
-            <div className="ml-auto flex items-center gap-1.5">
+            <div className="ms-auto flex items-center gap-1.5">
               {editable && (
                 <Button size="sm" variant="outline" onClick={() => setEditing(true)} data-testid="position-edit">
                   {c('page.edit')}
@@ -244,7 +252,7 @@ export function PositionPage(): React.ReactElement {
                 <DropdownMenuTrigger asChild>
                   <Button size="sm" variant="outline" data-testid="position-more">
                     {c('page.more')}
-                    <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                    <ChevronDown className="ms-1 h-3.5 w-3.5" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
@@ -323,7 +331,7 @@ export function PositionPage(): React.ReactElement {
         <ConfirmWriteDialog
           testId="position-restore-confirm"
           title={c('restore.title', { position: label, app: adjust.app })}
-          body={restoreConfirmBody(locale, {
+          body={restoreConfirmBody({ locale, c }, {
             added: adjustment.addedSets.length,
             removed: adjustment.removedSets.length,
             people: count,
@@ -377,9 +385,13 @@ export function PositionPage(): React.ReactElement {
         <HeldDeleteDialog
           testId="position-delete-confirm"
           title={c('delete.title', { position: label })}
-          body={c('delete.body', {
-            who: count === null ? c('delete.whoUnknown') : c('delete.whoCount', { n: count }),
-          })}
+          body={
+            count === null
+              ? c('delete.body', { who: c('delete.whoUnknown') })
+              : count === 0
+                ? c('delete.bodyNobody')
+                : c('delete.body', { who: c('delete.whoCount', { count }) })
+          }
           confirm={c('delete.confirm')}
           object={MEMBER_OBJECT}
           readRows={async (source, where) => {

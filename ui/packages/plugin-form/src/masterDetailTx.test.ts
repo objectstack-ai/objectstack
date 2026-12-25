@@ -144,6 +144,23 @@ describe('masterDetailTx — pure helpers', () => {
     expect(sumRows(undefined as any, 'amount')).toBe(0);
   });
 
+  // A field with two decimals refuses a total that carries what binary addition
+  // left behind, and the whole save with it (objectstack#45063).
+  it.each([
+    ['the three amounts of the card', [71.05, 720, 1451851.84], 1452642.89],
+    ['0.1 and 0.2', [0.1, 0.2], 0.3],
+    ['a negative amount', [0.3, -0.1], 0.2],
+    ['amounts of different scales', [4.35, 2.125, 0.1], 6.575],
+    ['an amount in exponent form', [1e-7, 0.7, 0.1], 0.8000001],
+    ['amounts given as text', ['71.05', '720', '1451851.84'], 1452642.89],
+  ])('sumRows adds %s exactly', (_name, amounts, total) => {
+    expect(sumRows(amounts.map((amount) => ({ amount })), 'amount')).toBe(total);
+  });
+
+  it('sumRows keeps the decimals an amount has: it does not round them away', () => {
+    expect(sumRows([{ amount: 1.005 }, { amount: 2 }], 'amount')).toBe(3.005);
+  });
+
   it('sumRows skips a seeded line nobody edited, as the save does', () => {
     // Two seeded `initialRows` lines still on a non-zero default amount and one
     // edited line: only the edited line is saved, so only it counts.
@@ -239,5 +256,77 @@ describe('child payload sanitize (childSchema supplied)', () => {
     }]);
     // No schema → the computed columns pass through unchanged (prior behavior).
     expect(ops[1].data).toMatchObject({ line_total: 20, note_calc: 'x' });
+  });
+});
+
+describe('a line leaves out the fields this person may not write (objectstack#44719)', () => {
+  /** `editable: false` fields answer both questions; any other follows the object grant of the question. */
+  const person = (denied: string[], grant = { create: true, write: true }) => ({
+    isLoaded: true,
+    checkField: (_object: string, field: string, action: 'read' | 'write' | 'create') =>
+      action === 'read' || (!denied.includes(field) && grant[action]),
+  });
+  const line = (over: Record<string, unknown>) => ({
+    childObject: 'order_line',
+    relationshipField: 'order',
+    childSchema: {
+      fields: {
+        order: { type: 'master_detail' },
+        item: { type: 'text' },
+        discount: { type: 'number' },
+        grade: { type: 'text' },
+      },
+    },
+    rows: [{ item: 'A', discount: null, grade: 'std' }],
+    original: [],
+    perms: person(['discount', 'grade']),
+    ...over,
+  });
+
+  it('a new line names neither the empty cell nor the default, on a create and on an edit', () => {
+    expect(buildMasterDetailBatch('order', {}, [line({})])[1].data).toEqual({ item: 'A', order: { $ref: 0 } });
+    expect(buildMasterDetailEditBatch('order', 'o1', null, [line({})])[0].data).toEqual({ item: 'A', order: 'o1' });
+  });
+
+  it('without a child schema too', () => {
+    expect(buildMasterDetailEditBatch('order', 'o1', null, [line({ childSchema: null })])[0].data).toEqual({ item: 'A', order: 'o1' });
+  });
+
+  it('keeps the parent link of a new line whose link field the person may not write', () => {
+    const detail = line({ perms: person(['order']) });
+    expect(buildMasterDetailBatch('order', {}, [detail])[1].data).toMatchObject({ order: { $ref: 0 } });
+    expect(buildMasterDetailEditBatch('order', 'o1', null, [detail])[0].data).toMatchObject({ order: 'o1' });
+  });
+
+  it('a stored line sends its change without the field, and nothing when only that field moved', () => {
+    const original = [
+      { id: 'l1', order: 'o1', item: 'A', discount: 1 },
+      { id: 'l2', order: 'o1', item: 'B', discount: 1 },
+    ];
+    const rows = [{ ...original[0], item: 'A2', discount: 2 }, { ...original[1], discount: 2 }];
+    expect(buildMasterDetailEditBatch('order', 'o1', null, [line({ rows, original })])).toEqual([
+      { object: 'order_line', action: 'update', id: 'l1', data: { item: 'A2' } },
+    ]);
+  });
+
+  it('asks the create question of a new line and the edit question of a stored one', () => {
+    const original = [{ id: 'l1', order: 'o1', item: 'A' }];
+    const rows = [{ ...original[0], item: 'A2' }, { item: 'New' }];
+    const ops = (grant: { create: boolean; write: boolean }) =>
+      buildMasterDetailEditBatch('order', 'o1', null, [line({ rows, original, perms: person([], grant) })]);
+    expect(ops({ create: true, write: false })).toEqual([
+      { object: 'order_line', action: 'create', data: { item: 'New', order: 'o1' } },
+    ]);
+    expect(ops({ create: false, write: true })).toEqual([
+      { object: 'order_line', action: 'create', data: { order: 'o1' } },
+      { object: 'order_line', action: 'update', id: 'l1', data: { item: 'A2' } },
+    ]);
+  });
+
+  it('CONTROL: with nobody to ask, every column is sent as before', () => {
+    const whole = { item: 'A', discount: null, grade: 'std', order: 'o1' };
+    for (const perms of [undefined, null, { ...person(['discount']), isLoaded: false }]) {
+      expect(buildMasterDetailEditBatch('order', 'o1', null, [line({ perms })])[0].data).toEqual(whole);
+    }
   });
 });

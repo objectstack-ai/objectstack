@@ -1541,7 +1541,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo"
       },
       "sort.order": {
-        label: "Dirección"
+        label: "Dirección",
+        options: {
+          asc: "Ascendente",
+          desc: "Descendente"
+        }
       },
       searchableFields: {
         label: "Campos buscables",
@@ -1765,7 +1769,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       interface: {
         label: "Interface (páginas de lista)",
-        description: "Modo Interface (paridad con Airtable): la página define directamente su propia superficie de datos — columnas, filtros, visualizaciones y barra de herramientas — sin heredar de una vista aparte."
+        description: "Modo Interface: la página define directamente su propia superficie de datos — columnas, filtros, visualizaciones y barra de herramientas — sin heredar de una vista aparte."
       },
       advanced: {
         label: "Avanzado",
@@ -1870,7 +1874,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo"
       },
       "interfaceConfig.sort.order": {
-        label: "Dirección"
+        label: "Dirección",
+        options: {
+          asc: "Ascendente",
+          desc: "Descendente"
+        }
       },
       "interfaceConfig.levels": {
         label: "Niveles",
@@ -2030,6 +2038,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "widgets.description": {
         label: "Descripción"
+      },
+      "widgets.emptyState": {
+        label: "Estado vacío",
+        helpText: "Lo que dice una lista o un gráfico cuando no tiene filas: un título, un mensaje, un icono y un enlace. Déjelo vacío para usar el texto estándar. Un widget que muestra un solo número no lo admite."
       },
       "widgets.type": {
         label: "Tipo de visualización"
@@ -2955,7 +2967,15 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Ordenar por"
       },
       "order.direction": {
-        label: "Dirección"
+        label: "Dirección",
+        options: {
+          asc: "Ascendente",
+          desc: "Descendente"
+        }
+      },
+      hideZeroRows: {
+        label: "Ocultar filas en cero",
+        helpText: "Omite las filas cuyos números son todos 0. Los totales no cambian."
       },
       drilldown: {
         label: "Desglose",
@@ -2995,6 +3015,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "Orden"
+      },
+      "blocks.hideZeroRows": {
+        label: "Ocultar filas en cero",
+        helpText: "Omite las filas de este bloque cuyos números son todos 0. Los totales no cambian."
       },
       runtimeFilter: {
         label: "Filtro en tiempo de ejecución",
@@ -3717,13 +3741,13 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     },
     fields: {
-      name: {
-        label: "Nombre",
-        helpText: "Identificador único (snake_case)"
-      },
       label: {
         label: "Etiqueta",
         helpText: "Nombre mostrado (p. ej., \"Sales Assistant\")"
+      },
+      name: {
+        label: "Nombre",
+        helpText: "Identificador único (snake_case)"
       },
       role: {
         label: "Rol del agente",
@@ -3796,7 +3820,20 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       trigger: {
         label: "Disparador",
-        helpText: "Cuándo se ejecuta el agente en segundo plano: al crear (create), actualizar (update) o cualquiera de los dos (write) un registro del objeto de escritura, si se cumple la condición CEL opcional sobre record y previous. Requiere un destino de escritura. Una edición que solo cambia el campo de escritura nunca inicia una ejecución. Solo funciona donde la implantación ofrece un ejecutor en segundo plano."
+        helpText: "Cuándo se ejecuta el agente en segundo plano. Requiere un destino de escritura. Una edición que solo cambia los campos de escritura nunca inicia una ejecución. Solo funciona donde la implantación ofrece un ejecutor en segundo plano."
+      },
+      "trigger.on": {
+        label: "Ejecutar cuando",
+        helpText: "El cambio en un registro del objeto de escritura que inicia una ejecución.",
+        options: {
+          create: "Se crea un registro",
+          update: "Se actualiza un registro",
+          write: "Se crea o actualiza un registro"
+        }
+      },
+      "trigger.condition": {
+        label: "Condición",
+        helpText: "Opcional. Una expresión CEL que debe ser verdadera para que se inicie una ejecución: record es el registro tal como se guardó, previous es el registro antes del cambio (p. ej., record.status == 'open'). Déjalo vacío para ejecutar en cada cambio de ese tipo."
       },
       guardrails: {
         label: "Reglas de protección",

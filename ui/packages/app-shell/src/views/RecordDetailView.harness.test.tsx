@@ -47,24 +47,29 @@
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import { render, waitFor, cleanup, screen, act, fireEvent, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, BrowserRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 // The view loads these lazily: the first load is paid while the file is
 // collected, never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
+// The enlarged related list draws its rows with `object-grid`, which registers
+// on this load. Loaded inside one block, the block's restore would take the
+// registration off for every block after it.
+import '@object-ui/plugin-grid';
 import { RelatedCountStore } from '@object-ui/components';
 import { ComponentRegistry } from '@object-ui/core';
+import { UploadProvider, type UploadAdapter } from '@object-ui/fields';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { PermissionProvider, MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
-import { AdapterCtx, MetadataCtx } from '@object-ui/react';
+import { AdapterCtx, MetadataCtx, SchemaRendererProvider } from '@object-ui/react';
 import { PageSchema as SpecPageSchema } from '@objectstack/spec/ui';
 import { appSegmentOf } from '../console/home/appLastOpened';
 import { recentItemObject } from '../console/home/recentItemTypeLabel';
 import { NavigationProvider, useNavigationContext } from '../context/NavigationContext';
 import { RecentItemsProvider, useRecentItems, type RecentItem } from '../context/RecentItemsProvider';
 import { RecordDetailView } from './RecordDetailView';
-import { usePalettePageActions } from '../chrome/palettePageActions';
+import { useDrawnActions, useTopRecordScope } from '../chrome/recordScopes';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 
@@ -93,7 +98,11 @@ vi.mock('sonner', () => ({
 }));
 
 vi.mock('./ActionConfirmDialog', () => ({ ActionConfirmDialog: () => null }));
-vi.mock('./ActionParamDialog', () => ({ ActionParamDialog: () => null }));
+/** The param dialog's live state, for a block that answers it (`paramDialog.state.run`). */
+const paramDialog = vi.hoisted(() => ({ state: null as any }));
+vi.mock('./ActionParamDialog', () => ({
+  ActionParamDialog: ({ state }: { state: unknown }) => { paramDialog.state = state; return null; },
+}));
 vi.mock('./ActionResultDialog', () => ({ ActionResultDialog: () => null }));
 vi.mock('./FlowRunner', () => ({ FlowRunner: () => null }));
 vi.mock('./MetadataInspector', () => ({
@@ -3131,16 +3140,22 @@ describe('RecordDetailView.recordEditState-35599', () => {
   const RECORD_ID = 'q-1';
   const fk = { type: 'master_detail', reference: PARENT, label: 'Quote' };
 
-  /** `closedStates`: the quote declares a `status` select and closes on the values listed (ADR-0162 D1). */
-  const objectsWith = ({ lineEnable, closedStates }: { lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]> } = {}) => [
+  /**
+   * `closedStates`: the quote declares a `status` select and closes on the values listed (ADR-0162 D1).
+   * `files`: the quote and its line each carry a file field.
+   * `submit`: the quote declares an action of the app in its header.
+   */
+  const objectsWith = ({ lineEnable, closedStates, files, submit }: { lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]>; files?: boolean; submit?: boolean } = {}) => [
     {
       name: PARENT,
       label: 'Quote',
+      ...(submit ? { actions: [{ name: 'submit_quote', label: 'Submit', type: 'api', target: '/api/v1/quotes/submit', locations: ['record_page'] }] } : {}),
       pluralLabel: 'Quotes',
       fields: {
         id: { type: 'text', label: 'Id', group: 'basic' },
         name: { type: 'text', label: 'Name', group: 'basic' },
         summary: { type: 'text', label: 'Summary', group: 'basic' },
+        ...(files ? { signed_copy: { type: 'file', label: 'Signed copy', group: 'basic' } } : {}),
         ...(closedStates
           ? {
               status: {
@@ -3170,7 +3185,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
       label: 'Line',
       pluralLabel: 'Lines',
       ...(lineEnable ? { enable: lineEnable } : {}),
-      fields: { id: { type: 'text', label: 'Id' }, product: { type: 'text', label: 'Product' }, quantity: { type: 'number', label: 'Quantity' }, quote: fk },
+      fields: { id: { type: 'text', label: 'Id' }, product: { type: 'text', label: 'Product' }, quantity: { type: 'number', label: 'Quantity' }, ...(files ? { receipt: { type: 'file', label: 'Receipt' } } : {}), quote: fk },
     },
     {
       name: 'showcase_task',
@@ -3196,9 +3211,10 @@ describe('RecordDetailView.recordEditState-35599', () => {
 
   /**
    * `i18n`: under the real English provider, so a notice reads as the pack writes it.
+   * `record`: more values on the record as it is read. `upload`: the adapter a picked file goes through.
    * `versions`: the record and every line are served with this `updated_at`, read at each answer.
    */
-  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean; versions?: { record: string; line: string } } = {}) {
+  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean; versions?: { record: string; line: string }; upload?: UploadAdapter; record?: Record<string, unknown> } = {}) {
     const lineVersion = () => (opts.versions ? { updated_at: opts.versions.line } : {});
     const recordVersion = () => (opts.versions ? { updated_at: opts.versions.record } : {});
     const metadata = {
@@ -3212,7 +3228,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
         return { data, total: data.length };
       }),
       create: vi.fn(async (_o: string, row: unknown) => row),
-      findOne: vi.fn(async (_o: string, recordId: string) => ({ id: recordId, name: `Quote ${recordId}`, summary: 'First', status: 'draft', ...recordVersion() })),
+      findOne: vi.fn(async (_o: string, recordId: string) => ({ id: recordId, name: `Quote ${recordId}`, summary: 'First', status: 'draft', ...opts.record, ...recordVersion() })),
       update: vi.fn(async () => ({})),
       delete: vi.fn(async () => ({})),
       getObjectSchema: vi.fn(async (o: string) => objects.find((d) => d.name === o) ?? null),
@@ -3237,7 +3253,9 @@ describe('RecordDetailView.recordEditState-35599', () => {
     const view = render(
       opts.i18n
         ? <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>{page}</I18nProvider>
-        : page,
+        : opts.upload
+          ? <UploadProvider adapter={opts.upload}>{page}</UploadProvider>
+          : page,
     );
     return { ...view, dataSource, onEdit };
   }
@@ -3460,6 +3478,30 @@ describe('RecordDetailView.recordEditState-35599', () => {
     expect(ops[0]).toEqual({ object: PARENT, action: 'update', id: RECORD_ID, data: { summary: 'Second', status: 'sent' } });
   });
 
+  it('a save the starting environment did not execute keeps every edit and says it was not submitted (#43218)', async () => {
+    const view = renderPage(objectsWith());
+    await enterEditState(view);
+    const starting = { httpStatus: 503, retryable: true, retryAfterSeconds: 15 };
+    view.dataSource.batchTransaction
+      .mockRejectedValueOnce(Object.assign(new Error('The environment is starting.'), starting))
+      .mockRejectedValueOnce(Object.assign(new Error('Service Unavailable'), { httpStatus: 503 }));
+    editEverything(view.container);
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    const line = () => view.container.querySelector('[data-record-edit-error]');
+    await waitFor(() => expect(line()).not.toBeNull(), { timeout: 5000 });
+    expect(line()!.textContent).toContain('this save was not submitted');
+    expect(line()!.className).toContain('bg-warning-subtle');
+    expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+    const lines = editor(view.container, 'showcase_line.quote')!;
+    expect(cells(lines, 'Quantity')[0].value).toBe('5');
+    expect(cells(lines, 'Product').map((i) => i.value)).toContain('Crate');
+
+    // CONTROL: the same Save met by a bare 503 is a failure, in its own words.
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(line()?.textContent).toBe('Service Unavailable'), { timeout: 5000 });
+    expect(line()!.className).toContain('text-destructive');
+  });
+
   it('a refused batch keeps every edit and places the reason on its line; Cancel then restores', async () => {
     const view = renderPage(objectsWith());
     await enterEditState(view);
@@ -3544,6 +3586,273 @@ describe('RecordDetailView.recordEditState-35599', () => {
     // The record was served without a version, so the update carries none.
     expect(view.dataSource.update.mock.calls[0]).toEqual([PARENT, RECORD_ID, { summary: 'Second' }, undefined]);
     expect(view.dataSource.batchTransaction).not.toHaveBeenCalled();
+  });
+
+  /**
+   * objectstack#44729 — a file still uploading is in neither the draft nor the
+   * table, so a Save then wrote without it, or found nothing to write and
+   * closed the edit state. Only the upload transport is faked.
+   */
+  describe('a Save while a file is uploading (objectstack#44729)', () => {
+    function deferredUpload() {
+      let settle!: () => void;
+      const gate = new Promise<void>((r) => { settle = r; });
+      const adapter: UploadAdapter = {
+        name: 'deferred',
+        upload: async (f) => {
+          await gate;
+          return { url: 'https://cdn.example/x', name: (f as File).name, size: f.size, mimeType: f.type, meta: { fileId: 'file_123' } };
+        },
+      };
+      return { adapter, settle: () => act(async () => settle()) };
+    }
+    const pickInto = (input: Element) => act(async () => {
+      fireEvent.change(input, { target: { files: [new File(['x'], 'signed.pdf', { type: 'application/pdf' })] } });
+    });
+    const recordFile = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('[data-detail-field="signed_copy"] input[type="file"]'))[0] ?? null;
+    const lineFile = (container: HTMLElement) =>
+      editor(container, 'showcase_line.quote')?.querySelector('input[type="file"]') ?? null;
+    const headerSaves = () => Array.from(document.querySelectorAll('button'))
+      .filter((b) => ['Save', 'Uploading…'].includes((b.textContent ?? '').trim()));
+
+    const uploadNotices = () => screen.queryAllByTestId('upload-in-flight-notice');
+
+    async function heldThenSaved(view: ReturnType<typeof renderPage>, settle: () => Promise<void>) {
+      const { batchTransaction, update } = view.dataSource;
+      const held = headerSaves();
+      expect(held).toHaveLength(1);
+      fireEvent.click(held[0]);
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing was written
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+      expect(batchTransaction).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      // Still in the edit state, its Save off, and the reason readable on the page.
+      expect(editor(view.container, 'showcase_line.quote')).not.toBeNull();
+      expect(held[0]).toBeDisabled();
+      expect(held[0]).toHaveTextContent('Uploading…');
+      expect(held[0].querySelector('.animate-spin')).not.toBeNull();
+      const notices = uploadNotices();
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toHaveTextContent('Wait for the upload to finish before saving.');
+      // It reads beside that Save, before the group's buttons, and no panel covers the page.
+      const group = held[0].closest('[role="toolbar"]')!;
+      expect(group.firstElementChild).toContainElement(notices[0]);
+      expect(document.querySelector('[data-record-edit-state]')).toBeNull();
+      await settle();
+      await waitFor(() => expect(headerButton('Save')).toBeEnabled());
+      expect(uploadNotices()).toHaveLength(0);
+      await act(async () => { fireEvent.click(headerButton('Save')!); });
+      await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
+      return batchTransaction.mock.calls[0][0] as Array<Record<string, any>>;
+    }
+
+    it('waits for the record\'s file, then writes its id', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      await enterEditState(view);
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      const ops = await heldThenSaved(view, settle);
+      expect(ops).toEqual([{ object: PARENT, action: 'update', id: RECORD_ID, data: { signed_copy: 'file_123' } }]);
+    });
+
+    it('waits for the file of a line, then writes its id on that line', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      await enterEditState(view);
+      await pickInto(lineFile(view.container)!);
+      const ops = await heldThenSaved(view, settle);
+      expect(ops).toEqual([{ object: 'showcase_line', action: 'update', id: 'l1', data: { receipt: 'file_123' } }]);
+    });
+
+    it('on a phone, the reason is a line of the bottom bar, above its two buttons', async () => {
+      vi.stubGlobal('innerWidth', 390);
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      const more = () => document.querySelector('[data-record-phone-more] button[aria-label="More actions"]');
+      await waitFor(() => expect(more()).not.toBeNull(), { timeout: 5000 });
+      fireEvent.keyDown(more()!, { key: 'Enter' });
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      const bar = document.querySelector('[data-record-action-bar]')!;
+      const notices = uploadNotices();
+      expect(notices).toHaveLength(1);
+      const line = Array.from(bar.children).find((el) => el.contains(notices[0]))!;
+      expect(line).toHaveClass('order-first');
+      expect(within(bar.querySelector('[role="toolbar"]') as HTMLElement).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Uploading…']);
+      expect(document.querySelector('[data-record-edit-state]')).toBeNull();
+      await settle();
+      await waitFor(() => expect(headerButton('Save')).toBeEnabled());
+      expect(uploadNotices()).toHaveLength(0);
+    });
+
+    it('Edit pressed over a field whose file is uploading in place keeps that editor and its file', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter, record: { signed_copy: 'file_old' } });
+      const pencil = () => view.container.querySelector('[data-detail-field="signed_copy"] button[aria-label="Click to edit"]') as HTMLElement | null;
+      await waitFor(() => expect(pencil()).not.toBeNull(), { timeout: 5000 });
+      fireEvent.click(pencil()!);
+      const inPlace = () => document.querySelector('[data-field-in-place-editor="signed_copy"]') as HTMLElement | null;
+      await waitFor(() => expect(inPlace()?.querySelector('input[type="file"]')).toBeTruthy(), { timeout: 5000 });
+      await pickInto(inPlace()!.querySelector('input[type="file"]')!);
+      await act(async () => { pressHeader('Edit'); });
+      expect(inPlace()).toHaveTextContent('Wait for the upload to finish before saving.');
+      // That editor's notice is the only one; Edit gives its own reason on itself.
+      expect(uploadNotices()).toHaveLength(1);
+      expect(headerButton('Edit')).toBeDisabled();
+      expect(headerButton('Edit')).toHaveAccessibleDescription('A file is still uploading. You can edit when it finishes.');
+      expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+      await settle();
+      await act(async () => { pressHeader('Edit'); });
+      await waitFor(() => expect(view.dataSource.update).toHaveBeenCalledTimes(1), { timeout: 5000 });
+      expect(view.dataSource.update.mock.calls[0].slice(0, 3)).toEqual([PARENT, RECORD_ID, { signed_copy: 'file_123' }]);
+    });
+
+    const EDIT_WAITS = 'A file is still uploading. You can edit when it finishes.';
+
+    it('after Cancel, Edit is off and the header says why until that upload ends', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      await enterEditState(view);
+      fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+
+      const edit = headerButton('Edit')!;
+      expect(edit).toBeDisabled();
+      expect(edit).toHaveAccessibleDescription(EDIT_WAITS);
+      const notices = uploadNotices();
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toHaveTextContent(EDIT_WAITS);
+      expect(edit.closest('[role="toolbar"]')!.firstElementChild).toContainElement(notices[0]);
+      await act(async () => { pressHeader('Edit'); });
+      expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+
+      await settle();
+      await waitFor(() => expect(headerButton('Edit')).toBeEnabled());
+      expect(uploadNotices()).toHaveLength(0);
+      await enterEditState(view);
+      // What was typed before Cancel is gone: the input reads the stored value.
+      expect(summaryInput(view.container)).not.toBeNull();
+      expect(view.dataSource.batchTransaction).not.toHaveBeenCalled();
+      expect(view.dataSource.update).not.toHaveBeenCalled();
+    });
+
+    it('after Cancel on a phone, Edit in the menu is off and carries the reason', async () => {
+      vi.stubGlobal('innerWidth', 390);
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      const more = () => document.querySelector('[data-record-phone-more] button[aria-label="More actions"]');
+      const openMenu = async () => {
+        await waitFor(() => expect(more()).not.toBeNull(), { timeout: 5000 });
+        fireEvent.keyDown(more()!, { key: 'Enter' });
+        return screen.findByRole('menuitem', { name: 'Edit' });
+      };
+      fireEvent.click(await openMenu());
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+
+      const held = await openMenu();
+      expect(held).toHaveAttribute('aria-disabled', 'true');
+      expect(within(held).getByText(EDIT_WAITS)).toBeVisible();
+      fireEvent.click(held);
+      expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+
+      await settle();
+      await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Edit' })).not.toHaveAttribute('aria-disabled'));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      await waitFor(() => expect(editor(view.container, 'showcase_line.quote')).not.toBeNull(), { timeout: 5000 });
+    });
+
+    // The app's own actions wait for unsaved changes and for a save (objectstack#44855),
+    // Save and Edit for the upload: each held button gives its own reason, and the page
+    // says one sentence beside the group.
+    describe('beside an action of the app (objectstack#44855)', () => {
+      const SAVE_WAITS = 'Wait for the upload to finish before saving.';
+      const submitted = () =>
+        vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(`/actions/${PARENT}/submit_quote`)).length;
+
+      /** In the edit state with one field changed and the record's file uploading. */
+      async function changedAndUploading(view: ReturnType<typeof renderPage>) {
+        await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+        fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+        await pickInto(recordFile(view.container)!);
+      }
+
+      it('changes and an upload hold the action and Save, each for its own reason; the save then holds both as saving', async () => {
+        const { adapter, settle } = deferredUpload();
+        const view = renderPage(objectsWith({ files: true, submit: true }), { upload: adapter });
+        await enterEditState(view);
+        await changedAndUploading(view);
+
+        expect(headerButton('Uploading…')).toBeDisabled();
+        expect(headerButton('Submit')).toBeDisabled();
+        expect(headerButton('Submit')).toHaveAccessibleDescription('Unsaved changes');
+        expect(uploadNotices().map((n) => n.textContent)).toEqual([SAVE_WAITS]);
+
+        await settle();
+        await waitFor(() => expect(headerButton('Save')).toBeEnabled());
+        expect(headerButton('Submit')).toHaveAccessibleDescription('Unsaved changes');
+
+        let land = () => {};
+        view.dataSource.batchTransaction.mockImplementationOnce((ops: unknown[]) => new Promise((resolve) => {
+          land = () => resolve({ results: ops.map(() => ({})) });
+        }) as never);
+        await act(async () => { fireEvent.click(headerButton('Save')!); });
+        await waitFor(() => expect(headerButton('Submit')).toHaveAccessibleDescription('Saving…'));
+        expect(headerButton('Saving…')).toBeDisabled();
+        expect(uploadNotices()).toHaveLength(0);
+        await act(async () => { land(); });
+        await waitFor(() => expect(headerButton('Submit')).toBeEnabled(), { timeout: 5000 });
+        expect(headerButton('Edit')).toBeEnabled();
+      });
+
+      it('after Cancel the action runs again while the upload still holds Edit', async () => {
+        const { adapter } = deferredUpload();
+        const view = renderPage(objectsWith({ files: true, submit: true }), { upload: adapter });
+        await enterEditState(view);
+        await changedAndUploading(view);
+        await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+
+        expect(headerButton('Edit')).toBeDisabled();
+        expect(uploadNotices().map((n) => n.textContent)).toEqual([EDIT_WAITS]);
+        expect(headerButton('Submit')).toBeEnabled();
+        await act(async () => { fireEvent.click(headerButton('Submit')!); });
+        await waitFor(() => expect(submitted()).toBe(1));
+      });
+
+      it('on a phone, the menu gives the action its reason and the bar gives Save its own', async () => {
+        vi.stubGlobal('innerWidth', 390);
+        const { adapter } = deferredUpload();
+        const view = renderPage(objectsWith({ files: true, submit: true }), { upload: adapter });
+        const more = () => document.querySelector('[data-record-phone-more] button[aria-label="More actions"]');
+        const bar = () => document.querySelector('[data-record-action-bar]') as HTMLElement;
+        const openMenu = async (name: string) => {
+          await waitFor(() => expect(more()).not.toBeNull(), { timeout: 5000 });
+          fireEvent.keyDown(more()!, { key: 'Enter' });
+          return screen.findByRole('menuitem', { name });
+        };
+        fireEvent.click(await openMenu('Edit'));
+        await changedAndUploading(view);
+
+        expect(uploadNotices().map((n) => n.textContent)).toEqual([SAVE_WAITS]);
+        expect(bar()).toContainElement(uploadNotices()[0]);
+        const submit = await openMenu('Submit');
+        expect(submit).toHaveAttribute('aria-disabled', 'true');
+        expect(submit).toHaveAccessibleDescription('Unsaved changes');
+        fireEvent.keyDown(submit, { key: 'Escape' });
+
+        await waitFor(() => expect(headerButton('Cancel')).not.toBeNull());
+        await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+        // Out of the edit state the bar is the action's again, and Edit's reason stays in the menu.
+        expect(within(bar()).getByRole('button', { name: 'Submit', hidden: true })).toBeEnabled();
+        expect(uploadNotices()).toHaveLength(0);
+      });
+    });
   });
 
   // objectstack#43692 — the edit state's save carries the versions it read, and
@@ -4055,9 +4364,9 @@ describe('RecordDetailView.paletteEdit-36286', () => {
   });
 
   /** What the ⌘K palette reads: the entries the page's header reports (objectstack#43809). */
-  let published: ReturnType<typeof usePalettePageActions> = [];
+  let published: ReturnType<typeof useDrawnActions> = [];
   function CommandsProbe() {
-    const actions = usePalettePageActions(true);
+    const actions = useDrawnActions(useTopRecordScope(true)?.actions);
     React.useEffect(() => {
       published = actions;
     });
@@ -4165,12 +4474,18 @@ describe('RecordDetailView.paletteEdit-36286', () => {
     expect(editCommand()?.disabled).toBe(false);
   });
 
-  it('CONTROL: a record in a drawer or pane publishes nothing (the page behind it is the list)', async () => {
-    const { ds } = renderDeal({ embedded: true });
-    await waitFor(() => expect(ds.findOne).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getAllByText('Wayne deal').length).toBeGreaterThan(0), { timeout: 5000 });
-    await act(async () => {});
-    expect(published).toEqual([]);
+  it('E on the page runs the header\'s Edit', async () => {
+    const { onEdit } = renderDeal();
+    await headerEdit();
+    await waitFor(() => expect(editCommand()).toBeTruthy());
+    fireEvent.keyDown(document.body, { key: 'e' });
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenLastCalledWith({ id: ID }, OBJECT);
+  });
+
+  it('a record in a drawer or pane publishes its own header\'s entries', async () => {
+    renderDeal({ embedded: true });
+    await waitFor(() => expect(editCommand()).toBeTruthy(), { timeout: 5000 });
   });
 });
 
@@ -4453,7 +4768,7 @@ describe('RecordDetailView.closedLock-37773', () => {
 
   const OBJECT_NAME = 'os_37773_invoice';
   const RECORD_ID = 'INV-1';
-  const CLOSED_SENTENCE = "This record is closed, so it can't be changed.";
+  const CLOSED_SENTENCE = "This record can't be changed or deleted in its current status.";
   // No `status` field: the reader may not see the state field.
   const OBJECTS = [{
     name: OBJECT_NAME,
@@ -4562,18 +4877,19 @@ describe('RecordDetailView.closedLock-37773', () => {
     __resetRecordApprovalsStore();
   });
 
-  it('a closed record: Edit greyed with the closed sentence, the Closed chip, no Delete — and no state field or value', async () => {
+  it('a closed record: Edit greyed with the closed sentence, the Locked chip, no Delete — and no state field or value', async () => {
     await mountPage({ locked: true, lockSource: 'record', lockReason: 'closed_state' });
     await waitFor(() => expect(headerEdit()).toBeDisabled());
     expect(editReason(headerEdit()!)).toContain(CLOSED_SENTENCE);
     const chip = await screen.findByTestId('record-closed-lock');
-    expect(chip).toHaveTextContent('Closed');
+    expect(chip).toHaveTextContent('Locked');
     expect(chip).toHaveAttribute('title', CLOSED_SENTENCE);
     // Not worded as an approval.
     expect(screen.queryByTestId('record-approval-tag')).toBeNull();
     expect(document.body.textContent).not.toMatch(/in approval/i);
-    // The page shows neither the state field nor its value.
-    expect(document.body.textContent).not.toMatch(/\bstatus\b|\bpaid\b/i);
+    // The page shows neither the state field nor its value. The sentence itself
+    // says "status", of any record, so it is read apart.
+    expect(document.body.textContent?.replaceAll(CLOSED_SENTENCE, '')).not.toMatch(/\bstatus\b|\bpaid\b/i);
     expect(await overflowItems()).not.toContain('Delete');
   });
 
@@ -4924,5 +5240,637 @@ describe('RecordDetailView.adminRescueTag-39801', () => {
       'In approval · Sales Manager Review',
     ));
     expect(screen.getByTestId('record-approval-tag')).not.toHaveTextContent(/administrators/);
+  });
+});
+
+// ── RecordDetailView.actionTargetWhileLoading-44417 ─────────────────────────
+
+/**
+ * A record page's link action pressed while the record's own read is in flight
+ * (objectstack#44417). The header draws its buttons before that read answers,
+ * so each case holds the read back and presses the real button.
+ *
+ *  - `${ctx.recordId}` is the page's own id, known from its address: the right
+ *    page opens at once.
+ *  - `${ctx.record.FIELD}` needs the loaded record: nothing opens and the
+ *    toast says why. Stepping to another record keeps the record left behind
+ *    in place until the new one answers, so there the hole would otherwise be
+ *    filled from the WRONG record.
+ *  - A related row's action reads its own row, so the page's read plays no
+ *    part in it.
+ *  - Once the record is loaded, both targets open; a field that is empty on
+ *    the loaded record still becomes an empty text.
+ */
+describe('RecordDetailView.actionTargetWhileLoading-44417', () => {
+  restoreAfterBlock();
+
+  const OBJECT = 'delivery_44417';
+  const CHILD = 'delivery_line_44417';
+  const STILL_LOADING = 'This record is still loading. Try again in a moment.';
+
+  const url = (name: string, label: string, target: string, extra: Record<string, unknown> = {}) => ({
+    name, label, type: 'url', target, locations: ['record_page'], ...extra,
+  });
+  const OPEN_SLIP = url('open_slip', 'Open slip', '/apps/a/slip/${ctx.recordId}');
+  const OPEN_CODE = url('open_code', 'Open by code', '/apps/a/code?c=${ctx.record.code}&n=${ctx.record.note}');
+  const SLIP_TAB = url('slip_tab', 'Slip in a tab', '/apps/a/slip/${ctx.recordId}', { openIn: 'new-tab' });
+  const CODE_TAB = url('code_tab', 'Code in a tab', '/apps/a/code?c=${ctx.record.code}', { openIn: 'new-tab' });
+  const OPEN_LINE = url('open_line', 'Open line', '/apps/a/line/${ctx.recordId}?s=${ctx.record.sku}', { locations: ['record_row'] });
+
+  const OBJECTS = (actions: unknown[]) => [
+    {
+      name: OBJECT,
+      label: 'Delivery',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        code: { type: 'text', label: 'Code' },
+        note: { type: 'text', label: 'Note' },
+      },
+      actions,
+    },
+    {
+      name: CHILD,
+      label: 'Line',
+      pluralLabel: 'Lines',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        sku: { type: 'text', label: 'SKU' },
+        delivery: { type: 'master_detail', reference: OBJECT, label: 'Delivery' },
+      },
+      actions: [OPEN_LINE],
+    },
+  ];
+
+  let open: ReturnType<typeof vi.fn>;
+  const at = { current: '' };
+  const goTo: { current: (to: string) => void } = { current: () => {} };
+  function AddressProbe() {
+    const location = useLocation();
+    const navigate = useNavigate();
+    at.current = location.pathname + location.search;
+    goTo.current = (to) => void navigate(to);
+    return null;
+  }
+
+  /** Mounts `D-1`'s page; every record read waits until `answer(ID)` lets it go. */
+  function mount(actions: unknown[]) {
+    const waiting = new Map<string, Array<() => void>>();
+    const answered = new Set<string>();
+    const row = (id: string) => ({ id, name: `Delivery ${id}`, code: `C-${id}`, note: '' });
+    const page = { name: 'delivery_help', type: 'utility', label: 'Delivery help', regions: [] };
+    const dataSource = {
+      find: vi.fn(async (object: string) =>
+        object === CHILD ? { data: [{ id: 'L-7', name: 'Line seven', sku: 'S 7', delivery: 'D-1' }], total: 1 } : { data: [], total: 0 }),
+      findOne: vi.fn((_object: string, id: string) => new Promise((resolve) => {
+        if (answered.has(id)) resolve(row(id));
+        else waiting.set(id, [...(waiting.get(id) ?? []), () => resolve(row(id))]);
+      })),
+      create: vi.fn(async (_o: string, saved: unknown) => saved),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+    };
+    const objects = OBJECTS(actions);
+    const metadata = {
+      objects, pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async () => [], getItemsByType: () => [],
+      getItem: async (type: string, name: string) => (type === 'page' && name === page.name ? page : null),
+    } as never;
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MemoryRouter initialEntries={[`/apps/a/${OBJECT}/record/D-1`]}>
+          <AddressProbe />
+          <MetadataCtx.Provider value={metadata}>
+            <Routes>
+              <Route
+                path="/apps/:appName/:objectName/record/:recordId"
+                element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
+              />
+              <Route path="*" element={null} />
+            </Routes>
+          </MetadataCtx.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    return {
+      dataSource,
+      async answer(id: string) {
+        answered.add(id);
+        await act(async () => { (waiting.get(id) ?? []).forEach((release) => release()); });
+        // The title is the loaded record's, so the page now holds it.
+        await waitFor(() => expect(screen.getAllByText(`Delivery ${id}`).length).toBeGreaterThan(0));
+      },
+    };
+  }
+
+  const press = async (name: string) => {
+    const button = await screen.findByRole('button', { name });
+    await act(async () => { fireEvent.click(button); });
+  };
+  const recordAddress = (id: string) => `/apps/a/${OBJECT}/record/${id}`;
+
+  beforeAll(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+  });
+  beforeEach(() => {
+    vi.mocked(toast.error).mockClear();
+    RelatedCountStore._reset();
+    open = vi.fn();
+    vi.stubGlobal('open', open);
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('a `${ctx.recordId}` target opens this record before it has loaded, and the same address after', async () => {
+    const page = mount([OPEN_SLIP, SLIP_TAB]);
+    await press('Slip in a tab');
+    expect(page.dataSource.findOne).toHaveBeenCalled();
+    expect(open).toHaveBeenLastCalledWith('/apps/a/slip/D-1', '_blank', 'noopener,noreferrer');
+    await page.answer('D-1');
+    await press('Slip in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/slip/D-1', '_blank', 'noopener,noreferrer');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('the same target opens in place too', async () => {
+    mount([OPEN_SLIP]);
+    await press('Open slip');
+    expect(at.current).toBe('/apps/a/slip/D-1');
+  });
+
+  it('a `${ctx.record.FIELD}` target opens nothing and says why until the record has loaded', async () => {
+    const page = mount([OPEN_CODE, CODE_TAB]);
+    await press('Open by code');
+    await press('Code in a tab');
+    expect(at.current).toBe(recordAddress('D-1'));
+    expect(open).not.toHaveBeenCalled();
+    expect(vi.mocked(toast.error).mock.calls.map(([message]) => message)).toEqual([STILL_LOADING, STILL_LOADING]);
+
+    await page.answer('D-1');
+    await press('Code in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/code?c=C-D-1', '_blank', 'noopener,noreferrer');
+    // `note` is empty on the loaded record: an empty text, as before.
+    await press('Open by code');
+    expect(at.current).toBe('/apps/a/code?c=C-D-1&n=');
+    expect(toast.error).toHaveBeenCalledTimes(2);
+  });
+
+  it('a step to another record: its own id at once, never a field of the record left behind', async () => {
+    const page = mount([SLIP_TAB, CODE_TAB]);
+    await page.answer('D-1');
+    await act(async () => { goTo.current(recordAddress('D-2')); });
+    await press('Code in a tab');
+    expect(open).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING);
+    await press('Slip in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/slip/D-2', '_blank', 'noopener,noreferrer');
+    await page.answer('D-2');
+    await press('Code in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/code?c=C-D-2', '_blank', 'noopener,noreferrer');
+  });
+
+  it("a related row's action opens the row's address while the page's record loads", async () => {
+    mount([]);
+    // Counted: the tab row has settled, so the press is on the tab that stays.
+    fireEvent.click(await screen.findByRole('tab', { name: /^Lines\s*1/ }));
+    const line = (await screen.findByText('Line seven')).closest('tr')!;
+    fireEvent.pointerDown(within(line).getByRole('button', { name: 'Open menu' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: 'Open line' })); });
+    expect(at.current).toBe('/apps/a/line/L-7?s=S%207');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  // objectstack#44494 — the same rule for every other kind of header action: it
+  // reaches the record in the address, or nothing with that sentence.
+  describe('every other kind of action (objectstack#44494)', () => {
+    const HEADER = { locations: ['record_page'] };
+    const APPROVE = { name: 'approve', label: 'Approve', type: 'api', target: '/api/v1/approve', ...HEADER };
+    const SEND_OUT = { name: 'send_out', label: 'Send out', type: 'api', target: 'https://out.example/d/{id}', recordIdParam: 'ref', ...HEADER };
+    const SET_NOTE = { name: 'set_note', label: 'Set note', type: 'api', target: 'set_note', bodyExtra: { note: 'x' }, ...HEADER };
+    const EDIT_FORM = { name: 'edit_form', label: 'Edit form', type: 'form', target: `${OBJECT}.edit`, ...HEADER };
+    const START = { name: 'start', label: 'Start', type: 'flow', target: 'start_flow', ...HEADER };
+    const RUN = { name: 'run', label: 'Run', type: 'script', ...HEADER };
+    const HELP = { name: 'help', label: 'Help', type: 'modal', target: 'delivery_help', ...HEADER };
+    const CLOSE = { name: 'close_it', label: 'Close it', type: 'script', operation: 'update', patch: { note: 'closed' }, ...HEADER };
+    const RENAME = { name: 'rename', label: 'Rename', type: 'script', params: [{ field: 'code', defaultFromRow: true }], ...HEADER };
+    const ASK = { name: 'ask', label: 'Ask', type: 'script', confirmText: 'Release {{ record.code }}?', ...HEADER };
+    const SEND_CODE = { name: 'send_code', label: 'Send code', type: 'api', target: 'https://out.example/c/{code}', ...HEADER };
+    const IF_CODE = { name: 'if_code', label: 'If code', type: 'script', visible: "record.code == 'C-D-1'", ...HEADER };
+
+    /** What the presses sent, each as `ADDRESS -> RECORD`. */
+    const sent = (page: ReturnType<typeof mount>) => [
+      ...vi.mocked(fetch).mock.calls
+        .filter(([url, init]) => init?.method === 'POST' && /\/actions\/|\/automation\/|out\.example/.test(String(url)))
+        .map(([url, init]) => {
+          const body = JSON.parse(String(init!.body));
+          return `${String(url).replace(/^.*\/api\/v1/, '')} -> ${body.recordId ?? body.ref ?? '-'}`;
+        }),
+      ...page.dataSource.update.mock.calls.map((call: unknown[]) => `update ${String(call[0])} -> ${String(call[1])}`),
+    ];
+    const door = (action: string, id: string) => `/actions/${OBJECT}/${action} -> ${id}`;
+
+    /** `loading` = the first load of D-1; `step` = D-1 loaded, D-2 on its way; `loaded` = D-1 there. */
+    async function open_(state: 'loading' | 'step' | 'loaded', actions: unknown[]) {
+      const page = mount(actions);
+      if (state !== 'loading') await page.answer('D-1');
+      if (state === 'step') await act(async () => { goTo.current(recordAddress('D-2')); });
+      return { page, id: state === 'step' ? 'D-2' : 'D-1' };
+    }
+
+    describe.each(['loading', 'step', 'loaded'] as const)('%s', (state) => {
+      it.each([
+        ['api', 'Approve', APPROVE, (id: string) => door('approve', id)],
+        ['api, a request the browser sends', 'Send out', SEND_OUT, (id: string) => `https://out.example/d/${id} -> ${id}`],
+        ['api, a plain update', 'Set note', SET_NOTE, (id: string) => `update ${OBJECT} -> ${id}`],
+        ['flow', 'Start', START, (id: string) => door('start', id)],
+        ['script', 'Run', RUN, (id: string) => door('run', id)],
+      ] as const)('%s reaches the record in the address', async (_kind, label, action, expected) => {
+        const { page, id } = await open_(state, [action]);
+        await press(label);
+        await waitFor(() => expect(sent(page)).toEqual([expected(id)]));
+        expect(vi.mocked(toast.error).mock.calls.flat()).not.toContain(STILL_LOADING);
+      });
+
+      it('form opens the form of the record in the address', async () => {
+        const { id } = await open_(state, [EDIT_FORM]);
+        await press('Edit form');
+        const [path, query] = at.current.split('?');
+        expect(path).toBe(`/apps/a/forms/${OBJECT}.edit`);
+        expect(new URLSearchParams(query).get('recordId')).toBe(id);
+      });
+    });
+
+    it.each(['loading', 'step'] as const)('%s: an action that needs a value of the record sends nothing and says why', async (state) => {
+      const actions = [HELP, CLOSE, RENAME, ASK, SEND_CODE];
+      const { page } = await open_(state, actions);
+      paramDialog.state = null;
+      await screen.findByRole('button', { name: actions[0].label });
+      for (const { label } of actions) {
+        if (!screen.queryByRole('button', { name: label })) await openMore();
+        await pressAny(label);
+      }
+      expect(sent(page)).toEqual([]);
+      expect(paramDialog.state?.open ?? false).toBe(false);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(vi.mocked(toast.error).mock.calls.map(([message]) => message)).toEqual(actions.map(() => STILL_LOADING));
+    });
+
+    it('step: an action offered on a condition of the record left behind does nothing and says why', async () => {
+      const { page } = await open_('step', [IF_CODE]);
+      await press('If code');
+      expect(sent(page)).toEqual([]);
+      expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING);
+    });
+
+    it('loaded: each of them runs as before', async () => {
+      const { page } = await open_('loaded', [CLOSE, SEND_CODE, IF_CODE]);
+      for (const label of ['Close it', 'Send code', 'If code']) await press(label);
+      await waitFor(() => expect(sent(page)).toEqual([
+        door('close_it', 'D-1'), 'https://out.example/c/C-D-1 -> -', door('if_code', 'D-1'),
+      ]));
+      cleanup();
+      await open_('loaded', [HELP, RENAME]);
+      await press('Rename');
+      await waitFor(() => expect(paramDialog.state?.params?.[0]?.defaultValue).toBe('C-D-1'));
+      await press('Help');
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('a dialog opened during a step submits to the record in the address, before that record lands and after', async () => {
+      for (const landed of [false, true]) {
+        const { page } = await open_('step', [{ ...APPROVE, params: [{ name: 'reason', label: 'Reason', type: 'text' }] }]);
+        await press('Approve');
+        await waitFor(() => expect(paramDialog.state?.open).toBe(true));
+        if (landed) await page.answer('D-2');
+        let result: any;
+        await act(async () => { result = await paramDialog.state.run({ reason: 'ok' }); });
+        expect(result).toMatchObject({ success: true });
+        expect(sent(page)).toEqual([door('approve', 'D-2')]);
+        cleanup();
+        vi.mocked(fetch).mockClear();
+      }
+    });
+
+    it('step: the built-in Delete asks nothing about the record left behind', async () => {
+      const { page } = await open_('step', []);
+      await openMore();
+      const item = await screen.findByRole('menuitem', { name: 'Delete' });
+      await waitFor(() => expect(item).not.toHaveAttribute('aria-disabled', 'true'));
+      await act(async () => { fireEvent.click(item); });
+      expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING);
+      expect(page.dataSource.delete).not.toHaveBeenCalled();
+    });
+
+    async function openMore() {
+      fireEvent.pointerDown(await screen.findByRole('button', { name: /more actions/i }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+      await screen.findByRole('menu');
+    }
+    /** Presses a header action wherever it is drawn: an inline button or the ⋯ menu. */
+    async function pressAny(name: string) {
+      const target = screen.queryByRole('button', { name }) ?? await screen.findByRole('menuitem', { name });
+      await act(async () => { fireEvent.click(target); });
+    }
+  });
+});
+
+// ── RecordDetailView.unsavedActions-44855 ───────────────────────────────────
+
+/**
+ * objectstack#44855 — an app's action on the record waits while the page holds
+ * unsaved changes or a save is under way: it would run on the record as it was.
+ *
+ * Pinned over the real page: the edit state's lines and fields (held once
+ * changed, back after Cancel and after Save, still held after a refused save,
+ * never held by a session with nothing changed), a `record:line_items` with
+ * typed lines (held; leaving asks; Edit asks), and what the hold leaves alone
+ * (an action that only opens an address, the host's own Edit).
+ */
+describe('RecordDetailView.unsavedActions-44855', () => {
+  restoreAfterBlock();
+
+  const PARENT = 'order_44855';
+  const CHILD = 'order_line_44855';
+  const RECORD_ID = 'o-1';
+  const HELD = 'Unsaved changes';
+
+  const objects = [
+    {
+      name: PARENT,
+      label: 'Order',
+      pluralLabel: 'Orders',
+      fields: {
+        id: { type: 'text', label: 'Id', group: 'basic' },
+        name: { type: 'text', label: 'Name', group: 'basic' },
+        summary: { type: 'text', label: 'Summary', group: 'basic' },
+      },
+      fieldGroups: [
+        { key: 'basic', label: 'Basic' },
+        { key: 'lines', label: 'Lines', relatedList: CHILD },
+      ],
+      actions: [
+        { name: 'submit_order', label: 'Submit', type: 'api', target: '/api/v1/orders/submit', locations: ['record_page'] },
+        { name: 'open_help', label: 'Help page', type: 'url', target: '/apps/demo/help', locations: ['record_page'] },
+      ],
+    },
+    {
+      name: CHILD,
+      label: 'Line',
+      pluralLabel: 'Lines',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        product: { type: 'text', label: 'Product' },
+        quantity: { type: 'number', label: 'Quantity' },
+        order: { type: 'master_detail', reference: PARENT, label: 'Order' },
+      },
+    },
+  ];
+
+  /** An app's own page, with a line-items panel and no edit state of its own. */
+  const LINE_ITEMS_PAGE = {
+    name: 'order_page_44855',
+    label: 'Order',
+    type: 'record',
+    object: PARENT,
+    isDefault: true,
+    regions: [
+      { name: 'header', components: [{ type: 'page:header', properties: { title: '{name}', actions: ['submit_order', 'open_help'] } }] },
+      {
+        name: 'main',
+        components: [{
+          type: 'record:line_items',
+          properties: {
+            childObject: CHILD,
+            relationshipField: 'order',
+            columns: [{ name: 'product', label: 'Product', type: 'text' }, { name: 'quantity', label: 'Quantity', type: 'number' }],
+          },
+        }],
+      },
+    ],
+  };
+
+  const at = { current: '' };
+  function AddressProbe() {
+    at.current = useLocation().pathname;
+    return null;
+  }
+  /** What the ⌘K palette and the page's shortcuts read (objectstack#43809). */
+  let published: ReturnType<typeof useDrawnActions> = [];
+  function CommandsProbe() {
+    const actions = useDrawnActions(useTopRecordScope(true)?.actions);
+    React.useEffect(() => { published = actions; });
+    return null;
+  }
+
+  function renderPage(pages: unknown[] = []) {
+    const metadata = {
+      objects, pages, loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async (type: string) => (type === 'page' ? pages : []),
+      // The authored header reads its actions' definitions here, by name.
+      getItem: async (type: string, name: string) => (type === 'object' ? objects.find((o) => o.name === name) ?? null : null),
+      getItemsByType: (type: string) => (type === 'page' ? pages : []),
+    } as never;
+    const dataSource = {
+      find: vi.fn(async (o: string) => {
+        const data = o === CHILD
+          ? [{ id: 'l1', product: 'Anvil', quantity: 1, order: RECORD_ID }, { id: 'l2', product: 'Bolt', quantity: 2, order: RECORD_ID }]
+          : [];
+        return { data, total: data.length };
+      }),
+      create: vi.fn(async (_o: string, row: unknown) => row),
+      findOne: vi.fn(async (_o: string, id: string) => ({ id, name: `Order ${id}`, summary: 'First' })),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+      getObjectSchema: vi.fn(async (o: string) => objects.find((d) => d.name === o) ?? null),
+      batchTransaction: vi.fn(async (ops: unknown[]) => ({ results: ops.map(() => ({})) })),
+    };
+    const onEdit = vi.fn();
+    const view = render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MemoryRouter initialEntries={[`/apps/demo/${PARENT}/record/${RECORD_ID}`]}>
+          <AddressProbe />
+          <MetadataCtx.Provider value={metadata}>
+            <SchemaRendererProvider dataSource={dataSource as never}>
+              <NavigationProvider>
+                <CommandsProbe />
+                <Link to="/apps/demo/other">Other page</Link>
+                <Routes>
+                  <Route
+                    path="/apps/:appName/:objectName/record/:recordId"
+                    element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={onEdit} />}
+                  />
+                  <Route path="*" element={null} />
+                </Routes>
+              </NavigationProvider>
+            </SchemaRendererProvider>
+          </MetadataCtx.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    return { ...view, dataSource, onEdit };
+  }
+
+  const button = (label: string) =>
+    (Array.from(document.querySelectorAll('button')).find((b) => (b.textContent ?? '').trim() === label) as HTMLButtonElement | undefined) ?? null;
+  const lines = () => document.querySelector(`[data-body-table-editor="${CHILD}.order"]`) as HTMLElement | null;
+  const cells = (label: string, scope: ParentNode = document) =>
+    Array.from(scope.querySelectorAll(`input[aria-label="${label}"]`)) as HTMLInputElement[];
+  const submitted = () =>
+    vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(`/actions/${PARENT}/submit_order`)).length;
+
+  async function openEditState() {
+    await waitFor(() => expect(button('Submit')).not.toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(document.querySelector('[data-record-column="details"]')?.textContent).toContain('Lines'), { timeout: 5000 });
+    fireEvent.click(button('Edit')!);
+    await waitFor(() => expect(cells('Quantity', lines()!).length).toBeGreaterThanOrEqual(2), { timeout: 5000 });
+  }
+  const changeLine = (value: string) => fireEvent.change(cells('Quantity', lines()!)[0], { target: { value } });
+
+  async function openLineItems() {
+    const view = renderPage([LINE_ITEMS_PAGE]);
+    await waitFor(() => expect(cells('Quantity').length).toBeGreaterThanOrEqual(2), { timeout: 5000 });
+    await waitFor(() => expect(button('Submit')).not.toBeNull(), { timeout: 5000 });
+    return view;
+  }
+  const typeLine = (value: string) => fireEvent.change(cells('Quantity')[0], { target: { value } });
+
+  beforeEach(() => {
+    cleanup();
+    published = [];
+    window.localStorage.clear();
+    RelatedCountStore._reset();
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+    vi.stubGlobal('confirm', vi.fn(() => false));
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (!this.hasAttribute('data-record-page-root')) return measure.call(this);
+      return { x: 0, y: 0, top: 0, left: 0, right: 1440, bottom: 800, width: 1440, height: 800, toJSON: () => ({}) } as DOMRect;
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('a changed line holds the header action and says why; Cancel gives it back', async () => {
+    renderPage();
+    await openEditState();
+    // CONTROL: a session with nothing changed holds nothing.
+    expect(button('Submit')!.disabled).toBe(false);
+
+    changeLine('5');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    expect(button('Submit')).toHaveAccessibleDescription(HELD);
+    fireEvent.click(button('Submit')!);
+    expect(submitted()).toBe(0);
+    // The palette and the shortcuts read the same verdict.
+    await waitFor(() => expect(published.find((a) => a.label === 'Submit')).toMatchObject({ disabled: true, disabledReason: HELD }));
+    // The host's own Save and Cancel, and an action that only opens a page, stay.
+    expect(button('Save')!.disabled).toBe(false);
+    expect(button('Help page')!.disabled).toBe(false);
+
+    fireEvent.click(button('Cancel')!);
+    await waitFor(() => expect(button('Edit')).not.toBeNull());
+    expect(button('Submit')!.disabled).toBe(false);
+    await act(async () => { fireEvent.click(button('Submit')!); });
+    await waitFor(() => expect(submitted()).toBe(1));
+  });
+
+  it('a changed field holds it too; while the save is under way it says so, and it is back once saved', async () => {
+    const { dataSource } = renderPage();
+    await openEditState();
+    const summary = (Array.from(document.querySelectorAll('[data-record-column="details"] input')) as HTMLInputElement[]).find((i) => i.value === 'First')!;
+    fireEvent.change(summary, { target: { value: 'Second' } });
+    await waitFor(() => expect(button('Submit')).toHaveAccessibleDescription(HELD));
+
+    let land = () => {};
+    dataSource.batchTransaction.mockImplementationOnce((ops: unknown[]) => new Promise((resolve) => {
+      land = () => resolve({ results: ops.map(() => ({})) });
+    }));
+    changeLine('5');
+    await act(async () => { fireEvent.click(button('Save')!); });
+    await waitFor(() => expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1));
+    expect(button('Submit')!.disabled).toBe(true);
+    expect(button('Submit')).toHaveAccessibleDescription('Saving…');
+    await act(async () => { land(); });
+    await waitFor(() => expect(button('Edit')).not.toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+  });
+
+  it('a refused save keeps it held', async () => {
+    const { dataSource } = renderPage();
+    await openEditState();
+    dataSource.batchTransaction.mockRejectedValueOnce(new Error('No stock'));
+    changeLine('5');
+    await act(async () => { fireEvent.click(button('Save')!); });
+    await waitFor(() => expect(document.querySelector('[data-record-edit-error]')?.textContent).toContain('No stock'));
+    expect(button('Submit')!.disabled).toBe(true);
+    expect(button('Submit')).toHaveAccessibleDescription(HELD);
+  });
+
+  it('typed lines of a `record:line_items` hold the header action until they are saved', async () => {
+    const { dataSource } = await openLineItems();
+    expect(button('Submit')!.disabled).toBe(false);
+    typeLine('5');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    expect(button('Submit')).toHaveAccessibleDescription(HELD);
+    expect(button('Edit')!.disabled).toBe(false);
+
+    await act(async () => { fireEvent.click(button('Save')!); });
+    await waitFor(() => expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(false), { timeout: 5000 });
+  });
+
+  it('leaving a `record:line_items` with typed lines asks, by a link and by an action that opens a page', async () => {
+    await openLineItems();
+    typeLine('5');
+    const here = at.current;
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    fireEvent.click(screen.getByRole('link', { name: 'Other page' }));
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(window.confirm).toHaveBeenLastCalledWith('You have unsaved changes. Are you sure you want to leave?');
+    await act(async () => { fireEvent.click(button('Help page')!); });
+    expect(window.confirm).toHaveBeenCalledTimes(2);
+    expect(at.current).toBe(here);
+    expect(cells('Quantity')[0].value).toBe('5');
+
+    vi.mocked(window.confirm).mockReturnValue(true);
+    fireEvent.click(screen.getByRole('link', { name: 'Other page' }));
+    await waitFor(() => expect(at.current).toBe('/apps/demo/other'));
+  });
+
+  it('CONTROL — a `record:line_items` nobody typed in leaves without asking', async () => {
+    await openLineItems();
+    fireEvent.click(screen.getByRole('link', { name: 'Other page' }));
+    await waitFor(() => expect(at.current).toBe('/apps/demo/other'));
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it('Edit over typed lines asks first: keep editing keeps them, Discard drops them and opens the form', async () => {
+    const { onEdit } = await openLineItems();
+    typeLine('5');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    fireEvent.click(button('Edit')!);
+    await screen.findByRole('alertdialog');
+    expect(onEdit).not.toHaveBeenCalled();
+    fireEvent.click(button('Keep editing')!);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(cells('Quantity')[0].value).toBe('5');
+    expect(onEdit).not.toHaveBeenCalled();
+
+    fireEvent.click(button('Edit')!);
+    await screen.findByRole('alertdialog');
+    fireEvent.click(button('Discard')!);
+    await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(1));
+    expect(cells('Quantity')[0].value).toBe('1');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
   });
 });

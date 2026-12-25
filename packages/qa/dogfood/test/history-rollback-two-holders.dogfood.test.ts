@@ -246,10 +246,10 @@ describe('the /meta history and rollback doors of a flow name two packages hold 
   });
 
   it('?package= on a type not stored per package is refused 400 at both doors, never accepted and dropped', async () => {
-    const history = await call('GET', `/meta/view/qa_hist_any_view/history?package=${ALPHA}`);
+    const history = await call('GET', `/meta/capability/qa_hist_any_capability/history?package=${ALPHA}`);
     expect(history.status, JSON.stringify(history.json)).toBe(400);
     expect(codeOf(history.json)).toBe('VALIDATION_ERROR');
-    const rollback = await call('POST', `/meta/view/qa_hist_any_view/rollback?package=${ALPHA}`, { toVersion: 1 });
+    const rollback = await call('POST', `/meta/capability/qa_hist_any_capability/rollback?package=${ALPHA}`, { toVersion: 1 });
     expect(rollback.status, JSON.stringify(rollback.json)).toBe(400);
     expect(codeOf(rollback.json)).toBe('VALIDATION_ERROR');
   });

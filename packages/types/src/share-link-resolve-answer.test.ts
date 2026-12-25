@@ -165,6 +165,16 @@ describe('the object label and the hidden flag', () => {
     expect(buildShareLinkResolveAnswer(ROW, RESOLVED, LABELLED, { acceptLanguage: 'zh-CN', i18n: throwing }).link.object_label).toBe('Deal');
   });
 
+  it('[#43800] a third-language reader reads the authored label unless the object\'s package declares a source language', () => {
+    const labelIn = (acceptLanguage: string, declared: Record<string, string>) => buildShareLinkResolveAnswer(
+      ROW, RESOLVED, { ...LABELLED, _packageId: 'com.example.crm' },
+      { acceptLanguage, i18n: { ...I18N, getFallbackLocale: () => 'zh-CN', getPackageSourceLocale: (id: string) => declared[id] } },
+    ).link.object_label;
+    expect(labelIn('ja', {})).toBe('Deal');
+    expect(labelIn('zh-CN', {})).toBe('商机');
+    expect(labelIn('ja', { 'com.example.crm': 'en' })).toBe('商机');
+  });
+
   it('with no Accept-Language the label is read in the i18n default locale, as the meta door reads it', () => {
     const zhDefault = { ...I18N, getDefaultLocale: () => 'zh-CN' };
     expect(buildShareLinkResolveAnswer(ROW, RESOLVED, LABELLED, { i18n: zhDefault }).link.object_label).toBe('商机');

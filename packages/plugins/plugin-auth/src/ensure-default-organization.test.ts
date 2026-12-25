@@ -65,7 +65,7 @@ function declare(value: string): void {
  * spelled — and that rig resolves `single`. There is no memo to drop:
  * `resolveTenancyPosture()` re-reads the environment on every call.
  */
-function requestPosture(value: 'single' | 'group' | 'isolated' | undefined): void {
+function requestPosture(value: 'single' | 'isolated' | undefined): void {
   delete process.env[MULTI_ORG_ENV];
   if (value === undefined) delete process.env[POSTURE_ENV];
   else process.env[POSTURE_ENV] = value;
@@ -520,7 +520,7 @@ describe('[#11663 L5] under a WALLED posture the legacy grant anchors nothing', 
     // The finding. Before the key, this fixture bound `u1` — an account the
     // derivation grades MEMBER on the same rig — as the Default Organization's
     // owner, and handed them the seeded rows.
-    for (const walled of ['group', 'isolated'] as const) {
+    for (const walled of ['isolated'] as const) {
       requestPosture(walled);
       const ql = makeQl();
       const res = await ensureDefaultOrganization(ql);
@@ -604,7 +604,7 @@ describe('[#11663 L5] under a WALLED posture the legacy grant anchors nothing', 
     // ⛔ The `sys_user` arms must NOT move: the declared owner's verifying
     // update is the ONLY write that ever grows the population on a walled rig,
     // so keying that off would strand the deployment forever.
-    for (const walled of ['group', 'isolated'] as const) {
+    for (const walled of ['isolated'] as const) {
       requestPosture(walled);
       expect(isDefaultOrganizationBootstrapTrigger({ object: 'sys_user_permission_set', operation: 'insert' }), walled).toBe(false);
       expect(isDefaultOrganizationBootstrapTrigger({ object: 'sys_user_permission_set', operation: 'create' }), walled).toBe(false);

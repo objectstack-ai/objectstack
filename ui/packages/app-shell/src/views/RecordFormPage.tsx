@@ -360,7 +360,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
           </EmptyDescription>
           <div className="mt-4">
             <Button variant="outline" onClick={() => navigate(baseUrl)}>
-              <ArrowLeft className="mr-2 h-4 w-4" />
+              <ArrowLeft className="me-2 h-4 w-4" />
               {t('empty.back')}
             </Button>
           </div>
@@ -417,7 +417,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
                 this badge's. */}
             <ManagedByBadge
               object={objectDef as any}
-              className="ml-1"
+              className="ms-1"
             />
           </nav>
           {/* ADR-0105 group posture: reads span all the user's organizations
@@ -429,7 +429,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
             activeOrganization &&
             (objectDef as any)?.fields?.organization_id && (
               <span
-                className="ml-auto inline-flex items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 text-xs text-muted-foreground"
+                className="ms-auto inline-flex items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 text-xs text-muted-foreground"
                 data-testid="record-form-write-target-org"
               >
                 <Building2 className="h-3.5 w-3.5 shrink-0" />

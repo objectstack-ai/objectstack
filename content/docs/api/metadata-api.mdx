@@ -38,7 +38,7 @@ plurals elsewhere in this API name something else: a collection of *records*
 (`/data/:object`) or a package-manifest key (`objects: [...]`). Neither carries
 across to a `/meta` type segment.
 
-Listing applies the ADR-0046 §6.7 audience gate to books and docs, RBAC
+Listing applies the audience gate to books and docs, RBAC
 filtering to privileged apps, and the usual response shaping.
 
 **Response**: `{ type: "object", items: [{ name: "account", ... }, ...] }`
@@ -69,16 +69,14 @@ Create or update a metadata item.
 
 Saving requires the `manage_metadata` capability. Under a `group` or `isolated`
 tenancy posture it also requires the platform operator, for every type: the
-environment's metadata is shared by every organization (ADR-0131 D12 items 7–8,
-D11), so a `manage_metadata` holder inside one organization is refused
+environment's metadata is shared by every organization, so a `manage_metadata` holder inside one organization is refused
 `403 FORBIDDEN` naming the posture. The same holds for `DELETE` (reset),
 `POST /meta/:type/:name/publish` and `POST /meta/:type/:name/rollback`, and for
 `POST /meta/_migrate-stored`, the install-wide rewrite of the stored metadata,
 preview included.
 
-**A new item is saved into a writable package**
-([ADR-0070](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0070-package-first-authoring.md)
-D1). A `PUT` (publish or `?mode=draft`) of a name no package holds and no stored
+**A new item is saved into a writable package**.
+A `PUT` (publish or `?mode=draft`) of a name no package holds and no stored
 item carries, naming no package, is refused `422 WRITABLE_PACKAGE_REQUIRED` before
 anything is written; the sentence lists the writable packages you may name. Add
 `?package=PKG` (`os meta register --package PKG`, or choose a package in Studio).
@@ -88,13 +86,13 @@ package's row. Only the platform's own writes keep a named exemption: customizin
 item a kernel package ships, the external-datasource import, the stored-metadata
 migrations, and platform registration at boot.
 
-**The organization customization package takes positions and permission sets only**
-([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
-D3). `com.objectstack.organization-customization` is the deployment's one package for the
-positions and permission sets an administrator creates (its ensure door,
+**The organization customization package takes positions, permission sets, views and object extensions only**.
+`com.objectstack.organization-customization` is the deployment's one package for the
+positions and permission sets an administrator creates, and for shared views and added
+fields of the platform's own objects (its ensure door,
 `POST /packages/ensure-organization-customization`, is under Package Management below). A
 save, draft save or publish of any other type into it is refused
-`422 WRITABLE_PACKAGE_REQUIRED`, and the sentence names the two types it takes; nothing is
+`422 WRITABLE_PACKAGE_REQUIRED`, and the sentence names the types it takes; nothing is
 written. The same refusal answers a move-in of another type
 (`POST /packages/:id/move-in`, which then moves nothing) and an item rollback
 (`POST /meta/:type/:name/rollback`) into it. A commit revert
@@ -102,7 +100,22 @@ written. The same refusal answers a move-in of another type
 reverts through it) lists such an item under `failed[]` with that code, leaves it as it is
 and still restores the commit's other items. An item of another type already in the package
 can still be deleted. When a create naming no package is refused, the sentence names this
-package only for a position or a permission set, and there it names it first.
+package only for a type it takes: first for a position or a permission set, in its
+ordinary place for a view or an object extension.
+
+An `object_extension` in this package adds to `sys_user` or `sys_organization`, and to no
+other object. It takes what the paired package of an installed app takes: any field type, a
+required field, validation rules and `fieldPatches`. The names of its fields and rules end
+in `__c`. A setting that would stop people from signing up, such as `required: true` with no
+default, is refused `400 VALIDATION_ERROR` at the save, as a draft too
+([the settings](/docs/data-modeling/object-extensions#fields-on-the-sign-in-tables)). One that
+may stop only some people is saved, and `advisories` names it.
+
+A view in this package follows the rules of a view in any package. At publish its object
+must be in the package's dependency closure, and this package declares no dependency: a view
+of a platform object (`sys_user`, `sys_team`) publishes, and a view of an app's object is
+refused `422` (`list-view-object-outside-closure`). A view never overrides one the platform
+ships: only the paired `.custom` package of a view's own package may declare that.
 
 Creates are gated per type: `MetadataTypeRegistryEntry.allowRuntimeCreate` decides
 whether a **brand-new** name may be minted under that type at all, separately from
@@ -124,9 +137,8 @@ unaffected. See [unrecognised type spelling](/docs/api/error-catalog#invalid_req
 in the error catalog for the envelope — the same code and status cover both this
 refusal and the misspelling one above; the message text tells them apart.
 
-**An item an installed package ships is customized in that package's pair**
-([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
-D2, D11). A `PUT` naming no package onto an item one installed read-only package
+**An item an installed package ships is customized in that package's pair.**
+A `PUT` naming no package onto an item one installed read-only package
 `hotcrm` ships is refused `403 NOT_OVERRIDABLE`; for a type an override applies to,
 the sentence names the route: save it with `?package=hotcrm.custom`, the body
 declaring `overrides: { package: 'hotcrm', basedOn: '3.2.0' }` (`basedOn` is the
@@ -193,10 +205,10 @@ a `group` or `isolated` tenancy posture only the platform operator may call it.
 
 ### `POST /packages/ensure-organization-customization`
 
-Ensure the deployment's organization customization package (ADR-0146 D3; SDK:
+Ensure the deployment's organization customization package (SDK:
 `client.packages.ensureOrganizationCustomization()`): the one package per deployment,
 never one per organization, that holds the positions and permission sets an administrator
-creates. Its id is `com.objectstack.organization-customization`, its namespace
+creates, and shared views of the platform's own objects. Its id is `com.objectstack.organization-customization`, its namespace
 `org_customization` and its name `Organization customization`, all fixed by the platform.
 The call answers the package, creating it when absent: `201` with `created: true` when this
 call created it, `200` with `created: false` when it was already installed, returned
@@ -210,9 +222,9 @@ may call it.
 **Response**: `{ packageId: "com.objectstack.organization-customization", namespace: "org_customization", created: true, writable: true }`
 
 Its row on `GET /packages` and `GET /packages/:id` serves `writable: true`,
-`disableable: false`, `uninstallable: false` and `admittedTypes: ["position", "permission"]`,
-the types it takes; no other row carries `admittedTypes`. Read those verdicts from the row,
-never from the id. The package is never disabled (`PATCH /packages/:id/disable`), never
+`disableable: false`, `uninstallable: false` and
+`admittedTypes: ["position", "permission", "view", "object_extension"]`, the types it takes;
+no other row carries `admittedTypes`. Read those verdicts from the row, never from the id. The package is never disabled (`PATCH /packages/:id/disable`), never
 uninstalled (`DELETE /packages/:id`), never the source of `POST /packages/:id/duplicate`,
 and its manifest is never edited (`PATCH /packages/:id`, or a `POST /packages` overwrite):
 each is refused `409 RESOURCE_CONFLICT` naming the package, and nothing changes. Enabling it
@@ -225,12 +237,30 @@ which package to save into.
 
 Get package details.
 
+Every answer that carries a package follows one rule, on `/packages`, its export and
+`GET /meta/package` alike:
+
+- **No credential, for any caller.** Each item in the manifest comes without the values its own
+  type withholds. The `config` of a datasource whose driver this deployment ships no contract
+  for, an undeclared key and the install's `settings` are left out whole. A seed keeps its
+  object, key and mode, without its records; only an export carries those.
+- **Each item as its own door serves it.** An item the caller may not open is left out. An
+  export counts such items by type in its `leftOut` list.
+- **Saving it back keeps what was left out.** A `POST /packages` overwrite or a
+  `POST /packages/publish` of the same id and version keeps the stored value wherever the
+  manifest carries that place as it was served and the next read withholds it again. A flow node
+  that changed its kind, or a datasource that names another driver, does not get it back,
+  and nothing is completed inside a part your own answer did not carry.
+
+Reading a package takes `studio.access` or `setup.access`, on `GET /meta/package` too; any other
+caller is refused `403 PERMISSION_DENIED`.
+
 ### `DELETE /packages/:id`
 
 Uninstall a package.
 
 Under a `group` or `isolated` tenancy posture every `/packages` write is the
-platform operator's (ADR-0131 D12 items 7–8, D11): install (`POST /packages`),
+platform operator's: install (`POST /packages`),
 the manifest `PATCH`, enable, disable, publish, `publish-drafts`,
 `discard-drafts`, `revert`, `rollback`, `commits/:commitId/revert`, `duplicate`,
 `move-in`, `POST /packages/publish` and this delete. Any other caller, a `manage_metadata` holder
@@ -273,26 +303,41 @@ requests it covers:
   disabled package does not bring its item back. A row stored under no package
   at such a name is that package's customization and is hidden with it, as is a
   draft stored under no package.
-- **Saves and other writes that name no package.** A save, draft save, delete,
-  draft discard, per-item publish or rollback of a name only disabled packages
-  hold is refused `409 RESOURCE_CONFLICT` and writes nothing, for types such as
-  `app`, `page`, `dashboard`, `report`, `dataset`, `flow`, `permission` and
-  `email_template`. Where a row is stored under no package for the name, the
-  message tells you to enable the package first (`PATCH /packages/:id/enable`),
-  then send the same request; with no such row, it tells you to name the package
-  (`?package=`). Where the same write is refused `403 NOT_OVERRIDABLE` with the
-  package enabled too (the base is customized in its paired `.custom` package,
-  or the type takes no edit of a packaged item), that answer comes first. For a
-  `dashboard`, `report` or `email_template` with a row or draft stored for it
-  under no package, that `403` also tells you to enable the package first; once
-  it is enabled, the same request is still refused `403`, and the message then
-  names the paired `.custom` package the stored row moves into. The delete is
-  refused for every type that can be written at runtime: one that names no
-  package never removes a disabled package's item. The `409` does not cover every
-  type for the other writes. For other types that can be written at runtime,
-  `object`, `view`, `action` and `capability` among them, such a write can still
-  change an item a disabled package holds. Check whether the package is enabled
-  before you write one.
+- **Saves and other writes that name no package.** A save, draft save, draft
+  discard, per-item publish, rollback or delete is refused `409 RESOURCE_CONFLICT`, and
+  changes nothing, where it would reach a disabled package's row or draft, or a
+  row or draft stored under no package that is hidden with it. This covers every
+  type that can be written at runtime, except `package`: a disable hides no
+  `package` item. The message gives the remedy that works for the request:
+  - **Name the package** (`?package=`), where that reaches the row or draft. A
+    delete of some types, `view` and `object` among them, offers this beside
+    enabling the package. A rollback offers it only for a type whose rollback
+    takes `?package=`, `action`, `doc`, `view`, `form`, `position` and
+    `translation` among them.
+  - **Enable the package first** (`PATCH /packages/:id/enable`), then send the
+    same request, where the row or draft is stored under no package: naming the
+    package does not reach it. A rollback of a type whose rollback takes no
+    `?package=` (`object` and `capability` among them) asks for this too, for
+    the package's own row.
+  - **Save the content as a draft of the package it is for**, then publish
+    naming that package. Only a per-item publish asks for this, where its draft
+    is stored under no package and an enabled package holds the name too.
+
+  Where the same write is refused `403 NOT_OVERRIDABLE` with the package enabled
+  too (the base is customized in its paired `.custom` package, or the type takes
+  no edit of a packaged item), that answer comes first. For a `dashboard`,
+  `report` or `email_template` with a row or draft stored for it under no
+  package, that `403` also tells you to enable the package first; once it is
+  enabled, the same request is still refused `403`, and the message then names
+  the paired `.custom` package the stored row moves into.
+
+  Some requests that name no package are not refused this way and can still
+  change a stored row, so check that the package is enabled before you send one:
+  - A write that reaches a row or draft in the disabled package's paired
+    `.custom` package.
+  - Some writes to a row or draft stored under no package, where the disabled
+    package ships the item in code and has no stored row: a delete of a
+    `position` or `form`, or a save of a `translation`, for example.
 - **Enable restores it unchanged.** Because a refused write stores, edits and
   removes nothing, enabling the package serves the hidden customization
   exactly as it was stored before the disable.

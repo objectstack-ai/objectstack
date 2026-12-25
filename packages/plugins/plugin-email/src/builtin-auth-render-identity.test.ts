@@ -362,14 +362,13 @@ describe('every built-in auth mail renders byte-identical from the registry', ()
     for (const tpl of BUILTIN_AUTH_TEMPLATES) {
       const r = await svc.renderTemplate({ template: tpl.name, locale: tpl.locale, data: DATA, timezone: 'UTC' });
       // [#25802] The one hole whose bytes are ICU locale data, not template
-      // text: the long-formatted expiry. Its wording moves between ICU
-      // releases (es-ES `2031, 5:06:07` on ICU 77, `2031 a las 5:06:07` on
-      // ICU 78), so it is cut out at its exact position and the digest pins
+      // text: the formatted expiry. Its wording may move between ICU
+      // releases, so it is cut out at its exact position and the digest pins
       // every other byte; that the template renders exactly that instant is
       // asserted here, against this Node's own `Intl`.
       const instant = new Intl.DateTimeFormat(tpl.locale, {
-        dateStyle: 'long',
-        timeStyle: 'long',
+        dateStyle: 'medium',
+        timeStyle: 'medium',
         timeZone: 'UTC',
       }).format(new Date(DATA.expiresAt));
       const cut = (face: string) => face.split(instant);

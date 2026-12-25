@@ -101,7 +101,8 @@ const TENANT_SCOPE_COLUMN = 'organization_id';
  *   at the source and cleared when a later pull reads it again (ADR-0153 D3);
  * - `_sync_source_package`: the package that holds that mapping, or `_env` for
  *   a mapping no package holds. A column beside the name, never a prefix on it
- *   (ADR-0150 D8). Empty only on a row last written before the column existed.
+ *   (ADR-0150 D8). On a row a pull wrote, empty only if it was last written
+ *   before the column existed.
  *
  * The pull is the only writer of all six: any other write that names one is
  * refused by the engine, whatever its context (ADR-0153 D4).

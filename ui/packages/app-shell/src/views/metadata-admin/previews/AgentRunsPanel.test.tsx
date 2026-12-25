@@ -438,6 +438,34 @@ describe('[#41708] every skip reason the run contract names has a sentence', () 
   }
 });
 
+describe('[#44115] a run skipped at the agent’s own monthly credit limit says so', () => {
+  it.each([
+    ['en', 'this agent reached its monthly credit limit'],
+    ['zh', '这个 AI 员工已达本月积分上限'],
+  ])('in %s, from the route’s answer to the row', async (locale, sentence) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({
+        success: true,
+        data: {
+          runs: [
+            run('3101', {
+              trigger: 'record_update', status: 'skipped', skipReason: 'agent_credit_limit', writeBack: 'none', durationMs: undefined,
+            }),
+          ],
+        },
+      }), { status: 200 })),
+    );
+    const result = await fetchAgentRuns('ticket_summarizer');
+    expect(result.kind).toBe('ok');
+    if (result.kind !== 'ok') return;
+    render(<AgentRunsPanel state={ready(result.data.runs as AiAgentRun[])} variant="full" locale={locale} />);
+    expect(screen.getByTestId('agent-runs-reason').textContent).toContain(sentence);
+    // The organization's budget is another cause, with another remedy.
+    expect(skipReasonText('budget_exhausted', locale)).not.toBe(sentence);
+  });
+});
+
 describe('a skip word newer than the bundle reads as a skipped run with no reason', () => {
   // A host newer than this console can record a skip word the bundle's enum
   // does not hold yet. The page is not parsed through the contract here: the

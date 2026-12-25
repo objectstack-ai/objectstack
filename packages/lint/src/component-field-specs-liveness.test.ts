@@ -41,7 +41,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { ComponentPropsMap } from '@objectstack/spec/ui';
-import { COMPONENT_FIELD_SPECS } from './validate-page-field-bindings.js';
+import { COMPONENT_FIELD_SPECS, PAGE_BLOCK_FIELD_SLOTS } from './validate-page-field-bindings.js';
 
 /** As much of a zod (v4) node as this file reads. */
 interface ZodDef {
@@ -164,5 +164,104 @@ describe('COMPONENT_FIELD_SPECS liveness against ComponentPropsMap (#6629)', () 
     // `labelField` would leave it green with nothing left to check. This is the
     // half that notices.
     expect(COMPONENT_FIELD_SPECS['element:record_picker']).toEqual({ props: ['labelField'] });
+  });
+});
+
+// ── [#44030] The page blocks' own table ─────────────────────────────────────
+//
+// `PAGE_BLOCK_FIELD_SLOTS` is hand-written for the reason `COMPONENT_FIELD_SPECS`
+// is: a schema does not say which string is a field name. So the pins below read
+// both ways. Every slot must be a live path on the block's schema, and every
+// field-bearing key of the schema must be a slot or stand in a list here with
+// its reason, so a new block or a new field property cannot be left out unseen.
+describe('PAGE_BLOCK_FIELD_SLOTS against ComponentPropsMap (#44030)', () => {
+  type Def = ZodDef & { options?: unknown[]; element?: unknown; out?: unknown; valueType?: unknown };
+  /** Every object shape a schema node can hold, through wrappers, unions and lists. */
+  const shapesOf = (node: unknown, depth = 0): Record<string, unknown>[] => {
+    const def = defOf(node) as Def | undefined;
+    if (!def || depth > 10) return [];
+    if (def.shape) return [def.shape];
+    const inner = [def.innerType, def.element, def.in, def.type === 'lazy' ? def.getter?.() : undefined, ...(def.options ?? [])];
+    return inner.flatMap((next) => (next ? shapesOf(next, depth + 1) : []));
+  };
+  /** The schema nodes one slot segment further down. */
+  const step = (nodes: unknown[], key: string): unknown[] =>
+    nodes.flatMap((node) => shapesOf(node)).flatMap((shape) => (key in shape && !isRetiredTombstone(shape[key]) ? [shape[key]] : []));
+  const clean = (path: string) => path.replace(/\[\]|\{\}/g, '');
+
+  /** Each block's judged slots, nested ones under the record that carries them. */
+  const judged = (type: string): string[] => {
+    const row = PAGE_BLOCK_FIELD_SLOTS[type]!;
+    return [
+      ...Object.keys(row.slots),
+      ...(row.nested ?? []).flatMap(({ at, slots }) => Object.keys(slots).map((slot) => `${at}.${slot}`)),
+    ].map(clean);
+  };
+
+  it.each(Object.keys(PAGE_BLOCK_FIELD_SLOTS))('%s: every slot is a live path on its schema', (type) => {
+    const dead = judged(type).filter((slot) =>
+      slot.split('.').reduce<unknown[]>((nodes, key) => step(nodes, key), [map[type]]).length === 0);
+    expect(dead).toEqual([]);
+  });
+
+  /** The slots the walk binds outside the table: a parent's field, and the `COMPONENT_FIELD_SPECS` blocks'. */
+  const WALKED: Readonly<Record<string, readonly string[]>> = {
+    'record:related_list': ['relationshipValueField'],
+    'record:line_items': ['totalField'],
+    'record:highlights': ['fields', 'redactFields'],
+    'record:details': ['fields', 'hideFields', 'sections.fields', 'sections.count.field', 'redactFields'],
+    'record:path': ['statusField'],
+  };
+
+  /** Field-named keys this rule does not judge, and why. A key covers what is under it. */
+  const NOT_JUDGED: Readonly<Record<string, string>> = {
+    // Counts and switches that only sound like fields.
+    'record:details columns': 'a column count',
+    'record:details sections.columns': 'a column count',
+    'element:definition-list columns': 'a column count',
+    'object-form columns': 'a column count',
+    'object-form sections.columns': 'a column count',
+    'object-form mobile.stepperMinFields': 'a count',
+    'object-master-detail-form sections.columns': 'a column count',
+    'list-view kanban.hideEmptyFields': 'a switch',
+    'list-view userActions.hideFields': 'a switch',
+    // Definitions the page itself writes, not references.
+    'object-form customFields': 'controls the form defines inline',
+    'object-kanban columns': 'lane definitions, keyed by option value',
+    // Names of another object, or of a dataset.
+    'object-metric drillDown.report': 'an inline report: its dataset names its columns',
+    'object-master-detail-form details.columns.displayField': 'a field of the lookup cell\'s own object',
+    'object-master-detail-form details.columns.idField': 'a field of the lookup cell\'s own object',
+    'record:line_items columns.displayField': 'a field of the lookup cell\'s own object',
+    'record:line_items columns.idField': 'a field of the lookup cell\'s own object',
+    // An action's parameters and target, neither a column nor a filter.
+    'object-grid bulkActionDefs': 'an action\'s parameters',
+    'list-view bulkActionDefs': 'an action\'s parameters',
+    'action:button recordIdField': 'the record an action runs on',
+    // The schema says a child field and the form reads it from the parent record.
+    'object-master-detail-form taxRateField': 'which object holds it is not settled',
+  };
+
+  it('every field-named key of every page block is a slot, or is listed with its reason', () => {
+    const missing: string[] = [];
+    for (const type of Object.keys(map)) {
+      const slots = new Set([...(PAGE_BLOCK_FIELD_SLOTS[type] ? judged(type) : []), ...(WALKED[type] ?? [])]);
+      const visit = (nodes: unknown[], path: string, depth: number): void => {
+        if (depth > 4) return;
+        for (const key of new Set(nodes.flatMap((node) => shapesOf(node)).flatMap((shape) => Object.keys(shape)))) {
+          const at = path ? `${path}.${key}` : key;
+          const next = step(nodes, key);
+          // A retired key, `validateSortableFields`' slot, or a listed exemption.
+          if (next.length === 0 || key === 'sort' || `${type} ${at}` in NOT_JUDGED) continue;
+          if (/(^f|F)ields?$|^(columns|groupBy|orderBy)$/.test(key)) {
+            const covered = [...slots].some((slot) => slot === at || at.startsWith(`${slot}.`) || slot === `${at}.name`);
+            if (!covered) missing.push(`${type} ${at}`);
+          }
+          visit(next, at, depth + 1);
+        }
+      };
+      visit([map[type]], '', 0);
+    }
+    expect(missing).toEqual([]);
   });
 });

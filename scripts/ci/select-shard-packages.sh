@@ -45,10 +45,35 @@
 #   anything      the FULL list, by falling through every guard below. There is
 #     else        no "skip" default in this file.
 #
+# ## Cut down to one package (#43502)
+#
+# The merge queue runs the tests of ONE package. ci.yml's `test-plan` and `test`
+# jobs hand its name over in `OS_SHARD_ONLY` on merge_group, and the set decided
+# above is cut down to that package, or to nothing when the set does not hold
+# it. The cut comes LAST, so every fallback to the FULL list still holds the
+# package: a selection that cannot be read runs its tests, never skips them.
+#
+# ⛔ An explicit input, never `if merge_group` in here: lint.yml's workspace type
+# check runs this script on merge_group too, and it needs the whole set. ⛔ And
+# never on another event: `OS_SHARD_ONLY` set there is a usage error, because a
+# pull_request or push run cut down like this would be green over packages nobody
+# tested.
+#
+# ## Comment and test changes stay in their package (#44100)
+#
+# With `OS_SHARD_NARROW=true` a file whose change is in comments only, or a
+# test file, selects its own package and the scans that declare it, not the
+# packages that depend on its package: they read built output, and neither is in
+# it. scripts/ci/changed-code.mjs decides which files those are and says why; a
+# file it cannot tell counts in full, and when it fails every file does.
+#
+# ⛔ An explicit input for the reason above: the type check needs the whole set.
+# ⛔ And pull_request only: the push run on `main` and the scheduled full run
+# are the net under this rule, so the variable on another event is a usage error.
+#
 # An EMPTY affected set on merge_group is legitimate -- a docs-only group has
-# nothing to test -- and flows into ci.yml's existing "No packages on this
-# shard -- nothing to test" path, where every shard still attests and the
-# `Test Core` gate counts six credentials over zero packages: an honest green.
+# nothing to test -- and the plan is then `[]`: no shard starts and the
+# `Test Core` gate expects zero credentials, an honest green.
 # It is NOT the #10057 case; that guard is pull_request-only, and the comment
 # beside it below says why the two cannot be told apart anywhere else.
 #
@@ -79,6 +104,13 @@
 #                                   `github.event.before`: push runs on main
 #                                   run one at a time, and the previous push
 #                                   may be one no run tested
+#   OS_SHARD_ONLY                   merge_group only: the one package name to cut
+#                                   the set down to (#43502, above). Empty, the
+#                                   default, cuts nothing
+#   OS_SHARD_NARROW                 pull_request only: `true` keeps comment and
+#                                   test changes in their package (#44100,
+#                                   above). Empty, the default, counts every
+#                                   changed file in full
 #   RUNNER_TEMP                     the runner's temp dir; the outputs land here
 #
 # Variables absent from the event are empty strings, which is what the runner
@@ -100,6 +132,16 @@ BASE_REF="${OS_SHARD_PR_BASE_REF:-}"
 PINNED_BASE_SHA="${OS_SHARD_PR_PINNED_BASE_SHA:-}"
 MERGE_GROUP_BASE_SHA="${OS_SHARD_MERGE_GROUP_BASE_SHA:-}"
 PUSH_BEFORE_SHA="${OS_SHARD_PUSH_BEFORE_SHA:-}"
+ONLY_PACKAGE="${OS_SHARD_ONLY:-}"
+if [ -n "$ONLY_PACKAGE" ] && [ "$EVENT_NAME" != "merge_group" ]; then
+  echo "::error::OS_SHARD_ONLY='$ONLY_PACKAGE' on a '$EVENT_NAME' event: only the merge queue may cut the package set down to one package. Every other run would be green over packages nobody tested (#43502)." >&2
+  exit 2
+fi
+NARROW="${OS_SHARD_NARROW:-}"
+if [ -n "$NARROW" ] && { [ "$NARROW" != "true" ] || [ "$EVENT_NAME" != "pull_request" ]; }; then
+  echo "::error::OS_SHARD_NARROW='$NARROW' on a '$EVENT_NAME' event: it is 'true' on a pull_request or not set. The runs on main are the net under what a pull request leaves out, and select in full (#44100)." >&2
+  exit 2
+fi
 # The sha GitHub sends for "there was no previous commit". Spelled once, matched
 # exactly: a PREFIX test would also swallow a real commit whose id starts with
 # zeroes, and this value decides whether a run tests the workspace or a diff.
@@ -243,7 +285,27 @@ if [ -n "$SCM_BASE" ]; then
   else
     echo "Affected-set diff base: $SCM_BASE  (the merge group's base_sha)"
   fi
-  TURBO_SCM_BASE="$SCM_BASE" pnpm exec turbo ls --affected --output=json > "$RUNNER_TEMP/turbo-ls.json"
+  # #44100: turbo diffs the base to a commit that holds the code changes alone;
+  # the packages of the other changed files are added to its answer below. Empty
+  # is "nothing to narrow", and also what a failure leaves: every file counts.
+  CODE_HEAD=''
+  if [ -n "$NARROW" ]; then
+    if ! pnpm exec turbo ls --output=json > "$RUNNER_TEMP/turbo-ls-all.json" \
+      || ! CODE_HEAD=$(node scripts/ci/changed-code.mjs --turbo-head --base "$SCM_BASE" \
+           --packages "$RUNNER_TEMP/turbo-ls-all.json" --own "$RUNNER_TEMP/own-packages.json"); then
+      echo "::warning::Could not tell comment and test changes from code changes; every changed file counts for the packages that depend on it (#44100)."
+      CODE_HEAD=''
+    fi
+  fi
+  if [ -n "$CODE_HEAD" ]; then
+    TURBO_SCM_BASE="$SCM_BASE" TURBO_SCM_HEAD="$CODE_HEAD" pnpm exec turbo ls --affected --output=json > "$RUNNER_TEMP/turbo-ls.json"
+    if ! node scripts/ci/changed-code.mjs --add-own "$RUNNER_TEMP/own-packages.json" --into "$RUNNER_TEMP/turbo-ls.json"; then
+      echo "::warning::Could not add the packages whose own tests or comments changed; falling back to the full package list for this shard (#44100)."
+      pnpm exec turbo ls --output=json > "$RUNNER_TEMP/turbo-ls.json"
+    fi
+  else
+    TURBO_SCM_BASE="$SCM_BASE" pnpm exec turbo ls --affected --output=json > "$RUNNER_TEMP/turbo-ls.json"
+  fi
   # `turbo ls --affected` answers "which packages does the dependency
   # GRAPH reach from this diff" — and some suites read files the graph
   # does not connect them to. spec's api-methods-batch-conformance scan
@@ -329,4 +391,23 @@ else
     echo "::warning::Could not resolve this push's previous commit '$PUSH_BEFORE_SHA' in this checkout; falling back to the full package list for this shard rather than selecting nothing (#16467)."
   fi
   pnpm exec turbo ls --output=json > "$RUNNER_TEMP/turbo-ls.json"
+fi
+
+# The queue's cut (#43502): the header says why it is last and why it is an
+# input. An unparseable list throws, so the step reds instead of selecting nothing.
+if [ -n "$ONLY_PACKAGE" ]; then
+  node -e '
+    const { readFileSync, writeFileSync } = require("node:fs");
+    const [file, only] = process.argv.slice(1);
+    const doc = JSON.parse(readFileSync(file, "utf8"));
+    const before = doc.packages.items.length;
+    doc.packages.items = doc.packages.items.filter((item) => item.name === only);
+    doc.packages.count = doc.packages.items.length;
+    writeFileSync(file, JSON.stringify(doc));
+    console.log(
+      doc.packages.count > 0
+        ? `The merge queue tests one package: ${only}, one of the ${before} selected (#43502).`
+        : `The merge queue tests one package, ${only}, and it is not among the ${before} selected: nothing to test here (#43502).`,
+    );
+  ' "$RUNNER_TEMP/turbo-ls.json" "$ONLY_PACKAGE"
 fi

@@ -68,6 +68,7 @@ const fr = {
       validateHint: "Vérifier chaque ligne auprès du serveur avant l'import.",
       validatePassed: "Les {{ok}} lignes sont toutes valides.",
       validateFailed: "{{ok}} valides, {{errors}} en erreur.",
+      validateAppMayFill: "L'application peut remplir ces champs vides à l'enregistrement : {{fields}}. Une ligne où l'un d'eux reste vide n'est pas importée.",
       errorRowPrefix: "Ligne {{row}} : ",
       referenceNotFound: "Aucun enregistrement correspondant à « {{value}} »",
       referenceAmbiguous: "« {{value}} » correspond à plusieurs enregistrements — utilisez une valeur unique ou l'identifiant de l'enregistrement",
@@ -112,6 +113,7 @@ const fr = {
       undoPartial_one: "{{count}} ligne n'a pas été annulée. Annuler à nouveau ne réessaie que cette ligne.",
       undoPartial_many: "{{count}} de lignes n'ont pas été annulées. Annuler à nouveau ne réessaie que ces lignes.",
       undoPartial_other: "{{count}} lignes n'ont pas été annulées. Annuler à nouveau ne réessaie que ces lignes.",
+      undoUnrecorded: "L'importation a été annulée autant que possible. Elle a été interrompue pendant l'écriture des lignes {{from}} à {{to}} du fichier : les enregistrements de ces lignes peuvent encore contenir les valeurs importées. Vérifiez-les.",
       jobStatus: {
         pending: "En attente",
         running: "En cours",

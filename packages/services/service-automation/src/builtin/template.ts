@@ -4,8 +4,8 @@
  * The flow's TEXT-slot renderer, and the variable map every node executor
  * reads.
  *
- * A text slot — a notify `title` / `message` / `actionUrl`, an http `url` and
- * each `headers` value, a screen `title` / `description`, a refusing `end`
+ * A text slot — a notify `title` / `message` / `actionUrl` / `dedupKey`, an
+ * http `url` and each `headers` value, a screen `title` / `description`, a refusing `end`
  * node's `message` (#22110, ADR-0032 D3; #19939) — renders ADR-0032 §3's
  * `{{ }}` holes through the formula template engine, via
  * {@link renderTextSlot} below. A single-brace `{…}` token there is refused

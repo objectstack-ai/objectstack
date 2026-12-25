@@ -123,11 +123,11 @@ import { readDraftChecks, type DraftCheck } from './flowDraftChecks.js';
 import { clearPublishChecksShown, markPublishChecksShown } from './publishChecksShown.js';
 // objectstack#27835 — a property by its label on the item type's form.
 import { formKeyLabel, labelSpellsKey } from './changeKeyLabels.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../views/metadata-admin/metadataClientFactory.js';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's shared fetch, authenticated: a read met by a starting system waits, a write is sent once. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 export interface DraftChangeEntry {
@@ -905,6 +905,7 @@ const TYPE_COUNT: Readonly<Record<string, (t: Translate, count: number) => strin
   // (`allowRuntimeCreate` in the spec's metadata type registry), so a publish
   // can carry it; without a row each read as its raw type name. The rows are
   // held to that registry by `DraftChangesPanel.typeCount.test.tsx`.
+  job: (t, count) => t('preview.changes.typeCount.job', { count, defaultValue: '{{count}} background jobs' }),
   mapping: (t, count) => t('preview.changes.typeCount.mapping', { count, defaultValue: '{{count}} field mappings' }),
   seed: (t, count) => t('preview.changes.typeCount.seed', { count, defaultValue: '{{count}} seed data sets' }),
   external_catalog: (t, count) =>
@@ -1132,7 +1133,7 @@ function ListEntryRows({
   const entryKeys = (keys: readonly string[]) =>
     keys.map((key) => formKeyLabel(type, `${listKey}.${key}`, locale) ?? key).join(', ');
   return (
-    <div className="ml-3 flex flex-col gap-0.5">
+    <div className="ms-3 flex flex-col gap-0.5">
       {diff.added.map((e) => (
         <FieldRow key={`+${e.id}`} kind="added" name={e.id} label={e.label} testId="draft-list-entry-row" />
       ))}
@@ -1339,7 +1340,7 @@ function EntryDetail({
             {backfill && candidate ? (
               // objectui#12929 — unchecked until the author checks it: nothing
               // is backfilled that was not asked for.
-              <div className="ml-3 flex items-center gap-1.5 py-0.5" data-testid="draft-backfill-option">
+              <div className="ms-3 flex items-center gap-1.5 py-0.5" data-testid="draft-backfill-option">
                 <Checkbox
                   id={id}
                   className="h-3.5 w-3.5"
@@ -1445,7 +1446,7 @@ function GeneratedGroup({
         })}
       </button>
       {open && (
-        <div className="ml-4 flex flex-col gap-0.5 opacity-80">
+        <div className="ms-4 flex flex-col gap-0.5 opacity-80">
           {rows.map((row) =>
             row.scope === 'field' ? (
               <FieldRow key={`g${row.kind}${row.name}`} kind={row.kind} name={row.name} label={labels?.get(row.name)} />
@@ -2199,9 +2200,9 @@ export function DraftChangesPanel({
             data-testid="draft-changes-publish"
           >
             {publishing ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="me-1.5 h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Rocket className="mr-1.5 h-3.5 w-3.5" />
+              <Rocket className="me-1.5 h-3.5 w-3.5" />
             )}
             {t('preview.changes.publishConfirm', { defaultValue: 'Publish all' })}
           </Button>

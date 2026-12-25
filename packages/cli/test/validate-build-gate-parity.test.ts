@@ -78,6 +78,10 @@ const SHARED_NON_REGISTRY_GATES: readonly string[] = [
   // build` refuses. Both doors run the same call, between the two key lints
   // above and the parse.
   'lowerCallables',
+  // The types of the functions that `handler` names in `logic/`, judged by the
+  // TypeScript compiler over the files each bundle holds. Not a registry rule:
+  // it reads the app's sources and its `tsconfig.json`, not the stack.
+  'checkHandlerTypes',
   // [#18024] Permission sets declared under a name another package in the SAME
   // artifact owns — the compile-time half of #17516's runtime refusal. Neither
   // the filesystem nor the emitted artifact, but cross-package by construction:
@@ -304,6 +308,10 @@ const SHARED_NON_REGISTRY_GATES: readonly string[] = [
   // `checkProtocolVersionGap` advisory, which reads the same range and still
   // never refuses.
   'findProtocolRangeRefusal',
+  // A file under `src` named as metadata that no import of the config reaches.
+  // Reports, never refuses. Not a registry rule: it reads the filesystem and
+  // the bundler's list of loaded files, neither of which is in the stack.
+  'findUnloadedMetadataFiles',
 ];
 
 /**
@@ -499,6 +507,7 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
     [
       'printHeader',
       'printKV',
+      'printInfo',
       'printStep',
       'printSuccess',
       'printError',
@@ -567,6 +576,11 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
     // judges nothing; what it can refuse is a path the operating system
     // refuses, with that system's own code.
     'makeDirectorySync',
+    // [#44650] Writes the source maps of the bundled handlers beside the
+    // artifact (`dist/body-maps/`), after the artifact is written. It takes
+    // the maps the bundling already made, reads no stack and refuses nothing;
+    // `os validate` writes no artifact to put them beside.
+    'writeBodyMaps',
   ],
   // [commit 8b4890343] Reads a fact about the TOOLCHAIN, not about the input. The
   // ADR-0087 D4 `release` section is computed at publish time from the two

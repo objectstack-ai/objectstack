@@ -103,6 +103,8 @@ export interface ApprovalResumeSurface {
   resume?(runId: string, signal?: {
     output?: Record<string, unknown>;
     branchLabel?: string;
+    /** The pause the signal answers (`ResumeSignal.correlation`): the engine takes no other. */
+    correlation?: string;
     /**
      * The person whose approve / reject decision this resume carries
      * (`ResumeSignal.resumedBy`, ruling A on `FlowSchema.runAs`): the same
@@ -206,6 +208,17 @@ export interface ApprovalResumeSurface {
    * body armed now.
    */
   suspendedRunFlow?(runId: string): Promise<any | undefined>;
+  /**
+   * [#43126] {@link suspendedRunFlow} for many runs in one read: one entry per
+   * run that waits, with the key its flow is filed under and the body it
+   * resumes on, or the `error` that kept its flow version from being read.
+   * Read by a list for the runs behind its rows (`./page-run-flows.ts`). A
+   * method `AutomationEngine` implements publicly; rejects when the store
+   * cannot be read. Optional: absent, a list asks {@link suspendedRunFlow}
+   * once per row.
+   */
+  suspendedRunFlows?(runIds: readonly string[]): Promise<ReadonlyMap<string,
+    { flowName: string; flow: any | undefined } | { flowName: string; error: unknown }>>;
   /**
    * Terminally cancel a suspended run (ADR-0044). Used when a recall lands
    * during a revision window — the run is paused at the revise-window node,
@@ -527,7 +540,8 @@ export interface ApprovalServiceOptions {
   /** Optional messaging service for thread notifications. */
   messaging?: ApprovalMessagingSurface;
   /**
-   * Absolute origin prefixed onto actionable links (ADR-0043), e.g.
+   * Absolute origin the approval e-mail's link to the request and the
+   * ADR-0043 action pages' inbox link are built under, e.g.
    * `https://app.example.com`. Defaults to relative URLs, which work inside
    * the Console and IM webviews; outbound email needs the absolute form.
    */

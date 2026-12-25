@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { serverHoldAt } from '../metadata-admin/draftVerdict';
 import type { PublishFailure } from './metadataError';
 import { publishIssuePath } from './publishIssuePath';
-import { refusedRules, refusedSaveOf, standingRefusal } from './refusedPublishVerdict';
+import { refusedRules, refusedSaveOf, standingDraftVerdict, standingRefusal } from './refusedPublishVerdict';
 
 const REASON = 'reads a formula field the database cannot filter on';
 const CONDITION = 'record.amount > 1000';
@@ -120,6 +120,61 @@ describe('standingRefusal: a finding stands while the rule reads as the server j
   });
 });
 
+describe('standingRefusal: a flow\'s start condition and its edges\' conditions (objectstack#43487)', () => {
+  const flow = (over: { start?: Record<string, unknown>; edge?: Record<string, unknown>; flow?: Record<string, unknown> } = {}) => ({
+    name: 'big_deals',
+    label: 'Big deals',
+    variables: [{ name: 'limit', type: 'number' }],
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start', config: { objectName: 'deal', condition: CONDITION }, ...over.start },
+      { id: 'tell', type: 'notify', config: { condition: CONDITION } },
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'tell' },
+      { id: 'e2', source: 'tell', target: 'end', condition: { dialect: 'cel', source: CONDITION }, ...over.edge },
+    ],
+    ...over.flow,
+  });
+  const refusedAt = (path: string) => refusedSaveOf(failureAt('big_deals', path), flow());
+  const START = refusedAt('flows[0].nodes[0].config.condition');
+  const EDGE = refusedAt('flows[0].edges[1].condition');
+
+  it('each is held at its own path, on the text it judged', () => {
+    const start = standingRefusal(START, flow())!;
+    expect(serverHoldAt(start.verdict, start.judged, 'nodes.0.config.condition', CONDITION)).toHaveLength(1);
+    const edge = standingRefusal(EDGE, flow())!;
+    expect(serverHoldAt(edge.verdict, edge.judged, 'edges.1.condition', CONDITION)).toHaveLength(1);
+  });
+  it('wording and layout change neither', () => {
+    const draft = flow({ start: { label: 'Kick-off', position: { x: 1, y: 2 } }, edge: { label: 'Yes' }, flow: { label: 'Big' } });
+    expect(standingRefusal(START, draft)).not.toBeNull();
+    expect(standingRefusal(EDGE, draft)).not.toBeNull();
+  });
+  it('the start condition stands over an edit of an edge, the edge follows its id', () => {
+    const [, e2] = flow().edges;
+    expect(standingRefusal(START, flow({ edge: { condition: 'true' } }))).not.toBeNull();
+    expect(standingRefusal(EDGE, flow({ flow: { edges: [e2] } }))!.verdict.errors![0]!.path).toBe('edges.0.condition');
+  });
+  it.each([
+    ['the start step\'s object', flow({ start: { config: { objectName: 'lead', condition: CONDITION } } })],
+    ['the flow\'s variables', flow({ flow: { variables: [] } })],
+    ['another step', flow({ flow: { nodes: [flow().nodes[0]] } })],
+  ])('both lapse when %s changes', (_what, draft) => {
+    expect(standingRefusal(START, draft)).toBeNull();
+    expect(standingRefusal(EDGE, draft)).toBeNull();
+  });
+  it('an edge\'s lapses with its text, its end, or the edge itself', () => {
+    expect(standingRefusal(EDGE, flow({ edge: { condition: 'true' } }))).toBeNull();
+    expect(standingRefusal(EDGE, flow({ edge: { target: 'other' } }))).toBeNull();
+    expect(standingRefusal(EDGE, flow({ flow: { edges: [] } }))).toBeNull();
+  });
+  it('a finding at any other place of a flow holds nothing', () => {
+    for (const path of ['flows[0].nodes[1].config.condition', 'flows[0].nodes[0].config.objectName', 'flows[0].edges[1]', 'flows[0]']) {
+      expect(standingRefusal(refusedAt(path), flow()), path).toBeNull();
+    }
+  });
+});
+
 describe('publishIssuePath: every producer spelling reads as the item-relative path by index', () => {
   const inner = { name: 'inner', type: 'script', condition: CONDITION };
   const body = {
@@ -143,5 +198,24 @@ describe('publishIssuePath: every producer spelling reads as the item-relative p
   it('a name two rules bear places nothing, and holds nothing', () => {
     const twice = { ...object(), validations: [...object().validations, ...object().validations] };
     expect(standingRefusal(refusedSaveOf(failureAt('order', 'objects.order.validations.cap.condition'), twice), twice)).toBeNull();
+  });
+});
+
+describe('standingDraftVerdict: a served draft verdict at its rules\' positions (objectstack#44267)', () => {
+  const served = (...paths: string[]) => ({ valid: false, errors: paths.map((path) => ({ path, message: REASON })) });
+  const pathsOf = (draft: Record<string, unknown>, ...paths: string[]) =>
+    (standingDraftVerdict(served(...paths), object(), object(), draft)?.verdict.errors ?? []).map((e) => e.path);
+  const ruleName = String((object().validations as Array<{ name: string }>)[0]!.name);
+
+  it('reads a rule by name or by index; a name no rule bears, and any other part of the object, is left out', () => {
+    expect(pathsOf(object(), `validations.${ruleName}.condition`, 'validations.0.condition', 'validations.other.condition', 'fields.amount.type'))
+      .toEqual(['validations.0.condition', 'validations.0.condition']);
+  });
+
+  it('is the server\'s to judge again once the rule is switched or the fields are edited', () => {
+    const path = `validations.${ruleName}.condition`;
+    expect(pathsOf(object({ message: 'Other words' }), path)).toHaveLength(1);
+    expect(pathsOf(object({ active: false }), path)).toEqual([]);
+    expect(pathsOf(object({}, { required: true }), path)).toEqual([]);
   });
 });

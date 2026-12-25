@@ -124,7 +124,9 @@ export interface ClusterMetadataMutationPayload {
  * per-item publish and the batch door never pass through that save, so neither
  * emits twice. Nor do the two bulk package doors that save every copied item
  * through it (`duplicatePackage`, the unmanaged import): one signal per position
- * would be one kernel-wide re-sync per position inside one operation.
+ * would be one kernel-wide re-sync per position inside one operation. Nor does
+ * the package move-in's save, which runs inside the move's transaction: its
+ * route announces the moved positions once, after the commit.
  */
 export interface MetaItemPublishedEvent {
     /** Canonical singular metadata type of the promoted item. */
@@ -159,10 +161,21 @@ export interface MetaItemPublishedEvent {
  */
 export type MetadataMutationProjector = (
     evt: MetadataMutationEvent & { body?: unknown },
-) => Promise<void>;
+) => Promise<void | MutationProjectionReport>;
+
+/**
+ * [ADR-0153 D11] What a projector that finished has to tell the writer: a thing
+ * it did not do on purpose and why, or what the write changed beyond the item
+ * itself. ⛔ Not a failure, which a projector throws.
+ */
+export interface MutationProjectionReport {
+    notice?: string;
+}
 
 /** Per-write outcome of the awaited mutation projector (ADR-0094). */
 export interface MutationProjectionOutcome {
     success: boolean;
     error?: string;
+    /** [ADR-0153 D11] The projector's {@link MutationProjectionReport.notice}, on a success only. */
+    notice?: string;
 }

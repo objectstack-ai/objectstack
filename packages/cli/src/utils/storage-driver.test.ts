@@ -1,10 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-// Type-only: the compile-time half of the #5602 dispatch pin (see the last test in
-// this file). `@objectstack/driver-turso` is an OPTIONAL peer of the CLI — this
-// import is erased, so nothing here requires it at runtime.
+// The compile-time half of the #5602 dispatch pin (see the last test in this file).
 import type { TursoDriverConfig } from '@objectstack/driver-turso';
+// Pay the first load of what the source under test reaches through a dynamic
+// `import()` at MODULE LOAD, outside the clocked cases. It is an OPTIONAL peer of
+// the CLI, and a dev dependency here.
+import '@objectstack/driver-turso';
 // #7314: the shared libSQL config builder both loaders call, and the class both
 // now raise. Imported from `@objectstack/service-datasource` — the lowest package
 // of the three, and the only import direction the dependency graph allows.
@@ -621,17 +623,15 @@ describe('#7314 — the shared libSQL config builder against the real TursoDrive
   /** Compile-time `T must be never`; the alias is only satisfiable when it is. */
   type AssertNever<T extends never> = T;
   /** A key the DRIVER accepts that the shared builder does not read. */
-  type UnreadByBuilder = Exclude<keyof Omit<TursoDriverConfig, 'client'>, keyof TursoDriverConfigInput>;
-  /**
-   * A key the builder emits that the driver does not declare. `schemaMode` is
-   * excluded on purpose: ADR-0015 ownership is honoured by the `SqlDriver` base
-   * `TursoDriver` extends, not declared on `TursoDriverConfig` itself.
-   */
-  type UnknownToDriver = Exclude<keyof TursoDriverConfigInput, keyof TursoDriverConfig | 'schemaMode'>;
+  type UnreadByBuilder = Exclude<keyof Omit<TursoDriverConfig, 'client' | 'shortTransactions'>, keyof TursoDriverConfigInput>;
+  /** A key the builder emits that the driver does not declare. */
+  type UnknownToDriver = Exclude<keyof TursoDriverConfigInput, keyof TursoDriverConfig>;
 
   it('reads every authorable key of the driver config, and emits none it does not know', () => {
     // `client` is excluded from the driver side: a pre-built `@libsql/client`
     // instance is a host-composition escape hatch, never authorable config.
+    // So is `shortTransactions`: the host that builds the driver switches it on,
+    // and `TursoConfigSchema` refuses the key in a datasource (#44542).
     const unreadByBuilder: AssertNever<UnreadByBuilder>[] = [];
     const unknownToDriver: AssertNever<UnknownToDriver>[] = [];
     expect([...unreadByBuilder, ...unknownToDriver]).toEqual([]);
@@ -653,7 +653,10 @@ describe('#7314 — the shared libSQL config builder against the real TursoDrive
       },
     } as const;
     const built = buildTursoDriverConfig(spec, resolveTursoUrl(spec));
-    const pinned: TursoDriverConfig = built;
+    // The builder hands `schemaMode` on as the raw string a stored row may hold
+    // (`resolveDatasourceSchemaMode`), so its type is wider than the driver's.
+    const pinned: Omit<TursoDriverConfig, 'schemaMode'> = built;
+    expect(built.schemaMode).toBe('external');
 
     // `encryptionKey` is retired (#25050): typed `never` on BOTH sides, so the
     // compile-time pin above holds it as read-and-forwarded (a legacy stored

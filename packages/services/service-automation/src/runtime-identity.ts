@@ -3,7 +3,7 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { AuthzPostureSchema, type AuthzPosture } from '@objectstack/spec/security';
 import type { ExecutionContext, PermissionSetAddressParsed } from '@objectstack/spec/kernel';
-import { markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, type RunCaller } from '@objectstack/core';
+import { appAutomationOwnerOf, markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, withAppAutomationOwner, type RunCaller } from '@objectstack/core';
 import { markGuardRefusal } from './guard-refusal.js';
 import { readRootRun } from './root-run.js';
 import { runAgentChain } from './run-agent-chain.js';
@@ -317,7 +317,9 @@ export interface SeededRunContext extends AutomationContext {
    * [ADR-0150 D3] The acting user's permission-set addresses, as the same
    * resolver reports them (`resolveUserAuthzGrants`' own field). Seeded with
    * the positions and permission sets, and removed with them by the decision
-   * switch: they address those names and nothing else.
+   * switch: they address those names and nothing else. The posts each one
+   * states are dropped when the run goes on after a pause
+   * (`resumed-run-posts.ts`).
    */
   permissionSetAddresses?: PermissionSetAddressParsed[];
   /**
@@ -724,7 +726,7 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
     // this run's record writes (`reference_not_found`, as on the user path),
     // while `isSystem` keeps every authorization exemption below. Not an
     // authorable key; see `markFlowWriteReferenceCheck` (@objectstack/core).
-    const elevated = markFlowWriteReferenceCheck<RunDataContext>({
+    const elevated = markFlowWriteReferenceCheck<RunDataContext>(withAppAutomationOwner<RunDataContext>({
       isSystem: true,
       actor,
       // #5494 — elevation is not anonymity. When the trigger resolved a user
@@ -817,7 +819,9 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
       ...(locale ? { locale } : {}),
       ...(impersonatedBy ? { impersonatedBy } : {}),
       ...(agentChain !== undefined ? { agentChain } : {}),
-    });
+      // Whose flow this run is, beside the run id that says it is a flow's
+      // (`flow-body-owner.ts`): the ledger an app owns takes that app's inserts.
+    }, appAutomationOwnerOf(context)));
     // Wherever the run's own user is not its caller — a decided segment (its
     // user is the decider, attribution only), a run recorded as begun for no
     // caller, in every segment, and a child run of either — the run carries

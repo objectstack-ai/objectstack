@@ -78,13 +78,15 @@ function artifactOf(audience: unknown, twoHolders = false) {
 
 interface Booted { kernel: ObjectKernel; engine: ObjectQL; root: string }
 
-async function bootArtifactKernel(audience: unknown, twoHolders = false): Promise<Booted> {
+const bootArtifactKernel = (audience: unknown, twoHolders = false): Promise<Booted> => bootArtifact(artifactOf(audience, twoHolders));
+
+async function bootArtifact(composed: unknown): Promise<Booted> {
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
     const root = mkdtempSync(join(tmpdir(), 'os-meta-doc-audience-identity-'));
     const engine = new ObjectQL();
     engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) as any, true);
     const artifact = join(root, 'objectstack.json');
-    writeFileSync(artifact, JSON.stringify(artifactOf(audience, twoHolders)));
+    writeFileSync(artifact, JSON.stringify(composed));
     await kernel.use(new MetadataPlugin({ watch: false, artifactWatch: false, artifactSource: { mode: 'local-file', path: artifact }, rootDir: root } as any));
     await kernel.use(new ObjectQLPlugin({ ql: engine }));
     const bundle = await loadArtifactBundle(artifact, { tag: '[doc audience identity rig]', unwrapEnvelope: true });
@@ -181,10 +183,10 @@ async function eachFresh(booted: Booted, lay: (b: Booted) => Promise<void>, door
 }
 
 /** The book tree on both transports. */
-async function treeReads(booted: Booted, ctx: Ctx, book: string): Promise<Answer[]> {
+async function treeReads(booted: Booted, ctx: Ctx, book: string, query: Record<string, string> = {}): Promise<Answer[]> {
     return [
-        await viaDispatcher(booted.kernel, ctx, `/meta/book/${book}/tree`),
-        await viaRest(booted, ctx, '/meta/book/:name/tree', `/meta/book/${book}/tree`, { name: book }),
+        await viaDispatcher(booted.kernel, ctx, `/meta/book/${book}/tree`, query),
+        await viaRest(booted, ctx, '/meta/book/:name/tree', `/meta/book/${book}/tree`, { name: book }, query),
     ];
 }
 
@@ -382,6 +384,65 @@ describe('two packages hold the name: a list scoped to one lists exactly what th
         for (const answer of lists) {
             const listed = listItemsOf(answer.body).filter((d) => d?.name === NAME).map((d) => d._packageId);
             expect([answer.door, answer.status, listed], JSON.stringify(answer.body)).toEqual([answer.door, 200, [ALPHA]]);
+        }
+    });
+});
+
+describe('`?package=` picks the book and scopes no other read of its tree', () => {
+    const pkg = (id: string, namespace: string, docs: string[], books: unknown[]) => ({
+        manifest: {
+            id, name: namespace, namespace, version: '1.0.0', type: 'app',
+            docs: docs.map((name) => ({ name, label: name, content: `# ${name}` })), books,
+        },
+    });
+    const manual = (label: string, groups: unknown[]) => ({ name: 'field_manual', label, groups });
+    let booted: Booted | undefined;
+    beforeAll(async () => {
+        booted = await bootArtifact({
+            manifest: { id: 'com.qa.host', name: 'host', version: '0.0.1', type: 'app' },
+            objects: [], views: [], flows: [], requires: [], apps: [],
+            packages: [
+                pkg(ALPHA, 'alpha', ['alpha_guide', 'alpha_note'], [
+                    manual('Alpha field manual', [
+                        { key: 'own', label: 'Own', include: '*_guide' },
+                        { key: 'theirs', label: 'Theirs', include: 'beta_*_guide', package: BETA },
+                        { key: 'pinned', label: 'Pinned', pages: ['beta_note'], package: BETA },
+                    ]),
+                    { name: 'alpha_only_manual', label: 'Alpha only', groups: [{ key: 'theirs', label: 'Theirs', include: 'beta_*', package: BETA }] },
+                ]),
+                pkg(BETA, 'beta', ['beta_guide', 'beta_field_guide', 'beta_note'], [
+                    manual('Beta field manual', [{ key: 'own', label: 'Own', include: '*_guide' }]),
+                ]),
+            ],
+        });
+    }, 120_000);
+    afterAll(async () => { await shutdown(booted); });
+
+    const shape = (body: any): unknown => [body?.label, Object.fromEntries((body?.groups ?? []).map((g: any) => [g.key, g.entries.map((e: any) => e.doc)]))];
+
+    it('a group that names another package lists its docs, and the default rule stays in the book\'s own package', async () => {
+        for (const answer of await treeReads(booted!, MEMBER, 'field_manual', { package: ALPHA })) {
+            expect([answer.door, answer.status, shape(answer.body)]).toEqual([answer.door, 200, ['Alpha field manual', {
+                own: ['alpha_guide'], theirs: ['beta_field_guide'], pinned: ['beta_note'],
+                // The book's packages' other docs, as the read naming no package lists them.
+                uncategorized: ['alpha_note'],
+            }]]);
+        }
+    });
+
+    it('of two packages\' books of one name, the package picks its own', async () => {
+        for (const answer of await treeReads(booted!, MEMBER, 'field_manual', { package: BETA })) {
+            expect([answer.door, answer.status, (shape(answer.body) as any)[0], (shape(answer.body) as any)[1].own])
+                .toEqual([answer.door, 200, 'Beta field manual', ['beta_field_guide', 'beta_guide']]);
+        }
+    });
+
+    it('the tree of one book is the same with and without the package that holds it', async () => {
+        const bare = await treeReads(booted!, MEMBER, 'alpha_only_manual');
+        const scoped = await treeReads(booted!, MEMBER, 'alpha_only_manual', { package: ALPHA });
+        expect((shape(bare[0]!.body) as any)[1].theirs).toEqual(['beta_field_guide', 'beta_guide', 'beta_note']);
+        for (const answer of [...bare, ...scoped]) {
+            expect([answer.door, answer.status, answer.body]).toEqual([answer.door, 200, bare[0]!.body]);
         }
     });
 });
