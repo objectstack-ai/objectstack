@@ -34,6 +34,7 @@ import type { DriverQuery } from '@objectstack/spec/contracts';
 import type { Knex } from 'knex';
 import { AUTONUMBER_COLLISION_RETRIES, isUnresolvableColumnError } from './sql-driver-top-level.js';
 import type { AutoNumberReservation } from './sql-driver-top-level.js';
+import { deleteNamedRows, namesRows } from './sql-driver-delete-named-rows.js';
 import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
@@ -417,7 +418,7 @@ export class BulkOperationsFacet {
   }
 
   /** The body of `SqlDriver#bulkDelete`; the method's docblock there is its contract. */
-  static async bulkDelete(this: Pick<BulkOperationsHost, 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isOracle' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields' | 'physicalTableByObject'>, object: string, ids: Array<string | number>, options?: DriverOptions): Promise<void> {
+  static async bulkDelete(this: Pick<BulkOperationsHost, 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isOracle' | 'knex' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields' | 'physicalTableByObject'>, object: string, ids: Array<string | number>, options?: DriverOptions): Promise<void> {
     // Before any statement: an external object whose `id` has no remote column finds no row by it.
     if (ids.length > 0) assertFieldsHaveRemoteColumn(this, object, ['id']);
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
@@ -433,7 +434,7 @@ export class BulkOperationsFacet {
       const keys = ids.map((id) => this.oracleUuidBinding(object, 'id', id, 'comparand'));
       const builder = this.getBuilder(target, options).whereIn(this.remoteColumn(object, 'id', 'id'), keys as any[]);
       this.applyTenantScope(builder, object, options);
-      await orValueRefusal(this, object, [], builder.delete());
+      await orValueRefusal(this, object, [], deleteNamedRows(this, object, builder, options));
     }
   }
 
@@ -489,7 +490,7 @@ export class BulkOperationsFacet {
   }
 
   /** The body of `SqlDriver#deleteMany`; the method's docblock there is its contract. */
-  static async deleteMany(this: Pick<BulkOperationsHost, 'applyFilters' | 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isMssql' | 'isOracle' | 'primeMssqlGuidColumns' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields'>, object: string, query: DriverQuery, options?: DriverOptions): Promise<number> {
+  static async deleteMany(this: Pick<BulkOperationsHost, 'applyFilters' | 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isMssql' | 'isOracle' | 'knex' | 'physicalTableByObject' | 'primeMssqlGuidColumns' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields'>, object: string, query: DriverQuery, options?: DriverOptions): Promise<number> {
     // [#31395] SQL Server: which columns are GUIDs, before a text operator compiles.
     if (this.isMssql) await this.primeMssqlGuidColumns(object, query.where);
     // [ADR-0155 O2] PostgreSQL: the key type a fixed-read leaf's inner read is cast to.
@@ -500,12 +501,13 @@ export class BulkOperationsFacet {
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object, query.where);
     this.auditMissingTenant(object, 'deleteMany', options);
+    const named = namesRows(query.where);
     let total = 0;
     for (const target of this.rotationShardsOf(object) ?? [object]) {
       const builder = this.getBuilder(target, options);
       this.applyTenantScope(builder, object, options);
       if (query.where) this.applyFilters(builder, query.where, options);
-      total += (await orValueRefusal(this, object, [], builder.delete())) || 0;
+      total += (await orValueRefusal(this, object, [], named ? deleteNamedRows(this, object, builder, options) : builder.delete())) || 0;
     }
     return total;
   }
