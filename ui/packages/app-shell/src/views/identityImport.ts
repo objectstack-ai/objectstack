@@ -68,7 +68,8 @@ interface IdentityRowExtras {
    *  (objectstack#44077). */
   positions?: Array<IdentityRowOutcome & { position: string; businessUnit?: IdentityNamedUnit; cause?: string }> | 'unreadable';
   /** What became of the business unit the row named (objectstack#44077).
-   *  `cause` is there when the refused unit is switched off. */
+   *  `cause` is there when the refused unit is switched off, or when the user
+   *  was in it before and that membership has ended. */
   businessUnit?: IdentityRowOutcome & { businessUnit?: string; cause?: string };
   /** One entry per field an installed package adds (objectstack#42798). */
   addedFields?: Array<IdentityRowOutcome & { field: string }>;
@@ -433,8 +434,9 @@ export function createIdentityImportDataSource(opts: IdentityImportDataSourceOpt
 /** Why one name on a row was not saved, as far as the screen words it. */
 export type IdentityNotSavedReason =
   | 'notAllowed' | 'duplicate' | 'notFound'
-  // The business unit (objectstack#44077): several match; it is switched off.
-  | 'ambiguous' | 'switchedOff'
+  // The business unit (objectstack#44077): several match; it is switched off; the
+  // user's membership of it has ended.
+  | 'ambiguous' | 'switchedOff' | 'membershipEnded'
   // A position and the row's business unit: the unit was not assigned; the
   // position is already held, in another unit or in none.
   | 'unitNotAssigned' | 'heldElsewhere' | 'heldWithoutUnit';
@@ -458,6 +460,12 @@ const notSavedName = (name: string, o: IdentityRowOutcome): IdentityNotSavedPart
   return { name, ...(reason ? { reason } : o.code ? { code: o.code } : {}) };
 };
 
+/** The causes of a refused business unit the endpoint names beside, or in place of, a code. */
+const UNIT_REASON_BY_CAUSE: Record<string, IdentityNotSavedReason> = {
+  business_unit_switched_off: 'switchedOff',
+  business_unit_membership_ended: 'membershipEnded',
+};
+
 /** The business unit a row named, when it was not saved as asked. */
 function businessUnitNotSaved(unit: IdentityRowExtras['businessUnit']): IdentityNotSavedPart | undefined {
   if (!unit) return undefined;
@@ -467,10 +475,10 @@ function businessUnitNotSaved(unit: IdentityRowExtras['businessUnit']): Identity
     case 'unreadable': return { kind: 'businessUnit', names: [], unreadable: true };
     case 'ambiguous': return names('ambiguous');
     case 'unresolved':
-    case 'refused':
-      return unit.cause === 'business_unit_switched_off'
-        ? names('switchedOff')
-        : { kind: 'businessUnit', names: [notSavedName(name, unit)] };
+    case 'refused': {
+      const reason = unit.cause ? UNIT_REASON_BY_CAUSE[unit.cause] : undefined;
+      return reason ? names(reason) : { kind: 'businessUnit', names: [notSavedName(name, unit)] };
+    }
     default: return undefined;
   }
 }

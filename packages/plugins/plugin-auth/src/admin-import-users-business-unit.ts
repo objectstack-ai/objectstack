@@ -37,7 +37,11 @@
  *    one is those write rules' answer: the first one they have in the
  *    organization. ⛔ Not decided here, for a new membership or for one the
  *    person already has.
- *  - **The import only adds.** ⛔ It never changes or ends a membership.
+ *  - **The import only adds.** ⛔ It names no membership a person already has:
+ *    it changes no date and ends none. So a membership that has ended, which
+ *    counts nowhere (#44458), is not reported as one: the row is refused, and
+ *    says that its end date is what places the person again. One that has not
+ *    begun was scheduled by somebody, and stands.
  *  - **The row's positions are held in that unit** (maintainer ruling,
  *    2026-12-23): `unitOf` answers what the position pass writes as
  *    `business_unit_id`. A row that names no unit writes its positions with no
@@ -46,7 +50,7 @@
  *  - **The pass does not run on `dryRun`**, for the position pass's reason.
  */
 
-import { isBlank } from '@objectstack/core';
+import { isBlank, isGrantExpired } from '@objectstack/core';
 import { resolveThrownHttpError, validationFailureDetails } from '@objectstack/types';
 import type { ImportActorAccess } from './admin-import-users-added-fields.js';
 
@@ -54,7 +58,8 @@ import type { ImportActorAccess } from './admin-import-users-added-fields.js';
  * What became of the department a row named.
  *
  * - `assigned`: the membership was written;
- * - `already_assigned`: the person already belonged to that unit;
+ * - `already_assigned`: the person already belonged to that unit, or will from
+ *   a later date on;
  * - `unresolved`: no active unit has that code or name;
  * - `ambiguous`: several active units have that code, or none has it as its
  *   code and several have it as their name;
@@ -62,15 +67,16 @@ import type { ImportActorAccess } from './admin-import-users-added-fields.js';
  * - `refused`: any other refusal; `code` is the refusal's own error code, or
  *   `NOT_IMPLEMENTED` (the host wires no grant seam) / `PERMISSION_DENIED` (the
  *   caller's own access does not resolve) when nothing could be judged. `cause`
- *   is there when the refused unit is switched off: the code beside it,
- *   `VALIDATION_FAILED`, does not say so.
+ *   says more where the code does not: `business_unit_switched_off` beside a
+ *   `VALIDATION_FAILED`, and `business_unit_membership_ended` with no `code`,
+ *   since nothing was asked: the person's membership of the unit has ended.
  */
 export interface ImportBusinessUnitOutcome {
   /** The value the cell held. Absent on `unreadable`. */
   businessUnit?: string;
   outcome: 'assigned' | 'already_assigned' | 'unresolved' | 'ambiguous' | 'unreadable' | 'refused';
   code?: string;
-  cause?: 'business_unit_switched_off';
+  cause?: 'business_unit_switched_off' | 'business_unit_membership_ended';
 }
 
 type Row = Record<string, unknown>;
@@ -214,18 +220,27 @@ function sentence(o: ImportBusinessUnitOutcome, detail: string, namesPositions: 
   }
 }
 
-/** The ids of the units each person belongs to, in every organization: one read per chunk of people. */
-async function readMemberships(engine: BusinessUnitEngine, userIds: readonly string[]): Promise<Map<string, Set<string>>> {
-  const byUser = new Map<string, Set<string>>();
+/**
+ * Each person's memberships by unit id, in every organization, and whether each
+ * has ended: one read per chunk of people. The end is read as the membership's
+ * own write rules read it (`hasEnded` in plugin-sharing).
+ */
+async function readMemberships(
+  engine: BusinessUnitEngine,
+  userIds: readonly string[],
+): Promise<Map<string, Map<string, { ended: boolean }>>> {
+  const byUser = new Map<string, Map<string, { ended: boolean }>>();
+  const nowMs = Date.now();
   for (let i = 0; i < userIds.length; i += LOOKUP_CHUNK) {
     const found = await engine.find(MEMBER, {
       where: { user_id: { $in: userIds.slice(i, i + LOOKUP_CHUNK) } },
-      fields: ['id', 'user_id', 'business_unit_id'],
+      fields: ['id', 'user_id', 'business_unit_id', 'effective_to'],
       context: SYSTEM_CTX,
     });
     for (const m of Array.isArray(found) ? found : []) {
       const user = String(m?.user_id);
-      byUser.set(user, (byUser.get(user) ?? new Set()).add(String(m.business_unit_id)));
+      const ended = isGrantExpired({ valid_until: m.effective_to }, nowMs);
+      byUser.set(user, (byUser.get(user) ?? new Map()).set(String(m.business_unit_id), { ended }));
     }
   }
   return byUser;
@@ -268,11 +283,20 @@ export function businessUnitPass(
     userId: string,
     value: string,
     found: { unit: ImportNamedUnit; switchedOff?: true },
-    memberOf: ReadonlySet<string> | undefined,
+    memberOf: ReadonlyMap<string, { ended: boolean }> | undefined,
     context: Row,
   ): Promise<[ImportBusinessUnitOutcome, string]> => {
     const unitId = found.unit.id;
-    if (memberOf?.has(unitId)) return [{ businessUnit: value, outcome: 'already_assigned' }, ''];
+    const existing = memberOf?.get(unitId);
+    if (existing?.ended) {
+      // Not inserted: a person has one membership of a unit, so a second row could only fail as a duplicate.
+      return [
+        { businessUnit: value, outcome: 'refused', cause: 'business_unit_membership_ended' },
+        'This user was in this business unit before, and that membership has ended. '
+          + 'To place them again, clear its Effective To date or move it to a later day.',
+      ];
+    }
+    if (existing) return [{ businessUnit: value, outcome: 'already_assigned' }, ''];
     try {
       await engine.insert(MEMBER, { user_id: userId, business_unit_id: unitId }, { context });
       return [{ businessUnit: value, outcome: 'assigned' }, ''];
@@ -323,7 +347,7 @@ export function businessUnitPass(
       const values = [...new Set(rows.map((r) => r.value).filter((v): v is string => v !== null))];
 
       let units = new Map<string, Resolution>();
-      let memberships = new Map<string, Set<string>>();
+      let memberships = new Map<string, Map<string, { ended: boolean }>>();
       let unreadable: unknown;
       if (values.length > 0 && access && 'context' in access) {
         try {

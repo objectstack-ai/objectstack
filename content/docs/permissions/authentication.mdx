@@ -1686,12 +1686,17 @@ every row through better-auth so the accounts are login-capable:
   are held in that unit. A unit that is not found, that several units match, or
   that is refused costs the row its unit and its new positions, never the user:
   `rows[].businessUnit` says what happened and `summary.businessUnits` counts
-  it. A unit that is switched off is `refused` with
-  `cause: 'business_unit_switched_off'`: nobody can be added to it. Which unit
-  is a person's primary one follows the rule that applies in Setup: the first
-  one they join in the organization. The import changes no membership a person
-  already has. If an installed package adds a field named `business_unit` to
-  `sys_user`, the column is that field's (see below) and places nobody.
+  it. Nobody can be added to a unit that is switched off: the row is `refused`
+  with `cause: 'business_unit_switched_off'`. A person who already belongs to
+  the unit is `already_assigned`, also when the unit was switched off since, or
+  when the membership only begins later. One whose membership of it has ended is
+  `refused` with `cause: 'business_unit_membership_ended'` and no `code`: clear
+  the membership's **Effective To**, or move it to a later day, to place them
+  again. The import itself never changes a membership's dates. A new membership
+  becomes the person's primary one when they have none in the organization, as
+  in Setup; one that has ended gives that up to it. If an installed package
+  adds a field named `business_unit` to `sys_user`, the column is that field's
+  (see below) and places nobody.
 - When a file's positions cannot be judged at all, the users are still
   created and only the positions are refused: every named position is
   reported `refused` on its row, with code `NOT_IMPLEMENTED` when the server

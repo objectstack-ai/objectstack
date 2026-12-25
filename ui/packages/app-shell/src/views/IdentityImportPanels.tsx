@@ -179,6 +179,7 @@ function IdentityImportNotSaved({ serverResult, objectFields }: { serverResult?:
     notFound: t('console.identityImport.notSaved.notFound', 'not found'),
     ambiguous: t('console.identityImport.notSaved.ambiguous', 'several business units match'),
     switchedOff: t('console.identityImport.notSaved.switchedOff', 'the business unit is switched off'),
+    membershipEnded: t('console.identityImport.notSaved.membershipEnded', 'the user was in it before and that membership has ended; change its end date to place them again'),
     unitNotAssigned: t('console.identityImport.notSaved.unitNotAssigned', 'the business unit was not assigned'),
     heldElsewhere: t('console.identityImport.notSaved.heldElsewhere', 'already held in another business unit'),
     heldWithoutUnit: t('console.identityImport.notSaved.heldWithoutUnit', 'already held, with no business unit'),

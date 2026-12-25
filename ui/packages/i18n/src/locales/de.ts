@@ -2314,6 +2314,7 @@ const de = {
         notFound: "nicht gefunden",
         ambiguous: "mehrere Geschäftseinheiten passen",
         switchedOff: "die Geschäftseinheit ist deaktiviert",
+        membershipEnded: "der Benutzer war früher darin und diese Zugehörigkeit ist beendet; ändern Sie ihr Enddatum, um ihn wieder zuzuordnen",
         unitNotAssigned: "die Geschäftseinheit wurde nicht zugewiesen",
         heldElsewhere: "bereits in einer anderen Geschäftseinheit gehalten",
         heldWithoutUnit: "bereits gehalten, ohne Geschäftseinheit",

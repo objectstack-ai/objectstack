@@ -2314,6 +2314,7 @@ const ko = {
         notFound: "찾을 수 없습니다",
         ambiguous: "여러 사업부가 일치합니다",
         switchedOff: "사업부가 비활성화되어 있습니다",
+        membershipEnded: "사용자가 이전에 속해 있었지만 그 소속이 종료되었습니다. 다시 배정하려면 종료일을 변경하세요",
         unitNotAssigned: "사업부가 할당되지 않았습니다",
         heldElsewhere: "이미 다른 사업부에서 할당되어 있습니다",
         heldWithoutUnit: "이미 할당되어 있지만 사업부가 없습니다",

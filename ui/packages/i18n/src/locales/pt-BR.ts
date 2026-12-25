@@ -2363,6 +2363,7 @@ const pt = {
         notFound: "não encontrado",
         ambiguous: "várias unidades de negócios correspondem",
         switchedOff: "a unidade de negócios está desativada",
+        membershipEnded: "o usuário já fez parte dela e essa participação terminou; altere a data de término para incluí-lo novamente",
         unitNotAssigned: "a unidade de negócios não foi atribuída",
         heldElsewhere: "já ocupado em outra unidade de negócios",
         heldWithoutUnit: "já ocupado, sem unidade de negócios",

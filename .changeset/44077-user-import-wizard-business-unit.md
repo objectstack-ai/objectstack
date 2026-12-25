@@ -8,6 +8,6 @@ feat(app-shell): the user import wizard offers the business unit and says when i
 Clause-②: yes (widening)
 Metadata-protocol: none
 
-The Users list's import wizard now offers **Business Unit** as a mapping target, with a line that says what the cell holds, in every language the Console ships. Its result step lists, per imported user, a business unit that was not found, that several units match, that is switched off or that was refused, and each position that was not assigned for that reason or that the user already holds in another unit or in none.
+The Users list's import wizard now offers **Business Unit** as a mapping target, with a line that says what the cell holds, in every language the Console ships. Its result step lists, per imported user, a business unit that was not found, that several units match, that is switched off, that the user's membership of has ended or that was refused, and each position that was not assigned for that reason or that the user already holds in another unit or in none.
 
 Where the served user object has a field named `business_unit`, that field keeps the column: the wizard offers it as the field it is, and not the business unit.

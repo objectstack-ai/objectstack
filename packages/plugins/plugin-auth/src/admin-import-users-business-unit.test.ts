@@ -189,6 +189,38 @@ describe('import-users: the business unit column', () => {
     expect(m.positionWrites()).toEqual([{ user_id: 'old', position: 'buyer', business_unit_id: 'bu-east' }]);
   });
 
+  it('a membership that has ended is not one: refused with its reason, no position there, and the row it had is left alone', async () => {
+    const old = (n: number, effective_to: unknown) => ({ id: `m-${n}`, user_id: `u-${n}`, business_unit_id: 'bu-east', effective_to });
+    const m = makeDeps({
+      units: [EAST],
+      users: [1, 2, 3].map((n) => ({ id: `u-${n}`, email: `${n}@x.co` })),
+      // Ended; ended, by a date that cannot be read; still to end.
+      members: [old(1, '2020-01-01T00:00:00Z'), old(2, 'no date'), old(3, '2999-01-01T00:00:00Z')],
+    });
+    const data = await m.run({ mode: 'upsert', rows: [1, 2, 3].map((n) => ({ email: `${n}@x.co`, business_unit: 'E-S', positions: 'buyer' })) });
+    const refused = { businessUnit: 'E-S', outcome: 'refused', cause: 'business_unit_membership_ended' };
+    expect(data.rows.map((r: any) => r.businessUnit)).toEqual([refused, refused, { businessUnit: 'E-S', outcome: 'already_assigned' }]);
+    expect(data.rows[0]).toMatchObject({
+      ok: true, action: 'updated', error: expect.stringMatching(/was in this business unit before.*clear its Effective To date or move it/),
+      positions: [{ position: 'buyer', outcome: 'refused', cause: 'business_unit_not_assigned' }],
+    });
+    expect(data.summary).toMatchObject({ errors: 0, businessUnits: { alreadyAssigned: 1, refused: 2 } });
+    expect(m.placements()).toEqual([]);
+    expect(m.update.mock.calls.filter(([o]) => o === 'sys_business_unit_member')).toEqual([]);
+    expect(m.positionWrites()).toEqual([{ user_id: 'u-3', position: 'buyer', business_unit_id: 'bu-east' }]);
+  });
+
+  it('a membership that has not begun stands, and the row\'s position is held there', async () => {
+    const m = makeDeps({
+      units: [EAST],
+      users: [{ id: 'new', email: 'new@x.co' }],
+      members: [{ id: 'm-new', user_id: 'new', business_unit_id: 'bu-east', effective_from: '2999-01-01T00:00:00Z' }],
+    });
+    const data = await m.run({ mode: 'upsert', rows: [{ email: 'new@x.co', business_unit: 'E-S', positions: 'buyer' }] });
+    expect(data.rows[0].businessUnit).toEqual({ businessUnit: 'E-S', outcome: 'already_assigned' });
+    expect(m.positionWrites()).toEqual([{ user_id: 'new', position: 'buyer', business_unit_id: 'bu-east' }]);
+  });
+
   describe('a unit that is switched off', () => {
     const OFF: Row = { id: 'bu-off', code: 'OLD', name: 'Closed', active: false };
     const off = (field: string) => validationFailure('It is switched off.', [{ field, code: 'invalid_value', message: 'It is switched off.' }]);

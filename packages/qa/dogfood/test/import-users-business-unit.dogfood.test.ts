@@ -177,6 +177,29 @@ describe('#44077: a bulk user import and the department column', () => {
     expect((await h.placed(id)).sort()).toEqual([[units.eastSales, false], [units.plant, false]].sort());
   });
 
+  it('a person whose membership has ended is not reported as in the unit, and gets no position there until its end date is cleared', async () => {
+    const row = { email: mail('back'), business_unit: 'EAST', positions: 'crm_sales_manager' };
+    const id = (await h.importUsers({ rows: [{ ...row, positions: undefined }] })).rows[0].id;
+    const [membership] = await h.find('sys_business_unit_member', { user_id: id });
+    const setEnd = (effective_to: string | null) =>
+      h.ql.update('sys_business_unit_member', { id: membership.id, effective_to }, { context: SYS });
+
+    await setEnd('2020-01-01T00:00:00.000Z');
+    const { rows, summary } = await h.importUsers({ mode: 'upsert', rows: [row, { email: mail('next'), business_unit: 'EAST' }] });
+    expect(summary).toMatchObject({ updated: 1, created: 1, errors: 0, businessUnits: { assigned: 1, alreadyAssigned: 0, refused: 1 } });
+    expect(rows[0]).toMatchObject({
+      ok: true, error: expect.stringContaining('was in this business unit before'),
+      businessUnit: { businessUnit: 'EAST', outcome: 'refused', cause: 'business_unit_membership_ended' },
+      positions: [{ position: 'crm_sales_manager', outcome: 'refused', cause: 'business_unit_not_assigned' }],
+    });
+    expect(await h.held(id)).toEqual([]);
+
+    await setEnd(null);
+    const again = await h.importUsers({ mode: 'upsert', rows: [row] });
+    expect(again.rows[0].businessUnit).toEqual({ businessUnit: 'EAST', outcome: 'already_assigned' });
+    expect(await h.held(id)).toEqual([['crm_sales_manager', units.east]]);
+  });
+
   it('an external member is not placed, and the row says so', async () => {
     const email = mail('external');
     const id = (await h.importUsers({ rows: [{ email }] })).rows[0].id;

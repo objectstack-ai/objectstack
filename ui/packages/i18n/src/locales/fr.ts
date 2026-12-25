@@ -2364,6 +2364,7 @@ const fr = {
         notFound: "introuvable",
         ambiguous: "plusieurs unités commerciales correspondent",
         switchedOff: "l’unité commerciale est désactivée",
+        membershipEnded: "l’utilisateur en faisait partie et cette appartenance a pris fin ; modifiez sa date de fin pour l’y remettre",
         unitNotAssigned: "l’unité commerciale n’a pas été attribuée",
         heldElsewhere: "déjà occupé dans une autre unité commerciale",
         heldWithoutUnit: "déjà occupé, sans unité commerciale",
