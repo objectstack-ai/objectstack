@@ -1644,29 +1644,35 @@ knowing it:
 | `os migrate apply --allow-destructive` | the plan holds a destructive change. Without the flag it applies the other changes | `message: refused_installed_packages_not_read` |
 | `os migrate packageless-overlays --apply` | always | `error: installed_packages_not_read` |
 | `os migrate stored-references bind` | always | `error: installed_packages_not_read` |
-| `os migrate protocol --to 19`, the preview included | a stored form would move or be removed that may be the app's: see below | `canSwitch: false`, the forms in `formsOfUnreadPackages` |
+| `os migrate protocol --to 19`, the preview included | it would change a stored form that may be the app's: see below | `canSwitch: false`, the forms in `formsOfUnreadPackages` |
 
-The protocol switch waits for four kinds of stored form:
+The switch changes a stored form when it moves the form, removes it, or folds
+another row of the name into a form it keeps. It waits for four kinds of them:
 
 - one whose name the app ships, by its install record;
 - one stored for the app, or for any other package this run does not know. A
   package written on this environment, in Studio for example, is known;
 - one the switch would remove as an internal record form, since an action of the
   app may open it;
-- where the install record itself cannot be read, one that would become the
-  environment's own.
+- where the install record itself cannot be read, every one, since the app may ship
+  a form of that name.
 
 Each entry of `formsOfUnreadPackages` has `form`, `package`, `version` and `file`.
-`package` is `null` where the app is not known, and `file` names the install record
-to repair, if there is one.
+`package` is `null` where the app is not known. `file` names the app's install
+record, and is `null` where there is none to name; a record without a `package` is
+the one that cannot be read.
+
+A stored form that the switch leaves as it is does not hold it. Once the app loads,
+run `os migrate protocol --to 19 --apply` again: that run moves what the app adds.
 
 `os migrate stored-forms` answers `canSwitch: false` for the same forms.
 `os migrate security-catalog-overlays` exits `1`, since what the cold boot refuses
 is not fully known. With `--apply` it deletes the rows it lists except a permission
 set stored for a package it does not know, which may be the app's own: it is listed
 with `outcome: kept` and counted in `kept`. Every other run goes on and names the
-app. In a directory with neither a config nor a compiled artifact, no app is
-examined and none of these runs is refused for one, although `notRead` names them.
+app. In a directory with neither a config nor a compiled artifact,
+`os migrate apply --allow-destructive` examines no app and is not refused for one,
+although `notRead` names them. The other runs stop there too.
 
 An install record that cannot be read has to be repaired, or removed. For any other
 app there are two ways on: uninstall it on the release you are running, or install
@@ -1678,30 +1684,35 @@ database, with a copy of the install ledger:
 1. Stop the deployment, and copy its install ledger, the directory the run prints,
    into a new home:
    `mkdir /tmp/scratch && cp -r HOME_OF_THE_DEPLOYMENT/installed-packages /tmp/scratch/`
-2. Start the new release on the copy and on a database file that does not exist yet:
+2. Check the datasources that your project and the installed apps declare. The server
+   of the next step has an empty primary database only: it connects every other
+   datasource as the deployment does, creates tables there and loads sample data into
+   it. Where the address comes from an environment variable, set that variable to an
+   empty database for the next step. Where it does not, do not take this way.
+3. Start the new release on the copy and on a database file that does not exist yet:
    `OS_HOME=/tmp/scratch os dev --artifact dist/objectstack.json --database file:/tmp/scratch/empty.db --port 3999`.
-   Only the primary database is an empty one. A datasource that your project or an
-   installed app declares is connected as on the deployment, and this server creates
-   tables and loads sample data there. Give it the address of an empty database
-   first, or do not take this way.
-3. Install the app's version for the new release into it:
+   The new home holds no plugin that you installed with `os plugin install`. If the
+   app needs one, install it there first.
+4. Install the app's version for the new release into it:
    `os package install ./app.json --url http://localhost:3999 --email admin@objectos.ai --password admin123`.
    If it asks for a confirmation, read what it lists and repeat the command with the
    option it names.
-4. Stop that server, and copy the app's record, and only that one, back:
+5. Stop that server, and copy the app's record, and only that one, back:
    `cp /tmp/scratch/installed-packages/APP_ID.json HOME_OF_THE_DEPLOYMENT/installed-packages/`.
    On the empty database the server marks the other apps as restored without their
    sample data. If you ran it with the deployment's own `OS_HOME`, Setup now offers to
    load sample data for apps that have theirs: do not take that offer.
-5. Delete `/tmp/scratch`, and run the command again.
-6. After the first start of the new release on the deployment's database, read its
+6. Delete `/tmp/scratch`, and run the command again.
+7. After the first start of the new release on the deployment's database, read its
    access report. An install over an older version checks whether the new one undoes
    an access change made here, such as a permission set you switched off, and asks
-   first. On the empty database it had nothing to compare. The report compares the
-   same at the start: it is in the server's log, in the lines that begin with
-   `[security]`, and in a notification to the administrators. Nothing is changed for
-   you, so make each change it names again.
-7. If you want the app's sample data, install the same version there again: an
+   first. On the empty database it had nothing to compare. The report makes that
+   comparison at the start: it is in the server's log, in the lines that begin with
+   `[security]`, and, where no organization wall is active, in a notification to the
+   administrators. It does not list the permission sets that the new version adds to a
+   position you adjusted. Nothing is changed for you, so make each change it names
+   again.
+8. If you want the app's sample data, install the same version there again: an
    install loads it into the database of the server it runs on.
 
 If the app has no version for the new release, uninstall it, or stay on the release

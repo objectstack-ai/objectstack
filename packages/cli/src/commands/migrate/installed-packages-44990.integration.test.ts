@@ -638,6 +638,50 @@ describe('the protocol-19 switch while an installed app is unread (#44990)', () 
     expect(known.exitCode).toBe(0);
   }, CASE_TIMEOUT_MS);
 
+  it('waits for a package-less row it would fold behind a loaded app\'s kept form, when the unread app ships the name too', async () => {
+    install({ loads: false });
+    compileHost({ forms: [{ name: 'inst_task.contact', object: 'inst_task', label: 'Contact', ...formContent(true) }] });
+    await sql(db, `INSERT INTO sys_metadata (id, type, name, package_id, state, version, metadata) VALUES ('m_kept', 'form', 'inst_task.contact', '${HOST}.custom', 'active', 1,
+      '${JSON.stringify({ name: 'inst_task.contact', object: 'inst_task', label: 'Kept', overrides: { package: HOST, basedOn: '1.0.0' }, ...formContent(true) })}')`);
+    const before = await stored();
+    const held = await run(MigrateProtocol, '--to', '19', '--json');
+    expect(held.payload.forms, JSON.stringify(held.payload).slice(0, 900))
+      .toMatchObject([{ form: 'inst_task.contact', outcome: 'keep', behind: [{ type: 'view' }] }]);
+    expect(held.payload).toMatchObject({ canSwitch: false, formsOfUnreadPackages: HELD });
+    expect((await run(MigrateProtocol, '--to', '19', '--apply', '--yes', '--json')).exitCode).toBe(1);
+    expect(await stored()).toEqual(before);
+
+    // The kept form alone waits for nothing: the switch changes no row for it.
+    await sql(db, "DELETE FROM sys_metadata WHERE id = 'm_form'");
+    const kept = await run(MigrateProtocol, '--to', '19', '--json');
+    expect(kept.payload).toMatchObject({ canSwitch: true, forms: [{ outcome: 'keep' }], formsOfUnreadPackages: [] });
+  }, CASE_TIMEOUT_MS);
+
+  it('waits for a row bound to a member of an unread bundle, and names the bundle\'s record', async () => {
+    install({ loads: false, manifest: { id: INST, name: 'inst', version: '1.4.0', type: 'app',
+      packages: [{ manifest: { id: 'com.example.member', name: 'member', version: '1.4.0', type: 'module', namespace: 'inst' } }] } });
+    for (const binding of ['com.example.member', 'com.example.member.custom']) {
+      await sql(db, `UPDATE sys_metadata SET package_id = '${binding}' WHERE id = 'm_form'`);
+      const held = await run(MigrateProtocol, '--to', '19', '--json');
+      expect(held.payload, binding).toMatchObject({ canSwitch: false, formsOfUnreadPackages: HELD });
+    }
+  }, CASE_TIMEOUT_MS);
+
+  it('leaves a form it changes no row for, and a run after the app loads moves it', async () => {
+    install({ loads: false });
+    await sql(db, `UPDATE sys_metadata SET type = 'form', name = 'inst_task.later', package_id = '${INST}',
+      metadata = '${JSON.stringify({ name: 'inst_task.later', object: 'inst_task', label: 'Later', ...formContent(true) })}' WHERE id = 'm_form'`);
+    const before = await stored();
+    const first = await run(MigrateProtocol, '--to', '19', '--apply', '--yes');
+    expect(first.printed).toContain('Run this command again once it loads.');
+    expect(await switched()).toBe(true);
+    expect(await stored()).toEqual(before);
+
+    install({ loads: true });
+    expect((await run(MigrateProtocol, '--to', '19', '--apply', '--yes', '--json')).payload).toMatchObject({ switched: true });
+    expect(await stored()).toContain(`form/inst_task.later@${INST}.custom`);
+  }, CASE_TIMEOUT_MS);
+
   it('waits for an internal record form it would remove: an action of the unread app may open it', async () => {
     const opens = { actions: [{ name: 'inst_open', label: 'Open', type: 'form', target: 'hst_deal.form', objectName: 'hst_deal' }] };
     install({ loads: false, manifest: { ...instManifest, ...opens } });
@@ -671,7 +715,7 @@ describe('the protocol-19 switch while an installed app is unread (#44990)', () 
     expect(await switched()).toBe(true);
   }, CASE_TIMEOUT_MS);
 
-  it('waits for a form that would become the environment\'s own while a record cannot be read at all, and only then', async () => {
+  it('waits for a form that may be the app\'s while a record cannot be read at all, and only then', async () => {
     mkdirSync(ledger, { recursive: true });
     writeFileSync(join(ledger, 'com.example.torn.json'), '{"manifestId": "com.exa');
     const held = await run(MigrateProtocol, '--to', '19', '--json');
@@ -682,6 +726,21 @@ describe('the protocol-19 switch while an installed app is unread (#44990)', () 
     const shown = await run(MigrateProtocol, '--to', '19', '--apply', '--yes');
     expect(shown.printed).toContain("'inst_task.contact', which may be of the app recorded in com.example.torn.json");
     expect(await switched()).toBe(false);
+
+    // A loaded app ships the name, so the row would move into that app's package alone.
+    compileHost({ forms: [{ name: 'inst_task.contact', object: 'inst_task', label: 'Contact', ...formContent(true) }] });
+    const shared = await run(MigrateProtocol, '--to', '19', '--json');
+    expect(shared.payload).toMatchObject({
+      canSwitch: false, forms: [{ outcome: 'move', destination: { base: HOST } }], formsOfUnreadPackages: [{ package: null, file: 'com.example.torn.json' }],
+    });
+    // Bound to the loaded app as well: where the torn app ships the name, the switch would hold this row.
+    await sql(db, `UPDATE sys_metadata SET package_id = '${HOST}' WHERE id = 'm_form'`);
+    expect((await run(MigrateProtocol, '--to', '19', '--json')).payload).toMatchObject({ canSwitch: false, formsOfUnreadPackages: [{ package: null }] });
+    // Bound to the app whose record is torn, only the binding says so.
+    compileHost({});
+    await sql(db, `UPDATE sys_metadata SET package_id = '${INST}' WHERE id = 'm_form'`);
+    const bound = await run(MigrateProtocol, '--to', '19', '--json');
+    expect(bound.payload.formsOfUnreadPackages).toEqual([{ form: 'inst_task.contact', package: INST, version: null, file: null }]);
 
     await sql(db, "DELETE FROM sys_metadata WHERE id = 'm_form'");
     const applied = await run(MigrateProtocol, '--to', '19', '--apply', '--yes', '--json');

@@ -29,7 +29,7 @@ import {
   installedPackagesOf,
   printInstalledPackages,
 } from '../../utils/installed-packages-reading.js';
-import { formsOfUnreadPackages, formsOfUnreadPackagesText } from '../../utils/unread-installed-forms.js';
+import { formsOfUnreadPackages, formsOfUnreadPackagesText, planChangesRows } from '../../utils/unread-installed-forms.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -50,9 +50,7 @@ const EMPTY: StoredFormCensus = {
  */
 export function storedFormRunRefusal(census: StoredFormCensus, engine: unknown): string | undefined {
   if (!census.precheck.canSwitch) return undefined;
-  const writes = census.forms.some((plan) => plan.outcome === 'move' || plan.outcome === 'remove'
-    || (plan.outcome === 'keep' && (plan.carries !== undefined || plan.behind.length > 0)));
-  if (!writes || engineCanRollBack(engine)) return undefined;
+  if (!census.forms.some(planChangesRows) || engineCanRollBack(engine)) return undefined;
   const driver = (engine as { getDefaultDriverName?: () => string | undefined } | null | undefined)?.getDefaultDriverName?.();
   return `The upgrade's run will be refused on this database: the default driver${driver !== undefined ? ` '${driver}'` : ''} cannot roll back a transaction, and the upgrade moves stored forms all or nothing. `
     + 'Run the upgrade against a database whose driver supports transactions, or stay on the release you are running.';

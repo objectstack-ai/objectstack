@@ -5,35 +5,37 @@
  * installed app they belong to could not be read.
  *
  * The switch places a stored form by the packages it knows, and it is recorded
- * once. With the app unread, four answers are not the ones the app would give:
+ * once. With the app unread, these answers are not the ones the app would give:
  *
  *  - a package-less row over a name the app ships would become the
  *    environment's own form, or go into the package of a loaded app that ships
- *    the name too;
+ *    the name too, by a move or by a fold behind a form already kept there;
  *  - a row bound to the app, or to its `.custom` package, stands at a package
  *    this boot does not know: it would be written there as if the environment
  *    owned that package, or fail the run after a clean preview;
  *  - a record form that only an action of the app opens would be removed as an
  *    internal one, and which actions the app brings is read once it loads;
- *  - where the record itself cannot be read, any form that would become the
- *    environment's own may be the app's.
+ *  - where the record itself cannot be read, any of the names may be one the app
+ *    ships. Even a row bound to a loaded app then waits for the app: with two
+ *    packages that ship the name the switch holds it, and with one it moves it.
  *
  * Only those forms hold the switch. A protocol-19 server does not start until the
  * switch is recorded, so refusing it for every unread app would leave such a
- * deployment without a server. The names come from the install record on disk:
- * it is refused for its protocol range or by the engine, and still says what the
- * app ships. With no such form the switch goes on.
+ * deployment without a server. A form the switch changes no row for is not held:
+ * nothing is lost, and a run after the app loads moves what the app adds. The
+ * names come from the install record on disk: it is refused for its protocol range
+ * or by the engine, and still says what the app ships.
  */
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { InstalledPackageNotRead } from '@objectstack/cloud-connection';
-import type { StoredFormCensus } from '@objectstack/metadata-protocol';
+import type { StoredFormAddressPlan, StoredFormCensus } from '@objectstack/metadata-protocol';
 import { projectViewForms } from '@objectstack/spec/ui';
 import { bindingOwner, installedPackagesOf, packagesNotKnownHere, type PackageKnowingStack } from './installed-packages-reading.js';
 
 /**
- * One stored form the switch would move or remove, and the unread app it belongs
+ * One stored form the switch would change, and the unread app it belongs
  * to, as `os migrate protocol --json` and `os migrate stored-forms --json` list it:
  *
  *  - `package`, `version` and `file`: the app's, by its install record;
@@ -72,14 +74,18 @@ function idsOfManifest(manifest: unknown): unknown[] {
   return [id, ...listOf(packages).flatMap((member) => idsOfManifest((member as { manifest?: unknown } | null)?.manifest))];
 }
 
+/** Whether the switch writes or takes a row for this plan: a kept form too, where rows fold into it or it carries a withdrawal. */
+export const planChangesRows = (plan: StoredFormAddressPlan): boolean => plan.outcome === 'move' || plan.outcome === 'remove'
+  || (plan.outcome === 'keep' && (plan.carries !== undefined || plan.behind.length > 0));
+
 /** The stored forms that hold the switch while an installed app is unread. Empty when every installed app was read. */
 export async function formsOfUnreadPackages(
   stack: PackageKnowingStack & { readonly composition: Parameters<typeof installedPackagesOf>[0] },
   census: Pick<StoredFormCensus, 'forms'>,
 ): Promise<FormOfUnreadPackage[]> {
   const reading = installedPackagesOf(stack.composition);
-  const moving = census.forms.filter((plan) => plan.outcome === 'move' || plan.outcome === 'remove');
-  if (reading === null || reading.notRead.length === 0 || moving.length === 0) return [];
+  const changing = census.forms.filter(planChangesRows);
+  if (reading === null || reading.notRead.length === 0 || changing.length === 0) return [];
 
   const unreadable = reading.notRead.find((pkg) => pkg.id === null);
   /** The unread package of an id: a record's own, or a member of its bundle. */
@@ -95,17 +101,17 @@ export async function formsOfUnreadPackages(
     for (const id of [pkg.id, ...idsOfManifest(manifest)]) note(byId, id, pkg);
     for (const form of formNamesOfManifest(manifest)) note(shippedBy, form, pkg);
   }
-  const unknown = await packagesNotKnownHere(stack, moving.flatMap(({ address }) => (address.kind === 'environment' ? [] : [address.packageId])));
+  const unknown = await packagesNotKnownHere(stack, changing.flatMap(({ address }) => (address.kind === 'environment' ? [] : [address.packageId])));
 
   const out: FormOfUnreadPackage[] = [];
-  for (const { form, address, outcome } of moving) {
+  for (const { form, address, outcome } of changing) {
     const bound = address.kind === 'environment' ? null : address.packageId;
     const owner = (bound === null ? undefined : byId.get(bindingOwner(bound)))
       ?? shippedBy.get(form);
     if (owner !== undefined) out.push({ form, package: owner.id, version: owner.version, file: owner.file });
     else if (bound !== null && unknown.has(bound)) out.push({ form, package: bindingOwner(bound), version: null, file: null });
     else if (outcome === 'remove') out.push({ form, package: null, version: null, file: null });
-    else if (unreadable !== undefined && bound === null) out.push({ form, package: null, version: null, file: unreadable.file });
+    else if (unreadable !== undefined) out.push({ form, package: null, version: null, file: unreadable.file });
   }
   return out;
 }

@@ -382,16 +382,19 @@ function rowsOf(answer: unknown): Array<{ id?: unknown; manifest?: unknown }> {
 }
 
 /**
- * The packages `sys_packages` holds that were written on this environment. A
+ * Those of `ids` that `sys_packages` holds as written on this environment. A
  * table that is absent or cannot be read names none, so its packages count as
  * not known: that keeps a row, and never loses one.
  */
-async function packagesWrittenHere(driver: unknown): Promise<Set<string>> {
+async function packagesWrittenHere(driver: unknown, ids: readonly string[]): Promise<Set<string>> {
   const out = new Set<string>();
   try {
-    const { getKnex, execute } = (driver ?? {}) as { getKnex?: () => { raw(sql: string): Promise<unknown> }; execute?: (sql: string) => Promise<unknown> };
-    const select = 'SELECT id, manifest FROM sys_packages';
-    const answer = getKnex ? await getKnex.call(driver).raw(select) : await execute?.call(driver, select);
+    const { getKnex, execute } = (driver ?? {}) as { 
+      getKnex?: () => { raw(sql: string, bindings: readonly string[]): Promise<unknown> };
+      execute?: (sql: string, parameters: readonly string[]) => Promise<unknown>;
+    };
+    const select = `SELECT id, manifest FROM sys_packages WHERE id IN (${ids.map(() => '?').join(', ')})`;
+    const answer = getKnex ? await getKnex.call(driver).raw(select, ids) : await execute?.call(driver, select, ids);
     for (const { id, manifest } of rowsOf(answer)) {
       const body = (typeof manifest === 'string' ? JSON.parse(manifest) : manifest) as { scope?: unknown } | null;
       if (typeof id === 'string' && !DELIVERED_SCOPES.includes(body?.scope)) out.add(id);
@@ -416,6 +419,6 @@ export async function packagesNotKnownHere(stack: PackageKnowingStack, packageId
   const registry = (stack.kernel.getService('objectql') as { registry?: { getPackage?: (id: string) => unknown } } | undefined)?.registry;
   const unregistered = [...new Set(packageIds)].filter((id) => !registry?.getPackage?.(bindingOwner(id)));
   if (unregistered.length === 0) return new Set();
-  const written = await packagesWrittenHere(stack.driver);
+  const written = await packagesWrittenHere(stack.driver, [...new Set(unregistered.map(bindingOwner))]);
   return new Set(unregistered.filter((id) => !written.has(bindingOwner(id))));
 }

@@ -479,7 +479,7 @@ export default class MigrateProtocol extends Command {
   }
 
   private printInstalledPackagesRead(stack: Awaited<ReturnType<typeof bootSchemaStack>>): void {
-    printInstalledPackages(stack.composition, 'The forms it ships are not known here, and a stored row that customizes one reads as the environment\'s own form.');
+    printInstalledPackages(stack.composition, 'The forms it ships are not known here, and a stored row that customizes one reads as the environment\'s own form. Run this command again once it loads.');
   }
 
   private printCensus(census: StoredFormCensus): void {
