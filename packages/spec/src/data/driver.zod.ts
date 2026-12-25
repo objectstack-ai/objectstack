@@ -180,6 +180,11 @@ const capRemoved = (key: string, mechanism: string) =>
  * - `transactionsUnsupported` — opt-OUT of `beginTransaction()` for a
  *   transport that inherits the method from a base class it cannot honour;
  *   the engine ANDs its negation with method presence.
+ * - `shortTransactions` — opt-IN for `beginShortTransaction()`: the engine
+ *   opens one for the cross-object batch, `batchData` with `atomic` and
+ *   `ctx.api.transaction` when the bit is set and the driver has no ordinary
+ *   transaction. A bit and not method presence, because it is switched on per
+ *   database.
  * - `aggregationFilter` — opt-IN for a per-measure `aggregations[].filter` on
  *   `aggregate()`: the engine ANDs it with method presence, because a driver
  *   can carry `aggregate()` without compiling that key (and a subclass can
@@ -325,6 +330,23 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * has today.
    */
   transactionsUnsupported: z.boolean().optional().describe('Transport cannot honour transactions even though `beginTransaction` is inherited (absence = false)'),
+
+  /**
+   * This driver opens a SHORT write transaction for one save
+   * (`IDataDriver.beginShortTransaction`), beside `transactionsUnsupported`.
+   *
+   * It is not the ordinary transaction and does not answer
+   * `driverSupportsTransactions()`: it holds the database's one write lock and
+   * ends by itself after a few seconds. The engine opens it for three callers
+   * only, each of which has all its data at hand (ADR-0119 D4): the
+   * cross-object batch, `batchData` with `atomic`, and
+   * `ctx.api.transaction`. Everything else keeps the answer of
+   * `transactionsUnsupported`.
+   *
+   * Read through `driverSupportsShortTransactions()`, which ANDs it with method
+   * presence. Optional; absence means `false`.
+   */
+  shortTransactions: z.boolean().optional().describe('Driver opens a short write transaction for one save where it has no ordinary ones (absence = false)'),
 
   /**
    * This driver's `aggregate()` evaluates a per-measure filter
@@ -1167,4 +1189,23 @@ export function driverSupportsTransactions(
 ): boolean {
   if (typeof driver?.beginTransaction !== 'function') return false;
   return driver.supports?.transactionsUnsupported !== true;
+}
+
+/**
+ * Can the engine open a SHORT write transaction on this driver, for one save?
+ *
+ * The sibling of {@link driverSupportsTransactions}, and never a substitute for
+ * it: a driver may answer `false` there and `true` here. Only the three callers
+ * of ADR-0119 D4 ask this.
+ */
+export function driverSupportsShortTransactions(
+  driver:
+    | {
+        beginShortTransaction?: unknown;
+        supports?: { shortTransactions?: boolean | undefined } | undefined;
+      }
+    | null
+    | undefined,
+): boolean {
+  return typeof driver?.beginShortTransaction === 'function' && driver.supports?.shortTransactions === true;
 }

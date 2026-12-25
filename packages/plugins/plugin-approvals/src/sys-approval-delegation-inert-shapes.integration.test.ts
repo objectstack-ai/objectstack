@@ -22,6 +22,9 @@
  * leaves the delegator to the stamp is judged too. Refusals are read through
  * their ADR-0112 envelope (`resolveThrownHttpError`, the resolver both HTTP
  * doors answer with), never a bare `toThrow()`.
+ *
+ * The last block holds the same guard's rule on UPDATE, on the same harness: a
+ * person other than the delegator may only end a delegation early or delete it.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
@@ -29,6 +32,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { resolveThrownHttpError } from '@objectstack/types';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
+import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 
 import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
 import { bindDelegationWriteGuard } from './lifecycle-hooks.js';
@@ -214,5 +218,130 @@ describe('an update is judged by the stored row overlaid with the patch', () => 
     expect(shapeOf((await rowsOf(h, 'd_legacy'))[0])).toEqual({
       delegator_id: 'u_alice', delegate_id: 'u_bob', valid_from: T2, valid_until: '2028-01-01T00:00:00.000Z',
     });
+  });
+});
+
+/**
+ * A delegation is self-managed, on the real update path: a person other than
+ * the delegator may end it (an earlier `valid_until`, and nothing else) or
+ * delete it. The write guard judges the STORED row, which the engine binds as
+ * `previous` on a by-id update and, per matched row, on a predicate update.
+ *
+ * No permission engine is composed here, so every row reaches the guard: who
+ * may reach a row at all is `approval-delegation-own-rows.dogfood.test.ts`'s.
+ */
+describe('a delegation is self-managed: someone else may only end it early or delete it', () => {
+  const OTHER = { userId: 'u_other', positions: [], permissions: [] } as const;
+  const MID = '2026-12-15T00:00:00.000Z';
+  const LATER = '2027-06-01T00:00:00.000Z';
+  const ROW = { delegator_id: 'u_alice', delegate_id: 'u_bob', valid_from: T1, valid_until: T2, reason: 'leave' };
+
+  async function bootWith(row: Record<string, unknown> = {}) {
+    const h = await boot();
+    for (const id of ['u_other', 'u_cara']) await h.engine.insert('sys_user', { id, name: id }, { context: SYS } as any);
+    await h.engine.insert(DELEGATIONS, { id: 'd1', ...ROW, ...row }, { context: SYS } as any);
+    return h;
+  }
+  const write = (h: Harness, context: unknown, patch: Record<string, unknown>) =>
+    h.engine.update(DELEGATIONS, { id: 'd1', ...patch }, { context } as any);
+  const storedRow = async (h: Harness, id = 'd1') => (await rowsOf(h, id))[0];
+
+  /** Refused with the ADR-0112 envelope and an end-user sentence, and the row is byte-for-byte what it was. */
+  async function expectSelfManagedRefusal(h: Harness, run: () => Promise<unknown>, ids = ['d1']) {
+    const before = await Promise.all(ids.map((id) => storedRow(h, id)));
+    const err = await refusalOf(run);
+    const r = resolveThrownHttpError(err);
+    expect([r.status, r.code]).toEqual([403, 'FORBIDDEN']);
+    expect((err as any).userMessage).toBe(BUILTIN_OPERATION_MESSAGES.en.approval_delegation_not_delegator);
+    expect(await Promise.all(ids.map((id) => storedRow(h, id)))).toEqual(before);
+  }
+
+  it.each([
+    ['the delegate', { delegate_id: 'u_cara' }],
+    ['the start', { valid_from: T0 }],
+    ['a cleared start', { valid_from: null }],
+    ['the reason', { reason: 'edited' }],
+    ['a cleared reason', { reason: null }],
+    ['the organization', { organization_id: null }],
+    ['the delegator, to themselves', { delegator_id: 'u_other' }],
+    ['a later end', { valid_until: LATER }],
+    ['a cleared end', { valid_until: null }],
+    ['a blank end', { valid_until: '' }],
+    ['an unparseable end', { valid_until: 'soon' }],
+    ['an earlier end together with the delegate', { valid_until: MID, delegate_id: 'u_cara' }],
+    ['an earlier end together with the start', { valid_until: MID, valid_from: T0 }],
+    ['an earlier end together with the delegator', { valid_until: MID, delegator_id: 'u_other' }],
+  ])('NEGATIVE — someone else changing %s is refused; the row is unchanged', async (_what, patch) => {
+    const h = await bootWith();
+    await expectSelfManagedRefusal(h, () => write(h, OTHER, patch));
+  });
+
+  it('someone else ends it early: only the end moves', async () => {
+    const h = await bootWith();
+    await write(h, OTHER, { valid_until: MID });
+    expect(await storedRow(h)).toMatchObject({ delegator_id: 'u_alice', delegate_id: 'u_bob', reason: 'leave' });
+    expect(shapeOf(await storedRow(h))).toMatchObject({ valid_from: T1, valid_until: MID });
+  });
+
+  it('an open-ended delegation takes any end from someone else', async () => {
+    const h = await bootWith({ valid_until: null });
+    await write(h, OTHER, { valid_until: LATER });
+    expect(shapeOf(await storedRow(h))).toMatchObject({ valid_from: T1, valid_until: LATER });
+  });
+
+  it('compares instants, not spellings: the same characters in another zone are a later end', async () => {
+    const h = await bootWith();
+    // As text this sorts before the stored end; as an instant it is one hour after it.
+    await expectSelfManagedRefusal(h, () => write(h, OTHER, { valid_until: '2026-12-31T23:00:00-02:00' }));
+    await write(h, OTHER, { valid_until: '2027-01-01T01:00:00+02:00' });
+    expect(shapeOf(await storedRow(h)).valid_until).toBe('2026-12-31T23:00:00.000Z');
+  });
+
+  it('a column resent with its stored value is not a change', async () => {
+    const h = await bootWith();
+    await write(h, OTHER, { ...ROW, valid_from: '2026-12-01T01:00:00+01:00', valid_until: MID });
+    expect(await storedRow(h)).toMatchObject({ delegator_id: 'u_alice', delegate_id: 'u_bob', reason: 'leave' });
+    expect(shapeOf(await storedRow(h))).toMatchObject({ valid_from: T1, valid_until: MID });
+    await expectSelfManagedRefusal(h, () => write(h, OTHER, { ...ROW, valid_until: T0.replace('2026', '2028') }));
+  });
+
+  it('someone else deletes it', async () => {
+    const h = await bootWith();
+    await h.engine.delete(DELEGATIONS, { where: { id: 'd1' }, context: OTHER } as any);
+    expect(await rowsOf(h, 'd1')).toEqual([]);
+  });
+
+  it('a predicate update over the caller\'s own rows and another person\'s is refused whole', async () => {
+    const h = await bootWith();
+    await h.engine.insert(DELEGATIONS, { id: 'd2', ...ROW, delegator_id: 'u_other' }, { context: SYS } as any);
+    const multi = (patch: Record<string, unknown>, where: unknown = { delegate_id: 'u_bob' }) =>
+      h.engine.update(DELEGATIONS, patch, { where, multi: true, context: OTHER } as any);
+    await expectSelfManagedRefusal(h, () => multi({ reason: 'bulk' }), ['d1', 'd2']);
+    await expectSelfManagedRefusal(h, () => multi({ valid_until: LATER }), ['d1', 'd2']);
+    await expectSelfManagedRefusal(h, () => multi({ delegate_id: 'u_cara' }, undefined), ['d1', 'd2']);
+    await expectSelfManagedRefusal(h, () => multi({ delegate_id: 'u_cara' }, { id: { $in: ['d1', 'd2'] } }), ['d1', 'd2']);
+    // CONTROL — their own rows alone, and an earlier end on every row.
+    await multi({ reason: 'bulk' }, { delegator_id: 'u_other' });
+    expect((await storedRow(h, 'd2')).reason).toBe('bulk');
+    await multi({ valid_until: MID });
+    for (const id of ['d1', 'd2']) expect(shapeOf(await storedRow(h, id)).valid_until).toBe(MID);
+  });
+
+  it('CONTROL — the delegator and a system writer change every column', async () => {
+    for (const context of [ALICE, SYS]) {
+      const h = await bootWith();
+      await write(h, context, { delegate_id: 'u_cara', valid_from: T0, valid_until: LATER, reason: 'edited' });
+      expect(await storedRow(h)).toMatchObject({ delegate_id: 'u_cara', reason: 'edited' });
+      expect(shapeOf(await storedRow(h))).toMatchObject({ valid_from: T0, valid_until: LATER });
+      await write(h, context, { valid_until: null });
+      expect(shapeOf(await storedRow(h)).valid_until).toBeNull();
+    }
+  });
+
+  it('a row that does not exist answers not-found, not the refusal', async () => {
+    const h = await bootWith();
+    const err = await refusalOf(() => h.engine.update(DELEGATIONS, { id: 'd_none', reason: 'x' }, { context: OTHER } as any));
+    const r = resolveThrownHttpError(err);
+    expect([r.status, r.code]).toEqual([404, 'RECORD_NOT_FOUND']);
   });
 });

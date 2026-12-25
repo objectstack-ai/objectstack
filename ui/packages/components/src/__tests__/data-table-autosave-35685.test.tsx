@@ -22,9 +22,10 @@
  *   6. A client-sorted row a save updated stays where it is until the rows load.
  *   7. No staged fallback (objectstack#35827): without the provider, or
  *      without `onRowSave`, an editable table renders read-only and warns once.
- *   8. A commit the host asks to confirm (`confirmCommit`, slice S3) is held
- *      with nothing staged: No leaves the cell as it was, Yes writes it; a
- *      paste is asked too, an unchanged value is not.
+ *   8. A commit the host asks to confirm (`confirmCommit`, slice S3) is held:
+ *      its cell shows it as being saved (objectstack#44659) and nothing goes
+ *      out; No puts back what the cell held, Yes writes it; a paste is asked
+ *      too, an unchanged value is not.
  *   9. objectstack#35689: a save is said in the table's one live region,
  *      there from the first render; a refusal is said once, by the cell's
  *      alert. With rows checked, a cell edit writes that one cell, and the
@@ -360,7 +361,7 @@ describe('data-table autosave — a commit the host asks to confirm first (objec
     return { ...utils, cell, editor, catcher, typeAndEnter, asks, confirmCommit };
   }
 
-  it('No writes nothing: the editor closes, nothing is staged or sent, the cell shows what it had', async () => {
+  it('No writes nothing: the value waits in its cell until the answer, then the cell shows what it had', async () => {
     const { onRowSave } = deferredSave();
     const t = renderConfirming(onRowSave);
     t.typeAndEnter(0, 1, 'won');
@@ -368,16 +369,17 @@ describe('data-table autosave — a commit the host asks to confirm first (objec
     expect(t.confirmCommit).toHaveBeenCalledTimes(1);
     expect(t.asks[0].row).toBe(ROWS[0]);
     expect(t.asks[0].value).toBe('won');
-    // While the host asks: the editor is closed, the cell shows the stored
-    // value with no save state, and nothing went out.
+    // While the host asks: the editor is closed, the cell shows the value as
+    // one being saved, and nothing went out.
     expect(t.editor()).toBeNull();
-    expect(t.cell(0, 1).textContent).toContain('open');
-    expect(t.cell(0, 1).querySelector('[data-slot="cell-save-state"]')).toBeNull();
+    expect(t.cell(0, 1).textContent).toContain('won');
+    expect(t.cell(0, 1).querySelector('[data-slot="cell-save-state"]')).toHaveAttribute('data-state', 'saving');
     expect(onRowSave).not.toHaveBeenCalled();
     await act(async () => { t.asks[0].answer(false); });
     expect(onRowSave).not.toHaveBeenCalled();
     expect(t.cell(0, 1).textContent).toContain('open');
     expect(t.cell(0, 1).textContent).not.toContain('won');
+    expect(t.cell(0, 1).querySelector('[data-slot="cell-save-state"]')).toBeNull();
     // Focus is back on the selected cell, so the keys carry on.
     expect(document.activeElement).toBe(t.catcher());
   });

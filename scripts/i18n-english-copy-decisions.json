@@ -11,6 +11,7 @@
   "Audience": {"locales":["fr"],"reason":"French spells the word this way"},
   "Avatar": {"locales":["de","fr","pt-BR"],"reason":"the loanword German uses; the loanword French uses; the loanword Brazilian Portuguese uses"},
   "Backoff": {"locales":["de"],"reason":"the loanword German uses"},
+  "Bank": {"locales":["de"],"reason":"German spells the word this way"},
   "Base": {"locales":["es-ES","fr","pt-BR"],"reason":"French spells the word this way; Spanish spells the word this way; Brazilian Portuguese spells the word this way"},
   "Bcc": {"locales":["de","ja-JP"],"reason":"a mail header name, printed as it is by mail clients in these languages"},
   "Branding": {"locales":["de"],"reason":"the loanword German uses"},
