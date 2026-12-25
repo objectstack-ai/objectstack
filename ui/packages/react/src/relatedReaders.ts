@@ -88,6 +88,7 @@ export function useRelatedReader(reader: RelatedReader): void {
 }
 
 type Values = Record<string, unknown>;
+// A value inside a data row, not a config bag (`isConfigBag`).
 const isValues = (value: unknown): value is Values => !!value && typeof value === 'object' && !Array.isArray(value);
 
 function sameValue(shown: unknown, read: unknown): boolean {
