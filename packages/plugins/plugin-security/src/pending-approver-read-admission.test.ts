@@ -747,12 +747,12 @@ describe('[#44501] the details directly under the record under review, with no g
     const ctx = holding(set.name);
     await refusedByEveryDoor(h, GATED, ctx, 'a capability the object requires');
     expect(await rowsByDoor(h, RULED, ctx), 'its own row rule').toEqual(reads('shown'));
-    for (const query of [{}, { fields: ['id', 'cost', 'digest'] }]) {
-      const read = await outcome(async () => (await h.engine.find(SECRET, { ...query, context: ctx })).map((row: any) => [row.id, 'cost' in row, 'digest' in row]));
-      if (read.status === 200) expect(read.value, 'a field that requires a capability, and an internal one').toEqual([['secret1', false, false]]);
-      else expect([read.status, 'fields' in query], 'refused only where the query names them').toEqual([403, true]);
-    }
-    const [stored]: any[] = await h.engine.getDriverForObject(SECRET)!.find(SECRET, { object: SECRET, where: {} } as any);
+    const read = (fields?: string[]) => outcome(async () =>
+      (await h.engine.find(SECRET, { ...(fields ? { fields } : {}), context: ctx })).map((row: any) => [row.id, 'cost' in row, 'digest' in row]));
+    expect(await read(), 'a field that requires a capability, and an internal one').toEqual({ status: 200, value: [['secret1', false, false]] });
+    expect(await read(['id', 'digest']), 'the internal one, asked for by name').toEqual({ status: 200, value: [['secret1', false, false]] });
+    expect(await read(['id', 'cost']), 'the gated one, asked for by name').toEqual({ status: 200, value: [['secret1', false, false]] });
+    const [stored]: any[] = await h.engine.getDriverForObject(SECRET)!.find(SECRET, { object: SECRET, where: {} });
     expect([stored.cost, stored.digest], 'the control: both are stored').toEqual(['forty', 'd1']);
   });
 
