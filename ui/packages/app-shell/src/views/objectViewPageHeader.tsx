@@ -488,7 +488,7 @@ function ExportMenuItems({ exportDoor, t }: { exportDoor: ListExportDoor; t: Obj
                 </DropdownMenuItem>
                 <DropdownMenuLabel
                     id={reasonId}
-                    className="py-0 text-xs font-normal leading-5 text-muted-foreground whitespace-normal"
+                    className="py-0 text-xs font-normal leading-xs-prose text-muted-foreground whitespace-normal"
                     data-testid="object-view-export-grant-reason"
                 >
                     {t('list.exportGrantNeeded')}

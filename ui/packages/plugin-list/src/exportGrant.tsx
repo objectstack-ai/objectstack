@@ -76,7 +76,7 @@ export function ExportGrantNotice({
         <Download className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />
         {t('list.export')}
       </Button>
-      <p id={reasonId} className="px-2 text-xs leading-5 text-muted-foreground" data-testid="export-grant-reason">
+      <p id={reasonId} className="px-2 text-xs leading-xs-prose text-muted-foreground" data-testid="export-grant-reason">
         {t('list.exportGrantNeeded')}
       </p>
       <Button asChild variant="link" size="sm" className="h-7 px-2 text-xs max-sm:h-11">
