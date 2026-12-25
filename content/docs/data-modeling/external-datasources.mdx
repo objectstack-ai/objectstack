@@ -166,7 +166,8 @@ declares no digits, such as `double precision` or a bare `numeric` on PostgreSQL
 limit. A bare `numeric` on MySQL is `decimal(10,0)`: MySQL keeps whole numbers in it, so the field
 takes whole numbers only. A field cannot declare a negative scale, as in PostgreSQL's `numeric(8,-2)`,
 or one above 100: that field sets no limit, the database may still round, and the import's `review`
-says so.
+says so. Oracle's `NUMBER(8,-2)` is the exception: it is read as a whole-number column, so its field
+takes whole numbers only, Oracle may still round them to tens or hundreds, and no note is made.
 
 An object imported before this has no limits until you import its table again. That import's `review`
 then names each field that takes fewer digits than before, in Studio's import window, in the results of
