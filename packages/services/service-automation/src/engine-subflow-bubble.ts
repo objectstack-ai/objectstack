@@ -21,6 +21,7 @@ import type { FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, Logger, ResumeSignal } from '@objectstack/spec/contracts';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { carryChildEndingDelegation } from './run-parent-delegation.js';
+import { wasEndedByJudge } from './resume-judges.js';
 import { carriedRefusalOfResult } from './inner-refusal.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { failSuspendedRun, failAncestors, takeSubflowParentStrand } from './run-resume.js';
@@ -299,6 +300,8 @@ export class SubflowBubbleModule {
                 : engineBuilt(this.buildSubflowResumeSignal(run.context, output), run.runId);
             carryChildEndingDelegation(sig, endingContext ?? run.context);
             const parentRes = await this.engineResumeInternal(parentRunId, sig, false, summary, refusal, droppedFields);
+            // The parent was ended as it was asked, by the one that says why.
+            if (wasEndedByJudge(parentRes)) return;
             if (!parentRes.success) {
                 // #6499 — `parentRes.error` is the envelope field that carries
                 // a failing node's / driver's text VERBATIM (#5912 left it
