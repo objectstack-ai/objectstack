@@ -33,10 +33,6 @@
  * | Key | The user's situation | What they can do |
  * |---|---|---|
  * | `permission_denied` | their permissions do not cover this action, on this object, at all | ask an administrator |
- * | `docs_sign_in_required` | they opened documentation that is not public, without being signed in | sign in |
- * | `docs_permission_set_required` | they opened documentation limited to a permission set they do not hold | ask an administrator for that set |
- * | `docs_capability_required` | they opened documentation limited to a capability they do not hold | ask an administrator for a set that grants it |
- * | `docs_permission_set_or_capability_required` | they opened documentation that either a permission set or a capability would open, and they hold neither | ask an administrator for one of them |
  * | `record_access_denied` | they may work with this kind of record, but not with THIS one | ask its owner, or an administrator |
  * | `record_change_not_allowed` | they may edit this record, but not into the state they just asked for | change what they entered |
  * | `record_write_denied` | they can see this record, but changing or deleting it is beyond their access | ask its owner, or an administrator |
@@ -54,6 +50,10 @@
  * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: the status of the record in the way locks it |
  * | `record_closed_unjudged` | they made a write the closed-state lock could not judge (a line naming its master by something other than one id, a failed read of the state, or a many-row write past the per-row ceiling), so it was refused rather than taken for open | ask an administrator if it keeps happening |
  * | `record_saved_unanswered` / `record_deleted_unanswered` (and their `_opaque` forms) | their save or delete was done, and only its answer could not be given to them | nothing to repeat: reload to see it, or ask an administrator if it keeps happening |
+ * | `docs_sign_in_required` | they opened documentation that is not public, without being signed in | sign in |
+ * | `docs_permission_set_required` | they opened documentation limited to a permission set they do not hold | ask an administrator for that set |
+ * | `docs_capability_required` | they opened documentation limited to a capability they do not hold | ask an administrator for a set that grants it |
+ * | `docs_permission_set_or_capability_required` | they opened documentation that either a permission set or a capability would open, and they hold neither | ask an administrator for one of them |
  *
  * `record_write_denied` (commit aa5994e17) is NOT `record_access_denied` restated: the
  * sharing middleware's by-id write gate fires on a row the READ path already
