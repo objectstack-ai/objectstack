@@ -33,7 +33,8 @@ A widget's `type` is its **chart type** (`ChartTypeSchema`; defaults to
 A list or chart with no rows says "Nothing to show". Where empty has a meaning (a list of
 exceptions: all is well), declare `emptyState: { title, message, icon, link }`, a list
 view's shape, each part optional. Refused where one number is drawn (no records is 0): a
-single-value type, or no `dimensions`, unless a table or chart draws two or more `values`.
+single-value type, or no `dimensions`, unless a `table`, a `pivot` or a bar, line, area or
+combo chart draws two or more `values`.
 
 ### Dataset-Bound Widgets
 

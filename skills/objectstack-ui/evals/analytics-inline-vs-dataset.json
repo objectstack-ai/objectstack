@@ -197,7 +197,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["emptyState"],
-        "must_contain_any": [["refused", "rejected", "never empty", "not allowed", "cannot", "can't"]],
+        "must_contain_any": [["refused", "rejected", "never empty", "not allowed", "not supported", "does not take", "doesn't take", "cannot have", "can't have", "cannot declare", "can't declare"]],
         "must_not_contain": []
       }
     },

@@ -215,7 +215,7 @@ The sandbox is handed a **JSON snapshot** of these (built by
 | `ctx.previous` | object \| `undefined` | Pre-write record on update/delete. **`undefined` on insert** → use `!ctx.previous` to detect *create*. |
 | `ctx.result` | varies | `after*` only. afterUpdate: the whole record, or `null` (gotcha 1). |
 | `ctx.user` | object \| `undefined` | `{ id, name, email, organizationId }`. `undefined` for system / unauthenticated writes. |
-| `ctx.session` | object \| `undefined` | `{ userId, organizationId, isSystem, … }`. **No role list** — `session.roles` was retired in 17.0.0. |
+| `ctx.session` | object \| `undefined` | `{ userId, organizationId, isSystem, … }` (`tenantId` left in v16; `isSystem`: an engine self-write). **No role list** — `session.roles` was retired in 17.0.0: the security service judges privilege, never a session claim. |
 | `ctx.event` | string | e.g. `'afterUpdate'` — dispatch on it when one hook subscribes to several events. |
 | `ctx.object` | string | The target object name. |
 | `ctx.api` | object | Cross-object CRUD. Gated by `api.read` / `api.write` — see below. |
@@ -381,10 +381,10 @@ export default defineHook({ name: 'keep_warehouse', object: 'warehouse', events:
 
 - The function is called as the body's wrapper is: `(ctx)`, an action's `(input, ctx)`.
   `capabilities` is what says "bundle this one"; no `body`, `target` or `memoryMb` beside it.
-- A `logic/` file imports by relative path only: `logic/` files (its package's and
-  `src/logic/`), a file of nothing but types and `export const` literals, JSON, any
-  `import type`. Anything else (an npm package, a Node module, a function no `logic/` file
-  exports), or a `ctx` call whose capability the list lacks, stops the build: this form has
+- A `logic/` file imports code by relative path only: `logic/` files (its package's and
+  `src/logic/`), a file of nothing but types and `export const` literals, JSON. An
+  `import type` may name anything. Anything else (an npm package, a Node module, a function
+  no `logic/` file exports), or a `ctx` call whose capability the list lacks, stops the build: this form has
   no fallback outside the sandbox.
 - `bootStack(config)` refuses such a config: build, then
   `bootStack(config, { artifact: 'dist/objectstack.json' })`.
@@ -472,8 +472,10 @@ export default fillPositionOnHire;
 
 ### Context Properties
 
-That `HookContext` adds `ql` (the engine), `transaction` and `id` (the execution id) to the
-sandbox members; its type is in `hook.zod.ts` (References).
+That `HookContext` is another shape: it has members a body lacks (`ql`, the engine;
+`transaction`; `id`, the execution id; `submitted`; `dispatch.scope`) and declares none of
+the body-only `log`, `crypto`, `email`, `activity`, `timezone`, `currency`, `title`. Its
+type is in `hook.zod.ts` (References).
 
 ### Typed code — `os generate types`
 
@@ -482,8 +484,9 @@ changes. A function typed
 `HookContext<'app_move', 'beforeUpdate'>` (with arguments, the sandbox `ctx`), `ActionContext<'app_batch', { reason: string }>`
 (`@objectstack/spec/ui`) or `JobContext` (`@objectstack/spec/system`) then fails `tsc`, and
 a `logic/` one the build, on an unknown object, field or select option in `ctx.input`,
-`ctx.previous`, `ctx.record` and `ctx.api` calls. Never checked: a row built with a spread,
-a platform object's (`sys_*`) fields, the rows `aggregate` answers.
+`ctx.previous`, `ctx.record` and `ctx.api` calls. Never checked: a key that arrives inside a
+spread or a variable (a literal key beside a spread is), a platform object's (`sys_*`)
+fields, the rows `aggregate` answers.
 
 ### Reading the current organization
 
