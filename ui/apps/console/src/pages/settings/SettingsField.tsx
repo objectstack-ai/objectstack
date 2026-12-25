@@ -342,7 +342,7 @@ function FieldHeader({
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <Label id={labelId} htmlFor={htmlFor} className="text-sm font-medium">
         {labelText}
-        {spec.required ? <span className="ml-0.5 text-destructive">*</span> : null}
+        {spec.required ? <span className="ms-0.5 text-destructive">*</span> : null}
       </Label>
       {spec.deprecated ? (
         <Badge variant="outline" className="text-amber-700 border-amber-300">
@@ -370,7 +370,7 @@ function FieldHeader({
           onClick={onReset}
           disabled={resetDisabled}
         >
-          <RotateCcw className="h-3 w-3 mr-1" aria-hidden="true" />
+          <RotateCcw className="h-3 w-3 me-1" aria-hidden="true" />
           {t('console.settingsView.resetToDefault')}
         </Button>
       ) : null}
@@ -751,7 +751,7 @@ export function SettingsField(props: SettingsFieldProps) {
       >
         {Icon ? (
           // eslint-disable-next-line react-hooks/static-components -- getLazyIcon returns a module-cached stable component per name, not one created during render
-          <Icon className="h-4 w-4 mr-1.5" />
+          <Icon className="h-4 w-4 me-1.5" />
         ) : null}
         {actionLabel}
       </Button>

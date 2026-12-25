@@ -314,7 +314,7 @@ export function RecordTopBar({ leading, leadingTestId, stepper, actionSlotRef, t
                 {previousButton}
                 {nextButton}
                 {position && (
-                  <span className="ml-1 flex min-w-0 items-center gap-1 whitespace-nowrap">
+                  <span className="ms-1 flex min-w-0 items-center gap-1 whitespace-nowrap">
                     <span className="tabular-nums" title={positionLabel} aria-label={positionLabel} data-record-top-bar-position="">
                       {t('detail.recordOf', position)}
                     </span>
@@ -394,7 +394,7 @@ export function RecordTopBar({ leading, leadingTestId, stepper, actionSlotRef, t
           <>
             {position && (
               <span
-                className="mr-1 tabular-nums"
+                className="me-1 tabular-nums"
                 title={positionLabel}
                 aria-label={positionLabel}
                 data-record-top-bar-position=""
