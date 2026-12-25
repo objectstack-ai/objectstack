@@ -4756,6 +4756,20 @@ const zh = {
       revertAction: '撤销',
       reverted: '已撤销 —— 该变更已还原。',
       revertFailed: '撤销失败',
+      revertPartial: '撤销未全部完成。已撤销：{{reverted}}。未撤销：{{failed}}。',
+      revertedKept: '已撤销 —— 之后的修改已保留。',
+      keptAll: '未撤销任何内容 —— 之后的修改已保留。',
+      changedSince: {
+        title: '之后的改动可能丢失',
+        description:
+          '这些条目在此步骤之后被改过，或者无法判断是否被改过。撤销会把它们恢复到此步骤之前的内容，之后如有改动将丢失。',
+        edited: '已修改',
+        deleted: '已删除',
+        recreated: '删除后重新创建',
+        unknown: '无法判断是否被改过',
+        replace: '全部撤销',
+        keep: '保留之后的修改',
+      },
       revertUnavailable:
         '提交存储暂时不可达 —— 此次撤销可能尚未生效。请重新打开历史记录确认后再重试。',
     },

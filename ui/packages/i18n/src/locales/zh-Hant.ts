@@ -4756,6 +4756,20 @@ const zhHant = {
       revertAction: '撤銷',
       reverted: '已撤銷 —— 該變更已還原。',
       revertFailed: '撤銷失敗',
+      revertPartial: '撤銷未全部完成。已撤銷：{{reverted}}。未撤銷：{{failed}}。',
+      revertedKept: '已撤銷 —— 之後的修改已保留。',
+      keptAll: '未撤銷任何內容 —— 之後的修改已保留。',
+      changedSince: {
+        title: '之後的改動可能丟失',
+        description:
+          '這些條目在此步驟之後被改過，或者無法判斷是否被改過。撤銷會把它們恢復到此步驟之前的內容，之後如有改動將丟失。',
+        edited: '已修改',
+        deleted: '已刪除',
+        recreated: '刪除後重新建立',
+        unknown: '無法判斷是否被改過',
+        replace: '全部撤銷',
+        keep: '保留之後的修改',
+      },
       revertUnavailable:
         '提交儲存暫時不可達 —— 此次撤銷可能尚未生效。請重新開啟歷史記錄確認後再重試。',
     },

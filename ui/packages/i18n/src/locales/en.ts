@@ -5476,6 +5476,20 @@ const en = {
       revertAction: 'Revert',
       reverted: 'Reverted — the change has been undone.',
       revertFailed: 'Revert failed',
+      revertPartial: 'The revert is incomplete. Reverted: {{reverted}}. Not reverted: {{failed}}.',
+      revertedKept: 'Reverted — the later edits were kept.',
+      keptAll: 'Nothing was reverted — the later edits were kept.',
+      changedSince: {
+        title: 'Later changes could be lost',
+        description:
+          'These items were changed after this step, or it cannot be told whether they were. Reverting them puts back what was there before the step and takes any later change away.',
+        edited: 'Edited',
+        deleted: 'Deleted',
+        recreated: 'Deleted and created again',
+        unknown: 'Cannot tell whether it was changed',
+        replace: 'Revert everything',
+        keep: 'Keep the later edits',
+      },
       // The WRITE half of the same fact. Not "try again": the revert may have
       // landed before the 503, and re-issuing appends a second revert commit.
       revertUnavailable:
