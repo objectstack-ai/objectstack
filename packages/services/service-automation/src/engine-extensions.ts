@@ -70,6 +70,7 @@ import type {
     ConnectorHold,
     FlowTrigger,
     FlowTriggerBinding,
+    FlowTriggerRunFailure,
     RegisteredConnector,
 } from './engine-extension-contracts.js';
 import type { ConnectorDoorsModule } from './engine-connector-doors.js';
@@ -1092,6 +1093,12 @@ export class ExtensionsModule {
             // That stderr also survives the CLI's boot-quiet stdout window is
             // stream mechanics, not the verdict.
             //
+            // The failure this line reports is also RETURNED to the trigger
+            // (`FlowTriggerRunFailure`), never thrown at it: the time triggers
+            // record it on their job run and window claim, and a trigger that
+            // ignores the answer behaves as it always did. Logged here and
+            // nowhere else, so a trigger does not say it a second time.
+            //
             // [ADR-0126 §7.2] The line states only what happened. Two kinds of
             // `execute()` answer are not a failed run:
             //   - `FLOW_DISABLED`: the flow was switched off after the trigger
@@ -1111,9 +1118,9 @@ export class ExtensionsModule {
                 ? { ...resolved.binding, refuseWrite: this.writeRefusal(flowName, resolved.binding.object) }
                 : resolved.binding;
             trigger.start(binding, (ctx: AutomationContext) =>
-                run(ctx).then((result) => {
-                    if (result === undefined) return;
-                    if (result.success) return;
+                run(ctx).then((result): FlowTriggerRunFailure | undefined => {
+                    if (result === undefined) return undefined;
+                    if (result.success) return undefined;
                     if (result.code === 'FLOW_DISABLED') {
                         this.logger().info(
                             `Trigger '${resolved.triggerType}' fired flow '${flowName}', which is disabled — the ` +
@@ -1121,8 +1128,9 @@ export class ExtensionsModule {
                                 `it. The refusal is in this record's meta.`,
                             { error: result.error },
                         );
-                        return;
+                        return undefined;
                     }
+                    const error = result.error ?? 'unknown error';
                     this.logger().error(
                         `Trigger-fired run of flow '${flowName}' failed (trigger '${resolved.triggerType}') — ` +
                             `no caller holds this result and nothing retries the run; ` +
@@ -1132,8 +1140,9 @@ export class ExtensionsModule {
                                 : `it was refused before it dispatched, and the refusal envelope is in this ` +
                                   `record's meta.`),
                         undefined,
-                        { error: result.error ?? 'unknown error' },
+                        { error },
                     );
+                    return { outcome: 'failed', error };
                 }),
             );
             this.boundFlowTriggers.set(flowName, resolved.triggerType);

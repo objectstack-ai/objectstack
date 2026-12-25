@@ -3872,6 +3872,18 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "عدد مرات الفشل"
       },
+      failures_in_a_row: {
+        label: "مرات الفشل المتتالية",
+        help: "عمليات التشغيل الفاشلة منذ آخر تشغيل ناجح. التشغيل الذي له إعادة محاولة يُحسب مرة واحدة."
+      },
+      failing_since: {
+        label: "تفشل منذ",
+        help: "بداية أول تشغيل فاشل بعد آخر تشغيل ناجح. فارغ ما دامت المهمة تعمل."
+      },
+      failure_notice_at: {
+        label: "آخر إشعار بالفشل في",
+        help: "آخر مرة أُبلغ فيها المسؤولون بأن هذه المهمة تفشل باستمرار"
+      },
       created_at: {
         label: "تاريخ الإنشاء"
       },
@@ -3927,6 +3939,15 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "تاريخ الإنشاء"
+      }
+    },
+    _views: {
+      recent: {
+        label: "الأحدث",
+        emptyState: {
+          title: "لا توجد عمليات تشغيل للمهام",
+          message: "لم تعمل أي مهمة خلفية بعد."
+        }
       }
     }
   },

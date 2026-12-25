@@ -18,6 +18,7 @@
 
 import * as React from 'react';
 import { X } from 'lucide-react';
+import { useObjectTranslation } from '@object-ui/i18n';
 import {
   useNotifications,
   useNotificationsByPresentation,
@@ -44,6 +45,7 @@ export interface NotificationBannersProps {
  * ```
  */
 export function NotificationBanners({ className }: NotificationBannersProps) {
+  const { t } = useObjectTranslation();
   const banners = useNotificationsByPresentation('banner');
   const { dismiss, config } = useNotifications();
 
@@ -91,7 +93,7 @@ export function NotificationBanners({ className }: NotificationBannersProps) {
                 size="icon"
                 variant="ghost"
                 className="h-7 w-7 shrink-0"
-                aria-label={`Dismiss ${notification.title}`}
+                aria-label={t('common.dismissNamed', { title: notification.title, defaultValue: 'Dismiss {{title}}' })}
                 onClick={() => dismiss(notification.id)}
               >
                 <X className="h-4 w-4" aria-hidden="true" />

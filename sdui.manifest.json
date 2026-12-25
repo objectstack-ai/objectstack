@@ -2336,7 +2336,8 @@
             "left",
             "center",
             "right"
-          ]
+          ],
+          "description": "Text alignment. A written side is kept in every language; omitted, the text starts on the side the language is read from"
         }
       ]
     },

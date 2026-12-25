@@ -14,6 +14,8 @@
  *
  * ## What is compared
  *
+ * The relay's strokes alone. One the service took has no run and no record, in every mode; its check run is its answer.
+ *
  * The relay starts one run per dispatch and names it `fleet-write <request_id>`, so the runs created in the window are
  * the population. Per request id, runs and deliveries are COUNTED against each other:
  *
@@ -33,9 +35,9 @@
  *
  * ## Enough to decide on
  *
- * The comparison decides step 2 only over at least MIN_HOURS that include a peak: one UTC hour with PEAK_PER_HOUR runs
- * or more (2026-12-22: 456 runs in a calm hour, 639 and 758 in the two worst). Short of either it still prints, headed
- * NOT ENOUGH.
+ * A comparison says something about the service only over at least MIN_HOURS that include a peak: one UTC hour with
+ * PEAK_PER_HOUR runs or more (2026-12-22: 456 runs in a calm hour, 639 and 758 in the two worst). Short of either it
+ * still prints, headed NOT ENOUGH.
  *
  * ## Exit codes
  *
@@ -180,7 +182,7 @@ export function reportOf(result, { fromMs, toMs }) {
     '',
     result.enough
       ? `Coverage: ${result.hours.toFixed(1)} h, busiest hour ${result.busiest.hour}Z with ${result.busiest.runs} runs.`
-      : `**NOT ENOUGH to decide step 2 on**: ${result.hours.toFixed(1)} h (at least ${MIN_HOURS} needed), busiest hour ${result.busiest ? `${result.busiest.hour}Z with ${result.busiest.runs}` : 'none, with 0'} runs (at least ${PEAK_PER_HOUR} needed).`,
+      : `**NOT ENOUGH to decide on**: ${result.hours.toFixed(1)} h (at least ${MIN_HOURS} needed), busiest hour ${result.busiest ? `${result.busiest.hour}Z with ${result.busiest.runs}` : 'none, with 0'} runs (at least ${PEAK_PER_HOUR} needed).`,
     '',
     `Relay runs: ${result.runs}, of which ${result.failedRuns} failed. Accepted by the service and failed at the relay: ${result.lostByRelay}.`,
     `Receipt after GitHub created the run: p50 ${inSeconds(result.delay.p50)}, p90 ${inSeconds(result.delay.p90)}, max ${inSeconds(result.delay.max)} (two clocks, so a small negative value is possible).`,

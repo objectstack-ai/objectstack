@@ -312,9 +312,9 @@ describe('CONTROL: a registry-opt-in type keeps its packaged item editable, as b
     expect(screen.queryByText(ARTIFACT_CAPTION)).toBeNull();
   });
 
-  it('the badge says what can be done with the type', async () => {
+  it('the badge names the registry opt-in', async () => {
     await renderEditor(REGISTRY_PACKAGED);
-    expect(writabilityBadge()).toHaveAttribute('title', 'Items of this type can be added and changed here.');
+    expect(writabilityBadge()).toHaveAttribute('title', 'Writable per ADR-0005 overlay opt-in');
   });
 });
 

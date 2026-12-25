@@ -74,6 +74,40 @@ Repeat/laddered escalation (re-escalate every N hours, multi-level chains)
 is a recorded non-goal for v1 — single-shot covers the dominant "don't let
 it rot silently" need.
 
+> **Note (2026-12-25, card [#42883](https://github.com/objectstack-ai/objectstack/issues/42883); built by
+> PR [#42978](https://github.com/objectstack-ai/objectstack/pull/42978), merge `1a183806b`) — the
+> escalation's marker is still written first; `reassign` and the service's other actions no longer
+> write their row first.** This section calls its order "the audit-first ordering #1740 established
+> for `reassign`", and the References line lists "audit-first ordering" among the primitives of
+> `approval-service.ts`. Since PR #42978 that order is the escalation's alone. No decision of this
+> record changes, and both passages are left as written.
+>
+> - **The marker.** A sweep still inserts the `escalate` row before it changes the request
+>   (`packages/plugins/plugin-approvals/src/approval-service.ts#runEscalations`). "At most once per
+>   request, ever" and what a crash after the insert leaves are as this section says.
+> - **Every other action takes the request first.** Approve, reject, recall, send back, resubmit and
+>   reassign write the request's new state on the row as the call read it
+>   (`packages/plugins/plugin-approvals/src/approval-service/request-transition.ts#claimTransition`),
+>   and their action row follows (`packages/plugins/plugin-approvals/src/approval-service/request-transition.ts#recordClaimedAction`). Where the action row cannot
+>   be written, the change of status or of the slate is taken back and the call fails, so that no request
+>   reads as decided or handed over with nobody on its timeline. Where it cannot be taken back
+>   either, that is logged once at `error` with what the missing row has to say.
+> - **Two calls that meet on one request.** Where the first one ended the request or returned it, it
+>   takes effect, and the other is answered `409 INVALID_STATE` and leaves nothing behind. Where the
+>   request is still pending and only its slate moved (another approver's vote, a reassignment), the
+>   other call starts again from its own read, a few times at most, and may take effect too
+>   (`packages/plugins/plugin-approvals/src/approval-service/request-transition.ts#untilClaimed`).
+>   The `INVALID_STATE` row of `content/docs/automation/approvals.mdx` states both this refusal and
+>   the one for a request whose flow run does not wait on it.
+> - **An escalation that reassigns** changes the slate after its marker, by the same write. Where
+>   another action moved the slate first, the sweep reads the request again and writes on it as it
+>   reads then; where somebody ended the request first, their action stands and nothing is
+>   reassigned.
+>
+> [ADR-0043](./0043-actionable-approval-links.md) and
+> [ADR-0044](./0044-approval-send-back-for-revision.md) name this record's "audit-first discipline"
+> on their "Builds on" lines; ADR-0044 carries a Note of this date.
+
 ### 2. Machine decisions → reserved actor `system:sla`
 
 `auto_approve` / `auto_reject` call `decide()` with

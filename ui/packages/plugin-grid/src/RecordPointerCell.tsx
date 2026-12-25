@@ -68,7 +68,7 @@ import { createSafeTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useObjectLabel, useRelatedRecordActions } from '@object-ui/react';
 import { resolveGridCellRendering } from './cellRendererResolution';
-import { PhoneCardTitleFace, titleFieldDrawsWidgetFace } from './objectGridPhoneCardFace';
+import { PhoneCardTitleFace, titleFieldDrawsWidgetFace, titleFieldStoresOptionCode } from './objectGridPhoneCardFace';
 
 /** The two reads the cell makes. Structural, so the console's adapter fits. */
 export interface RecordPointerSource {
@@ -328,24 +328,48 @@ export interface RecordPointerCellProps {
  * or `null` to keep the ladder's text. A declared name field whose `widget`
  * promotes its stored text to a read cell (`object-ref`, `setting-ref`) stores
  * a machine name the face names: an import job titled by `object_name` reads
- * as the object's label, a setting titled by `key` as the setting's label. The
- * rule is the phone card title's (`titleFieldDrawsWidgetFace`), shared; the
- * face is drawn with no link of its own, since the cell's anchor already opens
- * the record. A value the row lacks (empty, or a field the viewer may not
- * read) keeps the ladder, which then reads the next rung.
+ * as the object's label, a setting titled by `key` as the setting's label. A
+ * name field that is a choice stores the option's code, and its face reads the
+ * option's label (objectstack#45507). Both rules are the phone card title's
+ * (`titleFieldDrawsWidgetFace`, `titleFieldStoresOptionCode`), shared; the face
+ * is drawn with no link of its own, since the cell's anchor already opens the
+ * record. A value the row lacks (empty, or a field the viewer may not read)
+ * keeps the ladder, which then reads the next rung.
  */
 function recordNameFace(def: ObjectDefLike, row: Record<string, unknown>): React.ReactElement | null {
   const nameKey = declaredNameField(def);
   if (typeof nameKey !== 'string' || nameKey === '') return null;
   const fields = def.fields as Record<string, unknown> | undefined;
   const fieldDef = fields && typeof fields === 'object' ? fields[nameKey] : undefined;
-  if (!titleFieldDrawsWidgetFace(fieldDef) || isEmptyValue(row[nameKey])) return null;
+  if (isEmptyValue(row[nameKey])) return null;
+  if (!titleFieldDrawsWidgetFace(fieldDef) && !titleFieldStoresOptionCode(fieldDef)) return null;
   const { Renderer } = resolveGridCellRendering(fieldDef as Parameters<typeof resolveGridCellRendering>[0]);
   return (
     <PhoneCardTitleFace>
-      <Renderer value={row[nameKey]} field={fieldDef as CellRendererProps['field']} dependentValues={row} />
+      <NameFieldFace
+        Renderer={Renderer}
+        objectName={def.name}
+        fieldName={nameKey}
+        value={row[nameKey]}
+        field={fieldDef as CellRendererProps['field']}
+        dependentValues={row}
+      />
     </PhoneCardTitleFace>
   );
+}
+
+/** A name field's cell, its options (when it declares any) in the reader's language. */
+function NameFieldFace({ Renderer, objectName, fieldName, field, ...cell }: CellRendererProps & {
+  Renderer: React.FC<CellRendererProps>;
+  objectName: string | undefined;
+  fieldName: string;
+}): React.ReactElement {
+  const { translateOptions } = useObjectLabel();
+  const options = (field as { options?: Parameters<typeof translateOptions>[2] }).options;
+  const drawn = objectName && Array.isArray(options)
+    ? { ...field, options: translateOptions(objectName, fieldName, options) }
+    : field;
+  return <Renderer {...cell} field={drawn as CellRendererProps['field']} />;
 }
 
 /** Draws the record a pointer pair names: its icon and name, or "unavailable". */

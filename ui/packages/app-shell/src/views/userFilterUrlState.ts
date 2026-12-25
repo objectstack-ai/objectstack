@@ -57,6 +57,7 @@
  *   is dropped, and the list opens on page 1.
  */
 
+import { isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import type { GroupingConfig, ViewFilterRule } from '@objectstack/spec/ui';
 import type { SpecUiRenderSchemas } from '@object-ui/react';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
@@ -207,6 +208,16 @@ export function listFieldGate(
 }
 
 /**
+ * Whether a filter rule names only fields the gate accepts: its own, and the
+ * second one when it compares two fields of the record
+ * (`value: { $field }`, objectstack#45477), which the server judges too.
+ */
+export function acceptsFilterRule(rule: { field: string; value?: unknown }, acceptField: ListUrlFieldGate): boolean {
+  return acceptField(rule.field, 'filter')
+    && (!isViewFilterFieldReference(rule.value) || acceptField(rule.value.$field));
+}
+
+/**
  * The spec schemas the URL's list state is judged by. They are handed in,
  * loaded on demand (`useSpecUiRenderSchemas`, #40029), so the spec's schema
  * graph stays off the console's first load; each piece is judged by the same
@@ -261,7 +272,7 @@ function parseFilterParam(
   const rules: ViewFilterRule[] = [];
   for (const condition of conditions) {
     const rule = requireSchemas(schemas).ViewFilterRuleSchema.safeParse(condition);
-    if (rule.success && acceptField(rule.data.field, 'filter')) rules.push(rule.data);
+    if (rule.success && acceptsFilterRule(rule.data, acceptField)) rules.push(rule.data);
   }
   if (rules.length === 0) return undefined;
   // The READ direction a stored view's filter already takes into the builder

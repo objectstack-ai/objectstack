@@ -470,6 +470,16 @@ export function registerBuiltinAnchors(): void {
     ],
   });
 
+  // objectstack#44830: `provider` and what goes with it are optional in the
+  // schema, so the default create list made only entries nothing can call.
+  registerMetadataResource({
+    type: 'connector',
+    createFields: ['label', 'name', 'type', 'description', 'provider', 'providerConfig', 'auth', 'enabled'],
+    createDerive: [
+      { from: 'label', to: 'name', transform: 'slugify', untilUserEdits: true },
+    ],
+  });
+
   // ADR-0020: `workflow` retired as a metadata type — record state machines
   // are a `state_machine` validation rule on the object (no separate anchor).
 

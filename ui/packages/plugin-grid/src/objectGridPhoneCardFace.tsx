@@ -110,8 +110,12 @@ export function phoneCardTitleDrawsFace(fieldDef: unknown): boolean {
  * cell draws that declares an `options` list, whose label that cell reads too
  * (objectstack#28792). A text field a `format` promotes to a cell with a link
  * of its own (an email, a phone number) is neither, and keeps its stored text.
+ * Shared, like {@link titleFieldDrawsWidgetFace}, with the record pointer cell
+ * (objectstack#45507).
  */
-function titleFieldStoresOptionCode(def: { type?: unknown; options?: unknown }): boolean {
+export function titleFieldStoresOptionCode(fieldDef: unknown): boolean {
+  if (!fieldDef || typeof fieldDef !== 'object') return false;
+  const def = fieldDef as { type?: unknown; options?: unknown };
   if (typeof def.type !== 'string') return false;
   if (SINGLE_OPTION_TYPES.has(def.type) || MULTI_OPTION_TYPES.has(def.type)) return true;
   if (!Array.isArray(def.options) || def.options.length === 0) return false;
@@ -124,7 +128,7 @@ function titleFieldStoresOptionCode(def: { type?: unknown; options?: unknown }):
  * `recipient-picker`, `setting-ref`, ...). Shared, not copied, by every title
  * that draws such a field through its face: the phone card's, and the record
  * pointer cell's (objectstack#41947), which names a reference name field
- * through its own `$expand` read and so asks only this half.
+ * through its own `$expand` read and so asks only this half and the choice half.
  */
 export function titleFieldDrawsWidgetFace(fieldDef: unknown): boolean {
   if (!fieldDef || typeof fieldDef !== 'object') return false;

@@ -547,13 +547,18 @@ describe('shadcn local patches — application to fresh upstream (objectstack#55
    * `localeTag` input that lets a caller name its own tag (objectui#10747).
    * Every patch is listed because the import alone compiles and changes
    * nothing, and neither the input nor the default compiles without the others.
+   * The last four give a side its logical name (objectstack#44676).
    */
-  it('calendar declares the display-locale patches', () => {
+  it('calendar declares the display-locale and reading-side patches', () => {
     const ids = LOCAL_PATCHES.calendar.map((p: { id: string }) => p.id);
     expect(ids).toEqual([
       'calendar-display-locale-import',
       'calendar-locale-tag-input',
       'calendar-display-locale-default',
+      'calendar-reading-side-caption-control',
+      'calendar-reading-side-week-ends',
+      'calendar-reading-side-range-start',
+      'calendar-reading-side-range-end',
     ]);
   });
 

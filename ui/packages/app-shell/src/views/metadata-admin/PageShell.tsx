@@ -198,8 +198,8 @@ export function WritabilityBadge({
         }
         title={
           entry?.overrideSource === 'env'
-            ? t('engine.studio.customize.writableByServerTitle', locale)
-            : t('engine.studio.customize.writableTitle', locale)
+            ? t('engine.typeState.writableEnv', locale)
+            : t('engine.typeState.writableOverlay', locale)
         }
         data-state-word={word}
       >
