@@ -181,6 +181,19 @@ describe('[#44245] the requests of one POST /batch on a remote database', () => 
     }
   });
 
+  // [#44313] The insert sample data, an import and `createMany` make: many rows, no unit of work.
+  it('forty rows in one insert outside any unit: one request for the rows, one per audit table', async () => {
+    const ql = await stack.kernel.getServiceAsync<any>('objectql');
+    const rows = Array.from({ length: 40 }, (_, i) => ({ id: `srt_many_${i}`, name: `Order ${i}` }));
+    const requests: string[][] = [];
+    await saving.run(requests, () => ql.insert(ORDER, rows, { context: { isSystem: true } }));
+    const inserts = requests.map(kindOf).filter((kind) => kind.startsWith('INSERT'));
+    expect(inserts.sort()).toEqual([`INSERT ${ORDER}`, 'INSERT sys_activity', 'INSERT sys_audit_log']);
+    for (const table of ['sys_audit_log', 'sys_activity']) {
+      expect(await stack.rows(table, { record_id: { $in: rows.map((row) => row.id) } }), table).toHaveLength(40);
+    }
+  });
+
   it('and what those requests stored: the lines, the totals, and a ledger row for every record', async () => {
     const { ids } = await save('stored');
     const [order, ...lines] = ids;

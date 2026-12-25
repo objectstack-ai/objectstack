@@ -201,6 +201,9 @@
   "permissions": [
     { "name": "parity_auditor", "label": "Parity Auditor", "description": "Reads parity findings" }
   ],
+  "queues": [
+    { "name": "parity_intake", "label": "Parity Intake", "members": [{ "type": "position", "value": "parity_reviewer" }] }
+  ],
   "books": [
     {
       "name": "parity_handbook",

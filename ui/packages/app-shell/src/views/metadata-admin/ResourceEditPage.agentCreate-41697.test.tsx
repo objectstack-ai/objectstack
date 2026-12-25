@@ -274,6 +274,20 @@ async function openSelect(path: string): Promise<HTMLElement> {
   return screen.findByRole('listbox', {}, { timeout: 8000 });
 }
 
+/** Open the searchable object list of a `ref:object` row (objectstack#44757), once its catalog is loaded. */
+async function openObjectList(path: string): Promise<HTMLElement> {
+  const trigger = await waitFor(
+    () => {
+      const el = document.getElementById(`mdf-${path}`);
+      if (el?.getAttribute('role') !== 'combobox') throw new Error(`${path} is not a loaded picker yet`);
+      return el;
+    },
+    { timeout: 8000 },
+  );
+  fireEvent.click(trigger);
+  return screen.findByRole('listbox', {}, { timeout: 8000 });
+}
+
 describe('New AI Agent: one sitting, no stand-in instructions (objectstack#41697)', () => {
   for (const locale of ['en-US', 'zh-CN'] as const) {
     it(`${locale}: Instructions starts empty under the served placeholder; Role carries no required star; Skills and Write-back are on the form`, async () => {
@@ -310,20 +324,17 @@ describe('New AI Agent: one sitting, no stand-in instructions (objectstack#41697
 
   it('the write-back Object picker lists the customer’s objects first and the platform’s own under their own heading', async () => {
     openNewAgent('zh-CN');
-    const listbox = await openSelect('writeBack.object');
-    const order = within(listbox)
-      .getAllByRole('option')
-      .map((o) => o.getAttribute('data-object-name'));
-    expect(order).toEqual(['acme_task', 'acme_ticket', 'zz_order', 'aa_oauth_token', 'ab_session', 'sys_audit_log']);
-    const system = listbox.querySelector('[data-object-group="system"]') as HTMLElement;
-    expect(within(system).getByText('系统对象')).toBeInTheDocument();
-    expect(
-      within(system)
+    const listbox = await openObjectList('writeBack.object');
+    const names = (box: HTMLElement) =>
+      within(box)
         .getAllByRole('option')
-        .map((o) => o.getAttribute('data-object-name')),
-    ).toEqual(['aa_oauth_token', 'ab_session', 'sys_audit_log']);
+        .map((o) => o.getAttribute('data-value'));
+    expect(names(listbox)).toEqual(['acme_task', 'acme_ticket', 'zz_order', 'aa_oauth_token', 'ab_session', 'sys_audit_log']);
+    const system = within(listbox).getByRole('group', { name: '系统对象' });
+    expect(names(system)).toEqual(['aa_oauth_token', 'ab_session', 'sys_audit_log']);
     // Still pickable: a system object is a legal write-back target.
-    expect(within(system).getByText('Session').closest('[role="option"]')).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(within(system).getByText('Session'));
+    await waitFor(() => expect(document.getElementById('mdf-writeBack.object')).toHaveTextContent('Session ab_session'));
   });
 
   it('one sitting writes name, instructions, skills and write-back; the seed’s stand-in text is never sent', async () => {
@@ -338,7 +349,7 @@ describe('New AI Agent: one sitting, no stand-in instructions (objectstack#41697
     const skillOptions = await screen.findByRole('listbox', {}, { timeout: 8000 });
     expect(within(skillOptions).queryByText('leave_policy')).toBeNull();
     fireEvent.click(within(skillOptions).getByText('ticket_summary'));
-    let listbox = await openSelect('writeBack.object');
+    let listbox = await openObjectList('writeBack.object');
     fireEvent.click(within(listbox).getByText('工单'));
     // The Field picker of a Fields row is bound to the picked object once its catalog arrives.
     await waitFor(() => expect(server.objectReads).toContain('acme_ticket'), { timeout: 8000 });

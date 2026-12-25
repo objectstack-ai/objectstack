@@ -488,6 +488,44 @@ function fieldEditDenialMessage(
 }
 
 /**
+ * Step 2.5's refusal of a write that names `forbidden`, the fields this caller
+ * may not write. The write throws it, and the write preview answers a row with
+ * its code and its sentence for people (`security-plugin-field-write-verdict.ts`),
+ * so the two say one thing. `readable` is the caller's read guard
+ * ({@link fieldEditDenialMessage}).
+ */
+export function fieldWriteRefusal(
+  ctx: PluginContext,
+  ql: any,
+  write: { object: string; operation: string; context?: any },
+  forbidden: string[],
+  readable: Record<string, { readable: boolean }>,
+): PermissionDeniedError & { userMessage?: string } {
+  const { object, operation, context } = write;
+  return withUserMessage(
+    new PermissionDeniedError(
+      `[Security] Field write denied: not permitted to edit ` +
+        `[${forbidden.join(', ')}] on '${object}'`,
+      {
+        operation,
+        object,
+        positions: context?.positions ?? [],
+        permissionSets: context?.permissions ?? [],
+        forbiddenFields: forbidden,
+      },
+    ),
+    fieldEditDenialMessage(
+      ctx,
+      object,
+      forbidden,
+      typeof ql?.getSchema === 'function' ? ql.getSchema(object) : undefined,
+      readable,
+      denialLocalesOf(context),
+    ),
+  );
+}
+
+/**
  * [ADR-0055 §3] The master-detail write gate's `userMessage`: the user saving a
  * `controlled_by_parent` record lacks edit (or read) access on its MASTER
  * record, so the sentence names the master object's LABEL — the deployment's
@@ -626,6 +664,7 @@ export interface AuthzMiddlewareHost {
   collectRLSPolicies: SecurityPlugin['collectRLSPolicies'];
   composeWriteTenantWall: SecurityPlugin['composeWriteTenantWall'];
   computeControlledByParentFilter: SecurityPlugin['computeControlledByParentFilter'];
+  controlledByParentReadFilter: SecurityPlugin['controlledByParentReadFilter'];
   computeForbiddenFieldWrites: SecurityPlugin['computeForbiddenFieldWrites'];
   computeLayeredRlsFilter: SecurityPlugin['computeLayeredRlsFilter'];
   computeTenantLayer0Only: SecurityPlugin['computeTenantLayer0Only'];
@@ -688,7 +727,7 @@ function judgedUnderObjectName(opCtx: any, ql: IObjectQLEngine): any {
 
 /** The authorization middleware registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerAuthzMiddleware(
-  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'>,
+  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -2071,26 +2110,9 @@ export function registerAuthzMiddleware(
         },
       );
       if (forbidden.length > 0) {
-        throw withUserMessage(
-          new PermissionDeniedError(
-            `[Security] Field write denied: not permitted to edit ` +
-              `[${forbidden.join(', ')}] on '${opCtx.object}'`,
-            {
-              operation: opCtx.operation,
-              object: opCtx.object,
-              positions,
-              permissionSets: explicitPermissionSets,
-              forbiddenFields: forbidden,
-            },
-          ),
-          fieldEditDenialMessage(
-            ctx,
-            opCtx.object,
-            forbidden,
-            typeof ql?.getSchema === 'function' ? ql.getSchema(opCtx.object) as any : undefined,
-            this.computeQueryGuardFieldPerms(opCtx.object, secMeta, permissionSets, delegatorSets, await hopWithheld()),
-            denialLocalesOf(opCtx.context),
-          ),
+        throw fieldWriteRefusal(
+          ctx, ql, opCtx, forbidden,
+          this.computeQueryGuardFieldPerms(opCtx.object, secMeta, permissionSets, delegatorSets, await hopWithheld()),
         );
       }
     }
@@ -3296,7 +3318,12 @@ export function registerAuthzMiddleware(
       // (ADR-0139 D6), which the engine composes at its executor boundary
       // from this very service's `canReadObject` / `getReadFilter` of the
       // master. Nothing for a write verb's predicate (ADR-0139 D1).
-      const cbpFilter = this.computeControlledByParentFilter(opCtx.object, opCtx.operation, opCtx.context, permissionSets);
+      //
+      // [#44501] …with the records a pending approval step waits on the caller
+      // for, read whatever master they stand under (`controlledByParentReadFilter`).
+      const cbpFilter = await this.controlledByParentReadFilter(
+        opCtx.object, opCtx.operation, opCtx.context, permissionSets, delegatorSets,
+      );
       if (cbpFilter) extra.push(cbpFilter);
       // [ADR-0090 D10] AND the delegator's read RLS (and CBP) into the same
       // where — the delegated principal sees only rows BOTH may see. Computed

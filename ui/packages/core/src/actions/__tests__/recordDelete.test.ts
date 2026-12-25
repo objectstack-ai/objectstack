@@ -274,6 +274,17 @@ describe('recordDelete.run — a batch with refusals names the reasons (objectst
     });
   });
 
+  it('a refusal with words marked for the user reads as those words, not as its message (objectstack#45450)', async () => {
+    const locked = Object.assign(new Error('RECORD_LOCKED: Event "e1" is locked by an approval'), {
+      userMessage: 'Event "e1" is locked by an approval',
+    });
+    const c = refusing({ a: locked, b: new Error(RESTRICT) }, undefined);
+    await recordDelete.run(c.deps, { params: { records: [{ id: 'a' }, { id: 'b' }] } });
+    expect(c.toast.error).toHaveBeenCalledWith(expect.any(String), {
+      description: `Event "e1" is locked by an approval\n${RESTRICT}`,
+    });
+  });
+
   it('CONTROL — refusals that carry no message keep the bare count toast, with no description', async () => {
     const c = refusing({ a: new Error(''), b: { status: 500 } }, undefined);
     await recordDelete.run(c.deps, { params: { records: [{ id: 'a' }, { id: 'b' }] } });

@@ -526,7 +526,8 @@ Which door you write through decides whether an extension of one is accepted:
 | A package shipped as code, its `objectExtensions` | Registered at boot, like any extension. On `sys_user` and `sys_organization` people can also fill the added fields in, [below](#fields-on-users-and-organizations); on the other sign-in objects only your server code can write them. `os validate`, `os build` and the install door refuse one that would [stop people from signing up](#fields-on-the-sign-in-tables). |
 | An `object_extension` item saved, published or restored at runtime — `PUT /api/v1/meta/object_extension/TARGET?package=ID`, the MCP and AI authoring doors — into the organization customization package | Accepted for `sys_user` and `sys_organization`, [below](#fields-an-administrator-adds). Refused `400 VALIDATION_ERROR` at `extend` for any other. |
 | The same, into a `.custom` pair or any other package | Refused `400 VALIDATION_ERROR` at `extend`. The sentence names the object, its owning package and its scope, and for `sys_user` and `sys_organization` the package that takes their fields. |
-| Studio's **Add field** on an object of a kernel package | Refused `409 RESOURCE_CONFLICT` when the field is added, before any save: Studio first asks for the package's pair (`POST /api/v1/packages/ID/ensure-customization`), and a kernel package has none. The sentence names the package and its scope. No extension is saved, so the `400` above is never reached. |
+| Studio's **Add field** on Users or Organizations, opened under **Organization customization** | Accepted, [below](#fields-an-administrator-adds). It writes the same `object_extension` item. |
+| Studio's **Add field** on an object opened from the kernel package itself | Refused `409 RESOURCE_CONFLICT` when the field is added, before any save: Studio first asks for the package's pair (`POST /api/v1/packages/ID/ensure-customization`), and a kernel package has none. The sentence names the package and its scope. No extension is saved, so the `400` above is never reached. |
 
 **The one exception.** Users and Organizations take fields from the tools that change a running
 environment too, in the organization customization package only,
@@ -556,9 +557,9 @@ which the 18.3.0 ensure door created) stays served as it is; its line asks for n
 In Studio, open **Organization customization**, then **Objects**. The list holds Users and
 Organizations. Open one: it is the page of [an installed package's
 object](#customizing-an-installed-packages-object), with the same **Add field**, the same validation
-rules and the same labels to change. The field layout and the actions are read-only there, because
-this package takes neither. A new label is saved as the field's own text, so in a language the
-platform translates people keep seeing the shipped translation.
+rules and the same labels to change. The field layout, the actions and the default visibility
+are read-only there. A new label is saved as the field's own text, so in a language the platform
+translates people keep seeing the shipped translation.
 
 A published field is not put on a list by itself. On **Setup → Users**, add it under
 **View settings → Add column**, and save the view to share it.
@@ -591,11 +592,17 @@ field type, a required field, validation rules, and new labels of the shipped fi
   restore that takes such a field away, or changes it so that it no longer fits, is refused until the
   roll-up no longer reads it. Deleting the whole extension of a table is not checked for this.
 
-Who can fill the fields in is decided [as for a developer's field](#fields-on-users-and-organizations):
-each person can edit the field on their own record, and platform administrators on everyone's,
-until a permission set locks it. The set that locks the field and the set that keeps it can be
-saved into the same package. A set marked `isDefault: true` does nothing until an administrator
-accepts it under **Setup → Positions → Everyone**. The administrators' bulk import of users takes
+**Who sees and who changes an added field.** The standard permissions decide, [as for a
+developer's field](#fields-on-users-and-organizations). On Users, until a permission set says otherwise:
+
+- colleagues who can see a person can see the field;
+- each person can change it on their own record, and platform administrators on everyone's.
+
+To lock the field, or to keep it private, use two permission sets: one for everyone that takes the
+access away, and one for the people who keep it. A field made private this way is hidden from the
+person it is about too. Both sets can be saved into the same package.
+A set marked `isDefault: true` does nothing until an administrator accepts it under
+**Setup → Positions → Everyone**. The administrators' bulk import of users takes
 the fields as columns.
 
 The package's export carries the fields to another environment, with the permission sets and

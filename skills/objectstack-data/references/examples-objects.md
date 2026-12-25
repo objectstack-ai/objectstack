@@ -284,19 +284,19 @@ serves the patch text.
 **An object an installed package ships** is extended from the
 base's paired `.custom` package (`hotcrm.custom`; **objectstack-platform**
 § Customizing an installed package), never replaced: it takes no `overrides`
-declaration. Every field the pair adds ends in `__c` (`region__c`). A `__c` field in
+declaration. Every field the pair adds ends in `__c`. A `__c` field in
 any other package, or an unsuffixed field in a `.custom` extension, is refused at save, publish and install and by
 `os validate` / `os build`.
-Only the pair's extension also writes `fieldGroups`, `relatedLists` and `actionLayout`
+Only the pair also writes `fieldGroups`, `relatedLists` and `actionLayout`
 (**objectstack-ui**), shaped as on an object. A written key replaces that arrangement
 whole (the owner's and every `place`; `actionLayout`, each arm it writes): an unlisted
 field shows after the last group, an unnamed tab after the listed ones, and
 `{ list: 'crm_note', hidden: true }` hides a tab. Outside a `.custom` package they are
 refused at those doors: use `place`, or for an action its own `locations` and `order`.
-Studio's **Add field** on a base object writes the same extension, as an
-`object_extension` item of the pair.
-Only code extends `sys_user` and `sys_organization`, no other kernel object: optional fields.
-Organizations share a user's value; the user can edit it unless field permissions lock it.
+Studio's **Add field** writes `object_extension`.
+At runtime only two kernel objects are extended, `sys_user` and `sys_organization`, from
+`com.objectstack.organization-customization` with `__c` names. Stopping sign-up is refused:
+`required` needs a default. Users edit their own value unless permissions lock it. In code:
 
 <!-- os:check -->
 ```ts

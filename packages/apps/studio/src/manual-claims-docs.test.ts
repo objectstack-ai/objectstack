@@ -15,8 +15,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { resolveDocAudiences, type AudienceBook, type ResolverDoc } from '@objectstack/spec/system';
-import { en, zhCN } from '@objectstack/platform-objects/apps';
+import { resolveDocAudiences, translateBook, type AudienceBook, type ResolverDoc } from '@objectstack/spec/system';
+import { en, zhCN, SetupAppTranslations } from '@objectstack/platform-objects/apps';
 import { createStudioAppPlugin, STUDIO_APP_PACKAGE_ID, STUDIO_MANUAL_BOOK, STUDIO_OVERVIEW_DOC } from './index.js';
 
 interface Registered {
@@ -91,5 +91,29 @@ describe('the Studio overview is served in English and Chinese, under the app\'s
         expect(names.has(target!), `the overview links to ${target}, which this package does not register`).toBe(true);
       }
     }
+  });
+});
+
+/**
+ * The documentation page shows a manual by its book's label and section names,
+ * translated from `books.<name>` of the platform bundle. The book is resolved
+ * here as the server does it, over the bundle the server loads.
+ */
+describe('the Studio manual is named in every platform language', () => {
+  const served = (locale: string) => translateBook(STUDIO_MANUAL_BOOK, SetupAppTranslations, { locale });
+
+  it('reads as a manual of the app in Chinese', () => {
+    const book = served('zh-CN');
+    expect(book.label).toBe('应用搭建手册');
+    expect(book.groups.map((g) => g.label)).toEqual(['文档']);
+  });
+
+  it.each(Object.keys(SetupAppTranslations))('%s names the manual and each of its sections', (locale) => {
+    const own = SetupAppTranslations[locale]?.books?.studio_manual;
+    expect(own?.label).toBeTruthy();
+    for (const group of STUDIO_MANUAL_BOOK.groups) expect(own?.groups?.[group.key]?.label, group.key).toBeTruthy();
+    expect(served(locale).label).toBe(own?.label);
+    // The page lists the manual under the app, so the two do not read the same.
+    expect(own?.label).not.toBe(SetupAppTranslations[locale]?.apps?.studio?.label);
   });
 });

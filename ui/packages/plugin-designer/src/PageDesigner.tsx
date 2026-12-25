@@ -501,7 +501,7 @@ export function PageDesigner({
       {!readOnly && (
         <div
           className={cn(
-            'border-r bg-muted/30 flex flex-col transition-[width] duration-200',
+            'border-e bg-muted/30 flex flex-col transition-[width] duration-200',
             leftPanelOpen ? 'w-60' : 'w-0 overflow-hidden',
           )}
           role="region"
@@ -529,7 +529,7 @@ export function PageDesigner({
                           <button type="button"
                             key={item.type}
                             onClick={() => handleAddComponent(item.type, item.label)}
-                            className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded hover:bg-accent text-left"
+                            className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded hover:bg-accent text-start"
                             data-testid={`palette-item-${item.type}`}
                           >
                             <ItemIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -744,7 +744,7 @@ export function PageDesigner({
       {showComponentTree && (
         <div
           className={cn(
-            'border-l bg-muted/30 flex flex-col transition-[width] duration-200',
+            'border-s bg-muted/30 flex flex-col transition-[width] duration-200',
             rightPanelOpen ? 'w-60' : 'w-0 overflow-hidden',
           )}
           role="region"

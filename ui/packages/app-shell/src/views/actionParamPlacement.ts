@@ -23,13 +23,14 @@
  * The scope is read once per opening through the auth client's
  * `describeDelegableScope()` (`GET …/security/my-delegable-scope`), the read
  * the Members page dialog uses, and judged by the same `canPlaceFrom`. While it
- * is unread, or when the caller holds no unit or no position to delegate, both
- * params are left out of the dialog: a form the server would refuse is not
- * offered. Both or neither: {@link halfPlacementParam} names the half that is
- * missing so the dialog marks it instead of submitting an invitation whose
- * placement the server would drop. The server still authorizes every pair
- * against the issuer's adminScope; this narrowing is convenience, not the
- * boundary.
+ * is unread, or when the caller holds no unit to delegate, both params are left
+ * out of the dialog: a form the server would refuse is not offered. A caller
+ * with units but no position to assign gets the unit alone. A unit needs no
+ * position: the invitee joins it. Positions need a unit:
+ * {@link missingPlacementUnitParam} names the unit param so the dialog marks it
+ * instead of submitting positions the server would drop. The server still
+ * authorizes every placement against the issuer's adminScope; this narrowing is
+ * convenience, not the boundary.
  *
  * The hint is consumed here and dropped from the param handed on, so the
  * dialog draws the param's own `type` widget (lookup / multiselect) with the
@@ -42,7 +43,7 @@ import { SchemaRendererContext } from '@object-ui/react';
 import type { ApiFetch } from '@object-ui/react';
 import type { DelegableScope } from '@object-ui/auth';
 import type { ActionParamDef } from '@object-ui/core';
-import { canPlaceFrom } from './delegablePlacement.js';
+import { assignablePositionsOf, canPlaceFrom } from './delegablePlacement.js';
 
 /** Widget hint: a business unit the caller may place people into. */
 export const PLACEMENT_UNIT_WIDGET = 'delegable-business-unit';
@@ -70,7 +71,9 @@ export function applyDelegableScope(
 ): ActionParamDef[] {
   if (!hasPlacementParams(params)) return params;
   if (!canPlaceFrom(scope)) return params.filter((p) => !isPlacementParam(p));
-  return params.map((param) => {
+  const positions = assignablePositionsOf(scope);
+  const offered = positions.length > 0 ? params : params.filter((p) => p.widget !== PLACEMENT_POSITIONS_WIDGET);
+  return offered.map((param) => {
     if (param.widget === PLACEMENT_UNIT_WIDGET) {
       const { widget: _hint, ...rest } = param;
       // A tenant admin's scope enumerates every unit (ADR-0066 superuser
@@ -89,7 +92,7 @@ export function applyDelegableScope(
       const { widget: _hint, ...rest } = param;
       return {
         ...rest,
-        options: scope.assignablePositions.map((name) => ({ label: positionLabels[name] || name, value: name })),
+        options: positions.map((name) => ({ label: positionLabels[name] || name, value: name })),
       };
     }
     return param;
@@ -102,22 +105,19 @@ function isFilled(value: unknown): boolean {
 }
 
 /**
- * Both or neither: the name of the placement param that is still empty while
- * its partner holds a value, or `null` when the placement is whole or absent.
- * Reads the DECLARED params (hints intact), so it finds the pair by its hints
- * rather than by name.
+ * The name of the unit param when positions are chosen and no unit is, or
+ * `null` when there is nothing to ask for: a unit alone is a placement, and so
+ * is a unit with positions. Reads the DECLARED params (hints intact), so it
+ * finds the pair by its hints rather than by name.
  */
-export function halfPlacementParam(
+export function missingPlacementUnitParam(
   declared: readonly ActionParamDef[],
   values: Record<string, unknown>,
 ): string | null {
   const unit = declared.find((p) => p.widget === PLACEMENT_UNIT_WIDGET);
   const positions = declared.find((p) => p.widget === PLACEMENT_POSITIONS_WIDGET);
   if (!unit || !positions) return null;
-  const hasUnit = isFilled(values[unit.name]);
-  const hasPositions = isFilled(values[positions.name]);
-  if (hasUnit === hasPositions) return null;
-  return hasUnit ? positions.name : unit.name;
+  return isFilled(values[positions.name]) && !isFilled(values[unit.name]) ? unit.name : null;
 }
 
 /**

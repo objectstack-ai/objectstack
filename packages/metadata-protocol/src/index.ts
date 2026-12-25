@@ -198,6 +198,20 @@ export type {
     ConnectorConnectionGuardPassOutcome,
 } from './migrations/connector-connection-packageless-index.js';
 
+// [#44073] `sys_user_position`'s one assignment per (user_id, position,
+// organization_id) among the assignments without a business unit: the grant
+// guard's case on the assignment table, whose key gained the NULL-distinct
+// `business_unit_id`. Built by `createRuntimeIndexesAtSchemaSync`.
+export {
+    ensureUserPositionUnitlessIndex,
+    buildUserPositionUnitlessIndexSql,
+    buildUserPositionUnitlessDuplicateProbeSql,
+    USER_POSITION_UNITLESS_INDEX_NAME,
+    USER_POSITION_UNITLESS_INDEX_COLUMNS,
+    USER_POSITION_OLD_KEY_INDEX_NAME,
+} from './migrations/user-position-unitless-index.js';
+export type { EnsureUserPositionUnitlessIndexResult } from './migrations/user-position-unitless-index.js';
+
 // [#8629] `sys_setting`'s declared ROW IDENTITY, delivered as a runtime
 // NULL-safe UNIQUE migration — the `ensureOverlayIndex` paradigm again, for the
 // object whose `user_id` key part is NULL on every tenant- and global-scope row

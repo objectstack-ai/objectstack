@@ -16,10 +16,14 @@ import {
 import {
     resolveNamedMapping, applyMappingToRows, refuseUnknownMappingTargets, type MappingArtifactLike,
 } from './import-mapping.js';
+import { templateFieldDefs, templateInsertDefault, type TemplateFieldDef } from './import-template.js';
 import { asXlsxLoadInput, loadExcelJs } from './xlsx-module.js';
-import { assembleFieldKeyedParts, defineOwnColumn, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
+import {
+    assembleFieldKeyedParts, defineOwnColumn, fieldsWithoutSourceColumn, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal, resolveTenantFieldName,
+} from '@objectstack/core';
 import { isMatchKeySets } from '@objectstack/spec/api';
-import { indexImportMappingTargets, judgeImportMappingTarget } from '@objectstack/spec/data';
+import { AUDIT_PROVENANCE_FIELDS, indexImportMappingTargets, judgeImportMappingTarget } from '@objectstack/spec/data';
+import { SystemFieldName } from '@objectstack/spec/system';
 
 /**
  * [#44370] The refusal of a match key that names a declared part of a compound
@@ -44,6 +48,86 @@ function partMatchKeyRefusal(
             error: `${keyedBy} names "${name}", a part of the field "${verdict.field}", which holds a structured value, `
                 + 'so it cannot identify a record. Match on single-value fields (a code, a name, an email) instead.',
         };
+    }
+    return undefined;
+}
+
+/**
+ * The columns the platform writes itself on a create, whatever their
+ * definitions declare: the record id (the driver), the audit columns and
+ * `tenant_id` (the engine plugin's `sys_stamp_audit_insert`) and an empty
+ * `owner_id` (the security plugin's `stampEmptyOwner`). Some stamps are not made
+ * for every create: `created_by` and `updated_by` need a caller with a user id,
+ * `tenant_id` one with an organization, and the owner the security plugin and a
+ * record that is not parked in a queue. This door counts each as made, because a
+ * wrong guess the other way repeats the record on each import.
+ */
+const STAMPED_ON_CREATE: ReadonlySet<string> = new Set<string>([
+    SystemFieldName.ID, ...AUDIT_PROVENANCE_FIELDS, SystemFieldName.OWNER_ID, 'tenant_id',
+]);
+
+/**
+ * How a create fills this field when the row leaves it blank, or `undefined`
+ * when the record it makes is blank there: a platform stamp
+ * ({@link STAMPED_ON_CREATE}), a declared default
+ * ({@link templateInsertDefault}, held to the engine by its own test), an
+ * `autonumber`, or the 0 a `count` or `sum` roll-up starts at (the engine's
+ * `summaryEmptySetValue`; `min`, `max` and `avg` start blank). A default of `''`
+ * leaves the field blank.
+ */
+function createFillsBlank(name: string, def: TemplateFieldDef | undefined): string | undefined {
+    if (STAMPED_ON_CREATE.has(name)) return 'set by the platform';
+    if (!def) return undefined;
+    if (def.type === 'autonumber') return 'an autonumber';
+    const fn = (def as { summaryOperations?: { function?: unknown } }).summaryOperations?.function;
+    if (def.type === 'summary' && (fn === 'count' || fn === 'sum')) return `a ${fn} roll-up, which starts at 0`;
+    const value = templateInsertDefault(def);
+    return value === undefined || value === '' ? undefined : 'by its default';
+}
+
+/**
+ * [#44912] The refusal of an import whose mapping lets a key field be blank
+ * where a blank cannot be the key, or `undefined` when it can.
+ *
+ * - An upsert, and the object fills the field itself when a record is created
+ *   without it ({@link createFillsBlank}). A record the import creates is then
+ *   never blank there, and each upsert would create the row once more. An
+ *   update creates nothing, and a record that is blank there may exist. The
+ *   tenant column is not judged: left blank, the lookup asks for the caller's
+ *   organization where there is one, which is what a create stamps.
+ * - No row has the column. Every row would read as the general one, so a
+ *   misspelt heading would write one customer's price over the price for
+ *   everybody. A JSON row states a blank with `null`.
+ */
+function blankKeyFieldsRefusal(
+    blankKeyFields: readonly string[],
+    writeMode: 'insert' | 'update' | 'upsert',
+    artifact: MappingArtifactLike,
+    rows: ReadonlyArray<Record<string, unknown>>,
+    objectSchema: unknown,
+): ImportRefusal | undefined {
+    if (blankKeyFields.length === 0) return undefined;
+    const refuse = (why: string): ImportRefusal => ({
+        ok: false, status: 400, code: 'INVALID_REQUEST',
+        error: `Mapping "${artifact.name}" lets a row leave a key field blank (blankKeyFields), but ${why}`,
+    });
+    const defs = templateFieldDefs(objectSchema);
+    const tenantField = resolveTenantFieldName(objectSchema);
+    const filled = (writeMode === 'upsert' ? blankKeyFields : []).flatMap((f) => {
+        const how = f === tenantField ? undefined : createFillsBlank(f, defs.get(f));
+        return how ? [`"${f}" (${how})`] : [];
+    });
+    if (filled.length > 0) {
+        return refuse(`the object fills ${filled.join(', ')} when a record is created without it, so a record the import creates `
+            + 'is never blank there, and each upsert would create the row again. Remove the field from blankKeyFields.');
+    }
+    const absent = rows.length > 0 ? fieldsWithoutSourceColumn(rows, artifact, blankKeyFields) : [];
+    if (absent.length > 0) {
+        const named = absent.map(({ field, sources }) => `"${field}" (${sources.length > 0
+            ? `read from ${sources.map((source) => `"${source}"`).join(', ')}`
+            : 'the mapping writes no column to it'})`);
+        return refuse(`no row has a column for ${named.join(', ')}, so every row would match the records that are blank there. `
+            + 'The field needs an entry in the mapping and a column in the file, with empty cells where it is blank (null in a JSON row).');
     }
     return undefined;
 }
@@ -366,6 +450,8 @@ export interface PreparedImport {
     writeMode: 'insert' | 'update' | 'upsert';
     /** One key set, or ordered key sets (first all-non-blank set per row). */
     matchFields: string[] | string[][];
+    /** The fields of that one key set a row may leave blank (a saved mapping's `blankKeyFields`). */
+    blankKeyFields: string[];
     /** Targets of the inline entries declaring `applyOn: 'create'`. */
     createOnlyFields: string[];
     dryRun: boolean;
@@ -755,6 +841,13 @@ export async function prepareImportRequest(
         if (refusedPart) return refusedPart;
     }
 
+    // [#44912] The mapping's `blankKeyFields` belong to the key this import
+    // matches by, whether the mapping's own or the request's one key set. With
+    // ordered key sets a blank field means the next set, so they are not read.
+    const blankKeyFields = writeMode === 'insert' || isMatchKeySets(matchFields) || !Array.isArray(mappingArtifact?.blankKeyFields)
+        ? []
+        : mappingArtifact.blankKeyFields.filter((f) => (matchFields as string[]).includes(f));
+
     if (mappingArtifact) {
         // [#20150] A target that names no field of the object is refused HERE,
         // before any row — on the dry run and the commit alike, because both
@@ -762,6 +855,8 @@ export async function prepareImportRequest(
         // above; an unresolved or field-less one is judged by nobody.
         const refused = refuseUnknownMappingTargets(mappingArtifact, objectName, schema);
         if (refused) return refused;
+        const refusedBlank = blankKeyFieldsRefusal(blankKeyFields, writeMode, mappingArtifact, rows, schema);
+        if (refusedBlank) return refusedBlank;
 
         // Apply the named mapping's fieldMapping pipeline (rename + transforms;
         // strict projection — only mapped targets reach the write path). Inline
@@ -799,7 +894,7 @@ export async function prepareImportRequest(
     return {
         ok: true,
         prepared: {
-            rows, metaMap, writeMode, matchFields, createOnlyFields, dryRun, runAutomations,
+            rows, metaMap, writeMode, matchFields, blankKeyFields, createOnlyFields, dryRun, runAutomations,
             treatAsHistorical,
             trimWhitespace, nullValues, createMissingOptions, skipBlankMatchKey,
         },

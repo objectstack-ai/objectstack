@@ -250,7 +250,7 @@ describe('a driver that declares what its apply door cannot perform', () => {
     const { payload, exitCode } = await run(['--json']);
     expect(exitCode).toBe(0);
     expect(Object.keys(payload).sort()).toEqual(
-      ['changes', 'database', 'databaseSource', 'duration', 'managedTables', 'nullableTenantColumns', 'pending', 'schemaSync', 'schemaSyncIndexes', 'total', 'undeclaredUniqueIndexes', 'unmanagedTables'],
+      ['changes', 'database', 'databaseSource', 'duration', 'installedPackages', 'keptInstalledColumns', 'managedTables', 'nullableTenantColumns', 'pending', 'schemaSync', 'schemaSyncIndexes', 'total', 'undeclaredUniqueIndexes', 'unmanagedTables'],
     );
     expect(payload.changes.map((c: Entry) => c.message)).toEqual([DROP.message, TIGHTEN.message, RELAX.message]);
   }, CASE_TIMEOUT_MS);
@@ -436,7 +436,7 @@ describe('#24925 — a database the organization-ownership ceremony has not veri
     const { payload, exitCode } = await run(['--json']);
     expect(exitCode).toBe(0);
     expect(Object.keys(payload).sort()).toEqual(
-      ['changes', 'database', 'databaseSource', 'duration', 'managedTables', 'nullableTenantColumns', 'pending', 'schemaSyncIndexes', 'total', 'undeclaredUniqueIndexes', 'unmanagedTables'],
+      ['changes', 'database', 'databaseSource', 'duration', 'installedPackages', 'keptInstalledColumns', 'managedTables', 'nullableTenantColumns', 'pending', 'schemaSyncIndexes', 'total', 'undeclaredUniqueIndexes', 'unmanagedTables'],
     );
     expect(payload.changes.map((c: Entry) => c.message)).toEqual([INDEX.message, ORG_JOB.message, LEGACY.message]);
     // [#32460] The `objectql` service is asked for the runtime-owned indexes

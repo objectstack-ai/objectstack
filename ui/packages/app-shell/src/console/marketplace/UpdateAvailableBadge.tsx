@@ -19,7 +19,9 @@ export function UpdateAvailableBadge({
   className?: string;
   'data-testid'?: string;
 }) {
-  const { t } = useObjectTranslation();
+  const { t, direction } = useObjectTranslation();
+  // The arrow points the way the page is read.
+  const onward = direction === 'rtl' ? '←' : '→';
   return (
     <Badge
       variant="default"
@@ -27,7 +29,7 @@ export function UpdateAvailableBadge({
       data-testid={testId}
     >
       <ArrowUpCircle className="h-3 w-3" aria-hidden="true" />
-      {t('marketplace.detail.updateAvailable', { defaultValue: 'Update available' })} → v{version}
+      {t('marketplace.detail.updateAvailable', { defaultValue: 'Update available' })} {onward} v{version}
     </Badge>
   );
 }

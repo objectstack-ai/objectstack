@@ -242,8 +242,8 @@ export function ConsoleLayout({
   // in-flow content: a page taller than an `h-full` route slot overflows the
   // slot, and the scroll ends at the page's bottom, under the bar. So on the
   // bar's home and approvals pages the slot grows with its page (at least the
-  // inset's height, so a short page or an empty state still fills it) and the
-  // padding ends the scroll above the bar. The inbox list keeps the fixed slot:
+  // height the banners leave, so a short page or an empty state still fills it)
+  // and the padding ends the scroll above the bar. The inbox list keeps the fixed slot:
   // it is an object list page, which bounds itself and scrolls its rows in its
   // own box (objectui#12463), and a growing slot would unbound a long one.
   const phoneSlotGrows = phoneNavBar && phoneTabOf(location.pathname) !== 'notifications';
@@ -396,14 +396,12 @@ export function ConsoleLayout({
           />
         )
       }
-      // objectui#12463 — from `lg` up the inset is a flex column: the banners
-      // box (`shrink-0`, below) keeps its height and the route slot (below)
-      // gives up the rest. Before, the route content (the console's `h-full`
-      // route fader) was 100% of the inset ON TOP of any banner, so a page
-      // that bounds itself and scrolls in its own box (the object list page)
-      // overflowed the inset by the banner's height: a second scroller over
-      // the table's, the record-count footer below the fold. The phone keeps
-      // block layout.
+      // objectui#12463, objectstack#44972 — at every width the inset is a flex
+      // column: the banners box (`shrink-0`, below) keeps its height and the
+      // route slot (below) takes the rest. A slot that was 100% of the inset ON
+      // TOP of a banner would push the end of a page that bounds itself below
+      // the window by the banner's height: a list's record-count footer, or
+      // Cancel and Save of a record being edited on a phone.
       //
       // objectstack#34594 — while the phone bottom bar is drawn, the inset keeps
       // the bar's height (h-12, its 4 px padding each side, plus the safe
@@ -412,7 +410,7 @@ export function ConsoleLayout({
       // content box is that much shorter), and a taller page scrolls its last
       // row out from under the bar (a scroll container's end padding scrolls).
       className={cn(
-        '!p-0 overflow-y-auto overflow-x-hidden bg-muted/5 lg:flex lg:flex-col',
+        '!p-0 overflow-y-auto overflow-x-hidden bg-muted/5 flex flex-col',
         phoneNavBar && '!pb-[calc(3.5rem+env(safe-area-inset-bottom))]',
       )}
       rightRail={chatDock.rail}
@@ -437,7 +435,7 @@ export function ConsoleLayout({
         {/* ADR-0037: unmistakable watermark while rendering the draft overlay
             (?preview=draft) — with one-click exit and one-click Publish. */}
         {/* objectui#12463 — the banners sit in one non-shrinking box, so in
-            the `lg` flex column above only the route page gives up height. */}
+            the flex column above only the route page gives up height. */}
         <div data-testid="console-banners" className="shrink-0">
         {/* objectstack#36112 — from 768 px up the shell's standing banners
             (impersonation, read rate, storage) and the connection notice sit
@@ -474,12 +472,13 @@ export function ConsoleLayout({
           tabIndex={-1}
           data-testid="console-route"
           className={cn(
-            'h-full lg:min-h-0 focus:outline-none',
-            // objectstack#36792 — a one-track grid: its row stretches to the
-            // `min-h-full` floor, so a page's `h-full` root still resolves
-            // against it, and grows past it with a taller page. The track's
-            // `minmax(0,1fr)` keeps a wide page from widening the slot.
-            phoneSlotGrows && 'grid h-auto min-h-full grid-cols-[minmax(0,1fr)]',
+            'h-full min-h-0 focus:outline-none',
+            // objectstack#36792 — a one-track grid that grows to the height the
+            // banners leave, so a page's `h-full` root still resolves against
+            // it, and past it with a taller page (`shrink-0`: the inset never
+            // squeezes it back). The track's `minmax(0,1fr)` keeps a wide page
+            // from widening the slot.
+            phoneSlotGrows && 'grid h-auto shrink-0 grow grid-cols-[minmax(0,1fr)]',
           )}
         >
         <ShellSidebarExpandFallback />

@@ -27,6 +27,16 @@
  * rolls back over a write it let in, that write is gone although it was answered
  * as done, so the transaction can no longer be committed
  * ({@link lostBesideSavepoint}): the caller is told, and nothing is half stored.
+ *
+ * ## A body that catches a refused statement and returns (#44854)
+ *
+ * PostgreSQL then refuses the RELEASE too (`25P02`), and with nothing rolled
+ * back to the savepoint the whole transaction stayed aborted: its COMMIT stored
+ * nothing. So such a savepoint is rolled back, and its caller gets the error the
+ * statement was refused with, marked {@link SAVEPOINT_UNDONE}. The transaction
+ * around it goes on, without what the savepoint wrote. Any other error a
+ * savepoint ends in, a refused RELEASE or ROLLBACK included, carries no mark: the
+ * transaction may be gone.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -44,6 +54,13 @@ function signal(): Signal {
   return { given, give };
 }
 
+/**
+ * On the error of a savepoint that was rolled back because its body had caught a
+ * refused statement. `@objectstack/objectql` reads it by this registered name
+ * (`hook-write-unit.ts`): the transaction around the savepoint can go on.
+ */
+export const SAVEPOINT_UNDONE: unique symbol = Symbol.for('objectstack.driver.savepointUndone');
+
 /** One open savepoint. */
 interface Savepoint {
   /** The savepoint whose handle it was opened on. */
@@ -57,6 +74,8 @@ interface Savepoint {
   /** What it, or one inside it, has under way at the database now, and when the last of that was answered. */
   running: number;
   quietSince: number;
+  /** The first statement PostgreSQL refused in it: the savepoint can only be rolled back. */
+  refused?: { readonly error: unknown };
   /** Set once somebody waits, so a savepoint nobody waits for starts no timer. */
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -117,6 +136,16 @@ export function lostBesideSavepoint(trx: unknown): Error | undefined {
 /** `own` is the savepoint `trx` is the handle of, or `undefined` for the transaction's own handle. */
 function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined): void {
   const client = trx.client as Record<'query' | 'stream', Send>;
+  const abortsOnRefusal = (trx.client as { dialect?: unknown }).dialect === 'postgresql';
+  /** Note a refusal on the savepoint the statement went into, before the caller can catch it. */
+  const noted = (sent: Promise<unknown>): Promise<unknown> => {
+    const at = whole.innermost;
+    if (!abortsOnRefusal || !at) return sent;
+    return sent.catch((error: unknown) => {
+      if (isServerRefusal(error)) at.refused ??= { error };
+      throw error;
+    });
+  };
   for (const method of ['query', 'stream'] as const) {
     const send = client[method];
     const held: Send = async (connection, query, ...rest) => {
@@ -127,14 +156,14 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
       if (!PLAIN_READ.test(String((query as { sql?: unknown }).sql))) {
         for (const at of outwards(whole.innermost)) if (!inside.has(at)) at.tookIn = true;
       }
-      return counted(inside, send(connection, query, ...rest));
+      return counted(inside, noted(send(connection, query, ...rest)));
     };
     client[method] = (connection, query, ...rest) => {
       // knex sends its own steps (COMMIT, ROLLBACK, RELEASE …) as a bare string.
       if (typeof query === 'string') return send(connection, query, ...rest);
       if (whole.innermost !== own) return held(connection, query, ...rest);
       const sent = send(connection, query, ...rest);
-      return own || calledIn.getStore() ? counted(insideOf(own), sent) : sent;
+      return own || calledIn.getStore() ? counted(insideOf(own), noted(sent)) : sent;
     };
   }
 
@@ -161,7 +190,9 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
         answered(line);
         try {
           guard(nested, whole, mine);
-          return await calledIn.run(new Set([...inside, mine]), () => body(nested));
+          const value = await calledIn.run(new Set([...inside, mine]), () => body(nested));
+          if (mine.refused) throw undone(mine.refused.error);
+          return value;
         } finally {
           begun(line);
         }
@@ -174,6 +205,21 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
       end(whole, mine);
     }
   };
+}
+
+/**
+ * Did the server refuse the statement? Its answer has an SQLSTATE and a severity.
+ * A failed socket has a code too, `EPIPE`, and no severity.
+ */
+function isServerRefusal(error: unknown): boolean {
+  const { code, severity } = (error ?? {}) as { code?: unknown; severity?: unknown };
+  return typeof severity === 'string' && /^[0-9A-Z]{5}$/.test(String(code));
+}
+
+/** Mark `error` with {@link SAVEPOINT_UNDONE}. */
+function undone(error: unknown): unknown {
+  Object.defineProperty(error, SAVEPOINT_UNDONE, { value: true, enumerable: false, configurable: true });
+  return error;
 }
 
 /** `savepoint` has ended, and with it any that was left open inside it. */
