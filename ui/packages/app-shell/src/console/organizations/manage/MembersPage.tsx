@@ -331,7 +331,7 @@ function MembersPageBody() {
             <AlertDialogDescription>
               {t('organization.members.removeConfirmDescription', {
                 defaultValue:
-                  'This will remove {{name}} from the organization. They will lose access immediately.',
+                  'This will remove {{name}} from the organization. They will lose access immediately. Their API keys, calendar links and connected apps for this organization stop working for good: if they are added back, they must set these up again.',
                 name: removingMember?.user?.name ?? removingMember?.userId ?? '',
               })}
             </AlertDialogDescription>

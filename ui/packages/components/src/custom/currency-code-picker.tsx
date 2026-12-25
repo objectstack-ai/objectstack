@@ -72,6 +72,10 @@ export interface CurrencyCodeGroups {
  * currency, then every code already used — and "all" the rest. The current
  * value counts as used: a record that holds a code has used it. A code the
  * domain does not accept is never offered.
+ *
+ * `foreignOnly` leaves the home currency out of both groups, for a field that
+ * takes a foreign currency only (an exchange rate's, objectstack#44741). A
+ * record that already holds it still shows it.
  */
 export function currencyCodeGroups(input: {
   home?: string | null
@@ -79,11 +83,14 @@ export function currencyCodeGroups(input: {
   used?: readonly string[]
   current?: string | null
   iso?: readonly string[]
+  foreignOnly?: boolean
 }): CurrencyCodeGroups {
-  const iso = input.iso ?? isoCurrencyCodes()
+  const barred = input.foreignOnly && input.home !== input.current ? input.home : undefined
+  const iso = (input.iso ?? isoCurrencyCodes()).filter((code) => code !== barred)
   const available: string[] = []
   const seen = new Set<string>()
-  for (const code of [input.home, ...(input.rated ?? []), ...(input.used ?? []), input.current]) {
+  for (const code of [input.foreignOnly ? undefined : input.home, ...(input.rated ?? []), ...(input.used ?? []), input.current]) {
+    if (code === barred) continue
     if (typeof code !== "string" || seen.has(code) || !isValueDomainMember(CURRENCY_CODE_VALUE_DOMAIN, code)) continue
     seen.add(code)
     available.push(code)
@@ -112,6 +119,8 @@ export interface CurrencyCodePickerProps
   rated?: readonly string[]
   /** Codes stored on the object's records, after rated. */
   used?: readonly string[]
+  /** Leave the home currency out: the field takes a foreign one only. */
+  foreignOnly?: boolean
   locale: string
   labels: {
     placeholder: string
@@ -134,6 +143,7 @@ export function CurrencyCodePicker({
   home,
   rated,
   used,
+  foreignOnly,
   locale,
   labels,
   invalid,
@@ -143,7 +153,7 @@ export function CurrencyCodePicker({
 }: CurrencyCodePickerProps) {
   const [open, setOpen] = React.useState(false)
   const current = typeof value === "string" && value !== "" ? value : undefined
-  const groups = currencyCodeGroups({ home, rated, used, current })
+  const groups = currencyCodeGroups({ home, rated, used, current, foreignOnly })
 
   // The trigger is the picker's one element in the form (its list is portaled
   // out), and a form host that reads its header off the DOM finds the field by

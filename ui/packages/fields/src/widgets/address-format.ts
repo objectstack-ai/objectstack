@@ -95,6 +95,17 @@ function part(value: unknown): string {
 }
 
 /**
+ * Whether no part of an address is filled: every value it holds is absent or
+ * whitespace. The parts the form has no input for (`countryCode`, `formatted`)
+ * count too, so an address that holds only those is not blank. The server's
+ * `required` check calls the same values empty (`isEmptyForRequired`,
+ * `@objectstack/core`).
+ */
+export function isBlankAddress(addr: AddressValue): boolean {
+  return Object.values(addr).every((value) => part(value) === '');
+}
+
+/**
  * Language subtags whose addresses are conventionally written LARGEST-FIRST —
  * country, then region, then city, then street (objectui#4028).
  *
