@@ -800,6 +800,7 @@ const zh = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: '无权查看',
+      fieldGone: '{{column}}（字段已不存在）',
       sortUnsupported: '关联字段暂不支持',
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
