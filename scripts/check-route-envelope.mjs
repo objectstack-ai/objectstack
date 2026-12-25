@@ -1836,6 +1836,13 @@ const EXPRESS_RESPONSE_MODULES = {
   // entry), and its revalidation exit is a bodiless `304` (`status(304).send()`).
   'packages/rest/src/meta-representation-validator.ts': {},
 
+  // [#44544] FIRST AUDIT, verdict conformant. Not a route module: the key of a
+  // save that may be sent twice, for the two batch doors in `batch-routes.ts`.
+  // Its own refusals go through `sendError`. Its two `res.json(…)` relay the
+  // error body `handleRouteError` built, the second with the retry fields or
+  // `failedOperation` added beside `error` and `code`.
+  'packages/rest/src/save-once.ts': {},
+
   // ── Ratchet: real, tracked, NOT blessed ─────────────────────────────────
   //
   // [#9937] FIRST AUDIT, both entries. The two shared query-parameter refusal

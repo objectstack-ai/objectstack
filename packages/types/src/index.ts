@@ -138,6 +138,8 @@ export * from './share-password-header.js';
 // the display projection of exactly the fields that record carries — built once
 // for the same two mounts, from this home for the same reason.
 export * from './share-link-resolve-answer.js';
+// The unit of each quantity in that answer (ADR-0158).
+export type { ShareLinkFieldUnit, ShareLinkUnitEngine, ShareLinkUnitLabels } from './share-link-units.js';
 // The public share-link answer's field shape (capped to the link owner, shaped
 // for a reader who holds nothing), read and applied once for the same two
 // mounts, and the masking rule's value transform the security plugin's result
@@ -161,6 +163,7 @@ export * from './summary-recompute-answer.js';
 // each other; both already depend on this package.
 export * from './packaged-item-turned-off.js';
 export * from './flow-runtime-state.js';
+export * from './self-triggered-flow.js';
 // [#36895] The Studio addresses a server hands out for a saved draft's review.
 // Its producers (cli's `os meta register`, runtime's MCP authoring tools)
 // cannot depend on the Console; both already depend on this package.

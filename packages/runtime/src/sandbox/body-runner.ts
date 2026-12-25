@@ -100,7 +100,7 @@ import { bodyErrorPositionFields } from './body-error-position.js';
 import { isRelayedSandboxRefusal } from './quickjs-runner.js';
 import { isHookResultNotCarried } from './hook-result-carry.js';
 import { sayWriteIsStored } from './hook-result-stored.js';
-import { buildActionTextSurface, buildHookTextSurface } from './hook-text.js';
+import { buildActionTextSurface, buildHookTextSurface, mayOpenTransaction } from './hook-text.js';
 import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors.js';
 import { jobExecutionContext } from '../job-execution-context.js';
 import { apiOfBodyOwner, deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
@@ -380,8 +380,8 @@ function buildTitleSurface(
  * ## How
  *
  * The handler is called with a view of the engine's context that answers
- * `title`, `text` and `timezone` and passes every other read, and every write,
- * to the context itself, so `ctx.input` / `ctx.result` writes land where the
+ * `title`, `text`, `timezone` and `currency` and passes every other read, and
+ * every write, to the context itself, so `ctx.input` / `ctx.result` writes land where the
  * engine reads them. The
  * engine's own context object is never touched: a fire-and-forget `after*` hook
  * still running while the next hook fires on the same context neither sees nor
@@ -411,22 +411,25 @@ export function withInProcessHookTitle(
       engineCtx,
       { i18n: opts.i18n, getService: opts.getService, logger: opts.logger },
     );
-    // [#44366] The body's `ctx.timezone`, by the same rule. Awaited only when
-    // it has to be read, so a hook whose context names its zone starts as before.
-    const zone = hookTimezone(engineCtx, { ql, getService: opts.getService });
-    const timezone = typeof zone === 'string' ? zone : await zone;
+    // [#44366] [#45099] The body's `ctx.timezone` and `ctx.currency`, by the
+    // same rule. Awaited only when they have to be read, so a hook a request
+    // fires starts as before.
+    const read = hookLocalization(engineCtx, { ql, getService: opts.getService });
+    const { timezone, currency } = read instanceof Promise ? await read : read;
     const text = catalogued ? inProcessHostSurface(readText) : readText;
     const view = new Proxy(engineCtx, {
       get: (target, prop) => {
         if (prop === 'title') return title;
         if (prop === 'text') return text;
         if (prop === 'timezone') return timezone;
+        if (prop === 'currency') return currency;
         const value = Reflect.get(target, prop);
         // [#33214] The host surfaces a handler calls: what they raise is the
         // platform's, never the handler's refusal.
         return catalogued && (prop === 'api' || prop === 'ql') ? inProcessHostSurface(value) : value;
       },
-      has: (target, prop) => prop === 'title' || prop === 'text' || prop === 'timezone' || Reflect.has(target, prop),
+      has: (target, prop) => prop === 'title' || prop === 'text' || prop === 'timezone' || (prop === 'currency' && currency !== undefined)
+        || Reflect.has(target, prop),
     });
     if (!catalogued) return withoutZoneWait(engineCtx, () => handler(view));
     try {
@@ -460,7 +463,7 @@ export interface InProcessHookOptions {
  * formula that reads `today()` answers the UTC day.
  *
  * [#44366] That is a gap of this function, no longer of the hook: the body has
- * its organization's zone as `ctx.timezone` ({@link hookTimezone}), and a title
+ * its organization's zone as `ctx.timezone` ({@link hookLocalization}), and a title
  * could be computed in it. Until one is, a `nameField` formula reading
  * `os.user` works, and one reading the day can differ from a REST read near
  * midnight.
@@ -474,6 +477,12 @@ function executionContextFromHook(engineCtx: any): any {
     positions: Array.isArray(session.positions) ? session.positions : undefined,
     isSystem: session.isSystem,
   };
+}
+
+/** What a body reads as `ctx.timezone` and `ctx.currency`. */
+interface BodyLocalization {
+  timezone: string;
+  currency?: string;
 }
 
 /**
@@ -492,60 +501,71 @@ const HOOK_RESULT_NOT_CARRIED = Symbol.for('objectstack.hookResultNotCarried');
 const HOOK_RUN_WAIT = Symbol.for('objectstack.hookRunWait');
 
 /**
- * [#44366] The zone every body reads as `ctx.timezone`: the effective time zone
- * of the organization it runs for, always a name (`UTC` when nobody set one).
+ * [#44366] [#45099] What every body reads as `ctx.timezone` and `ctx.currency`:
+ * the effective time zone of the organization it runs for, always a name (`UTC`
+ * when nobody set one), and its default currency, `undefined` when nobody set
+ * one.
  *
- * One rule for a hook, an action and a job, and no second resolver:
+ * One rule for a hook, an action and a job, one resolution for both values, and
+ * no second resolver:
  *
- *  1. the zone the execution context behind the body's `ctx.api` names. A
- *     signed-in request resolved it already, nothing is read, and it is the
- *     zone `today()` is computed in there;
- *  2. `UTC` for a context that names neither a user nor the system: an
- *     anonymous request stays on UTC (ADR-0053 D-D1 item 16);
+ *  1. the value the execution context behind the body's `ctx.api` names. A
+ *     signed-in request resolved both already, nothing is read, and its zone is
+ *     the one `today()` is computed in there. Such a context names no currency
+ *     when the organization has none; `workspaceLocale` tells it apart, which
+ *     only the assembly of a request writes, out of the same answer. A context
+ *     that names the zone alone (a flow's, completed by the engine) is asked
+ *     for its currency;
+ *  2. `UTC` and no currency for a context that names neither a user nor the
+ *     system: an anonymous request stays on UTC (ADR-0053 D-D1 item 16);
  *  3. otherwise {@link resolveLocalizationContext}, what a request resolves its
- *     own zone with, for the body's organization: the environment's pin, the
- *     organization's setting, the deployment's, `UTC`. With no organization
- *     the organization's step is the one it takes for a caller that names none.
+ *     own with, for the body's organization: the environment's pin, the
+ *     organization's setting, the deployment's. With no organization the
+ *     organization's step is the one it takes for a caller that names none.
  *     Its answer is cached per engine and organization, and it never throws.
  *
  * The `timezone` of a job's schedule is not a step: it only says when the job
  * fires.
  */
-function bodyTimezone(
+function bodyLocalization(
   opts: Pick<FactoryOptions, 'ql' | 'getService'>,
   context: any,
   organizationId: string | undefined,
-): string | Promise<string> {
-  const named = nonEmptyString(context?.timezone);
-  if (named) return named;
-  if (!nonEmptyString(context?.userId) && context?.isSystem !== true) return 'UTC';
-  if (NO_ZONE_WAIT.getStore()) return 'UTC'; // see `withoutZoneWait`
+  mayWait = true,
+): BodyLocalization | Promise<BodyLocalization> {
+  const timezone = nonEmptyString(context?.timezone);
+  const currency = nonEmptyString(context?.currency);
+  const named = { timezone: timezone ?? 'UTC', currency };
+  if (timezone && (currency || nonEmptyString(context?.workspaceLocale))) return named;
+  if (!nonEmptyString(context?.userId) && context?.isSystem !== true) return named;
+  if (!mayWait || NO_ZONE_WAIT.getStore()) return named; // see `withoutZoneWait`
   let settings: unknown;
   try {
     settings = opts.getService?.('settings');
   } catch {
     settings = undefined;
   }
-  return resolveLocalizationContext({ ql: opts.ql, settings, organizationId }).then(({ timezone }) => timezone ?? 'UTC');
+  return resolveLocalizationContext({ ql: opts.ql, settings, organizationId })
+    .then((resolved) => ({ timezone: timezone ?? resolved.timezone, currency: currency ?? resolved.currency }));
 }
 
 /**
- * [#44366] {@link bodyTimezone} for a hook, read off the execution context its
- * engine api holds; a hook context assembled by hand has only its session.
+ * [#44366] {@link bodyLocalization} for a hook, read off the execution context
+ * its engine api holds; a hook context assembled by hand has only its session.
  *
- * `UTC`, and nothing is resolved, where the resolution itself may be waiting
- * for this hook ({@link withoutZoneWait}).
+ * Only what that context names, and nothing is resolved, where the resolution
+ * itself may be waiting for this hook ({@link withoutZoneWait}).
  */
-function hookTimezone(
+function hookLocalization(
   engineCtx: any,
   opts: Pick<FactoryOptions, 'ql' | 'getService'>,
-): string | Promise<string> {
+): BodyLocalization | Promise<BodyLocalization> {
   const context = engineCtx?.api?.executionContext ?? executionContextFromHook(engineCtx);
-  if (!nonEmptyString(context?.timezone) && firesOnPlatformRead(engineCtx)) return 'UTC';
-  return bodyTimezone(opts, context, nonEmptyString(context?.tenantId) ?? nonEmptyString(engineCtx?.session?.organizationId));
+  const organizationId = nonEmptyString(context?.tenantId) ?? nonEmptyString(engineCtx?.session?.organizationId);
+  return bodyLocalization(opts, context, organizationId, !firesOnPlatformRead(engineCtx));
 }
 
-/** Set while a hook runs that the zone's own resolution may be waiting for. */
+/** Set while a hook runs that the localization's own resolution may be waiting for. */
 const NO_ZONE_WAIT = new AsyncLocalStorage<true>();
 
 /** Does this hook fire on a read of a platform table? */
@@ -556,7 +576,7 @@ function firesOnPlatformRead(engineCtx: any): boolean {
 }
 
 /**
- * [#44366] Run a hook so that no zone is resolved under it when the resolution
+ * [#44366] Run a hook so that no zone or currency is resolved under it when the resolution
  * may be waiting for the hook to end.
  *
  * The resolver reads settings through the engine, and a hook on `*` fires on
@@ -567,6 +587,15 @@ function firesOnPlatformRead(engineCtx: any): boolean {
  */
 function withoutZoneWait<T>(engineCtx: any, run: () => T): T {
   return firesOnPlatformRead(engineCtx) ? NO_ZONE_WAIT.run(true, run) : run();
+}
+
+/**
+ * [#45011] Whether a body's organization language is read before it runs: it may
+ * open a transaction, and the settings read is not one that a hook above this
+ * body may be holding up ({@link withoutZoneWait}).
+ */
+function readsLanguageFirst(body: Parameters<typeof mayOpenTransaction>[0]): boolean {
+  return mayOpenTransaction(body) && !NO_ZONE_WAIT.getStore();
 }
 
 /**
@@ -676,12 +705,16 @@ export function hookBodyRunnerFactory(
       // as its input or writes it back.
       if (typeof engineCtx?.object === 'string' && isStoredMetadataBodyObject(engineCtx.object)) return;
       const wait = engineCtx?.[HOOK_RUN_WAIT] as { readonly over: boolean } | undefined;
+      const text = buildHookTextSurface(hook, engineCtx, {
+        i18n: opts.i18n, getService: opts.getService, logger: opts.logger,
+        readLanguageFirst: readsLanguageFirst(body) && !firesOnPlatformRead(engineCtx),
+      });
       const sandboxCtx = buildSandboxContext(
         engineCtx,
         opts.ql,
         buildBodyLogSurface(opts, { kind: 'hook', name: hook.name }),
         buildTitleSurface(engineCtx, opts.ql, { kind: 'hook', name: hook.name }),
-        buildHookTextSurface(hook, engineCtx, { i18n: opts.i18n, getService: opts.getService, logger: opts.logger }),
+        text,
       );
       installBodyDoors(
         sandboxCtx,
@@ -699,7 +732,8 @@ export function hookBodyRunnerFactory(
       const resultChange = !isAfterEvent ? undefined : hook.async === true ? 'detect' : 'carry';
       // [#44366] After everything above has read the engine's context: awaiting
       // first would let a fire-and-forget hook read it once the engine moved on.
-      sandboxCtx.timezone = await hookTimezone(engineCtx, opts);
+      Object.assign(sandboxCtx, await hookLocalization(engineCtx, opts));
+      await text.languageRead;
       // Once a body has run out of time, nothing it does counts: not started here, not written back below.
       if (wait?.over) return;
       try {
@@ -842,17 +876,18 @@ export function actionBodyRunnerFactory(
       const subjectRefusal = actionSubjectRecordRefusal(actionCtx, action);
       if (subjectRefusal) throw subjectRefusal;
       const doorCaller = actionDoorCaller(actionCtx);
+      // [#34374 PR2] The action's declared texts, in the organization's
+      // language — the hook body's `ctx.text`, built by the same core — for
+      // the door caller's organization, so every action door answers alike.
+      const text = buildActionTextSurface(action, doorCaller.organizationId, {
+        i18n: opts.i18n, getService: opts.getService, logger: opts.logger, readLanguageFirst: readsLanguageFirst(body),
+      });
       const sandboxCtx = buildActionSandboxContext(
         actionCtx,
         opts.ql,
         owner,
         buildBodyLogSurface(opts, { kind: 'action', name: action.name }),
-        // [#34374 PR2] The action's declared texts, in the organization's
-        // language — the hook body's `ctx.text`, built by the same core — for
-        // the door caller's organization, so every action door answers alike.
-        buildActionTextSurface(action, doorCaller.organizationId, {
-          i18n: opts.i18n, getService: opts.getService, logger: opts.logger,
-        }),
+        text,
       );
       installBodyDoors(
         sandboxCtx,
@@ -863,13 +898,14 @@ export function actionBodyRunnerFactory(
       );
       // [#44366] Every dispatch path hands an execution context. Host code that
       // calls `engine.executeAction` with none runs the action as the system.
-      sandboxCtx.timezone = await bodyTimezone(opts, actionCtx?.executionContext ?? { isSystem: true }, doorCaller.organizationId);
+      Object.assign(sandboxCtx, await bodyLocalization(opts, actionCtx?.executionContext ?? { isSystem: true }, doorCaller.organizationId));
       try {
         opts.logger?.debug?.('[BodyRunner] action fired', {
           appId: opts.appId,
           action: action.name,
           object: action.object,
         });
+        await text.languageRead;
         const result = await runner.run(body, sandboxCtx, {
           origin: { kind: 'action', name: action.name, object: action.object },
           // As with hooks above: no declared timeout → let the runner's
@@ -1058,8 +1094,8 @@ export function jobBodyRunnerFactory(
         shippedByPackage(opts.originPackageId),
       );
       installBodyDoors(sandboxCtx, opts, { kind: 'job', name: job.name }, jobDoorCaller(job.organization));
-      // [#44366] The zone of the organization the job acts in.
-      sandboxCtx.timezone = await bodyTimezone(opts, { isSystem: true }, nonEmptyString(job.organization));
+      // [#44366] The zone and the currency of the organization the job acts in.
+      Object.assign(sandboxCtx, await bodyLocalization(opts, { isSystem: true }, nonEmptyString(job.organization)));
       try {
         opts.logger?.debug?.('[BodyRunner] job fired', { appId: opts.appId, job: job.name });
         const result = await runner.run(body, sandboxCtx, {

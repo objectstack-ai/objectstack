@@ -141,6 +141,12 @@ export interface SharedFieldDisplay {
   /** A lookup's target object. The record's value stays the stored id. */
   reference?: string;
   displayField?: string;
+  /**
+   * The unit this record's value is in (objectstack#45179): on a quantity and
+   * on the field that holds a unit code. `label` is the unit's name, absent
+   * when it has none to show. A quantity whose unit the link hides carries none.
+   */
+  unit?: { code: string; label?: string };
   /** The object declares the field hidden (objectstack#33552): the page leaves it off, as the record page does. */
   hidden?: true;
 }

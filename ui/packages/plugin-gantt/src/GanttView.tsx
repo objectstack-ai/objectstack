@@ -985,7 +985,7 @@ export function GanttView({
     );
   }, [markersProp, tzShift]);
 
-  const { t } = useGanttTranslation();
+  const { t, direction } = useGanttTranslation();
   // Locale for every user-facing date label: the DISPLAY locale, never the UI
   // language, and never the machine's locale (objectui#10668). The hook owns
   // the last resort, so no fallback belongs here. `ObjectGantt`'s tooltips and
@@ -3899,8 +3899,9 @@ export function GanttView({
           </div>
           
           {/* Timeline Header — two scale rows: group (month/year) over units */}
-          <div className="flex-1 overflow-hidden" ref={headerRef}>
-            <div className="flex flex-col h-full" style={{ width: totalWidth }}>
+          {/* `dir="ltr"` as on the timeline below, whose scroll position this copies. */}
+          <div className="flex-1 overflow-hidden" ref={headerRef} dir="ltr">
+            <div className="flex flex-col h-full" dir={direction} style={{ width: totalWidth }}>
               <div className="relative border-b" style={{ height: '45%' }} data-testid="gantt-header-groups">
                 {headerGroups.slice(groupWindow.start, groupWindow.end).map((group) => (
                   <div
@@ -4177,8 +4178,12 @@ export function GanttView({
             onTouchMove={onTouchMove}
             onTouchEnd={onTouchEnd}
             data-testid="gantt-timeline"
+            // objectstack#44633 — every offset on the axis is measured from the
+            // left, so `scrollLeft` counts from the left in a right-to-left page too.
+            dir="ltr"
           >
-            <div className="relative" style={{ width: totalWidth }}>
+            {/* What is written on the axis still reads the way the page does. */}
+            <div className="relative" dir={direction} style={{ width: totalWidth }}>
               {/* Today vertical marker — sticky inside the scroll area, in front of grid + bars */}
               {todayLeftPx != null && (
                 <div
@@ -5202,7 +5207,7 @@ export function GanttView({
           <div
             ref={hTrackRef}
             className="relative"
-            style={{ marginLeft: taskListWidth, height: 14 }}
+            style={{ marginInlineStart: taskListWidth, height: 14 }}
             onPointerDown={onHTrackPointerDown}
             role="scrollbar"
             aria-controls="gantt-timeline"
