@@ -18,7 +18,7 @@ feat(spec): an address field can name the parts that must be filled in
 
 Clause-②: yes
 Metadata-protocol: added
-Skills-docs: none — no published skill lists the settings of an address field; the Field Types page carries the new one
+Skills-docs: follow-up #45435
 
 An `address` field takes `requiredParts`, a list of the parts that must be filled in: any of `street`, `city`, `state`, `postalCode` and `country`.
 
