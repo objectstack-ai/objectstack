@@ -1200,11 +1200,11 @@ describe('a restore that would close a parent loop', () => {
     }
   });
 
-  it('reads nothing more when nothing is refused', async () => {
+  it('reads nothing as the caller when nothing is refused: the re-link comes straight after the check', async () => {
     const { made, entryId } = await deleteMiddle();
     made.dispatches.length = 0;
     await made.engine.restore(entryId, ORG1_USER);
-    expect(made.dispatches.map((d) => d.operation)).not.toContain('find');
+    expect(made.dispatches.slice(0, 2).map((d) => d.operation)).toEqual(['restore', 'update']);
   });
 
   it('is answered before a parent in the recycle bin: restoring that one first would not let this one through', async () => {
