@@ -385,6 +385,8 @@ for (const cell of CELLS) {
         expect(undone.answer, undone.text).toMatchObject({ success: true, deleted: 1, failed: 0 });
         expect(await order('J-1')).toBeUndefined();
         expect(await rowsIn(LINE)).toBe(lines - 2);
+        const closed = await job(csv('J-5,Acme,Confirmed,,Bolt,1,10'));
+        expect((await call(token.clerk, 'POST', `/data/import/jobs/${closed.jobId}/undo`)).answer).toMatchObject({ deleted: 0, failed: 1 });
       });
 
       it('an import that changed a stored order cannot be undone, because its old lines are gone', async () => {

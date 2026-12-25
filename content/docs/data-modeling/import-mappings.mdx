@@ -476,8 +476,10 @@ its rows.
 
 A document that arrives in one of its object's `closedStates`, such as an old order that is
 confirmed already, would refuse its own lines. So it is written without that value first, then its
-lines, and the value last, in the same transaction. The person who imports needs the right to change
-the document, not only to create it, and its flows and webhooks see a create and an update.
+lines, and the value last, in the same transaction, as a person would do it. So the person who
+imports needs the right to change the document, the state rules must allow that step, and the field
+needs a default when it is required. Flows and webhooks see a create and an update, or two updates
+of a stored document.
 
 The database must be able to undo a write. On one that cannot, the import is refused with
 `501 NOT_IMPLEMENTED` before any row, on a dry run too.
@@ -538,16 +540,18 @@ A row's `id` is the id of its document. `documents` and `lines` are there only f
 `children`. A job has them once its import has ended or was cancelled, not while it runs.
 
 A dry run writes nothing, so it cannot see everything. It judges the document as any import does,
-and each line cell by cell. Totals, the validation and state rules of a line, and whether the lines
-of a stored document may be changed are checked when the import runs. The document's first row says
-so in a warning with the code `judged_on_import`, and the import may still refuse the document.
+and each line cell by cell. Totals, the validation and state rules of a line, whether the lines of a
+stored document may be changed, and a value that closes the document are checked when the import
+runs. The document's first row says so in a warning with the code `judged_on_import`, and the import
+may still refuse the document.
 
 One large document is quick: 1,000 lines take about a second, replaced or new. Many documents take
 longer, because each is a transaction of its own with its flows and webhooks. Import a file with
 hundreds of documents through the job route.
 
 A job that only created documents can be undone: the undo deletes them with their lines. A job that
-changed a stored document cannot, because the lines it replaced are gone.
+changed a stored document cannot, because the lines it replaced are gone. The undo leaves a document
+that arrived closed, because a closed document may not be deleted.
 
 ---
 

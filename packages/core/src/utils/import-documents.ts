@@ -375,7 +375,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       else {
         faults.push(...await disagreements(doc, head.data));
         if (writeMode === 'insert') {
-          // Without its key the document would be added again at every import.
+          // Without its key the document would take the lines below it as one that nobody can name.
           const blank = keySets.length > 0 && !keySetOf(keySets, head.data, blankKeyFields);
           if (blank) faults.push(matchFault(first, { match: 'blank', keySet: [] })!);
         } else {
