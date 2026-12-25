@@ -180,6 +180,8 @@ Data-aware plugins may also use optional methods such as `batchTransaction`, `bu
 
 ### Bulk writes: per-record results and one refresh per run
 
+`updateRecords` writes different changes to each of many records in one call: it takes `{ id, data, ifMatch? }` entries and resolves to one outcome per entry, in order. A refused record is an outcome (`ok: false`, with the server's code, its whole message as `error`, and `userMessage` as below), not a rejection, and it never stops the others; a record that moved on from its `ifMatch` has the code `CONCURRENT_UPDATE`, and `written: 'unknown'` says that nothing tells whether the record was written. It is optional: where an adapter does not implement it, call `update` once per record.
+
 `bulkUpdate` and `bulkDelete` resolve to either a plain count or a `BulkWriteResult`: the count plus one `{ id, error, userMessage? }` entry per record the server refused. `error` is the server's whole message; `userMessage` is set when the refusal carried words marked for the end user (`errors[].userMessage`), and a surface shows it in place of `error`. An adapter whose server reports per-row outcomes should return the `BulkWriteResult` (the `@object-ui/data-objectstack` adapter does, from the `results[].errors[]` of `updateMany` / `deleteMany`). `bulkUpdate` may also answer `versions`, the version each updated record ended at by record id; the grid's bulk Undo sends it as `ifMatch`, so a record changed since is not overwritten. An adapter that has only a count keeps returning the number. A caller handles both:
 
 ```typescript

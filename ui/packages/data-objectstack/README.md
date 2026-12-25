@@ -1201,6 +1201,7 @@ new ObjectStackAdapter(config: {
 - `opts.onMentionsWithheld(ids)` on either - Hear a `sys_comment` write's `withheldMentions`: the ids of the mentioned users the server will not notify, on the author's own write only. Called once after the write succeeded, only when at least one id is named; the call still resolves the record
 - `delete(resource, id)` - Delete a record
 - `bulk(resource, operation, data)` - Batch operations (create/update/delete)
+- `updateRecords(resource, records)` - Update many records, each with its own `data` and optional `ifMatch`, over `updateMany` (at most 200 a request, `continueOnError: true`). Resolves to one outcome per record, in order: the written record, or the server's code and reason
 - `bulkUpdate(resource, ids, patch)` / `bulkDelete(resource, ids)` - One `updateMany` / `deleteMany` request for many ids (`continueOnError: true`). Resolves to `{ succeeded, errors }`: the server's count plus one `{ id, error, userMessage? }` per refused record: the server's whole message, and the words it marked for the end user when it sent some. `bulkUpdate` adds `versions`, the `updated_at` each updated record ended at by id, when the server answered any
 - `onMutation(listener)` - Subscribe to create/update/delete events (returns unsubscribe function)
 - `batchMutationEvents(work)` - Run `work` with mutation events held, then deliver them coalesced (one per resource and type) when it settles, so bound views refresh once for a loop of writes
