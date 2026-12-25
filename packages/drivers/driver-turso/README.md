@@ -235,9 +235,32 @@ A refusal of the transaction itself is a `RemoteUnitError`. Its `reason` says wh
 | `ended`: it is over, the database ended it, or undoing a part took another write along | `ERR_TRANSACTION_ENDED` / 409 | Nothing, unless the message says that it was committed |
 | `transport`: a request failed, and no answer shows that it is still open | `ERR_TRANSACTION_ENDED` / 409 | Nothing |
 | `not-in-a-unit`: this call cannot run in it | `INVALID_QUERY` / 400 | The transaction goes on |
-| `commit-unknown`: `COMMIT` was sent and its answer is missing | `ERR_TRANSACTION_OUTCOME_UNKNOWN` / 500 | ⚠️ Not known. Look for the records before you save them again |
+| `commit-unknown`: the answer to `COMMIT` was lost, and the database could not be asked either | `ERR_TRANSACTION_OUTCOME_UNKNOWN` / 500 | ⚠️ Not known. Look for the records before you save them again |
+| `key-reused`: a save with other content is stored under the caller's key | `ERR_IDEMPOTENCY_KEY_REUSED` / 422 | Nothing |
 
 `rollback()` after an unknown `COMMIT` throws the same error again.
+
+##### Receipts
+
+With `shortTransactions: true` every short transaction stores a row in
+`sys_write_receipt` together with the save. When the answer to `COMMIT` is lost,
+the driver asks that row for at most 15 seconds and `commit()` tells the truth:
+it resolves when the save is stored, and throws `ERR_TRANSACTION_ENDED` when it is
+not. The next short transaction of the process begins after that.
+
+`beginShortTransaction({ receipt: { id, fingerprint, records } })` stores one save
+per `id`. It throws, as a rule before anything runs, when that save is stored already: a
+`SaveAlreadyStoredError` with the records of the first one, or
+`ERR_IDEMPOTENCY_KEY_REUSED` when `fingerprint` differs.
+
+The table belongs to the platform objects and is made by the schema sync. While it
+is missing, `supports.shortTransactions` is not set, and an error is logged. Rows
+are deleted after 7 days. A receipt costs no extra request; one with the caller's
+own `id` costs one.
+
+Over HTTP the `id` comes from the `Idempotency-Key` header of `POST /batch` and of
+`POST /data/:object/batch` with `options.atomic`. Discovery reports it as
+`capabilities.idempotentBatch`.
 
 #### Changing a number by an amount in remote mode
 

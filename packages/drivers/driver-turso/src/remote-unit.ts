@@ -36,8 +36,10 @@
  *
  * The lock is held for {@link MAX_HOLD_MS} at most, counted from the first
  * answer. Whatever ends a unit answers everyone who waits at once. Nothing was
- * stored then, for certain, unless a COMMIT was under way: that one is
- * reported as unknown, and never as rolled back.
+ * stored then, for certain, unless a COMMIT was under way. Then the receipt of
+ * the unit is asked (`remote-unit-receipt.ts`), and until it has answered no
+ * other unit of this process begins. Without an answer the COMMIT is reported
+ * as unknown, and never as rolled back.
  */
 
 import type { InStatement, ResultSet, Transaction } from '@libsql/client';
@@ -45,6 +47,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { asSingleStatementError, failedStatementIndex } from './remote-batch-error.js';
 import { isPlainRead, UnitPart } from './remote-unit-parts.js';
 import { MAX_WAITING_UNITS, type RemoteUnitPlace } from './remote-unit-places.js';
+import { rowsOf, SaveAlreadyStoredError, settle, SETTLE_MS, type ReceiptReading, type WriteReceipt } from './remote-unit-receipt.js';
 
 /** How long a unit may hold the write lock. `maxHoldMs` can only lower it. */
 export const MAX_HOLD_MS = 5_000;
@@ -68,6 +71,12 @@ export interface ShortTransactionOptions {
 export interface ShortTransaction {
   /** Run `body` in a part of its own: kept when `body` succeeds, undone when it throws. */
   transaction<T>(body: (nested: ShortTransaction) => Promise<T>): Promise<T>;
+  /**
+   * [#44544] Why the whole ended before it was committed or rolled back: the
+   * time limit, a busy database, a lost connection. Whatever the caller's own
+   * code made of the refused statement, this is the answer to the save.
+   */
+  readonly endedEarly?: Error;
 }
 
 /**
@@ -83,8 +92,9 @@ export interface ShortTransaction {
  *    answers a text it cannot parse that way. Nothing was stored.
  *  - `not-in-a-unit`: this call cannot run in a unit. The unit goes on.
  *  - `commit-unknown`: COMMIT was sent and its answer is missing. It may be stored.
+ *  - `key-reused`: another save is stored under the caller's key. Nothing of this one was stored.
  */
-export type RemoteUnitReason = 'cap' | 'wait' | 'ended' | 'transport' | 'not-in-a-unit' | 'commit-unknown';
+export type RemoteUnitReason = 'cap' | 'wait' | 'ended' | 'transport' | 'not-in-a-unit' | 'commit-unknown' | 'key-reused';
 
 /**
  * [#44542] What a caller is told. 409 for a save that was not stored and can be
@@ -99,6 +109,7 @@ const ENVELOPES: Record<RemoteUnitReason, { code: string; status: number }> = {
   transport: { code: 'ERR_TRANSACTION_ENDED', status: 409 },
   'not-in-a-unit': { code: StandardErrorCode.enum.INVALID_QUERY, status: 400 },
   'commit-unknown': { code: 'ERR_TRANSACTION_OUTCOME_UNKNOWN', status: 500 },
+  'key-reused': { code: 'ERR_IDEMPOTENCY_KEY_REUSED', status: 422 },
 };
 
 export class RemoteUnitError extends Error {
@@ -121,6 +132,8 @@ export type RemoteUnitStream = Pick<Transaction, 'batch' | 'rollback' | 'close'>
 export interface RemoteUnitHost {
   /** Open a stream for the unit. Called with the first request, never before. */
   open(): Promise<RemoteUnitStream>;
+  /** [#44543] Run statements outside the unit, as one write transaction. For the question after a lost COMMIT. */
+  write(statements: InStatement[]): Promise<ReadonlyArray<ReadonlyArray<Record<string, unknown>>>>;
   /** [#44542] Join the line of this process's units, before the first request. `undefined` when it is full. */
   takePlace(): RemoteUnitPlace | undefined;
   warn(message: string): void;
@@ -176,6 +189,9 @@ export class RemoteUnit {
   private readonly waiting = new Set<Waiting>();
   private end: RemoteUnitError | undefined;
   private committed = false;
+  /** [#44543] The outcome of a COMMIT without an answer is being asked for. */
+  private settling = false;
+  private disconnected = false;
   /** Settles when the unit ends. */
   private readonly over: Promise<void>;
   private endNow!: () => void;
@@ -186,11 +202,32 @@ export class RemoteUnit {
   private heldSince = 0;
   private requests = 0;
 
-  constructor(private readonly host: RemoteUnitHost, options: ShortTransactionOptions = {}) {
+  constructor(private readonly host: RemoteUnitHost, options: ShortTransactionOptions = {}, private readonly receipt?: WriteReceipt) {
     this.maxWaitMs = positive('maxWaitMs', options.maxWaitMs);
     this.maxHoldMs = Math.min(positive('maxHoldMs', options.maxHoldMs) ?? MAX_HOLD_MS, MAX_HOLD_MS);
     this.over = new Promise((resolve) => { this.endNow = resolve; });
     this.handle = this.handleOf(this.root);
+  }
+
+  /**
+   * [#44543] Claim the row of the caller's key, before anything else of the
+   * save. Throws when a save is stored under it, and the unit is over then.
+   */
+  async claimKey(): Promise<void> {
+    if (!this.receipt?.claimed) return;
+    try {
+      const reading = this.receipt.read(rowsOf(await this.request(this.handle, this.receipt.claim())));
+      if (reading.kind !== 'stored') throw this.storedBefore(reading);
+    } catch (error) {
+      if (!this.end) this.finish('ended', `This short transaction was rolled back. ${NOTHING_STORED}`);
+      throw error;
+    }
+  }
+
+  /** The answer when the row of this unit's key is another unit's. */
+  private storedBefore(reading: ReceiptReading): Error {
+    if (reading.kind === 'other' && reading.sameContent) return new SaveAlreadyStoredError(reading.records);
+    return new RemoteUnitError('key-reused', `Another save is already stored under this key, and its content is different. ${NOTHING_STORED}`);
   }
 
   // ── Statements ─────────────────────────────────────────────────────────────
@@ -255,11 +292,11 @@ export class RemoteUnit {
     });
   }
 
-  private async send(waiting: Waiting, head: string[], statements: InStatement[]): Promise<ResultSet[]> {
+  private async send(waiting: Waiting, head: InStatement[], statements: InStatement[]): Promise<ResultSet[]> {
     const waitTimer = !this.started && this.maxWaitMs !== undefined
       ? setTimeout(() => {
         const message = `The database was busy with another write for ${this.maxWaitMs} ms, so this one was given up. ${NOTHING_STORED}`;
-        this.finish('wait', message, undefined, 'rollback-when-answered');
+        this.finishEarly('wait', message, undefined, 'rollback-when-answered');
       }, this.maxWaitMs)
       : undefined;
     waiting.sent = true;
@@ -282,17 +319,18 @@ export class RemoteUnit {
       }
       if (waiting.commit) throw error;
       if (index !== undefined) {
-        throw this.finish('ended', `The database had already ended this short transaction. ${NOTHING_STORED}`, error, 'close');
+        throw this.finishEarly('ended', `The database had already ended this short transaction. ${NOTHING_STORED}`, error, 'close');
       }
       const code = (error as { code?: unknown } | null | undefined)?.code;
       if (!this.started && typeof code === 'string' && code.startsWith('SQLITE_BUSY')) {
         // [#44542] A database that refuses to wait instead of making the writer wait.
-        throw this.finish('wait', `The database was busy with another write, so this one was given up. ${NOTHING_STORED}`, error);
+        throw this.finishEarly('wait', `The database was busy with another write, so this one was given up. ${NOTHING_STORED}`, error);
       }
-      const ended = this.finish('transport', `A request of this short transaction failed, and no answer shows that the transaction is still open, so it was ended. ${NOTHING_STORED}`, error);
+      const answered = typeof code === 'string' && code.startsWith('SQL');
+      const ended = this[answered ? 'finish' : 'finishEarly']('transport', `A request of this short transaction failed, and no answer shows that the transaction is still open, so it was ended. ${NOTHING_STORED}`, error);
       // [#44542] What the database said about the statement is this caller's answer.
       // A lost connection says nothing, so this caller is told what the others are.
-      throw typeof code === 'string' && code.startsWith('SQL') ? error : ended;
+      throw answered ? error : ended;
     } finally {
       clearTimeout(waitTimer);
       // Ended while this request waited for the lock or for its stream: let go now.
@@ -304,7 +342,7 @@ export class RemoteUnit {
   private async myTurn(): Promise<void> {
     this.place ??= this.host.takePlace();
     if (!this.place) {
-      throw this.finish('wait', `${MAX_WAITING_UNITS} saves were already waiting for the database, so this one was given up at once. ${NOTHING_STORED}`);
+      throw this.finishEarly('wait', `${MAX_WAITING_UNITS} saves were already waiting for the database, so this one was given up at once. ${NOTHING_STORED}`);
     }
     await Promise.race([this.place.ready, this.over]);
     if (this.end) throw this.end;
@@ -342,7 +380,8 @@ export class RemoteUnit {
   // ── Nested parts ───────────────────────────────────────────────────────────
 
   private handleOf(part: UnitPart): ShortTransaction {
-    const handle: ShortTransaction = { transaction: (body) => this.runPart(part, body) };
+    const early = (): Error | undefined => this.early;
+    const handle: ShortTransaction = { transaction: (body) => this.runPart(part, body), get endedEarly() { return early(); } };
     this.parts.set(handle, part);
     this.host.onHandle(handle, this);
     return handle;
@@ -410,10 +449,15 @@ export class RemoteUnit {
       }
       if (this.started) {
         const head = this.head(true);
+        const receipt = this.receipt ? [this.receipt.last()] : [];
+        const sent = this.send(waiting, [...head, ...receipt, 'COMMIT'], []);
         try {
-          await this.send(waiting, [...head, 'COMMIT'], []);
+          // The unit may be over before the answer comes: the receipt is asked then.
+          await (this.receipt ? Promise.race([sent, this.over.then(() => { throw this.end; })]) : sent);
         } catch (error) {
-          throw this.commitRefused(error, head.length);
+          const refused = this.commitRefused(error, head.length, head.length + receipt.length);
+          if (!this.settling) throw refused;
+          return await this.settleCommit(waiting, sent);
         }
       }
       if (this.end) {
@@ -423,15 +467,44 @@ export class RemoteUnit {
       // This caller is answered below; `close` refuses the others.
       this.waiting.delete(waiting);
       this.committed = true;
-      this.close(new RemoteUnitError('ended', 'This short transaction is already committed.'));
+      this.close(alreadyCommitted());
       this.stream?.close();
       this.leaveLine();
     });
   }
 
-  private commitRefused(error: unknown, commitAt: number): unknown {
+  /**
+   * [#44543] Ask the receipt what became of a COMMIT without an answer. The
+   * lock is free as soon as it answers, so the next unit begins then.
+   */
+  private async settleCommit(waiting: Waiting, sent: Promise<unknown>): Promise<void> {
+    const receipt = this.receipt!;
+    const stored: ReceiptReading = { kind: 'stored' };
+    const late = sent.then(() => stored, () => new Promise<never>(() => {}));
+    const reading = await Promise.race([
+      late,
+      settle(async () => receipt.read(await this.host.write(receipt.ask())), () => this.disconnected || this.committed),
+    ]);
+    this.waiting.delete(waiting);
+    this.committed = reading?.kind === 'stored';
+    if (this.committed) this.end = alreadyCommitted();
+    else if (reading) this.end = new RemoteUnitError('ended', `The answer to COMMIT was lost, and the database had not run it. ${NOTHING_STORED}`);
+    this.settling = false;
+    this.leaveLine();
+    const outcome = this.committed ? 'was stored' : reading ? 'was not stored' : `is not known after ${SETTLE_MS} ms`;
+    this.host.warn(`[TursoDriver] The answer to the COMMIT of a short transaction was lost. The receipt was asked: the save ${outcome}.`);
+    if (this.committed) return;
+    // Never seen, and the promise above rests on it: a COMMIT cannot run once the receipt says `void`.
+    if (reading) void late.then(() => this.host.warn('[TursoDriver] A short transaction that had been answered as not stored was committed after all. Switch `shortTransactions` off on this database.'));
+    throw reading?.kind === 'other' ? this.storedBefore(reading) : this.end!;
+  }
+
+  private commitRefused(error: unknown, headLength: number, commitAt: number): unknown {
     if (this.end) return this.end;
     const index = failedStatementIndex(error);
+    if (index !== undefined && index >= headLength && index < commitAt) {
+      return this.finish('ended', `The receipt of this short transaction could not be written, so it was rolled back. ${NOTHING_STORED}`, error);
+    }
     if (index !== undefined && index < commitAt) {
       return this.finish('ended', `The database had already ended this short transaction, so COMMIT did not run. ${NOTHING_STORED}`, error, 'close');
     }
@@ -460,6 +533,7 @@ export class RemoteUnit {
 
   /** End the unit from outside, because its driver disconnects. */
   async disconnect(): Promise<void> {
+    this.disconnected = true;
     if (this.end) return;
     this.interrupt('ended', `The driver was disconnected while this short transaction was open. ${NOTHING_STORED}`);
     await within(this.letGo(), this.maxHoldMs);
@@ -478,7 +552,7 @@ export class RemoteUnit {
   private interrupt(reason: RemoteUnitReason, message: string): void {
     const committing = [...this.waiting].some((waiting) => waiting.commit && waiting.sent);
     if (committing) this.finish('commit-unknown', COMMIT_UNKNOWN, undefined, 'close-when-answered');
-    else this.finish(reason, message);
+    else this.finishEarly(reason, message);
   }
 
   /**
@@ -494,16 +568,28 @@ export class RemoteUnit {
     return end;
   }
 
+  /** {@link finish}, when neither the caller nor a refused statement ended it: see {@link ShortTransaction.endedEarly}. */
+  private finishEarly(...how: Parameters<RemoteUnit['finish']>): RemoteUnitError {
+    if (!this.end) this.early = this.finish(...how);
+    return this.end!;
+  }
+
+  private early: RemoteUnitError | undefined;
+
   private close(end: RemoteUnitError): void {
     this.end = end;
     clearTimeout(this.timer);
+    this.settling = end.reason === 'commit-unknown' && this.receipt !== undefined;
     this.endNow();
     for (const part of this.openParts) part.over();
     if (this.place) {
       this.placeTimer = setTimeout(() => this.leaveLine(), KEEP_PLACE_MS);
       this.placeTimer.unref?.();
     }
-    for (const waiting of this.waiting) waiting.refuse(end);
+    for (const waiting of this.waiting) {
+      // [#44543] Whoever asked for this COMMIT is answered by the receipt.
+      if (!(this.settling && waiting.commit && waiting.sent)) waiting.refuse(end);
+    }
     const held = this.started ? Date.now() - this.heldSince : 0;
     if (held > WARN_HOLD_MS) {
       this.host.warn(
@@ -516,6 +602,8 @@ export class RemoteUnit {
 
   /** The next unit of this process may go to the database. */
   private leaveLine(): void {
+    // [#44543] Its COMMIT may still be running. `settleCommit` comes back here.
+    if (this.settling) return;
     clearTimeout(this.placeTimer);
     this.place?.giveUp();
   }
@@ -548,6 +636,8 @@ export class RemoteUnit {
 const COMMIT_UNKNOWN =
   'COMMIT was sent and its answer is missing, so it is not known whether this short transaction was stored. '
   + 'Look for its records before you save them again.';
+
+const alreadyCommitted = (): RemoteUnitError => new RemoteUnitError('ended', 'This short transaction is already committed.');
 
 function positive(name: string, value: number | undefined): number | undefined {
   if (value === undefined) return undefined;

@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 126 |
-| Object name statically decidable | 74 |
+| Write call sites | 127 |
+| Object name statically decidable | 75 |
 | Object name chosen at run time | 52 |
 | Object name spelled inline | 50 |
-| Object name spelled through a `const` | 24 |
+| Object name spelled through a `const` | 25 |
 | Object name is an `object: string` parameter | 4 |
 | Object name is some other run-time expression | 48 |
-| Against a tenancy-enabled object | 72 |
+| Against a tenancy-enabled object | 73 |
 | Against an object declaring tenancy off | 2 |
-| Threading a tenant context | 80 |
+| Threading a tenant context | 81 |
 | Provably carrying none (options read, no context key) | 17 |
 | …and decidably tenancy-enabled | 3 |
 | Options argument unreadable | 29 |
 | …and decidably tenancy-enabled | 16 |
 | Threading a decidably elevated (`isSystem`) context | 54 |
 | Threading a decidably non-elevated context | 0 |
-| Threading a context of undecidable elevation | 55 |
-| Receiver carried a readable engine type | 94 |
+| Threading a context of undecidable elevation | 56 |
+| Receiver carried a readable engine type | 95 |
 | Receiver erased, placed by the object NAME | 29 |
 | Receiver erased, placed by an `object: string` PARAMETER | 2 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 1 |
@@ -48,6 +48,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | file | verb | object | tenancy | tenant context | n |
 |---|---|---|---|---|---:|
 | `packages/plugins/plugin-auth/src/admin-import-users-added-fields.ts` | `update` | `sys_user` | enabled | context, elevation undecidable | 1 |
+| `packages/plugins/plugin-auth/src/admin-import-users-business-unit.ts` | `insert` | `sys_business_unit_member` | enabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/admin-import-users.ts` | `insert` | `sys_audit_log` | enabled | options unreadable | 1 |
 | `packages/plugins/plugin-auth/src/admin-import-users.ts` | `update` | `sys_user` | enabled | options unreadable | 2 |
 | `packages/plugins/plugin-auth/src/admin-import-users.ts` | `insert` | `sys_user_position` | enabled | context, elevation undecidable | 1 |

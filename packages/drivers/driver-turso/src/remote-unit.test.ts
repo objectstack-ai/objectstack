@@ -60,6 +60,7 @@ function bench(options?: ShortTransactionOptions, answers: Answer[] = [], places
   } as unknown as RemoteUnitStream;
   const unit = new RemoteUnit({
     open: async () => { opened += 1; return stream; },
+    write: async () => { throw new Error('A unit without a receipt asks nothing.'); },
     warn: (message) => warnings.push(message),
     takePlace: () => places.take(),
     onHandle: () => undefined,

@@ -25,8 +25,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "割り当ての UUID。"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and the permission set assigned to them (computed on read)"
+        label: "タイトル",
+        help: "レコードのタイトル：ユーザーと、割り当てられた権限セット（読み取り時に計算）"
       },
       user_id: {
         label: "ユーザー",
@@ -41,8 +41,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "この付与が属する組織。"
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "権限セットの提供元アプリ",
+        help: "権限セットの提供元のアプリ。同じ名前の権限セットを複数のアプリが提供している場合に、付与側がどのアプリのものかを指定します。それ以外はプラットフォームが自動で入力します。権限セットをここで作成した場合や、複数のアプリが同じ名前の権限セットを提供していて付与に指定がない場合は空です。"
       },
       granted_by: {
         label: "付与者",
@@ -81,7 +81,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts grants nothing. Leave Valid From empty for a grant that starts at once."
+        message: "「有効終了」は「有効開始」より後にする必要があります。付与は「有効開始」から「有効終了」の直前まで有効なため、開始時点またはそれより前に終わる期間では何も付与されません。すぐに開始する付与の場合は、「有効開始」を空のままにしてください。"
       }
     }
   },
@@ -95,8 +95,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "ユーザーポジション割り当ての UUID。"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and the position they hold (computed on read)"
+        label: "タイトル",
+        help: "レコードのタイトル：ユーザーと、担当するポジション（読み取り時に計算）"
       },
       user_id: {
         label: "ユーザー",
@@ -151,7 +151,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       reserved_identity_position: {
-        message: "'position' cannot spell a framework-reserved built-in identity name (platform_admin, org_owner, org_admin, org_member, org_external). These names are built-in identities: the platform projects them into current_user.positions from their own sources of truth, and a row spelling one is not an assignment of that identity. Choose a different name."
+        message: "'position' には、フレームワークが予約している組み込み ID の名前（platform_admin、org_owner、org_admin、org_member、org_external）を指定できません。これらは組み込みの ID であり、プラットフォームがそれぞれの正本から current_user.positions に反映します。これらの名前を書いた行は、その ID の割り当てにはなりません。別の名前を選んでください。"
       }
     }
   },

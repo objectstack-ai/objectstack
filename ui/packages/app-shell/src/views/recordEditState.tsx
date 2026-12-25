@@ -69,9 +69,12 @@ import {
   toast,
 } from '@object-ui/components';
 import {
+  draftHoldsChanges,
   notExecutedSaveMessage,
   useDroppableRecordChanges,
   useInlineEdit,
+  useOpenRowEdit,
+  useRecordChangesHold,
   useRecordContext,
   useReportRecordChanges,
   type RelatedRecordActionsValue,
@@ -339,6 +342,11 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   // `canEdit` admits it on the render that set `active`), and leave the edit
   // state if the session ends some other way.
   const editing = !!inline?.editing;
+  // The page is not read again over an edit (objectstack#44608): the whole page
+  // is one edit while the state is open, and outside it so is whatever a part
+  // of the page reports as unsaved or saving, such as typed lines.
+  const changesHold = useRecordChangesHold();
+  useOpenRowEdit(recordId, active || changesHold !== null);
   const canEdit = !!inline?.canEdit;
   const enter = inline?.enter;
   const enteredRef = useRef(false);
@@ -376,7 +384,8 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   }, [uploading, active, sessionOpen, onEditHeldChange]);
 
   const draftKeys = inline ? Object.keys(inline.draft) : [];
-  const dirty = active && (draftKeys.length > 0 || dirtyTables.size > 0);
+  const stored = pageRecord?.data as Record<string, unknown> | null | undefined;
+  const dirty = active && ((!!inline && draftHoldsChanges(inline.draft, stored)) || dirtyTables.size > 0);
   useRegisterUnsavedEdits(dirty, unsavedMessage);
   // objectstack#44855 — the edited lines, and the save until the page has read
   // the record again; the field draft is reported by the session itself.
@@ -523,7 +532,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
           // new edit; the header's Edit is off and says so (objectstack#44729).
           if (uploading) return;
           openFormRef.current = null;
-          if (droppable || (inline?.editing && Object.keys(inline.draft).length > 0)) setConfirmDiscard(true);
+          if (droppable || (inline?.editing && draftHoldsChanges(inline.draft, stored))) setConfirmDiscard(true);
           else enterNow();
         },
         requestForm: (open) => {

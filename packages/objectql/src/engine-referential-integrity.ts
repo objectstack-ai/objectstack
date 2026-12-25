@@ -59,6 +59,7 @@ import { DatasourceUnavailableError } from './driver-connect-errors.js';
 import { ValidationError, buildFieldError } from './validation/record-validator.js';
 import { staticReadonlyInsertSubject } from './validation/rule-validator.js';
 import { servedAsStored } from './engine-top-level.js';
+import { treeParentGuard } from './tree-parent-cycle.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -295,6 +296,16 @@ export async function assertReferencesResolve(
   storedRows?: StoredReferenceRows,
   wallJudgesOrganization?: boolean,
 ): Promise<void> {
+  // [#43730] An update's new `tree` parent must not put a record under itself.
+  // Ahead of the system exit below, because a system write is judged too. An
+  // insert has no stored rows and is judged by its own batch (`engine-insert.ts`).
+  if (storedRows) {
+    const treeParents = treeParentGuard(schema, (object, query) => this.find(object, query), context, msgCtx as any);
+    if (treeParents && data && treeParents.sets(data)) {
+      const rows = (await storedRows() ?? []).filter(isRow);
+      await treeParents.judge(data, rows.map((stored) => ({ id: stored.id, stored })));
+    }
+  }
   // [#28881] A system caller is exempt, except a flow run's elevated write:
   // its elevation is for authorization, and it keeps this check (see
   // `keepsFlowWriteReferenceCheck`, @objectstack/core).

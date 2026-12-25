@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * import-users: the fields an installed code package adds to `sys_user`, and
- * the columns of the file that nothing took (#42798).
+ * import-users: the fields an installed code package or an administrator adds
+ * to `sys_user`, and the columns of the file that nothing took (#42798).
  *
  * ## Added fields, saved in a SECOND pass
  *
@@ -170,9 +170,10 @@ export function addedFieldsPass(engine: AddedFieldsEngine, logger?: { warn(msg: 
   };
 }
 
-/** Read off every row: the identity, the profile, and the two second-pass columns. */
+/** Read off every row: the identity, the profile, and the second-pass columns. */
 const TAKEN_ON_CREATE: ReadonlySet<string> = new Set([
   'email', 'phone_number', 'phoneNumber', 'phone', 'name', 'role', 'manager_id', 'positions',
+  'business_unit',
 ]);
 
 /**

@@ -1422,7 +1422,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         </div>
       )}
       {showEmptyToggle && (
-        <div className={cn('-ml-2', renderedFields.length > 0 && 'mt-3')}>
+        <div className={cn('-ms-2', renderedFields.length > 0 && 'mt-3')}>
           <Button
             type="button"
             variant="ghost"
@@ -1431,9 +1431,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             className="h-11 sm:h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
           >
             {showEmptyOverride ? (
-              <EyeOff className="h-3.5 w-3.5 mr-1.5" />
+              <EyeOff className="h-3.5 w-3.5 me-1.5" />
             ) : (
-              <Eye className="h-3.5 w-3.5 mr-1.5" />
+              <Eye className="h-3.5 w-3.5 me-1.5" />
             )}
             {showEmptyOverride
               ? t('detail.hideEmptyFields', { defaultValue: 'Hide empty fields' })

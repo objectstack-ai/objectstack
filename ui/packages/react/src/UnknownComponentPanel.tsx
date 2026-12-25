@@ -17,7 +17,7 @@
  *    block another person mistyped is not an error of theirs.
  *
  * It mounts only on the miss, so only it subscribes to the language (the reason
- * `ElementApiDataSourcePanel` gives). The inline `defaultValue` is the `en`
+ * `ElementApiDataSourcePanel` gives). Each inline `defaultValue` is the `en`
  * pack's value (`pnpm check:i18n-keys`).
  */
 
@@ -69,24 +69,38 @@ function UserView(): React.ReactElement {
   );
 }
 
+/** Stands where a bold name goes, so each language places it in its own sentence. */
+const NAME_SLOT = ['\uE000', '\uE001'] as const;
+
 function BuilderView({ schema, caseSuggestion, loadError }: UnknownComponentPanelProps): React.ReactElement {
+  const { t } = useObjectTranslation();
+  const names = [schema.type as React.ReactNode, caseSuggestion];
+  const sentence =
+    caseSuggestion === undefined
+      ? t('element.component.unknownType', { defaultValue: 'Unknown component type: {{type}}', type: NAME_SLOT[0] })
+      : t('element.component.unknownTypeSuggestion', {
+          defaultValue: "Unknown component type: {{type}} — did you mean '{{suggestion}}'?",
+          type: NAME_SLOT[0],
+          suggestion: NAME_SLOT[1],
+        });
   return (
     <div
       className="my-2 rounded border border-destructive/40 bg-danger-subtle p-4 text-danger-subtle-foreground"
       role="alert"
     >
       <p className="font-medium">
-        Unknown component type: <strong>{schema.type as React.ReactNode}</strong>
-        {caseSuggestion !== undefined ? (
-          <>
-            {" — did you mean '"}
-            <strong>{caseSuggestion}</strong>
-            {"'?"}
-          </>
-        ) : null}
+        {sentence.split(/([\uE000\uE001])/u).map((part, i) => {
+          const at = (NAME_SLOT as readonly string[]).indexOf(part);
+          return at === -1 ? part : <strong key={i}>{names[at]}</strong>;
+        })}
       </p>
       {loadError && (
-        <p className="text-xs mt-1">Failed to load plugin: {loadError.message}</p>
+        <p className="text-xs mt-1">
+          {t('element.component.pluginLoadFailed', {
+            defaultValue: 'Failed to load plugin: {{message}}',
+            message: loadError.message,
+          })}
+        </p>
       )}
       {/* About registering a component in code, so for the developer alone. */}
       {isDevelopmentBuild() && (

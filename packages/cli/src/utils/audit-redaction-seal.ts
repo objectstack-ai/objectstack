@@ -68,8 +68,8 @@ export async function composeRedactionSeal(): Promise<RedactionSealRun> {
       return {
         engine: engine as RedactionSeal['engine'],
         ...(provider ? { crypto: provider } : {}),
-        signer: await hostSeam<RedactionSeal['signer']>(kernel, AUDIT_CHECKPOINT_SIGNER_SERVICE, 'sign with the local key'),
-        sink: await hostSeam<RedactionSeal['sink']>(kernel, AUDIT_CHECKPOINT_SINK_SERVICE, 'amend without the off-host export'),
+        signer: await hostSeam<RedactionSeal['signer']>(kernel, AUDIT_CHECKPOINT_SIGNER_SERVICE, redactionStops('sign with the local key')),
+        sink: await hostSeam<RedactionSeal['sink']>(kernel, AUDIT_CHECKPOINT_SINK_SERVICE, redactionStops('amend without the off-host export')),
       };
     },
     refusedLine(refused) {
@@ -84,6 +84,17 @@ export async function composeRedactionSeal(): Promise<RedactionSealRun> {
   };
 }
 
+/** What a caller of {@link hostSeam} says when the seam cannot be resolved: who stops, and what does not happen. */
+export interface HostSeamStop {
+  readonly caller: string;
+  readonly consequence: string;
+}
+
+const redactionStops = (fallback: string): HostSeamStop => ({
+  caller: 'Audit redaction seal',
+  consequence: `no sealed row is amended or rewritten; the run does not ${fallback} in place of a service the host registered`,
+});
+
 /**
  * #34519: a host seam the redaction seal reads (`audit.checkpointSigner`,
  * `audit.checkpointSink`), in three states — the rule the sealer follows
@@ -96,10 +107,11 @@ export async function composeRedactionSeal(): Promise<RedactionSealRun> {
  * The kernel's async accessor tells the first and third apart with the
  * branded "never registered" rejection (`isServiceNotRegisteredError`), ⛔ not
  * message text, and builds a factory-registered seam the sync accessor
- * refuses. A kernel with no async accessor has no factories, so "not
+ * refuses. `os audit verify` reads the signer it trusts through here too (#44794).
+ * A kernel with no async accessor has no factories, so "not
  * registered" is the only fault its sync accessor reports.
  */
-async function hostSeam<T>(kernel: RedactionSealKernel, slot: string, fallback: string): Promise<T | undefined> {
+export async function hostSeam<T>(kernel: RedactionSealKernel, slot: string, stop: HostSeamStop): Promise<T | undefined> {
   if (typeof kernel.getServiceAsync === 'function') {
     try {
       return ((await kernel.getServiceAsync(slot)) as T | undefined) ?? undefined;
@@ -107,9 +119,8 @@ async function hostSeam<T>(kernel: RedactionSealKernel, slot: string, fallback: 
       if (isServiceNotRegisteredError(error)) return undefined;
       const fault = error instanceof Error ? error.message : String(error);
       throw new Error(
-        `Audit redaction seal: the '${slot}' service is registered but could not be resolved (${fault}) — no sealed row is amended or ` +
-          `rewritten; the run does not ${fallback} in place of a service the host registered. Fix the registration of ` +
-          'the service named here, then run again.',
+        `${stop.caller}: the '${slot}' service is registered but could not be resolved (${fault}) — ${stop.consequence}. ` +
+          'Fix the registration of the service named here, then run again.',
         { cause: error },
       );
     }

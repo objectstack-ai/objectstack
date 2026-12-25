@@ -30,6 +30,10 @@
  * and the key (`undeclaredHookTextAtRun`); a save already refused the keys the
  * hook's source asks for literally (`HookSchema`).
  *
+ * [#45011] The language is read when the body asks, except for a body that may
+ * open a transaction of its own (`api.transaction`): there it is read BEFORE the
+ * body runs and kept for the invocation ({@link HookTextOptions.readLanguageFirst}).
+ *
  * One answer on every path a hook runs on: the sandboxed body (installed on the
  * VM's `ctx.text` by `installCtx`) and the in-process seam a `handler` runs
  * through (`withInProcessHookTitle`).
@@ -68,7 +72,15 @@ interface DeclaredText {
 }
 
 /** What `ctx.text(key, params?)` is answered with. */
-export type HookTextSurface = (key: string, params?: Record<string, unknown>) => Promise<string>;
+export interface HookTextSurface {
+  (key: string, params?: Record<string, unknown>): Promise<string>;
+  /**
+   * [#45011] Settles, and never rejects, once a language read first
+   * ({@link HookTextOptions.readLanguageFirst}) has been read. The body runs
+   * after it. Absent when nothing is read first.
+   */
+  languageRead?: Promise<void>;
+}
 
 /** What {@link buildHookTextSurface} and {@link buildActionTextSurface} read their services through. */
 export interface HookTextOptions {
@@ -77,6 +89,20 @@ export interface HookTextOptions {
   /** Kernel service lookup — the `settings` and `i18n` services the organization's language is read from, at call time. */
   getService?: (name: string) => unknown;
   logger?: { warn?: (...args: any[]) => void };
+  /**
+   * [#45011] Read the organization's language now, once, for every text this
+   * invocation asks for, instead of at each question. For a body that may open a
+   * transaction ({@link mayOpenTransaction}): the transaction a body opens is not
+   * published to the engine's ambient store, so a settings read made while it is
+   * open asks the pool for a SECOND connection. SQLite has one, and on any pool
+   * as many bodies as it holds connections wait for each other for good.
+   */
+  readLanguageFirst?: boolean;
+}
+
+/** [#45011] Whether this body can open a transaction of its own: only one granted `api.transaction` can. */
+export function mayOpenTransaction(body: { language: string; capabilities?: readonly string[] }): boolean {
+  return body.capabilities?.includes('api.transaction') === true;
 }
 
 /**
@@ -139,13 +165,16 @@ function buildDeclaredTextSurface(
   organizationId: string | undefined,
   opts: HookTextOptions,
 ): HookTextSurface {
-  return async (key: string, params?: Record<string, unknown>): Promise<string> => {
+  const readLanguage = () => readOrganizationTextLocale(opts.getService, organizationId);
+  const readFirst = opts.readLanguageFirst && textsOf(declaration) ? readLanguage() : undefined;
+  const surface: HookTextSurface = async (key, params) => {
     const texts = textsOf(declaration);
     const entry = texts && Object.prototype.hasOwnProperty.call(texts, key) ? texts[key] : undefined;
     if (!entry || typeof entry.message !== 'string') {
       throw new SandboxError(owner.undeclaredAtRun(String(key), Object.keys(texts ?? {})));
     }
-    const locale = await readOrganizationTextLocale(opts.getService, organizationId);
+    // A read made first that failed is told here, to the author who asked.
+    const locale = await (readFirst ?? readLanguage());
     const translated = locale ? pickTranslatedText(owner, key, locale, opts.i18n, opts.logger) : undefined;
     const declared = Array.isArray(entry.params) ? entry.params : [];
     if (declared.length === 0) return translated ?? entry.message;
@@ -169,6 +198,8 @@ function buildDeclaredTextSurface(
     );
     return entry.message;
   };
+  if (readFirst) surface.languageRead = readFirst.then(() => undefined, () => undefined);
+  return surface;
 }
 
 /**

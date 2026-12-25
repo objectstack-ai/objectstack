@@ -133,6 +133,7 @@ export interface AuthoringGateHost {
     unknownGrantObjectSaveRefusal: ObjectStackProtocolImplementation['unknownGrantObjectSaveRefusal'];
     unknownPicklistBindingSaveRefusal: ObjectStackProtocolImplementation['unknownPicklistBindingSaveRefusal'];
     seedExternalIdSaveRefusal: ObjectStackProtocolImplementation['seedExternalIdSaveRefusal'];
+    summaryReadSaveRefusal: ObjectStackProtocolImplementation['summaryReadSaveRefusal'];
     /**
      * [ADR-0159 card ② items 5 and 7] The save door's two `form`-type
      * refusals ({@link formTypeWriteRefusal}: the package-less list over a
@@ -269,7 +270,7 @@ export function restoredBodyWriter(
 
 /** The body of `ObjectStackProtocolImplementation#refuseRestoredBodyTheSaveDoorRefuses`; the method's docblock there is its contract. */
 export async function refuseRestoredBodyTheSaveDoorRefuses(
-    this: Pick<AuthoringGateHost, 'anonymousElevatedFlowRefusal' | 'assertRuntimeAuthoringRules' | 'authoringChannel' | 'credentialChannelFor' | 'defaultRecordPageSaveRefusal' | 'externalBindingSaveRefusal' | 'getOverlayRepo' | 'permissionSetNameCollisionRefusal' | 'runAuthoringGate' | 'seedExternalIdSaveRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal'>,
+    this: Pick<AuthoringGateHost, 'anonymousElevatedFlowRefusal' | 'assertRuntimeAuthoringRules' | 'authoringChannel' | 'credentialChannelFor' | 'defaultRecordPageSaveRefusal' | 'externalBindingSaveRefusal' | 'getOverlayRepo' | 'permissionSetNameCollisionRefusal' | 'runAuthoringGate' | 'seedExternalIdSaveRefusal' | 'summaryReadSaveRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal'>,
     type: string,
     name: string,
     body: unknown,
@@ -294,6 +295,8 @@ export async function refuseRestoredBodyTheSaveDoorRefuses(
     if (grantRefusal) throw grantRefusal;
     const picklistRefusal = await this.unknownPicklistBindingSaveRefusal(type, body, name);
     if (picklistRefusal) throw picklistRefusal;
+    const summaryRefusal = await this.summaryReadSaveRefusal(type, body, name);
+    if (summaryRefusal) throw summaryRefusal;
     const seedKeyRefusal = await this.seedExternalIdSaveRefusal(type, body, name);
     if (seedKeyRefusal) throw seedKeyRefusal;
     const repo = this.getOverlayRepo();
@@ -771,7 +774,7 @@ export async function judgeRuntimeAuthoringRules(
     // only. `complete` only when the registry could list, so a host that
     // cannot states nothing and an unknown name is not judged.
     const readsAgentSkills = singular === 'agent';
-    const [restoredCredentialPaths, objects, permissions, books, datasets, flows, servedApps, toolActions, toolFlows, agentSkillRows] = await Promise.all([
+    const [restoredCredentialPaths, objects, permissions, books, datasets, flows, servedApps, toolActions, toolFlows, agentSkillRows, servedPositions] = await Promise.all([
         // [#20611] The host's half of the redaction context — positions
         // only, read from the row at rest; see the evt field.
         evt.restoredCredentialPaths?.(),
@@ -789,12 +792,13 @@ export async function judgeRuntimeAuthoringRules(
         // and this publish no longer pays a `sys_metadata` round trip for a
         // collection nothing would consult.
         //
-        // [#32666] The written package's live flows, on an OBJECT write only:
-        // the subjects `flow-update-readonly-field` judges against the object
-        // (RuntimeStackContext.flows). Every other write type pays nothing for
+        // [#32666] The written package's live flows, on an OBJECT write: the
+        // subjects `flow-update-readonly-field` judges against the object
+        // (RuntimeStackContext.flows); and on a PERMISSION-SET write, whose
+        // subjects `flow-decider-write-ungranted` judges against the set. Every other write type pays nothing for
         // it, and a flow write is handed none, so its findings stay positional.
         // Flows of other packages are out of scope (the ruling's own bound).
-        singular === 'object'
+        singular === 'object' || singular === 'permission'
             ? listCollection('flow', 'flows').then((all) => flowsOfWrittenPackage(all, evt.packageId))
             : undefined,
         // [#38649] The served apps, on a translation write only (see above).
@@ -812,6 +816,8 @@ export async function judgeRuntimeAuthoringRules(
             ? Promise.all([listCollection('skill', 'skills'), this.platformSkillRows?.() ?? []])
                 .then(([served, platform]) => [...served, ...platform])
             : undefined,
+        // The positions an approval names, on the two writes that read them.
+        singular === 'flow' || singular === 'permission' ? listCollection('position', 'positions') : undefined,
     ]);
     // [ADR-0150 D3] With the agent's package and the registry its closure is
     // read from, the rules judge each skill name by the rule the run resolves
@@ -1010,6 +1016,7 @@ export async function judgeRuntimeAuthoringRules(
         ...(pending !== undefined ? { pending } : {}),
         // [#38649] With them the translation rule judges the `apps` family.
         ...(servedApps !== undefined ? { servedApps } : {}),
+        ...(servedPositions !== undefined ? { servedPositions } : {}),
         ...(packageScope !== undefined ? { packageScope } : {}),
         orgWallEnforced: this.orgWallEnforced(),
         // [#21476] The posture IN FORCE, for the public-form intake

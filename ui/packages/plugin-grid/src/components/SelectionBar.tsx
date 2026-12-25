@@ -673,7 +673,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   return (
     <div
       ref={attachBar}
-      className="pointer-events-auto flex h-11 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-xl border border-border bg-popover pl-3 pr-1.5 text-popover-foreground shadow-lg dark:border-foreground/20 dark:shadow-black/60 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200"
+      className="pointer-events-auto flex h-11 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-xl border border-border bg-popover ps-3 pe-1.5 text-popover-foreground shadow-lg dark:border-foreground/20 dark:shadow-black/60 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200"
       role="region"
       aria-label={t('grid.bulkActions', { defaultValue: 'Bulk actions' })}
       data-testid="bulk-actions-bar"

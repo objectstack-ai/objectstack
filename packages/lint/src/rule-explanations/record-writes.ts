@@ -228,7 +228,7 @@ export const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanatio
   paragraphs: [
     'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
       'lists (none by default). The sandbox installs the `ctx.api` write leaves (`insert`, `update`, ' +
-      '`updateById`, `delete`) behind `api.write`, and a call the ' +
+      '`updateById`, `updateEach`, `delete`) behind `api.write`, and a call the ' +
       'body was not granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` ' +
       'every time it reaches the call, and nothing is written.',
     'The rule reads the body\'s source with comments, strings and template literals blanked, and finds ' +
@@ -350,8 +350,8 @@ export const BODY_UNRUNNABLE_WRITE_EXPLANATION: RuleExplanation = {
   rule: 'body-unrunnable-write',
   covers: 'which write methods a script can run',
   paragraphs: [
-    'On `ctx.api.object(NAME)` a script writes with `insert`, `update`, `updateById` and `delete`. It cannot run ' +
-      '`upsert`, `updateMany`, `deleteMany` or `deleteById`: a call throws and does nothing, whatever it is ' +
+    'On `ctx.api.object(NAME)` a script writes with `insert`, `update`, `updateById`, `updateEach` and `delete`. It ' +
+      'cannot run `upsert`, `updateMany`, `deleteMany` or `deleteById`: a call throws and does nothing, whatever it is ' +
       'given. An action fails on every use, and a hook, under its default `onError: \'abort\'`, fails the write that ' +
       'ran it. Granting `api.write` changes nothing.',
     'The method alone decides it, which is why the finding is an error. A body is reported once for each of the four ' +
@@ -362,6 +362,23 @@ export const BODY_UNRUNNABLE_WRITE_EXPLANATION: RuleExplanation = {
       'For `upsert`, read the record with `findOne({ where: { … } })`, which needs the `api.read` capability, then call ' +
       '`update({ id, … })` when there is one or `insert({ … })` when there is none, and declare the field you match on ' +
       '`unique: true` so that two runs at once cannot insert it twice.',
+  ],
+};
+
+export const HOOK_ASYNC_RESULT_WRITE_EXPLANATION: RuleExplanation = {
+  rule: 'hook-async-result-write',
+  covers: 'why an async hook cannot change the result',
+  paragraphs: [
+    'On an `after*` event a hook may change `ctx.result`: set or remove a key, drop a row, assign another list. What ' +
+      'it leaves there reaches the caller. An `async: true` hook is not waited for, so the answer has left by the ' +
+      'time the hook is done, and its change to `ctx.result` is not used. Nothing fails, and the hook\'s other work ' +
+      'still happens.',
+    'The body is read, never run. A change is recognised on `ctx.result` itself, on a name bound to it or to one of ' +
+      'its records, on the variable of a `for … of` over it, and on the parameter of a callback such as `forEach`. A ' +
+      'change made through a function the record is handed to is not seen here; the runtime logs one warning per hook ' +
+      'when a run did change the result.',
+    'To fix it, drop `async: true` when the hook is there to change the result. When it only does work beside the ' +
+      'answer, drop the change, and keep a value you compute in a variable of your own.',
   ],
 };
 

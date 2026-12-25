@@ -58,9 +58,11 @@ import { assertRecordCurrencyCodes, CURRENCY_CODE_REQUIRED_CODE, followParentCur
 import { assertUnitCodes, isUnitCodeRefusal, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes, UNIT_CODE_REQUIRED_CODE } from './validation/unit-code-membership.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
 import { isHomeAmountRefusal } from './home-amount-projection.js';
+import { treeParentGuard } from './tree-parent-cycle.js';
 import { isBaseQuantityRefusal, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, StaleUnitFactorError, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
 import { referencesCheckedBeforeRules } from './engine-referential-integrity.js';
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from './engine-update-dispatch.js';
+import { writeDataOwnKeys } from './write-payload-own-keys.js';
 import {
   droppedFieldEvents,
   insertStaticReadonlySubject,
@@ -217,10 +219,13 @@ export async function validate(
   // or a blank on a required field with a `defaultValue` would preview
   // `required` while the write takes the default. [#20309] Likewise a
   // numeric string on a number field is its number here, as on the write.
-  const submittedRows = normalizeNumericStringValues(
+  // A write reduces each row to its own columns (`writeDataOwnKeys`); the
+  // preview makes that same call here, so a dry run and the write judge one
+  // image of the row. An ordinary row is the same reference.
+  const submittedRows = writeDataOwnKeys(normalizeNumericStringValues(
     schemaForValidation,
     normalizeBlankTypedValues(schemaForValidation, Array.isArray(data) ? data : [data]),
-  );
+  ));
   // [#20805] THE WRITE'S DOORS, run here by the same functions and in the
   // write's order, so a dry run predicts what the write will do rather than
   // judging a payload the write never stores:
@@ -274,9 +279,14 @@ export async function validate(
   // leaves every row to the strip, exactly as before. ⛔ Nothing here reads
   // the posture or the context's organizations: the verdict is the wall's
   // own, read as a value.
-  const askWriteWall = async (asked: Record<string, unknown>[]) => {
+  //
+  // [#44848] The first ask hands over the caller's rows as sent too, so a row
+  // that names a field the caller may not write is refused with the write's
+  // refusal. `submittedRows`, for the reason the write-gate probe below is
+  // handed them: the middleware judges the keys the caller sent.
+  const askWriteWall = async (asked: Record<string, unknown>[], submitted?: Record<string, unknown>[]) => {
     if (!this._writeWallVerdict || asked.length === 0) return null;
-    const verdicts = await this._writeWallVerdict(object, mode, options?.context, asked);
+    const verdicts = await this._writeWallVerdict(object, mode, options?.context, asked, submitted);
     if (verdicts && verdicts.length !== asked.length) {
       throw new Error(
         `[ObjectQL] the write-wall verdict answered ${verdicts.length} verdict(s) for ` +
@@ -287,7 +297,7 @@ export async function validate(
   };
   const refusalIn = (verdict: WriteWallRowVerdict | undefined) =>
     verdict && verdict.admitted === false ? verdict : undefined;
-  const wallVerdicts = await askWriteWall(rows);
+  const wallVerdicts = await askWriteWall(rows, submittedRows as Record<string, unknown>[]);
   const wallRefusals = rows.map((_, i) => refusalIn(wallVerdicts?.[i]));
   const wallRefusalOf = (i: number) => wallRefusals[i];
   const wallJudgesOrganizationOf = (i: number): boolean => {
@@ -554,11 +564,15 @@ export async function validate(
   // the raw payload (defaults are resolved inside the executor, under it).
   // [#20805] Nor the stripped `rawRows`: the middleware runs BEFORE the
   // write's computed-field door, so it judges the caller's keys as sent.
+  // [#44848] Both the gate and the read take the rows not refused above: one
+  // refused row is no reason to leave the others unresolved, and nothing is
+  // read for it.
+  const notRefused = (_: unknown, i: number) => !wallRefusalOf(i);
   const mayWrite = this._writeGateProbe
-    ? await this._writeGateProbe(object, mode, options?.context, submittedRows).catch(() => false)
+    ? await this._writeGateProbe(object, mode, options?.context, submittedRows.filter(notRefused)).catch(() => false)
     : true;
   const previewRelatedForRow = mayWrite
-    ? await this.resolvePredicateRelated(schemaForValidation, judgedViews, options?.context)
+    ? await this.resolvePredicateRelated(schemaForValidation, judgedViews.filter(notRefused), options?.context)
     : () => undefined;
   // [#18783] The preview answers a `can`-gated option with the SAME map the
   // write would — resolved once for the whole set, like every posture input
@@ -588,6 +602,13 @@ export async function validate(
   const appMayFill = appMayFillBlanks(this, object, mode, options?.context);
   const declaredFields = ((schemaForValidation as { fields?: unknown } | undefined)?.fields ?? {}) as Record<string, unknown>;
 
+  // [#43730] The write's refusal of a `tree` parent that would put a record
+  // under itself, over the rows this preview accepted before it: a batch
+  // insert, or the by-id updates it stands for, run in this order.
+  const treeParents = mayWrite
+    ? treeParentGuard(schemaForValidation as any, (o, q) => this.find(o, q), options?.context, messages)
+    : undefined;
+
   // [#26684] Judged one row after another, as the write's validation loop
   // judges them: a row's admission (the reference check below) is awaited
   // before the next row reads what the earlier rows added.
@@ -614,8 +635,8 @@ export async function validate(
         message: `${field} has an invalid ${type} value: ${detail}`,
       });
     };
-    // [#25062] A row the tenant wall refuses is answered with the write's
-    // refusal, which the write gives before it validates anything.
+    // [#25062, #44848] A row the tenant wall or the field-write check refuses is
+    // answered with the write's refusal, given before it validates anything.
     const wallRefusal = wallRefusalOf(i);
     if (wallRefusal) {
       return {
@@ -768,11 +789,16 @@ export async function validate(
       // row's parent summary. ⛔ Behind the same write-gate probe as the
       // related read above: a caller the probe refuses learns nothing about
       // which ids exist.
-      const previewReferences = mode === 'insert' && mayWrite;
+      // An update with no stored row here is one the write answers "not found" to, or a predicate's.
+      const treeRow = mode === 'insert' ? { id: row?.id } : storedRows[i] ? { id: storedIds[i], stored: storedRows[i] } : undefined;
+      const checkReferences = async (): Promise<void> => {
+        if (mode === 'insert' && mayWrite) {
+          await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
+        }
+        if (treeRow) await treeParents?.judge(row, [treeRow]);
+      };
       const referencesFirst = referencesCheckedBeforeRules(options?.context);
-      if (previewReferences && referencesFirst) {
-        await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
-      }
+      if (referencesFirst) await checkReferences();
       // [#44465] Named limit: the rules answer their advisory hits only when
       // they refuse nothing, so a row reports none when the app may fill a blank
       // they judge: a `requiredWhen` field, or a `required` one its `visibleWhen` shows.
@@ -792,9 +818,8 @@ export async function validate(
         formulaValues: formulaValuesFor(schemaForValidation, options?.context, previewPermissionsFor(row)),
         timezone: options?.context?.timezone,
       })));
-      if (previewReferences && !referencesFirst) {
-        await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
-      }
+      if (!referencesFirst) await checkReferences();
+      if (treeRow) treeParents?.accept(treeRow.id, row);
     } catch (e) {
       if (e instanceof ValidationError) {
         return { valid: false, errors: e.fields.map((f) => ({ ...f })), warnings };

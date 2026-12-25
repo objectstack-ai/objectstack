@@ -93,6 +93,7 @@ import { withObjectUnitCode } from '@object-ui/core';
 import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Download, Rows2, Rows3, Rows4, AlignJustify, Loader2, Check } from 'lucide-react';
 import { useRowColor, rowTintClass } from './useRowColor';
 import { phoneCardTint } from './objectGridPhoneCardTint';
+import { ruleRowLook } from './objectGridRuleRow';
 import { GroupRow } from './GroupRow';
 import { resolveRowCrudAffordances, resolveRowRecordCrudAffordance } from './rowCrudAffordances';
 import { useRecordCrudVerdicts } from './hooks/useRecordCrudVerdicts';
@@ -112,6 +113,7 @@ import type { BulkActionDef } from '@object-ui/types';
 import { type ObjectGridColumnDraft, normalizeColumns } from './objectGridColumns';
 import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns } from './relatedColumns';
 import { rowRecordId } from './objectGridLinkCell';
+import { recordIsGone } from './objectGridRecordGone';
 import { pruneSelectionToRows } from './objectGridSelection';
 import { useGridTranslation } from './objectGridTranslations';
 import { inlineEditRuleRefusals, inlineRuleRefusalError } from './objectGridInlineRules';
@@ -128,6 +130,7 @@ import { useObjectGridGroupingDecisions } from './objectGridGroupingDecisions';
 import { useObjectGridRowLoad } from './objectGridRowLoad';
 import { useObjectGridGrouping } from './objectGridGrouping';
 import { hostedLoadOf, useHostedLoadReport, type ObjectGridHostedFetch } from './objectGridHostedFetch';
+import { useBulkDialogOpenReport, type ObjectGridBulkDialogHost } from './objectGridBulkDialogHost';
 import { temporalCellText } from './temporalCellFace';
 import { useObjectGridSummaries, declaredColumnSummaryKey } from './objectGridSummaries';
 import { SummaryCellPicker } from './objectGridSummaryPicker';
@@ -370,6 +373,14 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    * prop, never authored metadata.
    */
   hostedFetch?: ObjectGridHostedFetch;
+  /**
+   * [objectstack#44673] The host list draws its own panels in this grid's
+   * place: whether the bulk action dialog is open, so the host keeps the grid
+   * (and the result the dialog shows) until it closes, and whether the grid
+   * draws that dialog alone, over the host's panel. A RUNTIME prop, never
+   * authored metadata.
+   */
+  bulkDialogHost?: ObjectGridBulkDialogHost;
   /**
    * [objectui#8674] Narrow ONE row's generic Edit / Delete entries — the layer
    * that lets a host withhold an operation the record itself cannot accept.
@@ -1090,6 +1101,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   onResidentSummaryRowChange,
   onRowGroupsChange,
   hostedFetch,
+  bulkDialogHost,
 }) => {
   const [data, setData] = useState<any[]>([]);
   // objectstack#36290 — the field change-history card a cell's context menu
@@ -1193,6 +1205,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const [selectionResetKey, setSelectionResetKey] = useState(0);
   const [totalMatching, setTotalMatching] = useState<number | undefined>(undefined);
   const [activeBulkDef, setActiveBulkDef] = useState<BulkActionDef | null>(null);
+  useBulkDialogOpenReport(bulkDialogHost?.onOpenChange, !!activeBulkDef);
   const [activeBulkRows, setActiveBulkRows] = useState<any[]>([]);
   // Selected records the def's `visible` excluded (#3067) — shown in the
   // dialog so a run over fewer records than the user picked says so.
@@ -1675,9 +1688,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // would ask on every render. The commit question and the chip opener read
   // what this render holds through `latestCellHooks`.
   const gridEditable = schema.editable ?? false;
-  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord });
+  const isRecordGone = (row: any) => recordIsGone(dataSource, objectName, rowRecordId(row));
+  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord, isRecordGone });
   React.useLayoutEffect(() => {
-    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord };
+    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord, isRecordGone };
   });
   const opensReferencedRecords = !!openReferencedRecord;
   // The host's predicate scope for the cell gate's lock predicates, as the
@@ -1750,6 +1764,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           const { requiredPrompt: prompt, askStateMove: askMove } = latestCellHooks.current;
           return prompt.ask(row, columnKey, value, () => askMove(row, columnKey, value), startedOn);
         },
+        // objectstack#45197 — a refused edit the table keeps goes with its record.
+        isRecordGone: (row) => latestCellHooks.current.isRecordGone(row),
         // objectstack#36015 — a lookup cell's chip opens its record in place.
         ...(opensReferencedRecords
           ? {
@@ -2627,7 +2643,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     );
   }
 
-  if (loadError) {
+  // objectstack#44673 — nor does a read that failed after a bulk run take the
+  // open dialog's result away: this panel comes when the dialog closes.
+  if (loadError && !activeBulkDef) {
     return (
       <div className="p-3 sm:p-4 border border-red-300 bg-red-50 rounded-md">
         <h3 className="text-red-800 font-medium">{t('grid.errorLoading')}</h3>
@@ -4305,10 +4323,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // that verdict, which is what this adds.
     showAddRow: !!operations?.create && addRowGranted,
     onAddRecord: onAddRecord,
-    rowClassName: schema.rowColor || rowTint
-      ? (row: any, _idx: number) => rowTintClassOf(row)
+    rowClassName: schema.rowColor || rowTint || schema.conditionalFormatting?.length
+      ? (row: any, _idx: number) => ruleRowLook(rowTintClassOf(row), getRowStyle(row)).className
       : undefined,
-    rowStyle: schema.conditionalFormatting?.length ? (row: any, _idx: number) => getRowStyle(row) : undefined,
+    rowStyle: schema.conditionalFormatting?.length
+      ? (row: any, _idx: number) => ruleRowLook(undefined, getRowStyle(row)).style
+      : undefined,
     frozenColumns: declaredFrozenColumns,
     onSelectionChange: (rows: any[]) => {
       setSelectedRows(rows);
@@ -5122,7 +5142,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // keyed sibling of the layout, inside a top-level fragment, so React keeps
   // the one dialog (its step, its values, its result) when a run empties the
   // list or a phone is turned and the layout under it changes. The first-load
-  // face above draws no dialog and gives way while one is open.
+  // face and the load error above draw no dialog and give way while one is open.
   //
   // ⭐ objectui#9722: `dataSource` reaches this hand-off through a `!`, and
   // that non-null assertion is ALL that is erased here. It used to be an
@@ -5155,6 +5175,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       runAggregate={runBulkActionAggregate}
     />
   );
+
+  // objectstack#44673 — the host's panel stands in the grid's place.
+  if (bulkDialogHost?.dialogOnly) return <>{bulkDialog}</>;
 
   // A phone draws its own cards.
   const cardFace = useCardView;

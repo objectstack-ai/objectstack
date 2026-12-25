@@ -1,3 +1,4 @@
+import { quantityUnitReadField, type UnitBearingField } from '@object-ui/core';
 import type { LookupColumnDef } from '@object-ui/types';
 import { isSystemManagedField } from '@object-ui/types';
 import type { RecordPickerFilterColumn } from './RecordPickerDialog.js';
@@ -214,4 +215,21 @@ export function pickLookupRowFields(
     if (lookupRowFieldHeld(row?.[field], typeOf(field))) out.push(field);
   }
   return out;
+}
+
+/**
+ * {@link pickLookupRowFields} for the one-line option row, which says a unit
+ * once: a unit field is left out where a quantity shown beside it already names
+ * that unit, and the next candidate takes its place.
+ */
+export function pickLookupPreviewFields(
+  row: Record<string, unknown> | null | undefined,
+  candidates: readonly string[],
+  fieldOf: (field: string) => UnitBearingField | undefined,
+): string[] {
+  const typeOf = (field: string) => fieldOf(field)?.type;
+  const shown = pickLookupRowFields(row, candidates, typeOf);
+  const named = new Set(shown.map((field) => quantityUnitReadField(fieldOf(field))));
+  if (!shown.some((field) => named.has(field))) return shown;
+  return pickLookupRowFields(row, candidates.filter((field) => !named.has(field)), typeOf);
 }

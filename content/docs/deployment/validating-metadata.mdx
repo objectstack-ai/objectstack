@@ -165,6 +165,33 @@ Interpolated targets (`${…}`, `{…}`) are skipped — they resolve at render 
 Action names get no third-party softening: the runtime ships no built-in action
 names, so a name resolving nowhere is always an **error**.
 
+**The object a page shows.** A page, and each block on it, may show an object of
+the page's own package, of a package its manifest declares in `dependencies`, or
+of the platform. Any other object is reported at the key that names it (a stack
+that declares no object at all is not judged):
+
+| Where | The object… | Result |
+|---|---|---|
+| `os validate`, `os build`, `os lint` | is defined nowhere, and no declared dependency or plugin could define it | **error** `page-object-unknown` |
+| | belongs to another package of the same artifact, which the page's package does not declare | **warning** `page-object-outside-closure` |
+| | carries a platform prefix, but no known package registers it | **warning** `page-object-unknown` |
+| | may come from a declared dependency or a plugin the command does not load | **information**, not judged; `--strict` does not count it |
+| saving or publishing a page into a package | is outside those three | **refused** (`422`) `page-object-outside-closure`; a draft still saves |
+| | is held by no installed package, and is named by a related list or an entry of a reference rail on a record page | ✓ — the Console leaves that list out of a record page, so no other object the list names is checked. On any other page the list is refused |
+
+A rollback, a move into a package, a package copy and an unmanaged import check a
+page the same way as a save.
+
+To fix it, declare the package that defines the object in the `dependencies` of
+the page's own package, or show another object:
+
+```ts
+// the manifest of the package the page is saved into
+dependencies: { 'com.example.crm': '^1.0.0' }
+```
+
+While the object is wrong, the block's fields are not checked (next section).
+
 ### 5. Page components bound to fields that don't exist
 
 A page component's `properties` is an untyped bag, so the schema accepts a column,
@@ -645,12 +672,13 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Page variable declarations — each name once and never blank, a `defaultValue` of its declared type, a `source` naming a component the page holds | ✓ | ✓ | ✓ | ✓ᵖ |
 | JSX / React page source parses | ✓ | ✓ | ✓ | — |
 | Script action bodies compile in the runtime's wrapper — an L2 action's `body.source` that does not compile as the body of `(async (input, ctx) => { … })`, most often `const input = …` redeclaring a parameter; an object write runs it over its inline `actions[]`, so an object write cannot republish a refused body (`action-body-does-not-compile`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
-| Script action bodies hold the grant they call — an L2 action body that calls a `ctx.api` write (`insert`, `update`, `updateById` or `delete`) without `api.write` in its `body.capabilities`, which the sandbox refuses at every call (`action-body-write-capability-undeclared`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
+| Script action bodies hold the grant they call — an L2 action body that calls a `ctx.api` write (`insert`, `update`, `updateById`, `updateEach` or `delete`) without `api.write` in its `body.capabilities`, which the sandbox refuses at every call (`action-body-write-capability-undeclared`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
 | Seed record keys — a seed record key, or a seed `columns` key, that names no field of the dataset's object, no system column injected on it and none of `id` / `created_at` / `updated_at`; the engine's insert door refuses such a record and the seed load loads the rest (`seed-record-unknown-field`) | ✓ | ✓ | ✓ | ✓ˢ |
 | Seed record keys repeated — two seed records that write one row over each other on every load, in `upsert` or `update` datasets (`ignore`, the default mode, never writes a matched row and is not judged). In one dataset: a record whose `externalId` value (`name` when it names none) repeats an earlier record's; the seed load keeps the first. In two datasets of one object: two records with one key that set a column both name to different values. Each package is judged by its own run; two packages of a composed stack are judged once, over the whole stack in load order (a package after those it depends on, then `packages[]` order), and the error names both packages. The seed load refuses the later record too: between two packages, the value of the package earlier in the environment's load order stays. A masked column (`secret`, `password`) is judged only between two packages: both setting it on one key is refused without comparing the values, and the error names the column, never a value. The runtime door sees one seed item, so a clash with another dataset is left to the load (`seed-record-key-repeated`) | ✓ | ✓ | ✓ | ✓ˢ |
 | Script action bodies hold every other grant they call — an L2 action body (authored, or lowered by `os build` from a `target` function) that calls a member the sandbox gates behind a token other than `api.write` without that token in its `body.capabilities`: a `ctx.api.object(…)` read leaf (`api.read`), `ctx.api.transaction(…)` (`api.transaction`), `ctx.log.*` (`log`), `ctx.crypto.randomUUID()` (`crypto.uuid`), `ctx.email.send(…)` (`email.send`) or `ctx.activity.append(…)` (`activity.append`), each refused by the sandbox at every call (`action-body-capability-undeclared`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
 | Hook and job bodies compile in the runtime's wrapper — an L2 hook or job `body.source` that does not compile as the body of `(async (ctx) => { … })`, most often `const ctx = …` redeclaring the parameter or one name declared twice; no door publishes a job, so the publish column is the `hook` write alone (`hook-body-does-not-compile`, `job-body-does-not-compile`) | ✓ | ✓ | ✓ | ✓ʰ |
 | Hook bodies hold the grant they call — an L2 hook body (authored, or lowered by `os build` from a `handler`) that calls a member the sandbox gates without its token in `body.capabilities`: a `ctx.api.object(…)` read or write leaf, `ctx.api.transaction(…)`, `ctx.log.*`, `ctx.crypto.randomUUID()`, `ctx.activity.append(…)` or the related-record form `ctx.title(FIELD)`, each refused by the sandbox at every call; and any `ctx.email.send(…)`, which a hook body is never granted (`hook-body-capability-undeclared`) | ✓ | ✓ | ✓ | ✓ʰ |
+| Advisory: async hooks do not change the result — an `async: true` hook on an `after*` event whose L2 body (authored, or lowered by `os build` from a `handler`) changes `ctx.result`; the caller does not wait for the hook, so the change is not used (`hook-async-result-write`) | ✓ | ✓ | ✓ | — |
 | Bodies hand `update` its fields first — an L2 action or hook body whose `ctx.api.object(…).update(…)` carries fields in its second argument, `update(id, { stage })`, which the engine reads as options, so the call writes nothing; `update({ id, stage }, { note })`, which writes when `note` is null, is not reported; a path such as `ctx.recordId` is taken for a record id at its last name, and what it holds is not checked; the right forms are `update({ id, stage })` and `updateById(id, { stage })` (`body-update-fields-as-options`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒʰ |
 | Bodies give `delete` its options — an L2 action or hook body whose `ctx.api.object(…).delete(…)` can never delete, because its argument names no record: `delete(id)`, `delete(id, { … })`, `delete({ id })`, `delete([a, b])`, `delete()`, a key that is not an option and is never null, or a `where` with no `id` and no `multi: true`; a name or path spelled like a record id is taken for one unless the body puts something else there, and a path that ends in `id` or `_id` always is; the right forms are `delete({ where: { id } })` and, for a list, `delete({ where: { id: { $in: ids } }, multi: true })` (`body-delete-options-invalid`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒʰ |
 | Bodies write with a method a script can run — an L2 action or hook body that calls `upsert`, `updateMany`, `deleteMany` or `deleteById` on `ctx.api.object(…)`, each of which throws at every call and does nothing; the right forms are `update({ … }, { where, multi: true })`, `delete({ where, multi: true })`, `delete({ where: { id } })`, and for `upsert` a `findOne`, then `update` or `insert`, with the field you match on declared `unique: true` (`body-unrunnable-write`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒʰ |
@@ -977,19 +1005,21 @@ dataset's dimensions name is refused there just as it is on a dataset inside the
 closure. No other write type keeps it, so a flow or a list view never
 reaches an outside object through a dataset.
 That changes what a rule can **resolve**, never which rules run, and nothing at
-this door walks `packages[]`. Two rules are told the closure is in force. A flow
-whose trigger object is outside it is refused with `flow-trigger-unknown-object`
-instead of advised, as is a flow with a start input declared a record of
-an object outside it, with `flow-input-unknown-object`, and a list
-view bound to an object outside it is refused with
+this door walks `packages[]`. The rules that judge a binding are told the closure
+is in force. A flow whose trigger object is outside it is refused with
+`flow-trigger-unknown-object` instead of advised, as is a flow with a start input
+declared a record of an object outside it, with `flow-input-unknown-object`. A
+list view bound to an object outside it is refused with
 `list-view-object-outside-closure` instead of having its field references
-skipped. With no closure in force — a write that names no package —
-the context is the whole collection the deployment serves, so the same rule
-refuses a list view bound to an object that exists nowhere in it with
-`list-view-object-unknown`; the three CLI doors keep skipping such a
-binding, because there it may be a dependency package's object. So "runs per
-package" names one thing at the three
-CLI doors and another one here, and the `runtime publish` column says neither.
+skipped, and so is a page, or a block on it, with
+`page-object-outside-closure` (section 4 names its one exception). With no closure
+in force — a write that names no package — the context is the whole collection the
+deployment serves, so the same rules refuse a list view or a page bound to an
+object that exists nowhere in it with `list-view-object-unknown` and
+`page-object-unknown`. The three CLI doors keep skipping such a list view, because
+there the object may be a dependency package's, and judge such a page as section 4
+says. So "runs per package" names one thing at the three CLI doors and another one
+here, and the `runtime publish` column says neither.
 
 A clean run walks the registry and reports timing:
 
@@ -1000,7 +1030,7 @@ A clean run walks the registry and reports timing:
   Config: /path/to/support-desk/objectstack.config.ts
   Load time: 21ms
   → Validating against ObjectStack Protocol...
-  → Running author-time rules (104)...
+  → Running author-time rules (105)...
   → Checking that every required capability has a provider installable in this edition...
   → Checking package docs (ADR-0046)...
 

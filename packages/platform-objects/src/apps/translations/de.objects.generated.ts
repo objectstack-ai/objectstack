@@ -1292,7 +1292,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Art",
-        help: "Nur zur Gruppierung und für Berichte; ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
+        help: "Zur Gruppierung und für Berichte. Bei einer Einheit der Art „Unternehmen“ enthält das Formular auch das Unternehmensprofil: Firmenname, Steuernummer, Adresse, Bankkonto und Logo. Die Art ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
         options: {
           company: "Unternehmen",
           division: "Sparte",
@@ -1304,6 +1304,30 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "Standort",
         help: "Provinz bzw. Bundesland und Stadt, in der sich diese Einheit befindet, z. B. 浙江省绍兴市. Der KI-Assistent beantwortet damit Richtlinien, die je nach Ort unterschiedlich sind, etwa Reisekostenpauschalen innerhalb und außerhalb der Provinz. Leer lassen, um den Standort der übergeordneten Einheit zu verwenden. Der Wert wird einmal pro Unterhaltung gelesen; eine Änderung gilt ab der nächsten Unterhaltung."
+      },
+      legal_name: {
+        label: "Firmenname",
+        help: "Eingetragener vollständiger Name des Unternehmens, wie er auf Verträgen und Rechnungen gedruckt wird."
+      },
+      tax_id: {
+        label: "Steuernummer",
+        help: "Steuer- oder USt-IdNr. des Unternehmens, wie sie auf Rechnungen gedruckt wird."
+      },
+      registered_address: {
+        label: "Eingetragene Adresse",
+        help: "Eingetragene Adresse des Unternehmens, so geschrieben, wie sie gedruckt werden soll."
+      },
+      bank_name: {
+        label: "Bank",
+        help: "Bank und Filiale, bei der das Empfangskonto des Unternehmens geführt wird."
+      },
+      bank_account: {
+        label: "Bankkonto",
+        help: "Konto, auf das Kunden einzahlen. Standardmäßig können es alle internen Mitglieder sehen und nur Administratoren ändern."
+      },
+      logo: {
+        label: "Logo",
+        help: "Logo, das auf den Dokumenten des Unternehmens gedruckt wird."
       },
       parent_business_unit_id: {
         label: "Übergeordnete Geschäftseinheit",
@@ -1398,7 +1422,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Primäre Zuordnung",
-        help: "Wenn der Benutzer mehreren Geschäftseinheiten angehört, kennzeichnet dies die maßgebliche für Berichte."
+        help: "Die Haupt-Geschäftseinheit der Person; jede Person hat höchstens eine je Organisation. Die erste Geschäftseinheit, der eine Person dort beitritt, ist die Haupteinheit. Wird sie hier eingeschaltet, wird sie bei den anderen Geschäftseinheiten der Person in dieser Organisation ausgeschaltet."
       },
       effective_from: {
         label: "Gültig ab",
@@ -4985,6 +5009,37 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "Übernommen am",
         help: "Wann der Seed-Loader den Schlüssel in dieser Organisation zum ersten Mal erfasst hat."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Speicherbeleg",
+    pluralLabel: "Speicherbelege",
+    description: "Ob ein Speichervorgang übernommen wurde, eine Zeile je Vorgang: Ein erneut unter demselben Schlüssel gesendeter Vorgang wird daraus beantwortet und nicht doppelt gespeichert. Der Benutzer im Schlüssel ist der, unter dessen Rechten geschrieben wird: der Inhaber eines API-Schlüssels oder die Person, für die ein Agent handelt.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Mit einem Schlüssel des Aufrufers: Hashwert aus Organisation, Benutzer und diesem Schlüssel. Sonst eine zufällige ID."
+      },
+      state: {
+        label: "Zustand",
+        help: "Ob der Vorgang gespeichert wurde.",
+        options: {
+          done: "Gespeichert",
+          void: "Nicht gespeichert"
+        }
+      },
+      fingerprint: {
+        label: "Fingerabdruck",
+        help: "Hashwert des gesendeten Inhalts. Derselbe Schlüssel mit anderem Inhalt wird abgelehnt."
+      },
+      result: {
+        label: "Ergebnis",
+        help: "Die geschriebenen Datensätze nach Objekt, ID und Aktion als JSON. Keine Feldwerte."
+      },
+      created_at: {
+        label: "Erstellt am",
+        help: "Wann diese Zeile geschrieben wurde."
       }
     }
   },

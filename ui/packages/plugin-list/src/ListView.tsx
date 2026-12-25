@@ -101,6 +101,7 @@ import {
   LIST_VIEW_DEFAULT_PAGE_SIZE,
   normalizeFilterOperator,
   platformProvisionsStorage,
+  referenceTargetOf,
   resolveI18nLabel as resolveInlineI18nLabel,
   resolveInjectedSystemColumns,
   resolveSearchFieldResolution,
@@ -109,7 +110,7 @@ import {
 } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
-import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices, type RelatedColumnFace } from '@object-ui/plugin-grid';
+import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices, type ObjectGridComponentProps, type RelatedColumnFace } from '@object-ui/plugin-grid';
 import { useGroupedGridLoad, type GroupedGridHostedFetch } from './groupedGridLoad';
 
 /**
@@ -2339,6 +2340,17 @@ export interface ConditionCandidateField {
   currencyField?: string;
 }
 
+/** The object a field points at; `undefined` when it names none that can be read. */
+function referenceTargetNamed(def: unknown): string | undefined {
+  try {
+    return referenceTargetOf(def);
+  } catch {
+    // The spec's reader throws on a `reference` that is not a name. One such
+    // field must not take the whole list down: its chip keeps the id.
+    return undefined;
+  }
+}
+
 /**
  * The fields an object definition offers the condition controls, in the
  * definition's own order: the base set both pickers narrow (see
@@ -2359,13 +2371,11 @@ export function conditionCandidatesOf(
     // offers a multi-value field only the operators the server takes.
     multiple: field.multiple === true,
     options: options(key, field.options),
-    // ⚠️ objectui#6837 half 2: the READ narrows to `reference` (the only
-    // spelling the protocol declares — `FieldSchema` refuses `reference_to`
-    // by name). The EMITTED key is unchanged: it is what this emit's TARGET
-    // contract declares, and renaming it would be a separate change.
-    // Target contract here: this file's own local filter-field descriptor,
-    // which spells it camelCase `referenceTo`.
-    referenceTo: field.reference,
+    // The target by the spec's own rule, as the value picker and the server's
+    // `expand` read it: the object `reference` names, and `sys_user` for a
+    // `user` field, whose type fixes it, so the definition may leave it out.
+    // `referenceTo` is this descriptor's own spelling.
+    referenceTo: referenceTargetNamed(field),
     // objectui#10545 — the display field is read in the DECLARED spelling
     // and only in it. `FieldSchema` declares `displayField`; it refuses
     // `display_field` and `reference_field` with `unrecognized_keys`. This is
@@ -4252,6 +4262,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // grid's own answer, told through `hostedFetch` below, is what the empty
   // state, the error panel and the busy marks here are drawn from.
   const groupedGridLoad = useGroupedGridLoad(gridOwnsGroupedFetch, () => setLoading(true));
+  // objectstack#44673 — the grid's bulk action dialog is open. A panel drawn in
+  // the grid's place keeps the grid beside it, drawing that dialog alone, so
+  // the run's result stays until the person closes it.
+  const [bulkDialogOpen, setBulkDialogOpen] = React.useState(false);
   // A read is in flight for what this list shows, whichever side sent it.
   const listBusy = loading || groupedGridLoad.busy;
 
@@ -4834,8 +4848,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // list not showing the code drew the amount with no symbol. Through
           // the speculative gate: a declared field this user may read. A parent
           // path's `master_detail` arrives with the expand roots above.
-          for (const read of shownRecordCurrencyReads(schema.columns, objectDef?.fields)) {
-            if (!read.expand) addSpeculative(read.field);
+          // The amount a board totals on each lane (`summarizeField`) reads its
+          // cards' codes too, whether or not a card shows it (objectstack#44733).
+          const laneTotalled = [schema.kanban?.summarizeField];
+          for (const columns of [schema.columns, laneTotalled]) {
+            for (const read of shownRecordCurrencyReads(columns, objectDef?.fields)) {
+              if (!read.expand) addSpeculative(read.field);
+            }
           }
 
           // [ADR-0158] A shown quantity's unit: a `record`-mode quantity's code
@@ -4843,8 +4862,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // decimal places (`useQuantityUnit` reads both off the row). The
           // code field through the speculative gate; `organization_id` is a
           // platform column every object carries but none declares.
-          // A board draws its own card fields, which the columns need not name.
-          for (const columns of [schema.columns, schema.kanban?.columns]) {
+          // A board draws its own card fields, which the columns need not name,
+          // and totals a quantity its cards need not show.
+          for (const columns of [schema.columns, schema.kanban?.columns, laneTotalled]) {
             for (const f of shownQuantityUnitReads(columns, objectDef?.fields)) addPredicateField(f);
           }
 
@@ -8475,6 +8495,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     [displayOffered],
   );
 
+  // What stands in the view's place: the load error, the loading face or the
+  // empty state, first match wins.
+  const drawsLoadError = !!loadError && data.length === 0;
+  const drawsLoading = loading && data.length === 0 && !calendarWindowed;
+  const drawsEmptyState = gridOwnsGroupedFetch
+    // objectstack#42687 — this component holds no rows of a grouped grid:
+    // the list is empty when the grid says its query matched nothing.
+    ? groupedGridLoad.empty
+    : !loading && data.length === 0 && (currentView === 'grid' || currentView === 'gallery' || currentView === 'tree');
+  const drawsPanel = groupingNeedsHeaderQuery || drawsLoadError || drawsLoading || drawsEmptyState;
+
   return (
     <OwnWritesContext.Provider value={ownWrites}>
     <OpenRowEditsContext.Provider value={rowEdits}>
@@ -9372,7 +9403,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             title={t('list.loadErrorTitle')}
             message={t('grid.grouping.needsHeaderQuery')}
           />
-        ) : loadError && data.length === 0 ? (
+        ) : drawsLoadError ? (
           <DataErrorState
             // This panel IS the load failure, and since objectui#7143 it is
             // rendered by the component named for that — `DataErrorState` —
@@ -9454,7 +9485,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               </Button>
             )}
           </DataErrorState>
-        ) : loading && data.length === 0 && !calendarWindowed ? (
+        ) : drawsLoading ? (
           // [objectui#12081] Not over a windowed calendar: the calendar holds
           // the date it shows, and this panel would unmount it, so a refetch
           // after moving to an empty month would reopen it on today. It draws
@@ -9462,11 +9493,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // objectstack#39927 — the first load in the grid draws the route
           // skeleton's table rows in place; see `ListLoadingState`.
           <ListLoadingState firstLoad={firstLoad} view={currentView} label={t('list.loading')} />
-        ) : (gridOwnsGroupedFetch
-          // objectstack#42687 — this component holds no rows of a grouped grid:
-          // the list is empty when the grid says its query matched nothing.
-          ? groupedGridLoad.empty
-          : !loading && data.length === 0 && (currentView === 'grid' || currentView === 'gallery' || currentView === 'tree')) ? (
+        ) : drawsEmptyState ? (
           // objectui#12217 — the gallery draws the grid's empty state, through
           // the one shared component: the authored `emptyState`, resolved
           // against the display locale, otherwise the localized `list.*` copy.
@@ -9546,7 +9573,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             t={t}
             displayLocale={displayLocale}
           />
-        ) : compactPosture ? (
+        ) : null}
+        {/* objectstack#44673 — the view, unless a panel stands in its place. A
+            grid whose bulk action dialog is open stays beside the panel. */}
+        {drawsPanel && !bulkDialogOpen ? null : compactPosture ? (
           // objectui#12703 — the compact posture's rows, in place of the grid:
           // no row-number column, no header row, no pager.
           <ListViewCompactRows
@@ -9631,7 +9661,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                     reloadKey: `${refreshKey}:${String(schema.refreshTrigger ?? '')}`,
                     onLoadChange: (load) => {
                       groupedGridLoad.report(load.status);
-                      if (load.status === 'failed') showLoadFailure(load.error);
+                      // A grid kept beside the panel (objectstack#44673) tells
+                      // its failure after every render: it is shown once, and
+                      // goes when the grid has an answer.
+                      if (load.status === 'failed') {
+                        if (!loadError) showLoadFailure(load.error);
+                      } else if (loadError && (load.status === 'ready' || load.status === 'empty')) {
+                        setLoadError(null);
+                      }
                     },
                   } satisfies GroupedGridHostedFetch,
                 }
@@ -9664,6 +9701,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               // objectstack#36370 — the lane header's 「⋯」 and 「+」, on the
               // board's host channel (a React prop, never a node key).
               ? { laneMenu: boardLaneMenu }
+              : {})}
+            {...(viewComponentSchema.type === 'object-grid'
+              // objectstack#44673 — on the grid's host channel (a React prop,
+              // never a node key).
+              ? { bulkDialogHost: { onOpenChange: setBulkDialogOpen, dialogOnly: drawsPanel } satisfies ObjectGridComponentProps['bulkDialogHost'] }
               : {})}
             {...(viewComponentSchema.type === 'object-grid' && rowAdornment
               // objectui#13330 — the host's node beside each row's title, on

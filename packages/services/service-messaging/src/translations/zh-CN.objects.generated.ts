@@ -126,7 +126,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "投递 ID"
       },
       display_title: {
-        label: "Title",
+        label: "标题",
         help: "记录标题:投递通道及其所针对的人员;接收方不是用户时为该地址(读取时计算)"
       },
       notification_id: {
@@ -218,7 +218,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "偏好 ID"
       },
       display_title: {
-        label: "Title",
+        label: "标题",
         help: "记录标题:此开关适用的人员(或 All users)、主题和通道(读取时计算)"
       },
       user_id: {
@@ -383,7 +383,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       headers_json: {
         label: "请求头 JSON",
-        help: "Authored request headers for this delivery — the ordinary place a credential goes, so never returned on the generic data path. The dispatcher recovers it through the engine's privileged accessor on the claim path."
+        help: "为本次投递编写的请求头——凭据通常就放在这里，因此通用数据路径从不返回它。分发器在认领路径上通过引擎的特权访问器取回它。"
       },
       signature: {
         label: "HMAC 签名",
@@ -434,7 +434,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "错误",
-        help: "Why this row is not a delivered callout: the last transport error, or — on a row with 0 attempts — why the delivery could never be prepared."
+        help: "此行为何不是一次已送达的调用：最后一次传输错误；或者，对于尝试次数为 0 的行，投递为何始终无法准备好。"
       },
       record_change_chain: {
         label: "记录变更链",
@@ -492,7 +492,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         options: {
           ios: "iOS",
           android: "Android",
-          web: "Web"
+          web: "网页"
         }
       },
       app_id: {

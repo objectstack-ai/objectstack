@@ -1292,7 +1292,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "種別",
-        help: "分類ヒント — グラフのセマンティクスを変更しません。",
+        help: "分類とレポートに使います。種別が「会社」のユニットでは、フォームに会社情報（正式名称、税務番号、登記住所、銀行口座番号、ロゴ）も入力できます。種別を変えても、組織内でのユニットの位置や対象となるメンバーは変わりません。",
         options: {
           company: "会社",
           division: "事業部",
@@ -1304,6 +1304,30 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "所在地",
         help: "このユニットの所在地（都道府県・省と市）。例：浙江省绍兴市。AI アシスタントは、県内・県外で金額が異なる出張手当など、場所によって異なる規程に答えるときに使います。空欄の場合は上位ユニットの所在地を使います。会話ごとに一度だけ読み込まれるため、変更は次の会話から反映されます。"
+      },
+      legal_name: {
+        label: "正式名称",
+        help: "会社の登記上の正式名称です。契約書と請求書に印刷されます。"
+      },
+      tax_id: {
+        label: "税務番号",
+        help: "会社の税務番号または VAT 番号です。請求書に印刷されます。"
+      },
+      registered_address: {
+        label: "登記住所",
+        help: "会社の登記住所です。印刷する形のまま入力してください。"
+      },
+      bank_name: {
+        label: "銀行",
+        help: "会社の入金口座がある銀行と支店です。"
+      },
+      bank_account: {
+        label: "銀行口座番号",
+        help: "顧客の振込先口座です。既定では、内部メンバー全員が閲覧でき、変更できるのは管理者だけです。"
+      },
+      logo: {
+        label: "ロゴ",
+        help: "会社の書類に印刷されるロゴです。"
       },
       parent_business_unit_id: {
         label: "親ビジネスユニット",
@@ -1398,7 +1422,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主要割り当て",
-        help: "ユーザーが複数のビジネスユニットに所属する場合、レポーティングの正規ビジネスユニットをマークします。"
+        help: "この人の主となるビジネスユニットです。1 つの組織につき 1 人最大 1 つです。その組織で最初に所属したビジネスユニットが主になります。ここでオンにすると、同じ組織にあるこの人のほかのビジネスユニットではオフになります。"
       },
       effective_from: {
         label: "有効開始日",
@@ -4985,6 +5009,37 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "投入日時",
         help: "シードローダーがこの組織でこのキーを最初に記録した日時。"
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "保存の受領記録",
+    pluralLabel: "保存の受領記録",
+    description: "保存が格納されたかどうかを、保存ごとに 1 行で示します。同じキーで再送された保存はこの行から応答され、二重に格納されません。キーに含まれるユーザーは書き込みの認可対象となるユーザーです。API キーならその所有者、エージェントなら代理される本人です。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "呼び出し元のキーがある場合：組織、ユーザー、そのキーのハッシュ値。ない場合はランダムな ID。"
+      },
+      state: {
+        label: "状態",
+        help: "保存が格納されたかどうか。",
+        options: {
+          done: "格納済み",
+          void: "未格納"
+        }
+      },
+      fingerprint: {
+        label: "フィンガープリント",
+        help: "送信内容のハッシュ値。同じキーで内容が異なる場合は拒否されます。"
+      },
+      result: {
+        label: "結果",
+        help: "保存で書き込まれたレコード。オブジェクト、ID、操作を JSON で示し、項目の値は含みません。"
+      },
+      created_at: {
+        label: "作成日時",
+        help: "この行が書き込まれた日時。"
       }
     }
   },

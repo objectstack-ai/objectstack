@@ -104,6 +104,26 @@ export interface DriverIncrementChange {
   where?: DriverQuery['where'];
 }
 
+/** One record a save has written: which one, and what was done to it. No field values. */
+export interface StoredSaveRecord {
+  object: string;
+  id: string;
+  action: string;
+}
+
+/**
+ * [ADR-0119 D4] What a save that may be sent twice hands to
+ * {@link IDataDriver.beginShortTransaction}.
+ */
+export interface SaveReceipt {
+  /** Stands for the caller's key. Two saves with the same `id` are one save. */
+  id: string;
+  /** Stands for the content. The same `id` with another fingerprint is refused. */
+  fingerprint: string;
+  /** Read just before COMMIT, for the answer to a save that comes again. */
+  records?(): readonly StoredSaveRecord[];
+}
+
 /**
  * IDataDriver - Comprehensive Database Driver Interface
  * 
@@ -491,9 +511,17 @@ export interface IDataDriver {
    *  - refuses every later statement of one that has ended, and never sends it
    *    outside the transaction;
    *  - answers a COMMIT whose outcome it does not know with the code
-   *    `ERR_TRANSACTION_OUTCOME_UNKNOWN`, never as rolled back.
+   *    `ERR_TRANSACTION_OUTCOME_UNKNOWN`, never as rolled back;
+   *  - with a `receipt`, stores one save per `receipt.id`. When it is stored
+   *    already, this call throws and nothing runs: an error that carries the
+   *    stored records in `storedSaveRecords`, or `ERR_IDEMPOTENCY_KEY_REUSED`
+   *    when the content differs. `commit` throws the same, with this save rolled
+   *    back, when its own COMMIT was lost and another save took the key meanwhile;
+   *  - when it ended by itself, says why in the handle's `endedEarly`, an
+   *    `Error`. The engine answers the save with that, and not with what a
+   *    check inside made of a read that was refused.
    */
-  beginShortTransaction?(options?: { maxWaitMs?: number }): Promise<unknown>;
+  beginShortTransaction?(options?: { maxWaitMs?: number; receipt?: SaveReceipt }): Promise<unknown>;
 
   /** Commit the transaction */
   commit(transaction: unknown): Promise<void>;
