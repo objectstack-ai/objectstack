@@ -300,6 +300,15 @@ const CALLERS: Record<string, Classification> = {
       "each target the decision before the engine reads it: the data door's `refuseUnservedRelationTarget`, the MCP " +
       "stdio data bridge's `enforceRelationTargetExposure` and the runtime `callData`'s `refuseUnservedRelationTargets`",
   },
+  // [#44290] Whether the entries of an `updateEach` may be read together.
+  'packages/objectql/src/engine-update-each.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      '`updateEach` asks whether a field refers to the object being updated, and whether an entry\'s condition reads a ' +
+      'referenced record, only to choose between one shared read and a run for each entry; it reads no record of the ' +
+      'target and serves nothing of it. A condition on a referenced record is lowered by the update itself ' +
+      '(`relation-filter-lowering.ts`), as for a single call',
+  },
   // [#37308] A knowledge search's record scope (ADR-0161 K8, item 17).
   'packages/services/service-knowledge/src/knowledge-search-scope.ts': {
     kind: 'not-a-served-read',

@@ -168,6 +168,8 @@
     "EngineSchemaRegistryView (interface)",
     "EngineTransactionInfo (interface)",
     "EngineTransactionOptions (interface)",
+    "EngineUpdateEachEntry (interface)",
+    "EngineUpdateEachResult (interface)",
     "ExplainAccessRequest (interface)",
     "ExplainOperationsRequest (interface)",
     "FIELD_FILE_SERVICE (const)",

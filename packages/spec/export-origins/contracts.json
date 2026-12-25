@@ -168,6 +168,8 @@
     "EngineSchemaRegistryView": "src/contracts/objectql-engine.ts#EngineSchemaRegistryView (interface)",
     "EngineTransactionInfo": "src/contracts/objectql-engine.ts#EngineTransactionInfo (interface)",
     "EngineTransactionOptions": "src/contracts/objectql-engine.ts#EngineTransactionOptions (interface)",
+    "EngineUpdateEachEntry": "src/contracts/data-engine.ts#EngineUpdateEachEntry (interface)",
+    "EngineUpdateEachResult": "src/contracts/data-engine.ts#EngineUpdateEachResult (interface)",
     "ExplainAccessRequest": "src/contracts/security-service.ts#ExplainAccessRequest (interface)",
     "ExplainOperationsRequest": "src/contracts/security-service.ts#ExplainOperationsRequest (interface)",
     "FIELD_FILE_SERVICE": "src/contracts/storage-service.ts#FIELD_FILE_SERVICE (const)",

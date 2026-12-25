@@ -85,6 +85,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:body-regexp-pattern-refused': ['actions', 'objects', 'hooks', 'jobs'],
   '19:body-table-currency-total-needs-sum-roll-up': ['objects', 'objectExtensions'],
   '19:body-unrunnable-writes-refused': ['hooks', 'actions', 'objects'],
+  '19:body-update-each-write-refused': ['hooks', 'actions', 'objects', 'jobs'],
   '19:body-update-fields-as-options-refused': ['hooks', 'actions', 'objects'],
   '19:book-audience-two-gates-and-catch-all-claim-refused': ['books'],
   '19:book-include-question-mark-refused': ['books'],

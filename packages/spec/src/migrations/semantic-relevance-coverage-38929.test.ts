@@ -368,6 +368,7 @@ const ACTION_BODY = [
   'body-delete-options-invalid-refused',
   'body-regexp-pattern-refused',
   'body-unrunnable-writes-refused',
+  'body-update-each-write-refused',
   'body-update-fields-as-options-refused',
   'hook-action-body-system-identity-assignment-update-by-id-refused',
   'hook-and-action-bodies-calling-an-ungranted-gate-refused',
@@ -510,6 +511,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'body-delete-options-invalid-refused',
       'body-regexp-pattern-refused',
       'body-unrunnable-writes-refused',
+      'body-update-each-write-refused',
       'body-update-fields-as-options-refused',
       'flow-hook-condition-stamped-column-null-guard-at-build',
       'hook-action-body-system-identity-assignment-update-by-id-refused',
@@ -540,7 +542,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'jobs[]',
     stack: { jobs: [{ name: 'j' }] },
-    entries: ['system-work-names-the-organization-day', 'body-regexp-pattern-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
+    entries: ['system-work-names-the-organization-day', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
   },
   {
     site: 'flows[]',

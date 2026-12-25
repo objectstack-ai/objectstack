@@ -28,7 +28,7 @@ import { QuickJSScriptRunner } from './sandbox/quickjs-runner.js';
 
 const FAMILY = [...STORED_METADATA_BODY_OBJECTS];
 const ORDINARY = 'boundary_note';
-const WRITE_VERBS = ['insert', 'create', 'update', 'updateById', 'upsert', 'delete', 'deleteById', 'updateMany', 'deleteMany'];
+const WRITE_VERBS = ['insert', 'create', 'update', 'updateById', 'updateEach', 'upsert', 'delete', 'deleteById', 'updateMany', 'deleteMany'];
 const READ_VERBS = ['find', 'findOne', 'count', 'aggregate'];
 
 /** A scoped-API double that counts `<object>.<verb>` calls and answers neutral values. */
@@ -44,6 +44,7 @@ function countingApi(calls: string[] = []): any {
             async create() { record('create'); return { id: 'n1' }; },
             async update(data?: any, opts?: any) { assertEngineUpdateDispatch(data, opts); record('update'); return 1; },
             async updateById() { record('updateById'); return { id: 'n1' }; },
+            async updateEach() { record('updateEach'); return { changed: 0, unchanged: [] }; },
             async upsert() { record('upsert'); return { id: 'n1' }; },
             async delete(opts?: any) { assertEngineDeleteDispatch(opts); record('delete'); return 1; },
             async deleteById() { record('deleteById'); return true; },
