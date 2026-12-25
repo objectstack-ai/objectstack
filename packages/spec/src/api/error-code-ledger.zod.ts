@@ -2071,6 +2071,17 @@ export const ERROR_CODE_LEDGER = {
     'ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED',
   ],
   '@objectstack/driver-turso': [
+    // [#44542] What a short transaction on a remote database answers when it
+    // did not go through (ADR-0119 D4; `RemoteUnitError`, `remote-unit.ts`).
+    // The first three are 409 and nothing was stored, so the same save can be
+    // sent again (a call that comes after the commit is refused as ended too,
+    // and says so); the last is 500, and the save may be stored. Never 404, 405
+    // or 501: a client reads those as "no transactions here" and saves the
+    // records one by one.
+    'ERR_TRANSACTION_BUSY',
+    'ERR_TRANSACTION_TIME_LIMIT',
+    'ERR_TRANSACTION_ENDED',
+    'ERR_TRANSACTION_OUTCOME_UNKNOWN',
     // [#14287] Provenance for the Turso REMOTE transport's unsafe-identifier
     // refusal. Identifiers are INLINED into that transport's SQL (SQLite
     // cannot bind one), so `object`, `field`, the `groupBy` output key, DDL

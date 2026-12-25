@@ -477,6 +477,24 @@ export interface IDataDriver {
    */
   beginTransaction(options?: { isolationLevel?: string }): Promise<unknown>;
 
+  /**
+   * [ADR-0119 D4] Open a short write transaction for ONE save, on a transport
+   * that has no ordinary one. `commit` and `rollback` end it, and the handle
+   * travels in `options.transaction` like any other.
+   *
+   * Called only where `supports.shortTransactions` is set
+   * (`driverSupportsShortTransactions()`). A driver that implements it:
+   *
+   *  - ends the transaction by itself after a few seconds, because every other
+   *    write to the database waits meanwhile;
+   *  - gives up when the database was not free within `maxWaitMs`;
+   *  - refuses every later statement of one that has ended, and never sends it
+   *    outside the transaction;
+   *  - answers a COMMIT whose outcome it does not know with the code
+   *    `ERR_TRANSACTION_OUTCOME_UNKNOWN`, never as rolled back.
+   */
+  beginShortTransaction?(options?: { maxWaitMs?: number }): Promise<unknown>;
+
   /** Commit the transaction */
   commit(transaction: unknown): Promise<void>;
 
