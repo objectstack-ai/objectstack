@@ -232,6 +232,7 @@ const zhHant = {
     submitFailed: '儲存失敗，請重試。',
     environmentStarting: '系統正在喚醒，這次儲存沒有提交。你填寫的內容都還在，請稍後再點「{{button}}」。',
     environmentStartingNoButton: '系統正在喚醒，這次儲存沒有提交。你填寫的內容還在，請稍後再試。',
+    saveTooLarge: '這次儲存包含 {{changes}} 處改動，一次最多儲存 {{max}} 處。什麼都沒有儲存，你填寫的內容都還在。請先撤回至少 {{over}} 處改動並儲存，再補上它們。',
     noPermissionToOpenRecord: '您沒有權限檢視這條記錄。',
     recordNotFoundOrHidden: '這條記錄不存在，或者您沒有權限檢視它。',
     openRecordFailed: '無法開啟這條記錄，請重試。',

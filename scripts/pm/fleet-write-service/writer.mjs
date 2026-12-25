@@ -130,18 +130,19 @@ export class FleetWriter {
     if (refusal && stored.length > 0) this.finish(requestId, outcome('failure', `refused: ${refusal}, zero writes`));
   }
 
-  /** Stop taking strokes until `until`, and answer whether the one in hand is done. A new build ignores an old drain. */
+  /** Stop taking strokes until `until`, and answer whether the one in hand is done. The version the deploy uploads ignores it. */
   async drain({ until }) {
     const at = this.now();
     // The later of the two: an old signed body sent again ends no drain.
-    this.meta.set('drain', JSON.stringify({ until: Math.max(this.drainedUntil(), Math.min(until, at + DRAIN_MAX_MS)), digest: STAMP.sourceDigest }));
+    this.meta.set('drain', JSON.stringify({ until: Math.max(this.drainedUntil(), Math.min(until, at + DRAIN_MAX_MS)), deploy: this.env.FLEET_WRITE_SERVICE_DEPLOY }));
     while (this.inHand && this.now() < at + DRAIN_WAIT_MS) await this.sleep(500);
     return !this.inHand;
   }
 
+  /** By deploy, not by source: many deploys upload the source that is already live. */
   drainedUntil() {
-    const { until = 0, digest } = JSON.parse(this.meta.get('drain') ?? '{}');
-    return digest === STAMP.sourceDigest ? until : 0;
+    const { until = 0, deploy } = JSON.parse(this.meta.get('drain') ?? '{}');
+    return deploy === this.env.FLEET_WRITE_SERVICE_DEPLOY ? until : 0;
   }
 
   async wake(at) {

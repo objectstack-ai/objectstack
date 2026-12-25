@@ -225,6 +225,7 @@ const fr = {
     submitFailed: "Échec de l'enregistrement. Veuillez réessayer.",
     environmentStarting: "Le système est en cours de démarrage : cet enregistrement n'a pas été envoyé. Tout ce que vous avez saisi est encore là. Cliquez à nouveau sur « {{button}} » dans un instant.",
     environmentStartingNoButton: "Le système est en cours de démarrage : cet enregistrement n'a pas été envoyé. Votre saisie est encore là. Réessayez dans un instant.",
+    saveTooLarge: "Cet enregistrement contient {{changes}} modifications, et on ne peut en enregistrer que {{max}} à la fois. Rien n'a été enregistré, et tout ce que vous avez saisi est encore là. Annulez au moins {{over}} des modifications, enregistrez, puis refaites-les.",
     noPermissionToOpenRecord: "Vous n'avez pas accès à cet enregistrement.",
     recordNotFoundOrHidden: "Cet enregistrement n'existe pas, ou vous n'y avez pas accès.",
     openRecordFailed: "Impossible d'ouvrir cet enregistrement. Veuillez réessayer.",

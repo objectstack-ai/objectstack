@@ -31,7 +31,16 @@ import {
     resolveOverlayLockLayer,
 } from './item-lock.js';
 import { decorateMetadataItem } from './metadata-diagnostics.js';
-import { isUnreadablePairRowItem, serveUnreadablePairRowClosed, unreadablePairRowNames, unreadablePairRowReason, type UnreadablePairRowRegistry } from './protocol-unreadable-pair-row.js';
+import {
+    isPairAdjustmentType,
+    isUnreadablePairRowItem,
+    readStoredPairRowBody,
+    serveUnreadablePairRowClosed,
+    unreadablePairRowItem,
+    unreadablePairRowNames,
+    unreadablePairRowReason,
+    type UnreadablePairRowRegistry,
+} from './protocol-unreadable-pair-row.js';
 import {
     isActionWithheldByDisabledPackage,
     isItemOfDisabledPackage,
@@ -806,10 +815,17 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
                 const placeDraft = (record: any) => {
                     const recPkg = (record as { package_id?: string | null }).package_id ?? undefined;
                     // [#28673] The draft's package is its column's ({@link withRowBinding}).
-                    const data = withRowBinding(host.convertStoredItem(
-                        String(record.type ?? request.type),
-                        typeof record.metadata === 'string' ? JSON.parse(record.metadata) : record.metadata,
-                    ), recPkg) as any;
+                    // [ADR-0168 D4.7] A pair adjustment draft whose body cannot
+                    // be read previews as unreadable, as the active arm lists
+                    // its row, never a failed list.
+                    const recType = String(record.type ?? request.type);
+                    const pairDraft = isPairAdjustmentType(recType) ? readStoredPairRowBody(recType, record.metadata) : undefined;
+                    const data = withRowBinding(pairDraft?.readable === false
+                        ? unreadablePairRowItem(recType, String(record.name), recPkg, pairDraft.reason)
+                        : host.convertStoredItem(
+                            recType,
+                            typeof record.metadata === 'string' ? JSON.parse(record.metadata) : record.metadata,
+                        ), recPkg) as any;
                     // [#21804] The draft's place, as for the active rows:
                     // a package's previewed slot is the draft the
                     // by-name read's preview arm serves, in any row order.
