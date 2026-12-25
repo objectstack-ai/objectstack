@@ -16,6 +16,7 @@ import {
 import {
     resolveNamedMapping, applyMappingToRows, refuseUnknownMappingTargets, type MappingArtifactLike,
 } from './import-mapping.js';
+import { unmatchableKeyRefusal } from './import-match-key.js';
 import { asXlsxLoadInput, loadExcelJs } from './xlsx-module.js';
 import { assembleFieldKeyedParts, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
 import { isMatchKeySets } from '@objectstack/spec/api';
@@ -776,6 +777,14 @@ export async function prepareImportRequest(
         }
         createOnlyFields = [...new Set(createOnlyFields.map((name) => partFields.get(name) ?? name))];
     }
+
+    // [#45166] Asked of the rows as they will be written: a key none of them can
+    // be matched by would create every one again on each run.
+    const unmatchable = writeMode === 'insert' ? undefined : unmatchableKeyRefusal({
+        objectName, objectSchema: schema, matchFields, keyedBy: matchFieldsFrom, rows, skipBlankMatchKey,
+        tabular: !(body?.format === 'json' && Array.isArray(body.rows)) && !Array.isArray(body), mapping: mappingArtifact,
+    });
+    if (unmatchable) return { ok: false, status: 400, code: 'INVALID_REQUEST', error: unmatchable };
 
     return {
         ok: true,

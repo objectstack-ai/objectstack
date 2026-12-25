@@ -74,6 +74,8 @@ describe('reference-integrity suite — membership', () => {
       // after the dataset member: both resolve field names written on a
       // collection other than the object itself.
       'validateMappingTargetFields',
+      // [#45166] The same mapping's `upsertKey`.
+      'validateMappingUpsertKeys',
       'validateMappingConnectorSources',
       'validateNavAccess',
       // The access matrix's second join: an action that writes as the caller,
@@ -289,8 +291,9 @@ describe('reference-integrity suite — every member actually runs', () => {
     // crm_lead, so the import door refuses this mapping before any row, on the
     // dry run and the commit alike. Its own collection, so no other member
     // can go silent behind it.
+    // validateMappingUpsertKeys (#45166): `reference_no` is no field either.
     mappings: [
-      { name: 'lead_import', targetObject: 'crm_lead', fieldMapping: [{ source: 'Budget', target: 'budget' }] },
+      { name: 'lead_import', targetObject: 'crm_lead', fieldMapping: [{ source: 'Budget', target: 'budget' }], mode: 'upsert', upsertKey: ['reference_no'] },
     ],
     reports: [
       {
@@ -423,6 +426,7 @@ describe('reference-integrity suite — every member actually runs', () => {
     expect(rules).toContain('chart-measure-unknown');
     expect(rules).toContain('dataset-field-unknown');
     expect(rules).toContain('mapping-target-field-unknown');
+    expect(rules).toContain('mapping-upsert-key-unmatchable');
     expect(rules).toContain('nav-object-ungranted');
     expect(rules).toContain('nav-object-unservable');
     expect(rules).toContain('translation-target-unknown');

@@ -123,6 +123,12 @@ mapping under its own name.
 | `mode` | `'insert' \| 'update' \| 'upsert'` | Supplies the request's `writeMode` when the request omits it. Defaults to `insert`. |
 | `upsertKey` | `string[]` | Supplies the request's `matchFields` when the request omits them. |
 
+An `upsertKey` names fields that identify one record and that the mapping writes. A key that is
+no field of the object, or that nothing fills, matches no record, so an upsert would create
+every row again at each import. The import is refused before any row (`400 INVALID_REQUEST`,
+naming the field), and `os validate` reports the mapping (`mapping-upsert-key-unmatchable`).
+The same holds for a request's own `matchFields`: the file needs a column for each field.
+
 Each `fieldMapping` entry:
 
 | Key | Type | What it does |
