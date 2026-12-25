@@ -93,6 +93,7 @@ import { referenceCarrierOf, referenceTargetOf } from '@objectstack/spec/data';
 
 import { closureDependencyRemedy, packagesOf, recordsOf, suggestName } from './object-graph.js';
 import { walkFlowNodes } from './flow-walk.js';
+import { withoutTopLevelContext } from './top-level-context.js';
 import type { UserTextParams } from './finding-user-text.js';
 
 /**
@@ -664,7 +665,10 @@ export function validateObjectReferences(
   // host that hands none over supplied no universe, and an app that declares
   // none binds objects its dependencies own. Under a stated closure an empty
   // set is still a verdict (#24563): every binding is then outside it.
-  const noUniverse = resolvable.size === 0 && !closure;
+  // [#45158] An object only the top level declares resolves a name; it does not
+  // make a package that declares none one that owns every object it binds.
+  const noUniverse = !closure && ownObjects.size === 0
+    && artifactProvidedObjectNames(withoutTopLevelContext(stack)).length === 0;
   const checkBound = (target: string | undefined, where: string, path: string, subject: string, advisory = false) => {
     if (noUniverse) return;
     const name = strName(target);

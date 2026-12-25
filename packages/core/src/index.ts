@@ -244,6 +244,7 @@ export * from './utils/readable-ids-driver-refusal.js';
 // [ADR-0155 D4] …and the fixed-read leaves' refusal, on the same floor for the
 // same reason: the engine's seam answers it now, each evaluator on its own card.
 export * from './utils/fixed-read-leaf-refusal.js';
+export * from './utils/fixed-read-leaf-mysql-plan.js';
 
 // [#12350 / ADR-0126 §4] THE activation-ledger row contract, parameterized by
 // `metadata_type`. Same reason as the two entries above: its consumers —
@@ -317,6 +318,11 @@ export * from './metadata-reload-scope.js';
 // (`@objectstack/service-automation`, which limits the chain, and
 // `@objectstack/service-messaging`, whose queues carry it) cannot import each other.
 export * from './record-change-chain.js';
+
+// The moment after which nothing done here may still wait for a database lock.
+// Here because the runner that opens the scope and the driver that reads it
+// share no other package.
+export * from './lock-wait-limit.js';
 
 // The stored row and the pre-image of a write's `after*` dispatch, whatever an
 // app's hook did to the answer: read by the platform's own handlers. Here because

@@ -134,6 +134,7 @@ import { readServedInstallation } from './waitForServedInstallation.js';
 import { InstallElapsedHint, ServedInstallNote, useInstallLocalProgress, useServedInstallation } from './InstallProgress.js';
 import { newInstallProgressId } from './installLocalProgress.js';
 import { SuggestedBindingsPanel, type SuggestedBindingsStrings } from '../../components/SuggestedBindingsPanel.js';
+import { FramedNotInForceReason } from '../../views/setup/positions/NotInForceReason.js';
 import { ConnectorCredentialsStep } from './ConnectorCredentialsStep.js';
 import type { SuggestedBinding } from '../../services/suggestedBindingsApi.js';
 import { suggestedSetLabel, usePackagePermissionSets } from '../../components/suggestedSetLabel.js';
@@ -247,6 +248,7 @@ function PackageSuggestedBindings({
     guestUnsupported: t('marketplace.suggestedBindings.guestUnsupported'),
     acceptedState: (s) => t('marketplace.suggestedBindings.acceptedState', { set: set(s) }),
     notInForceState: (s) => t('marketplace.suggestedBindings.notInForceState', { set: set(s) }),
+    notInForceReason: (s) => <FramedNotInForceReason binding={s} />,
     dismissedState: (s) => t('marketplace.suggestedBindings.dismissedState', { set: set(s) }),
     revoke: t('marketplace.suggestedBindings.revoke'),
     revoking: t('marketplace.suggestedBindings.revoking'),

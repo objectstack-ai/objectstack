@@ -382,6 +382,38 @@ export const OrdersPullJob = defineJob({
     A mapping with `mode: 'insert'` that declares a `watermark` or a `paging`
     other than `none` is refused before it reads, since a repeated read would
     insert its records twice.
+  - **A record that shows up late can be read by reading a stretch again.** A
+    source may stamp a record and make it visible only later: a long transaction
+    that commits after the run read past its stamp, a sequence number handed out
+    early, a clock behind the server's. The stored position has passed such a
+    record, so no later incremental run reads it, and no run says so. Where that
+    can happen, declare in `watermark` how far below the stored position every
+    run starts:
+
+    ```ts
+    watermark: { field: 'updated_at', start: '2024-01-01', rereadSeconds: 600 }, // ten minutes
+    watermark: { field: 'change_seq', start: 0, rereadAmount: 500 },             // 500 of the number's own units
+    ```
+
+    Both source blocks take the keys. `rereadSeconds` is for a date-time or a date
+    (whole days there, rounded up: `600` starts one day lower) and `rereadAmount`
+    for a number. A position kept as text takes neither. The stored position never
+    moves back, and a record read again updates its one copy through `upsertKey`.
+    - **What it costs.** Every run reads and writes each record of the stretch
+      again, changed or not, counts it as updated, and runs the automations of the
+      target object for it. Keep the stretch as short as the longest delay you
+      expect, and no automation on the target that must not run twice.
+    - **What it does not cover.** A record that shows up later than the stretch is
+      still missed. A full pull stays the repair for anything older: take
+      `watermark` out of a `connectorSource` for one run, or, on a
+      `datasourceSource`, take the key out and add `full: true`, then put it back
+      when you take `full: true` out. The two together are refused, because a full
+      pull starts from `watermark.start` anyway.
+    - **Where a run starts.** The run record's `watermark_from` says where the read
+      began, with the stretch already taken off. A `datasourceSource` run never
+      starts below `watermark.start`. A `connectorSource` one has no such floor, so
+      while the position is still smaller than `rereadAmount` the number sent is
+      below zero.
 - **A row the source deleted is marked, never deleted.** Each source block
   carries `deletePolicy`: `'mark'` (the reading when the key is absent) or
   `'ignore'`, which leaves every row as it is. Under `'mark'` a pull stamps
@@ -649,7 +681,7 @@ export const OrdersPullJob = defineJob({
   with the reason), whether it checked the source's fields (`drift`: `judged`, or
   `unjudged, …` with the reason), the source rows with a NULL watermark
   (`skipped_null_watermark`, a datasource source only), the position it
-  committed, and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
+  committed (none when it wrote only rows below the position it resumed from), and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
   A pull still `running` when the server stopped is closed `failed`
   (`interrupted`) at the next start. In a cluster, a server that starts leaves the
   pulls and purges the other servers are running, by the lock each of them holds
@@ -660,7 +692,7 @@ export const OrdersPullJob = defineJob({
   holding each mapping's read position.
 - **Which rows were refused, and how to clear them.** A run that reads on from a
   stored position does not ask the source again for a refused row the position has
-  passed. The run record keeps such rows visible:
+  passed, unless the row lies in the stretch the mapping reads again. The run record keeps such rows visible:
   - `refused_rows`: the first 50 rows the run refused, each with its key in the
     source, the reason code and the field. A key longer than 255 characters is cut
     and ends in a short digest. `refused_count` is the total.

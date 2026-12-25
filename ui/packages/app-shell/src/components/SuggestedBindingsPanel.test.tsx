@@ -72,6 +72,7 @@ const STRINGS: SuggestedBindingsStrings = {
   guestUnsupported: 'GUEST CANNOT BE ACCEPTED',
   acceptedState: (s) => `ACCEPTED ${s.permission_set_name}`,
   notInForceState: (s) => `NOT IN FORCE ${s.permission_set_name}`,
+  notInForceReason: (s) => `BECAUSE ${s.not_in_force?.kind ?? 'THE LOG SAYS'}`,
   dismissedState: (s) => `NOT GRANTED ${s.permission_set_name}`,
   revoke: 'Revoke',
   revoking: 'Revoking',
@@ -153,6 +154,32 @@ describe('SuggestedBindingsPanel — the state of each row (objectui#7611)', () 
     expect(screen.getByTestId('suggested-binding-revoke-crm_reader')).toBeTruthy();
     expect(screen.queryByTestId('suggested-binding-confirm-crm_reader')).toBeNull();
     expect(screen.queryByTestId('suggested-binding-dismiss-crm_reader')).toBeNull();
+  });
+
+  it('an accepted row the server says is not in force says so and why on every read, and keeps Revoke (objectstack#45238)', async () => {
+    const accepted = { status: 'confirmed' as const, deployment_decision: true };
+    serve({
+      list: [listed([
+        row({ ...accepted, permission_set_name: 'crm_reader', in_force: false, not_in_force: { kind: 'not_default' } }),
+        row({ ...accepted, permission_set_name: 'crm_underived', in_force: false }),
+        row({ ...accepted, permission_set_name: 'crm_given', in_force: true }),
+      ])],
+    });
+    const first = panel();
+    expect((await rowEl('crm_reader')).dataset.state).toBe('notInForce');
+    // The page opened again: the state is the server's, not this session's.
+    first.unmount();
+    panel();
+    const el = await rowEl('crm_reader');
+    expect(el.dataset.state).toBe('notInForce');
+    expect(el.textContent).toContain('NOT IN FORCE crm_reader');
+    expect(el.textContent).toContain('BECAUSE not_default');
+    expect(el.textContent).not.toContain('ACCEPTED');
+    expect(screen.getByTestId('suggested-binding-revoke-crm_reader')).toBeTruthy();
+    expect((await rowEl('crm_underived')).textContent).toContain('BECAUSE THE LOG SAYS');
+    const given = await rowEl('crm_given');
+    expect(given.dataset.state).toBe('accepted');
+    expect(given.textContent).not.toContain('BECAUSE');
   });
 
   it('a dismissed or revoked row says it is not granted and offers Reconsider only', async () => {
@@ -263,6 +290,18 @@ describe('SuggestedBindingsPanel — the actions (objectui#7611)', () => {
     expect(toast.success).not.toHaveBeenCalled();
     // The acceptance is recorded, so it can be revoked.
     expect(screen.getByTestId('suggested-binding-revoke-crm_reader')).toBeTruthy();
+  });
+
+  it('Accept answered bindingCreated: false on a row the server says IS in force → accepted, and the success toast', async () => {
+    // The definition named the set before this request (the baseline gives it), so nothing was created.
+    const pending = row({ permission_set_name: 'crm_reader' });
+    const accepted = { ...pending, status: 'confirmed' as const, deployment_decision: true, in_force: true };
+    serve({ list: [listed([pending])], confirm: [ok({ suggestion: accepted, bindingCreated: false })] });
+    panel();
+    fireEvent.click(await screen.findByTestId('suggested-binding-confirm-crm_reader'));
+    await waitFor(async () => expect((await rowEl('crm_reader')).dataset.state).toBe('accepted'));
+    expect(toast.success).toHaveBeenCalledWith('GRANTED crm_reader');
+    expect(toast.warning).not.toHaveBeenCalled();
   });
 
   it('Dismiss on a pending row calls dismiss, and the row says it is not granted', async () => {
