@@ -1080,7 +1080,7 @@ export class SettingsService {
 
   /**
    * Late-bind a data engine and (optionally) an audit sink. Plugins
-   * call this from `kernel:ready` once `objectql` is wired so the
+   * call this from `start()`, once `objectql` is wired, so the
    * SettingsService swaps from its in-memory fallback to the real
    * `sys_setting` / `sys_platform_setting` tables without re-registering the
    * service.
@@ -1167,8 +1167,8 @@ export class SettingsService {
    * than a verdict on the request: in the window there is no durable store for
    * any namespace, any key, or any caller, and answering with a
    * request-specific error first would describe the wrong problem. There is no
-   * information-disclosure cost to that ordering here — the window closes at
-   * `kernel:ready` and no HTTP socket is open until `kernel:listening`, so no
+   * information-disclosure cost to that ordering here — the window closes while
+   * plugins start and no HTTP socket is open until `kernel:listening`, so no
    * untrusted caller can reach this branch.
    *
    * In `setMany` only the cloud-managed refusal (`assertWriteServed`) runs

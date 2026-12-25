@@ -245,6 +245,11 @@ export class AppPlugin implements Plugin {
      * reason): `init()` seeds the registry's disabled set from it, so it must
      * be registered first. Order-if-present: a kernel without it seeds from
      * the file under `OS_HOME`, as before.
+     *
+     * The settings service: it binds its database in its own `start()`, and a
+     * hook on a seeded row reads the organization's time zone and language from
+     * it, so the inline seed loads only after. Order-if-present: without it
+     * every zone is UTC, as before.
      */
     optionalDependencies = [
         'com.objectstack.engine.objectql',
@@ -253,6 +258,7 @@ export class AppPlugin implements Plugin {
         'com.objectstack.auth',
         'com.objectstack.auth.identity-objects',
         'com.objectstack.package-state-store',
+        'com.objectstack.service.settings',
     ];
     /**
      * The one init-time service this plugin CANNOT degrade without: a

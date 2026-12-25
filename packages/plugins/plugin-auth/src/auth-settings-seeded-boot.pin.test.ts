@@ -6,8 +6,8 @@
  *
  * ## The defect
  *
- * `SettingsServicePlugin` binds its data engine from a `kernel:ready` hook it
- * registers in `start()`. `AuthPlugin` declares
+ * `SettingsServicePlugin` bound its data engine from a `kernel:ready` hook it
+ * registered in `start()`. `AuthPlugin` declares
  * `optionalDependencies: ['com.objectstack.service.settings']`, so its own
  * `kernel:ready` hooks are registered later and fire after the bind
  * (`auth-settings-ordering.pin.test.ts`). That edge orders HOOKS and nothing
@@ -21,6 +21,10 @@
  * the `kernel:ready` trigger, and the auth binding computed from the manifest
  * defaults. `check:settings-bind-window` walks `kernel:ready` handlers only, so
  * an `app:seeded` handler was outside its population.
+ *
+ * Two things keep the value right now. The settings plugin binds in its
+ * `start()` (#45050), which the edge above puts ahead of the auth plugin's and
+ * of the seed; and the backfill waits for its own `kernel:ready` hook.
  *
  * ## The composition
  *
@@ -37,16 +41,16 @@
  *
  * ## What is asserted
  *
- *  1. the window is real in this composition — at the moment `app:seeded`
- *     fires, the settings engine is NOT bound. Without it the next assertion
- *     could pass vacuously;
+ *  1. `app:seeded` fires while plugins are starting, ahead of `kernel:ready`,
+ *     and the settings engine is bound by then. The order is asserted because an
+ *     event fired later would let the next assertions pass vacuously;
  *  2. no `Pre-bind READ` is reported (the card's Done-when);
  *  3. the first `getNamespace('auth')` the auth plugin issues answers the
  *     PERSISTED value, and the one-time pass decides under it — the value is
  *     observable, so the pin names it rather than inferring it from silence.
  *
- * The control case forces a pre-bind read of `auth` in the same composition
- * and expects exactly one report: proof that the logger spy here sees the
+ * The control case adds a plugin that starts ahead of the settings plugin, the
+ * window that remains, and reads `auth` there; it expects exactly one report: proof that the logger spy here sees the
  * reporter at all. The reporter's own suite
  * (`settings-prebind-read-warning.test.ts`) keeps pinning its text.
  *
@@ -117,6 +121,26 @@ function sqliteDriverPlugin(): Plugin {
 interface SeedObservation {
   /** Whether `SettingsService` had its data engine bound at that instant. */
   engineBound?: boolean;
+  /** Whether `kernel:ready` had fired by that instant. */
+  ready?: boolean;
+}
+
+/**
+ * The control's reader: mounted first, with no ordering edge, so its `start()`
+ * runs ahead of the settings plugin's.
+ */
+function earlyReaderPlugin(seen: { engineBound?: boolean }): Plugin {
+  return {
+    name: 'test.early-settings-reader',
+    type: 'standard',
+    version: '1.0.0',
+    async init() {},
+    async start(ctx: PluginContext) {
+      const settings = ctx.getService<SettingsService>('settings');
+      seen.engineBound = Boolean((settings as unknown as { engine?: unknown }).engine);
+      await settings.getNamespace('auth');
+    },
+  };
 }
 
 /**
@@ -126,17 +150,17 @@ interface SeedObservation {
  *
  * The row is the `auth.membership_policy` a previous boot persisted — the
  * `global` rung, so `sys_platform_setting` (ADR-0131 D7).
- *
- * `forcePreBindRead` is the control: the same plugin reads the `auth`
- * namespace itself, inside the window.
  */
-function seedingAppPlugin(seen: SeedObservation, opts: { forcePreBindRead?: boolean } = {}): Plugin {
+function seedingAppPlugin(seen: SeedObservation): Plugin {
+  let ready = false;
   return {
     name: 'com.example.seeded-app',
     type: 'app',
     version: '1.0.0',
     dependencies: ['com.objectstack.engine.objectql'],
-    async init() {},
+    async init(ctx: PluginContext) {
+      ctx.hook('kernel:ready', () => { ready = true; });
+    },
     async start(ctx: PluginContext) {
       const ql = ctx.getService<{ insert(o: string, d: unknown, opts?: unknown): Promise<unknown> }>('objectql');
       await ql.insert(
@@ -149,7 +173,7 @@ function seedingAppPlugin(seen: SeedObservation, opts: { forcePreBindRead?: bool
       // does: "was the engine bound at this instant" is the fact the window is
       // defined by, and there is no public spelling of it.
       seen.engineBound = Boolean((settings as unknown as { engine?: unknown }).engine);
-      if (opts.forcePreBindRead) await settings.getNamespace('auth');
+      seen.ready = ready;
       await ctx.trigger('app:seeded', { appId: 'com.example.seeded-app', overBudget: false });
     },
   };
@@ -195,25 +219,28 @@ describe('a seeded boot reads the auth settings after the settings engine binds 
     const warn = vi.spyOn(kernelLogger, 'warn').mockImplementation(() => {});
 
     const seen: SeedObservation = {};
+    const early: { engineBound?: boolean } = {};
+    if (opts.forcePreBindRead) await kernel.use(earlyReaderPlugin(early));
     await kernel.use(sqliteDriverPlugin());
     await kernel.use(new ObjectQLPlugin());
     // `os serve` uses the auth plugin before its capability loop registers the
     // settings plugin; the declared edge, not this order, puts settings first.
     await kernel.use(new AuthPlugin({ secret: 'test-secret-at-least-32-chars-long', baseUrl: 'http://localhost:3000' }));
     await kernel.use(new SettingsServicePlugin({ registerRoutes: false, cryptoProvider: new InMemoryCryptoProvider() }));
-    await kernel.use(seedingAppPlugin(seen, opts));
+    await kernel.use(seedingAppPlugin(seen));
     await kernel.bootstrap();
 
     const preBindReads = () =>
       warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('Pre-bind READ'));
-    return { seen, preBindReads, namespaceReads };
+    return { seen, early, preBindReads, namespaceReads };
   }
 
   it('reports no Pre-bind READ, and the auth binding and the one-time pass read the persisted value', async () => {
     const { seen, preBindReads, namespaceReads } = await boot();
 
-    // 1. The window is real here: `app:seeded` fired before the bind.
-    expect(seen.engineBound, 'app:seeded must fire inside the pre-bind window, or this case measures nothing').toBe(false);
+    // 1. `app:seeded` fired during Phase 2, and the bind came first.
+    expect(seen.ready, 'app:seeded must fire ahead of kernel:ready, or this case measures nothing').toBe(false);
+    expect(seen.engineBound).toBe(true);
 
     // 2. The card's Done-when.
     expect(preBindReads()).toEqual([]);
@@ -234,9 +261,9 @@ describe('a seeded boot reads the auth settings after the settings engine binds 
   }, 30_000);
 
   it('control: a pre-bind read forced in the same composition IS reported, once, for auth', async () => {
-    const { seen, preBindReads } = await boot({ forcePreBindRead: true });
+    const { early, preBindReads } = await boot({ forcePreBindRead: true });
 
-    expect(seen.engineBound).toBe(false);
+    expect(early.engineBound).toBe(false);
     const reports = preBindReads();
     expect(reports).toHaveLength(1);
     expect(reports[0]).toContain("Pre-bind READ of namespace 'auth'");

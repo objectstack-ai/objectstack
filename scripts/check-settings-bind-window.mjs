@@ -7,8 +7,13 @@
  * ## The window
  *
  * `SettingsServicePlugin` registers the service in `init()` but binds the DATA
- * ENGINE to it from a `kernel:ready` hook it registers in `start()`. Between
- * those two moments the service is resolvable and answers reads — from the
+ * ENGINE to it later. Until #45050 it did so from a `kernel:ready` hook it
+ * registered in `start()`; it now does so in `start()` itself, so that a hook on
+ * a row an app seeds in its own `start()` reads the stored settings. The window
+ * is therefore SHORTER than the one judged below: this gate keeps the old one,
+ * which contains the new, so a read it passes is safe under both and a read it
+ * refuses may be one an ordering edge alone would repair. "The bind hook" in the
+ * rest of this file is that old position. Between the two moments the service is resolvable and answers reads — from the
  * empty in-memory fallback and the manifest defaults, with `source: 'default'`,
  * while a real `sys_setting` row sits unread. Nothing at any level
  * distinguishes that from "no row exists". `SettingsService.reportPreBindRead`

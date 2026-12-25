@@ -734,10 +734,8 @@ export class AuthPlugin implements Plugin {
    * `start()` registers `kernel:ready` hooks that reach
    * {@link ensureAuthSettingsBound} → {@link bindAuthSettings}, which resolves
    * the `settings` service and reads `getNamespace('auth')`.
-   * `SettingsServicePlugin` binds its data engine from ITS `kernel:ready`
-   * hook, registered in ITS `start()`, so the plugin that starts first
-   * registers the earlier hook and the earlier hook runs first. Start order is
-   * the topological order over these declarations (`resolvePluginOrder`, used
+   * `SettingsServicePlugin` binds its data engine in ITS `start()`, ahead of
+   * every hook. Start order is the topological order over these declarations (`resolvePluginOrder`, used
    * for BOTH phases in `ObjectKernel.bootstrap`), so declaring the edge is
    * what puts the bind ahead of the read.
    *
@@ -2191,14 +2189,14 @@ export class AuthPlugin implements Plugin {
       let backfillDecided = false;
       // [#22257] Armed by this pass's own `kernel:ready` hook below; every
       // trigger before it is a no-op. The pass's policy is a SETTING, and the
-      // settings data engine binds in `SettingsServicePlugin`'s `kernel:ready`
-      // hook. The `optionalDependencies` edge orders that hook ahead of this
-      // plugin's hooks, and orders nothing else: an event fired during Phase 2
-      // reaches this pass before the bind. `app:seeded` is one —
-      // `AppPlugin.start()` emits it when its inline seed lands, after this
-      // plugin started — and on a seeded boot it bound the `auth` namespace
-      // from the manifest defaults (the `Pre-bind READ` warning), so the
-      // one-time pass could decide under a policy the deployment never chose.
+      // settings data engine used to bind in `SettingsServicePlugin`'s
+      // `kernel:ready` hook, so an event fired during Phase 2 reached this pass
+      // before the bind. `app:seeded` is one — `AppPlugin.start()` emits it when
+      // its inline seed lands, after this plugin started — and on a seeded boot
+      // it bound the `auth` namespace from the manifest defaults (the `Pre-bind
+      // READ` warning), so the one-time pass could decide under a policy the
+      // deployment never chose. The engine now binds in that plugin's `start()`,
+      // which the `optionalDependencies` edge puts ahead of this one's.
       // A pre-ready trigger loses nothing: the `kernel:ready` pass is still
       // ahead, and it scans every row such a trigger was about.
       let backfillArmed = false;
