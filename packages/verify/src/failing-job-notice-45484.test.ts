@@ -175,7 +175,8 @@ describe('at most one notice an hour, and no job is lost', () => {
     later(61);
     for (let run = 1; run <= 2; run++) await Promise.all(names.map((name) => fail(jobs, name)));
     expect(await namedSince(before)).toEqual([[first], others]);
-  });
+    // 213 job runs on a real server took 5.9 s on a busy CI runner (#45738).
+  }, 60_000);
 });
 
 describe('Setup', () => {
