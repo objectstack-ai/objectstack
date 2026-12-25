@@ -60,7 +60,8 @@ async function mount({ entry = NO_GRANT, link = LINK, schema = {}, objectDef = {
   );
   await waitFor(() => expect(dataSource.find).toHaveBeenCalled());
   await waitFor(() => expect(dataSource.getObjectSchema).toHaveBeenCalled());
-  // The definition and the permissions have both landed once the verdict settles.
+  // Most cases prove that no entry follows, so the verdict gets time to appear.
+  // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing is drawn; a case that expects an entry waits for it
   await new Promise((resolve) => setTimeout(resolve, 50));
   return { door: () => door, exportDownload };
 }
@@ -111,7 +112,7 @@ describe('objectstack#44901 — only the export grant is missing', () => {
   it('the wide toolbar\'s Export opens the same notice', async () => {
     await mount({ schema: { compactToolbar: false } });
     fireEvent.click(await screen.findByRole('button', { name: 'Export' }));
-    expect(await screen.findByTestId('export-grant-link')).toHaveAttribute('href', LINK.href);
+    await waitFor(() => expect(screen.getByTestId('export-grant-link')).toHaveAttribute('href', LINK.href));
     expect(screen.queryByRole('button', { name: /export as/i })).toBeNull();
   });
 });
@@ -124,7 +125,7 @@ describe('objectstack#44901 — everyone and everything else is as before', () =
 
   it('with the grant the entry works, and no notice is drawn', async () => {
     const { door, exportDownload } = await mount({ entry: GRANTED });
-    expect(door()?.formats).toEqual(['csv', 'json']);
+    await waitFor(() => expect(door()?.formats).toEqual(['csv', 'json']));
     expect(door()?.grantLink).toBeUndefined();
     await openSettings();
     fireEvent.click(await screen.findByTestId('display-export-csv'));
