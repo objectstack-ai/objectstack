@@ -9,7 +9,7 @@
  * the other writers of a hosted database. Here the rows wait for the end of
  * the unit and go in one insert per table, inside the unit, just before it
  * commits (`openUnitOfWrite`, objectql). What a reader or an auditor finds is
- * what single inserts left:
+ * what single inserts in the unit left:
  *
  * - **Same rows.** A row is built when its write happens, by the writer that
  *   always built it; only the insert waits. It is written through the api of
@@ -34,9 +34,11 @@
  *   through a relation, nor a read made in a savepoint.
  * - **Same loss.** A row the database or a hook refuses is lost alone, with
  *   the activity row due after it, and is reported by the writer's own
- *   reporter: one `error` line per audited object, table and code. The save
- *   goes on, except where the refusal itself ended the transaction
- *   (PostgreSQL), and there the commit is refused as it always was.
+ *   reporter: one `error` line per audited object, table, code and set of lost
+ *   rows. The save goes on, except where the refusal itself ended the transaction
+ *   (PostgreSQL), and there the commit is refused as it always was. A single
+ *   write outside a transaction loses less ([#44844]): its two rows are sent
+ *   together, so there the activity row of a refused ledger row is stored.
  *
  * [#44313] An insert of several rows outside any unit holds its audit rows the
  * same way, until it returns: `audit-batch-scope.ts`, which also says what
@@ -48,7 +50,7 @@ import { randomBytes } from 'node:crypto';
 import { openUnitOfWrite, type OpenUnit } from '@objectstack/objectql/core';
 import { auditBatchOf, runAsAuditBatch, type AuditBatch } from './audit-batch-scope.js';
 
-/** The two tables, in the order they are written: an activity row follows its ledger row. */
+/** The two tables, in the order held rows are written: an activity row follows its ledger row. */
 export type AuditTrailTable = 'sys_audit_log' | 'sys_activity';
 const TABLES: ReadonlySet<string> = new Set<AuditTrailTable>(['sys_audit_log', 'sys_activity']);
 

@@ -2343,7 +2343,7 @@ describe('audit writers — the line names the refused table and the lost row (#
     expect(msg).not.toMatch(/`sys_audit_log` does not exist/);
   });
 
-  it('prints once per audited object, refused table and code — and the line says so', async () => {
+  it('prints once per audited object, refused table, code and set of lost rows — and the line says so', async () => {
     // The measured boot: one missing table, four audited objects, four lines.
     // That count is the declared key, not a defect — what was wrong was the
     // sentence calling it "reported ONCE".
@@ -2356,7 +2356,7 @@ describe('audit writers — the line names the refused table and the lost row (#
     expect(errors).toHaveLength(objects.length);
     expect(errors.map((l) => l.meta.object)).toEqual(objects);
     expect(at('debug')).toHaveLength(objects.length * 3 - objects.length);
-    expect(errors[0].message).toMatch(/ONCE per audited object, refused table and error code/);
+    expect(errors[0].message).toMatch(/ONCE per audited object, refused table, error code and set of lost rows/);
   });
 
   it('keys on the refused TABLE too: the other table refusing with the same code is its own line', async () => {

@@ -1601,7 +1601,7 @@ function renderMilestoneSummary(
  * unchanged by it.
  *
  * [#21262] `table` is the table whose insert was REFUSED, for a writer that
- * writes more than one (`persistAuditTrailRow` writes the ledger row, then its
+ * writes more than one (`persistAuditTrailRow` writes the ledger row and its
  * `sys_activity` mirror). That writer's `error` line names the table and the
  * row it lost, and every repeat folded under the key is described by that one
  * line — so the key holds everything the line asserts. Without the table, a
@@ -1699,9 +1699,9 @@ function auditWriteFailureLine(f: {
             'retries it. ');
   const once =
     `Every later audited write of '${f.object}' that \`${f.refusedTable}\` refuses with this same code loses ` +
-    `its \`${f.refusedTable}\` row the same way. This line is printed ONCE per audited object, refused table ` +
-    'and error code: the same fault on another audited object prints its own line, and so does a different ' +
-    'code. Raise the log level to `debug` to see every repeat. ';
+    `its \`${f.refusedTable}\` row the same way. This line is printed ONCE per audited object, refused table, ` +
+    'error code and set of lost rows: the same fault on another audited object prints its own line, and so does ' +
+    'a different code, or the same code with other rows lost. Raise the log level to `debug` to see every repeat. ';
   const fix =
     f.missingTable !== undefined
       ? `Fix: \`${f.missingTable}\` does not exist on the connection this write reached, and this line cannot ` +
