@@ -1308,7 +1308,26 @@ POST /api/v1/auth/organization/invite-member
 The tier stays `member`; the capability rides in `positions`. Placement is
 authorized at issuance against the issuer's `adminScope`, so a delegated admin
 can use it inside their own subtree — where the tier route was open to org
-admins only. On acceptance the positions become real `sys_user_position` rows.
+admins only. The unit must be one of the invitation's organization and switched
+on. In a request like this one, leave `positions` out to place the person in the
+unit alone; the Console's invite dialogs ask for a unit and a position together.
+
+On acceptance the person becomes a member of the unit (a
+`sys_business_unit_member` row), and the positions become real
+`sys_user_position` rows. The unit is their primary one when they have no
+primary unit in that organization, or only one whose membership has ended;
+otherwise their primary unit stays as it is.
+An invitation that names a unit and no position is authorized again at this
+point, on what its issuer may do now; one with positions is not.
+
+The rows are written right after the organization membership, not in one
+transaction with it. If one of them cannot be written, the person is still a
+member of the organization, and the server logs one `error` that names the
+invitation, the person, the unit and every reason. Nothing retries it: add what
+is missing by hand. A unit that was switched off after the invitation was sent is
+refused at this point: the person joins the organization, and neither the unit
+nor the positions are written. A person whose earlier membership of the unit has
+ended is reported the same way: change its end date to place them again.
 
 <Callout type="warn">
 Earlier releases registered every declared position and permission-set name as

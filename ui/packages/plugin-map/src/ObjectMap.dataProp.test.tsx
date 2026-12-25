@@ -50,7 +50,7 @@ describe('ObjectMap — props.data threading (objectui#5003)', () => {
 
     const { rerender } = render(<ObjectMap schema={schema} data={[]} />);
 
-    await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
     expect(screen.queryAllByTestId('map-marker')).toHaveLength(0);
 
     // The host's own query resolves later and re-renders with the rows —
@@ -81,7 +81,7 @@ describe('ObjectMap — props.data threading (objectui#5003)', () => {
 
     // Give any spurious effect a tick to fire before asserting steady state.
     await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByText('Loading map...')).toBeNull();
+    expect(screen.queryByText('Loading map…')).toBeNull();
     expect(screen.getAllByTestId('map-marker')).toHaveLength(2);
   });
 });

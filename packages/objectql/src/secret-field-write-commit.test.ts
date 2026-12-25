@@ -46,8 +46,9 @@ type Row = Record<string, unknown>;
 function makeDriver() {
   let stores = new Map<string, Map<string, Row>>();
   const storeFor = (o: string) => stores.get(o) ?? (stores.set(o, new Map()), stores.get(o)!);
-  const matches = (row: Row, where: any) =>
+  const matches = (row: Row, where: any): boolean =>
     !where || Object.entries(where).every(([k, v]) => {
+      if (k === '$and') return (v as any[]).every((part) => matches(row, part));
       if (k.startsWith('$')) return true;
       if (v && typeof v === 'object' && '$in' in (v as any)) return (v as any).$in.includes(row[k]);
       return (row[k] ?? null) === (v ?? null);
@@ -353,6 +354,47 @@ describe('[#27495] a sys_secret row exists only while a committed row names it',
       const before = await seed('r1', 'stays');
       await engine.update(VAULT, { id: 'r1', name: 'renamed', token: SECRET_MASK });
       expect(handleOf('r1')).toBe(before);
+      expect(secrets().map((s) => s.id)).toEqual([before]);
+    });
+  });
+
+  describe('[#44793] a predicate write that stores a computed value reads its rows again', () => {
+    const METER = 'qa_meter';
+    const meter = {
+      name: METER, label: 'Meter',
+      fields: {
+        id: { name: 'id', type: 'text' }, tier: { name: 'tier', type: 'text' },
+        counted: { name: 'counted', type: 'number' }, system: { name: 'system', type: 'number' },
+        difference: { name: 'difference', type: 'number', expression: 'record.counted - record.system' },
+        token: { name: 'token', type: 'secret' },
+      },
+    };
+    /** Update every gold meter while `other` is what another writer stores before the statement. */
+    const updateWhile = async (other: Row) => {
+      engine.registry.registerObject(meter as any);
+      await engine.insert(METER, { id: 'm1', tier: 'gold', counted: 10, system: 10, token: 'before' }, SYSTEM);
+      const before = parseSecretRef(d.rowsOf(METER)[0]!.token);
+      bindHooksToEngine(engine, [
+        { name: 'other_writer', object: METER, events: ['beforeUpdate'], handler: () => d.driver.update(METER, 'm1', other) } as unknown as Hook,
+      ], { packageId: 'test' });
+      const result = await engine.update(METER, { counted: 12, token: 'after' }, { where: { tier: 'gold' }, multi: true } as any);
+      return { before, result, row: d.rowsOf(METER)[0]! };
+    };
+
+    it('the value it seals is stored once, and the handle it replaced is released', async () => {
+      const { before, result, row } = await updateWhile({ system: 5 });
+      expect(result).toBe(1);
+      expect(row).toMatchObject({ counted: 12, system: 5, difference: 7 });
+      expect(secrets().map((s) => s.id)).toEqual([parseSecretRef(row.token)]);
+      expect(parseSecretRef(row.token)).not.toBe(before);
+      expect(errors).toEqual([]);
+    });
+
+    it('no row left to write: no sys_secret row, and the one there is stays', async () => {
+      const { before, result, row } = await updateWhile({ tier: 'silver' });
+      expect(result).toBe(0);
+      expect(row).toMatchObject({ tier: 'silver', counted: 10 });
+      expect(parseSecretRef(row.token)).toBe(before);
       expect(secrets().map((s) => s.id)).toEqual([before]);
     });
   });

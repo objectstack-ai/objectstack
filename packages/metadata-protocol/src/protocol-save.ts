@@ -1543,7 +1543,7 @@ export class ProtocolSaveFacet {
             {
                 const extensionRefusal = host.objectExtensionItemRefusal(
                     singularType, request.item, request.name,
-                    await host.saveWriteBinding(singularType, request, mode),
+                    await host.saveWriteBinding(singularType, request, mode), request.requestObjectExtensions,
                 );
                 if (extensionRefusal) throw extensionRefusal;
                 // [ADR-0168 D3.1] …and its default visibility against the published

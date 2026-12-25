@@ -17,6 +17,7 @@
  */
 
 import { servedFieldTest, type ServedFieldsPrincipal } from '@object-ui/core';
+import { operandsOf } from './deriveMasterDetail';
 
 export interface ServedColumn {
   name?: unknown;
@@ -37,10 +38,6 @@ function readableFieldTest({ objectName, objectSchema, perms }: ServedColumnsOpt
   const isServed = servedFieldTest(objectSchema, perms);
   return (name) => isServed(name) && (!perms.isLoaded || perms.checkField(objectName, name, 'read'));
 }
-
-/** The names a computed column's arithmetic reads: `qty`, or `record.qty`. */
-const operandsOf = (expr: unknown): string[] =>
-  typeof expr === 'string' ? (expr.match(/[A-Za-z_]\w*/g) ?? []).filter((name) => name !== 'record') : [];
 
 /**
  * The columns this reader has values for.

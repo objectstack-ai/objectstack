@@ -75,7 +75,7 @@ const CLS = {
   feedHeader: grab(FEED, /const STREAM_COMMENT_HEADER =\s*'([^']+)'/, ['flex', 'flex-wrap', 'items-center']),
   feedActor: grab(FEED, /<span className="([^"]+)">\{item\.actor\}<\/span>\s*\{item\.source/, ['font-medium']),
   feedTail: grab(FEED, /<span className="(ms-auto [^"]+)">\s*\{\(toggleReaction/, ['ms-auto', 'flex']),
-  feedWhen: grab(FEED, /<span className="([^"]+)" data-feed-when="">\s*\{formatTimestamp\(item\.createdAt/, ['text-xs']),
+  feedWhen: grab(FEED, /<span className="([^"]+)" data-feed-when="">\s*\{formatCommentTime\(item\.createdAt/, ['text-xs']),
   badgeBase: grab(BADGE, /cva\(\s*(?:\/\/[^\n]*\n\s*)*"([^"]+)"/, ['inline-flex', 'whitespace-nowrap', 'rounded-full']),
   badgeSelect: grab(FIELDS, /<Badge[\s\S]{0,200}?className=\{cn\('([^']+)', colorClasses, className\)\}/, ['max-w-full']),
   stripGrid: grab(STRIP, /className=\{gridFace \? cn\(\s*'([^']+)'/, ['grid', 'grid-cols-2']),
