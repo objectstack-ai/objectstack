@@ -222,7 +222,7 @@ export function ReferencesPanel({
 function HoldersList({ holders, locale }: { holders: HolderReading; locale?: string }) {
   const count = holders.capped ? `${holders.people}+` : String(holders.people);
   return (
-    <section data-testid="refs-holders" className="mt-3 w-full max-w-xl rounded-lg border bg-muted/30 p-3 text-left text-sm">
+    <section data-testid="refs-holders" className="mt-3 w-full max-w-xl rounded-lg border bg-muted/30 p-3 text-start text-sm">
       <h4 className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
         {t('engine.edit.refsHeldTitle', locale)}
       </h4>

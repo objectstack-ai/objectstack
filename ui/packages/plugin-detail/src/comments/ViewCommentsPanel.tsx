@@ -290,7 +290,7 @@ const ViewCommentCard: React.FC<ViewCommentCardProps> = ({
       {onOpenRecord ? (
         <button
           type="button"
-          className="min-w-0 truncate rounded-sm text-left text-xs font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-w-0 truncate rounded-sm text-start text-xs font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           title={recordLabel}
           aria-label={recordLabel}
           onClick={() => onOpenRecord(thread.recordId)}
@@ -325,7 +325,7 @@ const ViewCommentCard: React.FC<ViewCommentCardProps> = ({
       <button
         type="button"
         aria-expanded={false}
-        className="mt-2 block w-full rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="mt-2 block w-full rounded-sm text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={onExpand}
         data-view-comment-expand=""
       >
@@ -338,7 +338,7 @@ const ViewCommentCard: React.FC<ViewCommentCardProps> = ({
           </span>
         </span>
         {comment.body && (
-          <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words pl-7 text-sm leading-5 text-foreground" data-comment-body="">
+          <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words ps-7 text-sm leading-5 text-foreground" data-comment-body="">
             <CommentText text={comment.body ?? ''} mentionLabels={mentionLabels} inline />
           </span>
         )}

@@ -829,7 +829,7 @@ function RegionSection({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground pl-1 mb-2 flex items-center gap-2">
+      <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground ps-1 mb-2 flex items-center gap-2">
         <span>{region.name || tFormat('engine.pageBlockCanvas.regionN', locale, { n: regionIdx + 1 })}</span>
         {region.width && (
           <span className="normal-case text-[10px] text-muted-foreground/60">· {region.width}</span>
@@ -1020,7 +1020,7 @@ function BlockRow({
             draggable={draggable}
             onDragStart={handleDragStart}
             className={cn(
-              'flex w-full items-center justify-between gap-2 rounded-md px-3.5 py-2.5 text-left',
+              'flex w-full items-center justify-between gap-2 rounded-md px-3.5 py-2.5 text-start',
               readOnly && 'cursor-default',
               draggable && 'cursor-grab active:cursor-grabbing',
             )}
@@ -1255,7 +1255,7 @@ function AddBlockButton({ onPick, locale }: { onPick: (type: BlockTypeId) => voi
                       key={id}
                       type="button"
                       onClick={() => { onPick(id); setOpen(false); setFilter(''); }}
-                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-sm hover:bg-accent text-left"
+                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-sm hover:bg-accent text-start"
                     >
                       <Icon className={cn('h-3.5 w-3.5 shrink-0', tone.icon)} />
                       <span className="truncate">{tr(m.labelKey, locale)}</span>

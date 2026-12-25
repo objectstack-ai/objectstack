@@ -73,7 +73,7 @@ import { selectedStoredColumns } from './declared-read-columns.js';
 import { isFederatedObject } from './federated-object.js';
 import { planStoredExpressions, storedExpressionsReading } from './engine-top-level.js';
 import { baseQuantitiesTouched, baseQuantityOutputs, planBaseQuantities } from './base-quantity-projection.js';
-import { homeAmountsTouched, planHomeAmounts } from './home-amount-projection.js';
+import { homeAmountOutputs, homeAmountsTouched, planHomeAmounts } from './home-amount-projection.js';
 
 /** One parent's delta from the batch's admitted rows, for one descriptor. */
 interface ParentDelta {
@@ -514,7 +514,7 @@ function withCalculatedNames(payload: Readonly<Record<string, unknown>>, childSc
   for (let size = -1; size !== Object.keys(named).length;) {
     size = Object.keys(named).length;
     for (const entry of storedExpressionsReading(expressions, new Set(Object.keys(named)))) add(entry.name);
-    for (const entry of homeAmountsTouched(homeAmounts, named)) { add(entry.homeField); add(entry.rateField); }
+    homeAmountOutputs(homeAmountsTouched(homeAmounts, named)).forEach(add);
     baseQuantityOutputs(baseQuantitiesTouched(baseQuantities, named)).forEach(add);
   }
   return named;

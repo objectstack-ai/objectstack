@@ -29,11 +29,16 @@ import { isMatchKeySets } from '@objectstack/spec/api';
  *   such a row, unless a saved mapping decides what is written. Two forms that
  *   create no row for a blank key are not judged either: ordered key sets,
  *   where such a row is an error, and `skipBlankMatchKey`, where it is skipped.
+ *   A field the mapping's `blankKeyFields` lists may be blank ([#44912]): the
+ *   row matches a record that is blank there. It is judged only when nothing
+ *   fills any field of the key, because such a row has no key all the same.
  */
 export function unmatchableKeyRefusal(args: {
     objectName: string;
     objectSchema: unknown;
     matchFields: string[] | string[][];
+    /** The fields of that key a row may leave blank. */
+    blankKeyFields: readonly string[];
     /** Where the key was read from, as the refusal names it. */
     keyedBy: string;
     /** The rows as they will be written: a mapping's constant or default is on them. */
@@ -44,7 +49,7 @@ export function unmatchableKeyRefusal(args: {
     mapping: MappingArtifactLike | undefined;
     skipBlankMatchKey: boolean;
 }): string | undefined {
-    const { objectName, objectSchema, matchFields, keyedBy, rows, columns, mapping, skipBlankMatchKey } = args;
+    const { objectName, objectSchema, matchFields, blankKeyFields, keyedBy, rows, columns, mapping, skipBlankMatchKey } = args;
     const before = 'the import is refused before any row';
     const index = indexImportMappingTargets(objectSchema);
     const names = new Set((matchFields as Array<string | string[]>).flat());
@@ -56,8 +61,9 @@ export function unmatchableKeyRefusal(args: {
         }
     }
     if (skipBlankMatchKey || isMatchKeySets(matchFields) || rows.length === 0) return undefined;
-    const unfilled = [...names].filter((name) =>
+    const nothing = [...names].filter((name) =>
         rows.every((row) => isBlank(row[name])) && !canFill(name, columns, mapping));
+    const unfilled = nothing.length === names.size ? nothing : nothing.filter((name) => !blankKeyFields.includes(name));
     if (unfilled.length === 0) return undefined;
     return `${keyedBy} names ${quoted(unfilled)}, but no column of this import fills ${unfilled.length === 1 ? 'it' : 'them'}, `
         + `so no record can be matched and ${before}. Map a column to ${quoted(unfilled)}, or match on a field that has one.`;

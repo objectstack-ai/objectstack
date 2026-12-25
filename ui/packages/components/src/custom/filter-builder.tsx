@@ -2549,7 +2549,9 @@ function FilterBuilder({
                     if (isFilterBuilderOperator(value)) changeOperator(condition.id, value)
                   }}
                 >
-                  <SelectTrigger className="h-9 text-sm max-sm:h-11">
+                  {/* On a phone a long operator wraps, so "Greater than or equal"
+                      is not cut down to "Greater than" (objectstack#45035). */}
+                  <SelectTrigger className="h-9 text-sm max-sm:h-auto max-sm:min-h-11 max-sm:py-0.5 max-sm:text-start max-sm:leading-tight max-sm:[&>span]:line-clamp-2 max-sm:[&>svg]:shrink-0">
                     <SelectValue placeholder={t('filterBuilder.operator')} />
                   </SelectTrigger>
                   <SelectContent>

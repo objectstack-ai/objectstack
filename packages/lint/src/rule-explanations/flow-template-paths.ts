@@ -45,3 +45,17 @@ export const FLOW_TEMPLATE_LOOKUP_TRAVERSAL_EXPLANATION: RuleExplanation = {
       'value should be.',
   ],
 };
+
+export const FLOW_TEMPLATE_LIST_CREATE_RECORD_EXPLANATION: RuleExplanation = {
+  rule: 'flow-template-list-create-record',
+  covers: 'why a list create has no `id` or `record` to read',
+  paragraphs: [
+    'A `create_record` node with a `collection` creates one record per item, so it answers how the list ' +
+      'went and no single record: `total`, `created` and `refused` under its node id, and those with ' +
+      '`ids` and `refusals` in its `outputVariable`. A `{{ <node>.id }}` or `{{ <node>.record.<field> }}` ' +
+      'hole, right for the form that creates one record, reads nothing there and renders an empty string.',
+    'To fix it, read one of the three counts, or name an `outputVariable` and read `ids`. A step that ' +
+      'needs each created record goes over `ids` in a `loop`. The rule is an error: the presence of ' +
+      '`collection` decides the answer, so the hole is empty on every run.',
+  ],
+};

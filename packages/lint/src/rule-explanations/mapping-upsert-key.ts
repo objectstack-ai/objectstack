@@ -18,7 +18,8 @@ export const MAPPING_UPSERT_KEY_UNMATCHABLE_EXPLANATION: RuleExplanation = {
       'that another column of the file is not read either; and a field that holds a list or a ' +
       'structured value (a `multiple: true` lookup, a multiselect, a json field, an address or a part ' +
       'of one), which has no one value to compare. Every field of the key is judged, because one blank ' +
-      'field leaves the whole key blank.',
+      'field leaves the whole key blank. A field that `blankKeyFields` names is judged too: a row may ' +
+      'leave it blank, but the import endpoint wants an entry that writes it.',
     'Not judged: a mapping in `mode: \'insert\'`, which matches nothing; a mapping that names a source, ' +
       'whose key `sourced-mapping-refused` judges; and, for the first and the third, an object this ' +
       'stack does not define or one with no readable field map. An error: a request can send its own ' +

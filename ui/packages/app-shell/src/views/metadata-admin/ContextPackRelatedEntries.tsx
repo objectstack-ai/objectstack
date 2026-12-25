@@ -350,15 +350,15 @@ export function ContextPackRelatedEntries({ naming, schema, root, value, onChang
             <div className="flex items-center gap-2 text-sm">
               <span className="flex-1 truncate">
                 <span>{link?.objectLabel ?? raw.object}</span>
-                <code className="ml-2 text-xs text-muted-foreground">{raw.object}</code>
+                <code className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{raw.object}</code>
                 {link ? (
-                  <span className="ml-2 text-xs text-muted-foreground">
+                  <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">
                     {tFormat('engine.form.contextPack.via', locale, { field: link.fieldLabel })}
                   </span>
                 ) : catalog !== 'ready' ? null : (
                   <span
                     data-testid={`context-pack-unlinked-${raw.object}`}
-                    className="ml-2 rounded bg-amber-50 px-1 text-[10px] text-amber-800"
+                    className="ms-2 [unicode-bidi:isolate] rounded bg-amber-50 px-1 text-[10px] text-amber-800"
                   >
                     {t('engine.form.contextPack.notLinked', locale)}
                   </span>

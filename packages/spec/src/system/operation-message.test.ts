@@ -461,6 +461,28 @@ describe('operation message catalog — an out-of-office delegation that belongs
 });
 
 /**
+ * A refused manual (ADR-0046 §6.7, #45077): the sign-in refusal and one
+ * sentence per kind of gate. The call sites are pinned in
+ * `packages/rest/src/meta-docs-audience-refusal-locale-45077.test.ts`.
+ */
+describe('operation message catalog — a manual the reader may not open', () => {
+  const KEYS = ['docs_sign_in_required', 'docs_permission_set_required', 'docs_capability_required', 'docs_permission_set_or_capability_required'];
+
+  it('every locale words all four, placeholder-free, each its own, translated outside en', () => {
+    const catalogs = Object.entries(BUILTIN_OPERATION_MESSAGES);
+    expect(catalogs.length).toBeGreaterThanOrEqual(4);
+    for (const [locale, catalog] of catalogs) {
+      expect(new Set(KEYS.map((key) => catalog[key])).size, locale).toBe(KEYS.length);
+      for (const key of KEYS) {
+        expect(catalog[key], `${locale} ${key}`).toBeTruthy();
+        expect(catalog[key], `${locale} ${key}`).not.toMatch(/[{}]/);
+        if (locale !== 'en') expect(catalog[key], `${locale} ${key}`).not.toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
+      }
+    }
+  });
+});
+
+/**
  * The queue refusal's two sentences: `record_queue_change_denied` for a change
  * of an existing record's queue, `record_queue_assign_denied` for a create into
  * a queue the caller does not belong to. The call sites are pinned in
@@ -587,6 +609,32 @@ describe('operation message catalog — the duplicate refusal', () => {
       expect(operationMessageTranslationKey(key)).toBe(`errors.${key}`);
       const translate = (k: string) => (k === `errors.${key}` ? '部署自定义文案。' : k);
       expect(renderOperationMessage({ messageKey: key }, { locale: 'zh-CN', translate })).toBe('部署自定义文案。');
+    }
+  });
+});
+
+/**
+ * A delete refused because the caller may not delete the records its cascade
+ * removes. The emitter is pinned over the real REST door in
+ * `packages/rest/src/data-delete-cascade-child-refusal.test.ts`.
+ */
+describe('operation message catalog — the cascaded child refusal', () => {
+  it('every locale defines both: the named form takes {{dependentObject}} only, the opaque form no placeholder', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      expect(new Set(catalog.cascade_delete_denied?.match(/\{\{\w+\}\}/g)), locale).toEqual(new Set(['{{dependentObject}}']));
+      expect(catalog.cascade_delete_denied_opaque, locale).toBeTypeOf('string');
+      expect(catalog.cascade_delete_denied_opaque, `${locale} placeholder-free`).not.toMatch(/[{}]/);
+    }
+  });
+
+  it('is translated, and is not the grant refusal or the row refusal restated', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const key of ['cascade_delete_denied', 'cascade_delete_denied_opaque'] as const) {
+        if (locale !== 'en') expect(catalog[key], `${locale}.${key}`).not.toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
+        for (const sibling of ['permission_denied', 'record_access_denied', 'record_write_denied']) {
+          expect(catalog[key], `${locale}.${key} vs ${sibling}`).not.toBe(catalog[sibling]);
+        }
+      }
     }
   });
 });

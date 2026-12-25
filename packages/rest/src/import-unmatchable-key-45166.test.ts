@@ -151,6 +151,22 @@ describe('[#45166] an import whose match key no row can carry', () => {
     await upsertsTwice({ format: 'csv', csv: CSV, mappingName: 'constant' });
   });
 
+  it('a field `blankKeyFields` lists may be blank on every row, but not the whole key', async () => {
+    const blank = { source: 'Code', target: 'region', transform: 'constant', params: { value: '' } };
+    const fieldMapping = [...FIELDS.map((f) => ({ ...f, transform: 'none' })), blank];
+    ctx.nameMapping('general', { upsertKey: ['code', 'region'], blankKeyFields: ['region'], fieldMapping });
+    await upsertsTwice({ format: 'csv', csv: CSV, mappingName: 'general' });
+  });
+
+  it('`blankKeyFields` does not let through a key nothing fills, or another field nothing fills', async () => {
+    const blank = { source: 'Code', target: 'region', transform: 'constant', params: { value: '' } };
+    const fieldMapping = [...FIELDS.map((f) => ({ ...f, transform: 'none' })), blank];
+    ctx.nameMapping('whole', { upsertKey: ['region'], blankKeyFields: ['region'], fieldMapping });
+    await refused({ format: 'csv', csv: CSV, mappingName: 'whole' }, 'upsertKey names "region", but no column');
+    ctx.nameMapping('other', { upsertKey: ['code', 'id', 'region'], blankKeyFields: ['region'], fieldMapping });
+    await refused({ format: 'csv', csv: CSV, mappingName: 'other' }, 'upsertKey names "id", but no column');
+  });
+
   it('a blank key keeps its answer: one row, a whole column, ordered key sets, skipBlankMatchKey', async () => {
     const created = await ctx.importInto(inline({ csv: 'Code,Title\nT-1,new title\n,no code', matchFields: ['code'] }));
     expect(created.body).toMatchObject({ created: 1, updated: 1, errors: 0 });

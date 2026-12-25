@@ -142,7 +142,8 @@ the dispatcher cedes the route to it, so a single owner answers it.
     "cron": { "enabled": false },
     "automation": { "enabled": false },
     "search": { "enabled": false },
-    "transactionalBatch": { "enabled": true, "description": "Atomic cross-object batch endpoint (POST {basePath}/batch)…" }
+    "transactionalBatch": { "enabled": true, "description": "Atomic cross-object batch endpoint (POST {basePath}/batch)…" },
+    "idempotentBatch": { "enabled": false }
   }
 }
 ```
@@ -155,12 +156,15 @@ Disabled/uninstalled route keys (e.g. `auth`, `analytics`, `workflow`) are omitt
 
 `capabilities` is a flat map of platform feature flags, one entry per well-known
 capability (`comments`, `automation`, `cron`, `search`, `export`, `chunkedUpload`,
-`transactionalBatch`), each derived from what is actually registered — never hardcoded.
+`transactionalBatch`, `idempotentBatch`), each derived from what is actually registered — never hardcoded.
 `transactionalBatch` is the one worth negotiating at connect time: it is
 `true` **iff** the atomic cross-object batch route (`POST {basePath}/batch`) is mounted
 *and* the runtime engine can honour a transaction, so a client can decide once whether to
 send an atomic batch or fall back to client-side sequencing, instead of probing for
 `404`/`405`/`501`. See [Data API → batch](/docs/api/data-api).
+`idempotentBatch` is `true` where a batch sent twice under one `Idempotency-Key` header is
+stored once. Repeat a save by yourself only then: see
+[Batch Operations](/docs/protocol/kernel/http-protocol#batch-operations).
 
 `hierarchyScopes` says whether the hierarchy record-scope
 depths — `readScope` / `writeScope` of `unit`, `unit_and_below` or `own_and_reports` — are

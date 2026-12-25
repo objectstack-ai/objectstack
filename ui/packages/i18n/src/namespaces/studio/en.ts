@@ -1472,6 +1472,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.flowEdge.branchApprove': 'Approve',
   'engine.inspector.flowEdge.branchReject': 'Reject',
   'engine.inspector.flowEdge.branchRevise': 'Revise — send back',
+  'engine.inspector.flowEdge.branchResubmit': 'Resubmit',
   'engine.inspector.flowEdge.branchCustom': '— Custom —',
   // objectui#10748 — the word after ` · ` on a decision branch whose condition
   // is empty or `true` (the default branch), in the branch picker.
@@ -2226,6 +2227,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.installedApps.updatesSummaryOne': '{count} app has a newer version in the marketplace.',
   'engine.packages.installedApps.updatesSummary': '{count} apps have a newer version in the marketplace.',
   'engine.packages.installedApps.updatesUnavailable': 'Update information can’t be read from the marketplace right now, so this list can’t say which apps have a newer version.',
+  'engine.packages.installedApps.localListUnread': 'The list of apps installed directly on this system can’t be read right now, so some apps may be missing here, or have no Details or Uninstall.',
   'engine.packages.installedApps.modulesOne': '{count} module',
   'engine.packages.installedApps.modules': '{count} modules',
   'engine.packages.installedApps.showModules': 'Show the {count} modules of {name}',
@@ -3697,7 +3699,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBackground.offline': 'The background status could not be reached.',
   'engine.agentBackground.unreadable': 'The background status could not be read: {message}',
   'engine.agentBackground.readOnly': 'Only organization administrators can bind the account and switch background runs on or off. You can see the status and the runs; to change them, ask an organization administrator.',
-  'engine.agentBackground.nameShared': 'Another package also has an agent named “{name}”. Both use the account and the switch on this tab, so a change here applies to both.',
   'engine.agentBackground.someone': 'An administrator',
   'engine.agentBackground.listSeparator': ', ',
   'engine.agentBackground.unknownObject': 'the target object',
@@ -4158,9 +4159,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.save.publishFirst': 'Save or cancel the changes on this page before you publish.',
   'engine.studio.save.confirmIrreversible':
     'Saving makes these changes live at once, and Cancel cannot undo them afterwards:\n{changes}\n\nSave anyway?',
-  'engine.studio.save.confirmRemoveField': '• Delete the field “{field}”: its values on every record are removed.',
+  'engine.studio.save.confirmRemoveField': '• Delete the field “{field}”: its values no longer show on any record, unless a field with the same API name is added again.',
   'engine.studio.save.confirmRetypeField':
-    '• Change “{field}” from {from} to {to}: values already stored may be converted or cleared.',
+    '• Change “{field}” from {from} to {to}: values already stored may not fit the new type and may stop showing or sorting correctly.',
   // objectstack#36511 item 6 — an item the AI assistant left an unpublished
   // draft on: the page shows that version, says Save makes it live too, and
   // offers to drop that one item's draft.
@@ -4384,6 +4385,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.duplicateWebhooksOff': 'These webhooks were saved switched off in the copy: {webhooks}. To send from the copy as well, open the webhook in the copy, under {place}, and switch it on.',
   'engine.studio.packageMenu.duplicateFlowsOff': 'These flows start by themselves, so they were saved switched off in the copy: {flows}. To run one as well, open it in the copy, under {place}, and switch it on.',
   'engine.studio.packageMenu.duplicateJobsOff': 'These background jobs run by themselves, so they were saved switched off in the copy: {jobs}. To run one as well, open it in the copy, under {place}, and switch it on.',
+  'engine.studio.packageMenu.duplicateJobsShared': 'These jobs still write to objects the original uses: {jobs}. Once switched on, each writes the same records as the original’s job. To keep the copy’s data apart, first point the job’s field mapping at an object of its own.',
+  'engine.studio.packageMenu.duplicateJobInto': '{job} (into {object})',
   'engine.studio.packageMenu.duplicateListSeparator': ', ',
   'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
   'engine.studio.packageMenu.duplicateClose': 'Close',
@@ -5321,6 +5324,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowSim.note.loopCollection': 'Collection "{ref}" has {count} item(s); simulated as a single pass.',
   'engine.flowSim.note.loopNotArray': 'Collection "{ref}" is not an array; loop may not run at runtime.',
   'engine.flowSim.note.loopCollectionNotList': 'Collection "{ref}" is not a list; the runtime fails the loop here.',
+  'engine.flowSim.note.createCollectionNotList': 'Collection "{ref}" is not a list; the runtime fails this step here and creates nothing.',
   'engine.flowSim.note.mockedCall': "Mocked call to '{fn}' (no function executed).",
   'engine.flowSim.note.retiredAction':
     "Retired '{action}' action — it never delivered anything; use a notify node (or a connector for Slack).",
@@ -6006,7 +6010,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBatch.refusal.noWriteBack': 'the published version does not say where to write its answer',
   'engine.agentBatch.refusal.objectMismatch': 'the published version now writes to another object; reload the page and pick again',
   'engine.agentBatch.refusal.batchRunning': 'another batch of this agent is still running',
-  'engine.agentBatch.refusal.otherPackageRunning': 'the agent named “{name}” in another package is running a batch, and the two take turns. Try again when it has finished',
   'engine.agentBatch.reason.agentChanged': 'the agent changed after the batch started',
   'engine.agentBatch.reason.expired': 'the batch ran out of time',
   'engine.agentBatch.status.running': 'Running',

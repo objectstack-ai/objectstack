@@ -14,11 +14,16 @@
  *   - `setupAccess.positions.*` — the positions list, one position's page, its
  *     permission sets and its dialogs (app-shell's `views/setup/positions/`);
  *   - `setupAccess.members.*` — a position's Members tab and its dialogs
- *     (`views/setup/positions/members/`).
+ *     (`views/setup/positions/members/`);
+ *   - `setupAccess.upgradeNotices.*` — the upgrade notices page and its
+ *     dialogs, and the banner and the row line that lead to it
+ *     (`views/setup/upgradeNotices/`);
+ *   - `setupAccess.directory.*` — what `views/setup/AccessDirectoryPage.tsx`
+ *     says itself.
  *
- * The access overview, the permission-set pages and the upgrade notices still
- * read two-language tables of their own. Each moves in here as a sub-group
- * beside these two (`overview`, `permissionSets`, `upgradeNotices`).
+ * The access overview and the permission-set pages still read two-language
+ * tables of their own. Each moves in here as a sub-group beside these
+ * (`overview`, `permissionSets`).
  *
  * The pages ask for a word as `c('list.title')`, through the readers in
  * `views/setup/positions/`, which put the sub-group in front of the key.

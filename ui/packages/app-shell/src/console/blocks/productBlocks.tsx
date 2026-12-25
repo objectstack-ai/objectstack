@@ -516,7 +516,7 @@ export function TileGridBlock({ schema, className }: BlockRendererProps) {
   const letterFallback = props.fallback === 'letter';
   return (
     <div
-      className={cn(gridClasses ? cn(gridClasses, 'gap-1') : '-ml-2 flex flex-wrap gap-1', className)}
+      className={cn(gridClasses ? cn(gridClasses, 'gap-1') : '-ms-2 flex flex-wrap gap-1', className)}
       data-testid="tile-grid-block"
     >
       {items.map((item, index) => {
@@ -912,7 +912,7 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
               ))}
               {actions && (
                 <TableCell
-                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, 'w-px text-right')}
+                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, 'w-px text-end')}
                   data-testid={`row-table-actions-${rowIndex}`}
                 >
                   <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} objectActions={objectActions} fallback={fallback} />
@@ -937,7 +937,7 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
                 />
               </div>
               {actions && (
-                <div className="-my-2 -mr-2 shrink-0" data-testid={`row-table-card-actions-${rowIndex}`}>
+                <div className="-my-2 -me-2 shrink-0" data-testid={`row-table-card-actions-${rowIndex}`}>
                   <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} objectActions={objectActions} fallback={fallback} face="card" part="menu" />
                 </div>
               )}

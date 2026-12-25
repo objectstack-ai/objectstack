@@ -1136,7 +1136,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             transform, which only Latin text takes, so a translated label and
             an untranslated one beside it read in one style. */}
         <div
-          id={drawsInput ? labelId : undefined}
+          id={drawsInput || inPlace ? labelId : undefined}
           className={
             frameless
               ? labelOnTop
@@ -1235,6 +1235,8 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
                 writer={inPlaceWriter}
                 toggle={isToggleFieldType(enrichedField.type)}
                 label={fieldLabelText}
+                aria-labelledby={labelId}
+                aria-required={objectDefField?.required === true}
                 onClose={() => closeInPlace(field.name)}
               />
             )}
@@ -1422,7 +1424,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         </div>
       )}
       {showEmptyToggle && (
-        <div className={cn('-ml-2', renderedFields.length > 0 && 'mt-3')}>
+        <div className={cn('-ms-2', renderedFields.length > 0 && 'mt-3')}>
           <Button
             type="button"
             variant="ghost"
@@ -1431,9 +1433,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             className="h-11 sm:h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
           >
             {showEmptyOverride ? (
-              <EyeOff className="h-3.5 w-3.5 mr-1.5" />
+              <EyeOff className="h-3.5 w-3.5 me-1.5" />
             ) : (
-              <Eye className="h-3.5 w-3.5 mr-1.5" />
+              <Eye className="h-3.5 w-3.5 me-1.5" />
             )}
             {showEmptyOverride
               ? t('detail.hideEmptyFields', { defaultValue: 'Hide empty fields' })

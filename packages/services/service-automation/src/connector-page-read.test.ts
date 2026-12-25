@@ -296,6 +296,113 @@ describe('[ADR-0153 D3] a full paged pull marks deletes only when it read to its
         });
 });
 
+describe('[ADR-0153 D2, D3] a full read that cannot tell whether the source has more says so, and marks nothing by absence', () => {
+    const misspelt = (paging: Rec, nextPath = 'body.nxt'): Rec => ({ ...paging, nextPath });
+    const UNFOUND = 'unjudged, next page marker not found';
+    /** The statuses of every run so far. */
+    const statuses = async (e: Awaited<ReturnType<typeof onEngine>>): Promise<unknown[]> =>
+        (await e.ql.find(SYNC_RUN_OBJECT, { context: SYS } as never) as Rec[]).map((r) => r.status);
+    const recording = () => {
+        const warn = vi.fn();
+        return { logger: { ...silent, warn } as Rec, warned: () => warn.mock.calls.map((c) => String(c[0])) };
+    };
+
+    it.each([
+        ['page', BY_PAGE, 'rest', 'body.nxt'], ['offset', BY_OFFSET, 'rest', 'body.nxt'], ['cursor', BY_CURSOR, 'rest', 'body.nxt'],
+        ['openapi, page', BY_PAGE, 'openapi', 'body.nxt'], ['a path whose holder is not there either', BY_CURSOR, 'rest', 'meta.paging.next'],
+    ])('%s: a misspelt nextPath over 250 records keeps the first 100, ends degraded and marks none; corrected, it heals', async (_name, paging, provider, nextPath) => {
+        const { logger, warned } = recording();
+        const e = await onEngine({ paging }, paged(() => range(1, 250)), { logger, provider });
+        await e.pull();
+        expect(warned()).toEqual([]);
+
+        e.define('crm_contacts', { paging: misspelt(paging, nextPath) });
+        const cut = await e.pull();
+        expect({ pulled: cut.pulled, calls: e.queries.length, deletes: cut.deletes }).toEqual({ pulled: 100, calls: 1, deletes: { note: UNFOUND, marked: 0, cleared: 0 } });
+        expect(await e.marks()).toEqual([]);
+        const runs = await e.ql.find(SYNC_RUN_OBJECT, { where: { deletes: UNFOUND }, context: SYS } as never) as Rec[];
+        expect(runs.map((r) => [r.status, r.read_count, r.marked_deleted_count, r.failure_reason])).toEqual([['degraded', 100, 0, null]]);
+        expect(warned()).toHaveLength(1);
+        for (const part of ['"crm_contacts"', `"${nextPath}"`, '100 record(s)', 'no row was marked deleted']) expect(warned()[0]).toContain(part);
+
+        e.define('crm_contacts', { paging });
+        e.state.answer = paged(() => range(1, 249));
+        expect((await e.pull()).deletes).toEqual({ note: 'judged', marked: 1, cleared: 0 });
+        expect(await e.marks()).toEqual(['c250']);
+    });
+
+    it('no paging declared and a page of records: completed, unjudged, and a warning names the way out', async () => {
+        const { logger, warned } = recording();
+        const e = await onEngine({ paging: BY_PAGE }, paged(() => range(1, 250)), { logger });
+        await e.pull();
+        e.define('crm_contacts', {});
+        const cut = await e.pull();
+        expect([cut.pulled, cut.deletes]).toEqual([100, { note: 'unjudged, no paging declared', marked: 0, cleared: 0 }]);
+        expect(await e.marks()).toEqual([]);
+        const runs = await e.ql.find(SYNC_RUN_OBJECT, { where: { deletes: 'unjudged, no paging declared' }, context: SYS } as never) as Rec[];
+        expect(runs.map((r) => r.status)).toEqual(['completed']);
+        expect(warned()).toHaveLength(1);
+        for (const part of ['"crm_contacts"', 'declares no connectorSource.paging', "paging: { style: 'none' }"]) expect(warned()[0]).toContain(part);
+    });
+
+    it.each([['no paging declared', {}], ['a nextPath', { paging: BY_CURSOR }]])('CONTROL: a source with no records, %s: completed, with no warning', async (_name, source) => {
+        const { logger, warned } = recording();
+        const e = await onEngine(source, () => ok({ items: [] }), { logger });
+        expect((await e.pull()).pulled).toBe(0);
+        expect(await statuses(e)).toEqual(['completed']);
+        expect(warned()).toEqual([]);
+    });
+
+    it.each([['null', null], ['false', false], ['empty text', '']])('CONTROL: a marker that is %s on the only page is there: the read is complete and judges deletions', async (_name, end) => {
+        const { logger, warned } = recording();
+        for (const paging of [BY_CURSOR, { ...BY_PAGE, nextPath: 'body.next' }]) {
+            const all = range(1, 3);
+            const e = await onEngine({ paging }, () => ok({ items: all, next: end }), { logger });
+            await e.pull();
+            all.pop();
+            expect((await e.pull()).deletes).toEqual({ note: 'judged', marked: 1, cleared: 0 });
+            expect(await e.marks()).toEqual(['c3']);
+            expect(await statuses(e)).toEqual(['completed', 'completed']);
+        }
+        expect(warned()).toEqual([]);
+    });
+
+    it.each([['short', 250, 'c250'], ['full', 200, 'c200']])('CONTROL: a marker found on the first page and left out of a %s last page: the read is complete and judges deletions', async (_name, size, gone) => {
+        const { logger, warned } = recording();
+        const all = range(1, size);
+        const e = await onEngine({ paging: BY_CURSOR }, paged(() => all), { logger });
+        await e.pull();
+        all.pop();
+        expect((await e.pull()).deletes).toEqual({ note: 'judged', marked: 1, cleared: 0 });
+        expect(await e.marks()).toEqual([gone]);
+        expect(warned()).toEqual([]);
+    });
+
+    it('with a watermark: it commits no position, so the corrected mapping reads the records it never saw', async () => {
+        const { logger, warned } = recording();
+        const e = await onEngine({ ...incremental, paging: misspelt(BY_CURSOR) }, paged(() => range(1, 250).reverse()), { logger });
+        expect((await e.pull()).watermark?.committed).toBeUndefined();
+        expect(await statuses(e)).toEqual(['degraded']);
+        expect(await e.committed()).toEqual([]);
+        expect(warned()[0]).toContain('no read position was stored');
+
+        e.define('crm_contacts', { ...incremental, paging: BY_CURSOR });
+        expect((await e.pull()).pulled).toBe(250);
+        expect(await e.rows()).toHaveLength(250);
+        expect(await e.committed()).toEqual([stamp(250)]);
+    });
+
+    it('CONTROL: a later incremental pull reads one page with no marker, as many sources answer: completed and committed', async () => {
+        const { logger, warned } = recording();
+        const e = await onEngine({ ...incremental, paging: BY_CURSOR }, paged(() => range(1, 250)), { logger });
+        await e.pull();
+        e.state.answer = () => ok({ items: [rec(251)] });
+        const later = await e.pull();
+        expect([later.watermark?.from, later.watermark?.committed]).toEqual([stamp(250), stamp(251)]);
+        expect(warned()).toEqual([]);
+    });
+});
+
 describe('[ADR-0153 D2] a read that would never end is refused, and commits nothing', () => {
     const NOT_ADVANCING = ['INTEGRATION_ERROR', 502, 'paging_not_advancing'];
 

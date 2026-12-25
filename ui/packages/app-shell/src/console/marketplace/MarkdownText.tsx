@@ -459,7 +459,7 @@ function renderBlocks(blocks: Block[], size: MarkdownSize): ReactNode[] {
         return <p key={i}>{renderInline(b.text ?? '')}</p>;
       case 'ul':
         return (
-          <ul key={i} className="ml-1 flex list-none flex-col gap-1.5">
+          <ul key={i} className="ms-1 flex list-none flex-col gap-1.5">
             {(b.items ?? []).map((it, j) => (
               <li key={j} className="flex gap-2">
                 <span aria-hidden="true" className="mt-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-violet-500/70" />
@@ -470,21 +470,26 @@ function renderBlocks(blocks: Block[], size: MarkdownSize): ReactNode[] {
         );
       case 'ol':
         return (
-          <ol key={i} className="ml-5 flex list-decimal flex-col gap-1.5 marker:text-muted-foreground">
+          <ol key={i} className="ms-5 flex list-decimal flex-col gap-1.5 marker:text-muted-foreground">
             {(b.items ?? []).map((it, j) => (
-              <li key={j} className="pl-1">{renderInline(it)}</li>
+              <li key={j} className="ps-1">{renderInline(it)}</li>
             ))}
           </ol>
         );
       case 'code':
         return (
-          <pre key={i} className="overflow-x-auto rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed">
+          // Code reads left to right in every language.
+          <pre key={i} dir="ltr" className="overflow-x-auto rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed">
             <code className="font-mono">{b.text}</code>
           </pre>
         );
       case 'table': {
         const { head, rows, align } = b.table!;
-        const alignClass = (c: number) => ALIGN_CLASSES[align[c] ?? 'left'];
+        // A side the author wrote stays; a column without one starts where its text does.
+        const alignClass = (c: number) => {
+          const side = align[c];
+          return side ? ALIGN_CLASSES[side] : 'text-start';
+        };
         return (
           <div key={i} className="overflow-x-auto rounded-lg border">
             <table className="w-full border-collapse">
@@ -512,7 +517,7 @@ function renderBlocks(blocks: Block[], size: MarkdownSize): ReactNode[] {
         return <hr key={i} className="border-border" />;
       case 'quote':
         return (
-          <blockquote key={i} className={`flex flex-col ${cls.stack} border-l-2 border-violet-500/40 pl-4 text-muted-foreground`}>
+          <blockquote key={i} className={`flex flex-col ${cls.stack} border-s-2 border-violet-500/40 ps-4 text-muted-foreground`}>
             {renderBlocks(b.children ?? [], size)}
           </blockquote>
         );

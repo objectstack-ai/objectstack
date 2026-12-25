@@ -10,6 +10,7 @@
 import * as React from 'react';
 import { Play, StepForward, RotateCcw, ChevronRight, AlertTriangle, CircleAlert, Plus, Trash2 } from 'lucide-react';
 import { Button, EmptyDescription, Input, Label, cn } from '@object-ui/components';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { t as tr, tFormat } from '../i18n.js';
 import { FlowSimulator } from './simulator/flow-simulator.js';
 import { flowNodeDisplayName } from './flow-canvas-parts.js';
@@ -98,6 +99,8 @@ const STATUS_TONE: Record<SimStep['status'], string> = {
 };
 
 export function FlowSimulatorPanel({ nodes, edges, variables, flowType, locale, onRunStateChange }: FlowSimulatorPanelProps) {
+  // Text, not an icon, so the page's style sheet does not turn it.
+  const onward = useObjectTranslation().direction === 'rtl' ? '←' : '→';
   const simRef = React.useRef<FlowSimulator | null>(null);
   const [snapshot, setSnapshot] = React.useState<SimState | null>(null);
   const [validation, setValidation] = React.useState<FlowValidation | null>(null);
@@ -386,7 +389,7 @@ export function FlowSimulatorPanel({ nodes, edges, variables, flowType, locale, 
                   <span className="truncate font-medium">{m.label}</span>
                   <span className="text-[9px] uppercase text-muted-foreground">{m.type.replace(/_/g, ' ')}</span>
                   {m.outputs.length > 0 && (
-                    <span className="truncate font-mono text-[10px] text-violet-600">→ {m.outputs.join(', ')}</span>
+                    <span className="truncate font-mono text-[10px] text-violet-600">{onward} {m.outputs.join(', ')}</span>
                   )}
                 </Label>
                 <Input
@@ -440,7 +443,7 @@ export function FlowSimulatorPanel({ nodes, edges, variables, flowType, locale, 
                   {s.error && <div className="mt-0.5 text-[10px] text-rose-600">{s.error}</div>}
                   {s.wrote && (
                     <div className="mt-0.5 truncate font-mono text-[10px] text-violet-600">
-                      → {Object.keys(s.wrote).join(', ')}
+                      {onward} {Object.keys(s.wrote).join(', ')}
                     </div>
                   )}
                   {s.edges && s.edges.length > 0 && (
@@ -448,15 +451,15 @@ export function FlowSimulatorPanel({ nodes, edges, variables, flowType, locale, 
                       {s.edges.map((ed) => (
                         <li key={ed.edgeId} className="space-y-0.5">
                           <div className={cn('flex items-center gap-1 font-mono text-[10px]', ed.selected ? 'text-sky-700' : 'text-muted-foreground')}>
-                            <span>{ed.selected ? '▶' : '·'}</span>
+                            <span className="rtl:-scale-x-100">{ed.selected ? '▶' : '·'}</span>
                             {/* An unguarded out-edge has no condition text: name it by its target (objectui#10692). */}
-                            <span className="truncate">{ed.isDefault ? 'else' : (ed.condition ?? `→ ${targetName(ed.target)}`)}</span>
+                            <span className="truncate">{ed.isDefault ? 'else' : (ed.condition ?? `${onward} ${targetName(ed.target)}`)}</span>
                             {/* `true` / `false` are the guard's CEL value, printed on the row's code line like the condition beside it. */}
                             <span className={cn('ms-auto', ed.error && 'text-rose-600')}>
                               {ed.error ? tr('engine.flowSim.edge.error', locale) : ed.result ? 'true' : 'false'}
                             </span>
                           </div>
-                          {ed.error && <div className="pl-3 text-[10px] text-rose-600">{ed.error}</div>}
+                          {ed.error && <div className="ps-3 text-[10px] text-rose-600">{ed.error}</div>}
                         </li>
                       ))}
                     </ul>
