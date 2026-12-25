@@ -761,7 +761,12 @@ export function useChatWithStop(
   the request was stopped or failed. A host then reads the conversation and
   draws it with `setMessages`, as the console's chat pane does. Until that read
   is in, the earlier answers are not on screen. A request the server refused
-  leaves the question on screen, so it can be asked again.
+  leaves the question alone on screen, and the chat draws no control to ask it
+  again there: Regenerate sits under an answer, so it is back once the host has
+  drawn the stored ones.
+- A message sent before that read is in moves the thread on, and no callback
+  names its answered turn as one to read. A host that drops the read then has to
+  read again when that request has ended, as the console's chat pane does.
 - When the Continue still runs after the time the server waits for it, or stored
   no answer, `reload` is given the earlier answer again. The console then keeps
   looking for the Continue's answer for as long as after a Stop.
