@@ -889,6 +889,17 @@ describe('validateSortableFields — stored PAGE sorts (#30023)', () => {
     expect(findings.map((f) => f.path)).toEqual(['pages[0].regions[0].components[0].properties.sort[0]']);
   });
 
+  it('binds an `object-tree` to its `objectName`, never to the node\'s `dataSource`, which the tree does not read (#43597)', () => {
+    const tree = (dataSourceObject: string, objectName: string) => validateSortableFields(pageStack(region({
+      type: 'object-tree',
+      dataSource: { object: dataSourceObject },
+      properties: { objectName, sort: [{ field: 'body' }] },
+    }))).map((f) => [f.rule, f.message.includes(`object "${objectName}"`)]);
+    expect(tree('crm_opportunity', 'help_ticket')).toEqual([[SORT_FIELD_UNSORTABLE, true]]);
+    // The binding names the object whose `body` refuses a sort; the tree reads the other one.
+    expect(tree('help_ticket', 'crm_opportunity')).toEqual([['page-field-unknown', true]]);
+  });
+
   it('a list page with no `source` binds the page object', () => {
     const findings = validateSortableFields(pageStack({ name: 'p', type: 'list', object: 'help_ticket', interfaceConfig: { sort: [{ field: 'body' }] } }));
     expect(findings.map((f) => f.path)).toEqual(['pages[0].interfaceConfig.sort[0]']);

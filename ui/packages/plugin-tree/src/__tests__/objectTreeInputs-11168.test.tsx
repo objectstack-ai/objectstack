@@ -153,15 +153,16 @@ afterEach(() => {
 // ── The registration ────────────────────────────────────────────────────────
 
 describe('object-tree publishes the keys its renderer honours (objectui#11168)', () => {
-  it.each(TAGS)('$type — declares the record source, `filter` and `navigation`, with the spec row\'s kinds', ({ type, namespace }) => {
+  it.each(TAGS)('$type — declares the record source, `filter`, `sort` and `navigation`, with the spec row\'s kinds', ({ type, namespace }) => {
     const inputs = inputsOf(type, namespace);
     expect([...inputs.keys()].sort()).toEqual(
-      ['data', 'filter', 'navigation', 'objectName', 'staticData', 'tree'],
+      ['data', 'filter', 'navigation', 'objectName', 'sort', 'staticData', 'tree'],
     );
     expect(inputs.get('objectName')?.required).toBeUndefined();
     expect(inputs.get('data')?.type).toBe('object');
     expect(inputs.get('staticData')?.type).toBe('array');
     expect(inputs.get('filter')?.type).toBe('array');
+    expect(inputs.get('sort')?.type).toBe('array');
     expect(inputs.get('navigation')?.type).toBe('object');
     expect(inputs.get('tree')?.type).toBe('object');
   });
@@ -176,6 +177,7 @@ describe('object-tree publishes the keys its renderer honours (objectui#11168)',
         type,
         objectName: OBJECT,
         filter: [{ field: 'status', operator: 'equals', value: 'active' }],
+        sort: [{ field: 'name', order: 'desc' }],
         navigation: { mode: 'drawer' },
       }),
     ).toEqual([]);
@@ -194,6 +196,7 @@ describe('object-tree publishes the keys its renderer honours (objectui#11168)',
       specRow.safeParse({
         objectName: OBJECT,
         filter: [{ field: 'status', operator: 'equals', value: 'active' }],
+        sort: [{ field: 'name', order: 'desc' }],
         navigation: { mode: 'drawer', size: 'lg' },
       }).success,
     ).toBe(true);

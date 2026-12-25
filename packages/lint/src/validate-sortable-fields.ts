@@ -658,7 +658,8 @@ function unsortableFinding(
  * nested one) — the `ComponentPropsMap` rows with a live `sort` key (pinned
  * against the spec in the test). Each block resolves its query as
  * `dataSource.<key> ?? properties.<key>`, so the node-level binding's `object`
- * wins over this position. A page `list-view` node's bag is a list view, so its
+ * wins over this position — except on `object-tree`, which never reads that
+ * binding. A page `list-view` node's bag is a list view, so its
  * binding is the list view's own `data.object`.
  */
 export const PAGE_BLOCK_SORT_OBJECT_PROP: Readonly<Record<string, string>> = {
@@ -670,6 +671,7 @@ export const PAGE_BLOCK_SORT_OBJECT_PROP: Readonly<Record<string, string>> = {
   'object-gantt': 'objectName',
   'object-map': 'objectName',
   'object-timeline': 'objectName',
+  'object-tree': 'objectName',
 };
 
 /**
@@ -821,7 +823,7 @@ function validatePageSorts(
       if (objectProp) {
         check(
           props.sort,
-          strName(dataSource?.object) ?? strName(valueAt(props, objectProp)),
+          (type === 'object-tree' ? undefined : strName(dataSource?.object)) ?? strName(valueAt(props, objectProp)),
           where,
           `${path}.properties.sort`,
           `${type} sort`,

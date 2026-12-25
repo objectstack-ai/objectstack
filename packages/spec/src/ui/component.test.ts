@@ -2443,14 +2443,13 @@ describe('the seven `object-*` `filter` doors — one filter orthography platfor
   });
 });
 
-describe('the four `object-*` `sort` doors — one sort orthography, the array', () => {
+describe('the five `object-*` `sort` doors — one sort orthography, the array', () => {
   // `object-map` and `object-gantt` joined at #18305: both hand `schema.sort`
   // to the SAME shared sink the grid and the calendar do
   // (`convertSortToQueryParams`; read points recorded in `liveness/page.json`, row `regions`).
-  // `object-tree` is deliberately NOT here: its fetch carries `$filter`, `$top` and `$expand` and no `$orderby` at all, so its row
-  // declares no `sort` — a door with no read site is what this family refuses to
-  // publish.
-  const SORT_DOORS = ['object-grid', 'object-calendar', 'object-map', 'object-gantt'] as const;
+  // `object-tree` joined at #43597, when its renderer gained the same sink on its
+  // fetched and its inline read.
+  const SORT_DOORS = ['object-grid', 'object-calendar', 'object-map', 'object-gantt', 'object-tree'] as const;
   const ARRAY_FORM = [{ field: 'created_at', order: 'desc' }];
   /**
    * The legacy OData-ish clause `convertSortToQueryParams` honoured when this
@@ -3843,12 +3842,8 @@ describe('object-map / object-gantt / object-tree — key sets derived from the 
     // follows the READ POINTS, which is what 「以协议为准」 resolving for this
     // block means (read points recorded in `liveness/page.json`, row `regions`).
     expect(keysOf('object-tree')).toEqual([
-      'data', 'filter', 'navigation', 'objectName', 'staticData', 'tree',
+      'data', 'filter', 'navigation', 'objectName', 'sort', 'staticData', 'tree',
     ]);
-    // …and NOT `sort`: this renderer's fetch carries $filter, $top and $expand
-    // and no $orderby, so a `sort` door here would publish a key with no read
-    // site. The negative is the other half of "derived from read points".
-    expect(keysOf('object-tree')).not.toContain('sort');
   });
 
   it('`data` takes the ViewData object arm on all three — the arm the shared ladder returns verbatim', () => {

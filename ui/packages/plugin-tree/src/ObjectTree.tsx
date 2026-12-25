@@ -41,7 +41,7 @@ import React, { useEffect, useMemo, useState } from 'react';
  * the warning is MORE load-bearing now that the published name is importable,
  * not less.
  */
-import type { DataSource, ObjectTreeSchema, TreeViewConfig } from '@object-ui/types';
+import type { DataSource, ObjectTreeSchema, QueryParams, TreeViewConfig } from '@object-ui/types';
 import {
   useNavigationOverlay,
   useSafeFieldLabel,
@@ -87,6 +87,8 @@ import {
   readWithheldFieldNames,
   refersToWithheldField,
   withoutWithheldFilterFields,
+  withoutWithheldSort,
+  convertSortToQueryParams,
   withheldNamesLeftOut,
   declaresQuantityUnit,
   withObjectUnitCode,
@@ -381,6 +383,12 @@ function detectParentField(objectSchema: any, objectName?: string): string | und
     }
   }
   return firstSelfRef;
+}
+
+/** The `$orderby` of one read, or no key at all when the node orders nothing. */
+function orderByOf(sort: ObjectTreeSchema['sort']): Pick<QueryParams, '$orderby'> {
+  const $orderby = convertSortToQueryParams(sort);
+  return $orderby ? { $orderby } : {};
 }
 
 /** Resolve a record's id (records may use `id` or `_id`). */
@@ -902,6 +910,13 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
   const filterScope = useFilterScope();
   const queryFilter = useResolvedFilter(schema.filter, filterScope);
 
+  // objectstack#43597 — the node's own `sort`, lowered to `$orderby` on both
+  // query paths below. The forest keeps the order the rows arrive in, so
+  // siblings are drawn in this order at every level. The effect keys on the
+  // VALUE (this string), so a host that rebuilds an equal array does not
+  // re-query.
+  const sortKey = JSON.stringify(schema.sort);
+
   // objectui#10778 — the data-invalidation bus (`notifyDataChanged` from
   // `@object-ui/react`), read the objectui#10623 way: the nonce moves when a
   // write to the object this tree QUERIES is declared, and the record effect
@@ -997,6 +1012,9 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
             // tree while the package that adds the field is off; the notice
             // says so, so no wider set is drawn in silence.
             $filter: withoutWithheldFilterFields(queryFilter, withheld),
+            // Same rule for a sort entry: the data door answers a sort on a
+            // withheld field with `400 INVALID_SORT`.
+            ...orderByOf(withoutWithheldSort(schema.sort, withheld)),
             // The platform ceiling (objectui#7210, ruling a′). A tree still
             // fetches the whole FILTERED set — a hierarchy assembled from a
             // page loses every child whose parent fell outside it, which is
@@ -1055,8 +1073,8 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
           // defect, and `ValueDataSource` honours both over its own array, so
           // they are honoured here.
           //
-          // TWO keys, not the twins' three: this component reads `schema.sort`
-          // on NO provider, so there is no `$orderby` to lower on either arm.
+          // The twins' three keys: `sort` is lowered onto `$orderby` here as on
+          // the `object` arm (objectstack#43597).
           //
           // ⚠️ `ObjectCalendar`'s shape, not `ObjectGantt`'s. The gantt resolves
           // ONE `effectiveDataSource` for every provider, so its repair was to
@@ -1082,6 +1100,7 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
           const inlineSource = new ValueDataSource<any>({ items: (dataItems as any[]) ?? [] });
           const result = await inlineSource.find('', {
             $filter: queryFilter,
+            ...orderByOf(schema.sort),
             // The same platform ceiling the `object` arm sends, on the same
             // probe-row convention (objectui#7210, ruling a′). This is the view
             // the ceiling's VALUE was measured on — ~5.2 DOM elements per
@@ -1119,7 +1138,7 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [dataProvider, dataObjectName, dataItems, dataSource, queryFilter, withheldKey, objectSchema, schemaSettled, (rest as any).data, perms, invalidationNonce]);
+  }, [dataProvider, dataObjectName, dataItems, dataSource, queryFilter, sortKey, withheldKey, objectSchema, schemaSettled, (rest as any).data, perms, invalidationNonce]);
 
   const config = useMemo(() => getTreeConfig(schema), [schema]);
   const parentField = useMemo(
@@ -1132,14 +1151,16 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
   // notice sentence stands in for the tree, like a related list whose
   // relationship field is withheld.
   const parentFieldWithheld = refersToWithheldField(parentField, withheld);
-  // The withheld names this tree's own read leaves out — its filter, and the
-  // display columns and label it would otherwise paint as blank.
+  // The withheld names this tree's own read leaves out — its filter, its sort
+  // (dropped on the `object` arm alone), and the display columns and label it
+  // would otherwise paint as blank.
   const withheldLeftOut = useMemo(
     () => withheldNamesLeftOut(withheld, {
       filter: queryFilter,
+      sort: dataProvider === 'object' ? schema.sort : undefined,
       refs: [config.labelField, ...config.fields],
     }),
-    [withheld, queryFilter, config.labelField, config.fields],
+    [withheld, queryFilter, dataProvider, schema.sort, config.labelField, config.fields],
   );
 
   /**
