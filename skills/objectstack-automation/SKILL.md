@@ -48,15 +48,15 @@ Open the file before you write.
 ## Flows
 
 **In a project a flow is `defineFlow({ … })` in a `*.flow.ts`**; a JSON block
-is that literal. Its `type`: `autolaunched`, `screen`, `record_change`, `api`,
-or `type: 'schedule'`: a cron / interval cadence on the **start node's
-`config.schedule`**, or a per-record date sweep (`config.timeRelative`).
+is that literal. Its `type`: `autolaunched`, `screen`, `record_change`, `api`
+(inbound webhook), or `type: 'schedule'`: a cron / interval cadence on the
+**start node's `config.schedule`**, or a per-record date sweep
+(`config.timeRelative`).
 
 `variables` is an **array**; a variable has no `label`:
 `variables: [{ name: 'case_id', type: 'text', isInput: true }]`.
 
-**A trigger is the start node's `config`**; there is no top-level `trigger`
-or `event` key. A record change:
+**A trigger is the start node's `config`.** A record change:
 `{ objectName: 'support_case', triggerType: 'record-after-update', condition: "previous.status != 'escalated' && record.status == 'escalated'" }`.
 Guard a flow that writes its own object, or it re-triggers itself.
 
@@ -69,9 +69,9 @@ A human sign-off is a `type: 'approval'` node.
 | Node | Purpose |
 |:--|:--|
 | `assignment` | Set variable values |
-| `create_record` / `update_record` / `delete_record` | With a list in `collection` (CEL envelope or inline array, at most 10,000 items) one `create_record` creates a record per item, in place of a `loop` around it. `fields` read each as `item`; `iteratorVariable` can rename it and `indexVariable` name its index, both refused without `collection` |
-| `get_record` | Fetch records by filter (**no `query_record`**) |
-| `save_notice` | Tell the saver what this save started — record create/update trigger only, not after a pause; translated under `flows.{flow}.notices.{node_id}.message` in the saver's locale: **objectstack-data** `rules/lifecycle.md` § Save Notice |
+| `create_record` / `update_record` / `delete_record` | `create_record` with a list in `collection` (CEL envelope or inline array, at most 10,000 items) creates one record per item, instead of a `loop`. `fields` read each as `item`; `iteratorVariable` renames it, refused without `collection` |
+| `get_record` | Fetch one record by filter; with `limit` above 1, a list (**no `query_record`**) |
+| `save_notice` | Tell the saver what this save started — not after a pause; translated under `flows.{flow}.notices.{node_id}.message` in the saver's locale: **objectstack-data** `rules/lifecycle.md` § Save Notice |
 
 #### External Integration
 
@@ -146,7 +146,7 @@ operand that evaluates to `null` refuses the node.**
    Compute with `{ dialect: 'cel', source: '…' }`. Text slots (notify
    `title` / `message`, `http` `url`) render `{{ }}` holes.
 2. **`create_record`'s `outputVariable` holds the RECORD, not its id**
-   (✅ CEL `newRec.id`); with a list in `collection`,
+   (✅ CEL `newRec.id`); with `collection`,
    `{ total, created, refused, ids, refusals }`. That step can succeed with
    records refused: check `refused`.
 3. **`script` nodes call a registered function — nothing else.**
