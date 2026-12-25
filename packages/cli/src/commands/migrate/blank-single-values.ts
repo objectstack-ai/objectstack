@@ -483,6 +483,7 @@ export default class MigrateBlankSingleValues extends Command {
       ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
     });
     let stack: SchemaStack;
+    let up = true;
     try {
       // [#21391] The dry run boots READ-ONLY (`deferSchemaDdl` +
       // `readOnlyProbe`); `--apply` keeps the plain boot, since the tables must
@@ -533,9 +534,15 @@ export default class MigrateBlankSingleValues extends Command {
         databaseUrl: flags['database-url'],
         logger,
         stack,
-        reboot: async () => {
+        stop: async () => {
+          up = false;
           this.hostLoaded = true;
-          return (stack = await boot());
+          await stack.shutdown();
+        },
+        reboot: async () => {
+          stack = await boot();
+          up = true;
+          return stack;
         },
       });
 
@@ -579,7 +586,7 @@ export default class MigrateBlankSingleValues extends Command {
       printError(error.message || String(error));
       this.exit(1);
     } finally {
-      await stack.shutdown();
+      if (up) await stack.shutdown();
     }
   }
 }

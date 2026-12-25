@@ -38,7 +38,9 @@ export async function cleanWithSealedObjects(run: {
   readonly logger: BlankSingleValuesLogger;
   /** The command's own boot. */
   readonly stack: SchemaStack;
-  /** Boots it again, after the sealed objects' boot has ended. */
+  /** Ends it, before the sealed objects' boot starts. */
+  stop(): Promise<void>;
+  /** Boots it again, after that boot has ended. */
   reboot(): Promise<SchemaStack>;
 }): Promise<BlankSingleValuesReport> {
   const { apply, logger, maxRecordsPerObject } = run;
@@ -68,7 +70,7 @@ export async function cleanWithSealedObjects(run: {
     return merge(preview, await run.clean(own, logger, { apply, objects: others, maxRecordsPerObject }));
   }
 
-  await run.stack.shutdown();
+  await run.stop();
   let amended = 0;
   const refused: BlankSingleValueFailure[] = [];
   const done = await rewriteSealedObjects({
