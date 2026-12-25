@@ -390,14 +390,17 @@ const ORACLE_ANSWER_MISSING = /\b(?:NJS-5\d\d|ORA-0?31(?:13|14|35))\b/;
  * holds one itself only the end is read.
  */
 function isAnswerMissing(err: unknown, objectName: string): boolean {
-  // The engine reads a duplicate off the whole message, the row's words included; its `cause` is the driver's error.
-  const fault = (isEngineDuplicateRecordEnvelope(err) && (err as { cause?: unknown }).cause) || err;
-  const { code, message } = (fault ?? {}) as { code?: unknown; message?: unknown };
+  // The engine reads a duplicate, or a required field left empty, off the whole
+  // message, the row's words included. Its envelope keeps the driver's error as `cause`.
+  const envelope = err as { code?: unknown; cause?: unknown } | null | undefined;
+  const refusal = envelope?.code === 'DUPLICATE_RECORD' || envelope?.code === 'VALIDATION_FAILED';
+  const fault = (refusal && envelope?.cause) || err;
+  if (typeof fault !== 'object' || fault === null) return false; // no driver throws a bare value
+  const { code, message } = fault as { code?: unknown; message?: unknown };
   if (typeof code === 'string' && ANSWER_MISSING_CODES.test(code)) return true;
-  const text = String(message ?? fault);
+  const text = String(message ?? '');
   const diagnostic = looksLikeSql(text) ? text.slice(text.lastIndexOf(' - ') + 1) : text;
-  const own = diagnostic === text ? fault : Object.create(fault as object, { message: { value: diagnostic } });
-  if (mapDataError(own, objectName).status < 500) return false;
+  if (mapDataError(Object.create(fault, { message: { value: diagnostic } }), objectName).status < 500) return false;
   return ORACLE_ANSWER_MISSING.test(diagnostic) || defaultIsTransientError({ message: diagnostic });
 }
 

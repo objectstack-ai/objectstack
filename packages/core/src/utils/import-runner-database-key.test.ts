@@ -71,8 +71,11 @@ describe('[#44981] rows whose key the database makes', () => {
     ['a dropped MySQL connection', true, Object.assign(new Error('Connection lost: The server closed the connection.'), { code: 'PROTOCOL_CONNECTION_LOST' })],
     // knex puts the statement and its values before the diagnostic (#45487 review).
     ['a row that says "invalid", through knex', true, new Error("insert into `order` (`name`) values ('an invalid - required, unique code') - Connection terminated unexpectedly")],
-    ...['duplicate entry', 'unique constraint failed: order.name', "unknown column 'x'", "column 'x' cannot be null", 'not an order'].map((words): [string, boolean, Error] =>
+    ...['duplicate entry', 'unique constraint failed: order.name', "unknown column 'x'", "column 'x' cannot be null"].map((words): [string, boolean, Error] =>
       [`a row that says "${words}", through knex`, true, new Error(`insert into \`order\` (\`name\`) values ('${words}') - Connection lost: The server closed the connection.`)]),
+    ["a row that says the object's name, beside a column of notes", true, new Error("insert into `order` (`name`, `notes`) values ('order', NULL) - Connection lost: The server closed the connection.")],
+    ['the engine read it as a duplicate', true, Object.assign(new Error('A record with this value already exists.'), { name: 'DuplicateRecordError', code: 'DUPLICATE_RECORD', status: 409, cause: lost() })],
+    ['the engine read it as an empty required field', true, Object.assign(new Error('name is required'), { name: 'ValidationError', code: 'VALIDATION_FAILED', fields: [], cause: lost() })],
     ['the same with a code alone', true, Object.assign(new Error('insert into "order" ("name") values (\'a duplicate\') - read ECONNRESET'), { code: 'ECONNRESET' })],
     ['a dropped SQL Server connection', true, Object.assign(new Error('insert into [order] ([name]) values (@p0) - Connection lost - read ECONNRESET'), { code: 'ESOCKET' })],
     ['a PostgreSQL session that was ended', true, Object.assign(new Error('insert into "order" ("name") values ($1) - terminating connection due to administrator command'), { code: '57P01' })],
@@ -114,6 +117,11 @@ describe('[#44981] rows whose key the database makes', () => {
     const summary = await run(p, [{ name }]);
     expect(summary.results[0]!.ok).toBe(false);
     expect(summary.results[0]!.code).not.toBe('IMPORT_ROW_OUTCOME_UNKNOWN');
+  });
+
+  it('a thrown text fails its row, and the import goes on', async () => {
+    const { p } = numbering({ fail: (row) => (row.name === 'a' ? { stored: false, error: 'insert into `order` - Connection lost' } : undefined) });
+    expect(await run(p, [{ name: 'a' }, { name: 'b' }])).toMatchObject({ created: 1, errors: 1 });
   });
 
   it('a row that brings its own id goes the usual way, beside the others', async () => {
