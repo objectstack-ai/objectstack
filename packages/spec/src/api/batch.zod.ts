@@ -2,7 +2,7 @@
 
 import { z } from 'zod';
 import { ApiErrorSchema, BaseResponseSchema, RecordDataSchema } from './contract.zod';
-import { DroppedFieldsEventSchema } from '../data/data-engine.zod';
+import { DroppedFieldsEventSchema, ValidationAdvisoryEventSchema } from '../data/data-engine.zod';
 import { retiredKey } from '../shared/retired-key';
 
 /**
@@ -582,6 +582,20 @@ export const CrossObjectBatchNoticeSchema = lazySchema(() => z.object({
 export type CrossObjectBatchNotice = z.input<typeof CrossObjectBatchNoticeSchema>;
 
 /**
+ * One advisory validation-rule hit of a cross-object batch, tagged with the
+ * operation it belongs to: an entry of what the single-record create and update
+ * answer as `warnings` (`CreateDataResponseSchema.warnings`), on a parallel
+ * top-level list for the reason {@link CrossObjectBatchDroppedFieldsSchema}
+ * gives. It extends the engine's own event, which is also what those answers
+ * carry, so every member here is a member of `ValidateDataIssueSchema`.
+ */
+export const CrossObjectBatchWarningSchema = lazySchema(() => ValidationAdvisoryEventSchema.extend({
+  index: z.number().int().min(0).describe('Index of the operation in the request `operations` array'),
+}).describe('An advisory validation-rule hit of one cross-object batch operation, plus the operation index'));
+
+export type CrossObjectBatchWarning = z.input<typeof CrossObjectBatchWarningSchema>;
+
+/**
  * Response for the cross-object transactional batch — one result per operation,
  * index-aligned with the request `operations` (create/update echo the record,
  * delete echoes the driver's delete result).
@@ -597,6 +611,14 @@ export const CrossObjectBatchResponseSchema = lazySchema(() => z.object({
     'landed. Each event carries the `index` of its operation. Present ONLY when ≥1 field was ' +
     'dropped; the batch still committed without them (results/success semantics unchanged). ' +
     'Optional — omit-when-empty keeps the shape backward-compatible.'
+  ),
+  warnings: z.array(CrossObjectBatchWarningSchema).optional().describe(
+    'The advisory validation-rule hits of this batch, in operation order: each `severity: \'warning\'` or ' +
+    '`\'info\'` rule whose verdict on the written record of a create or an update was "violated", a ' +
+    'parent\'s and a child\'s alike, with the rule\'s author-written `message`. Advisory rules never ' +
+    'block, so the batch committed; these are for the person who made it. Present ONLY when ≥1 advisory ' +
+    'rule hit. A refused batch answers its error, never `warnings`, and the answer to a repeated ' +
+    '`Idempotency-Key` carries none.'
   ),
   notices: z.array(CrossObjectBatchNoticeSchema).optional().describe(
     'The save notices of this batch, in operation order: at most one per create or update, a ' +

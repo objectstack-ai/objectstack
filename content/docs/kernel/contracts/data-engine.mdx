@@ -556,7 +556,9 @@ load's one summary line per rule.
 
 The DataProtocol's `createData`, `updateData` and `cloneData` pass this listener
 and answer the hits as `warnings` (`ValidateDataIssue` entries carrying `rule`
-and `severity`), present only when there is at least one hit.
+and `severity`), present only when there is at least one hit. The cross-object
+`POST /api/v1/batch` answers those of its creates and updates in one `warnings` list,
+each entry with the `index` of its operation.
 
 #### `onMentionsWithheld` — who a comment's @mentions will not reach
 

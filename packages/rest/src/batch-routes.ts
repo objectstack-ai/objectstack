@@ -49,7 +49,7 @@ import type {
     DeleteManyDataRequest,
 } from '@objectstack/spec/api';
 import { zodIssuesToFields } from '@objectstack/spec/api';
-import type { DroppedFieldsEvent } from '@objectstack/spec/data';
+import type { DroppedFieldsEvent, ValidationAdvisoryEvent } from '@objectstack/spec/data';
 import type { SaveReceipt, StoredSaveRecord } from '@objectstack/spec/contracts';
 // The write-response rules (credential-class mask, `internal` omit) for
 // the cross-object batch's direct-engine update arm.
@@ -529,6 +529,11 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // answer it on the single-record door; beside `results` for the
                 // same reason as `dropped`.
                 const notices = new Map<number, string>();
+                // [#45523] The advisory (`warning` / `info`) validation-rule
+                // hits of each op, which `createData` / `updateData` answer as
+                // `warnings`. A hit is reported before the driver write, so it
+                // is answered only once the whole batch has committed.
+                const warnings: Array<ValidationAdvisoryEvent & { index: number }> = [];
                 // [#32604] `{ require: true }` (#5696, ADR-0119 D1): this batch is
                 // all-or-nothing by construction, so it must never take the
                 // engine's declared degrade. Without it, a default driver that
@@ -629,6 +634,9 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                             for (const e of (created?.droppedFields ?? []) as DroppedFieldsEvent[]) {
                                 dropped.push({ ...e, index });
                             }
+                            for (const e of (created?.warnings ?? []) as ValidationAdvisoryEvent[]) {
+                                warnings.push({ ...e, index });
+                            }
                             if (created?.notice) notices.set(index, created.notice);
                             out.push(created?.record);
                             wrote(created?.record?.id ?? created?.id);
@@ -639,8 +647,9 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                             // and reports them through this listener.
                             const onFieldsDropped = (e: DroppedFieldsEvent) => { dropped.push({ ...e, index }); };
                             const onNotice = (message: unknown) => { if (typeof message === 'string' && message.trim() !== '') notices.set(index, message); };
+                            const onValidationAdvisory = (e: ValidationAdvisoryEvent) => { warnings.push({ ...e, index }); };
                             const id = batchOpRowAddress(op, data);
-                            const updated = await ql.update(op.object, { ...data, id }, { context: trxCtx, onFieldsDropped, onNotice });
+                            const updated = await ql.update(op.object, { ...data, id }, { context: trxCtx, onFieldsDropped, onValidationAdvisory, onNotice });
                             // [#7823] …but the RESPONSE half moved to the ingress
                             // (A-prime ruling, 2026-08-13): the engine keeps its
                             // write results whole, so this direct-`ql.update`
@@ -712,6 +721,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 const answer = {
                     results,
                     ...(dropped.length > 0 ? { droppedFields: dropped } : {}),
+                    ...(warnings.length > 0 ? { warnings } : {}),
                     ...(notices.size > 0 ? { notices: Array.from(notices, ([index, notice]) => ({ index, notice })) } : {}),
                 };
                 // [#3431] The ops' strips in the header too: one token per

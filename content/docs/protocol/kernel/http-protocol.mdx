@@ -976,6 +976,12 @@ Content-Type: application/json
 - A `{ "$ref": <index> }` that does not resolve to an earlier create's id
   returns `400 BATCH_UNRESOLVED_REF` (never a silently-written null value)
 - Returns HTTP 501 if the underlying runtime does not support transactions
+- When a `severity: 'warning'` or `'info'` validation rule hits on a create or an
+  update, the batch still commits and the answer also carries `warnings`, in operation
+  order: the entries the single-record routes answer, each with the `index` of its
+  operation, `[{ "index": 0, "rule": "high_discount", "severity": "warning", "field":
+  "_record", "code": "rule_violation", "message": "Discount above 30%" }]`. Without a
+  hit the key is absent. The per-object bulk routes answer no `warnings`
 - When a hook on a create or an update tells the person who saves what the save set
   in motion (`ctx.notice(message)`), the answer also carries `notices`, in operation
   order: `[{ "index": 1, "notice": "Sent to your manager for approval" }]`. `index` is
