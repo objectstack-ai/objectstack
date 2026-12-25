@@ -319,6 +319,8 @@
     "ViewDataSchema": "ui/ViewData",
     "ViewFilterElement": "ui/ViewFilterElement",
     "ViewFilterElementSchema": "ui/ViewFilterElement",
+    "ViewFilterFieldReference": "ui/ViewFilterFieldReference",
+    "ViewFilterFieldReferenceSchema": "ui/ViewFilterFieldReference",
     "ViewFilterOrGroup": "ui/ViewFilterOrGroup",
     "ViewFilterOrGroupSchema": "ui/ViewFilterOrGroup",
     "ViewFilterRule": "ui/ViewFilterRule",

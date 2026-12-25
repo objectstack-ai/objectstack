@@ -421,7 +421,7 @@ function StepRow({ step, depth = 0, locale, names, palette }: { step: RunStep; d
           <AlertTriangle aria-hidden className="h-2.5 w-2.5 shrink-0 text-amber-600 dark:text-amber-400" />
         )}
         {fmtDuration(step.durationMs) && (
-          <span className="ml-auto shrink-0 text-[9px] text-muted-foreground">{fmtDuration(step.durationMs)}</span>
+          <span className="ms-auto shrink-0 text-[9px] text-muted-foreground">{fmtDuration(step.durationMs)}</span>
         )}
         {stepErr && (
           <span className="min-w-0 truncate text-[9px] text-rose-600" title={stepErr}>
@@ -498,7 +498,7 @@ function RunRow({ run, locale, names, palette }: { run: FlowRun; locale?: string
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-1.5 p-1.5 text-left"
+        className="flex w-full items-center gap-1.5 p-1.5 text-start"
         aria-expanded={open}
       >
         {open ? (
@@ -512,7 +512,7 @@ function RunRow({ run, locale, names, palette }: { run: FlowRun; locale?: string
           {fmtTime(run.startedAt, displayLocale)}
         </span>
         {fmtDuration(run.durationMs) && (
-          <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">{fmtDuration(run.durationMs)}</span>
+          <span className="ms-auto shrink-0 text-[10px] text-muted-foreground">{fmtDuration(run.durationMs)}</span>
         )}
       </button>
       {open && (
@@ -627,7 +627,7 @@ export function FlowRunsPanel({
           onClick={() => setReloadKey((k) => k + 1)}
           title={tr('engine.flowRuns.refresh', locale)}
           aria-label={tr('engine.flowRuns.refresh', locale)}
-          className="ml-auto rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+          className="ms-auto rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
         >
           <RefreshCw className={cn('h-3 w-3', state === 'loading' && 'animate-spin')} />
         </button>
