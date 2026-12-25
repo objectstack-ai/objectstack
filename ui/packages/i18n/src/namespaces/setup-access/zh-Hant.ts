@@ -478,7 +478,7 @@ const zhHant = {
       empty: "本組織的每一處調整都和現在安裝的應用對得上。",
       group: {
         attention: "需要處理",
-        attentionHint: "這些調整要麼在新版本里不再生效，要麼比應用預設更寬。",
+        attentionHint: "這些調整要麼在新版本裡不再生效，要麼比應用預設更寬。",
       },
       planOnly: "{{apps}} 給你調整過的職位新增了哪些權限集，只有升級計劃裡列得出來；這一頁列不出（這個應用不是從應用市場安裝的）。",
       subject: {
@@ -496,7 +496,7 @@ const zhHant = {
         positionRemoved: "{{subject}}：應用給了，你去掉了，仍在生效。",
         equal: "{{subject}}：與應用預設相同，可以清理。",
         harmless: "{{subject}}：這處調整不再起作用。",
-        lost: "{{subject}}：這處收緊在新版本里不再生效，請重新設定。",
+        lost: "{{subject}}：這處收緊在新版本裡不再生效，請重新設定。",
         renamed: "應用把這個職位改名為「{{name}}」。",
         unreadable: "{{subject}}：這份調整讀不出來（{{reason}}），它不起作用。刪除後重新設定。",
         vendorAdded: "應用給「{{position}}」新增了權限集「{{set}}」，已生效。",
@@ -517,7 +517,7 @@ const zhHant = {
         adoptTitle: "採用應用預設？",
         adoptBody: "{{subject}}：應用的值「{{app}}」比你的設定「{{mine}}」更寬。確認之後，相關的人馬上會多出這些權限。",
         cleanupTitle: "清理這處調整？",
-        cleanupBody: "{{subject}}：應用的新版本里已經沒有它，這處調整不起作用。清理只刪掉這條記錄，沒有人的權限會變化。",
+        cleanupBody: "{{subject}}：應用的新版本裡已經沒有它，這處調整不起作用。清理只刪掉這條記錄，沒有人的權限會變化。",
         cleanupLiftsBody: "{{subject}}：這份權限集給的權限不變。如果有人的另一份權限集允許下面這些，確認之後這個人就能做到：",
         deleteTitle: "刪除這份調整？",
         widensBody: "{{subject}}：確認之後，持有人會比現在多出：",
