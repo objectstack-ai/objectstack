@@ -409,7 +409,7 @@ function LayerPanel({
     pretty = String(payload);
   }
   return (
-    <pre className="rounded border bg-muted/30 p-3 text-xs font-mono overflow-auto max-h-[420px]">
+    <pre dir="ltr" className="rounded border bg-muted/30 p-3 text-xs font-mono overflow-auto max-h-[420px]">
       {pretty}
     </pre>
   );

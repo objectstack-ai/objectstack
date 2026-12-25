@@ -2313,7 +2313,7 @@ const ko = {
     },
     objectData: {
       badge: "데이터",
-      description: "URL로 정의된 데이터 구간 — 저장된 뷰에 연결되어 있지 않습니다.",
+      description: "아래 필터 조건에 맞는 레코드만 표시합니다.",
       filteredBy: "필터 조건",
       removeFilter: "필터 {{field}} 제거",
       saveAsView: "뷰로 저장",

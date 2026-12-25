@@ -1475,6 +1475,68 @@ const APPROVALS_OWN_OBJECTS = [
   'sys_approval_delegation',
 ] as const;
 
+/** The most deleted records one question of {@link recordsWithOpenApproval} names. */
+const DELETED_RECORDS_PER_QUESTION = 500;
+
+/**
+ * A delete by a filter, as {@link bindRecordDeleteCancelHook} follows it: every
+ * id its `beforeDelete` dispatches named, and the block of them being worked on.
+ */
+interface FilterDelete {
+  ids: string[];
+  block?: {
+    ids: ReadonlySet<string>;
+    /** The id whose dispatch is the block's last. */
+    last: string;
+    /** The records found with an open approval when the block began. */
+    open: ReadonlySet<string>;
+    /** The deleted records of the block that had none then. */
+    passed: string[];
+  };
+}
+
+/** The deletes by a filter that are running, each under its own `dispatch.scope`. */
+const filterDeletes = new WeakMap<object, FilterDelete>();
+
+/** The scope the dispatches of one delete by a filter share, or `undefined` for any other delete. */
+function filterDeleteScope(ctx: any): object | undefined {
+  const scope = ctx?.dispatch?.mode === 'per-row' ? ctx.dispatch.scope : undefined;
+  return scope && typeof scope === 'object' ? scope : undefined;
+}
+
+/**
+ * Those of `recordIds` that have a request a delete ends: a pending one, or one
+ * that carries the mark of a passage. One read for all of them. Whenever its
+ * answer cannot be told apart by record (the read failed, the page is full, or
+ * the store matched an id more loosely than this comparison does), it answers
+ * all of them, and each is then asked about alone.
+ */
+async function recordsWithOpenApproval(
+  engine: Pick<MinimalEngine, 'find'>,
+  objectName: string,
+  recordIds: readonly string[],
+): Promise<Set<string>> {
+  const asked = new Set(recordIds);
+  if (asked.size === 0) return asked;
+  try {
+    const rows = await engine.find('sys_approval_request', {
+      where: {
+        object_name: objectName,
+        record_id: { $in: [...asked] },
+        $or: [{ status: 'pending' }, { unjudged_since: { $null: false } }],
+      },
+      fields: ['record_id'],
+      limit: PENDING_LOCK_LIMIT,
+      // SYSTEM_CTX's arrays are `as const` (readonly); the declared type wants mutable ones.
+      context: { ...SYSTEM_CTX, positions: [], permissions: [] },
+    } satisfies EngineQueryOptions);
+    const open = new Set(rows.map((r: any) => String(r?.record_id)));
+    return rows.length < PENDING_LOCK_LIMIT && [...open].every((id) => asked.has(id)) ? open : asked;
+  } catch {
+    return asked;
+  }
+}
+
 /**
  * Bind the global record-delete → approval-cancel linkage (#13568, maintainer
  * ruling 2026-08-31 「同意」).
@@ -1510,6 +1572,19 @@ const APPROVALS_OWN_OBJECTS = [
  * register global delete-side hooks, so the read was already demanded of every
  * object (ObjectQL's `engine-delete-prior-read-scope.test.ts` enumerates them).
  *
+ * The reads are two for each deleted record that has an approval, and two for
+ * each {@link DELETED_RECORDS_PER_QUESTION} records of a delete by a filter
+ * (#45666). The `beforeDelete` dispatches name every record before the first
+ * one is removed. The `afterDelete` dispatches then work in blocks, and a
+ * block is asked about twice ({@link recordsWithOpenApproval}): at its first
+ * record, so that an approval opened until then ends at its record's own turn,
+ * and at its last one, for the records passed over, so that an approval opened
+ * while the block ran ends as well. A delete of one record asks about it alone.
+ *
+ * Known limit: no dispatch says that it is the last. Where another writer took
+ * the last record of the filter away first, the second question of the last
+ * block is not asked, and an approval opened while that block ran stays.
+ *
  * ## Failure posture
  *
  * Nothing here throws. The delete already happened; failing this hook would
@@ -1523,6 +1598,43 @@ export function bindRecordDeleteCancelHook(
   service: RecordDeleteCancelSurface,
   logger?: MinimalLogger,
 ): void {
+  const registration = {
+    excludeObjects: [...APPROVALS_OWN_OBJECTS],
+    packageId: APPROVALS_HOOK_PACKAGE,
+    priority: 50,
+  };
+
+  /** End what stands open on one deleted record. Never throws: the delete stands. */
+  const cancelFor = async (object: string, recordId: string, ctx: any): Promise<void> => {
+    try {
+      // [ADR-0090 D10] The deleter's own envelope, so a batch a voided item
+      // wakes is bounded as the delegation that made the delete.
+      await service.cancelForDeletedRecord(object, recordId, writerEnvelope(ctx) as ExecutionContext | undefined);
+    } catch (err: any) {
+      // Belt: the service already swallows its own per-request failures, so
+      // reaching here means something outside them threw.
+      logger?.warn?.(
+        '[approvals] the approval-cancel linkage failed for a deleted record — its pending approvals '
+        + 'stay in the inbox pointing at a record that no longer exists',
+        { object, record: recordId, error: err?.message ?? String(err) },
+      );
+    }
+  };
+
+  /** A block's second question: an approval opened on a record after it was passed over. */
+  const endOpenedSince = async (object: string, passed: string[], ctx: any): Promise<void> => {
+    for (const id of await recordsWithOpenApproval(engine, object, passed.splice(0))) await cancelFor(object, id, ctx);
+  };
+
+  engine.registerHook('beforeDelete', (ctx: any) => {
+    const scope = filterDeleteScope(ctx);
+    const id = ctx?.input?.id;
+    if (!scope || id == null) return;
+    const running = filterDeletes.get(scope);
+    if (running) running.ids.push(String(id));
+    else filterDeletes.set(scope, { ids: [String(id)] });
+  }, registration);
+
   engine.registerHook('afterDelete', async (ctx: any) => {
     const object = (ctx?.object ?? ctx?.objectName) as string | undefined;
     if (!object) return;
@@ -1547,24 +1659,24 @@ export function bindRecordDeleteCancelHook(
       return;
     }
 
-    try {
-      // [ADR-0090 D10] The deleter's own envelope, so a batch a voided item
-      // wakes is bounded as the delegation that made the delete.
-      await service.cancelForDeletedRecord(String(object), recordId, writerEnvelope(ctx) as ExecutionContext | undefined);
-    } catch (err: any) {
-      // Belt: the service already swallows its own per-request failures, so
-      // reaching here means something outside them threw. The delete stands.
-      logger?.warn?.(
-        '[approvals] the approval-cancel linkage failed for a deleted record — its pending approvals '
-        + 'stay in the inbox pointing at a record that no longer exists',
-        { object, record: recordId, error: err?.message ?? String(err) },
-      );
+    const scope = filterDeleteScope(ctx);
+    const running = scope && filterDeletes.get(scope);
+    if (!running || running.ids.length === 1) return cancelFor(object, recordId, ctx);
+
+    let block = running.block;
+    if (!block?.ids.has(recordId)) {
+      // The last record of the block before was not deleted here after all.
+      if (block) await endOpenedSince(object, block.passed, ctx);
+      const from = running.ids.indexOf(recordId);
+      if (from < 0) return cancelFor(object, recordId, ctx);
+      const ids = running.ids.slice(from, from + DELETED_RECORDS_PER_QUESTION);
+      block = { ids: new Set(ids), last: ids[ids.length - 1]!, open: await recordsWithOpenApproval(engine, object, ids), passed: [] };
+      running.block = block;
     }
-  }, {
-    excludeObjects: [...APPROVALS_OWN_OBJECTS],
-    packageId: APPROVALS_HOOK_PACKAGE,
-    priority: 50,
-  });
+    if (block.open.has(recordId)) await cancelFor(object, recordId, ctx);
+    else block.passed.push(recordId);
+    if (recordId === block.last) await endOpenedSince(object, block.passed, ctx);
+  }, registration);
 
   logger?.info?.('[approvals] record-delete cancel hook bound');
 }

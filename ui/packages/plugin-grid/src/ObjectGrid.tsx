@@ -5463,14 +5463,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     const held = groupRows.pages[group.key];
     if (held?.error) {
       return (
-        <p data-testid={`group-rows-error-${group.key}`} className="sticky left-0 w-max px-3 py-2 text-xs text-destructive">
+        <p data-testid={`group-rows-error-${group.key}`} className="sticky start-0 w-max px-3 py-2 text-xs text-destructive">
           {held.error.message}
         </p>
       );
     }
     if (!held || (held.loading && held.rows.length === 0)) {
       return (
-        <p data-testid={`group-rows-loading-${group.key}`} className="sticky left-0 w-max px-3 py-2 text-xs text-muted-foreground">
+        <p data-testid={`group-rows-loading-${group.key}`} className="sticky start-0 w-max px-3 py-2 text-xs text-muted-foreground">
           {t('grid.loading')}
         </p>
       );
@@ -5480,7 +5480,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     const page = Math.min(held.page, pageCount);
     const goTo = (next: number) => groupRows.setPage(group.key, Math.min(pageCount, Math.max(1, next)));
     return (
-      <div data-testid={`group-pager-${group.key}`} className="sticky left-0 flex w-max items-center gap-4 px-3 py-1.5">
+      <div data-testid={`group-pager-${group.key}`} className="sticky start-0 flex w-max items-center gap-4 px-3 py-1.5">
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground">{t('table.rowsPerPage')}:</span>
           <Select value={String(serverPageSize)} onValueChange={(size) => setServerPageSize(Number(size))}>

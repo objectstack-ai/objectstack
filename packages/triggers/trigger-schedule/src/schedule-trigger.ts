@@ -49,13 +49,23 @@ export interface FlowTriggerBinding {
 }
 
 /**
+ * Structural mirror of the engine's `FlowTriggerRunFailure`: what the callback
+ * answers when the run it fired failed. An engine that predates it answers
+ * nothing, and the run then reads as one that did not fail, as before.
+ */
+export interface FlowTriggerRunFailure {
+    readonly outcome: 'failed';
+    readonly error: string;
+}
+
+/**
  * Structural mirror of the engine's `FlowTrigger` extension point. The engine
  * calls {@link start} with a parsed binding + a callback that runs the flow,
  * and {@link stop} when the flow is unregistered/disabled.
  */
 export interface FlowTrigger {
     readonly type: string;
-    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void>): void;
+    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void;
     stop(flowName: string): void;
     /** Whether the flow is armed; asked before the engine leaves an unchanged flow as it is. */
     isArmed?(flowName: string): boolean;
@@ -679,10 +689,16 @@ export function normalizeSchedule(raw: unknown): JobSchedule | null {
  *    ADR-0112 `RESOURCE_CONFLICT` / 409 envelope, via the
  *    {@link ReplayGuard} this trigger registers on the job service.
  *
- * What did NOT change is the error isolation: a throwing flow is still caught
- * and swallowed so the ticker survives. It stopped being SILENT — the throw
- * settles the window's claim `failed`, and a plain `replay()` re-runs a failed
- * window — but the ticker's protection is unchanged and must stay that way.
+ * ## A failed run is a failed job run
+ *
+ * A run that failed — the engine's callback answers a
+ * {@link FlowTriggerRunFailure}, or rejects — first settles the window's claim
+ * `failed`, so a plain `replay()` re-runs the window, and then REJECTS the job
+ * handler with the run's error. Rejecting is the one way the `JobHandler`
+ * contract has to say `failed` (`degraded` is not a failure and does not
+ * count), and recording that rejection without stopping the schedule is the
+ * job service's half of the same contract: every shipped adapter does. No
+ * retry follows, because this trigger schedules its job with no retry policy.
  */
 export class ScheduleTrigger implements FlowTrigger {
     readonly type = 'schedule';
@@ -755,7 +771,7 @@ export class ScheduleTrigger implements FlowTrigger {
         this.scheduledWorkPolicy = options.scheduledWorkPolicy;
     }
 
-    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void>): void {
+    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void {
         // [#17396] The DEPLOYMENT gate comes first — before the descriptor, the
         // declaration and the job service. All three of those describe the
         // flow; this one describes the deployment, and on a deployment that
@@ -862,6 +878,7 @@ export class ScheduleTrigger implements FlowTrigger {
                     return;
                 }
             }
+            let failure: Error | undefined;
             try {
                 const ctx: AutomationContext = {
                     event: 'schedule',
@@ -912,22 +929,19 @@ export class ScheduleTrigger implements FlowTrigger {
                     // "not stated", and the inference answers that.
                     callerParamKeys: [],
                 };
-                await callback(ctx);
-                if (key) await this.settleDispatch(binding.flowName, key, 'succeeded', legacyKey);
+                const ran = await callback(ctx);
+                // The engine has logged this failure already.
+                if (ran && ran.outcome === 'failed') failure = new Error(ran.error);
             } catch (err) {
-                // Error isolation: a scheduled flow failure must not crash the
-                // job runner / ticker. Log and swallow.
-                //
-                // #14501 kept the swallow — it is what protects the ticker,
-                // and the ruling says so explicitly — and took away only its
-                // silence: the window's claim is settled `failed`, so the run
-                // is no longer indistinguishable from a delivered one and a
-                // plain `replay()` re-runs it.
+                failure = err instanceof Error ? err : new Error(String(err));
                 this.logger.warn(
-                    `[schedule] flow '${binding.flowName}' execution failed: ${(err as Error)?.message ?? String(err)}`,
+                    `[schedule] flow '${binding.flowName}' execution failed: ${failure.message}`,
                 );
-                if (key) await this.settleDispatch(binding.flowName, key, 'failed', legacyKey);
             }
+            // The claim is settled before the handler rejects, so by the time
+            // the job run reads `failed` a plain `replay()` is let through.
+            if (key) await this.settleDispatch(binding.flowName, key, failure ? 'failed' : 'succeeded', legacyKey);
+            if (failure) throw failure;
         };
 
         this.installReplayGuard(jobService, jobName, binding.flowName, schedule);
