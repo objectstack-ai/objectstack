@@ -278,12 +278,7 @@ const BACKLOG: Declared[] = (
     ['packages/plugin-grid/src/InlineEditing.tsx', ['Save', 'Cancel']],
     ['packages/plugin-kanban/src/CardTemplates.tsx', ['Card templates']],
     ['packages/plugin-kanban/src/InlineQuickAdd.tsx', ['Quick add card']],
-    ['packages/plugin-kanban/src/KanbanImpl.tsx', ['Kanban board with swimlanes', 'Kanban board']],
     ['packages/plugin-list/src/ListView.tsx', ['Bulk actions']],
-    [
-      'packages/plugin-map/src/ObjectMap.tsx',
-      ['Show my location', 'Your location', 'Location details', 'Close details'],
-    ],
   ] as Array<[string, string[]]>
 ).map(([file, names]) => ({ file, names, verdict: 'backlog' as const, reason: BACKLOG_REASON }));
 

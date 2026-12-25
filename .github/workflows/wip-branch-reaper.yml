@@ -1,0 +1,129 @@
+name: Backup-Branch Reaper
+
+# ⚠️ THIS WORKFLOW DELETES BRANCHES: the backup branches `claude/issue-N-wip`
+# whose card is closed and whose commits a merged pull request has (#38313).
+#
+# `merged-branch-reaper.yml` cannot reach them. It deletes a branch whose OWN
+# pull request merged, and most backup branches never have one: they are where a
+# session puts finished work that its work branch cannot take. No cloud session
+# may delete a ref, so without this file they only grow.
+#
+# `scripts/ci/wip-branch-reaper.mjs` decides, and its header is the authority on
+# what is deletable, what a wrong deletion costs and how a branch comes back.
+# ⛔ Widening that (another name, a shorter grace period, a card without a merged
+# pull request) is a maintainer's decision, not an edit.
+#
+# ## Two jobs, because `permissions:` is scoped per job
+#
+# `classify` decides, with a token that cannot delete a ref. `delete` holds the
+# only `contents: write` here and decides nothing: it refuses a list that holds
+# any other name, and keeps a branch that moved since it was judged.
+#
+# ## What deletes, and what never does
+#
+#   DELETES  the weekly schedule, and a manual run with `dry_run` unticked.
+#   NEVER    a manual run as it comes, and never a pull request: editing these
+#            files runs `classify` alone, as a dry run on the live remote.
+#
+# ## Where the names and SHAs are kept
+#
+# In the log before the first deletion, in the run's summary with the command
+# that restores each branch, and in the artifact, which GitHub keeps for 90 days.
+#
+# Neither job is a required check, and neither may become one.
+#
+# dispatch-gates: no-check-families -- it reads and deletes refs over the API; the script's self-test runs in lint.yml
+
+on:
+  schedule:
+    # Weekly, Monday, after merged-branch-reaper.yml (04:37 UTC).
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only list what would be deleted. Untick to delete it.'
+        type: boolean
+        required: false
+        default: true
+  pull_request:
+    paths:
+      - '.github/workflows/wip-branch-reaper.yml'
+      - 'scripts/ci/wip-branch-reaper.mjs'
+
+permissions: {}
+
+concurrency:
+  group: wip-branch-reaper-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  classify:
+    name: Classify the backup branches (deletes nothing)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read # the checkout, the branches and their commits
+      issues: read # the cards and their timelines
+      pull-requests: read # the pull requests that declare them
+    steps:
+      - name: Checkout the scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Node builtins and repo-local modules only, so no install.
+      - name: Classify every claude/issue-N-wip branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/wip-branch-reaper.mjs classify --out wip-branches.json
+
+      - name: Keep the names and SHAs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: wip-branches
+          path: wip-branches.json
+          retention-days: 90
+          if-no-files-found: warn
+
+  delete:
+    name: Delete the backup branches that have landed
+    needs: classify
+    # An allowlist, so a trigger added later is dry until someone arms it.
+    if: >-
+      success()
+      && github.event_name != 'pull_request'
+      && (github.event_name == 'schedule'
+      || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # ⛔ The only `contents: write` in this file.
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout the scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Take the classification
+        uses: actions/download-artifact@v8
+        with:
+          name: wip-branches
+
+      - name: Delete the listed branches
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/wip-branch-reaper.mjs delete --in wip-branches.json

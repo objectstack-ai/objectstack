@@ -157,7 +157,7 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
       >
         <DialogHeader>
           <DialogTitle>
-            {title || t('actions.resultDialog.defaultTitle') || 'Save this value now'}
+            {title || t('actions.resultDialog.defaultTitle', { defaultValue: 'Save this value now' })}
           </DialogTitle>
         </DialogHeader>
 
@@ -193,7 +193,7 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
 
         <DialogFooter>
           <Button onClick={onAcknowledge}>
-            {acknowledge || t('actions.resultDialog.acknowledge') || 'I have saved this'}
+            {acknowledge || t('actions.resultDialog.acknowledge', { defaultValue: 'I have saved this' })}
           </Button>
         </DialogFooter>
       </DialogContent>
