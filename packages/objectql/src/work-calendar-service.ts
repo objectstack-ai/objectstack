@@ -100,6 +100,7 @@
  * any calendar.
  */
 
+import { openTransactionKind } from './open-transaction.js';
 import {
   WORK_CALENDAR_CODE_PATTERN,
   WORK_CALENDAR_WEEKDAY_FIELDS,
@@ -213,7 +214,7 @@ const CODE_RE = new RegExp(WORK_CALENDAR_CODE_PATTERN);
 
 /** ADR-0157: the calendar service. See the module note. */
 export class WorkCalendarService implements IWorkCalendarService {
-  private readonly cache = new Map<string, { at: number; calendar: Promise<WorkCalendar> }>();
+  private readonly cache = new Map<string, { at: number; calendar: Promise<WorkCalendar>; loaded: boolean }>();
 
   constructor(private readonly options: WorkCalendarServiceOptions) {}
 
@@ -227,9 +228,14 @@ export class WorkCalendarService implements IWorkCalendarService {
     const now = (this.options.now ?? Date.now)();
     const key = JSON.stringify([organizationOf(ref.organizationId) ?? null, namedCode(ref) ?? null]);
     const hit = this.cache.get(key);
-    if (hit && now - hit.at < (this.options.ttlMs ?? WORK_CALENDAR_CACHE_TTL_MS)) return hit.calendar;
+    // [#45454] A caller inside a transaction waits for no load of another's: that
+    // load may be waiting for the connection the caller holds.
+    const mayJoin = hit?.loaded === true || openTransactionKind(this.options.getEngine()) === 'none';
+    if (hit && mayJoin && now - hit.at < (this.options.ttlMs ?? WORK_CALENDAR_CACHE_TTL_MS)) return hit.calendar;
     const calendar = this.load(ref);
-    this.cache.set(key, { at: now, calendar });
+    const entry = { at: now, calendar, loaded: false };
+    this.cache.set(key, entry);
+    void calendar.then(() => { entry.loaded = true; }, () => undefined);
     // A refusal is never cached: the next computation reads the rows again.
     calendar.catch(() => {
       if (this.cache.get(key)?.calendar === calendar) this.cache.delete(key);
