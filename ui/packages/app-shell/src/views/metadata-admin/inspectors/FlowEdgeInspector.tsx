@@ -340,7 +340,7 @@ export function FlowEdgeInspector({
         // A CEL parse refusal is the server's own sentence, so a held draft's
         // verdict that already quotes it is not drawn twice.
         const issue = isDefault ? null : validateExpressionClient('predicate', edge.condition, locale);
-        if (issue && conditionVerdict.some((e) => e.message.includes(issue.message))) return null;
+        if (issue && conditionVerdict.some((e) => e.message.includes(issue.served ?? issue.message))) return null;
         if (issue) {
           return (
             <p className="text-[11px] leading-snug text-destructive" role="alert">

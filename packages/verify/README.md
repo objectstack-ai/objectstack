@@ -450,6 +450,20 @@ await stack.stop();
   one module, under vitest `isolate: false`, and never `stop()` a stack other
   files still use.
 
+### The seed is in when `bootStack` returns
+
+`bootStack` returns the stack once every row the app seeds is written, with its
+owner, however long that takes. A server gives an app's seed a few seconds and
+then starts while it goes on; a test boot does the same and waits at its end.
+The log says once what it waits for. There is no limit of its own, so give a
+suite with a large seed a `beforeAll` timeout that fits it. Nothing to set.
+
+- A seed that drops rows or fails is reported as before, in the `[Seeder]`
+  lines and by `readSeedOutcome(stack)`; it does not fail the boot.
+- A multi-tenant boot runs no seed at boot, so there is nothing to wait for:
+  the rows are written when an organization is created.
+- A kernel that stops while the boot waits fails the boot.
+
 ### What the build ships: boot the compiled artifact
 
 `objectstack build` lowers each inline hook `handler` and action `target` it

@@ -742,3 +742,141 @@ describe('MasterDetailForm — an untouched starting line adds nothing to the su
     expect(ops[0]).toEqual(expect.objectContaining({ object: 'po', action: 'create', data: expect.objectContaining({ total: 25 }) }));
   });
 });
+
+/** objectstack#45096: the group that places the lines names a formula to add up that its columns leave out. */
+describe('MasterDetailForm — an amount the line table does not draw is still added up (objectstack#45096)', () => {
+  const PURCHASE = {
+    name: 'purchase',
+    fields: { ref: { type: 'text', label: 'Ref' }, worth: { type: 'number', label: 'Worth' } },
+    fieldGroups: [{
+      key: 'lines', label: 'Lines', relatedList: 'purchase_line', amountField: 'total_price',
+      formColumns: [{ name: 'item' }, { name: 'quantity' }, { name: 'unit_price' }],
+    }],
+  };
+  const lineObject = (fields: Record<string, unknown> = {}) => ({
+    name: 'purchase_line',
+    fields: {
+      purchase: { type: 'master_detail', label: 'Purchase', reference: 'purchase' },
+      item: { type: 'text', label: 'Item' },
+      quantity: { type: 'number', label: 'Quantity' },
+      unit_price: { type: 'number', label: 'Unit Price' },
+      total_price: {
+        type: 'formula', returnType: 'number', label: 'Line amount',
+        expression: { dialect: 'cel', source: 'record.quantity * record.unit_price' },
+      },
+      ...fields,
+    },
+  });
+  const LINES = [
+    { id: 'L1', purchase: 'P1', item: 'Bolt', quantity: 100, unit_price: 5, total_price: 500 },
+    { id: 'L2', purchase: 'P1', item: 'Nut', quantity: 2, unit_price: 10, total_price: 20 },
+  ];
+
+  async function open(
+    mode: 'create' | 'edit',
+    { detail = {}, line = lineObject(), lines = LINES, wrap = (form) => form }:
+      { detail?: object; line?: object; lines?: object[]; wrap?: (form: React.ReactElement) => React.ReactElement } = {},
+  ) {
+    const batchTransaction = vi.fn(async (ops: any[]) => ({ results: ops.map((op, i) => ({ id: op.id ?? `new${i}`, ...op.data })) }));
+    const ds = makeDataSource({
+      getObjectSchema: vi.fn(async (name: string) => (name === 'purchase_line' ? line : PURCHASE)),
+      findOne: vi.fn(async () => ({ id: 'P1', ref: 'P-1', worth: 520 })),
+      find: vi.fn(async (name: string) => ({ data: name === 'purchase_line' ? lines.map((l) => ({ ...l })) : [] })),
+      batchTransaction,
+    });
+    const view = render(wrap(
+      <MasterDetailForm
+        schema={{
+          objectName: 'purchase', mode, ...(mode === 'edit' ? { recordId: 'P1' } : {}), fields: ['ref'],
+          details: [{ childObject: 'purchase_line', relationshipField: 'purchase', totalField: 'worth', ...detail }],
+          onSuccess: vi.fn(),
+        } as any}
+        dataSource={ds}
+      />,
+    ));
+    await screen.findByTestId('line-items-add');
+    if (mode === 'edit') await screen.findByTestId('line-items-remove-1');
+    const save = async () => {
+      fireEvent.click(screen.getByTestId('md-form-submit'));
+      await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
+      return batchTransaction.mock.calls[0][0] as Array<{ object: string; data: Record<string, unknown> }>;
+    };
+    return { view, save };
+  }
+  const total = () => screen.getByTestId('line-items-total').textContent;
+  const type = (label: string, at: number, value: string) =>
+    fireEvent.change(screen.getAllByLabelText(label)[at], { target: { value } });
+  const addLine = (at: number, quantity: string, price: string) => {
+    fireEvent.click(screen.getByTestId('line-items-add'));
+    type('Quantity', at, quantity);
+    type('Unit Price', at, price);
+  };
+
+  it('New form: the total is the sum of the lines, is named, and is what the parent stores', async () => {
+    const { view, save } = await open('create');
+    addLine(0, '100', '5');
+    addLine(1, '2', '50');
+    addLine(2, '6', '10');
+    expect(total()).toBe('660');
+    const foot = view.container.querySelectorAll('tfoot td');
+    expect(foot).toHaveLength(1);
+    expect(foot[0].textContent).toContain('Line amount');
+    const ops = await save();
+    expect(ops.find((op) => op.object === 'purchase')!.data).toMatchObject({ worth: 660 });
+    // A formula is the server's to store: it is worked out here and never sent.
+    for (const op of ops.filter((o) => o.object === 'purchase_line')) expect(op.data).not.toHaveProperty('total_price');
+  });
+
+  it('Edit form: the total follows an edited line and a new one', async () => {
+    const { save } = await open('edit');
+    expect(total()).toBe('520');
+    type('Quantity', 0, '10');
+    expect(total()).toBe('70');
+    addLine(2, '6', '10');
+    expect(total()).toBe('130');
+    expect((await save()).find((op) => op.object === 'purchase')!.data).toMatchObject({ worth: 130 });
+  });
+
+  it('a line edited in its full form moves the total too', async () => {
+    const { view } = await open('edit', { detail: { inlineMode: 'form' } });
+    expect(total()).toBe('520');
+    fireEvent.click(view.container.querySelector('[data-testid^="line-items-expand"]')!);
+    const editor = await screen.findByTestId('md-row-form');
+    const quantity = await waitFor(() => {
+      const el = editor.querySelector('[data-field="quantity"] input') as HTMLInputElement | null;
+      expect(el?.value).toBe('100');
+      return el!;
+    });
+    fireEvent.change(quantity, { target: { value: '10' } });
+    fireEvent.submit(editor.querySelector('form')!);
+    await waitFor(() => expect(screen.queryByTestId('md-row-form')).toBeNull());
+    expect(total()).toBe('70');
+  });
+
+  it('works out an amount over another formula that is not drawn either', async () => {
+    await open('create', {
+      line: lineObject({
+        total_price: { type: 'formula', returnType: 'number', label: 'Line amount', expression: 'record.net * 2' },
+        net: { type: 'formula', returnType: 'number', label: 'Net', expression: 'record.quantity * record.unit_price' },
+      }),
+    });
+    addLine(0, '3', '4');
+    expect(total()).toBe('24');
+  });
+
+  it('keeps the stored amount when the reader is not served a field it is worked out from', async () => {
+    const { unit_price: _refused, ...served } = lineObject().fields as Record<string, unknown>;
+    const grant = { allowCreate: true, allowRead: true, allowEdit: true, allowDelete: true };
+    const reader: any = {
+      authenticated: true, userId: 'u1', tenantId: null, roles: [], permissionSets: [], systemPermissions: [], fields: {},
+      objects: { purchase: grant, purchase_line: grant },
+    };
+    await open('edit', {
+      line: { name: 'purchase_line', fields: served },
+      lines: LINES.map(({ unit_price: _p, ...line }) => line),
+      wrap: (form) => <MePermissionsProvider initialPermissions={reader}>{form}</MePermissionsProvider>,
+    });
+    type('Quantity', 0, '10');
+    expect(total()).toBe('520');
+  });
+});

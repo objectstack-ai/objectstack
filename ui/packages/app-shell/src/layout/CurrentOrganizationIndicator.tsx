@@ -76,7 +76,7 @@ export function CurrentOrganizationIndicator() {
   return (
     <span
       data-testid="current-organization-indicator"
-      className="ml-2 inline-flex max-w-[14rem] items-center gap-1.5 rounded-md px-1.5 py-1 text-sm font-medium text-foreground/80"
+      className="ms-2 inline-flex max-w-[14rem] items-center gap-1.5 rounded-md px-1.5 py-1 text-sm font-medium text-foreground/80"
       title={`${label}: ${current.name}`}
     >
       <OrgBadge name={current.name} />

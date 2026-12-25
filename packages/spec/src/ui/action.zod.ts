@@ -2229,9 +2229,11 @@ const actionObject = () => strictObject({
    *
    * When set and the action returns successfully, the renderer SHOULD open a
    * dialog showing the selected fields from `result.data` instead of the
-   * `successMessage` toast. The dialog has an acknowledge button only — the
-   * user must explicitly close it. Used for **one-shot reveals** of values
-   * the user must copy now because they cannot be retrieved later:
+   * `successMessage` toast. The dialog's acknowledge button, the cross in its
+   * corner and Escape all close it; a click outside does not. Closing is
+   * final: the dialog does not open again for the same result, so a value the
+   * server shows once is gone after that. Used for **one-shot reveals** of
+   * values the user must copy now because they cannot be retrieved later:
    *
    * - TOTP enrollment URI + secret (`enable_two_factor`)
    * - Backup recovery codes (`regenerate_backup_codes`)

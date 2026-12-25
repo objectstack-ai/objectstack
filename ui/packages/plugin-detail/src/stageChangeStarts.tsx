@@ -116,7 +116,7 @@ export function StageChangeStarts({ flows }: { flows: readonly RecordUpdateStart
   return (
     <div className="flex flex-col gap-1 text-sm" data-testid="stage-change-starts">
       <p className="text-muted-foreground">{t('detail.stageChangeStartsHeading')}</p>
-      <ul className="list-disc pl-5">
+      <ul className="list-disc ps-5">
         {flows.map((flow) => (
           <li key={flow.name} className="break-words" data-stage-change-start={flow.name}>
             <span className="font-medium">{labelOf(flow)}</span>

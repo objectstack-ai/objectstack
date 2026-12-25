@@ -785,8 +785,8 @@ export interface InvitationPlacementServiceLike {
  * [ADR-0105 D8] Normalize placement intent off an invitation draft/row.
  * Accepts better-auth's camelCase draft shape and the snake_case persisted
  * row, and a `positions` value that survived a JSON round-trip as a string.
- * Returns `null` when there is no usable intent — an invitation WITHOUT
- * placement is the ordinary case, not an error.
+ * Returns `null` when no unit is named — an invitation WITHOUT placement is
+ * the ordinary case, not an error. A unit with no position is an intent.
  */
 export function readInvitationPlacementIntent(
   row: unknown,
@@ -807,7 +807,7 @@ export function readInvitationPlacementIntent(
     ? posRaw.filter((p): p is string => typeof p === 'string' && p !== '')
     : [];
 
-  if (!businessUnitId || positions.length === 0) return null;
+  if (!businessUnitId) return null;
   return { businessUnitId, positions };
 }
 

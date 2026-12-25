@@ -40,7 +40,8 @@ import type { DestructiveChangeIssue, RegisteredErrorCode } from '@objectstack/s
 import { errorCodeIs } from '@object-ui/types';
 import type { NavTargetLabelResolver } from '@object-ui/layout';
 import type { MetadataSelection } from '../metadata-admin/preview-registry.js';
-import { t, tFormat, translateSchemaFieldLabel, translateValidationMessage } from '../metadata-admin/i18n.js';
+import { t, tFormat, translateSchemaFieldLabel, translateSchemaIssue } from '../metadata-admin/i18n.js';
+import { missingValueDetail } from '../metadata-admin/missingValueDetail.js';
 import { getDashboardForm } from '../metadata-admin/dashboard-schema.js';
 import { getReportForm } from '../metadata-admin/report-schema.js';
 import { prettifyFieldName } from '../metadata-admin/field-source-label.js';
@@ -184,12 +185,22 @@ export function plainRefusal(e: unknown): StudioRefusal {
   return { message: formatMetadataError(e) };
 }
 
+/** An issue's English `message` in the console's words, a value missing from `body` read as required. */
+function problemText(
+  issue: { code?: string; message: string },
+  body: unknown,
+  path: readonly string[],
+  locale: string,
+): string {
+  return translateSchemaIssue({ message: issue.message, detail: missingValueDetail(issue, body, path) }, locale);
+}
+
 /**
  * A server refusal that carries issues: the first issue a locator can place
  * becomes the sentence and the target; every issue stays in Details. With no
  * issues the failure is shown as it was ({@link plainRefusal}).
  */
-export function issueRefusal(e: unknown, locale: string, locate?: IssueLocator): StudioRefusal {
+export function issueRefusal(e: unknown, locale: string, locate?: IssueLocator, sent?: SentBody): StudioRefusal {
   const detail = formatMetadataError(e);
   const issues = issuesOf(e);
   if (issues.length === 0) return { message: detail };
@@ -202,7 +213,7 @@ export function issueRefusal(e: unknown, locale: string, locate?: IssueLocator):
     // without one has its English `message` read through the console's table.
     const problem = typeof issue.userMessage === 'string' && issue.userMessage.trim() !== ''
       ? issue.userMessage
-      : translateValidationMessage(issue.message, locale);
+      : problemText(issue, sent, path, locale);
     const sentence = tFormat('engine.studio.refusal.issue', locale, { where: at.where, problem });
     return located(sentence, issues.length, at, detail, locale);
   }
@@ -451,7 +462,7 @@ export function objectSaveRefusal(e: unknown, sent: SentBody, locale: string): S
   const fields = objectFieldLocator(sent, locale);
   const actions = objectActionLocator(sent, locale);
   const rules = objectRuleLocator(sent, locale);
-  return guardRefusalOf(e, sent, locale) ?? issueRefusal(e, locale, (path) => fields(path) ?? actions(path) ?? rules(path));
+  return guardRefusalOf(e, sent, locale) ?? issueRefusal(e, locale, (path) => fields(path) ?? actions(path) ?? rules(path), sent);
 }
 
 /**
@@ -507,7 +518,7 @@ export function flowNodeLocator(sent: SentBody, locale: string): IssueLocator {
 
 /** A refused save of a flow body, as the Automations pillar's strip shows it. */
 export function flowSaveRefusal(e: unknown, sent: SentBody, locale: string): StudioRefusal {
-  return issueRefusal(e, locale, flowNodeLocator(sent, locale));
+  return issueRefusal(e, locale, flowNodeLocator(sent, locale), sent);
 }
 
 /** The nav inspector's own label for a top-level entry key it edits. */
@@ -687,7 +698,7 @@ function labelTextOf(label: unknown, locale: string): string {
 // - The sentence says the draft was not published, not that changes were not
 //   saved: the draft is saved, and stays so.
 // - The server's problem prose joins the sentence only where the designer has
-//   its own words for it (`translateValidationMessage` answers something other
+//   its own words for it (`problemText` answers something other
 //   than the text it was given). The publish rules' prose is written for the
 //   command line (paths, rule ids, engine source), so it stays under Details,
 //   verbatim: ⛔ server text is never rewritten.
@@ -758,10 +769,11 @@ export function publishRefusal(
   const detail = formatMetadataError({ message: failure.error, issues });
   const locate = body ? publishLocator(type, body, locale) : undefined;
   for (const issue of issues) {
-    const at = locate?.(publishIssuePath(issue.path, failure.name, body));
+    const path = publishIssuePath(issue.path, failure.name, body);
+    const at = locate?.(path);
     if (!at) continue;
     const raw = String(issue.message ?? '').trim();
-    const own = translateValidationMessage(raw, locale);
+    const own = problemText({ code: issue.code, message: raw }, body, path, locale);
     const sentence =
       own !== raw
         ? tFormat('engine.studio.refusal.publishIssue', locale, { where: at.where, problem: own })
