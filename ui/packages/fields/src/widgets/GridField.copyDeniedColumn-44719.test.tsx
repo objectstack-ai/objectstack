@@ -7,38 +7,65 @@
  */
 
 /**
- * objectstack#44719: a copy of a line does not take the value of a column this
- * person may not write. The save leaves such a field out, so the copy would
- * show a price and an amount the line does not get.
+ * objectstack#44719, objectstack#45309: a copy of a line does not take the value
+ * of a field this person may not write on a new line, whether or not a column
+ * draws it. The save leaves such a field out, so the copy would show a price and
+ * an amount the line does not get.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { LineItemsField, preloadGridField } from './GridField';
+import { LineItemsField, preloadGridField, type LineFieldAccess } from './GridField';
 
 beforeAll(async () => { await preloadGridField(); });
 afterEach(cleanup);
 
 const LINE = { id: 'l1', item: 'Desk', qty: 2, price: 25, discount: 9, amount: 50 };
-const copyOf = (denied: string[], amount = {}) => {
+const AMOUNT = { name: 'amount', type: 'number', computed: true, expr: 'qty * price' };
+const without = (names: string[], serverComputes: string[] = []): LineFieldAccess => ({
+  mayWrite: (name) => !names.includes(name),
+  serverComputes: (name) => serverComputes.includes(name),
+});
+
+function copyOf(fieldAccess: LineFieldAccess, { drawn = ['item', 'qty', 'price', 'discount'], amount = {}, ...props }: Record<string, any> = {}) {
   const onChange = vi.fn();
-  const column = (name: string, rest = {}) =>
-    ({ name, type: 'number', ...rest, ...(denied.includes(name) ? { readonlyWhen: 'true', writeDenied: true } : {}) });
-  const columns = [column('item', { type: 'text' }), column('qty'), column('price'), column('discount'), column('amount', { computed: true, expr: 'qty * price', ...amount })];
-  render(<LineItemsField {...({ value: [LINE], onChange, newRowValues: { discount: 5 }, field: { columns } } as any)} />);
+  const columns = [...drawn.map((name: string) => ({ name, type: name === 'item' ? 'text' : 'number' })), ...(amount ? [{ ...AMOUNT, ...amount }] : [])];
+  render(<LineItemsField {...({ value: [LINE], onChange, newRowValues: { discount: 5 }, field: { columns }, fieldAccess, ...props } as any)} />);
   fireEvent.click(screen.getByTestId('line-items-duplicate-0'));
   return onChange.mock.calls[0][0][1];
-};
+}
 
-describe('a copy of a line and a column the person may not write (objectstack#44719)', () => {
+describe('a copy of a line and a field the person may not write', () => {
   it('holds there what a new line holds, and works its computed cells out again', () => {
-    expect(copyOf(['price', 'discount'])).toEqual({ item: 'Desk', qty: 2, price: null, discount: 5, amount: null });
+    expect(copyOf(without(['price', 'discount']))).toEqual({ item: 'Desk', qty: 2, price: null, discount: 5, amount: null });
   });
 
   it('works a computed cell out again behind the column chooser too: the footer total reads it', () => {
-    expect(copyOf(['price'], { defaultHidden: true })).toMatchObject({ price: null, amount: null });
+    expect(copyOf(without(['price']), { amount: { defaultHidden: true } })).toMatchObject({ price: null, amount: null });
+  });
+
+  it('leaves a field that has no column behind too', () => {
+    expect(copyOf(without(['price', 'discount']), { drawn: ['item', 'qty'] })).toEqual({ item: 'Desk', qty: 2, price: null, discount: 5, amount: null });
+  });
+
+  it('starts a refused computed cell blank, and keeps one the server works out', () => {
+    expect(copyOf(without(['amount']))).toMatchObject({ price: 25, amount: null });
+    cleanup();
+    expect(copyOf(without(['amount'], ['amount']))).toMatchObject({ price: 25, amount: 50 });
+  });
+
+  it('does not keep an undrawn amount only the server can work out over a price it left behind', () => {
+    const offGridColumns = [{ ...AMOUNT, expr: 'round(qty * price)' }];
+    expect(copyOf(without(['price'], ['amount']), { amount: null, offGridColumns })).toMatchObject({ price: null, amount: null });
+    cleanup();
+    expect(copyOf(without([]), { amount: null, offGridColumns })).toMatchObject({ price: 25, amount: 50 });
+  });
+
+  it('asks the right to create, not the right to edit', () => {
+    const createOnly: LineFieldAccess = { mayWrite: (_name, line) => line === 'new', serverComputes: () => false };
+    expect(copyOf(createOnly)).toEqual({ item: 'Desk', qty: 2, price: 25, discount: 9, amount: 50 });
   });
 
   it('CONTROL: a person who may write them gets the whole line', () => {
-    expect(copyOf([])).toEqual({ item: 'Desk', qty: 2, price: 25, discount: 9, amount: 50 });
+    expect(copyOf(without([]))).toEqual({ item: 'Desk', qty: 2, price: 25, discount: 9, amount: 50 });
   });
 });

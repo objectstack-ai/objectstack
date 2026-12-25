@@ -2163,8 +2163,8 @@ describe('GridField — the total of an amount the grid does not draw (objectsta
   });
 
   it('is worked out again on a copied line that leaves a cell this person may not write', () => {
-    const columns = drawnColumns.map((c) => (c.name === 'unit_price' ? { ...c, writeDenied: true } : c));
-    render(<Host start={stored()} field={{ columns, totalField: 'total_price' }} offGridColumns={[amount]} newRowValues={{ unit_price: 1 }} />);
+    const fieldAccess = { mayWrite: (name: string) => name !== 'unit_price', serverComputes: () => false };
+    render(<Host start={stored()} field={{ columns: drawnColumns, totalField: 'total_price' }} offGridColumns={[amount]} newRowValues={{ unit_price: 1 }} fieldAccess={fieldAccess} />);
     fireEvent.click(screen.getByTestId('line-items-duplicate-1'));
     expect(total()).toBe('522');
   });
