@@ -259,14 +259,15 @@ describe.each([
       rows = [QUESTION, earlier(TAKEN)];
     };
     fireEvent.click(continueButton()!);
-    await screen.findByText(stream.words);
+    // The two broken-off texts run on in one paragraph: no turn end stands between them.
+    await screen.findByText(STREAMED + stream.words);
     await leave();
     await looks(2);
-    expectText(EARLIER, STREAMED, stream.words);
+    expectText(EARLIER, STREAMED + stream.words);
     rows = ANSWERED;
     await looks(1);
     expectText(EARLIER, STORED);
-    expect(screen.queryByText(stream.words)).toBeNull();
+    expect(screen.queryByText(stream.words, { exact: false })).toBeNull();
   });
 
   it('the first looks fail with the connection: the stored answer still replaces the text', async () => {
