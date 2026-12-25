@@ -11,6 +11,8 @@
 import { describe, it, expect, vi, afterEach, type Mock } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 vi.mock('../previews/useObjectFields', () => ({
   useObjectFields: (objectName?: string) => ({
