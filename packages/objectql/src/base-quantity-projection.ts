@@ -189,7 +189,7 @@ export function planBaseQuantities(schema: unknown): BaseQuantityPlanEntry[] {
   const plan: BaseQuantityPlanEntry[] = [];
   const roles = new Map<string, { result: boolean; says: string }>();
   for (const [quantityField, def] of Object.entries(map)) {
-    const noted = extensionResultFaultOf(schema, quantityField);
+    const noted = extensionResultFaultOf(schema, 'baseQuantity', quantityField);
     if (noted) {
       // It may declare no `baseQuantity` any more, and a refusal reads none of these.
       plan.push({ quantityField, unitField: '', baseField: '', baseScale: 0, baseUnit: { fixed: '' }, factorUsedField: '', ...noted });

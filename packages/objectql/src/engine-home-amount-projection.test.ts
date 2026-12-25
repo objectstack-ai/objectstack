@@ -47,6 +47,7 @@ import {
   formatHomeAmountRecomputeReport,
   type HomeAmountRecomputeOptions,
 } from './home-amount-recompute.js';
+import { recomputeBaseQuantities } from './base-quantity-recompute.js';
 
 function makeDriver() {
   const stores = new Map<string, Map<string, Record<string, unknown>>>();
@@ -919,6 +920,46 @@ describe('an object extension stores a result in a field it adds itself', () => 
     expect(named()).toEqual([expect.stringMatching(/"fx_invoice" from package "com\.example\.freight" declares `homeAmount` on "fee"/)]);
     const served = t.engine.registry.getObject('fx_invoice') as any;
     expect(Object.keys(served).concat(JSON.stringify(served), Object.getOwnPropertySymbols({ ...served }).map(String)).join()).not.toMatch(/declares itself|ResultFaults/);
+  });
+
+  const FAULTED_FEE = { fee: amount({ ...FEE, field: 'amount_home' }), fee_rate: RATE };
+  const quantity = (field: string) => ({ type: 'number', unitConfig: { unitMode: 'record', unitField: 'uom', baseQuantity: { field, factorUsedField: 'qty_factor' } } });
+  const QTY = { uom: { type: 'text' }, qty_factor: RATE, qty_base: { type: 'number', readonly: true, unitConfig: { unitMode: 'fixed', unit: 'KGM' }, scale: 3 } };
+
+  it('an amount and a quantity with a fault each: each write is refused in the words and with the remedy of its own declaration', async () => {
+    extend({ ...FAULTED_FEE, ...QTY, qty: quantity('amount_rate') });
+    const { id } = await t.engine.insert('fx_invoice', { ...row, amount: 10 });
+    for (const [field, value, says, other] of [
+      ['fee', { fee: 3 }, /'fee' of 'fx_invoice' cannot be converted into the home currency: `field` names 'amount_home'.*or delete its `homeAmount`/, 'baseQuantity'],
+      ['qty', { qty: 3, uom: 'GRM' }, /'qty' of 'fx_invoice' cannot be converted to its base quantity: `field` names 'amount_rate'.*or delete its `baseQuantity`/, 'homeAmount'],
+    ] as const) {
+      for (const write of [
+        () => t.engine.insert('fx_invoice', { ...row, ...value }),
+        () => t.engine.update('fx_invoice', { id, ...value }),
+        () => t.engine.update('fx_invoice', { ...value }, { where: { title: 'i1' }, multi: true } as EngineUpdateOptions),
+      ]) {
+        const e = await refusalOf(write());
+        expect(e).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field, code: 'invalid_value' }], message: expect.stringMatching(says) });
+        expect(e!.message).not.toContain(other);
+      }
+    }
+    expect(named()).toHaveLength(2);
+  });
+
+  it('a recompute runs where only the other declaration has a fault, and is refused where its own has one', async () => {
+    const run = {
+      home: () => recomputeHomeAmounts(t.engine as any, console as any, { object: 'fx_invoice' } as HomeAmountRecomputeOptions),
+      base: () => recomputeBaseQuantities(t.engine as any, console as any, { object: 'fx_invoice' }),
+    };
+    extend({ ...FAULTED_FEE, ...QTY, qty: quantity('qty_base') });
+    await t.engine.insert('fx_invoice', { ...row, qty: 500, uom: 'GRM' });
+    expect(await run.base()).toMatchObject({ scannedRecords: 1, fields: [{ field: 'qty' }] });
+    expect(await refusalOf(run.home())).toMatchObject({ code: 'INVALID_FIELD', field: 'fee' });
+
+    t = await boot();
+    extend({ ...QTY, qty: quantity('amount_rate') });
+    expect(await refusalOf(run.home())).toBeNull();
+    expect(await refusalOf(run.base())).toMatchObject({ code: 'INVALID_FIELD', field: 'qty' });
   });
 
   it('the object\'s own amount, declared again with the same pointers, converts as before', async () => {

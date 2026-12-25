@@ -142,7 +142,7 @@ export function planHomeAmounts(schema: unknown): HomeAmountPlanEntry[] {
   if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return [];
   const plan: HomeAmountPlanEntry[] = [];
   for (const [amountField, def] of Object.entries(fields as Record<string, unknown>)) {
-    const noted = extensionResultFaultOf(schema, amountField);
+    const noted = extensionResultFaultOf(schema, 'homeAmount', amountField);
     if (noted) {
       // It may declare no `homeAmount` any more, and a refusal reads none of these.
       plan.push({ amountField, codeField: '', homeField: '', rateDateField: '', rateDateIsInstant: false, rateField: '', ...noted });

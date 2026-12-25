@@ -62,12 +62,14 @@ const DECLARATIONS: readonly ResultDeclaration[] = [
   },
 ];
 
-/** Where the registry's fold leaves, on the served object, the faults only it can see: field by field. */
+/** Where the registry's fold leaves, on the served object, the faults only it can see: by declaration and field. */
 const EXTENSION_RESULT_FAULTS = Symbol('extensionResultFaults');
 
-/** The fault the fold noted for `field` of a served object, if any. */
-export function extensionResultFaultOf(schema: unknown, field: string): ExtensionResultFault | undefined {
-  return (schema as { [EXTENSION_RESULT_FAULTS]?: ReadonlyMap<string, ExtensionResultFault> } | null | undefined)?.[EXTENSION_RESULT_FAULTS]?.get(field);
+type ExtensionResultFaults = Partial<Record<ResultDeclaration['key'], ReadonlyMap<string, ExtensionResultFault>>>;
+
+/** The fault the fold noted for the `key` declaration of `field` of a served object, if any. */
+export function extensionResultFaultOf(schema: unknown, key: ResultDeclaration['key'], field: string): ExtensionResultFault | undefined {
+  return (schema as { [EXTENSION_RESULT_FAULTS]?: ExtensionResultFaults } | null | undefined)?.[EXTENSION_RESULT_FAULTS]?.[key]?.get(field);
 }
 
 const isName = (value: unknown): value is string => typeof value === 'string' && value !== '';
@@ -98,8 +100,9 @@ export function noteExtensionResults(
   if (!fields || !ownFields) return;
   // The last extension to declare a field is the one served.
   const declaredBy = new Map(extensions.flatMap(({ packageId, fields: added }) => Object.keys(added ?? {}).map((name) => [name, packageId] as const)));
-  const faults = new Map<string, ExtensionResultFault>();
+  const noted: ExtensionResultFaults = {};
   for (const { key, what, of, results, reads } of DECLARATIONS) {
+    const faults = new Map<string, ExtensionResultFault>();
     const ownResults = new Set(Object.values(ownFields).flatMap((field) => results.map((result) => of(field)?.[result])));
     for (const [name, packageId] of declaredBy) {
       const declared = of(fields[name]);
@@ -122,6 +125,7 @@ export function noteExtensionResults(
           + `${remedy ?? 'Add a field under another name to the extension and point at it; the object\'s own fields work as before'}.`,
       );
     }
+    if (faults.size > 0) noted[key] = faults;
   }
-  if (faults.size > 0) Object.defineProperty(served, EXTENSION_RESULT_FAULTS, { value: faults, enumerable: false, configurable: true });
+  if (Object.keys(noted).length > 0) Object.defineProperty(served, EXTENSION_RESULT_FAULTS, { value: noted, enumerable: false, configurable: true });
 }

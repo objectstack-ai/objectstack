@@ -30,4 +30,4 @@ freight_home: { type: 'currency', readonly: true },
 freight_rate: { type: 'number', readonly: true },
 ```
 
-Then fill the rows stored before with `os migrate recompute-home-amounts --object OBJECT`. An extension already stored still loads; it is refused at its next save.
+Then fill the rows stored before with `os migrate recompute-home-amounts --object OBJECT`. An extension already stored still loads; it is refused at its next save. A built artifact from before with such an extension fails its parse at load: correct the source and build it again.
