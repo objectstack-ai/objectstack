@@ -471,6 +471,19 @@ export function registerBuiltinAnchors(): void {
       return { nodes, edges, status: 'obsolete' };
     },
   });
+
+  // objectstack#44830: a job made here can only import data. The save door
+  // refuses one with no `pull`, and `pull` is optional in the schema, so the
+  // default create list (required keys and the header) left it out and no job
+  // could be saved.
+  registerMetadataResource({
+    type: 'job',
+    createFields: ['label', 'name', 'description', 'schedule', 'pull', 'organization', 'enabled'],
+    createDerive: [
+      { from: 'label', to: 'name', transform: 'slugify', untilUserEdits: true },
+    ],
+  });
+
   // ADR-0020: `workflow` retired as a metadata type — record state machines
   // are a `state_machine` validation rule on the object (no separate anchor).
 

@@ -303,7 +303,9 @@ export function nodeOutputRefs(node: ScopeFlowNode, connectors?: unknown): Scope
   if (type === 'loop' || type === 'map') add(str(cfg.iteratorVariable), 'loop');
 
   // Single output variable (create/get/http/subflow/map/end/script).
-  add(str(cfg.outputVariable));
+  const outputVariable = str(cfg.outputVariable);
+  add(outputVariable);
+  if (outputVariable && createsList(node)) for (const key of LIST_CREATE_RESULT_KEYS) add(`${outputVariable}.${key}`);
 
   // Screen object-form: the saved record's id is bound to a variable.
   add(str(cfg.idVariable));
@@ -352,6 +354,26 @@ export function nodeOutputRefs(node: ScopeFlowNode, connectors?: unknown): Scope
   }
 
   return out;
+}
+
+/** Does this `create_record` create a list? Told by the key's presence, as the executor tells it. */
+const createsList = (node: ScopeFlowNode): boolean => str(node.type) === 'create_record' && asRecord(node.config).collection !== undefined;
+
+/** What a `create_record` over a list answers in its `outputVariable`. */
+const LIST_CREATE_RESULT_KEYS = ['total', 'created', 'refused', 'ids', 'refusals'] as const;
+
+/**
+ * The names a `create_record` over a list binds for its own field values and
+ * nowhere else: `iteratorVariable` (`item` when absent) and `indexVariable`.
+ * So they are in scope AT that node and never downstream of it.
+ */
+export function createRecordItemRefs(node: ScopeFlowNode): ScopeRef[] {
+  if (!createsList(node)) return [];
+  const cfg = asRecord(node.config);
+  const detail = str(node.label) ?? str(node.id);
+  return [str(cfg.iteratorVariable) ?? 'item', str(cfg.indexVariable)]
+    .filter((name): name is string => !!name)
+    .map((name) => ({ token: name, label: name, detail, group: 'loop' as const }));
 }
 
 /** De-duplicate by token, keeping the first (group-priority) occurrence. */
@@ -407,6 +429,8 @@ export function resolveFlowScope(
     if (id === startId) continue; // the start node contributes the trigger record, below
     for (const ref of nodeOutputRefs(node, connectors)) refs.push(ref);
   }
+  const self = nodes.find((n) => str(n.id) === nodeId);
+  if (self) refs.unshift(...createRecordItemRefs(self));
 
   // 3. Trigger record — on a record-triggered flow, when the start node is in
   //    scope: either we ARE the start node (editing its own entry condition) or
@@ -446,7 +470,9 @@ export function resolveFlowScope(
  * Two out-edges get none:
  *   - a `fault` edge — the engine walks it only when the node FAILED, when no
  *     output was written back, and never evaluates its condition
- *     (`traverseNext` filters fault edges out);
+ *     (`traverseNext` filters fault edges out). A `create_record` over a list is
+ *     the exception: it binds its `outputVariable` itself before it answers a
+ *     failure, so what was created can be read on that path;
  *   - an edge leaving the start node, which contributes the trigger record
  *     rather than outputs (as in {@link resolveFlowScope}).
  */
@@ -456,9 +482,10 @@ export function edgeSourceOutputRefs(
   connectors?: unknown,
 ): ScopeRef[] {
   const sourceId = str(edge.source);
-  if (!sourceId || str(edge.type) === 'fault') return [];
+  if (!sourceId) return [];
   const source = asArray(draft.nodes).map(asRecord).find((n) => str(n.id) === sourceId) as ScopeFlowNode | undefined;
   if (!source || str(source.type) === 'start') return [];
+  if (str(edge.type) === 'fault' && !createsList(source)) return [];
   return nodeOutputRefs(source, connectors);
 }
 

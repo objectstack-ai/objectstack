@@ -90,7 +90,7 @@ import {
 import { DashboardWidgetInspector } from './metadata-admin/inspectors/DashboardWidgetInspector.js';
 import { DashboardDefaultInspector } from './metadata-admin/inspectors/DashboardDefaultInspector.js';
 import { AddWidgetPicker } from './metadata-admin/previews/AddWidgetPicker.js';
-import { WIDGET_TYPE_META } from './metadata-admin/previews/widget-types.js';
+import { WIDGET_TYPE_META, newWidgetTitle } from './metadata-admin/previews/widget-types.js';
 import { appendArray, uniqueId } from './metadata-admin/inspectors/_shared.js';
 import { getDashboardForm } from './metadata-admin/dashboard-schema.js';
 import { tFormat, useMetadataLocale, type SupportedLocale } from './metadata-admin/i18n.js';
@@ -215,16 +215,18 @@ function widgetsOf(doc: Record<string, unknown>): Widget[] {
 
 /**
  * `doc` with a new card of `type` appended, the way Studio's Add widget makes
- * one (a unique `widget_N` id, the type's defaults), and the id it got.
+ * one (a unique `widget_N` id, the type's defaults, a title in `locale`:
+ * {@link newWidgetTitle}), and the id it got.
  */
 export function withAddedWidget(
   doc: Record<string, unknown>,
   type: string,
+  locale?: SupportedLocale,
 ): { doc: Record<string, unknown>; id: string; label: string } {
   const widgets = widgetsOf(doc);
   const id = uniqueId('widget', widgets.map((w) => w?.id).filter(Boolean) as string[]);
   const meta = WIDGET_TYPE_META[type];
-  const label = meta ? `New ${meta.label.toLowerCase()}` : 'New widget';
+  const label = newWidgetTitle(type, locale);
   const widget = { id, type, title: label, ...(meta?.defaults ?? {}) } as unknown as Widget;
   return { doc: { ...doc, widgets: appendArray(widgets, widget) }, id, label };
 }
@@ -798,11 +800,11 @@ export function useDashboardInPageEdit({
       (type: string) => {
         const base = latest.current;
         if (!base) return;
-        const added = withAddedWidget(base.draft, type);
+        const added = withAddedWidget(base.draft, type, locale);
         stageDraft(added.doc);
         setSelection({ kind: 'widget', id: added.id, label: added.label });
       },
-      [stageDraft],
+      [stageDraft, locale],
     ),
     resize: React.useCallback(
       (widgetId: string, span: { w: number; h: number }) => update((doc) => withResizedWidget(doc, widgetId, span)),

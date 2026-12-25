@@ -597,7 +597,7 @@ export const BatchEndpointsConfigSchema = lazySchema(() => z.object({
    * Maximum batch size
    */
   maxBatchSize: z.number().int().min(1).max(1000).default(200)
-    .describe('Maximum records per batch operation'),
+    .describe('Maximum records per batch operation. An atomic batch in a short transaction takes at most 50'),
   
   /**
    * Enable generic batch endpoint

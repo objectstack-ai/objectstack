@@ -253,9 +253,9 @@ describe('ConditionWidget — no `WidgetContext` at all is byte-for-byte unchang
  *    registered resource row, so they reach `conditionScopeForMetadataType`
  *    without ever appearing in `listMetadataResources()`. A type that gains a
  *    registered row leaves this list, and the "every registered metadata
- *    resource has a ruled row" case then holds its verdict (`agent`
- *    and `webhook`, registered for their create forms by objectstack#41697 and
- *    objectstack#43588).
+ *    resource has a ruled row" case then holds its verdict (`agent`,
+ *    `webhook` and `job`, registered for their create forms by
+ *    objectstack#41697, objectstack#43588 and objectstack#44830).
  */
 const RULED_BEYOND_THE_REGISTRY = [
   'analytics_cube',
@@ -263,7 +263,6 @@ const RULED_BEYOND_THE_REGISTRY = [
   'connector',
   'field',
   'index',
-  'job',
   'mapping',
   'validation',
 ] as const;

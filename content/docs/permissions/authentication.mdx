@@ -1308,7 +1308,26 @@ POST /api/v1/auth/organization/invite-member
 The tier stays `member`; the capability rides in `positions`. Placement is
 authorized at issuance against the issuer's `adminScope`, so a delegated admin
 can use it inside their own subtree — where the tier route was open to org
-admins only. On acceptance the positions become real `sys_user_position` rows.
+admins only. The unit must be one of the invitation's organization and switched
+on. In a request like this one, leave `positions` out to place the person in the
+unit alone; the Console's invite dialogs ask for a unit and a position together.
+
+On acceptance the person becomes a member of the unit (a
+`sys_business_unit_member` row), and the positions become real
+`sys_user_position` rows. The unit is their primary one when they have no
+primary unit in that organization, or only one whose membership has ended;
+otherwise their primary unit stays as it is.
+An invitation that names a unit and no position is authorized again at this
+point, on what its issuer may do now; one with positions is not.
+
+The rows are written right after the organization membership, not in one
+transaction with it. If one of them cannot be written, the person is still a
+member of the organization, and the server logs one `error` that names the
+invitation, the person, the unit and every reason. Nothing retries it: add what
+is missing by hand. A unit that was switched off after the invitation was sent is
+refused at this point: the person joins the organization, and neither the unit
+nor the positions are written. A person whose earlier membership of the unit has
+ended is reported the same way: change its end date to place them again.
 
 <Callout type="warn">
 Earlier releases registered every declared position and permission-set name as
@@ -1666,8 +1685,13 @@ every row through better-auth so the accounts are login-capable:
   position must exist, and you must be allowed to assign it). A position that
   does not exist or is refused is reported on its row and the user is still
   created: `rows[].positions` is an array with one entry per named position
-  and its outcome (`assigned`, `already_assigned`, `unresolved`, or `refused`
-  with the refusal's `code`), and `summary.positions` counts them. A cell that
+  and its outcome (`assigned`, `already_assigned`, `held_elsewhere`,
+  `unresolved` or `refused`), and `summary.positions` counts them. A `refused`
+  entry carries the refusal's `code`, or no `code` and
+  `cause: 'business_unit_not_assigned'` when the row's business unit was not
+  assigned (next item). `held_elsewhere` means the user already holds the
+  position in another business unit than the row's; it stays there and counts
+  under `alreadyAssigned`. A cell that
   is not a list of names (a number or an object on a JSON row) assigns
   nothing, and that row's `rows[].positions` is the **string**
   `'unreadable'`, not an array — check for it before reading the entries. It
@@ -1675,6 +1699,23 @@ every row through better-auth so the accounts are login-capable:
   created. The import only adds positions; it never removes one a user holds.
   Permission sets come with the position (a position carries its sets); a
   direct grant stays a Setup step.
+- A `business_unit` column places each person in one active business unit of
+  the organization they join, named by its code or by its name (code first,
+  exact match), under the importing admin's own access. The row's positions
+  are held in that unit. A unit that is not found, that several units match, or
+  that is refused costs the row its unit and its new positions, never the user:
+  `rows[].businessUnit` says what happened and `summary.businessUnits` counts
+  it. Nobody can be added to a unit that is switched off: the row is `refused`
+  with `cause: 'business_unit_switched_off'`. A person who already belongs to
+  the unit is `already_assigned`, also when the unit was switched off since, or
+  when the membership only begins later. One whose membership of it has ended is
+  `refused` with `cause: 'business_unit_membership_ended'` and no `code`, also
+  when the unit is switched off: change the membership's end date
+  (**Effective To**) to place them again. The import itself never changes a
+  membership's dates. A new membership becomes the person's primary one when
+  they have none in the organization, as in Setup; one that has ended gives that
+  up to it. If an installed package adds a field named `business_unit` to
+  `sys_user`, the column is that field's (see below) and places nobody.
 - When a file's positions cannot be judged at all, the users are still
   created and only the positions are refused: every named position is
   reported `refused` on its row, with code `NOT_IMPLEMENTED` when the server
@@ -1716,13 +1757,15 @@ every row through better-auth so the accounts are login-capable:
 
 In the Console, platform admins reach this from the **Users list → Import**
 toolbar button (shown when the admin plugin is enabled). The import wizard
-uploads a CSV/Excel file, maps columns (the fields an installed package adds are
-offered when you may edit them), previews with a dry-run, and — for any
+uploads a CSV/Excel file, maps columns (a department column, `Department` or
+`部门` say, is matched to **Business Unit**, and the fields an installed package
+adds are offered when you may edit them), previews with a dry-run, and — for any
 rows that resolve to a temporary password (all of them under `temporary`, only
 the unreachable ones under `auto`) — reveals the generated passwords once with a
 download, splitting files above 500 rows into batches automatically. Its result
-step also lists the imported users whose added fields, positions or manager were
-refused, and the columns that were not saved.
+step also lists the imported users whose added fields, business unit, positions
+or manager were refused, those who already hold a position outside the business
+unit their row names, and the columns that were not saved.
 
 #### Adding people on a cloud-managed environment
 
