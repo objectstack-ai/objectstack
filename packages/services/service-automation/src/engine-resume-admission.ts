@@ -20,22 +20,26 @@
  * `index.ts` re-exports nothing from this module.
  */
 
-import type { ActionDescriptor } from '@objectstack/spec/automation';
+import type { ActionDescriptor, FlowNodeParsed, FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationResult, Logger, ResumeSignal, ScreenFieldSpec } from '@objectstack/spec/contracts';
+import { RESUME_AUTHORITY_SERVICE, RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 import {
     validateScreenInputs,
     screenDeclaresInputContract,
     declaredScreenFieldNames,
+    unaskedVariableNames,
     type ScreenFieldVisibility,
 } from './screen-input-contract.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { refuseGatedResume, refuseUndeclaredSuspension, type GatedResumeContinuation } from './run-resume.js';
+import { conditionsDecideBranch } from './dag-traversal.js';
 import { calledRunMarksOf, isCalledRun, type CalledRunMarks } from './called-run-mark.js';
 import { ParentRunMarks, parentLinkOf } from './parent-run-mark.js';
 import { warnAdvanceClaimDegraded } from './dispatch-claims.js';
 import type { NodeExecutionResult } from './engine-node-contract.js';
 import {
     ENGINE_BUILT_SIGNAL,
+    isEngineBuilt,
     type AdvanceClaim,
     type SuspendedRun,
     type SuspendedRunStore,
@@ -84,6 +88,94 @@ const MAX_SUSPENSION_CHAIN_DEPTH = 32;
  *    completed child goes through `resumeInternal` and is not gated.
  */
 const LINKED_RUN_PREFIXES = ['subflow:', 'map:'] as const;
+
+/**
+ * What a caller may supply to the step `run` is paused at: the inputs that step
+ * asks for, and a branch only where no condition decides it. The refusal, or
+ * `null` when the signal goes on. `output` is not judged here: it lands under
+ * the step's own id, and the record ids in it are {@link admitSuppliedValues}'s.
+ *
+ * Asked of the pause a resume takes, by the frame that loaded it, after the
+ * step's field contract and before anything is consumed. A signal handed down
+ * to a called run is therefore judged at that run's own step.
+ *
+ * Not asked of a signal the engine built (it writes its own handoff names) or
+ * the owning service's (`RESUME_AUTHORITY_SERVICE`: an approval's decision
+ * names its own branch). Neither marker can arrive in a request body.
+ */
+export function refuseUnaskedSupply(
+    logger: Pick<Logger, 'warn'>,
+    run: SuspendedRun,
+    flow: FlowParsed,
+    node: FlowNodeParsed,
+    signal: ResumeSignal,
+): AutomationResult | null {
+    if (isEngineBuilt(signal) || signal[RESUME_AUTHORITY_SERVICE]) return null;
+    const unasked = screenDeclaresInputContract(run.screen) ? [] : unaskedVariableNames(run.screen, signal.variables);
+    if (unasked.length > 0) {
+        const names = unasked.map((name) => `'${name}'`).join(', ');
+        const idVariable = run.screen?.kind === 'object-form' ? run.screen.idVariable : undefined;
+        const asks = idVariable
+            ? `asks for the saved record's id under '${idVariable}' and nothing else`
+            : `asks for no input`;
+        // The names are the caller's, so they ride the structured slot, never the log message.
+        logger.warn(
+            `[automation] refused resume of run '${run.runId}': its step '${node.id}' ${asks}, and the signal sets ` +
+                `other variables. The names are in this record's meta.`,
+            { unasked },
+        );
+        return {
+            success: false,
+            code: run.screen ? 'INVALID_SCREEN_INPUT' : 'INVALID_SIGNAL',
+            error:
+                `Step '${node.id}' ${asks}, so a resume may not set ${names}. Leave ${unasked.length > 1 ? 'them' : 'it'} ` +
+                `out, or send data for the step as \`output\`, which is kept under the step's own id ` +
+                `('${node.id}.NAME'). Nothing was applied`,
+            ...(run.screen
+                ? { fields: unasked.map((field) => ({ field, code: 'unknown_field' as const, message: `Step '${node.id}' does not ask for "${field}"` })) }
+                : {}),
+        };
+    }
+    if (signal.branchLabel && conditionsDecideBranch(flow, node)) {
+        logger.warn(
+            `[automation] refused resume of run '${run.runId}': it names a branch at step '${node.id}', whose out-edges ` +
+                `carry conditions. The label is in this record's meta.`,
+            { branchLabel: signal.branchLabel },
+        );
+        return {
+            success: false,
+            code: 'INVALID_SIGNAL',
+            error:
+                `Resume names branch '${signal.branchLabel}', and the conditions on the out-edges of step '${node.id}' ` +
+                `decide its branch. Leave \`branchLabel\` out; data those conditions read goes in \`output\`, which is ` +
+                `kept under the step's own id ('${node.id}.NAME'). Nothing was applied`,
+        };
+    }
+    return null;
+}
+
+/**
+ * Ask the door that hands `signal` on whether its caller may supply these
+ * values to the step `run` is paused at ({@link RESUME_SUPPLIED_ADMISSION}).
+ * It throws to refuse, and the error reaches the door as thrown: nothing has
+ * been consumed yet.
+ */
+export async function admitSuppliedValues(run: SuspendedRun, flow: FlowParsed, signal: ResumeSignal): Promise<void> {
+    const admit = signal[RESUME_SUPPLIED_ADMISSION];
+    const variables = signal.variables ?? {};
+    const output = signal.output ?? {};
+    if (!admit || isEngineBuilt(signal)) return;
+    if (Object.keys(variables).length === 0 && Object.keys(output).length === 0) return;
+    await admit({
+        runId: run.runId,
+        flowName: run.flowName,
+        flow,
+        nodeId: run.nodeId,
+        ...(run.screen ? { screen: run.screen } : {}),
+        variables,
+        output,
+    });
+}
 
 /** A called run being advanced, and its mark in the store. */
 interface MarkedAdvance {
@@ -506,9 +598,8 @@ export class ResumeAdmissionModule {
      *    `${nodeId}.${key}`, and belongs to the approval-style resume envelope
      *    — a different contract, not this one's to police.
      *  - **Only a screen that declares fields** — see
-     *    {@link screenDeclaresInputContract}. An object-form screen and a
-     *    message-only screen declare no keys, so they constrain none (the same
-     *    pass-through `enforceActionParams` gives a param-less action).
+     *    {@link screenDeclaresInputContract}. What every other step takes is
+     *    {@link refuseUnaskedSupply}'s question, asked right after this one.
      *  - **Never an engine-built signal.** The subflow output mapping and the
      *    `map` item handoff are the engine's own continuations; they carry
      *    author-named output variables, not a screen submission. This is the

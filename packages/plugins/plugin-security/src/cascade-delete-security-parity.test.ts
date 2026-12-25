@@ -285,7 +285,13 @@ describe('cascade delete: security parity between id-shaped and predicate-shaped
 
       const got = await deleteOrder('r2');
 
-      expect(got).toEqual(own);
+      // The same refusal, code and status. [#45044] Only its sentence differs: the
+      // caller deleted the order, so it names the related object they may not delete.
+      expect(got).toEqual({
+        ...own,
+        message: 'FORBIDDEN: This record cannot be deleted because its related Line records would be deleted with it, ' +
+          'and you do not have permission to delete them. Contact your administrator if you need access.',
+      });
       expect(await stored('r2')).toEqual(all);
       expect(await sharedRecords('r2'), 'the share outlives the refused delete').toEqual(['r2_b']);
       expect(await auditedDeletes('r2')).toEqual([]);

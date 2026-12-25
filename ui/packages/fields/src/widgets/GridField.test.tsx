@@ -8,6 +8,7 @@ import { I18nProvider } from '@object-ui/i18n';
 import { en, zh } from '@object-ui/i18n/locales';
 import { SchemaRendererContext } from '@object-ui/react';
 import { GridFieldWidget as GridField } from './grid-field/GridFieldWidget';
+import { GridPanelCell } from './gridCellPanels';
 import { GridField as GridFieldFace, LineItemsField, sumColumn, lookupAutofillPatch, UNTOUCHED_NEW_ROW, isUntouchedNewRow, columnHelpByField } from './GridField';
 
 const columns = [
@@ -1981,6 +1982,97 @@ describe('a lookup cell honours the child field\'s lookupFilters and allowCreate
     const ds = await openCell({});
     for (const filter of filtersSent(ds)) expect(filter).not.toHaveProperty('active');
     expect(await screen.findByTestId('lookup-create-new')).toBeTruthy();
+  });
+});
+
+describe('a key typed in one line draws that line alone (objectstack#44856)', () => {
+  const lineColumns = [
+    { name: 'note', label: 'Note', type: 'text' as const, readonlyWhen: "parent.status == 'closed'" },
+    { name: 'amount', label: 'Amount', type: 'number' as const },
+  ];
+
+  /** Lines whose `note` cell counts its reads. Not enumerable, so the footer total, which looks through every line, does not count: drawing a line does. */
+  function countedLines(count: number) {
+    const reads = new Map<string, number>();
+    const lines = Array.from({ length: count }, (_, i) => {
+      const id = `l${i}`;
+      return Object.defineProperty({ id, amount: i } as Record<string, unknown>, 'note', {
+        get: () => {
+          reads.set(id, (reads.get(id) ?? 0) + 1);
+          return `note ${i}`;
+        },
+      });
+    });
+    return { lines, reads };
+  }
+
+  /** A host that builds its columns, currencies and handler again on every render, as the master-detail form does. */
+  function Host({ lines, header = 'open', held, minRows }: {
+    lines: Record<string, unknown>[];
+    header?: string;
+    held?: (rows: Record<string, unknown>[]) => void;
+    minRows?: number;
+  }) {
+    const [rows, setRows] = React.useState(lines);
+    held?.(rows);
+    return (
+      <GridField
+        value={rows}
+        onChange={(next) => setRows(next)}
+        field={{ columns: lineColumns.map((c) => ({ ...c })), totalField: 'amount', minRows } as any}
+        columnCurrencies={{ price: 'USD' }}
+        contextRecord={{ status: header }}
+      />
+    );
+  }
+
+  it('reads no other line again, on a host that builds its columns on every render', () => {
+    const { lines, reads } = countedLines(30);
+    render(<Host lines={lines} />);
+    expect(reads.size).toBe(30);
+    reads.clear();
+    fireEvent.change(screen.getAllByLabelText('Amount')[3], { target: { value: '12' } });
+    expect(screen.getAllByLabelText<HTMLInputElement>('Amount')[3].value).toBe('12');
+    expect([...reads.keys()].filter((id) => id !== 'l3')).toEqual([]);
+    expect(screen.getByTestId('line-items-total').textContent).toBe(String((29 * 30) / 2 - 3 + 12));
+  });
+
+  it('a line not drawn since writes over the lines as they are now', () => {
+    let now: Record<string, unknown>[] = [];
+    render(<Host lines={countedLines(4).lines} held={(rows) => { now = rows; }} />);
+    const amounts = () => screen.getAllByLabelText('Amount');
+    fireEvent.change(amounts()[0], { target: { value: '10' } });
+    fireEvent.change(amounts()[2], { target: { value: '30' } });
+    expect(now.map((r) => r.amount)).toEqual([10, 1, 30, 3]);
+    fireEvent.click(screen.getByTestId('line-items-remove-1'));
+    fireEvent.change(amounts()[2], { target: { value: '40' } });
+    expect(now.map((r) => [r.id, r.amount])).toEqual([['l0', 10], ['l2', 30], ['l3', 40]]);
+    fireEvent.keyDown(amounts()[2], { key: 'Enter' });
+    expect(now).toHaveLength(4);
+  });
+
+  it('every line follows what they share: the header record, and the fewest lines the grid keeps', () => {
+    const { lines } = countedLines(3);
+    const { rerender } = render(<Host lines={lines} minRows={2} />);
+    const notesLocked = () => screen.getAllByLabelText<HTMLInputElement>('Note').map((el) => el.disabled);
+    expect(notesLocked()).toEqual([false, false, false]);
+    rerender(<Host lines={lines} minRows={2} header="closed" />);
+    expect(notesLocked()).toEqual([true, true, true]);
+    fireEvent.click(screen.getByTestId('line-items-remove-0'));
+    expect(screen.getByTestId<HTMLButtonElement>('line-items-remove-0').disabled).toBe(true);
+    expect(screen.getByTestId<HTMLButtonElement>('line-items-remove-1').disabled).toBe(true);
+  });
+
+  it('a closed panel cell does none of its panel\'s work', () => {
+    const face = vi.fn(() => <span>units</span>);
+    render(
+      <GridPanelCell value="KGM" onWrite={() => {}} display="kilogram" label="Unit" onNavKeyDown={() => {}} data-cell="0-0" panelTestId="unit-panel">
+        {face}
+      </GridPanelCell>,
+    );
+    expect(face).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Unit'));
+    expect(screen.getByTestId('unit-panel').textContent).toBe('units');
   });
 });
 

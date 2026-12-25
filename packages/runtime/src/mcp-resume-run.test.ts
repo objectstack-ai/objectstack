@@ -34,10 +34,14 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 // Paid at collection, not inside a case's clock: the dispatcher's reach loads it lazily.
 import '@objectstack/metadata';
 
 import { HttpDispatcher } from './http-dispatcher.js';
+
+/** The record check the door puts on a signal that supplies a variable (`resume-record-admission.test.ts` pins what it answers). */
+const RECORD_CHECK = { [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 const OBJECT = 'crm_lead';
 
@@ -359,9 +363,9 @@ describe('MCP resumeRun — (a) a paused screen flow is completed', () => {
             result: { success: true, status: 'completed', output: { taskCreated: true }, durationMs: 2 },
         });
         // The values reached the engine as the screen's variables, built one
-        // field at a time: nothing else rides on the signal.
+        // field at a time: nothing else of the call rides on the signal.
         expect(h.engine.resume).toHaveBeenCalledTimes(1);
-        expect(h.engine.resume).toHaveBeenCalledWith(runId, { variables: values });
+        expect(h.engine.resume).toHaveBeenCalledWith(runId, { variables: values, ...RECORD_CHECK });
         // The side effect: the flow's task, for this lead, as this caller.
         expect(h.engine.tasks).toEqual([{ flow: 'schedule_followup', lead: 'lead_1', by: 'u1', values }]);
     });

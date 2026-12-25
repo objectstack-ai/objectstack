@@ -236,7 +236,7 @@ export type ClosedStateRefusalWording =
   /** A delete refused for what it would also remove: the record asked to be deleted, and the object in the way. */
   | { readonly kind: 'delete_blocked'; readonly object: string; readonly row?: Record<string, unknown>; readonly blockingObject: string };
 
-function messagesFor(host: WordingHost, object: string, context: ExecutionContext | undefined): ValidationMessageContext | undefined {
+export function messagesFor(host: Pick<WordingHost, 'validationMessageContext'>, object: string, context: Pick<ExecutionContext, 'locale'> | undefined): ValidationMessageContext | undefined {
   try {
     return host.validationMessageContext?.(object, context);
   } catch {
@@ -250,7 +250,7 @@ function messagesFor(host: WordingHost, object: string, context: ExecutionContex
  * declared label. `undefined` when it has neither: the API name, the last
  * rung of `objectDisplayLabel`, never reaches this sentence.
  */
-function objectLabelOf(host: WordingHost, object: string, messages: ValidationMessageContext | undefined): string | undefined {
+export function objectLabelOf(host: Pick<WordingHost, '_registry'>, object: string, messages: ValidationMessageContext | undefined): string | undefined {
   let declared: string | undefined;
   try {
     const raw = (host._registry.getObject(object) as { label?: unknown } | undefined)?.label;
