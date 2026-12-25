@@ -112,6 +112,7 @@ const pt = {
     reset: "Redefinir",
     confirm: "Confirmar",
     close: "Fechar",
+    dismissNamed: 'Dispensar {{title}}',
     back: "Voltar",
     next: "Próximo",
     previous: "Anterior",
@@ -193,6 +194,7 @@ const pt = {
     completedNamed: 'Ação concluída: {{action}}',
     failed: 'A ação falhou',
     parallelFailed: 'Uma ou mais ações paralelas falharam',
+    serverFault: 'A ação não foi concluída por causa de um erro no servidor. Tente novamente. Se continuar falhando, fale com o administrador.',
     recordStillLoading: 'Este registro ainda está carregando. Tente novamente em instantes.',
     serviceUnavailable: 'Esta ação precisa de um serviço que não está disponível neste sistema. Entre em contato com o administrador.',
     printInBrowser: 'A impressão em arquivo não está configurada aqui, por isso esta página foi aberta: imprima-a pelo navegador.',
@@ -206,6 +208,7 @@ const pt = {
   },
   validation: {
     required: "{{field}} é obrigatório",
+    requiredParts: "{{field}} deve incluir {{parts}}",
     minLength: "{{field}} deve ter pelo menos {{min}} caracteres",
     maxLength: "{{field}} deve ter no máximo {{max}} caracteres",
     min: "{{field}} deve ser pelo menos {{min}}",
@@ -225,6 +228,21 @@ const pt = {
     submitFailed: "Não foi possível salvar. Tente novamente.",
     environmentStarting: "O sistema está sendo iniciado, por isso este salvamento não foi enviado. Tudo o que você preencheu continua aqui. Clique em “{{button}}” novamente em instantes.",
     environmentStartingNoButton: "O sistema está sendo iniciado, por isso este salvamento não foi enviado. O que você preencheu continua aqui. Tente novamente em instantes.",
+    saveOutcome: {
+      confirming: "Confirmando se foi salvo",
+      checkAgain: "Verificar novamente",
+      openSaved: "Abrir versão salva",
+      closeTitle: "Fechar sem saber se foi salvo?",
+      closeMessage: "Isto pode já ter sido salvo. Verifique a lista antes de preencher de novo.",
+      closeAnyway: "Fechar mesmo assim",
+      unconfirmed: "A conexão caiu e ainda não se sabe se isto foi salvo. Tudo o que você preencheu continua aqui. Clique em \"{{button}}\": se ainda não foi salvo, será salvo agora. Nada será salvo duas vezes.",
+      unconfirmedList: "A conexão caiu e não se sabe se isto foi salvo. Confira a lista antes de tentar novamente.",
+      alreadySaved: "Isto já foi salvo, mas sem suas últimas alterações. Anote-as, abra a versão salva e preencha-as novamente lá.",
+      busy: "Outras pessoas estão salvando, por isso isto não foi salvo. Tente novamente em instantes.",
+      interrupted: "O salvamento foi interrompido, por isso isto não foi salvo. Tente novamente.",
+      tooLarge: "Grande demais para salvar de uma só vez, por isso isto não foi salvo. Salve com menos linhas e depois adicione o restante.",
+      earlierAttempt: "Uma tentativa anterior pode já ter sido salva.",
+    },
     saveTooLarge: "Este salvamento contém {{changes}} alterações, e só é possível salvar {{max}} por vez. Nada foi salvo, e tudo o que você preencheu continua aqui. Desfaça pelo menos {{over}} das alterações, salve e depois faça-as novamente.",
     noPermissionToOpenRecord: "Você não tem acesso a este registro.",
     recordNotFoundOrHidden: "Este registro não existe ou você não tem acesso a ele.",
@@ -320,6 +338,23 @@ const pt = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Preencha os campos obrigatórios',
     requiredPromptDescription: 'Esta alteração torna obrigatórios os campos abaixo. Preencha-os para salvá-la.',
+    capabilitiesLoading: 'Carregando capacidades…',
+    storedValue: { vector: '[Vetor]', grid: '[Tabela]' },
+    geolocation: {
+      locating: 'Obtendo localização…',
+      useCurrent: 'Usar localização atual',
+      viewOnMap: 'Ver no mapa',
+      latitude: 'Latitude',
+      longitude: 'Longitude',
+      accuracy: 'Precisão: ±{{meters}} m',
+    },
+    signature: {
+      clear: 'Limpar',
+      none: 'Sem assinatura',
+      hint: 'Assine acima',
+      alt: 'Assinatura',
+      captured: 'Assinatura capturada',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: 'Abrir {{name}}',
@@ -336,6 +371,11 @@ const pt = {
       alt: 'Código QR',
       tooLong: 'Este valor é longo demais para um código QR.',
       failed: 'Não foi possível desenhar o código QR. Oculte-o e mostre-o novamente para tentar outra vez.',
+      placeholder: 'Digite o texto para o código QR',
+      length: 'O código QR contém {{count}} caracteres',
+      length_one: 'O código QR contém {{count}} caractere',
+      length_many: 'O código QR contém {{count}} de caracteres',
+      length_other: 'O código QR contém {{count}} caracteres',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -817,9 +857,18 @@ const pt = {
     yes: "Sim",
     no: "Não",
     systemFields: "Sistema",
+    rowHeight: {
+      current: 'Altura da linha: {{mode}}',
+      compact: 'Compacta',
+      short: 'Baixa',
+      medium: 'Média',
+      tall: 'Alta',
+      extraTall: 'Muito alta',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Sem acesso",
+      fieldGone: "{{column}} (o campo não existe mais)",
       sortUnsupported: "A ordenação por um campo relacionado ainda não é compatível",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -967,6 +1016,7 @@ const pt = {
     },
     refresh: "Atualizar",
     loading: "Carregando registros…",
+    notPermitted: 'Permissões insuficientes para ver a lista.',
     recordCount: "{{count}} registros",
     recordCount_one: "{{count}} registro",
     recordCount_many: "{{count}} de registros",
@@ -990,6 +1040,13 @@ const pt = {
     sittingInQueueHint: "Mostrar apenas registros aguardando em uma fila para alguém assumir",
     userFilters: {
       allRecords: "Todos os registros",
+      noFields: 'Nenhum campo de filtro',
+      removeTab: 'Remover aba',
+      removeNamedTab: 'Remover a aba {{label}}',
+      addFilterTab: 'Adicionar aba de filtro',
+      addTabHint: 'Dê um nome a esta aba. Ela mantém os filtros aplicados agora e dura apenas esta sessão.',
+      tabName: 'Nome da aba',
+      addTab: 'Adicionar aba',
     },
     search: "Pesquisar",
     filter: "Filtrar",
@@ -1200,6 +1257,7 @@ const pt = {
     itemTitle: "Item da linha do tempo",
   },
   gantt: {
+    loading: "Carregando gráfico de Gantt…",
     viewMode: {
       day: "Dia",
       week: "Semana",
@@ -1327,6 +1385,7 @@ const pt = {
   },
   view: {
     editViewConfig: "Editar configuração da vista",
+    selectView: 'Selecionar visualização',
     showViewConfig: "Ver configuração da vista",
     rename: "Renomear",
     duplicateView: "Duplicar visualização",
@@ -1601,6 +1660,7 @@ const pt = {
     preview: "Pré-visualização",
     submitComment: "Enviar (Ctrl+Enter)",
     sendComment: "Enviar",
+    sendReply: "Enviar resposta",
     writeComment: "Escreva um comentário…",
     subscribedTooltip: "Inscrito — clique para cancelar inscrição",
     unsubscribedTooltip: "Inscrever-se para notificações",
@@ -1835,6 +1895,16 @@ const pt = {
     panelToggles: "Painéis",
     history: "Histórico",
     historyEmpty: "Nenhum histórico ainda",
+    historyPopulated: '{{count}} campos preenchidos',
+    historyPopulated_one: '{{count}} campo preenchido',
+    historyPopulated_many: '{{count}} de campos preenchidos',
+    historyPopulated_other: '{{count}} campos preenchidos',
+    notPermitted: {
+      details: 'Permissões insuficientes para ver os detalhes.',
+      highlights: 'Permissões insuficientes para ver os destaques.',
+      quickActions: 'Permissões insuficientes para ver as ações rápidas.',
+      relatedList: 'Permissões insuficientes para ver a lista relacionada.',
+    },
     editRow: "Editar",
     deleteRow: "Excluir",
     deleteRowConfirmation: "Excluir “{{name}}”?",
@@ -2343,7 +2413,7 @@ const pt = {
     },
     objectData: {
       badge: "Dados",
-      description: "Recorte de dados definido pela URL — não vinculado a nenhuma visão salva.",
+      description: "Mostra apenas os registros que atendem aos filtros abaixo.",
       filteredBy: "Filtrado por",
       removeFilter: "Remover o filtro {{field}}",
       saveAsView: "Salvar como visão",
@@ -3425,6 +3495,7 @@ const pt = {
       socialButton: "Continuar com {provider}",
       orText: "ou continue com e-mail",
       ssoButton: "Entrar com SSO",
+      ssoNoProviderText: 'Nenhum provedor de SSO está configurado para este domínio de e-mail.',
       ssoEmailRequiredText: "Informe seu e-mail de trabalho para entrar com SSO.",
       ssoOnlyDescription: "Entre com o logon único da sua organização",
       noSignInMethodText: "Nenhum método de login está disponível. Entre em contato com o administrador.",
@@ -3833,6 +3904,8 @@ const pt = {
     unauthorized: "Você não tem permissão para realizar esta ação.",
     forbidden: "Acesso negado.",
     unknown: "Ocorreu um erro inesperado.",
+    blockFailed: 'Falha ao exibir o componente',
+    namedBlockFailed: 'Falha ao exibir o componente "{{type}}"',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4637,6 +4710,7 @@ const pt = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'Menu da conta',
+    unnamed: 'Usuário',
     profile: "Perfil",
     connectAiAssistant: "Conectar um assistente de IA",
     setup: "Configurações do sistema",
@@ -4665,6 +4739,10 @@ const pt = {
     totals: "Totais",
     subtotal: "Subtotal",
     loading: "Carregando…",
+    noMeasures: "Este relatório ainda não tem medidas. Escolha pelo menos uma medida para exibi-lo.",
+    chartTypeUnsupported: "Este relatório não consegue desenhar o tipo de gráfico “{{type}}”. Os números estão na tabela.",
+    sourceUnsupported: "Esta fonte de dados não oferece suporte a relatórios.",
+    nothingToDisplay: "Nenhum relatório para exibir",
     forbiddenMessage: "Você não tem permissão para ver os dados deste relatório.",
     dateRange: {
       from: "De",
@@ -4672,6 +4750,7 @@ const pt = {
       comparePrevious: "Comparar com o período anterior",
       datasetUnreadable: "O período deste relatório não indica nenhuma dimensão, e não foi possível ler o conjunto de dados “{{dataset}}” para encontrar sua dimensão de data ({{reason}}).",
       noSingleDateDimension: "O período deste relatório não indica nenhuma dimensão, e o conjunto de dados “{{dataset}}” declara {{total}} dimensões de data ({{found}}) quando precisa de exatamente uma. Indique a dimensão de data em dateRange.dimension do relatório.",
+      dimensionWithoutField: "O conjunto de dados “{{dataset}}” não indica nenhum campo para sua dimensão de data “{{dimension}}”, por isso o relatório não pode ser limitado a este período.",
     },
     aggregate: {
       count: "Contar",
@@ -4879,6 +4958,7 @@ const pt = {
   shareDialog: {
     title: 'Compartilhar {{label}}',
     thisRecord: 'este registro',
+    thisConversation: 'esta conversa',
     description: 'Gere um link que qualquer pessoa (ou pessoas selecionadas) possa usar para abrir este registro. Os links podem ser revogados a qualquer momento.',
     whoCanAccess: 'Quem pode acessar',
     audienceLinkOnly: 'Qualquer pessoa com o link',
@@ -4930,6 +5010,7 @@ const pt = {
     noMessages: 'Esta conversa ainda não tem mensagens.',
     sharedObject: '{{object}} compartilhado',
     redactedFields: 'Alguns campos foram ocultados pelo proprietário: {{fields}}',
+    readOnlyShared: 'Somente leitura · Compartilhado via ObjectStack',
     linkedRecord: 'Registro vinculado',
     linkedUser: 'Usuário vinculado',
   },
@@ -6232,6 +6313,7 @@ const pt = {
   flowRunner: {
     title: 'Entrada',
     submitting: 'Enviando…',
+    noDataSource: 'Esta etapa exibe um formulário de objeto, mas não há fonte de dados disponível.',
     saveAndContinue: 'Salvar e continuar',
     nextStep: 'Salvo — próxima etapa',
     completed: 'Fluxo "{{flow}}" concluído',

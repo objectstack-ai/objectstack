@@ -784,6 +784,10 @@ export type {
   ListViewFieldRefSeverity,
 } from './validate-list-view-field-refs.js';
 
+// [#45477] A filter rule that compares two fields which cannot be compared,
+// shared by the list-view and the page-binding members.
+export { FILTER_FIELD_COMPARISON_REFUSED } from './filter-field-comparison.js';
+
 // [#15254] The object-level half of the same sweep: the field-name LISTS an
 // object carries about its own fields (`highlightFields`,
 // `publicSharing.redactFields`, and since #20432 `indexes[].fields` and the
@@ -1037,6 +1041,9 @@ export {
   MAPPING_TARGET_FIELD_UNKNOWN,
 } from './validate-mapping-target-fields.js';
 export type { MappingTargetFieldFinding } from './validate-mapping-target-fields.js';
+// [#45166] Its `upsertKey`: a name no row can be matched by, which the import door refuses too.
+export { validateMappingUpsertKeys, MAPPING_UPSERT_KEY_UNMATCHABLE } from './validate-mapping-upsert-key.js';
+export type { MappingUpsertKeyFinding } from './validate-mapping-upsert-key.js';
 
 // [#32062] A mapping that names a source, judged at save as `defineStack` judges
 // it at build: one function of the spec behind both.
@@ -1688,3 +1695,7 @@ export type { ExpectedEntry, ExpectedEntryOptions } from './i18n-walk.js';
 // An action open to AI that deletes without `ai.requiresConfirmation: true`.
 export { validateActionDeleteConfirmation, ACTION_DELETE_UNCONFIRMED } from './validate-action-delete-confirmation.js';
 export type { ActionDeleteConfirmationFinding } from './validate-action-delete-confirmation.js';
+
+// A reference a delete clears, beside a validation rule that reads through a reference.
+export { validateClearedReferenceRuleReads, CLEARED_REFERENCE_RULE_READS } from './validate-cleared-reference-rule-reads.js';
+export type { ClearedReferenceRuleReadsFinding } from './validate-cleared-reference-rule-reads.js';

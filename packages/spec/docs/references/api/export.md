@@ -179,14 +179,48 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **updated** | `integer` | ✅ | Rows that updated an existing record |
 | **skipped** | `integer` | ✅ | Rows skipped |
 | **errors** | `integer` | ✅ | Rows that failed |
+| **documents** | `{ total: integer; created: integer; updated: integer; skipped: integer; … }` | optional | What became of the documents. Only on an import whose mapping declares `children`; on a job, once its import ran to its end, or was cancelled while it ran; one that broke off with an error, or was cancelled before it began, has neither |
+| **lines** | `{ created: integer; deleted: integer }` | optional | What became of their lines. There whenever `documents` is |
 | **percentComplete** | `number` | ✅ | processed / total as a percentage |
-| **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back: undo log captured, terminal state, and rows left that an undo can revert. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then. |
+| **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back: undo log captured, terminal state, no undo running, and rows left that an undo can revert. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then. |
 | **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more. |
+| **undo** | `{ state: Enum<'running' \| 'interrupted' \| 'finished'>; startedAt: string; total: integer; processed: integer; … }` | optional | The last undo of this job: how far it got, and what it left. Absent on a job nobody has undone |
 | **error** | `string` | optional | Why the job failed (when status = failed): the fatal error that aborted it, or, when every row failed, one sentence pointing at the job's `results`, which carry each row's reason, or, when the job was interrupted, how far it got |
 | **code** | `string` | optional | Error code beside `error`, for a client that words the reason itself. Set when the job was interrupted: `IMPORT_JOB_INTERRUPTED`, its worker went away in mid-run (for example a server restart). Absent on a job that failed for another reason, or did not fail |
 | **startedAt** | `string` | optional | Processing start timestamp (ISO 8601) |
 | **completedAt** | `string` | optional | Completion timestamp (ISO 8601) |
 | **createdAt** | `string` | ✅ | Job creation timestamp (ISO 8601) |
+
+### Nested Shape: `ImportJobProgress.documents`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **total** | `integer` | ✅ | Documents the rows were read as |
+| **created** | `integer` | ✅ | Documents created, each with its lines |
+| **updated** | `integer` | ✅ | Stored documents changed |
+| **skipped** | `integer` | ✅ | Documents skipped whole: in `update` mode, one that is not stored |
+| **failed** | `integer` | ✅ | Documents refused whole: neither the document nor any line of it was written |
+
+### Nested Shape: `ImportJobProgress.lines`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **created** | `integer` | ✅ | Lines created |
+| **deleted** | `integer` | ✅ | Stored lines removed, because the lines of the file take their place (`absentLines`) |
+
+### Nested Shape: `ImportJobProgress.undo`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **state** | `Enum<'running' \| 'interrupted' \| 'finished'>` | ✅ | `running`: the undo goes on in the background. `interrupted`: it was cut off (for example by a server restart) and nothing resumes it; undoing again goes on with the rows that remain. `finished`: it tried every row |
+| **startedAt** | `string` | ✅ | When the undo started (ISO 8601) |
+| **total** | `integer` | ✅ | Rows the undo set out to revert |
+| **processed** | `integer` | ✅ | Rows it has tried so far, reverted or not |
+| **deleted** | `integer` | ✅ | Created records deleted. A record that no longer existed counts as reverted, and not here |
+| **restored** | `integer` | ✅ | Updated records restored to pre-import values |
+| **failed** | `integer` | ✅ | Rows it tried and did not revert |
+| **failures** | `{ id: string; action: Enum<'delete' \| 'restore'>; code: string; error: string }[]` | optional | Set once the undo is not running: one entry per row it tried and did not revert, as the undo's own answer lists them |
+| **unrecorded** | `{ fromRow: integer; toRow: integer }` | optional | Set once the undo is not running, on a job whose undo cannot vouch for every row, as in the undo's own answer |
 
 
 ---
@@ -208,9 +242,12 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **updated** | `integer` | ✅ | Rows that updated an existing record |
 | **skipped** | `integer` | ✅ | Rows skipped |
 | **errors** | `integer` | ✅ | Rows that failed |
+| **documents** | `{ total: integer; created: integer; updated: integer; skipped: integer; … }` | optional | What became of the documents. Only on an import whose mapping declares `children`; on a job, once its import ran to its end, or was cancelled while it ran; one that broke off with an error, or was cancelled before it began, has neither |
+| **lines** | `{ created: integer; deleted: integer }` | optional | What became of their lines. There whenever `documents` is |
 | **percentComplete** | `number` | ✅ | processed / total as a percentage |
-| **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back: undo log captured, terminal state, and rows left that an undo can revert. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then. |
+| **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back: undo log captured, terminal state, no undo running, and rows left that an undo can revert. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then. |
 | **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more. |
+| **undo** | `{ state: Enum<'running' \| 'interrupted' \| 'finished'>; startedAt: string; total: integer; processed: integer; … }` | optional | The last undo of this job: how far it got, and what it left. Absent on a job nobody has undone |
 | **error** | `string` | optional | Why the job failed (when status = failed): the fatal error that aborted it, or, when every row failed, one sentence pointing at the job's `results`, which carry each row's reason, or, when the job was interrupted, how far it got |
 | **code** | `string` | optional | Error code beside `error`, for a client that words the reason itself. Set when the job was interrupted: `IMPORT_JOB_INTERRUPTED`, its worker went away in mid-run (for example a server restart). Absent on a job that failed for another reason, or did not fail |
 | **startedAt** | `string` | optional | Processing start timestamp (ISO 8601) |
@@ -219,6 +256,37 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **results** | `{ row: integer; ok: boolean; action: Enum<'created' \| 'updated' \| 'skipped' \| 'failed'>; id?: string; … }[]` | ✅ | Capped sample of per-row outcomes, failures first. An ok row, and any `droppedFields` or `warnings` it carries, reaches this reader only if it falls inside the sample; `resultsTruncated` says whether the sample is partial, and the job counters count every row. |
 | **resultsTruncated** | `boolean` | ✅ | Whether `results` is a capped sample of a larger set |
 
+### Nested Shape: `ImportJobResults.documents`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **total** | `integer` | ✅ | Documents the rows were read as |
+| **created** | `integer` | ✅ | Documents created, each with its lines |
+| **updated** | `integer` | ✅ | Stored documents changed |
+| **skipped** | `integer` | ✅ | Documents skipped whole: in `update` mode, one that is not stored |
+| **failed** | `integer` | ✅ | Documents refused whole: neither the document nor any line of it was written |
+
+### Nested Shape: `ImportJobResults.lines`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **created** | `integer` | ✅ | Lines created |
+| **deleted** | `integer` | ✅ | Stored lines removed, because the lines of the file take their place (`absentLines`) |
+
+### Nested Shape: `ImportJobResults.undo`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **state** | `Enum<'running' \| 'interrupted' \| 'finished'>` | ✅ | `running`: the undo goes on in the background. `interrupted`: it was cut off (for example by a server restart) and nothing resumes it; undoing again goes on with the rows that remain. `finished`: it tried every row |
+| **startedAt** | `string` | ✅ | When the undo started (ISO 8601) |
+| **total** | `integer` | ✅ | Rows the undo set out to revert |
+| **processed** | `integer` | ✅ | Rows it has tried so far, reverted or not |
+| **deleted** | `integer` | ✅ | Created records deleted. A record that no longer existed counts as reverted, and not here |
+| **restored** | `integer` | ✅ | Updated records restored to pre-import values |
+| **failed** | `integer` | ✅ | Rows it tried and did not revert |
+| **failures** | `{ id: string; action: Enum<'delete' \| 'restore'>; code: string; error: string }[]` | optional | Set once the undo is not running: one entry per row it tried and did not revert, as the undo's own answer lists them |
+| **unrecorded** | `{ fromRow: integer; toRow: integer }` | optional | Set once the undo is not running, on a job whose undo cannot vouch for every row, as in the undo's own answer |
+
 ### Nested Shape: `ImportJobResults.results[number]`
 
 | Property | Type | Required | Description |
@@ -226,12 +294,12 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **row** | `integer` | ✅ | 1-based row number in the source data |
 | **ok** | `boolean` | ✅ | Whether the row succeeded |
 | **action** | `Enum<'created' \| 'updated' \| 'skipped' \| 'failed'>` | ✅ | What happened to the row |
-| **id** | `string` | optional | Record id (created/updated rows) |
+| **id** | `string` | optional | Record id (created/updated rows). With a mapping that declares `children`, the id of the document the row belongs to |
 | **field** | `string` | optional | Field that caused a coercion/validation error (element 0 of `errors` when present) |
 | **code** | `string` | optional | Error code (failed rows; element 0 of `errors` when present) |
 | **error** | `string` | optional | Human-readable error message (failed rows; element 0 of `errors` when present) |
 | **errors** | `{ field: string; code: string; message: string; rule?: string; … }[]` | optional | Every cell error of a failed row, one element per failed cell, in the validate verdict's issue shape (`field`, `code`, `message`). The list holds the import's cell-coercion errors, and a cell error never carries the advisory-only `rule` or `severity`. A `reference_out_of_scope` cell error also carries `scope`: the row's own columns the lookup was resolved within, each with the cell the row gave it. Present only on a failed row that has at least one cell error, so a row that failed for another reason (a duplicate or ambiguous match key, say) omits it. The first-error keys `field`, `code` and `error` stay and name element 0, so a reader of those keys sees the same answer as before. A server that does not produce this list omits the key, and the row then reports its first error only. |
-| **warnings** | `{ field: string; code: string; message: string; rule?: string; … }[]` | optional | Findings that do not refuse the row, copied verbatim from the validate verdict's row `warnings`: ADR-0104 value shapes under a warn-first posture, each blank field a hook of the app may still fill (`code` `required`, `ERR_UNIT_CODE_REQUIRED` or `ERR_CURRENCY_CODE_REQUIRED`; the import refuses the row if the field stays blank), then the hits of advisory validation rules (`severity: 'warning'` or `'info'`, each naming its `rule` and `severity`). Set only on a dry-run row the verdict accepted: the write would store the row, except that a row with a blank named here is stored only if the app fills that blank with a value the write accepts. A committed row does not carry it: the import does not copy a write answer's `warnings` onto the row. In an async job's `results`, an ok row's warnings reach the reader only if the row falls inside that capped, failures-first sample. |
+| **warnings** | `{ field: string; code: string; message: string; rule?: string; … }[]` | optional | Findings that do not refuse the row, copied verbatim from the validate verdict's row `warnings`: ADR-0104 value shapes under a warn-first posture, each blank field a hook of the app may still fill (`code` `required`, `ERR_UNIT_CODE_REQUIRED` or `ERR_CURRENCY_CODE_REQUIRED`; the import refuses the row if the field stays blank), then the hits of advisory validation rules (`severity: 'warning'` or `'info'`, each naming its `rule` and `severity`). Set only on a dry-run row the verdict accepted: the write would store the row, except that a row with a blank named here is stored only if the app fills that blank with a value the write accepts. A committed row does not carry it: the import does not copy a write answer's `warnings` onto the row. In an async job's `results`, an ok row's warnings reach the reader only if the row falls inside that capped, failures-first sample. With a mapping that declares `children`, the first row of a document that has lines in the file also carries the import's own `judged_on_import`: what reads the stored document was not checked, so the write may still refuse it. |
 | **droppedFields** | `{ object: string; fields: string[]; reason: Enum<'readonly' \| 'readonly_when' \| 'primary_key' \| 'computed' \| 'stored_expression'> }[]` | optional | Write-observability: caller-supplied fields the engine LEGALLY strips from THIS row, one event per reason, in the engine's own `droppedFields` shape and reason vocabulary. A committed row reports the strips its write made. A dry-run row reports the strips its preview runs, which for a row the import would update excludes `readonlyWhen` and primary-key strips, so that row can name fewer fields than its commit. The row still succeeds: `ok` and `action` are unchanged. Present only when at least one field was dropped. A server or write path that does not produce this report omits the key too, so an absent key alone does not prove nothing was dropped. In an async job's `results`, an ok row's drops reach the reader only if the row falls inside that capped, failures-first sample. |
 
 
@@ -268,7 +336,20 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **createdAt** | `string` | ✅ | Job creation timestamp (ISO 8601) |
 | **completedAt** | `string` | optional | Completion timestamp (ISO 8601) |
 | **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back |
+| **undo** | `{ state: Enum<'running' \| 'interrupted' \| 'finished'>; startedAt: string; total: integer; processed: integer; … }` | optional | The last undo of this job: how far it got. Absent on a job nobody has undone. The job's progress lists the rows it did not revert |
 | **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more. |
+
+### Nested Shape: `ImportJobSummary.undo`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **state** | `Enum<'running' \| 'interrupted' \| 'finished'>` | ✅ | `running`: the undo goes on in the background. `interrupted`: it was cut off (for example by a server restart) and nothing resumes it; undoing again goes on with the rows that remain. `finished`: it tried every row |
+| **startedAt** | `string` | ✅ | When the undo started (ISO 8601) |
+| **total** | `integer` | ✅ | Rows the undo set out to revert |
+| **processed** | `integer` | ✅ | Rows it has tried so far, reverted or not |
+| **deleted** | `integer` | ✅ | Created records deleted. A record that no longer existed counts as reverted, and not here |
+| **restored** | `integer` | ✅ | Updated records restored to pre-import values |
+| **failed** | `integer` | ✅ | Rows it tried and did not revert |
 
 
 ---
@@ -347,7 +428,26 @@ Type: `{ sourceField: string; targetField: string; targetLabel?: string; transfo
 | **created** | `integer` | ✅ | Rows that created a new record |
 | **updated** | `integer` | ✅ | Rows that updated an existing record |
 | **skipped** | `integer` | ✅ | Rows skipped (no match in update mode, etc.) |
+| **documents** | `{ total: integer; created: integer; updated: integer; skipped: integer; … }` | optional | What became of the documents. Only on an import whose mapping declares `children`; on a job, once its import ran to its end, or was cancelled while it ran; one that broke off with an error, or was cancelled before it began, has neither |
+| **lines** | `{ created: integer; deleted: integer }` | optional | What became of their lines. There whenever `documents` is |
 | **results** | `{ row: integer; ok: boolean; action: Enum<'created' \| 'updated' \| 'skipped' \| 'failed'>; id?: string; … }[]` | ✅ | Per-row outcomes |
+
+### Nested Shape: `ImportResponse.documents`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **total** | `integer` | ✅ | Documents the rows were read as |
+| **created** | `integer` | ✅ | Documents created, each with its lines |
+| **updated** | `integer` | ✅ | Stored documents changed |
+| **skipped** | `integer` | ✅ | Documents skipped whole: in `update` mode, one that is not stored |
+| **failed** | `integer` | ✅ | Documents refused whole: neither the document nor any line of it was written |
+
+### Nested Shape: `ImportResponse.lines`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **created** | `integer` | ✅ | Lines created |
+| **deleted** | `integer` | ✅ | Stored lines removed, because the lines of the file take their place (`absentLines`) |
 
 ### Nested Shape: `ImportResponse.results[number]`
 
@@ -356,12 +456,12 @@ Type: `{ sourceField: string; targetField: string; targetLabel?: string; transfo
 | **row** | `integer` | ✅ | 1-based row number in the source data |
 | **ok** | `boolean` | ✅ | Whether the row succeeded |
 | **action** | `Enum<'created' \| 'updated' \| 'skipped' \| 'failed'>` | ✅ | What happened to the row |
-| **id** | `string` | optional | Record id (created/updated rows) |
+| **id** | `string` | optional | Record id (created/updated rows). With a mapping that declares `children`, the id of the document the row belongs to |
 | **field** | `string` | optional | Field that caused a coercion/validation error (element 0 of `errors` when present) |
 | **code** | `string` | optional | Error code (failed rows; element 0 of `errors` when present) |
 | **error** | `string` | optional | Human-readable error message (failed rows; element 0 of `errors` when present) |
 | **errors** | `{ field: string; code: string; message: string; rule?: string; … }[]` | optional | Every cell error of a failed row, one element per failed cell, in the validate verdict's issue shape (`field`, `code`, `message`). The list holds the import's cell-coercion errors, and a cell error never carries the advisory-only `rule` or `severity`. A `reference_out_of_scope` cell error also carries `scope`: the row's own columns the lookup was resolved within, each with the cell the row gave it. Present only on a failed row that has at least one cell error, so a row that failed for another reason (a duplicate or ambiguous match key, say) omits it. The first-error keys `field`, `code` and `error` stay and name element 0, so a reader of those keys sees the same answer as before. A server that does not produce this list omits the key, and the row then reports its first error only. |
-| **warnings** | `{ field: string; code: string; message: string; rule?: string; … }[]` | optional | Findings that do not refuse the row, copied verbatim from the validate verdict's row `warnings`: ADR-0104 value shapes under a warn-first posture, each blank field a hook of the app may still fill (`code` `required`, `ERR_UNIT_CODE_REQUIRED` or `ERR_CURRENCY_CODE_REQUIRED`; the import refuses the row if the field stays blank), then the hits of advisory validation rules (`severity: 'warning'` or `'info'`, each naming its `rule` and `severity`). Set only on a dry-run row the verdict accepted: the write would store the row, except that a row with a blank named here is stored only if the app fills that blank with a value the write accepts. A committed row does not carry it: the import does not copy a write answer's `warnings` onto the row. In an async job's `results`, an ok row's warnings reach the reader only if the row falls inside that capped, failures-first sample. |
+| **warnings** | `{ field: string; code: string; message: string; rule?: string; … }[]` | optional | Findings that do not refuse the row, copied verbatim from the validate verdict's row `warnings`: ADR-0104 value shapes under a warn-first posture, each blank field a hook of the app may still fill (`code` `required`, `ERR_UNIT_CODE_REQUIRED` or `ERR_CURRENCY_CODE_REQUIRED`; the import refuses the row if the field stays blank), then the hits of advisory validation rules (`severity: 'warning'` or `'info'`, each naming its `rule` and `severity`). Set only on a dry-run row the verdict accepted: the write would store the row, except that a row with a blank named here is stored only if the app fills that blank with a value the write accepts. A committed row does not carry it: the import does not copy a write answer's `warnings` onto the row. In an async job's `results`, an ok row's warnings reach the reader only if the row falls inside that capped, failures-first sample. With a mapping that declares `children`, the first row of a document that has lines in the file also carries the import's own `judged_on_import`: what reads the stored document was not checked, so the write may still refuse it. |
 | **droppedFields** | `{ object: string; fields: string[]; reason: Enum<'readonly' \| 'readonly_when' \| 'primary_key' \| 'computed' \| 'stored_expression'> }[]` | optional | Write-observability: caller-supplied fields the engine LEGALLY strips from THIS row, one event per reason, in the engine's own `droppedFields` shape and reason vocabulary. A committed row reports the strips its write made. A dry-run row reports the strips its preview runs, which for a row the import would update excludes `readonlyWhen` and primary-key strips, so that row can name fewer fields than its commit. The row still succeeds: `ok` and `action` are unchanged. Present only when at least one field was dropped. A server or write path that does not produce this report omits the key too, so an absent key alone does not prove nothing was dropped. In an async job's `results`, an ok row's drops reach the reader only if the row falls inside that capped, failures-first sample. |
 
 
@@ -376,12 +476,12 @@ Type: `{ sourceField: string; targetField: string; targetLabel?: string; transfo
 | **row** | `integer` | ✅ | 1-based row number in the source data |
 | **ok** | `boolean` | ✅ | Whether the row succeeded |
 | **action** | `Enum<'created' \| 'updated' \| 'skipped' \| 'failed'>` | ✅ | What happened to the row |
-| **id** | `string` | optional | Record id (created/updated rows) |
+| **id** | `string` | optional | Record id (created/updated rows). With a mapping that declares `children`, the id of the document the row belongs to |
 | **field** | `string` | optional | Field that caused a coercion/validation error (element 0 of `errors` when present) |
 | **code** | `string` | optional | Error code (failed rows; element 0 of `errors` when present) |
 | **error** | `string` | optional | Human-readable error message (failed rows; element 0 of `errors` when present) |
 | **errors** | `{ field: string; code: string; message: string; rule?: string; … }[]` | optional | Every cell error of a failed row, one element per failed cell, in the validate verdict's issue shape (`field`, `code`, `message`). The list holds the import's cell-coercion errors, and a cell error never carries the advisory-only `rule` or `severity`. A `reference_out_of_scope` cell error also carries `scope`: the row's own columns the lookup was resolved within, each with the cell the row gave it. Present only on a failed row that has at least one cell error, so a row that failed for another reason (a duplicate or ambiguous match key, say) omits it. The first-error keys `field`, `code` and `error` stay and name element 0, so a reader of those keys sees the same answer as before. A server that does not produce this list omits the key, and the row then reports its first error only. |
-| **warnings** | `{ field: string; code: string; message: string; rule?: string; … }[]` | optional | Findings that do not refuse the row, copied verbatim from the validate verdict's row `warnings`: ADR-0104 value shapes under a warn-first posture, each blank field a hook of the app may still fill (`code` `required`, `ERR_UNIT_CODE_REQUIRED` or `ERR_CURRENCY_CODE_REQUIRED`; the import refuses the row if the field stays blank), then the hits of advisory validation rules (`severity: 'warning'` or `'info'`, each naming its `rule` and `severity`). Set only on a dry-run row the verdict accepted: the write would store the row, except that a row with a blank named here is stored only if the app fills that blank with a value the write accepts. A committed row does not carry it: the import does not copy a write answer's `warnings` onto the row. In an async job's `results`, an ok row's warnings reach the reader only if the row falls inside that capped, failures-first sample. |
+| **warnings** | `{ field: string; code: string; message: string; rule?: string; … }[]` | optional | Findings that do not refuse the row, copied verbatim from the validate verdict's row `warnings`: ADR-0104 value shapes under a warn-first posture, each blank field a hook of the app may still fill (`code` `required`, `ERR_UNIT_CODE_REQUIRED` or `ERR_CURRENCY_CODE_REQUIRED`; the import refuses the row if the field stays blank), then the hits of advisory validation rules (`severity: 'warning'` or `'info'`, each naming its `rule` and `severity`). Set only on a dry-run row the verdict accepted: the write would store the row, except that a row with a blank named here is stored only if the app fills that blank with a value the write accepts. A committed row does not carry it: the import does not copy a write answer's `warnings` onto the row. In an async job's `results`, an ok row's warnings reach the reader only if the row falls inside that capped, failures-first sample. With a mapping that declares `children`, the first row of a document that has lines in the file also carries the import's own `judged_on_import`: what reads the stored document was not checked, so the write may still refuse it. |
 | **droppedFields** | `{ object: string; fields: string[]; reason: Enum<'readonly' \| 'readonly_when' \| 'primary_key' \| 'computed' \| 'stored_expression'> }[]` | optional | Write-observability: caller-supplied fields the engine LEGALLY strips from THIS row, one event per reason, in the engine's own `droppedFields` shape and reason vocabulary. A committed row reports the strips its write made. A dry-run row reports the strips its preview runs, which for a row the import would update excludes `readonlyWhen` and primary-key strips, so that row can name fewer fields than its commit. The row still succeeds: `ok` and `action` are unchanged. Present only when at least one field was dropped. A server or write path that does not produce this report omits the key too, so an absent key alone does not prove nothing was dropped. In an async job's `results`, an ok row's drops reach the reader only if the row falls inside that capped, failures-first sample. |
 
 ### Nested Shape: `ImportRowResult.errors[number]`
@@ -553,6 +653,7 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | **createdAt** | `string` | ✅ | Job creation timestamp (ISO 8601) |
 | **completedAt** | `string` | optional | Completion timestamp (ISO 8601) |
 | **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back |
+| **undo** | `{ state: Enum<'running' \| 'interrupted' \| 'finished'>; startedAt: string; total: integer; processed: integer; … }` | optional | The last undo of this job: how far it got. Absent on a job nobody has undone. The job's progress lists the rows it did not revert |
 | **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more. |
 
 
@@ -564,7 +665,8 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **success** | `boolean` | ✅ | Whether every row was reverted. False when any row is listed in `failures` or `unrecorded` is set: the undo did not complete, or cannot tell, and the job is not stamped reverted. |
+| **success** | `boolean` | ✅ | Whether every row was reverted. False when any row is listed in `failures` or `unrecorded` is set: the undo did not complete, or cannot tell, and the job is not stamped reverted. False as well while the undo runs (`running`). |
+| **running** | `true` | optional | Set when the undo is still running: the counts and `failures` are the ones so far. Poll the job's progress for the outcome, in its `undo` and `revertedAt`. Absent on an undo that has ended |
 | **jobId** | `string` | ✅ | Import job id |
 | **object** | `string` | ✅ | Target object name |
 | **deleted** | `integer` | ✅ | Created records deleted |

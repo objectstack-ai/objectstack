@@ -3013,7 +3013,7 @@
       "source": [
         "packages/services/service-datasource/src/driver-catalog.ts",
         "ui/packages/app-shell/src/views/metadata-admin/datasource/DatasourceResourcePage.tsx#schemaModesFor",
-        "ui/packages/i18n/src/namespaces/studio/en.ts (engine.datasource.schemaModeFederationOnly)",
+        "ui/packages/i18n/src/namespaces/setup-access/en.ts (setupAccess.datasources.schemaModeFederationOnly)",
         "docs/adr/0015-external-datasource-federation.md §4.6",
         "#31389"
       ],

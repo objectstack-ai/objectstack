@@ -4816,7 +4816,7 @@
       "title": "Async import job: terminal state + per-row results, undo removes exactly the imported rows, cancel mid-job leaves a coherent partial",
       "since": "v17",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -4842,7 +4842,7 @@
       "steps": [
         "run the console spec with its gate on, on the qa-crm-import-console recipe: from ui/, IMPORT_CONSOLE_LIVE=1 LIVE_API_URL=http://localhost:PORT pnpm exec playwright test --config=playwright.import-console.config.ts --timeout=120000 (on a showcase boot instead, the scratch copy of fixtures.requires[2]). The harness twin was retired on #25921 (fixtures.knownGaps[0]). Capture the suite output, naming the commit it ran at, as the primary evidence",
         "API half (no gate needed): create with POST /api/v1/data/:object/import/jobs with a marker-tagged CSV — every other job route lives under /api/v1/data/import/jobs: poll progress at GET /api/v1/data/import/jobs/:jobId until terminal; GET /api/v1/data/import/jobs/:jobId/results for per-row results",
-        "count marker rows via a filtered GET before and after the import; then POST /api/v1/data/import/jobs/:jobId/undo and re-count",
+        "count marker rows via a filtered GET before and after the import; then POST /api/v1/data/import/jobs/:jobId/undo and re-count. An undo that answers `running: true` goes on in the background: poll GET /api/v1/data/import/jobs/:jobId until `undo.state` is not `running` before the re-count",
         "GET /api/v1/data/import/jobs and confirm the job list distinguishes undoable/non-undoable and reverted state ({ jobId, undoable, revertedAt, createdAt } — revertedAt is ABSENT from an entry until that job is reverted, not null) so the fresh job is findable",
         "start a fresh import and POST /api/v1/data/import/jobs/:jobId/cancel mid-job; inspect the row set for coherence"
       ],
@@ -4946,6 +4946,12 @@
           "date": "2026-11-02",
           "change": "The import harness twin (ui/e2e/import-harness/import-undo.spec.ts under ui/playwright.import-harness.config.ts) was retired: the harness its config named never existed in this tree, so it could only self-skip. automated.ref, source, fixtures.requires[1], fixtures.knownGaps[0], steps[0], acceptance[0].verify and the recipe's knownGaps[0] now name the console spec alone. No clause changed",
           "ref": "#25921"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-25",
+          "change": "steps[2] waits for the end of the undo: since #45260 an undo that takes longer than about three seconds answers `running: true` and goes on in the background, so a re-count right after the answer reads a half-undone set. No clause changed",
+          "ref": "#45260"
         }
       ]
     },

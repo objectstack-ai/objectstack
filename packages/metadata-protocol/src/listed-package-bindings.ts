@@ -31,7 +31,8 @@
  */
 
 import type { MetadataPackageBinding } from '@objectstack/spec/contracts';
-import { withRowBinding } from './protocol-package-bindings.js';
+import { withRowBinding, type ShippingPackages } from './protocol-package-bindings.js';
+import { SEALED_SIBLING_TYPES } from './protocol-leftover-doc-heal.js';
 
 /** The service's healthy `list` memo bound (`MetadataManager.LIST_CACHE_TTL_MS`). */
 export const LIST_BOUND_MS = 30_000;
@@ -84,4 +85,50 @@ export async function listedPackageBoundItems(service: BindingService, type: str
         if (byType.get(type) === entry) byType.delete(type);
         throw error;
     }
+}
+
+/**
+ * [#44485] The service's items a stored row bound to no package may not stand
+ * in for: of a sealed sibling type ({@link SEALED_SIBLING_TYPES}), an item
+ * bound to a package that no longer ships its name in the registry
+ * ({@link ShippingPackages}), when the stored items hold a package-less item
+ * of that name.
+ *
+ * The service keeps the registration of an app of the booted artifact after
+ * the app is uninstalled on the running server; the registry does not. The
+ * merged list lays its stored items over the service's
+ * ({@link mergePackageAwareOverlay}), where a package-less item stands in for
+ * each package's item of its name and takes that package's id, so the list
+ * named the uninstalled app on the environment's own form while every read
+ * by name served it under no app. A package-less row stands in for an app
+ * only while the app ships the name, as the reads judge it
+ * (`shippingPackagesOf`), so the item it would have stood in for is left
+ * out and the row keeps its own slot. With no package-less row of the name
+ * the service's item is listed as before: the reads by name serve it too.
+ */
+export function withoutUnshippedStandInBases(
+    type: string,
+    runtimeItems: readonly unknown[],
+    storedItems: readonly unknown[],
+    shipping: () => ShippingPackages,
+): unknown[] {
+    if (!SEALED_SIBLING_TYPES.has(type)) return [...runtimeItems];
+    const packageless = new Set<string>();
+    for (const it of storedItems) {
+        const item = it as { name?: unknown; _packageId?: unknown } | null | undefined;
+        if (typeof item?.name === 'string' && boundPackage(item._packageId) === undefined) packageless.add(item.name);
+    }
+    if (packageless.size === 0) return [...runtimeItems];
+    let shippers: ShippingPackages | undefined;
+    return runtimeItems.filter((it) => {
+        const item = it as { name?: unknown; _packageId?: unknown } | null | undefined;
+        const pkg = boundPackage(item?._packageId);
+        if (pkg === undefined || typeof item?.name !== 'string' || !packageless.has(item.name)) return true;
+        shippers ??= shipping();
+        return shippers.anyName.has(pkg) || shippers.byName.get(item.name)?.has(pkg) === true;
+    });
+}
+
+function boundPackage(id: unknown): string | undefined {
+    return typeof id === 'string' && id !== '' && id !== 'sys_metadata' ? id : undefined;
 }

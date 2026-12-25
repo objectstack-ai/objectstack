@@ -170,6 +170,7 @@ import {
     buildRolledBackBatchResponse,
     buildUpdateManyResponse,
     createManyData,
+    databaseMakesKey,
     deleteManyData,
     insertManyData,
     locateBatchCause,
@@ -603,6 +604,7 @@ import {
     getServedMetaItem,
     getViewItemsWithStoredForms,
     readFlattenedMetaItems,
+    type ServedListOptions,
 } from './protocol-meta-list-reads.js';
 // [#25467 E2 cut 1b] The metadata item reads and the layered reads.
 import { getMetaItem, getMetaItemForExecution, readMetaItem } from './protocol-meta-item-reads.js';
@@ -3464,11 +3466,12 @@ export class ObjectStackProtocolImplementation implements
      * items of those names (`GetMetaItemsRequestSchema.names`): a name that
      * matches nothing is absent, and only the named items are decorated.
      * [#41812] The `skill` list at `packageId: '_platform'` is the platform's
-     * own skills, unfolded ({@link getMetaItemsOrPlatformSkills}).
+     * own skills, unfolded ({@link getMetaItemsOrPlatformSkills}). [#45509]
+     * `options` is for an in-process reader only ({@link ServedListOptions}).
      */
-    async getMetaItems(request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }) {
+    async getMetaItems(request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }, options?: ServedListOptions) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
-        return getMetaItemsOrPlatformSkills(protocolHost(this), request);
+        return getMetaItemsOrPlatformSkills(protocolHost(this), request, options);
     }
 
     /**
@@ -3684,9 +3687,10 @@ export class ObjectStackProtocolImplementation implements
         request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean },
         audience: 'served' | 'execution',
         layer: 'effective' | 'per-package' = 'effective', rows?: (request: { type: string; packageId?: string }) => Promise<any[]>,
+        options?: ServedListOptions,
     ) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
-        return readFlattenedMetaItems(protocolHost(this), request, audience, layer, rows);
+        return readFlattenedMetaItems(protocolHost(this), request, audience, layer, rows, options);
     }
 
     /**
@@ -6042,6 +6046,13 @@ export class ObjectStackProtocolImplementation implements
         };
         return insertManyData.call(host, request);
     }
+
+    /** [#44981] Whether the database makes the key of a new `object` row sent without an id (`IDataDriver.databaseMakesKey`). */
+    databaseMakesKey(request: { object: string, context?: any }): Promise<boolean> {
+        const readEngine = () => this.engine;
+        const host: ThisParameterType<typeof databaseMakesKey> = { get engine() { return readEngine(); } };
+        return databaseMakesKey.call(host, request);
+    }
     
     updateManyData(request: UpdateManyDataRequest & { context?: any }): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
@@ -8120,9 +8131,9 @@ export class ObjectStackProtocolImplementation implements
      * value the sentence names (the keyed head, or `null` when no row is
      * there), which the REST door serializes beside the sentence
      * (`MetadataConflictErrorSchema` in `@objectstack/spec`). For the save
-     * door it is the version the next item read at the same address serves
-     * ({@link readVersionToken}), so a client re-pins from the refusal without
-     * parsing prose. A head with no served form sets neither attribute.
+     * door it is the version the store holds there ({@link readVersionToken}),
+     * the one the layered read answers; an item read served from an older held
+     * row answers that row's. A head with no served form sets neither attribute.
      *
      * [#23406] `firstWritePin` — the lifecycle a save's first-write pin (a
      * present `null` parent, `If-None-Match: *` on the REST door) asserted had

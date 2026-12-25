@@ -555,6 +555,112 @@ describe('[ADR-0153 D2] the committed position never passes the instant the read
     });
 });
 
+describe('[ADR-0153 D2] a re-read stretch: a pull starts below the committed position, which never moves back', () => {
+    const DAY = (n: number): string => new Date(Date.UTC(2026, 0, n)).toISOString().slice(0, 10);
+    /** One kind of position: the field, how the n-th record is stamped, and a stretch that reaches three stamps down. */
+    interface Kind { field: string; mapped: Rec[]; value: (n: number) => string | number; stretch: Rec; from: string | number }
+    const KINDS: Array<[string, Kind]> = [
+        ['a date-time', { field: 'updated_at', mapped: FIELDS, value: stamp, stretch: { rereadSeconds: 3 }, from: stamp(7) }],
+        ['a date, in whole days', {
+            field: 'day', mapped: [{ source: 'id', target: 'external_id' }, { source: 'day', target: 'changed_on' }], value: DAY,
+            stretch: { rereadSeconds: 2 * 86_400 + 600 }, from: DAY(7),
+        }],
+        ['a number', { field: 'seq', mapped: FIELDS, value: (n) => n, stretch: { rereadAmount: 3 }, from: 7 }],
+    ];
+    const runs = async (e: Awaited<ReturnType<typeof onEngine>>): Promise<Rec[]> =>
+        e.ql.find(SYNC_RUN_OBJECT, { orderBy: [{ field: 'started_at', order: 'asc' }], context: SYS } as never) as never;
+    /** A source that filters as an API does, `since` included, and counts what it sent. */
+    async function filtering(kind: Kind, stretch: Rec, first: number[]) {
+        const row = (n: number): Rec => ({ ...rec(n), [kind.field]: kind.value(n) });
+        const source = { rows: first.map(row) };
+        const e = await onEngine({ watermark: { field: kind.field, param: 'since', ...stretch }, deletePolicy: 'ignore', paging: BY_PAGE },
+            (query) => paged(() => source.rows.filter((r) => query.since === undefined || (r[kind.field] as string | number) >= (query.since as string | number)))(query),
+            { mapping: { fieldMapping: kind.mapped } });
+        return { e, source, row };
+    }
+
+    it.each(KINDS)('%s: a record stamped below the position and visible only after the read is found by the next pull', async (_name, kind) => {
+        const { e, source, row } = await filtering(kind, kind.stretch, [1, 5, 10]);
+        expect((await e.pull()).watermark?.committed).toBe(kind.value(10));
+        source.rows.push(row(8));
+        const next = await e.pull();
+        expect(e.queries[0].since).toBe(kind.from);
+        // c10 is read again: it updates its one copy, and c5 lies past the stretch.
+        expect([next.pulled, next.summary.created, next.summary.updated]).toEqual([2, 1, 1]);
+        expect(await e.ids()).toEqual(['c1', 'c10', 'c5', 'c8']);
+        // Only rows of the stretch were written, so nothing is stored, and the position stays.
+        expect(next.watermark).toMatchObject({ from: kind.from });
+        expect(next.watermark?.committed).toBeUndefined();
+        expect((await runs(e)).map((r) => [r.watermark_from, r.watermark_committed, Boolean(r.holds_position)])).toEqual([
+            [null, String(kind.value(10)), true], [String(kind.from), null, false],
+        ]);
+        await e.pull();
+        expect(e.queries[0].since).toBe(kind.from);
+        expect(await e.rows()).toHaveLength(4);
+    });
+
+    it.each(KINDS)('CONTROL: %s: without the setting it is missed, and no run says so', async (_name, kind) => {
+        const { e, source, row } = await filtering(kind, {}, [1, 5, 10]);
+        await e.pull();
+        source.rows.push(row(8));
+        const next = await e.pull();
+        expect(e.queries[0].since).toBe(kind.value(10));
+        expect([next.pulled, next.summary.created]).toEqual([1, 0]);
+        expect(await e.ids()).toEqual(['c1', 'c10', 'c5']);
+        expect((await runs(e)).map((r) => r.status)).toEqual(['completed', 'completed']);
+    });
+
+    it('a newer record moves the position on, and the next pull reads the stretch below the new one', async () => {
+        const { e, source, row } = await filtering(KINDS[2]![1], { rereadAmount: 3 }, [1, 10]);
+        await e.pull();
+        source.rows.push(row(9), row(20));
+        expect((await e.pull()).watermark).toMatchObject({ from: 7, committed: 20 });
+        await e.pull();
+        expect(e.queries[0].since).toBe(17);
+    });
+
+    it('a first pull has no position to start below: no starting point is sent', async () => {
+        const { e } = await filtering(KINDS[0]![1], { rereadSeconds: 3 }, [1]);
+        expect((await e.pull()).watermark?.from).toBeUndefined();
+        expect(e.queries[0]).toEqual({ page: 1 });
+    });
+
+    it('a stretch longer than time is spelled starts at the first day a date can be', async () => {
+        const { e } = await filtering(KINDS[0]![1], { rereadSeconds: Number.MAX_SAFE_INTEGER }, [1]);
+        await e.pull();
+        await e.pull();
+        expect(e.queries[0].since).toBe('0001-01-01T00:00:00.000Z');
+    });
+
+    it('a row refused inside the stretch is asked for again, and leaves the open list when it is written', async () => {
+        const { e, source, row } = await filtering(KINDS[2]![1], { rereadAmount: 3 }, []);
+        source.rows = [{ ...row(9), updated_at: 'not a date' }, row(10)];
+        expect((await e.pull()).summary.errors).toBe(1);
+        source.rows = [row(9), row(10)];
+        const next = await e.pull();
+        expect([next.summary.created, next.openRefused]).toEqual([1, undefined]);
+        // The run that holds the position holds the list, and it is empty now.
+        expect((await runs(e)).map((r) => [r.status, r.open_refused_rows ?? null, Boolean(r.holds_position)]))
+            .toEqual([['degraded', null, true], ['completed', null, false]]);
+    });
+
+    it.each([
+        ['both keys', { field: 'seq', rereadSeconds: 5, rereadAmount: 5 }, /states both rereadSeconds and rereadAmount/],
+        ['seconds on a number', { field: 'seq', rereadSeconds: 5 }, /target field 'seq', of type 'number'\. Write rereadAmount/],
+        ['an amount on a date-time', { field: 'updated_at', rereadAmount: 5 }, /target field 'changed_at', of type 'datetime'\. Write rereadSeconds/],
+        ['seconds on a text', { field: 'name', rereadSeconds: 5 }, /which a pull keeps as text/],
+        ['an amount on a text', { field: 'name', rereadAmount: 5 }, /which a pull keeps as text/],
+        ['a value no parse saw', { field: 'seq', rereadAmount: '5' }, /is "5", and it is a positive whole number/],
+    ])('%s refuses the pull reread_unhonourable (400) before the action is called', async (_name, watermark, sentence) => {
+        const e = await onEngine({ ...incremental, watermark: { param: 'since', ...watermark } }, () => ok({ items: [rec(1)] }));
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(['VALIDATION_ERROR', 400, 'reread_unhonourable']);
+        expect(err.message).toMatch(sentence);
+        expect(e.handler).not.toHaveBeenCalled();
+        expect((await runs(e)).map((r) => [r.status, r.failure_reason])).toEqual([['failed', 'reread_unhonourable']]);
+    });
+});
+
 describe('[ADR-0153 D6] source_watermark_missing: a record with no watermark value refuses an incremental pull', () => {
     it.each([['absent', undefined], ['null', null], ['blank', ' ']])('%s, on page 2: refused before that page is written, nothing committed', async (_name, updated_at) => {
         const e = await onEngine({ ...incremental, paging: BY_PAGE }, paged(() => [rec(1), rec(2), rec(3), rec(4, { updated_at })], 2));

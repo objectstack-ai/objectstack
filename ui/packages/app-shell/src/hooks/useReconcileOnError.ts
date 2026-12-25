@@ -7,6 +7,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+// Type-only, so it is erased and pulls no barrel closure into the hook.
+import type { StoppedTurn } from '@object-ui/plugin-chatbot';
 import { fetchConversation, toUIMessages } from './useChatConversation.js';
 import { isReconcilableCompletedTurn, isStoredAnswerOfTurn } from '../console/ai/reconcileTurn.js';
 
@@ -29,7 +31,9 @@ export const STOP_RECONCILE_DELAYS_MS: readonly number[] = [0, 2_000, 5_000, 10_
  * being written; the server finishes that round and stores it afterwards. So
  * when the first look after an error finds no answer, the banner shows and the
  * same looks a Stop runs go on for the turn the stored thread ends on: its
- * answer, once stored, replaces the banner.
+ * answer, once stored, replaces the banner. When that first look fails, as it
+ * does while the connection is down, they go on for the turn the broken request
+ * named, by the rule a Stop reads by.
  *
  * The agent runtime persists the final assistant reply BEFORE it streams it
  * (framework `service-ai`), so a network drop AFTER the turn completed leaves a
@@ -46,12 +50,21 @@ export const STOP_RECONCILE_DELAYS_MS: readonly number[] = [0, 2_000, 5_000, 10_
  * still be finishing it, and shows it once it is there. It takes only an
  * answer the server stamped with the stopped turn's id, and gives up as soon
  * as another request runs (`busyRef`) or a new turn is sent.
+ *
+ * objectstack#44342 — after a Continue, both take only the answer that Continue
+ * gave (`StoppedTurn.resumedAnswerIn`): the store still holds the turn's
+ * earlier answer, and showing it would take the text streamed since off the
+ * screen. A Retry or Regenerate of such a turn (`StoppedTurn.carriedOn`) is
+ * given its last answer alone, so once it has ended, in whatever way, the
+ * thread is drawn as the store holds it, with that answer or without it yet.
+ * A message sent before that read is in drops it: the thread is then read again
+ * when the next request has ended, until a read is drawn.
  */
 export interface ReconcileOnError {
   /** True when the last stream error was reconciled away (turn had completed). */
   errorSuppressed: boolean;
   /** Wire as `useObjectChat({ onError })`. */
-  handleChatError: (err: Error) => Promise<void>;
+  handleChatError: (err: Error, turn?: StoppedTurn) => Promise<void>;
   /**
    * Assign `ref.current = setMessages` from `useObjectChat` (API mode) so the
    * thread can be re-hydrated from the server on a reconcilable failure.
@@ -60,19 +73,30 @@ export interface ReconcileOnError {
   /**
    * Wire as `useObjectChat({ onStopped })`: after the person's Stop, show the
    * stopped turn's answer once the server has stored it (objectstack#40046).
+   * And as `onRerunEnd`: the same looks draw a carried-on turn (objectstack#44342).
    */
-  handleChatStop: (stopped: { turnId: string | null }) => void;
+  handleChatStop: (stopped: StoppedTurn) => void;
   /**
    * Assign `ref.current = isLoading` from `useObjectChat`: while another
    * request runs, a look after a Stop applies nothing and ends the looking.
    */
   busyRef: React.MutableRefObject<boolean>;
   /**
+   * Call from an effect with `isLoading` and the turn the thread ends on. An
+   * answered request reaches no handler above, so this hears its end: a thread
+   * still short of the store is read again (objectstack#44342).
+   */
+  handleChatLoading: (isLoading: boolean, turnId: string | null) => void;
+  /**
    * Call when a fresh turn is sent, to clear any prior suppression. It also
    * ends any looking for a stopped turn's answer: the thread has moved on.
    */
   resetSuppression: () => void;
 }
+
+/** Whether a read is drawn as it is, answer or none: the request that ended was of a turn Continue carried on. */
+const drawnAsStored = (ui: readonly { turnId?: string | null }[], turn: StoppedTurn | undefined): boolean =>
+  turn?.carriedOn === true && ui[ui.length - 1]?.turnId === turn.turnId;
 
 export function useReconcileOnError(opts: {
   /** The agent chat endpoint, e.g. `${apiBase}/agents/:name/chat`. */
@@ -97,9 +121,16 @@ export function useReconcileOnError(opts: {
     lookTimerRef.current = undefined;
   }, []);
 
-  /** Look for `turnId`'s stored answer from look number `from` on, and show it once it is there. */
+  // objectstack#44342 — set while the thread is short of the store, after a
+  // Retry of a carried-on turn: the last turn that ended since. A drawn read clears it.
+  const shortOfStoreRef = useRef<StoppedTurn | undefined>(undefined);
+  const noteEnded = useCallback((turn: StoppedTurn | undefined) => {
+    if (turn?.turnId && (turn.carriedOn || shortOfStoreRef.current)) shortOfStoreRef.current = turn;
+  }, []);
+
+  /** Look for the turn's stored answer from look number `from` on, and show it once it is there. */
   const lookForAnswer = useCallback(
-    (aiBase: string, conversation: string, turnId: string, from: number, onShown?: () => void) => {
+    (aiBase: string, conversation: string, turn: StoppedTurn, from: number, onShown?: () => void) => {
       endLooking();
       const run = lookRunRef.current;
       const schedule = (attempt: number): void => {
@@ -114,10 +145,14 @@ export function useReconcileOnError(opts: {
         try {
           const ui = toUIMessages((await fetchConversation(aiBase, conversation))?.messages);
           if (run !== lookRunRef.current || busyRef.current) return;
-          if (isStoredAnswerOfTurn(ui, turnId) && setMessagesRef.current) {
+          const answered = isStoredAnswerOfTurn(ui, turn.turnId, turn.resumedAnswerIn);
+          if ((answered || drawnAsStored(ui, turn)) && setMessagesRef.current) {
             setMessagesRef.current(ui);
-            onShown?.();
-            return;
+            shortOfStoreRef.current = undefined;
+            if (answered) {
+              onShown?.();
+              return;
+            }
           }
         } catch {
           /* not there yet as far as we can tell: look again */
@@ -130,7 +165,7 @@ export function useReconcileOnError(opts: {
   );
 
   const handleChatError = useCallback(
-    async (_err: Error) => {
+    async (_err: Error, sent?: StoppedTurn) => {
       endLooking();
       const run = lookRunRef.current;
       // A request rejected BEFORE any reply streamed (429 rate-limit, 5xx, or a
@@ -141,7 +176,13 @@ export function useReconcileOnError(opts: {
       // Without this guard, a 429 after a few turns looked like a completed turn
       // (the thread still ends with the PREVIOUS assistant reply) and got
       // silently reconciled away — the reported "message vanished, no error".
-      if ((_err as { notSent?: boolean })?.notSent) {
+      // A refused Retry of a carried-on turn has taken its answers off the
+      // screen: they are drawn again, and the error stays. So with a refused
+      // message, when the thread was short of the store before it.
+      const refused = (_err as { notSent?: boolean })?.notSent === true;
+      const turn = refused && !sent?.carriedOn ? shortOfStoreRef.current : sent;
+      noteEnded(turn);
+      if (refused && !turn) {
         setErrorSuppressed(false);
         return;
       }
@@ -150,39 +191,68 @@ export function useReconcileOnError(opts: {
         setErrorSuppressed(false);
         return;
       }
+      // The turn whose answer to look for next. It is the one the request named
+      // when this read fails too, as it does while the connection is down.
+      let unanswered = turn;
       try {
         const conv = await fetchConversation(aiBase, conversationId);
         const ui = toUIMessages(conv?.messages);
-        if (isReconcilableCompletedTurn(ui) && setMessagesRef.current) {
+        // A resume that broke off, or a Retry of a carried-on turn, names its turn; a first run is asked as ever.
+        const named = refused || turn?.resumedAnswerIn || turn?.carriedOn ? turn : undefined;
+        // Another request runs since: this read is not drawn into it.
+        if (run !== lookRunRef.current || busyRef.current) return;
+        const completed = named
+          ? isStoredAnswerOfTurn(ui, named.turnId, named.resumedAnswerIn)
+          : isReconcilableCompletedTurn(ui);
+        if ((completed || drawnAsStored(ui, named)) && setMessagesRef.current) {
           // No assertion here: `toUIMessages` returns `HydratedUIMessage[]`, which
           // widens to the sink's `unknown[]` on its own. Asserting would erase the
           // diagnostic on this exact seam if either side is ever tightened
           // (objectui#8379; the class of objectui#4424 / #8342).
           setMessagesRef.current(ui);
-          setErrorSuppressed(true);
-          return;
+          shortOfStoreRef.current = undefined;
+          if (completed) {
+            setErrorSuppressed(!refused);
+            return;
+          }
         }
-        // The turn has no answer yet: the server may still be finishing it.
-        const turnId = ui[ui.length - 1]?.turnId;
-        if (turnId && run === lookRunRef.current) {
-          lookForAnswer(aiBase, conversationId, turnId, 1, () => setErrorSuppressed(true));
-        }
+        unanswered = named ?? { turnId: ui[ui.length - 1]?.turnId ?? null };
       } catch {
         /* fall through to the normal error banner */
       }
+      // The turn has no answer yet: the server may still be finishing it.
+      if (unanswered?.turnId && run === lookRunRef.current) {
+        lookForAnswer(aiBase, conversationId, unanswered, 1, () => setErrorSuppressed(!refused));
+      }
       setErrorSuppressed(false);
     },
-    [conversationId, chatApi, endLooking, lookForAnswer],
+    [conversationId, chatApi, endLooking, noteEnded, lookForAnswer],
   );
 
   const handleChatStop = useCallback(
-    ({ turnId }: { turnId: string | null }) => {
+    (stopped: StoppedTurn) => {
       endLooking();
+      noteEnded(stopped);
       const aiBase = chatApi?.replace(/\/agents\/[^/]+\/chat$/, '');
-      if (!turnId || !conversationId || !aiBase) return;
-      lookForAnswer(aiBase, conversationId, turnId, 0);
+      if (!stopped.turnId || !conversationId || !aiBase) return;
+      lookForAnswer(aiBase, conversationId, stopped, 0);
     },
-    [conversationId, chatApi, endLooking, lookForAnswer],
+    [conversationId, chatApi, endLooking, noteEnded, lookForAnswer],
+  );
+
+  // The run of looks as a request began: still that one when it has ended, no handler heard the end.
+  const runAtSendRef = useRef<number | undefined>(undefined);
+  const handleChatLoading = useCallback(
+    (isLoading: boolean, turnId: string | null) => {
+      if (isLoading) {
+        runAtSendRef.current ??= lookRunRef.current;
+        return;
+      }
+      const unheard = runAtSendRef.current === lookRunRef.current;
+      runAtSendRef.current = undefined;
+      if (unheard && shortOfStoreRef.current) handleChatStop({ turnId });
+    },
+    [handleChatStop],
   );
 
   // A conversation switch or an unmount ends the looking. Refs only, so the
@@ -201,5 +271,5 @@ export function useReconcileOnError(opts: {
     endLooking();
   }, [endLooking]);
 
-  return { errorSuppressed, handleChatError, setMessagesRef, handleChatStop, busyRef, resetSuppression };
+  return { errorSuppressed, handleChatError, setMessagesRef, handleChatStop, busyRef, handleChatLoading, resetSuppression };
 }

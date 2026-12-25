@@ -42,7 +42,10 @@ const LOCALE_TAG_REFUSAL =
   + 'subtag, then hyphen-separated subtags. Refused since @objectstack/spec 18, because a translation '
   + 'stored under any other spelling (`zh_CN`, a trailing space, a language name such as `Chinese`) '
   + 'is under a locale no session ever asks for, so its strings never render. Separate subtags with '
-  + '`-`, not `_`, and write the tag, not the name (`zh-CN`, not `Chinese`).';
+  + '`-`, not `_`, and write the tag, not the name (`zh-CN`, not `Chinese`). '
+  + 'Coming from 17.x, start from 17 instead of 18.1. Run `os migrate meta --from 18.1` to list the mechanical edits for the underscore and '
+  + 'surrounding-space cases in translations and in `i18n.defaultLocale`, `i18n.fallbackLocale` and `i18n.supportedLocales`; `--write` applies '
+  + 'the ones it can prove, and you write the rest, such as the `locale` of a `defineSeed` dataset or a language name, by hand.';
 
 const LOCALE_TAG_DESCRIPTION = 'BCP-47 Language Tag (e.g. en-US, zh-CN)';
 

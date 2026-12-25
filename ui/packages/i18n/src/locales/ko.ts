@@ -111,6 +111,7 @@ const ko = {
     reset: "초기화",
     confirm: "확인",
     close: "닫기",
+    dismissNamed: '{{title}} 닫기',
     back: "뒤로",
     next: "다음",
     previous: "이전",
@@ -191,6 +192,7 @@ const ko = {
     completedNamed: '{{action}} 완료',
     failed: '작업 실패',
     parallelFailed: '하나 이상의 병렬 작업이 실패했습니다',
+    serverFault: '서버 오류로 작업이 완료되지 않았습니다. 다시 시도하세요. 계속 실패하면 관리자에게 문의하세요.',
     recordStillLoading: '이 레코드를 아직 불러오는 중입니다. 잠시 후 다시 시도하세요.',
     serviceUnavailable: '이 작업에 필요한 서비스가 이 시스템에서 활성화되어 있지 않습니다. 관리자에게 문의하세요.',
     printInBrowser: '이곳에는 파일로 인쇄가 설정되어 있지 않아 이 페이지를 열었습니다. 브라우저에서 인쇄하세요.',
@@ -204,6 +206,7 @@ const ko = {
   },
   validation: {
     required: "{{field}}은(는) 필수입니다",
+    requiredParts: "{{field}}에는 {{parts}}을(를) 입력해야 합니다",
     minLength: "{{field}}은(는) 최소 {{min}}자 이상이어야 합니다",
     maxLength: "{{field}}은(는) 최대 {{max}}자까지 가능합니다",
     min: "{{field}}은(는) {{min}} 이상이어야 합니다",
@@ -223,6 +226,21 @@ const ko = {
     submitFailed: "저장하지 못했습니다. 다시 시도해 주세요.",
     environmentStarting: "시스템을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 모두 그대로 있습니다. 잠시 후 '{{button}}' 버튼을 다시 클릭해 주세요.",
     environmentStartingNoButton: "시스템을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 그대로 있습니다. 잠시 후 다시 시도해 주세요.",
+    saveOutcome: {
+      confirming: "저장되었는지 확인하는 중",
+      checkAgain: "다시 확인",
+      openSaved: "저장된 내용 열기",
+      closeTitle: "저장 여부를 모르는 채로 닫을까요?",
+      closeMessage: "이 내용은 이미 저장되었을 수 있습니다. 다시 입력하기 전에 목록을 확인하세요.",
+      closeAnyway: "그래도 닫기",
+      unconfirmed: "연결이 끊겨 저장되었는지 아직 알 수 없습니다. 입력한 내용은 모두 그대로 있습니다. \"{{button}}\"을(를) 클릭하면 저장되지 않은 경우 지금 저장됩니다. 두 번 저장되지 않습니다.",
+      unconfirmedList: "연결이 끊겨 저장되었는지 알 수 없습니다. 다시 시도하기 전에 목록을 확인하세요.",
+      alreadySaved: "이 내용은 이미 저장되었지만 최근 변경 사항은 포함되지 않았습니다. 변경 사항을 적어 둔 다음 저장된 내용을 열어 다시 입력하세요.",
+      busy: "다른 사용자가 저장하는 중이어서 저장되지 않았습니다. 잠시 후 다시 시도해 주세요.",
+      interrupted: "저장이 중단되어 저장되지 않았습니다. 다시 시도해 주세요.",
+      tooLarge: "내용이 너무 많아 한 번에 저장할 수 없어 저장되지 않았습니다. 행 수를 줄여 저장한 다음 나머지를 추가하세요.",
+      earlierAttempt: "이전 시도가 이미 저장되었을 수 있습니다.",
+    },
     saveTooLarge: "이번 저장에는 변경 사항이 {{changes}}개 있지만 한 번에 저장할 수 있는 것은 최대 {{max}}개입니다. 아무것도 저장되지 않았으며 입력한 내용은 모두 그대로 있습니다. 변경 사항을 {{over}}개 이상 되돌리고 저장한 다음 다시 변경해 주세요.",
     noPermissionToOpenRecord: "이 레코드에 접근할 권한이 없습니다.",
     recordNotFoundOrHidden: "이 레코드가 존재하지 않거나 접근할 권한이 없습니다.",
@@ -317,6 +335,23 @@ const ko = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: '필수 필드 입력',
     requiredPromptDescription: '이 변경으로 아래 필드가 필수가 됩니다. 입력하면 변경 내용과 함께 저장됩니다.',
+    capabilitiesLoading: '권한 항목 불러오는 중…',
+    storedValue: { vector: '[벡터]', grid: '[표]' },
+    geolocation: {
+      locating: '위치 확인 중…',
+      useCurrent: '현재 위치 사용',
+      viewOnMap: '지도에서 보기',
+      latitude: '위도',
+      longitude: '경도',
+      accuracy: '정확도: ±{{meters}}m',
+    },
+    signature: {
+      clear: '지우기',
+      none: '서명 없음',
+      hint: '위에 서명하세요',
+      alt: '서명',
+      captured: '서명됨',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: '{{name}} 열기',
@@ -333,6 +368,10 @@ const ko = {
       alt: 'QR 코드',
       tooLong: '값이 너무 길어 QR 코드로 만들 수 없습니다.',
       failed: 'QR 코드를 그리지 못했습니다. 숨겼다가 다시 표시하면 다시 시도합니다.',
+      placeholder: 'QR 코드로 만들 텍스트 입력',
+      length: 'QR 코드 글자 수: {{count}}',
+      length_one: 'QR 코드 글자 수: {{count}}',
+      length_other: 'QR 코드 글자 수: {{count}}',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -804,9 +843,18 @@ const ko = {
     yes: "예",
     no: "아니요",
     systemFields: "시스템",
+    rowHeight: {
+      current: '행 높이: {{mode}}',
+      compact: '좁게',
+      short: '낮게',
+      medium: '보통',
+      tall: '높게',
+      extraTall: '아주 높게',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "조회 권한 없음",
+      fieldGone: "{{column}}(필드가 더 이상 없음)",
       sortUnsupported: "관련 필드로 정렬하는 기능은 아직 지원되지 않습니다",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -953,6 +1001,7 @@ const ko = {
     },
     refresh: "새로고침",
     loading: "레코드 로딩 중…",
+    notPermitted: '목록을 볼 권한이 없습니다.',
     recordCount: "{{count}}개 레코드",
     recordCount_one: "{{count}}개 레코드",
     recordCount_other: "{{count}}개 레코드",
@@ -973,6 +1022,13 @@ const ko = {
     sittingInQueueHint: "대기열에서 담당자를 기다리는 레코드만 표시",
     userFilters: {
       allRecords: "전체 레코드",
+      noFields: '필터 필드 없음',
+      removeTab: '탭 제거',
+      removeNamedTab: '{{label}} 탭 제거',
+      addFilterTab: '필터 탭 추가',
+      addTabHint: '이 탭의 이름을 지정하세요. 지금 적용된 필터를 유지하며 이 세션에서만 사용할 수 있습니다.',
+      tabName: '탭 이름',
+      addTab: '탭 추가',
     },
     search: "검색",
     filter: "필터",
@@ -1181,6 +1237,7 @@ const ko = {
     itemTitle: "타임라인 항목",
   },
   gantt: {
+    loading: "간트 차트 로딩 중…",
     viewMode: {
       day: "일",
       week: "주",
@@ -1305,6 +1362,7 @@ const ko = {
   },
   view: {
     editViewConfig: "보기 구성 편집",
+    selectView: '보기 선택',
     showViewConfig: "보기 구성 보기",
     rename: "이름 변경",
     duplicateView: "뷰 복제",
@@ -1562,6 +1620,7 @@ const ko = {
     preview: "미리보기",
     submitComment: "제출 (Ctrl+Enter)",
     sendComment: "보내기",
+    sendReply: "답글 보내기",
     writeComment: "댓글 작성…",
     subscribedTooltip: "구독 중 — 클릭하여 구독 취소",
     unsubscribedTooltip: "알림 구독",
@@ -1786,6 +1845,15 @@ const ko = {
     panelToggles: "패널",
     history: "기록",
     historyEmpty: "아직 기록이 없습니다",
+    historyPopulated: '필드 {{count}}개 입력됨',
+    historyPopulated_one: '필드 {{count}}개 입력됨',
+    historyPopulated_other: '필드 {{count}}개 입력됨',
+    notPermitted: {
+      details: '세부 정보를 볼 권한이 없습니다.',
+      highlights: '주요 필드를 볼 권한이 없습니다.',
+      quickActions: '빠른 작업을 볼 권한이 없습니다.',
+      relatedList: '관련 목록을 볼 권한이 없습니다.',
+    },
     editRow: "편집",
     deleteRow: "삭제",
     deleteRowConfirmation: "“{{name}}”을(를) 삭제하시겠습니까?",
@@ -2294,7 +2362,7 @@ const ko = {
     },
     objectData: {
       badge: "데이터",
-      description: "URL로 정의된 데이터 구간 — 저장된 뷰에 연결되어 있지 않습니다.",
+      description: "아래 필터 조건에 맞는 레코드만 표시합니다.",
       filteredBy: "필터 조건",
       removeFilter: "필터 {{field}} 제거",
       saveAsView: "뷰로 저장",
@@ -3357,6 +3425,7 @@ const ko = {
       socialButton: "{provider} 계정으로 계속",
       orText: "또는 이메일로 계속",
       ssoButton: "SSO로 로그인",
+      ssoNoProviderText: '이 이메일 도메인에 구성된 SSO 공급자가 없습니다.',
       ssoEmailRequiredText: "SSO로 로그인하려면 회사 이메일을 입력하세요.",
       ssoOnlyDescription: "소속 조직의 싱글 사인온으로 로그인하세요",
       noSignInMethodText: "사용할 수 있는 로그인 방법이 없습니다. 관리자에게 문의하세요.",
@@ -3765,6 +3834,8 @@ const ko = {
     unauthorized: "이 작업을 수행할 권한이 없습니다.",
     forbidden: "접근이 거부되었습니다.",
     unknown: "예기치 않은 오류가 발생했습니다.",
+    blockFailed: '구성 요소를 표시하지 못했습니다',
+    namedBlockFailed: '"{{type}}" 구성 요소를 표시하지 못했습니다',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4551,6 +4622,7 @@ const ko = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: '계정 메뉴',
+    unnamed: '사용자',
     profile: "프로필",
     connectAiAssistant: "AI 어시스턴트 연결",
     setup: "시스템 설정",
@@ -4579,6 +4651,10 @@ const ko = {
     totals: "합계",
     subtotal: "소계",
     loading: "로딩 중…",
+    noMeasures: "이 보고서에는 아직 지표가 없습니다. 표시하려면 지표를 하나 이상 선택하세요.",
+    chartTypeUnsupported: "이 보고서는 “{{type}}” 차트 유형을 그릴 수 없습니다. 수치는 표에서 확인할 수 있습니다.",
+    sourceUnsupported: "이 데이터 소스는 보고서를 지원하지 않습니다.",
+    nothingToDisplay: "표시할 보고서가 없습니다",
     forbiddenMessage: "이 보고서의 데이터를 볼 수 있는 권한이 없습니다.",
     dateRange: {
       from: "시작",
@@ -4586,6 +4662,7 @@ const ko = {
       comparePrevious: "이전 기간과 비교",
       datasetUnreadable: "이 보고서의 기간에 차원이 지정되지 않았으며, 날짜 차원을 찾기 위해 “{{dataset}}” 데이터셋을 읽을 수 없습니다({{reason}}).",
       noSingleDateDimension: "이 보고서의 기간에 차원이 지정되지 않았으며, “{{dataset}}” 데이터셋은 날짜 차원을 {{total}}개 선언합니다({{found}}). 정확히 하나여야 합니다. 보고서의 dateRange.dimension에 날짜 차원을 지정하세요.",
+      dimensionWithoutField: "“{{dataset}}” 데이터셋의 날짜 차원 “{{dimension}}”에 필드가 지정되지 않아 보고서를 이 기간으로 제한할 수 없습니다.",
     },
     aggregate: {
       count: "개수",
@@ -4787,6 +4864,7 @@ const ko = {
   shareDialog: {
     title: '{{label}} 공유',
     thisRecord: '이 레코드',
+    thisConversation: '이 대화',
     description: '누구나(또는 지정한 사람이) 이 레코드를 열 수 있는 링크를 만듭니다. 링크는 언제든지 해지할 수 있습니다.',
     whoCanAccess: '액세스 가능 대상',
     audienceLinkOnly: '링크가 있는 모든 사용자',
@@ -4838,6 +4916,7 @@ const ko = {
     noMessages: '이 대화에는 아직 메시지가 없습니다.',
     sharedObject: '공유된 {{object}}',
     redactedFields: '일부 필드는 소유자가 숨겼습니다: {{fields}}',
+    readOnlyShared: '읽기 전용 · ObjectStack으로 공유됨',
     linkedRecord: '연결된 레코드',
     linkedUser: '연결된 사용자',
   },
@@ -6075,6 +6154,7 @@ const ko = {
   flowRunner: {
     title: '입력',
     submitting: '제출 중…',
+    noDataSource: '이 단계는 개체 양식을 표시하지만 사용할 수 있는 데이터 소스가 없습니다.',
     saveAndContinue: '저장 후 계속',
     nextStep: '저장됨 — 다음 단계',
     completed: '플로우 「{{flow}}」이(가) 완료되었습니다',

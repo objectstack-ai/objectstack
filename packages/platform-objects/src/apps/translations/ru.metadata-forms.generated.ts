@@ -81,20 +81,20 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Вкладки страницы записи после обзора, по порядку. Каждый элемент — имя дочернего объекта (например, task), object.field, если у этого дочернего объекта больше одной связи с этим объектом, встроенная вкладка (sys_attachment, sys_approval_request, sys_activity) или элемент с собственным заголовком и столбцами, заданными в настройках объекта в App Studio. Как только что-либо перечислено, связанный список, который не назван ни одним элементом, не показывает вкладку — в том числе список, добавленный другим пакетом, — пока этот объект его не назовёт; вложения показываются, только если они перечислены. Пусто: все списки показываются в порядке по умолчанию. Имя, не соответствующее ни одной связи, указывающей на этот объект, отклоняется при сохранении объекта."
       },
       pinOverview: {
-        label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        label: "Закреплять обзор",
+        helpText: "Закреплять ли на широкой странице записи на компьютере обзор (собственные поля записи) в левой колонке рядом с другими вкладками. Не задано: обзор закрепляется как раньше, если страница достаточно широкая и есть другие вкладки; нетронутый переключатель ничего не записывает, поэтому он выглядит выключенным, а страница всё равно закрепляет обзор. Если выключить: полная страница на компьютере не закрепляет его ни при какой ширине, обзор становится первой вкладкой, открытой по умолчанию, а его поля располагаются по ширине в колонки, не более трёх, даже если в обзоре есть связанная таблица. Боковой просмотр и телефон в обоих случаях выглядят одинаково."
       },
       fieldTabs: {
-        label: "Field Tabs",
-        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+        label: "Вкладки полей",
+        helpText: "Группы полей, которые показываются вкладками стандартной страницы записи: сразу после обзора, в этом порядке, перед связанными списками. Каждая вкладка перечисляет свои группы по порядку; в обзоре остаются группы, не названные ни одной вкладкой, и поля без группы. Название и значок вкладка берёт у первой группы. Форма ввода, страницы печати и созданные вручную страницы не меняются. Группа, в которой размещён связанный список, показывает его таблицу во вкладке, а не в обзоре; в формах она остаётся на месте группы. Группа, названная дважды или не объявленная в «Группах полей», отклоняется."
       },
       "fieldTabs.key": {
         label: "Ключ",
-        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+        helpText: "Машинный ключ в snake_case, уникальный среди вкладок полей этого объекта; он же адрес вкладки на странице записи (fields:ключ)."
       },
       "fieldTabs.groups": {
         label: "Группы",
-        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+        helpText: "Ключи групп полей, которые показывает эта вкладка, по порядку (не менее одного). Группа, заполненная связанным списком, показывает его таблицу здесь."
       },
       searchableFields: {
         label: "Поля поиска",
@@ -673,8 +673,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Заголовок записи (страница записи, боковой просмотр, нижняя панель на телефоне), в виде {\"pinned\": [...], \"more\": [...]}: имена действий в заголовке записи или его меню «Ещё». Не более 3 закреплённых. os validate отклоняет имя, которое не является действием этого объекта или не размещено на странице записи; такое имя ничего не показывает."
       },
       "actionLayout.selection": {
-        label: "Selection",
-        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+        label: "Выбранное",
+        helpText: "Панель выбора, которую таблица показывает, когда выбрано две строки или больше, в каждом табличном представлении этого объекта, в виде {\"pinned\": [...], \"more\": [...]}: имена действий, размещённых в selection. Закрепить можно не более 3; [] не закрепляет ничего, и все действия, включая удаление, уходят в «Ещё». Если это задано, собственные массовые действия представления идут первыми в «Ещё», если нет — первыми на панели. os validate отклоняет имя, которое не является действием этого объекта или не размещено в selection; такое имя ничего не показывает."
       },
       editMode: {
         label: "Режим редактирования",
@@ -910,6 +910,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       maxSize: {
         label: "Максимальный размер",
         helpText: "Максимальный допустимый размер файла в БАЙТАХ (положительное целое). Проверяется на сервере при записи по сохранённому размеру файла — файл без записанного размера эту проверку не провалит."
+      },
+      requiredParts: {
+        label: "Обязательные части адреса",
+        helpText: "Части адреса, которые нужно заполнить: улица, город, регион, почтовый индекс, страна. Полностью пустой адрес допустим, если само поле не обязательное; как только заполнена любая часть или если поле обязательное, нужно заполнить все выбранные здесь части. Не задано: достаточно любой одной части."
       },
       accept: {
         label: "Допустимые типы",
@@ -1741,8 +1745,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Пользователь, заблокировавший настройку представления"
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+        label: "Требуемые разрешения",
+        helpText: "Кто видит это представление: возможности, которые должны быть у человека, причём все перечисленные. Возможности дают наборы разрешений, а должность передаёт возможности своих наборов. Оставьте пустым, и представление увидят все, кто видит список. Чтобы показать его нескольким группам, выберите одну возможность и дайте её набору разрешений каждой группы. Правило соблюдает сервер: остальные не найдут представление в списке и получат отказ при прямом открытии. Это относится и к вам: укажите возможность, которой у вас нет, или ошибитесь в имени, и вы тоже перестанете видеть представление в списке."
       },
       object: {
         label: "Объект"
@@ -1965,8 +1969,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Фильтры по умолчанию и глобальные фильтры, применяемые ко всем виджетам."
       },
       access: {
-        label: "Access",
-        description: "Who can see this dashboard."
+        label: "Доступ",
+        description: "Кто может видеть этот дашборд."
       },
       advanced: {
         label: "Дополнительно",
@@ -2096,12 +2100,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Период, с которым открывается дашборд, и могут ли пользователи выбирать свои даты."
       },
       "dateRange.field": {
-        label: "Date Field",
-        helpText: "The date field the period filters on. Leave it empty to use the creation date."
+        label: "Поле даты",
+        helpText: "Поле даты, по которому фильтрует период. Оставьте пустым, чтобы использовать дату создания."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the dashboard opens with.",
+        label: "Период по умолчанию",
+        helpText: "Период, с которым открывается дашборд.",
         options: {
           today: "Сегодня",
           yesterday: "Вчера",
@@ -2123,8 +2127,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let viewers pick their own start and end dates."
+        label: "Разрешить свой период",
+        helpText: "Позволяет зрителям самим выбирать даты начала и конца."
       },
       globalFilters: {
         label: "Глобальные фильтры",
@@ -2166,8 +2170,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Виджеты, к которым применяется фильтр (по ID виджета), когда область — «виджет»."
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
+        label: "Требуемые разрешения",
+        helpText: "Кто видит этот дашборд: возможности, которые должны быть у человека, причём все перечисленные. Возможности дают наборы разрешений, а должность передаёт возможности своих наборов. Оставьте пустым, и дашборд увидят все. Чтобы показать его нескольким группам, выберите одну возможность и дайте её набору разрешений каждой группы. Правило соблюдает сервер: остальные не найдут дашборд в списке и получат отказ при прямом открытии. Это относится и к вам: укажите возможность, которой у вас нет, или ошибитесь в имени, и вы тоже не сможете открыть этот дашборд."
       }
     }
   },
@@ -2937,7 +2941,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       description: {
         label: "Описание",
-        helpText: "One sentence on what this report shows, displayed under its name."
+        helpText: "Одно предложение о том, что показывает отчёт; выводится под его именем."
       },
       type: {
         label: "Тип",
@@ -3033,12 +3037,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Период по умолчанию и переключатель произвольного диапазона. Измерение должно быть измерением даты набора данных; оставьте пустым, если такое измерение в наборе ровно одно."
       },
       "dateRange.dimension": {
-        label: "Date Field",
-        helpText: "The date grouping of the data source the period applies to. Leave it empty when the data source has only one."
+        label: "Поле даты",
+        helpText: "Группировка источника данных по дате, к которой применяется период. Оставьте пустым, если в источнике данных она одна."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the report opens with.",
+        label: "Период по умолчанию",
+        helpText: "Период, с которым открывается отчёт.",
         options: {
           today: "Сегодня",
           yesterday: "Вчера",
@@ -3060,24 +3064,24 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let people pick their own start and end dates."
+        label: "Разрешить свой период",
+        helpText: "Позволяет людям самим выбирать даты начала и конца."
       },
       exportOptions: {
         label: "Параметры экспорта",
         helpText: "Форматы скачивания (csv, xlsx) и имя файла. Кто может скачивать, определяет разрешение на экспорт объекта набора данных."
       },
       "exportOptions.formats": {
-        label: "Formats",
-        helpText: "The download formats offered. Left unset, both csv and xlsx are offered; an empty list turns downloads off."
+        label: "Форматы",
+        helpText: "Предлагаемые форматы скачивания. Не задано: csv и xlsx; пустой список отключает скачивание."
       },
       "exportOptions.includeHeaders": {
-        label: "Include Headers",
-        helpText: "Put the column names in the first row of the downloaded file."
+        label: "Включать заголовки",
+        helpText: "Записывать имена столбцов в первую строку скачанного файла."
       },
       "exportOptions.fileNamePrefix": {
-        label: "File Name",
-        helpText: "The start of the downloaded file’s name, used instead of the report name."
+        label: "Имя файла",
+        helpText: "Начало имени скачанного файла. Если оставить пустым, файл называется по метке отчёта, а если метки нет — по его имени."
       }
     }
   },
@@ -3805,7 +3809,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       objects: {
         label: "Объекты",
-        helpText: "{ \"account\": { allowRead: true, allowEdit: true, ... } }"
+        helpText: "Создание, чтение, изменение и удаление по объектам, например { \"account\": { allowRead: true, allowEdit: true, ... } }"
       },
       fields: {
         label: "Поля",
@@ -3967,8 +3971,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Персона агента (например, \"Специалист поддержки клиентов\")"
       },
       description: {
-        label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        label: "Описание",
+        helpText: "Что делает этот агент: для администраторов, которые его выбирают, проверяют или отключают"
       },
       avatar: {
         label: "Аватар",
@@ -4191,42 +4195,42 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "Пакет контекста ИИ",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The pack's identity and the object whose records it reads."
+        label: "Основное",
+        description: "Сведения о пакете и объект, записи которого он читает."
       },
       material: {
-        label: "Material",
-        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+        label: "Содержание",
+        description: "Что из записи передаётся модели. Каждый список выбора предлагает поля корневого объекта или объекта связанного списка."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+        label: "Имя",
+        helpText: "Уникальный идентификатор (snake_case). По нему на пакет ссылаются ключ context навыка и инструмент get_record_context."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+        label: "Метка",
+        helpText: "Отображаемое имя, оно же заголовок ответа инструмента. У пакета нет описания: напишите его назначение здесь."
       },
       object: {
-        label: "Root object",
-        helpText: "The root object: the pack reads one record of it."
+        label: "Корневой объект",
+        helpText: "Корневой объект: пакет читает одну его запись."
       },
       fields: {
-        label: "Fields",
-        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+        label: "Поля",
+        helpText: "Поля корневого объекта, которые передаются модели, по порядку (не более 30). Для поля поиска в ответе даётся имя записи, на которую оно указывает."
       },
       related: {
-        label: "Related lists",
-        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+        label: "Связанные списки",
+        helpText: "Дочерние списки, указывающие на запись, глубиной в один уровень (не более 3). Для каждого списка задаются дочерний объект, ссылочное поле, указывающее на корень, и столбцы, читаемые в каждой строке (не более 10); без столбцов читается только имя строки."
       },
       body: {
-        label: "Body",
-        helpText: "The one long-text field read as the record's body."
+        label: "Основной текст",
+        helpText: "Одно поле длинного текста, которое читается как основной текст записи."
       },
       "body.field": {
-        label: "Body field",
-        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+        label: "Поле основного текста",
+        helpText: "Поле длинного текста корневого объекта (textarea, markdown, html, richtext). О любом другом поле сообщается при сохранении пакета, и тогда основного текста в пакете нет."
       }
     }
   },
@@ -4234,69 +4238,69 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "Источник знаний",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The source's identity, whether agents may search it, and the store that holds its index."
+        label: "Основное",
+        description: "Сведения об источнике, могут ли агенты искать в нём, и хранилище с его индексом."
       },
       records: {
-        label: "Records",
-        description: "Which records of which object are indexed, and which of their fields. Each field picker offers the fields of the object chosen here."
+        label: "Записи",
+        description: "Какие записи какого объекта индексируются и какие их поля. Каждый список выбора предлагает поля выбранного здесь объекта."
       },
       refresh: {
-        label: "Refresh",
-        description: "How the index follows the records."
+        label: "Обновление",
+        description: "Как индекс следует за записями."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). search_knowledge lists the source by it, and its sourceIds argument names the source by it."
+        label: "Имя",
+        helpText: "Уникальный идентификатор (snake_case). Под ним search_knowledge перечисляет источник, и его же указывает аргумент sourceIds."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, shown in the sources list of a search_knowledge answer."
+        label: "Метка",
+        helpText: "Отображаемое имя в списке источников ответа search_knowledge."
       },
       description: {
-        label: "Description",
-        helpText: "What the source holds, shown beside its name in the sources list of a search_knowledge answer."
+        label: "Описание",
+        helpText: "Что содержит источник; показывается рядом с именем в списке источников ответа search_knowledge."
       },
       aiExposed: {
-        label: "Searchable by AI agents",
-        helpText: "Whether search_knowledge may search this source for AI agents. On by default."
+        label: "Доступен для поиска ИИ-агентам",
+        helpText: "Может ли search_knowledge искать в этом источнике для ИИ-агентов. По умолчанию включено."
       },
       adapter: {
-        label: "Store",
-        helpText: "The store that holds the index, by its adapter id (pgvector, turso, memory). Leave it blank for the deployment's store: pgvector on PostgreSQL, turso otherwise, else the only store mounted. A store this deployment does not mount is refused at save. The memory store keeps nothing across a restart, so every boot builds its index again and sends the whole source to the embedding provider."
+        label: "Хранилище",
+        helpText: "Хранилище индекса по идентификатору адаптера (pgvector, turso, memory). Оставьте пустым, чтобы использовать хранилище развёртывания: pgvector на PostgreSQL, иначе turso, иначе единственное подключённое. Хранилище, не подключённое в этом развёртывании, отклоняется при сохранении. Хранилище memory ничего не сохраняет после перезапуска: при каждом запуске индекс строится заново, и весь источник снова отправляется поставщику эмбеддингов."
       },
       source: {
-        label: "Source",
-        helpText: "What the source indexes: the records of one object."
+        label: "Источник",
+        helpText: "Что индексирует источник: записи одного объекта."
       },
       "source.kind": {
-        label: "Kind",
-        helpText: "What the source indexes. A source indexes the records of one object.",
+        label: "Вид",
+        helpText: "Что индексирует источник. Один источник индексирует записи одного объекта.",
         options: {
           object: "Записи объекта"
         }
       },
       "source.object": {
-        label: "Object",
-        helpText: "The object whose records are indexed. Each matching record becomes one document."
+        label: "Объект",
+        helpText: "Объект, записи которого индексируются. Каждая подходящая запись становится одним документом."
       },
       "source.content": {
-        label: "Content fields",
-        helpText: "The fields whose text is indexed, in order. Each field is named: there is no wildcard. Embedding is egress, and a build costs money: the first build reads every record the filter matches and sends the text of each listed field to your embedding provider, which bills for it, and that text is kept in an index outside the record store. A rebuild after you change the embedding model or the split sends all of it again. A field added to the object later is not indexed until you add it here. Credential and internal fields are never indexed, even when listed."
+        label: "Поля содержимого",
+        helpText: "Поля, текст которых индексируется, по порядку. Каждое поле указывается по имени: подстановочных знаков нет. Эмбеддинг отправляет данные наружу, а построение индекса стоит денег: первое построение читает каждую запись, подходящую под фильтр, и отправляет текст каждого указанного поля вашему поставщику эмбеддингов, который берёт за это плату, и этот текст хранится в индексе вне хранилища записей. Перестроение после смены модели эмбеддингов или разбиения отправляет всё заново. Поле, добавленное в объект позже, не индексируется, пока вы не добавите его сюда. Поля с учётными данными и внутренние поля не индексируются никогда, даже если указаны."
       },
       "source.metadataFields": {
-        label: "Filter fields",
-        helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+        label: "Поля фильтра",
+        helpText: "Поля, которые хранятся рядом с каждым фрагментом, чтобы поиск мог фильтровать по ним (например, статус или ответственный). Каждое должно быть полем, по которому вам разрешён запрос."
       },
       "source.documentBy": {
-        label: "Document unit",
-        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+        label: "Единица документа",
+        helpText: "Необязательно. Поле, связывающее каждую запись с родительской, частью которой она является (пункт с его политикой): поле поиска или master-detail с одним значением, которое есть и в «Полях фильтра». Тогда поиск по записям даёт один результат на родителя, а не на каждую запись; запись без родителя — отдельный результат. Эта настройка ничего не перестраивает, а добавление поля в «Поля фильтра» перестраивает."
       },
       "source.affinity": {
-        label: "Order for the asker",
-        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        label: "Порядок для спрашивающего",
+        helpText: "Необязательно. Записи, которые поднимают в ответе результаты, связанные со спрашивающим. Например, [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] ставит сначала его собственное подразделение, затем вышестоящие, затем остальные, а [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] позволяет его результату обойти до 3 других (от 1 до 20). Каждое поле должно быть в «Полях фильтра» и указывать на пользователей (caller user) или бизнес-подразделения (caller business_unit); nearest может быть только один. Ничего не отбрасывается и не оценивается иначе, и эта настройка ничего не перестраивает."
       },
       "source.retrieval": {
         label: "Поиск",
@@ -4312,28 +4316,28 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.expand": {
-        label: "Bring with a hit",
-        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+        label: "Добавлять к результату",
+        helpText: "Что результат приносит с собой, чтобы ответ не обрывался посреди фрагмента. Оставьте пустым, чтобы не добавлять ничего. Эта настройка ничего не перестраивает."
       },
       "source.expand.window": {
-        label: "Neighbouring passages",
-        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+        label: "Соседние фрагменты",
+        helpText: "Необязательно. Сколько фрагментов с каждой стороны от найденного, в том же документе, результат приносит с собой (от 1 до 9). Они не входят в число результатов, и фрагмент, который уже есть в ответе, не добавляется дважды. Недоступно при разбиении «Целиком», где документ — один фрагмент."
       },
       "source.expand.follow": {
-        label: "Related records",
-        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
+        label: "Связанные записи",
+        helpText: "Необязательно. Поля поиска или master-detail, которые есть и в «Полях фильтра»: результат приносит запись, на которую указывает каждое из них, — её объект, идентификатор и отображаемое имя, прочитанные с правами спрашивающего. Запись, которую ему нельзя читать, не добавляется. Поле поиска с несколькими значениями приносит первые 10 записей. Только на один шаг."
       },
       "source.where": {
-        label: "Records to index",
-        helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
+        label: "Какие записи индексировать",
+        helpText: "Фильтр ObjectQL по объекту, например {\"status\": {\"$ne\": \"done\"}}. Индексируются только подходящие записи. Пусто: все записи."
       },
       "source.split": {
-        label: "Passages",
-        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+        label: "Фрагменты",
+        helpText: "Как каждый документ делится на фрагменты. Оставьте всю группу пустой для рекурсивного разбиения с размером блока со страницы настроек (800 символов, если его не меняли). Чтобы задать длину фрагмента, выберите и способ: длина без способа отклоняется при сохранении."
       },
       "source.split.strategy": {
-        label: "Strategy",
-        helpText: "Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.",
+        label: "Способ",
+        helpText: "Целиком: один фрагмент на документ. Рекурсивно: разрезать по пустым строкам, затем по переводам строк, затем по концам предложений. Markdown: один фрагмент на заголовок вместе с путём заголовков.",
         options: {
           whole: "Документ целиком",
           recursive: "Рекурсивно",
@@ -4341,20 +4345,251 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.split.maxChars": {
-        label: "Longest passage",
-        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+        label: "Самый длинный фрагмент",
+        helpText: "В символах. Требует способа. Важнее размера блока со страницы настроек; предел ввода модели эмбеддингов может его уменьшить. Не действует при разбиении «Целиком»."
       },
       "source.split.minChars": {
-        label: "Shortest passage",
-        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        label: "Самый короткий фрагмент",
+        helpText: "В символах. Требует способа. Соседние куски короче этого объединяются до этой длины (по умолчанию 200). Только для рекурсивного разбиения и Markdown; в Markdown раздел, который помещается, становится одним фрагментом, поэтому объединяются только куски раздела, который не помещается."
       },
       refresh: {
-        label: "Refresh",
-        helpText: "How the index is kept in step with the records."
+        label: "Обновление",
+        helpText: "Как индекс поддерживается в соответствии с записями."
       },
       "refresh.onRecordChange": {
-        label: "Sync on record changes",
-        helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+        label: "Синхронизировать при изменении записей",
+        helpText: "Поддерживать индекс, когда записи создаются, меняются и удаляются (по умолчанию включено). Выключено: индекс ведёт внешний индексатор, а платформа его не синхронизирует и не строит."
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "Основное",
+        description: "Как называется коннектор и используется ли он."
+      },
+      connection: {
+        label: "Подключение",
+        description: "Как коннектор обращается к другой системе и входит в неё."
+      },
+      actions: {
+        label: "Действия",
+        description: "Что поток может поручить коннектору."
+      },
+      limits: {
+        label: "Лимит времени и повторы",
+        description: "Сколько ждать другую систему и когда пробовать снова."
+      },
+      notes: {
+        label: "Заметки"
+      }
+    },
+    fields: {
+      label: {
+        label: "Метка",
+        helpText: "Имя, которое видят люди, например «API выставления счетов»."
+      },
+      name: {
+        label: "Имя",
+        helpText: "Уникальный идентификатор в snake_case. По нему потоки вызывают коннектор; после создания коннектора его нельзя изменить."
+      },
+      type: {
+        label: "Вид системы",
+        helpText: "К чему подключается коннектор.",
+        options: {
+          saas: "Бизнес-приложение",
+          database: "База данных",
+          file_storage: "Хранилище файлов",
+          message_queue: "Очередь сообщений",
+          api: "Веб-сервис (API)",
+          custom: "Другое"
+        }
+      },
+      icon: {
+        label: "Значок",
+        helpText: "Показывается рядом с именем."
+      },
+      description: {
+        label: "Описание",
+        helpText: "Для чего нужен коннектор."
+      },
+      enabled: {
+        label: "Включено",
+        helpText: "Выключите, чтобы сохранить коннектор, но не использовать его."
+      },
+      provider: {
+        label: "Поставщик",
+        helpText: "Что выполняет вызовы: rest, openapi, mcp или поставщик, добавленный плагином. Пусто: запись только описывает систему, вызвать её нельзя."
+      },
+      providerConfig: {
+        label: "Настройки поставщика",
+        helpText: "Настройки поставщика в формате JSON. Для rest — базовый адрес: {\"baseUrl\": \"https://api.example.com\"}. Для openapi добавьте \"spec\" с адресом описания API. Для mcp — \"transport\". Никогда не указывайте здесь пароль или ключ."
+      },
+      auth: {
+        label: "Вход",
+        helpText: "Как коннектор входит в систему. Если система не требует входа, выберите none или оставьте всё пустым."
+      },
+      "auth.type": {
+        label: "Способ",
+        helpText: "none: без входа. bearer: токен. api-key: ключ в заголовке или в адресе. basic: имя пользователя и пароль. oauth2: OAuth 2.0. app-credential: приложение Feishu, DingTalk или WeCom. signed: каждый запрос подписывается ключом."
+      },
+      "auth.grant": {
+        label: "Сценарий OAuth",
+        helpText: "Входит ли один раз администратор или коннектор входит сам.",
+        options: {
+          authorization_code: "Входит администратор",
+          client_credentials: "Коннектор входит сам"
+        }
+      },
+      "auth.vendor": {
+        label: "Платформа",
+        helpText: "Платформа, к которой относится приложение.",
+        options: {
+          feishu: "Приложение Feishu",
+          dingtalk: "Приложение DingTalk",
+          wecom: "Приложение WeCom"
+        }
+      },
+      "auth.scheme": {
+        label: "Способ подписи",
+        helpText: "aliyun-acs3-hmac-sha256: Alibaba Cloud. tencentcloud-tc3-hmac-sha256: Tencent Cloud. alipay-v3: платёжная система Alipay."
+      },
+      "auth.username": {
+        label: "Имя пользователя",
+        helpText: "Имя пользователя для входа."
+      },
+      "auth.appId": {
+        label: "ID приложения",
+        helpText: "Feishu: App ID. DingTalk: AppKey. WeCom: ID организации."
+      },
+      "auth.keyId": {
+        label: "ID ключа",
+        helpText: "Alibaba Cloud: AccessKey ID. Tencent Cloud: SecretId. Alipay: ID приложения."
+      },
+      "auth.clientSource": {
+        label: "Откуда берётся клиент",
+        helpText: "Выберите, если администратор каждой установки сам регистрирует клиент OAuth и вводит его в подключении. Тогда ID клиента и имя секрета здесь не запрашиваются.",
+        options: {
+          installer: "Администратор, который создаёт подключение"
+        }
+      },
+      "auth.clientId": {
+        label: "ID клиента",
+        helpText: "ID клиента OAuth, зарегистрированного в другой системе."
+      },
+      "auth.credentialRef": {
+        label: "Имя секрета",
+        helpText: "Имя, под которым сохранён токен, ключ или пароль, но не сам секрет. Значение задаётся в настройках, в разделе «Учётные данные коннекторов», или в переменной окружения с этим именем."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Имя открытого ключа Alipay",
+        helpText: "Имя, под которым сохранён открытый ключ Alipay. Им проверяются ответы Alipay."
+      },
+      "auth.headerName": {
+        label: "Заголовок",
+        helpText: "Заголовок HTTP, в котором передаётся ключ. Пусто: X-API-Key."
+      },
+      "auth.paramName": {
+        label: "Параметр адреса",
+        helpText: "Заполните, если система принимает ключ в параметре запроса, а не в заголовке."
+      },
+      "auth.authorizationUrl": {
+        label: "Адрес авторизации",
+        helpText: "Страница, на которой входит администратор. Оставляйте пустым только для mcp по HTTP: он находит её сам."
+      },
+      "auth.tokenUrl": {
+        label: "Адрес токенов",
+        helpText: "Адрес, который выдаёт токены. Оставляйте пустым только для mcp по HTTP: он находит его сам."
+      },
+      "auth.scopes": {
+        label: "Области доступа",
+        helpText: "Запрашиваемые разрешения, как их называет другая система."
+      },
+      "auth.resource": {
+        label: "Ресурс",
+        helpText: "Адрес API, для которого нужен токен. Заполните, только если другая система требует resource или audience."
+      },
+      actions: {
+        label: "Действия",
+        helpText: "По записи на каждое действие. Если задан поставщик, действия берутся у него и здесь не показываются."
+      },
+      "actions.label": {
+        label: "Метка",
+        helpText: "Имя, которое видят люди."
+      },
+      "actions.key": {
+        label: "Ключ",
+        helpText: "Идентификатор действия, уникальный в этом коннекторе."
+      },
+      "actions.description": {
+        label: "Описание",
+        helpText: "Что делает действие."
+      },
+      "actions.effect": {
+        label: "Эффект",
+        helpText: "Меняет ли действие что-либо в другой системе. Пусто: неизвестно.",
+        options: {
+          read: "Только читает",
+          write: "Вносит изменения"
+        }
+      },
+      "actions.inputSchema": {
+        label: "Вход",
+        helpText: "Что действие принимает, в виде JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "Выход",
+        helpText: "Что действие возвращает, в виде JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "Лимит времени (мс)",
+        helpText: "Сколько ждать ответа, в миллисекундах, от 1000 до 300000."
+      },
+      retryConfig: {
+        label: "Повторы",
+        helpText: "Когда повторять неудавшийся запрос."
+      },
+      "retryConfig.strategy": {
+        label: "Стратегия",
+        helpText: "Как меняется пауза от попытки к попытке. Постоянная: каждая пауза равна первой.",
+        options: {
+          exponential_backoff: "Растёт с умножением",
+          linear_backoff: "Растёт с одинаковым шагом",
+          fixed_delay: "Постоянная",
+          no_retry: "Не повторять"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "Попытки",
+        helpText: "Сколько раз всего отправить запрос, считая первый, не более 10."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "Первая пауза (мс)",
+        helpText: "Пауза перед первым повтором в миллисекундах."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "Самая долгая пауза (мс)",
+        helpText: "Пауза между двумя попытками не превышает этого значения в миллисекундах."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "Множитель паузы",
+        helpText: "Каждая следующая пауза равна предыдущей, умноженной на это число. Используется только стратегией с умножением."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "Коды состояния для повтора",
+        helpText: "Коды состояния HTTP, при которых стоит попробовать снова. Пусто: 408, 429, 500, 502, 503 и 504, а если в повторах не заполнено ничего, то 429 и все от 500."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "Повторять при ошибках сети",
+        helpText: "Пробовать снова и тогда, когда другая система недоступна."
+      },
+      "retryConfig.jitter": {
+        label: "Менять паузу",
+        helpText: "Добавляет к каждой паузе немного случайного времени, чтобы множество запросов не повторялось в один момент."
+      },
+      metadata: {
+        label: "Дополнительные сведения",
+        helpText: "Ваши заметки в формате JSON. На работу коннектора они не влияют."
       }
     }
   }

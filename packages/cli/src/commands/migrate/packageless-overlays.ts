@@ -18,12 +18,14 @@ import {
 } from '../../utils/format.js';
 import type { PackagelessOverlayCensus, PackagelessOverlayMigration } from '@objectstack/metadata-protocol';
 import { PackageServicePlugin } from '@objectstack/service-package';
-import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { bootSchemaStack, compositionBeforeWriting } from '../../utils/schema-migrate.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
   incompleteAnswer,
+  INSTALLED_PACKAGES_NOT_READ,
   installedPackagesOf,
   printInstalledPackages,
+  refusalWhileUnread,
 } from '../../utils/installed-packages-reading.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
@@ -290,23 +292,30 @@ export default class MigratePackagelessOverlays extends Command {
 
     let stack;
     try {
-      stack = await bootSchemaStack({
+      const composed = {
         jsonOutput: flags.json,
         ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
         composeHostStack: true,
         composeAuthGatedSecurity: true,
         // [#44990] A name an INSTALLED package ships is a shipped name too.
         composeInstalledPackages: true,
+        serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
+      };
+      if (apply && (await this.refusesWhileUnread(await compositionBeforeWriting(composed), flags.json === true))) {
+        this.exit(1);
+        return;
+      }
+      stack = await bootSchemaStack({
+        ...composed,
         // The package registry, live, under `--apply` only: the pair the
         // ensure door creates is persisted to `sys_packages` (the server
         // installs it from there at its next boot), and a pair an earlier run
         // created is installed again here. The preview writes nothing, so it
         // composes none (its `start()` provisions the table).
-        ...(apply ? { extraPlugins: [new PackageServicePlugin()] } : {}),
-        serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
+        ...(apply ? { extraPlugins: [new PackageServicePlugin()] } : { deferSchemaDdl: true, readOnlyProbe: true }),
       });
     } catch (error: any) {
+      if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); return; }
       printError(error.message || String(error));
       this.exit(1);
@@ -326,6 +335,30 @@ export default class MigratePackagelessOverlays extends Command {
       await stack.shutdown();
     }
     if (exitCode !== 0) this.exit(exitCode);
+  }
+
+  /**
+   * [#44990] Whether `--apply` is refused over an unread package, and say so. A
+   * name it ships may be one a loaded package ships too, and the row would move
+   * into that one's customization for good.
+   */
+  private async refusesWhileUnread(
+    composition: Awaited<ReturnType<typeof compositionBeforeWriting>>,
+    json: boolean,
+  ): Promise<boolean> {
+    // An unread host config is the next refusal's, which names what to repair.
+    if (describeUnloadableHostConfig(composition) !== null) return false;
+    const refused = refusalWhileUnread(composition, 'a row stored over a name one of them ships could be moved into another package.');
+    if (refused === null) return false;
+    if (json) {
+      await emitJson({
+        error: INSTALLED_PACKAGES_NOT_READ, message: refused, installedPackages: installedPackagesOf(composition),
+      }, 0, { compact: true });
+    } else {
+      printInstalledPackages(composition, 'A row stored over a name it ships counts as environment metadata here.');
+      printError(refused);
+    }
+    return true;
   }
 
   /** Census, move under `--apply`, and report on the booted stack; answers the exit status. */

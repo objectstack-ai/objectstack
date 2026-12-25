@@ -135,6 +135,7 @@ import { reportPrimaryRecordArmAtBoot } from './primary-record-read-arm.js';
 import { reportPrivateObjectsWithoutReadableOwner } from './private-object-owner-report.js';
 import { reconcileAdjustedDefaultVisibilityAtBoot, type AdjustedVisibilityRegistry } from './adjusted-default-visibility-reconcile.js';
 import { OwnedObjectBypassError } from './bypass-objects.js';
+import { reportUnitRowStorageAtBoot } from './unit-row-storage.js';
 
 /**
  * One page of the boot's organization enumeration. A PAGE size, not a cap: the
@@ -1650,6 +1651,12 @@ export class SharingServicePlugin implements Plugin {
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: the private-object owner report (kernel:bootstrapped) failed', { error: err?.message });
       }
+    });
+
+    // [ADR-0170 P3] How a grant to a business unit is stored here, and why, in
+    // one line. Before the rule passes below, whose rows it is about.
+    ctx.hook('kernel:bootstrapped', () => {
+      if (this.service) reportUnitRowStorageAtBoot(this.engine as any, ctx.logger as any);
     });
 
     // [#2926 ③] Materialize sharing grants for rows already present at boot.

@@ -179,7 +179,7 @@ describe('walled, the setting unset or naming nothing: never a fallback', () => 
     expect(r.errors[0].m).toBe(
       '[security] OS_PLATFORM_OWNER_ORGANIZATION is set, but the access upgrade findings above are not raised ' +
         'in-app: "platform-opz" names no organization by id or by slug. The operator line below is the only channel ' +
-        'for this boot. Fix: set OS_PLATFORM_OWNER_ORGANIZATION to the id or slug of an existing organization that ' +
+        'for now. Fix: set OS_PLATFORM_OWNER_ORGANIZATION to the id or slug of an existing organization that ' +
         'holds the platform operators only, or unset it.',
     );
     expect(r.errors[0].meta).toEqual({ findingSet: NOTICE.findingSet, value: 'platform-opz' });

@@ -152,6 +152,7 @@ import { knowledgeSourceIdToName } from './entries/19/knowledge-source-id-to-nam
 import { knowledgeSourceInertKeysRemoved } from './entries/19/knowledge-source-inert-keys-removed.js';
 import { masterDetailAmountFieldDefaulted } from './entries/19/master-detail-amount-field-defaulted.js';
 import { objectGridSingleClickEditRemoved } from './entries/19/object-grid-single-click-edit-removed.js';
+import { pageComponentEventsRemoved } from './entries/19/page-component-events-removed.js';
 import { permissionViewAllFieldsBesideRecordBypass } from './entries/19/permission-view-all-fields-beside-record-bypass.js';
 import { screenFieldTypeOutsideSetRemoved } from './entries/19/screen-field-type-outside-set-removed.js';
 import { translationViewFormTailsToForms } from './entries/19/translation-view-form-tails-to-forms.js';
@@ -419,6 +420,11 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   // only `fieldInlineGridKeysToPlacingGroup` rewrites, after it (order 7.5).
   { conversion: masterDetailAmountFieldDefaulted, order: 7 },
   { conversion: objectGridSingleClickEditRemoved, order: 0.1 },
+  // It deletes a node-level key no other entry of this major writes. AFTER
+  // `actionTypeAskAiRemoved` (2.5), which reads every string of a source as a
+  // possible action name: a handler that names an `ask_ai` action still counts
+  // there, and the action is kept for the author.
+  { conversion: pageComponentEventsRemoved, order: 4 },
   { conversion: permissionViewAllFieldsBesideRecordBypass, order: 1 },
   // It rewrites a `screen` node's `config.fields[].type`, and no other entry of
   // this major reads or writes a flow, so the order is for reading.

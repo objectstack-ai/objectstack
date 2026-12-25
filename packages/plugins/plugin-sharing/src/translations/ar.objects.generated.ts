@@ -38,7 +38,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           user: "المستخدم",
           group: "المجموعة",
           position: "المنصب",
-          unit_and_subordinates: "وحدة الأعمال والوحدات التابعة لها"
+          unit_and_subordinates: "وحدة الأعمال والوحدات التابعة لها",
+          business_unit: "وحدة الأعمال"
         }
       },
       recipient_id: {

@@ -62,9 +62,11 @@ import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits } from '
 import { planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
 import { projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
 import { stripSearchCompanion } from './search-companion.js';
+import { BatchReferenceAnswers } from './reference-check-batch.js';
 import { treeParentGuard } from './tree-parent-cycle.js';
 import type { EvalPermissions } from '@objectstack/formula';
 import { declaredOptionLabels } from './formula-option-labels.js';
+import { creatingWithReferencesHeld } from './reference-row-lock.js';
 import { coerceBooleanFields, normalizeBlankTypedValues, normalizeMultiValueFields, normalizeNumericStringValues, validateRecordInScope } from './validation/record-validator.js';
 import { writeDataOwnKeys } from './write-payload-own-keys.js';
 import { emitValidationAdvisories, evaluateValidationRules, hasParentScopedRequiredWhen, preserveAuditIgnoredOnInsertWarning, stripReadonlyFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
@@ -76,6 +78,8 @@ import { linkBatchRows, storedAnswer } from './hook-stored-row.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import type { HookWriteRecording } from './hook-write-provenance.js';
 import { dispatchHooksExplainingWithheldReadonly } from './hook-withheld-readonly-fault.js';
+import { withoutAwaitedNumberFaults } from './autonumber-reader-faults.js';
+import { AwaitedRequirements } from './autonumber-required-readers.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, storedColumnsLeftUnwritten, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
 import {
   WRITE_PRECONDITION_OPTION, autonumberFieldNames, callerKeySets, callerSuppliedRow, computeStoredExpressions,
@@ -598,7 +602,8 @@ export class InsertFacet {
       const storedExpressionPlan = planStoredExpressions(this._registry.getObject(object));
       const storedExpressionServing: StoredExpressionServing = {
         permissionsFor: (plan, records) => this.resolveFormulaPermissions(object, plan, records, opCtx.context, permissionResolution),
-        onFault: this.formulaFaultSink(object),
+        // [#45037] A fault on a record number not issued yet is not this insert's answer.
+        onFault: withoutAwaitedNumberFaults(this.formulaFaultSink(object), storedExpressionPlan, this._registry.getObject(object)),
         relatedFor: (plan, records) => this.resolveFormulaRelated(this._registry.getObject(object), plan, records, opCtx.context),
         optionLabelsFor: (plan) => declaredOptionLabels(this._registry.getObject(object), plan),
         workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
@@ -606,7 +611,8 @@ export class InsertFacet {
       if (storedExpressionPlan.length > 0) {
         const defaultedRows = (isBatch ? defaultedData : [defaultedData]) as Array<Record<string, unknown>>;
         const live = defaultedRows.filter((row, i) => undeclaredPerRow[i] === undefined && row != null && typeof row === 'object');
-        const computed = await computeStoredExpressions(storedExpressionPlan, live, opCtx.context, storedExpressionServing);
+        // [#45533] Silent: a hook may still fill an input, and the pass after the hooks computes and reports every row again.
+        const computed = await computeStoredExpressions(storedExpressionPlan, live, opCtx.context, { ...storedExpressionServing, onFault: undefined });
         live.forEach((row, k) => Object.assign(row, computed[k]));
       }
       // [#22306] What each withheld key was SHOWN holding — its default, or
@@ -1465,6 +1471,26 @@ export class InsertFacet {
         // [#43730] A new row whose `tree` parent chain leads back to itself is
         // refused, over the rows this batch admitted before it.
         const treeParents = treeParentGuard(schemaForValidation as any, (o, q) => this.facade.find(o, q), opCtx.context, msgCtx);
+        // [#45182] The records the rows' references name, read in batches before
+        // the rows are judged one by one: see `reference-check-batch.ts`.
+        const referenceAnswers = await BatchReferenceAnswers.read({
+          resolveObjectName: (target) => this.resolveObjectName(target),
+          getObject: (name) => this._registry.getObject(name),
+          callerReads: (o, ids, context) => this.masterDetailHeadersCallerReads(o, ids, context, 'throw'),
+          find: (o, q) => this.facade.find(o, q),
+          elevated: (context) => ObjectQL.referenceCheckContext(context),
+        }, opCtx.context, rows.length, async (i, answers) => {
+          if (rowErrors[i] !== undefined) return;
+          const view = { ...rows[i] };
+          normalizeMultiValueFields(schemaForValidation, view, 'include');
+          await this.assertReferencesResolve(
+            schemaForValidation, view, suppliedPerRow[i], opCtx.context, undefined, undefined, wallJudgesOrganization, answers,
+          );
+        });
+        // [#45535] `required` on a field that reads the record number is judged once the number exists.
+        const awaitedRequirements = AwaitedRequirements.of(
+          schemaForValidation, storedExpressionPlan, !driverOwnsAutonumber || typeof (driver as any)?.issueAutonumbers === 'function', msgCtx,
+        );
         for (let i = 0; i < rows.length; i++) {
           if (rowErrors[i] !== undefined) continue;
           try {
@@ -1477,7 +1503,7 @@ export class InsertFacet {
             // [#22183] `keptOptionValues`: the option values an import kept for this write.
             // [ADR-0113 D1, as amended] `'deferred'`: a field required only when shown
             // is judged by `evaluateValidationRules` below, against its visibility.
-            validateRecordInScope(schemaForValidation, rows[i], 'insert', 'include', { mediaValueShapeStrict, valueShapeStrict, messages: msgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues }, 'deferred');
+            validateRecordInScope(awaitedRequirements?.recordSchema(rows[i]) ?? schemaForValidation, rows[i], 'insert', 'include', { mediaValueShapeStrict, valueShapeStrict, messages: msgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues }, 'deferred');
             // [ADR-0144 D8 rule 4] A `record`-mode amount is stored with its
             // currency code, or the row is refused (`ERR_CURRENCY_CODE_REQUIRED`).
             // [ADR-0144 D2, amended] A child amount's code is its parent's, laid on a copy of the row.
@@ -1496,12 +1522,13 @@ export class InsertFacet {
             const referencesFirst = referencesCheckedBeforeRules(opCtx.context);
             const checkReferences = async () => {
               await this.assertReferencesResolve(
-                schemaForValidation, rows[i], suppliedPerRow[i], opCtx.context, msgCtx, undefined, wallJudgesOrganization,
+                schemaForValidation, rows[i], suppliedPerRow[i], opCtx.context, msgCtx, undefined, wallJudgesOrganization, referenceAnswers,
               );
               await treeParents?.judge(rows[i], [{ id: rows[i]?.id }]);
             };
             if (referencesFirst) await checkReferences();
-            emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(schemaForValidation as any, rows[i], 'insert', { logger: this.logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: msgCtx, parent: insertParentOf(rows[i]), related: batchSummaries ? batchSummaries.overlay(insertRelatedForRow(rows[i])) : insertRelatedForRow(rows[i]), permissions: insertPermissionsFor(rows[i]), formulaValues: formulaValuesFor(schemaForValidation, opCtx.context, insertPermissionsFor(rows[i])), timezone: opCtx.context?.timezone }), this.logger, object);
+            const judgeRules = (schema: unknown, logger?: typeof this.logger) => evaluateValidationRules(schema as any, rows[i], 'insert', { logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: msgCtx, parent: insertParentOf(rows[i]), related: batchSummaries ? batchSummaries.overlay(insertRelatedForRow(rows[i])) : insertRelatedForRow(rows[i]), permissions: insertPermissionsFor(rows[i]), formulaValues: formulaValuesFor(schemaForValidation, opCtx.context, insertPermissionsFor(rows[i])), timezone: opCtx.context?.timezone });
+            emitValidationAdvisories(options?.onValidationAdvisory, judgeRules(awaitedRequirements?.ruleSchema(rows[i], judgeRules) ?? schemaForValidation, this.logger), this.logger, object);
             if (!referencesFirst) await checkReferences();
             // [#25579] Admitted: a later row of this batch reads it in the summary.
             batchSummaries?.accept(rows[i]);
@@ -1543,8 +1570,10 @@ export class InsertFacet {
           const plan = storedExpressionsReading(storedExpressionPlan, autonumberFieldNames(schemaForValidation));
           if (plan.length === 0) return undefined;
           const listeners = [...this.insertRecomputeListeners.values()];
-          const recomputed = listeners.length === 0 ? undefined : async (row: Record<string, unknown>, fields: string[]) => {
+          const recomputed = listeners.length === 0 && !awaitedRequirements ? undefined : async (row: Record<string, unknown>, fields: string[]) => {
             for (const listener of listeners) await listener({ object, row, fields });
+            // [#45535] One row is computed again after each collision; a batch is judged below, row by row.
+            if (!isBatch) awaitedRequirements?.judge(row);
           };
           return { plan, execCtx: opCtx.context, serving: storedExpressionServing, recomputed };
         })();
@@ -1574,6 +1603,17 @@ export class InsertFacet {
           autonumberReaders,
           rows.filter((_, i) => rowErrors[i] === undefined && (issuedPerRow[i].length > 0 || driverIssuedPerRow[i].length > 0)),
         );
+        // [#45535] The requirements set aside at validation, on the values the rows store.
+        for (let i = 0; awaitedRequirements && i < rows.length; i++) {
+          if (rowErrors[i] !== undefined) continue;
+          try {
+            awaitedRequirements.judge(rows[i]);
+          } catch (e) {
+            if (!partialMode) throw e;
+            rowErrors[i] = e;
+            if (seedOwner) markSeedOwnerRefusal(e);
+          }
+        }
         // Live rows = the ones that survived per-row preparation. In
         // non-partial mode rowErrors is all-empty, so this is exactly `rows`.
         const liveIndexes: number[] = [];
@@ -1584,6 +1624,12 @@ export class InsertFacet {
         // culled row never reaches `sys_secret`. A statement that then fails
         // takes them back in the `catch` below.
         await this.persistSecretRows(liveIndexes.flatMap((i) => sealedSecrets[i]), writtenSecrets);
+        // [#44795] The records the rows' links name stay until the rows are
+        // committed; one deleted meanwhile is refused as a missing one.
+        const writer = creatingWithReferencesHeld({
+          engine: this.facade, driver, schema: schemaForValidation, context: opCtx.context, driverOptions, messages: msgCtx,
+          rows: liveIndexes.map((i) => ({ data: rows[i], supplied: suppliedPerRow[i] })),
+        });
         if (isBatch) {
           if (liveRows.length === 0) {
                result = [];
@@ -1617,11 +1663,11 @@ export class InsertFacet {
             // walking into the same collision, so a retry by the caller
             // converges. Pinned in engine-autonumber-resync.test.ts.
             try {
-              if (driver.bulkCreate) {
-                result = await driver.bulkCreate(object, liveRows, driverOptions);
+              if (writer.bulkCreate) {
+                result = await writer.bulkCreate(object, liveRows, driverOptions);
               } else {
                 // Fallback loop
-                result = await Promise.all(liveRows.map((item) => driver.create(object, item, driverOptions)));
+                result = await Promise.all(liveRows.map((item) => writer.create(object, item, driverOptions)));
               }
             } catch (error) {
               const batchIssued = liveIndexes.flatMap((i) => issuedPerRow[i]);
@@ -1647,7 +1693,7 @@ export class InsertFacet {
           }
         } else {
           result = await this.createWithAutonumberResync(
-            driver, object, liveRows[0], driverOptions, issuedPerRow[liveIndexes[0]],
+            writer, object, liveRows[0], driverOptions, issuedPerRow[liveIndexes[0]],
             opCtx.context, driverOwnsAutonumber, driverIssuedPerRow[liveIndexes[0]], autonumberReaders,
           );
         }

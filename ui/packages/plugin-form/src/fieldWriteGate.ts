@@ -33,8 +33,8 @@
  *  - {@link applyFieldPermissions} — the field-list pass that decides what
  *    RENDERS, so the form does not offer an affordance whose write the server
  *    will refuse;
- *  - {@link applyColumnPermissions} — the same pass over a line-items grid's
- *    columns, spelled in the one lock the grid reads (objectui#10163).
+ *  - {@link lineFieldAccess} — the same verdict for the lines of a line-items
+ *    grid (objectui#10163, objectstack#45309).
  *
  * And one form-level step built on the render pass: {@link gateFormFields},
  * which adds the form-wide lock to it — the form's affordance closed by the
@@ -77,10 +77,12 @@
 
 import {
   formFieldsAffordance,
+  isExpressionComputedField,
   resolveAffordance,
   resolveFieldAffordance,
   type SchemaLike,
 } from '@object-ui/core';
+import type { LineFieldAccess } from '@object-ui/fields';
 import { narrowStateMachineOptions } from './stateMachineOptions';
 import { stampRecordFormFields } from './recordFormStamp';
 import { foldRecordPointerPairs } from './recordPointerPair';
@@ -141,24 +143,16 @@ export interface ApplyFieldPermissionsOptions {
 }
 
 /**
- * The ONE render pass, independent of how a container spells "not editable".
- *
- * It asks the resolver the two questions and decides one of three outcomes per
- * entry — omit, keep, or hand to `markDenied` — so every container that renders
- * through it agrees on WHICH fields are refused. What differs between them is
- * only the vocabulary their widget reads for "this one is locked", which is
- * what `markDenied` supplies (objectui#10163).
+ * The render half for a FORM: drop what the caller may not READ, and mark what
+ * they may read but not WRITE as non-editable.
  *
  * Entries with no `name` (a section divider, a string field reference the
  * container has not resolved yet) pass through untouched — there is nothing to
  * ask the resolver about.
  */
-function gateByPermission<T extends Record<string, any>>(
+export function applyFieldPermissions<T extends Record<string, any>>(
   fields: T[] | undefined,
-  perms: FieldWritePrincipal | null | undefined,
-  objectName: string,
-  mode: string | undefined,
-  markDenied: (entry: T) => T,
+  { perms, objectName, mode, deniedDescription }: ApplyFieldPermissionsOptions,
 ): T[] | undefined {
   if (!Array.isArray(fields)) return fields;
   if (!perms?.isLoaded) return fields;
@@ -170,27 +164,16 @@ function gateByPermission<T extends Record<string, any>>(
     if (!f?.name) { out.push(f); continue; }
     if (!perms.checkField(objectName, f.name, 'read')) continue; // omit entirely
     if (affordance && !resolveFieldAffordance(affordance, perms, objectName, f.name)) {
-      out.push(markDenied(f));
+      out.push(
+        deniedDescription
+          ? { ...f, readOnly: true, disabled: true, description: f.description ?? deniedDescription }
+          : { ...f, readOnly: true, disabled: true },
+      );
       continue;
     }
     out.push(f);
   }
   return out;
-}
-
-/**
- * The render half for a FORM: drop what the caller may not READ, and mark what
- * they may read but not WRITE as non-editable.
- */
-export function applyFieldPermissions<T extends Record<string, any>>(
-  fields: T[] | undefined,
-  { perms, objectName, mode, deniedDescription }: ApplyFieldPermissionsOptions,
-): T[] | undefined {
-  return gateByPermission(fields, perms, objectName, mode, (f) =>
-    deniedDescription
-      ? { ...f, readOnly: true, disabled: true, description: f.description ?? deniedDescription }
-      : { ...f, readOnly: true, disabled: true },
-  );
 }
 
 /**
@@ -342,6 +325,46 @@ export function closedFormAffordance({
 }
 
 /**
+ * `face` without the `lookupAutofill` pairs whose target `mayWrite` refuses;
+ * `face` itself when it declares none.
+ */
+function withoutRefusedPairs<T extends Record<string, any>>(face: T, mayWrite: FieldWriteGate): T {
+  const pairs: unknown = face.lookupAutofill;
+  if (!Array.isArray(pairs)) return face;
+  const kept = pairs.filter((pair) => typeof pair?.target !== 'string' || mayWrite(pair.target));
+  return kept.length === pairs.length ? face : { ...face, lookupAutofill: kept };
+}
+
+/**
+ * `fields` with each lookup's `lookupAutofill` pairs narrowed to the targets
+ * this person may write (objectstack#45325). The save leaves a refused field
+ * out, so a pick that filled it would show a value nobody stores.
+ *
+ * - Only the person's permission is asked: `mayWrite`, the predicate the save
+ *   strips by. A field only the author locked (`readonly` in the layout,
+ *   `readonlyWhen`) keeps its pair, and a pick still fills it.
+ * - The pair is dropped before the lookup is stamped, so every reader of the
+ *   declaration agrees: a pick, the fill of a create form's opening value and
+ *   the currency judgement of the other targets. A refused target the form
+ *   does not draw is covered too.
+ * - Both faces a widget may read are narrowed: the field and its `field`.
+ */
+function withoutRefusedPickTargets<T extends Record<string, any>>(
+  fields: T[] | undefined,
+  mayWrite: FieldWriteGate | undefined,
+): T[] | undefined {
+  if (!mayWrite || !Array.isArray(fields)) return fields;
+  return fields.map((f) => {
+    if (!f || typeof f !== 'object') return f;
+    const outer = withoutRefusedPairs(f, mayWrite);
+    const inner: unknown = outer.field;
+    if (!inner || typeof inner !== 'object') return outer;
+    const field = withoutRefusedPairs(inner as Record<string, any>, mayWrite);
+    return field === inner ? outer : { ...outer, field };
+  });
+}
+
+/**
  * The ONE field-gate step every `ObjectForm` layout draws its RESOLVED fields
  * through (objectui#10612): the default arm (flat and sectioned), `DrawerForm`
  * and `ModalForm` (sections, derived field groups and flat), and `TabbedForm`
@@ -372,6 +395,9 @@ export function closedFormAffordance({
  * and an already-built section entry as much as a field generated from the
  * object — which is what "blanket" says.
  *
+ * A lookup's pick fills no field the caller may not write
+ * ({@link withoutRefusedPickTargets}); the pairs are narrowed before the stamp.
+ *
  * For the same reason, the record form's stamp is applied here first
  * ({@link stampRecordFormFields}): every drawn field is a field of the record
  * being edited, so a `{ $record }` lookup filter resolves whatever produced the
@@ -388,7 +414,7 @@ export function gateFormFields<T extends Record<string, any>>(
   // the form's stamp is applied here, once, after the merge and the section
   // expansion (`recordFormStamp.ts`).
   const stamped = stampRecordFormFields(
-    fields,
+    withoutRefusedPickTargets(fields, fieldWriteGate(options.perms, options.objectName, options.mode)),
     (objectSchema as { fields?: Record<string, unknown> } | null | undefined)?.fields,
     options.mode === 'edit' ? previousValues?.id : undefined,
   );
@@ -414,46 +440,28 @@ export function gateFormFields<T extends Record<string, any>>(
 }
 
 /**
- * The CEL predicate a STORED line's cell reads as "locked". The form half's
- * `disabled` / `readOnly` marks are keys a grid column does not carry.
+ * The same answer for the LINES under a record: what the save writes for this
+ * person, as the grid and the hosts' own totals ask it (`LineFieldAccess`,
+ * `@object-ui/fields`). `undefined` with no resolved principal, as for
+ * {@link fieldWriteGate}, whose two questions it holds: a new line is saved as a
+ * create and a stored one as an edit (`toWritable` in `masterDetailTx.ts`), so a
+ * grid that holds both locks and fills each line by its own.
  *
- * The grid does not judge `readonlyWhen` on a new line (objectstack#45082), so
- * the predicate alone would open a refused cell there. `writeDenied`, set
- * beside it, is what locks the cell on every row.
+ * `childSchema` is the child object's served definition: the server works out a
+ * field that carries an `expression` on every write, whoever saves. A caller
+ * must memoize the answer, which the grid compares by its members.
  */
-const LOCKED_ON_EVERY_ROW = 'true';
-
-/**
- * The render half for a line-items GRID: the same pass over its columns — drop
- * what the caller may not READ, and lock the cells of what they may read but
- * not WRITE (objectui#10163).
- *
- * ⛔ Not a second gate: the verdict is {@link gateByPermission}'s, the same one
- * the three form containers render through, so the grid and the form above it
- * cannot disagree about which field is refused. A column that is refused
- * replaces any `readonlyWhen` it declared — a lock on every row already covers
- * every row a narrower lock would. Rows are untouched: whether a line may be
- * added or removed stays the container's own answer.
- *
- * A refused column also carries `writeDenied`, an in-memory mark the grid's
- * lookup pick reads: it must not fill a cell whose value the save leaves out
- * (objectstack#44719). The lock alone cannot say that, because an author's own
- * `readonlyWhen` locks cells a pick does fill.
- *
- * `mode` is the form the grid sits in, and picks the question the cells ask
- * the same way it does for a form's fields (objectui#12082): a CREATE form's
- * lines are all new child records, so their cells ask the create question. A
- * grid anywhere else — an edit form, a record page's line-items block — may
- * hold existing lines beside new ones, and one lock per column cannot split
- * per row, so it asks the edit question, as it always did.
- */
-export function applyColumnPermissions<T extends Record<string, any>>(
-  columns: T[] | undefined,
-  { perms, objectName, mode }: Pick<ApplyFieldPermissionsOptions, 'perms' | 'objectName' | 'mode'>,
-): T[] | undefined {
-  return gateByPermission(columns, perms, objectName, mode, (c) => ({
-    ...c,
-    readonlyWhen: LOCKED_ON_EVERY_ROW,
-    writeDenied: true,
-  }));
+export function lineFieldAccess(
+  perms: FieldWritePrincipal | null | undefined,
+  childObject: string,
+  childSchema: { fields?: unknown } | null | undefined,
+): LineFieldAccess | undefined {
+  const mayCreate = fieldWriteGate(perms, childObject, 'create');
+  const mayEdit = fieldWriteGate(perms, childObject, 'edit');
+  if (!mayCreate || !mayEdit) return undefined;
+  const fields = childSchema?.fields as Record<string, unknown> | undefined;
+  return {
+    mayWrite: (fieldName, line) => (line === 'new' ? mayCreate : mayEdit)(fieldName),
+    serverComputes: (fieldName) => isExpressionComputedField(fields?.[fieldName]),
+  };
 }

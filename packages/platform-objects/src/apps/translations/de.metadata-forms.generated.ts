@@ -81,20 +81,20 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Die Tabs der Datensatzseite nach der Übersicht, in Reihenfolge. Jeder Eintrag ist der Name eines untergeordneten Objekts (z. B. task), object.field, wenn dieses Objekt mehr als eine Beziehung zu diesem Objekt hat, ein integrierter Tab (sys_attachment, sys_approval_request, sys_activity) oder ein Eintrag mit eigenem Titel und eigenen Spalten, festgelegt in den Objekteinstellungen von App Studio. Sobald etwas aufgeführt ist, zeigt eine verknüpfte Liste, die kein Eintrag nennt, keinen Tab, auch eine Liste, die ein anderes Paket hinzufügt, bis dieses Objekt sie nennt; Anhänge erscheinen nur, wenn sie aufgeführt sind. Leer: Alle Listen erscheinen in der Standardreihenfolge. Ein Name, der keiner auf dieses Objekt zeigenden Beziehung entspricht, wird beim Speichern des Objekts abgelehnt."
       },
       pinOverview: {
-        label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        label: "Übersicht anheften",
+        helpText: "Legt fest, ob die breite Datensatzseite am Desktop die Übersicht (die eigenen Felder des Datensatzes) in einer linken Spalte neben den anderen Registerkarten anheftet. Nicht gesetzt: Sie wird wie bisher angeheftet, wo die Seite breit genug ist und weitere Registerkarten hat; ein unberührter Schalter schreibt nichts, er steht also auf Aus, während die Seite trotzdem anheftet. Einmal auf Aus gesetzt: Die ganze Seite am Desktop heftet bei keiner Breite an, und die Übersicht ist ihre erste, standardmäßig geöffnete Registerkarte, deren Felder je nach Breite in bis zu drei Spalten stehen, auch wenn die Übersicht eine verknüpfte Tabelle enthält. Seitenvorschau und Smartphone sehen in beiden Fällen gleich aus."
       },
       fieldTabs: {
-        label: "Field Tabs",
-        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+        label: "Feld-Registerkarten",
+        helpText: "Feldgruppen, die als Registerkarten der Standard-Datensatzseite erscheinen, direkt nach der Übersicht, in dieser Reihenfolge und vor den verknüpften Listen. Jede Registerkarte nennt ihre Gruppen der Reihe nach; in der Übersicht bleiben Gruppen, die keine Registerkarte nennt, und Felder ohne Gruppe. Titel und Symbol kommen von der ersten Gruppe. Eingabeformular, Druckseiten und selbst gestaltete Seiten bleiben unverändert. Eine Gruppe, die eine verknüpfte Liste platziert, zeigt deren Tabelle in der Registerkarte statt in der Übersicht; die Formulare zeigen sie weiter bei der Gruppe. Eine zweimal genannte Gruppe und eine, die unter Feldgruppen nicht deklariert ist, werden abgelehnt."
       },
       "fieldTabs.key": {
         label: "Schlüssel",
-        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+        helpText: "Maschinenschlüssel in snake_case, eindeutig unter den Feld-Registerkarten dieses Objekts; zugleich die Adresse der Registerkarte auf der Datensatzseite (fields:Schlüssel)."
       },
       "fieldTabs.groups": {
         label: "Gruppen",
-        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+        helpText: "Die Schlüssel der Feldgruppen, die diese Registerkarte zeigt, der Reihe nach (mindestens einer). Eine Gruppe, die eine verknüpfte Liste füllt, zeigt deren Tabelle hier."
       },
       searchableFields: {
         label: "Durchsuchbare Felder",
@@ -673,8 +673,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Die Datensatzkopfzeile (Datensatzseite, Seitenvorschau, Leiste unten auf dem Telefon), als {\"pinned\": [...], \"more\": [...]}: Namen von Aktionen in der Datensatzkopfzeile oder ihrem Menü „Mehr“. Höchstens 3 angeheftet. os validate lehnt einen Namen ab, der keine Aktion dieses Objekts ist oder nicht auf der Datensatzseite platziert ist; ein solcher Name zeichnet nichts."
       },
       "actionLayout.selection": {
-        label: "Selection",
-        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+        label: "Auswahl",
+        helpText: "Die Auswahlleiste, die ein Raster ab zwei ausgewählten Zeilen zeigt, in jeder Rasteransicht dieses Objekts, als {\"pinned\": [...], \"more\": [...]}: Namen von Aktionen, die an der Stelle selection platziert sind. Höchstens 3 unter pinned; [] heftet keine an, dann stehen alle Aktionen, auch Löschen, unter „Mehr“. Ist das gesetzt, führen die eigenen Massenaktionen einer Ansicht „Mehr“ an, sonst die Leiste. os validate lehnt einen Namen ab, der keine Aktion dieses Objekts ist oder nicht an selection platziert ist; ein solcher Name zeigt nichts an."
       },
       editMode: {
         label: "Bearbeitungsmodus",
@@ -910,6 +910,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       maxSize: {
         label: "Maximale Größe",
         helpText: "Maximal zulässige Dateigröße in BYTES (positive ganze Zahl). Wird serverseitig beim Schreiben anhand der gespeicherten Dateigröße durchgesetzt – eine Datei ohne erfasste Größe kann daran nicht scheitern."
+      },
+      requiredParts: {
+        label: "Pflichtbestandteile",
+        helpText: "Bestandteile der Adresse, die ausgefüllt sein müssen: Straße, Stadt, Bundesland / Provinz, Postleitzahl, Land. Eine ganz leere Adresse bleibt erlaubt, sofern das Feld kein Pflichtfeld ist. Sobald ein Bestandteil ausgefüllt ist oder wenn das Feld ein Pflichtfeld ist, müssen alle hier gewählten Bestandteile ausgefüllt sein. Nicht gesetzt: Ein beliebiger Bestandteil genügt."
       },
       accept: {
         label: "Zulässige Typen",
@@ -1741,8 +1745,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Benutzer, der die Ansichtskonfiguration gesperrt hat"
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+        label: "Erforderliche Berechtigungen",
+        helpText: "Wer diese Ansicht sieht: die Systemberechtigungen, die eine Person besitzen muss, und zwar jede aufgeführte. Berechtigungssätze erteilen sie, und eine Position gibt weiter, was ihre Berechtigungssätze erteilen. Leer gelassen, sehen alle die Ansicht, die auch die Liste sehen. Um sie mehreren Gruppen zu zeigen, wählen Sie eine Systemberechtigung und erteilen Sie sie dem Berechtigungssatz jeder Gruppe. Der Server setzt das durch: Alle anderen finden die Ansicht nicht in der Liste und werden beim direkten Öffnen abgelehnt. Das gilt auch für Sie: Führen Sie eine Berechtigung auf, die Sie nicht besitzen, oder schreiben Sie eine falsch, sehen auch Sie die Ansicht nicht mehr in der Liste."
       },
       object: {
         label: "Objekt"
@@ -1965,8 +1969,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Standard- und globale Filter, die auf alle Widgets angewendet werden."
       },
       access: {
-        label: "Access",
-        description: "Who can see this dashboard."
+        label: "Zugriff",
+        description: "Wer dieses Dashboard sehen kann."
       },
       advanced: {
         label: "Erweitert",
@@ -2096,12 +2100,12 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Der Zeitraum, mit dem das Dashboard öffnet, und ob Betrachter selbst einen Zeitraum wählen dürfen."
       },
       "dateRange.field": {
-        label: "Date Field",
-        helpText: "The date field the period filters on. Leave it empty to use the creation date."
+        label: "Datumsfeld",
+        helpText: "Das Datumsfeld, nach dem der Zeitraum filtert. Leer: Es gilt das Erstellungsdatum."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the dashboard opens with.",
+        label: "Standardzeitraum",
+        helpText: "Der Zeitraum, mit dem das Dashboard geöffnet wird.",
         options: {
           today: "Heute",
           yesterday: "Gestern",
@@ -2123,8 +2127,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let viewers pick their own start and end dates."
+        label: "Eigenen Zeitraum erlauben",
+        helpText: "Betrachter dürfen Start- und Enddatum selbst wählen."
       },
       globalFilters: {
         label: "Globale Filter",
@@ -2166,8 +2170,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Die Widgets, auf die dieser Filter wirkt (nach Widget-ID), wenn der Bereich „Widget“ ist."
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
+        label: "Erforderliche Berechtigungen",
+        helpText: "Wer dieses Dashboard sieht: die Systemberechtigungen, die eine Person besitzen muss, und zwar jede aufgeführte. Berechtigungssätze erteilen sie, und eine Position gibt weiter, was ihre Berechtigungssätze erteilen. Leer gelassen, sehen alle dieses Dashboard. Um es mehreren Gruppen zu zeigen, wählen Sie eine Systemberechtigung und erteilen Sie sie dem Berechtigungssatz jeder Gruppe. Der Server setzt das durch: Alle anderen finden das Dashboard nicht in der Liste und werden beim direkten Öffnen abgelehnt. Das gilt auch für Sie: Führen Sie eine Berechtigung auf, die Sie nicht besitzen, oder schreiben Sie eine falsch, können auch Sie dieses Dashboard nicht mehr öffnen."
       }
     }
   },
@@ -2937,7 +2941,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       description: {
         label: "Beschreibung",
-        helpText: "One sentence on what this report shows, displayed under its name."
+        helpText: "Ein Satz dazu, was dieser Bericht zeigt; er steht unter dem Namen."
       },
       type: {
         label: "Typ",
@@ -3033,12 +3037,12 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Standardzeitraum und Umschalter für einen benutzerdefinierten Bereich. Die Dimension muss eine Datumsdimension des Datasets sein; leer lassen, wenn das Dataset genau eine hat."
       },
       "dateRange.dimension": {
-        label: "Date Field",
-        helpText: "The date grouping of the data source the period applies to. Leave it empty when the data source has only one."
+        label: "Datumsfeld",
+        helpText: "Die Datumsgruppierung der Datenquelle, für die der Zeitraum gilt. Leer lassen, wenn die Datenquelle nur eine hat."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the report opens with.",
+        label: "Standardzeitraum",
+        helpText: "Der Zeitraum, mit dem der Bericht geöffnet wird.",
         options: {
           today: "Heute",
           yesterday: "Gestern",
@@ -3060,24 +3064,24 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let people pick their own start and end dates."
+        label: "Eigenen Zeitraum erlauben",
+        helpText: "Benutzer dürfen Start- und Enddatum selbst wählen."
       },
       exportOptions: {
         label: "Exportoptionen",
         helpText: "Download-Formate (csv, xlsx) und Dateiname. Wer herunterladen darf, regelt die Exportberechtigung für das Dataset-Objekt."
       },
       "exportOptions.formats": {
-        label: "Formats",
-        helpText: "The download formats offered. Left unset, both csv and xlsx are offered; an empty list turns downloads off."
+        label: "Formate",
+        helpText: "Die angebotenen Download-Formate. Nicht gesetzt: csv und xlsx; eine leere Liste schaltet Downloads aus."
       },
       "exportOptions.includeHeaders": {
-        label: "Include Headers",
-        helpText: "Put the column names in the first row of the downloaded file."
+        label: "Spaltenköpfe einschließen",
+        helpText: "Schreibt die Spaltennamen in die erste Zeile der heruntergeladenen Datei."
       },
       "exportOptions.fileNamePrefix": {
-        label: "File Name",
-        helpText: "The start of the downloaded file’s name, used instead of the report name."
+        label: "Dateiname",
+        helpText: "Der Anfang des Namens der heruntergeladenen Datei. Leer: Die Datei heißt wie die Bezeichnung des Berichts oder, wenn er keine hat, wie sein Name."
       }
     }
   },
@@ -3805,7 +3809,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       objects: {
         label: "Objekte",
-        helpText: "{ \"account\": { allowRead: true, allowEdit: true, ... } }"
+        helpText: "Erstellen, Lesen, Bearbeiten und Löschen je Objekt, zum Beispiel { \"account\": { allowRead: true, allowEdit: true, ... } }"
       },
       fields: {
         label: "Felder",
@@ -3967,8 +3971,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Persona des Agenten (z. B. „Kundensupport-Spezialist“)"
       },
       description: {
-        label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        label: "Beschreibung",
+        helpText: "Was dieser Agent tut, für Administratoren, die ihn auswählen, prüfen oder abschalten"
       },
       avatar: {
         label: "Avatar",
@@ -4191,42 +4195,42 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "KI-Kontextpaket",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The pack's identity and the object whose records it reads."
+        label: "Grundlagen",
+        description: "Die Angaben zum Paket und das Objekt, dessen Datensätze es liest."
       },
       material: {
-        label: "Material",
-        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+        label: "Inhalt",
+        description: "Was vom Datensatz an das Modell geht. Jede Auswahl bietet die Felder des Stammobjekts oder des Objekts der verknüpften Liste an."
       }
     },
     fields: {
       name: {
         label: "Name",
-        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+        helpText: "Eindeutige Kennung (snake_case). Der Schlüssel context einer Fähigkeit und das Werkzeug get_record_context sprechen das Paket damit an."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+        label: "Bezeichnung",
+        helpText: "Anzeigename, zugleich die Überschrift der Werkzeugantwort. Ein Paket hat keine Beschreibung: Schreiben Sie seinen Zweck hierher."
       },
       object: {
-        label: "Root object",
-        helpText: "The root object: the pack reads one record of it."
+        label: "Stammobjekt",
+        helpText: "Das Stammobjekt: Das Paket liest einen Datensatz davon."
       },
       fields: {
-        label: "Fields",
-        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+        label: "Felder",
+        helpText: "Die Felder des Stammobjekts, die an das Modell gehen, der Reihe nach (höchstens 30). Ein Nachschlagefeld wird mit dem Namen des Datensatzes beantwortet, auf den es zeigt."
       },
       related: {
-        label: "Related lists",
-        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+        label: "Verknüpfte Listen",
+        helpText: "Untergeordnete Listen, die auf den Datensatz zeigen, eine Ebene tief (höchstens 3). Jede Liste nennt ihr untergeordnetes Objekt, das Referenzfeld, das auf den Stamm zeigt, und die je Zeile gelesenen Spalten (höchstens 10); ohne Spalten wird von einer Zeile nur der Name gelesen."
       },
       body: {
-        label: "Body",
-        helpText: "The one long-text field read as the record's body."
+        label: "Haupttext",
+        helpText: "Das eine Langtextfeld, das als Haupttext des Datensatzes gelesen wird."
       },
       "body.field": {
-        label: "Body field",
-        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+        label: "Feld für den Haupttext",
+        helpText: "Ein Langtextfeld des Stammobjekts (textarea, markdown, html, richtext). Jedes andere Feld wird beim Speichern gemeldet, und das Paket enthält dann keinen Haupttext."
       }
     }
   },
@@ -4234,69 +4238,69 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "Wissensquelle",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The source's identity, whether agents may search it, and the store that holds its index."
+        label: "Grundlagen",
+        description: "Die Angaben zur Quelle, ob Agenten sie durchsuchen dürfen, und der Speicher, der ihren Index enthält."
       },
       records: {
-        label: "Records",
-        description: "Which records of which object are indexed, and which of their fields. Each field picker offers the fields of the object chosen here."
+        label: "Datensätze",
+        description: "Welche Datensätze welches Objekts indiziert werden und welche ihrer Felder. Jede Feldauswahl bietet die Felder des hier gewählten Objekts an."
       },
       refresh: {
-        label: "Refresh",
-        description: "How the index follows the records."
+        label: "Aktualisierung",
+        description: "Wie der Index den Datensätzen folgt."
       }
     },
     fields: {
       name: {
         label: "Name",
-        helpText: "Unique identifier (snake_case). search_knowledge lists the source by it, and its sourceIds argument names the source by it."
+        helpText: "Eindeutige Kennung (snake_case). search_knowledge führt die Quelle damit auf, und das Argument sourceIds nennt sie damit."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, shown in the sources list of a search_knowledge answer."
+        label: "Bezeichnung",
+        helpText: "Anzeigename in der Quellenliste einer Antwort von search_knowledge."
       },
       description: {
-        label: "Description",
-        helpText: "What the source holds, shown beside its name in the sources list of a search_knowledge answer."
+        label: "Beschreibung",
+        helpText: "Was die Quelle enthält; steht in der Quellenliste einer Antwort von search_knowledge neben dem Namen."
       },
       aiExposed: {
-        label: "Searchable by AI agents",
-        helpText: "Whether search_knowledge may search this source for AI agents. On by default."
+        label: "Für KI-Agenten durchsuchbar",
+        helpText: "Ob search_knowledge diese Quelle für KI-Agenten durchsuchen darf. Standardmäßig ein."
       },
       adapter: {
-        label: "Store",
-        helpText: "The store that holds the index, by its adapter id (pgvector, turso, memory). Leave it blank for the deployment's store: pgvector on PostgreSQL, turso otherwise, else the only store mounted. A store this deployment does not mount is refused at save. The memory store keeps nothing across a restart, so every boot builds its index again and sends the whole source to the embedding provider."
+        label: "Speicher",
+        helpText: "Der Speicher, der den Index enthält, nach seiner Adapter-ID (pgvector, turso, memory). Leer: der Speicher der Bereitstellung, also pgvector auf PostgreSQL, sonst turso, sonst der einzige eingebundene Speicher. Ein Speicher, den diese Bereitstellung nicht einbindet, wird beim Speichern abgelehnt. Der Speicher memory behält über einen Neustart nichts: Jeder Start baut den Index neu auf und sendet die ganze Quelle erneut an den Embedding-Anbieter."
       },
       source: {
-        label: "Source",
-        helpText: "What the source indexes: the records of one object."
+        label: "Quelle",
+        helpText: "Was die Quelle indiziert: die Datensätze eines Objekts."
       },
       "source.kind": {
-        label: "Kind",
-        helpText: "What the source indexes. A source indexes the records of one object.",
+        label: "Art",
+        helpText: "Was die Quelle indiziert. Eine Quelle indiziert die Datensätze eines Objekts.",
         options: {
           object: "Datensätze eines Objekts"
         }
       },
       "source.object": {
-        label: "Object",
-        helpText: "The object whose records are indexed. Each matching record becomes one document."
+        label: "Objekt",
+        helpText: "Das Objekt, dessen Datensätze indiziert werden. Jeder passende Datensatz wird zu einem Dokument."
       },
       "source.content": {
-        label: "Content fields",
-        helpText: "The fields whose text is indexed, in order. Each field is named: there is no wildcard. Embedding is egress, and a build costs money: the first build reads every record the filter matches and sends the text of each listed field to your embedding provider, which bills for it, and that text is kept in an index outside the record store. A rebuild after you change the embedding model or the split sends all of it again. A field added to the object later is not indexed until you add it here. Credential and internal fields are never indexed, even when listed."
+        label: "Inhaltsfelder",
+        helpText: "Die Felder, deren Text indiziert wird, der Reihe nach. Jedes Feld wird einzeln genannt, es gibt keinen Platzhalter. Beim Embedding verlassen Daten das System, und ein Aufbau kostet Geld: Der erste liest jeden Datensatz, den der Filter trifft, und sendet den Text jedes aufgeführten Feldes an Ihren Embedding-Anbieter, der ihn berechnet; der Text bleibt in einem Index außerhalb des Datensatzspeichers. Ein Neuaufbau nach einem Wechsel des Embedding-Modells oder der Aufteilung sendet alles erneut. Ein später zum Objekt hinzugefügtes Feld wird erst indiziert, wenn Sie es hier eintragen. Felder mit Anmeldedaten und interne Felder werden nie indiziert, auch wenn sie aufgeführt sind."
       },
       "source.metadataFields": {
-        label: "Filter fields",
-        helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+        label: "Filterfelder",
+        helpText: "Felder, die neben jedem Abschnitt gespeichert werden, damit eine Suche danach filtern kann (zum Beispiel ein Status oder ein Besitzer). Jedes muss ein Feld sein, das Sie abfragen dürfen."
       },
       "source.documentBy": {
-        label: "Document unit",
-        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+        label: "Dokumenteinheit",
+        helpText: "Optional. Das Feld, das jeden Datensatz mit dem übergeordneten Datensatz verbindet, zu dem er gehört (eine Klausel mit ihrer Richtlinie): ein Nachschlage- oder Master-Detail-Feld mit einem Wert, das auch unter Filterfelder steht. Eine Suche auf Datensatzebene liefert dann einen Treffer je übergeordnetem Datensatz statt einen je Datensatz; ein Datensatz ohne übergeordneten ist ein eigener Treffer. Das Setzen baut nichts neu auf, das Aufnehmen in Filterfelder schon."
       },
       "source.affinity": {
-        label: "Order for the asker",
-        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        label: "Reihenfolge nach Fragesteller",
+        helpText: "Optional. Einträge, die Treffer mit Bezug zur fragenden Person in der Antwort nach oben rücken. Zum Beispiel stellt [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] die eigene Einheit voran, dann die übergeordneten, dann den Rest, und [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lässt einen eigenen Treffer bis zu 3 andere überholen (1 bis 20). Jedes Feld muss unter Filterfelder stehen und auf Benutzer (caller user) oder Geschäftseinheiten (caller business_unit) zeigen; höchstens ein nearest. Nichts wird verworfen oder anders bewertet, und das Setzen baut nichts neu auf."
       },
       "source.retrieval": {
         label: "Suche",
@@ -4312,28 +4316,28 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.expand": {
-        label: "Bring with a hit",
-        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+        label: "Mit dem Treffer liefern",
+        helpText: "Was ein Treffer mitbringt, damit eine Antwort nicht mitten im Abschnitt abbricht. Leer: nichts. Das Setzen baut nichts neu auf."
       },
       "source.expand.window": {
-        label: "Neighbouring passages",
-        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+        label: "Benachbarte Abschnitte",
+        helpText: "Optional. Wie viele Abschnitte vor und nach dem Treffer im selben Dokument er mitbringt (1 bis 9). Sie zählen nicht zur Trefferzahl, und ein Abschnitt, der schon in der Antwort steht, wird nicht doppelt geliefert. Nicht möglich bei der Aufteilung Ganz, bei der ein Dokument ein einziger Abschnitt ist."
       },
       "source.expand.follow": {
-        label: "Related records",
-        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
+        label: "Verknüpfte Datensätze",
+        helpText: "Optional. Nachschlage- oder Master-Detail-Felder, die auch unter Filterfelder stehen: Ein Treffer bringt den Datensatz mit, auf den jedes zeigt, mit Objekt, ID und Anzeigename, gelesen mit den Rechten der fragenden Person. Ein Datensatz, den sie nicht lesen darf, wird nicht geliefert. Ein Nachschlagefeld mit mehreren Werten bringt die ersten 10 Datensätze mit. Nur ein Schritt weit."
       },
       "source.where": {
-        label: "Records to index",
-        helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
+        label: "Zu indizierende Datensätze",
+        helpText: "Ein ObjectQL-Filter auf das Objekt, zum Beispiel {\"status\": {\"$ne\": \"done\"}}. Nur passende Datensätze werden indiziert. Leer: alle Datensätze."
       },
       "source.split": {
-        label: "Passages",
-        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+        label: "Abschnitte",
+        helpText: "Wie jedes Dokument in Abschnitte geteilt wird. Lassen Sie die ganze Gruppe leer für Rekursiv mit der Blockgröße der Einstellungsseite (800 Zeichen, wenn nicht geändert). Wer eine Abschnittslänge angibt, muss auch ein Verfahren wählen: Eine Länge ohne Verfahren wird beim Speichern abgelehnt."
       },
       "source.split.strategy": {
-        label: "Strategy",
-        helpText: "Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.",
+        label: "Verfahren",
+        helpText: "Ganz: ein Abschnitt je Dokument. Rekursiv: Schnitt an Leerzeilen, dann Zeilenumbrüchen, dann Satzenden. Markdown: ein Abschnitt je Überschrift, mit seinem Überschriftenpfad.",
         options: {
           whole: "Ganzes Dokument",
           recursive: "Rekursiv",
@@ -4341,20 +4345,251 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.split.maxChars": {
-        label: "Longest passage",
-        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+        label: "Längster Abschnitt",
+        helpText: "In Zeichen. Benötigt ein Verfahren. Hat Vorrang vor der Blockgröße der Einstellungsseite; die Eingabegrenze des Embedding-Modells kann den Wert verringern. Gilt nicht für das Verfahren Ganz."
       },
       "source.split.minChars": {
-        label: "Shortest passage",
-        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        label: "Kürzester Abschnitt",
+        helpText: "In Zeichen. Benötigt ein Verfahren. Benachbarte Stücke, die kürzer sind, werden bis zu dieser Länge zusammengefügt (Standard 200). Nur für Rekursiv und Markdown; bei Markdown ist ein Teil, der passt, ein einziger Abschnitt, daher werden nur die Stücke eines Teils zusammengefügt, der nicht passt."
       },
       refresh: {
-        label: "Refresh",
-        helpText: "How the index is kept in step with the records."
+        label: "Aktualisierung",
+        helpText: "Wie der Index mit den Datensätzen Schritt hält."
       },
       "refresh.onRecordChange": {
-        label: "Sync on record changes",
-        helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+        label: "Bei Datensatzänderungen synchronisieren",
+        helpText: "Hält den Index aktuell, wenn Datensätze angelegt, geändert und gelöscht werden (standardmäßig ein). Aus: Ein externer Indexer pflegt den Index, und die Plattform synchronisiert ihn nicht und baut ihn nicht auf."
+      }
+    }
+  },
+  connector: {
+    sections: {
+      basics: {
+        label: "Grundlagen",
+        description: "Wie der Konnektor heißt und ob er verwendet wird."
+      },
+      connection: {
+        label: "Verbindung",
+        description: "Wie der Konnektor das andere System erreicht und sich dort anmeldet."
+      },
+      actions: {
+        label: "Aktionen",
+        description: "Was ein Flow vom Konnektor verlangen kann."
+      },
+      limits: {
+        label: "Zeitlimit und Wiederholungen",
+        description: "Wie lange auf das andere System gewartet und wann es erneut versucht wird."
+      },
+      notes: {
+        label: "Notizen"
+      }
+    },
+    fields: {
+      label: {
+        label: "Bezeichnung",
+        helpText: "Der Name, den Benutzer sehen, zum Beispiel „Abrechnungs-API“."
+      },
+      name: {
+        label: "Name",
+        helpText: "Eindeutiger Bezeichner in snake_case. Flows rufen den Konnektor darüber auf; nach dem Anlegen nicht mehr änderbar."
+      },
+      type: {
+        label: "Art des Systems",
+        helpText: "Womit sich der Konnektor verbindet.",
+        options: {
+          saas: "Geschäftsanwendung",
+          database: "Datenbank",
+          file_storage: "Dateispeicher",
+          message_queue: "Nachrichtenwarteschlange",
+          api: "Webdienst (API)",
+          custom: "Anderes"
+        }
+      },
+      icon: {
+        label: "Symbol",
+        helpText: "Wird neben dem Namen angezeigt."
+      },
+      description: {
+        label: "Beschreibung",
+        helpText: "Wofür der Konnektor da ist."
+      },
+      enabled: {
+        label: "Aktiviert",
+        helpText: "Ausschalten, um den Konnektor zu behalten, ohne ihn zu verwenden."
+      },
+      provider: {
+        label: "Anbieter",
+        helpText: "Was die Aufrufe ausführt: rest, openapi oder mcp oder ein Anbieter aus einem Plugin. Leer: Der Eintrag beschreibt ein System nur und kann nicht aufgerufen werden."
+      },
+      providerConfig: {
+        label: "Anbietereinstellungen",
+        helpText: "Einstellungen des Anbieters als JSON. Für rest die Basisadresse: {\"baseUrl\": \"https://api.example.com\"}. Für openapi zusätzlich \"spec\" mit der Adresse der API-Beschreibung. Für mcp \"transport\". Tragen Sie hier nie ein Passwort oder einen Schlüssel ein."
+      },
+      auth: {
+        label: "Anmeldung",
+        helpText: "Wie sich der Konnektor anmeldet. Verlangt das System keine Anmeldung, none wählen oder alles leer lassen."
+      },
+      "auth.type": {
+        label: "Verfahren",
+        helpText: "none: keine Anmeldung. bearer: ein Token. api-key: ein Schlüssel im Header oder in der Adresse. basic: Benutzername und Passwort. oauth2: OAuth 2.0. app-credential: eine Feishu-, DingTalk- oder WeCom-App. signed: Jede Anfrage wird mit einem Schlüssel signiert."
+      },
+      "auth.grant": {
+        label: "OAuth-Ablauf",
+        helpText: "Ob sich ein Administrator einmal anmeldet oder der Konnektor sich selbst anmeldet.",
+        options: {
+          authorization_code: "Ein Administrator meldet sich an",
+          client_credentials: "Der Konnektor meldet sich selbst an"
+        }
+      },
+      "auth.vendor": {
+        label: "Plattform",
+        helpText: "Die Plattform, zu der die App gehört.",
+        options: {
+          feishu: "Feishu-App",
+          dingtalk: "DingTalk-App",
+          wecom: "WeCom-App"
+        }
+      },
+      "auth.scheme": {
+        label: "Signaturverfahren",
+        helpText: "aliyun-acs3-hmac-sha256: Alibaba Cloud. tencentcloud-tc3-hmac-sha256: Tencent Cloud. alipay-v3: Alipay, die Zahlungsplattform."
+      },
+      "auth.username": {
+        label: "Benutzername",
+        helpText: "Der Benutzername für die Anmeldung."
+      },
+      "auth.appId": {
+        label: "App-ID",
+        helpText: "Feishu: die App ID. DingTalk: der AppKey. WeCom: die Unternehmens-ID."
+      },
+      "auth.keyId": {
+        label: "Schlüssel-ID",
+        helpText: "Alibaba Cloud: die AccessKey ID. Tencent Cloud: die SecretId. Alipay: die App-ID."
+      },
+      "auth.clientSource": {
+        label: "Herkunft des Clients",
+        helpText: "Auswählen, wenn der Administrator jeder Installation einen eigenen OAuth-Client registriert und an der Verbindung einträgt. Client-ID und Name des Geheimnisses werden dann hier nicht abgefragt.",
+        options: {
+          installer: "Der Administrator, der die Verbindung herstellt"
+        }
+      },
+      "auth.clientId": {
+        label: "Client-ID",
+        helpText: "ID des OAuth-Clients, der beim anderen System registriert ist."
+      },
+      "auth.credentialRef": {
+        label: "Name des Geheimnisses",
+        helpText: "Der Name, unter dem Token, Schlüssel oder Passwort gespeichert ist, nie das Geheimnis selbst. Den Wert legen Sie im Setup unter „Konnektor-Anmeldedaten“ oder als gleichnamige Umgebungsvariable fest."
+      },
+      "auth.vendorPublicKeyRef": {
+        label: "Name des öffentlichen Alipay-Schlüssels",
+        helpText: "Der Name, unter dem der öffentliche Schlüssel von Alipay gespeichert ist. Damit werden die Antworten von Alipay geprüft."
+      },
+      "auth.headerName": {
+        label: "HTTP-Header",
+        helpText: "HTTP-Header, der den Schlüssel überträgt. Leer: X-API-Key."
+      },
+      "auth.paramName": {
+        label: "Adressparameter",
+        helpText: "Ausfüllen, wenn das System den Schlüssel als Abfrageparameter statt im Header erwartet."
+      },
+      "auth.authorizationUrl": {
+        label: "Autorisierungsadresse",
+        helpText: "Seite, auf der sich der Administrator anmeldet. Nur bei mcp über HTTP leer lassen; dort wird sie gefunden."
+      },
+      "auth.tokenUrl": {
+        label: "Token-Adresse",
+        helpText: "Adresse, die Token ausstellt. Nur bei mcp über HTTP leer lassen; dort wird sie gefunden."
+      },
+      "auth.scopes": {
+        label: "Berechtigungen",
+        helpText: "Die anzufordernden Berechtigungen, so wie das andere System sie benennt."
+      },
+      "auth.resource": {
+        label: "Ressource",
+        helpText: "Adresse der API, für die das Token gilt. Nur ausfüllen, wenn das andere System resource oder audience verlangt."
+      },
+      actions: {
+        label: "Aktionen",
+        helpText: "Ein Eintrag pro Aktion. Mit einem Anbieter kommen die Aktionen vom Anbieter und stehen nicht hier."
+      },
+      "actions.label": {
+        label: "Bezeichnung",
+        helpText: "Der Name, den Benutzer sehen."
+      },
+      "actions.key": {
+        label: "Schlüssel",
+        helpText: "Bezeichner der Aktion, eindeutig in diesem Konnektor."
+      },
+      "actions.description": {
+        label: "Beschreibung",
+        helpText: "Was die Aktion tut."
+      },
+      "actions.effect": {
+        label: "Wirkung",
+        helpText: "Ob die Aktion im anderen System etwas ändert. Leer: nicht bekannt.",
+        options: {
+          read: "Liest nur",
+          write: "Ändert etwas"
+        }
+      },
+      "actions.inputSchema": {
+        label: "Eingabe",
+        helpText: "Was die Aktion entgegennimmt, als JSON Schema."
+      },
+      "actions.outputSchema": {
+        label: "Ausgabe",
+        helpText: "Was die Aktion zurückgibt, als JSON Schema."
+      },
+      requestTimeoutMs: {
+        label: "Zeitlimit (ms)",
+        helpText: "Wie lange auf eine Antwort gewartet wird, in Millisekunden, von 1000 bis 300000."
+      },
+      retryConfig: {
+        label: "Wiederholungen",
+        helpText: "Wann eine fehlgeschlagene Anfrage erneut versucht wird."
+      },
+      "retryConfig.strategy": {
+        label: "Strategie",
+        helpText: "Wie sich die Wartezeit von Versuch zu Versuch ändert. Fest: Jede Wartezeit entspricht der ersten.",
+        options: {
+          exponential_backoff: "Jedes Mal länger, multipliziert",
+          linear_backoff: "Jedes Mal um denselben Betrag länger",
+          fixed_delay: "Fest",
+          no_retry: "Nicht wiederholen"
+        }
+      },
+      "retryConfig.maxAttempts": {
+        label: "Versuche",
+        helpText: "Wie oft die Anfrage insgesamt gesendet wird, die erste mitgezählt, höchstens 10."
+      },
+      "retryConfig.initialDelayMs": {
+        label: "Erste Wartezeit (ms)",
+        helpText: "Wartezeit vor der ersten Wiederholung in Millisekunden."
+      },
+      "retryConfig.maxDelayMs": {
+        label: "Längste Wartezeit (ms)",
+        helpText: "Keine Wartezeit zwischen zwei Versuchen ist länger als dieser Wert in Millisekunden."
+      },
+      "retryConfig.backoffMultiplier": {
+        label: "Wartezeit-Faktor",
+        helpText: "Jede weitere Wartezeit ist die vorherige mal dieser Zahl. Nur für die multiplizierende Strategie."
+      },
+      "retryConfig.retryableStatusCodes": {
+        label: "Statuscodes für Wiederholungen",
+        helpText: "HTTP-Statuscodes, bei denen sich ein neuer Versuch lohnt. Leer: 408, 429, 500, 502, 503 und 504; ist bei den Wiederholungen gar nichts ausgefüllt: 429 und alle ab 500."
+      },
+      "retryConfig.retryOnNetworkError": {
+        label: "Bei Netzwerkfehlern wiederholen",
+        helpText: "Auch erneut versuchen, wenn das andere System nicht erreichbar ist."
+      },
+      "retryConfig.jitter": {
+        label: "Wartezeit variieren",
+        helpText: "Verlängert jede Wartezeit zufällig um einen kleinen Betrag, damit viele Anfragen nicht im selben Moment wiederholt werden."
+      },
+      metadata: {
+        label: "Zusätzliche Angaben",
+        helpText: "Eigene Notizen als JSON. Sie ändern nicht, wie der Konnektor arbeitet."
       }
     }
   }

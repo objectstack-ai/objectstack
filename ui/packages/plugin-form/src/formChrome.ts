@@ -68,6 +68,13 @@ const FORM_CHROME_DEFAULTS = {
   'detail.add': 'Add',
   'common.close': 'Close',
   'detail.saving': 'Saving…',
+  'form.saveOutcome.confirming': 'Confirming whether it was saved',
+  'form.saveOutcome.checkAgain': 'Check again',
+  'form.saveOutcome.openSaved': 'Open saved version',
+  'form.saveOutcome.earlierAttempt': 'An earlier attempt may already have been saved.',
+  'form.saveOutcome.closeTitle': 'Close without knowing whether it was saved?',
+  'form.saveOutcome.closeMessage': 'This may already have been saved. Before you enter it again, check the list.',
+  'form.saveOutcome.closeAnyway': 'Close anyway',
   // A collection's three configuration hints (objectui#11160): no
   // `childObject`, a child schema that failed to load, and no field on the
   // child that links it to the parent. Each hole is filled with a property or

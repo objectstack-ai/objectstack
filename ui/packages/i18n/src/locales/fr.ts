@@ -112,6 +112,7 @@ const fr = {
     reset: "Réinitialiser",
     confirm: "Confirmer",
     close: "Fermer",
+    dismissNamed: 'Ignorer {{title}}',
     back: "Retour",
     next: "Suivant",
     previous: "Précédent",
@@ -193,6 +194,7 @@ const fr = {
     completedNamed: 'Action effectuée : {{action}}',
     failed: "Échec de l'action",
     parallelFailed: 'Une ou plusieurs actions parallèles ont échoué',
+    serverFault: 'L’action n’a pas abouti en raison d’une erreur sur le serveur. Réessayez. Si le problème persiste, contactez votre administrateur.',
     recordStillLoading: 'Cet enregistrement est en cours de chargement. Réessayez dans un instant.',
     serviceUnavailable: 'Cette action nécessite un service qui n’est pas disponible dans ce système. Contactez votre administrateur.',
     printInBrowser: 'L’impression dans un fichier n’est pas configurée ici, cette page s’est donc ouverte : imprimez-la depuis votre navigateur.',
@@ -206,6 +208,7 @@ const fr = {
   },
   validation: {
     required: "{{field}} est obligatoire",
+    requiredParts: "{{field}} doit inclure {{parts}}",
     minLength: "{{field}} doit contenir au moins {{min}} caractères",
     maxLength: "{{field}} doit contenir au plus {{max}} caractères",
     min: "{{field}} doit être au moins {{min}}",
@@ -225,6 +228,21 @@ const fr = {
     submitFailed: "Échec de l'enregistrement. Veuillez réessayer.",
     environmentStarting: "Le système est en cours de démarrage : cet enregistrement n'a pas été envoyé. Tout ce que vous avez saisi est encore là. Cliquez à nouveau sur « {{button}} » dans un instant.",
     environmentStartingNoButton: "Le système est en cours de démarrage : cet enregistrement n'a pas été envoyé. Votre saisie est encore là. Réessayez dans un instant.",
+    saveOutcome: {
+      confirming: "Vérification de l'enregistrement",
+      checkAgain: "Vérifier à nouveau",
+      openSaved: "Ouvrir la version enregistrée",
+      closeTitle: "Fermer sans savoir si l'enregistrement a eu lieu ?",
+      closeMessage: "Ceci a peut-être déjà été enregistré. Consultez la liste avant de le saisir à nouveau.",
+      closeAnyway: "Fermer quand même",
+      unconfirmed: "La connexion a été interrompue : on ne sait pas encore si l'enregistrement a eu lieu. Toute votre saisie est encore là. Cliquez sur « {{button}} » : si rien n'a été enregistré, l'enregistrement se fait maintenant. Rien ne sera enregistré deux fois.",
+      unconfirmedList: "La connexion a été interrompue : on ne sait pas si l'enregistrement a eu lieu. Consultez la liste avant de réessayer.",
+      alreadySaved: "Ceci a déjà été enregistré, sans vos dernières modifications. Notez-les, puis ouvrez la version enregistrée et saisissez-les à nouveau.",
+      busy: "D'autres personnes enregistrent en ce moment : ceci n'a pas été enregistré. Réessayez dans un instant.",
+      interrupted: "L'enregistrement a été interrompu : ceci n'a pas été enregistré. Veuillez réessayer.",
+      tooLarge: "Trop volumineux pour être enregistré en une fois : ceci n'a pas été enregistré. Enregistrez-le avec moins de lignes, puis ajoutez les autres.",
+      earlierAttempt: "Une tentative précédente a peut-être déjà été enregistrée.",
+    },
     saveTooLarge: "Cet enregistrement contient {{changes}} modifications, et on ne peut en enregistrer que {{max}} à la fois. Rien n'a été enregistré, et tout ce que vous avez saisi est encore là. Annulez au moins {{over}} des modifications, enregistrez, puis refaites-les.",
     noPermissionToOpenRecord: "Vous n'avez pas accès à cet enregistrement.",
     recordNotFoundOrHidden: "Cet enregistrement n'existe pas, ou vous n'y avez pas accès.",
@@ -320,6 +338,23 @@ const fr = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Compléter les champs obligatoires',
     requiredPromptDescription: 'Cette modification rend les champs ci-dessous obligatoires. Remplissez-les pour l’enregistrer.',
+    capabilitiesLoading: 'Chargement des capacités…',
+    storedValue: { vector: '[Vecteur]', grid: '[Tableau]' },
+    geolocation: {
+      locating: 'Localisation en cours…',
+      useCurrent: 'Utiliser la position actuelle',
+      viewOnMap: 'Voir sur la carte',
+      latitude: 'Latitude',
+      longitude: 'Longitude',
+      accuracy: 'Précision : ±{{meters}} m',
+    },
+    signature: {
+      clear: 'Effacer',
+      none: 'Aucune signature',
+      hint: 'Signez ci-dessus',
+      alt: 'Signature',
+      captured: 'Signature enregistrée',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: 'Ouvrir {{name}}',
@@ -336,6 +371,11 @@ const fr = {
       alt: 'Code QR',
       tooLong: 'Cette valeur est trop longue pour un code QR.',
       failed: 'Le code QR n’a pas pu être dessiné. Masquez-le puis affichez-le à nouveau pour réessayer.',
+      placeholder: 'Saisissez le texte du code QR',
+      length: 'Le code QR contient {{count}} caractères',
+      length_one: 'Le code QR contient {{count}} caractère',
+      length_many: 'Le code QR contient {{count}} de caractères',
+      length_other: 'Le code QR contient {{count}} caractères',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -817,9 +857,18 @@ const fr = {
     yes: "Oui",
     no: "Non",
     systemFields: "Système",
+    rowHeight: {
+      current: 'Hauteur de ligne : {{mode}}',
+      compact: 'Compacte',
+      short: 'Basse',
+      medium: 'Moyenne',
+      tall: 'Haute',
+      extraTall: 'Très haute',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Accès refusé",
+      fieldGone: "{{column}} (ce champ n’existe plus)",
       sortUnsupported: "Le tri par un champ associé n’est pas encore pris en charge",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -967,6 +1016,7 @@ const fr = {
     },
     refresh: "Actualiser",
     loading: "Chargement des enregistrements…",
+    notPermitted: 'Autorisations insuffisantes pour afficher la liste.',
     recordCount: "{{count}} enregistrements",
     recordCount_one: "{{count}} enregistrement",
     recordCount_many: "{{count}} d'enregistrements",
@@ -990,6 +1040,13 @@ const fr = {
     sittingInQueueHint: "Afficher uniquement les enregistrements en attente de prise en charge dans une file",
     userFilters: {
       allRecords: "Tous les enregistrements",
+      noFields: 'Aucun champ de filtre',
+      removeTab: 'Retirer l’onglet',
+      removeNamedTab: 'Retirer l’onglet {{label}}',
+      addFilterTab: 'Ajouter un onglet de filtre',
+      addTabHint: 'Nommez cet onglet. Il conserve les filtres appliqués en ce moment et ne dure que cette session.',
+      tabName: 'Nom de l’onglet',
+      addTab: 'Ajouter un onglet',
     },
     search: "Rechercher",
     filter: "Filtrer",
@@ -1200,6 +1257,7 @@ const fr = {
     itemTitle: "Élément de la chronologie",
   },
   gantt: {
+    loading: "Chargement du diagramme de Gantt…",
     viewMode: {
       day: "Jour",
       week: "Semaine",
@@ -1327,6 +1385,7 @@ const fr = {
   },
   view: {
     editViewConfig: "Modifier la configuration de la vue",
+    selectView: 'Sélectionner une vue',
     showViewConfig: "Voir la configuration de la vue",
     rename: "Renommer",
     duplicateView: "Dupliquer la vue",
@@ -1601,6 +1660,7 @@ const fr = {
     preview: "Aperçu",
     submitComment: "Envoyer (Ctrl+Entrée)",
     sendComment: "Envoyer",
+    sendReply: "Envoyer la réponse",
     writeComment: "Écrire un commentaire…",
     subscribedTooltip: "Abonné — cliquez pour vous désabonner",
     unsubscribedTooltip: "S'abonner aux notifications",
@@ -1835,6 +1895,16 @@ const fr = {
     panelToggles: "Panneaux",
     history: "Historique",
     historyEmpty: "Aucun historique pour le moment",
+    historyPopulated: '{{count}} champs renseignés',
+    historyPopulated_one: '{{count}} champ renseigné',
+    historyPopulated_many: '{{count}} de champs renseignés',
+    historyPopulated_other: '{{count}} champs renseignés',
+    notPermitted: {
+      details: 'Autorisations insuffisantes pour afficher les détails.',
+      highlights: 'Autorisations insuffisantes pour afficher les points clés.',
+      quickActions: 'Autorisations insuffisantes pour afficher les actions rapides.',
+      relatedList: 'Autorisations insuffisantes pour afficher la liste associée.',
+    },
     editRow: "Modifier",
     deleteRow: "Supprimer",
     deleteRowConfirmation: "Supprimer « {{name}} » ?",
@@ -2344,7 +2414,7 @@ const fr = {
     },
     objectData: {
       badge: "Données",
-      description: "Extrait de données défini par l'URL — non lié à une vue enregistrée.",
+      description: "Affiche uniquement les enregistrements qui correspondent aux filtres ci-dessous.",
       filteredBy: "Filtré par",
       removeFilter: "Supprimer le filtre {{field}}",
       saveAsView: "Enregistrer comme vue",
@@ -3426,6 +3496,7 @@ const fr = {
       socialButton: "Continuer avec {provider}",
       orText: "ou continuer avec l'e-mail",
       ssoButton: "Se connecter avec le SSO",
+      ssoNoProviderText: 'Aucun fournisseur SSO n’est configuré pour ce domaine de messagerie.',
       ssoEmailRequiredText: "Saisissez votre adresse e-mail professionnelle pour vous connecter avec le SSO.",
       ssoOnlyDescription: "Connectez-vous avec l'authentification unique de votre organisation",
       noSignInMethodText: "Aucune méthode de connexion n'est disponible. Contactez votre administrateur.",
@@ -3834,6 +3905,8 @@ const fr = {
     unauthorized: "Vous n'êtes pas autorisé à effectuer cette action.",
     forbidden: "Accès refusé.",
     unknown: "Une erreur inattendue s'est produite.",
+    blockFailed: 'Échec de l’affichage du composant',
+    namedBlockFailed: 'Échec de l’affichage du composant « {{type}} »',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4638,6 +4711,7 @@ const fr = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'Menu du compte',
+    unnamed: 'Utilisateur',
     profile: "Profil",
     connectAiAssistant: "Connecter un assistant IA",
     setup: "Paramètres système",
@@ -4666,6 +4740,10 @@ const fr = {
     totals: "Totaux",
     subtotal: "Sous-total",
     loading: "Chargement…",
+    noMeasures: "Ce rapport n’a pas encore de mesure. Choisissez au moins une mesure pour l’afficher.",
+    chartTypeUnsupported: "Ce rapport ne peut pas dessiner le type de graphique « {{type}} ». Les chiffres sont dans son tableau.",
+    sourceUnsupported: "Cette source de données ne prend pas en charge les rapports.",
+    nothingToDisplay: "Aucun rapport à afficher",
     forbiddenMessage: "Vous n’avez pas l’autorisation de voir les données de ce rapport.",
     dateRange: {
       from: "Du",
@@ -4673,6 +4751,7 @@ const fr = {
       comparePrevious: "Comparer avec la période précédente",
       datasetUnreadable: "La période de ce rapport ne nomme aucune dimension, et le jeu de données « {{dataset}} » n’a pas pu être lu pour trouver sa dimension de date ({{reason}}).",
       noSingleDateDimension: "La période de ce rapport ne nomme aucune dimension, et le jeu de données « {{dataset}} » déclare {{total}} dimensions de date ({{found}}) alors qu’il en faut exactement une. Nommez la dimension de date dans dateRange.dimension du rapport.",
+      dimensionWithoutField: "Le jeu de données « {{dataset}} » n’indique aucun champ pour sa dimension de date « {{dimension}} », le rapport ne peut donc pas être limité à cette période.",
     },
     aggregate: {
       count: "Compter",
@@ -4880,6 +4959,7 @@ const fr = {
   shareDialog: {
     title: 'Partager {{label}}',
     thisRecord: 'cet enregistrement',
+    thisConversation: 'cette conversation',
     description: 'Générez un lien que n’importe qui (ou certaines personnes) peut utiliser pour ouvrir cet enregistrement. Les liens peuvent être révoqués à tout moment.',
     whoCanAccess: 'Qui peut accéder',
     audienceLinkOnly: 'Toute personne disposant du lien',
@@ -4931,6 +5011,7 @@ const fr = {
     noMessages: 'Cette conversation ne contient encore aucun message.',
     sharedObject: '{{object}} partagé',
     redactedFields: 'Certains champs sont masqués par le propriétaire : {{fields}}',
+    readOnlyShared: 'Lecture seule · Partagé via ObjectStack',
     linkedRecord: 'Enregistrement lié',
     linkedUser: 'Utilisateur lié',
   },
@@ -6233,6 +6314,7 @@ const fr = {
   flowRunner: {
     title: 'Saisie',
     submitting: 'Envoi…',
+    noDataSource: 'Cette étape affiche un formulaire d’objet, mais aucune source de données n’est disponible.',
     saveAndContinue: 'Enregistrer et continuer',
     nextStep: 'Enregistré — étape suivante',
     completed: 'Flux « {{flow}} » terminé',
