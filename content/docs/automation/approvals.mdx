@@ -210,6 +210,10 @@ one node, no parallel branches needed:
 } }
 ```
 
+The request shows each group by its `group` text. To show it in the reader's
+language, name it in the app's translations under
+`flows.<flow>.approvals.<node_id>.groups.<group>`.
+
 A single **rejection** always finalizes the node as `rejected` (one veto), in
 every mode. `minApprovals` is clamped to the resolvable approver count / group
 size, so it can never deadlock. A decision may also carry `attachments` (file

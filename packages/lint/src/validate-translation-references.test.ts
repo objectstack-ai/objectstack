@@ -2591,6 +2591,44 @@ describe('validateTranslationReferences — flow approval steps (`approvals.<nod
     expect(findings[0].message).toContain('Did you mean "manager_review"?');
   });
 
+  describe('`groups.<group>` names a group one of the step\'s approvers carries', () => {
+    const grouped = (groups: Record<string, string>) => ({
+      flows: [
+        {
+          name: 'expense',
+          type: 'autolaunched',
+          nodes: [
+            {
+              id: 'signoff',
+              type: 'approval',
+              label: 'Sign-off',
+              config: {
+                behavior: 'per_group',
+                approvers: [
+                  { type: 'position', value: 'cfo', group: 'finance' },
+                  { type: 'position', value: 'counsel', group: 'legal' },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      translations: [{ 'zh-CN': { flows: { expense: { approvals: { signoff: { groups } } } } } }],
+    });
+
+    it('accepts the groups the approvers carry', () => {
+      expect(validateTranslationReferences(grouped({ finance: '财务', legal: '法务' }))).toEqual([]);
+    });
+
+    it('refuses a group no approver carries, with the nearest one offered', () => {
+      const findings = validateTranslationReferences(grouped({ finanse: '财务' }));
+      expect(findings).toHaveLength(1);
+      expect(findings[0].rule).toBe(TRANSLATION_TARGET_UNKNOWN);
+      expect(findings[0].path).toBe('translations[0]["zh-CN"].flows.expense.approvals.signoff.groups.finanse');
+      expect(findings[0].message).toContain('Did you mean "finance"?');
+    });
+  });
+
   it('points a `screens` key written over an approval node at the `approvals` group (the measured HotCRM key)', () => {
     const findings = validateTranslationReferences(
       bundle({ opportunity_approval: { screens: { manager_review: { title: '销售经理审批' } } } }),

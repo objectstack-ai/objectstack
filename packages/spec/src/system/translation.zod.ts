@@ -2113,14 +2113,20 @@ const appTranslationDataShape = () => ({
    *   `FlowNode.label`. A screen spells its leaf `title` because
    *   `ScreenConfigSchema.title` is what it overlays; `title` here is an alias
    *   onto `label`.
+   * - **`groups.<group>` names an approver group.** A `per_group` step's
+   *   approvers carry a free-text `group`, which the approval request shows
+   *   beside each approver and on each group's tally. The key is that text as
+   *   the flow writes it, and the value is the name the reader sees; the
+   *   stored group stays what the engine tallies by.
    * - ⛔ **The decision dialog's output labels are NOT here.** A typed
    *   `decisionOutputs[]` entry's `label` is copy the decision dialog draws,
    *   recorded as owed in `flows-translation-face.test.ts`; it waits on a
    *   reader for that dialog, not on this key.
    *
    * `objectstack validate` refuses a key over an unknown flow, an unknown
-   * node, or a node that is not an `approval`, and points a `screens` or
-   * `refusals` key written over an approval node at this group. This is the
+   * node, a node that is not an `approval`, or a group none of the node's
+   * approvers carries, and points a `screens` or `refusals` key written over
+   * an approval node at this group. This is the
    * spec half of a contract-first split: the reader that renders the step
    * label in the reader's locale is `plugin-approvals`'s, a downstream change.
    *
@@ -2395,6 +2401,11 @@ const appTranslationDataShape = () => ({
       label: z.string().optional().describe(
         "Translated approval-step label — overlays the `approval` node's own `label`, the step name an approval "
         + 'request shows its submitter and approvers',
+      ),
+      groups: z.record(z.string(), z.string()).optional().describe(
+        "Translated approver-group names, keyed by the group as the flow writes it (an approver's `group`) — the "
+        + 'name an approval request shows beside each approver and on the tally of a step that needs one approval '
+        + 'from every group',
       ),
     })).optional().describe("Approval-step translations keyed by the node id (`FlowNode.id`) of an `approval` node"),
     // [ruling 7076440876] Any other node's display label, the step name a

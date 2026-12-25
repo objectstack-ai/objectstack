@@ -280,6 +280,7 @@
     "resolveCrudAffordances": "src/data/crud-affordances.ts#resolveCrudAffordances (function)",
     "resolveFieldHistory": "src/data/field-history-default.ts#resolveFieldHistory (function)",
     "resolveFieldScale": "src/data/field-scale.ts#resolveFieldScale (function)",
+    "resolveFlowApprovalGroupLabel": "src/system/i18n-resolver.ts#resolveFlowApprovalGroupLabel (function)",
     "resolveFlowApprovalStepLabel": "src/system/i18n-resolver.ts#resolveFlowApprovalStepLabel (function)",
     "resolveFlowScreenFieldOptions": "src/system/i18n-resolver.ts#resolveFlowScreenFieldOptions (function)",
     "resolveI18nLabel": "src/ui/i18n-label-resolver.ts#resolveI18nLabel (function)",
