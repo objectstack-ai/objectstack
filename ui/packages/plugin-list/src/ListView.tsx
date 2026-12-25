@@ -7367,7 +7367,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       if (related) {
         if (!related.readable) return [];
         const own = f && typeof f === 'object' ? resolveInlineI18nLabel(f.label, displayLocale) : undefined;
-        return [{ name: columnIdentity(f)!, label: own || related.label, groupable: false, colorable: false }];
+        return [{ name: columnIdentity(f)!, label: related.header(own), groupable: false, colorable: false }];
       }
       if (typeof f === 'string') {
         if (!canReadField(perms, schema.objectName, f)) return [];

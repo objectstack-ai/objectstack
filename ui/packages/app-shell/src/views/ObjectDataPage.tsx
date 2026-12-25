@@ -1133,9 +1133,16 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               </span>
             </span>
           }
-          subtitle={t('console.objectData.description', {
-            defaultValue: 'URL-defined data slice — not bound to any saved view.',
-          })}
+          // The page cannot tell a menu entry from a typed address, so the
+          // sentence holds for both, and only a filtered page has one
+          // (objectstack#42846).
+          subtitle={
+            urlFilters.length > 0
+              ? t('console.objectData.description', {
+                  defaultValue: 'Shows only the records that match the filters below.',
+                })
+              : undefined
+          }
           // The object's tile, in the colour the menu draws it in (objectstack#35985).
           iconTile={<ObjectIconTile size="lg" icon={(objectDef as any)?.icon} color={(objectDef as any)?.color} />}
           actions={

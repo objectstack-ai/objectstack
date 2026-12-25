@@ -9,8 +9,8 @@
  *     turns this red. The pages that have not moved yet are named in
  *     `NOT_MOVED`; a page that moves takes its row out, and none is added. Nor
  *     may a page that moved take its words from one of those tables.
- *  2. THE PAGES THAT MOVED (positions, upgrade notices, the access overview), drawn for real in
- *     Japanese, Arabic and Russian: a skeleton while the words load, then no
+ *  2. THE PAGES THAT MOVED (positions, upgrade notices, the access overview,
+ *     the permission sets list), drawn for real in Japanese, Arabic and Russian: a skeleton while the words load, then no
  *     English and no raw key, counts in the form the language needs.
  *  3. WHERE NO FRAME STANDS (Studio, the pages of 1) the same dialogs keep to
  *     two languages, also after the words of a third are loaded.
@@ -41,7 +41,7 @@ const POSITIONS = [
 const SETS = [{ name: 'set_a', label: 'S1', description: 'Reads every account.', _packageId: 'com.example.crm', objects: { o1: { allowRead: true } } }];
 const client = vi.hoisted(() => ({ list: null as unknown }));
 /** The doors of the access overview; with no adapter every other page stands as it did. */
-const server = vi.hoisted(() => ({ adapter: null as unknown, impact: null as unknown }));
+const server = vi.hoisted(() => ({ adapter: null as unknown, impact: null as unknown, signIn: false }));
 vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAdapter: () => server.adapter,
@@ -53,7 +53,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 });
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useAuth: () => ({ user: { id: 'u1' }, activeOrganization: null }),
+  useAuth: () => ({ user: { id: 'u1' }, activeOrganization: null, isAuthEnabled: server.signIn }),
   createAuthenticatedFetch: () => async (url: string) => ({
     ok: true,
     status: 200,
@@ -117,6 +117,9 @@ import { maskComments } from '../../../../../scripts/js-comment-mask.mjs';
 import { ACCESS_WORD_IDS } from './accessVocabularyWords.js';
 import { loadServedVocabulary } from './__tests__/accessVocabularyServed.js';
 import { AccessDirectoryPage } from './AccessDirectoryPage.js';
+import { SetupPermissionSetsPage } from './permission-sets/SetupPermissionSetsPage.js';
+import { deleteReach } from './permission-sets/permissionSetDeleteCopy.js';
+import { usePermissionSetsCopy } from './permission-sets/permissionSetsCopy.js';
 import { SetupPositionsPage } from './positions/SetupPositionsPage.js';
 import { SetupAccessFrame } from './positions/setupAccessWords.js';
 import { AccessImpactPanel } from './accessOverview/AccessImpactPanel.js';
@@ -145,7 +148,6 @@ const READER = 'positions/setupAccessWords.tsx';
  * its row out. Never add one.
  */
 const NOT_MOVED = [
-  'permission-sets/permissionSetDeleteCopy.ts',
   'permission-sets/permissionSetsCopy.ts',
 ];
 
@@ -198,6 +200,7 @@ describe('a Setup page speaks every console language', () => {
     const callers = read.filter(([, text]) => /\b(?:positionsCopy|membersCopy|upgradeNoticesCopy|accessOverviewCopy|accessOverviewFormatter|twoLanguageTable|twoLanguageSay)\(/.test(text));
     expect(callers.map(([path]) => path).sort()).toEqual([
       'accessOverview/accessOverviewCopy.ts',
+      'permission-sets/permissionSetsCopy.ts',
       'positions/members/membersCopy.ts',
       'positions/positionsCopy.ts',
       READER,
@@ -216,7 +219,7 @@ describe('a Setup page speaks every console language', () => {
     // And a word would be refused, however it is imported.
     const word = (text: string) => takesFromNotMoved('positions/PositionPage.tsx', text);
     expect(word("import { usePermissionSetsCopy as copy, type PermissionSetsC } from '../permission-sets/permissionSetsCopy.js';")).toEqual(['usePermissionSetsCopy', 'PermissionSetsC']);
-    expect(word("import * as copy from '../permission-sets/permissionSetDeleteCopy.js';")).toEqual(['*']);
+    expect(word("import * as copy from '../permission-sets/permissionSetsCopy.js';")).toEqual(['*']);
   });
 });
 
@@ -401,6 +404,89 @@ describe('the access overview in a language that is neither Chinese nor English'
     server.impact = IMPACT;
     render(inLanguage('ja', <AccessImpactPanel change={{ permissionSet: { name: 'S1' } } as never} />));
     await waitFor(() => expect(screen.getByTestId('access-impact-total')).toHaveTextContent('It reaches 3 people and affects 1:'));
+  });
+});
+
+describe('the permission sets list in a language that is neither Chinese nor English', () => {
+  /** Every kind of row: used with exceptions, granted by the platform, used by nobody with a high privilege. */
+  const ROWS = [
+    { ...SETS[0], _usedByPositions: ['sales_rep'], _holderCount: 3, _directHolderCount: 2 },
+    { name: 'set_b', label: 'S2', _usedByPositions: [], _holderCount: 1, _directHolderCount: 0, systemPermissions: ['c1'] },
+    { name: 'set_c', label: 'S3', _packageId: 'com.example.crm.custom', _usedByPositions: [], _directHolderCount: 0 },
+  ];
+  const served = client.list;
+  afterEach(() => {
+    client.list = served;
+    server.signIn = false;
+  });
+  const open = (language: string, path = '') => {
+    client.list = async (type: string) => (type === 'permission' ? ROWS : type === 'position' ? POSITIONS : []);
+    server.signIn = true;
+    return render(
+      <MemoryRouter initialEntries={[`/setup/permission${path}`]}>
+        {inLanguage(language, <Routes><Route path="/setup/permission/*" element={<SetupPermissionSetsPage />} /></Routes>)}
+      </MemoryRouter>,
+    );
+  };
+  const english = (root: HTMLElement) => texts(root).filter((text) => ENGLISH.has(text) || text.includes('setupAccess.'));
+
+  it.each([
+    ['ja', '個人別の例外：2 人', '1（システムによる付与）'],
+    ['ar', 'الاستثناءات الشخصية: 2', '1 (ممنوحة من النظام)'],
+    ['ru', 'Личные исключения: 2', '1 (выдано системой)'],
+  ] as const)('%s: every kind of row and the new-set dialog, with no English', async (language, exceptions, granted) => {
+    const words = builtInLocales[language].setupAccess.permissionSets;
+    const { container } = open(language);
+    await waitFor(() => expect(screen.getAllByTestId('setup-permission-set-row')).toHaveLength(ROWS.length));
+    expect(container).toHaveTextContent(words.list.colPositions);
+    expect(screen.getByTestId('setup-permission-sets-scope')).toHaveTextContent(words.list.here);
+    expect(screen.getAllByTestId('permission-set-direct')[0]).toHaveTextContent(exceptions);
+    expect(screen.getAllByTestId('permission-set-system-grant')[0]).toHaveTextContent(granted);
+    expect(screen.getByTestId('permission-set-high')).toHaveTextContent(words.list.high);
+    expect(screen.getAllByText(words.list.unused).length).toBeGreaterThan(0);
+    expect(english(container)).toEqual([]);
+    expect(screen.getByText('Reads every account.')).toHaveAttribute('dir', 'auto');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('setup-permission-sets-new'));
+    const dialog = await screen.findByTestId('permission-set-new-dialog');
+    await user.click(screen.getByTestId('permission-set-new-submit'));
+    expect(within(dialog).getByTestId('permission-set-new-error')).toHaveTextContent(words.new.nameRequired);
+    expect(within(dialog).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      words.new.blank,
+      ...['S1', 'S2', 'S3'].map((name) => words.new.copyOf.replace('{{label}}', language === 'ar' ? `\u2068${name}\u2069` : name)),
+    ]);
+    expect(english(dialog).filter((text) => text !== 'Close')).toEqual([]);
+  });
+
+  it('one set\'s own page, which has not moved, stays in one language', async () => {
+    const { container } = open('ja', '/set_c/usage');
+    await screen.findByTestId('permission-set-usage');
+    expect(screen.queryByTestId('setup-access-namespace-loading')).toBeNull();
+    expect(container).toHaveTextContent('No position uses it yet.');
+    expect(container.textContent).not.toMatch(/[\u3040-\u30ff]/);
+  });
+
+  /** The delete dialog's sentences, and what a new set copied from another is called. */
+  function Reach({ holders }: { holders: number }) {
+    const { c } = usePermissionSetsCopy();
+    const lines = deleteReach(c, { name: 's', _usedByPositions: [], _holderCount: holders }, { positions: '', oneOrganization: true });
+    return <ul>{[lines[1], c('new.nameSuffix', { label: 'Own One' })].map((text) => <li key={text}>{text}</li>)}</ul>;
+  }
+  it.each([
+    ['ar', 1, 'لدى 1 شخص', 'لديه فورًا'],
+    ['ar', 3, 'لدى 3 أشخاص', 'لديهم فورًا'],
+    ['ar', 11, 'لدى 11 شخصًا', 'لديهم فورًا'],
+    ['ru', 1, 'у 1 человека', 'сразу пропадёт'],
+    ['ru', 5, 'у 5 человек', 'сразу потеряют'],
+    ['ja', 2, '2 人が直接', 'ただちに'],
+  ] as const)('%s, %i holders: who loses it on delete, in the form the number needs; a name to store carries no mark', async (language, holders, who, loses) => {
+    render(inLanguage(language, <SetupAccessFrame><Reach holders={holders} /></SetupAccessFrame>));
+    const [line, name] = (await screen.findAllByRole('listitem')).map((li) => li.textContent);
+    expect(line).toContain(who);
+    expect(line).toContain(loses);
+    expect(name).toMatch(/^Own One/);
+    expect(name).not.toMatch(/[\u2066-\u2069]/);
   });
 });
 

@@ -316,6 +316,23 @@ const en = {
     // for a surface that saves an edit by itself and draws no Save button.
     environmentStarting: 'The system is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
     environmentStartingNoButton: 'The system is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
+    // objectstack#44545 — a save of several records whose answer was lost, or that the server refused for now.
+    // Read by `saveOutcomeMessage` (@object-ui/react) and the master-detail form.
+    saveOutcome: {
+      confirming: 'Confirming whether it was saved',
+      checkAgain: 'Check again',
+      openSaved: 'Open saved version',
+      closeTitle: 'Close without knowing whether it was saved?',
+      closeMessage: 'This may already have been saved. Before you enter it again, check the list.',
+      closeAnyway: 'Close anyway',
+      unconfirmed: 'The connection was lost, so it is not known yet whether this was saved. Everything you entered is still here. Press "{{button}}": if it was not saved, it will be saved now. It will not be saved twice.',
+      unconfirmedList: 'The connection was lost, so it is not known whether this was saved. Check the list before you try again.',
+      alreadySaved: 'This was already saved, without your latest changes. Note them down, then open the saved version and enter them again there.',
+      busy: 'Others are saving, so this was not saved. Please try again in a moment.',
+      interrupted: 'The save was interrupted, so this was not saved. Please try again.',
+      tooLarge: 'Too large to save in one go, so this was not saved. Save it with fewer lines, then add the rest.',
+      earlierAttempt: 'An earlier attempt may already have been saved.',
+    },
     saveTooLarge: 'This save holds {{changes}} changes, and one save takes at most {{max}}. Nothing was saved, and everything you entered is still here. Undo at least {{over}} of the changes, save, then make them again.',
     // The banner an edit form shows when its record read is refused: a
     // denial, a not-found (which row-level security answers for a hidden row,
@@ -1076,6 +1093,7 @@ const en = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: 'No access',
+      fieldGone: '{{column}} (field no longer exists)',
       sortUnsupported: 'Sorting by a related field isn\'t supported yet',
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -3566,7 +3584,7 @@ const en = {
     },
     objectData: {
       badge: 'Data',
-      description: 'URL-defined data slice — not bound to any saved view.',
+      description: 'Shows only the records that match the filters below.',
       filteredBy: 'Filtered by',
       removeFilter: 'Remove filter {{field}}',
       saveAsView: 'Save as view',
