@@ -375,11 +375,11 @@ type ImportRun = (options: Omit<RunImportOptions, keyof PreparedImport>) => Prom
 
 /** How this request is run, row by row or document by document (#44963); `undefined` once a refusal was sent. */
 async function importRunOf(
-    host: DataActionRouteHost, request: Parameters<typeof admitDocumentImport>[1], prepared: PreparedImport & { documents?: PreparedImportDocuments },
+    host: DataActionRouteHost, request: Parameters<typeof admitDocumentImport>[0], prepared: PreparedImport & { documents?: PreparedImportDocuments },
 ): Promise<ImportRun | undefined> {
     const { documents, ...rows } = prepared;
     if (!documents) return (options) => runImport({ ...rows, ...options });
-    return admitDocumentImport(host, request, { ...rows, documents }) as Promise<ImportRun | undefined>;
+    return admitDocumentImport.call(host, request, { ...rows, documents }) as Promise<ImportRun | undefined>;
 }
 
 /** The counts of documents and lines, present only where the mapping brings both. */

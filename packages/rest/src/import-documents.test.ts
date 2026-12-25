@@ -19,7 +19,7 @@ const hostWith = (engine: unknown): DocumentImportHost & { enforceApiAccess: Ret
     enforceApiAccess: vi.fn(async () => false) as never,
 }) as never;
 const ask = (host: DocumentImportHost, res: any, what: any) =>
-    admitDocumentImport(host, { req: {}, res, p: {}, environmentId: undefined, context: {} }, what);
+    admitDocumentImport.call(host, { req: {}, res, p: {}, environmentId: undefined, context: {} }, what);
 
 describe('[#44963] admitDocumentImport', () => {
     const noUndo = {

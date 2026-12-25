@@ -118,29 +118,25 @@ export type DocumentImportRun = (
 ) => Promise<ImportDocumentSummary>;
 
 /**
- * What an import of documents asks before its first row, on a dry run too.
- * `undefined` once a refusal was sent.
- *
- *  - The object of the lines is written, so its own API exposure admits the
- *    write, as `POST /data/:object` would ask it; a mapping that replaces lines
- *    also deletes them.
- *  - The database can undo a document that is refused half way. One that
- *    cannot would keep a part of it, so the import is not offered there.
+ * What an import of documents asks before its first row, on a dry run too. `undefined` once a
+ * refusal was sent.
+ *  - The API exposure of the lines' own object admits the writes, and the deletes of a replacement.
+ *  - The database can undo a document that is refused half way.
  */
 export async function admitDocumentImport(
-    host: DocumentImportHost,
+    this: DocumentImportHost,
     request: { req: any; res: any; p: any; environmentId: string | undefined; context: any },
     prepared: PreparedImport & { documents: PreparedImportDocuments },
 ): Promise<DocumentImportRun | undefined> {
     const { req, res, p, environmentId, context } = request;
     const { lines, replacesLines } = prepared.documents;
     const ofLines = { params: { object: lines.objectName } };
-    if (await host.enforceApiAccess(ofLines, res, p, environmentId, 'import', context, { writeMode: 'insert' })) return undefined;
-    if (replacesLines && await host.enforceApiAccess(ofLines, res, p, environmentId, 'delete', context)) return undefined;
+    if (await this.enforceApiAccess(ofLines, res, p, environmentId, 'import', context, { writeMode: 'insert' })) return undefined;
+    if (replacesLines && await this.enforceApiAccess(ofLines, res, p, environmentId, 'delete', context)) return undefined;
 
     const engine: any = await wiredEngineOrLoud(
-        Boolean(host.objectQLProvider),
-        async () => host.objectQLProvider!(await host.resolveRequestEnvironmentId(environmentId, req)),
+        Boolean(this.objectQLProvider),
+        async () => this.objectQLProvider!(await this.resolveRequestEnvironmentId(environmentId, req)),
     );
     if (!engineCanRollBack(engine)) {
         sendError(res, 501, 'NOT_IMPLEMENTED',

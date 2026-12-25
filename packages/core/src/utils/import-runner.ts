@@ -1060,11 +1060,9 @@ function isScopeFilterRefusal(e: unknown, scope: Readonly<Record<string, unknown
 }
 
 /**
- * The server-scoped envelope for an import's own `findData` calls.
- *
- * [#16638] Its parameter is TYPED: held to `FindDataRequest`, a wire alias
- * (`$filter`, `$top`) is a compile error at the call site instead of a payload
- * no schema has seen. ⛔ The aliases stay accepted at the HTTP door, for callers.
+ * The server-scoped envelope for an import's own `findData` calls. [#16638] Its parameter
+ * is TYPED: as `any`, `$filter` / `$top` wire spellings cost no diagnostic at the call site.
+ * ⛔ Those aliases stay accepted at the HTTP door, for callers.
  */
 export const importReadRequest = (
   request: FindDataRequest,
@@ -1078,17 +1076,13 @@ export const importReadRequest = (
 /** What {@link createImportCoercion} reads and reports with: the same members of {@link RunImportOptions}. */
 export interface ImportCoercionOptions
   extends Pick<RunImportOptions, 'p' | 'environmentId' | 'context' | 'trimWhitespace' | 'nullValues' | 'createMissingOptions' | 'translate'> {
-  /**
-   * Asked when a reference matched nothing: writes what the import still holds
-   * back of that object, and answers whether it did, so the lookup is made again.
-   */
+  /** Asked when a reference matched nothing: writes what is held back of that object. `true`: look again. */
   onMiss?: (referenceObject: string) => Promise<boolean>;
 }
 
 /**
- * How one import reads its cells: as the caller, with each lookup value asked
- * once. One context for every `coerceRow` call of an import, so the key a row
- * is grouped by is the value its own coercion produces.
+ * How one import reads its cells: as the caller, with each lookup value asked once. One context
+ * for all its `coerceRow` calls, so the key a row is grouped by is the value its coercion produces.
  */
 export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext {
   const { p, environmentId, context, trimWhitespace, nullValues, createMissingOptions, translate, onMiss } = opts;
