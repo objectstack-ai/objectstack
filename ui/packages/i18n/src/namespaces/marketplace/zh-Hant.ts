@@ -340,7 +340,7 @@ const zhHant = {
         dismissedToast: '已忽略「{{set}}」的建議。',
         guestUnsupported: '此處無法授予：Guest 職位的權限集不由已接受的建議派生。',
         acceptedState: '「{{set}}」已為所有已登入使用者（Everyone 職位）接受。',
-        notInForceState: '「{{set}}」已接受，但尚未生效：本次請求未改變 Everyone 職位。原因見伺服器日誌。',
+        notInForceState: '「{{set}}」已接受，但沒有生效，成員不會因此得到它。',
         dismissedState: '「{{set}}」未授予：該建議已被忽略或撤銷。',
         revoke: '撤銷',
         revoking: '撤銷中…',

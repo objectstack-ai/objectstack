@@ -16,6 +16,7 @@ import {
 import {
     resolveNamedMapping, applyMappingToRows, refuseUnknownMappingTargets, type MappingArtifactLike,
 } from './import-mapping.js';
+import { unmatchableKeyRefusal } from './import-match-key.js';
 import { templateFieldDefs, templateInsertDefault, type TemplateFieldDef } from './import-template.js';
 import { asXlsxLoadInput, loadExcelJs } from './xlsx-module.js';
 import {
@@ -841,6 +842,10 @@ export async function prepareImportRequest(
         if (refusedPart) return refusedPart;
     }
 
+    // [#45166] What the sheet can fill, read before a saved mapping renames it.
+    const columns = Array.isArray(body) || (body?.format === 'json' && Array.isArray(body.rows)) ? undefined : new Set<string>();
+    if (columns) for (const row of rows) for (const key of Object.keys(row)) columns.add(key);
+
     // [#44912] The mapping's `blankKeyFields` belong to the key this import
     // matches by, whether the mapping's own or the request's one key set. With
     // ordered key sets a blank field means the next set, so they are not read.
@@ -890,6 +895,13 @@ export async function prepareImportRequest(
         }
         createOnlyFields = [...new Set(createOnlyFields.map((name) => partFields.get(name) ?? name))];
     }
+
+    // [#45166] Asked of the rows as they will be written: a key none of them can
+    // be matched by would create every one again on each run.
+    const unmatchable = writeMode === 'insert' ? undefined : unmatchableKeyRefusal({
+        objectName, objectSchema: schema, matchFields, blankKeyFields, keyedBy: matchFieldsFrom, rows, columns, mapping: mappingArtifact, skipBlankMatchKey,
+    });
+    if (unmatchable) return { ok: false, status: 400, code: 'INVALID_REQUEST', error: unmatchable };
 
     return {
         ok: true,

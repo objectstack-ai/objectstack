@@ -6,7 +6,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import type { BulkWriteResult } from '@object-ui/types';
+import type { BulkWriteResult, BulkWriteRowError } from '@object-ui/types';
+import { declaredUserMessage } from '../utils/declared-user-message.js';
 
 /**
  * Outcome of a single batch execution. Mirrors the fields callers care
@@ -15,7 +16,18 @@ import type { BulkWriteResult } from '@object-ui/types';
 export interface BulkBatchOutcome {
   succeeded: number;
   failed: number;
-  errors: Array<{ id: string; error: string }>;
+  /**
+   * One entry per failed record, plus the aggregate one. `userMessage` is set
+   * when the refusal carried words marked for the end user, on the bulk path
+   * and the per-row path alike.
+   */
+  errors: BulkWriteRowError[];
+}
+
+/** A row's error entry; `refusal` is what may carry the marked words. */
+function rowErrorOf(id: string, error: string, refusal: unknown): BulkWriteRowError {
+  const userMessage = declaredUserMessage(refusal);
+  return userMessage === null ? { id, error } : { id, error, userMessage };
 }
 
 /**
@@ -121,7 +133,7 @@ export async function executeBulkBatch(
         if (attributed.size >= bulkFailed) break;
         if (!inBatch.has(rowError.id) || attributed.has(rowError.id)) continue;
         attributed.add(rowError.id);
-        outcome.errors.push({ id: rowError.id, error: rowError.error });
+        outcome.errors.push(rowErrorOf(rowError.id, rowError.error, rowError));
       }
       const unattributed = bulkFailed - attributed.size;
       if (unattributed > 0) {
@@ -149,10 +161,11 @@ async function runPerRow(
       outcome.succeeded += 1;
     } else {
       outcome.failed += 1;
-      outcome.errors.push({
-        id: ids[idx],
-        error: res.reason instanceof Error ? res.reason.message : String(res.reason),
-      });
+      outcome.errors.push(rowErrorOf(
+        ids[idx],
+        res.reason instanceof Error ? res.reason.message : String(res.reason),
+        res.reason,
+      ));
     }
   });
   return outcome;

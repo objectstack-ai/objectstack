@@ -447,7 +447,7 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // [#44467] `report` 24 → 25: `hideZeroRows`, the switch that leaves out the
     // rows whose every number is 0.
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
-        agent: 28, app: 24, dashboard: 21, dataset: 17, field: 90, flow: 24,
+        agent: 28, app: 24, dashboard: 21, dataset: 17, field: 91, flow: 24,
         hook: 25, object: 56, page: 28, position: 14, report: 25, skill: 19, tool: 17,
     };
 

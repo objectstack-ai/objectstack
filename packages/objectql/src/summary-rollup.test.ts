@@ -823,8 +823,9 @@ describe('[#33795] grouped roll-up recompute', () => {
     ]);
     expect(storeFor('task').get(mid.id).subtask_count).toBe(2);
     expect(storeFor('task').get(root.id).subtask_count).toBe(2);
-    // Per parent, never grouped: no aggregate in this batch read a `$in`.
-    const grouped = log.slice(before).filter((e) => e.op === 'find' && e.object === 'task' && JSON.stringify(e.ast?.where).includes('$in'));
+    // Per parent, never grouped: no aggregate in this batch read a `$in` of
+    // parents. (The reference check reads the two parents by `id`, #45182.)
+    const grouped = log.slice(before).filter((e) => e.op === 'find' && e.object === 'task' && JSON.stringify(e.ast?.where).includes('"parent_task":{"$in"'));
     expect(grouped).toHaveLength(0);
   });
 

@@ -6763,8 +6763,20 @@ function readHandlerListing(ql: any, options?: { packageId: string }): HandlerLi
     return { entries, ownerOf, coordinateOf, refused };
 }
 
-/** The one protocol verb {@link collectHandlerOwnerCandidates} reads: the merged listing `GET /api/v1/meta/TYPE` serves. */
-type HandlerOwnerListingRead = Partial<Pick<MetadataProtocol, 'getMetaItems'>>;
+/** The one protocol verb {@link readMergedItems} reads: the merged listing `GET /api/v1/meta/TYPE` serves. */
+type MergedListRead = {
+    getMetaItems?(request: { type: string }, options?: { diagnostics?: boolean }): ReturnType<MetadataProtocol['getMetaItems']>;
+};
+
+/**
+ * [#45509] A merged listing read only for what its items declare: their names,
+ * packages and actions. The protocol then leaves out each item's
+ * `_diagnostics`, a verdict over the whole document that no gate here reads
+ * and that was most of what these listings cost. The items, their hiding and
+ * their redaction are the served listing's; a protocol that does not know the
+ * option answers the full one.
+ */
+const DECLARATIONS_ONLY = { diagnostics: false } as const;
 
 /**
  * Every declaration that could own an entry under `entryObjectKey`, as
@@ -6793,7 +6805,7 @@ async function collectHandlerOwnerCandidates(
     args: { ql: any; entryObjectKey: string; routedObjectName: string; routedObject?: any; envId?: string },
 ): Promise<{ rows: HandlerOwnerCandidate[]; planeError?: unknown }> {
     const { ql, entryObjectKey, routedObjectName, routedObject, envId } = args;
-    const protocol = await deps.resolveService(requestContext, 'protocol', envId) as HandlerOwnerListingRead | undefined;
+    const protocol = await deps.resolveService(requestContext, 'protocol', envId) as MergedListRead | undefined;
     const meta = await deps.resolveService(requestContext, 'metadata', envId);
     let planeError: unknown;
     const fromPlane = async (read: () => Promise<any[] | undefined>): Promise<any[]> => {
@@ -6804,13 +6816,7 @@ async function collectHandlerOwnerCandidates(
             return [];
         }
     };
-    const mergedListing = async (type: 'object' | 'action'): Promise<any[] | undefined> => {
-        if (!protocol || typeof protocol.getMetaItems !== 'function') return undefined;
-        const answer: unknown = await protocol.getMetaItems({ type });
-        if (Array.isArray(answer)) return answer;
-        const items = (answer as { items?: unknown } | null | undefined)?.items;
-        return Array.isArray(items) ? items : [];
-    };
+    const mergedListing = (type: 'object' | 'action') => readMergedItems(protocol, type, DECLARATIONS_ONLY) as Promise<any[] | undefined>;
     const registryListing = (type: 'object' | 'action'): any[] => {
         const registry: any = ql?.registry;
         if (type === 'object') return typeof registry?.getAllObjects === 'function' ? (registry.getAllObjects() ?? []) : [];
@@ -7565,8 +7571,8 @@ async function bareRouteHolderRefusal(deps: ActionExecutionDeps,
     }
     let decls: ActionDeclarationRow[];
     try {
-        const objects = merged ? await readMergedItems(protocol, 'object') : undefined;
-        const actions = merged ? await readMergedItems(protocol, 'action') : undefined;
+        const objects = merged ? await readMergedItems(protocol, 'object', DECLARATIONS_ONLY) : undefined;
+        const actions = merged ? await readMergedItems(protocol, 'action', DECLARATIONS_ONLY) : undefined;
         decls = await collectActionDeclarations(deps, meta, objects, actions);
     } catch (err: any) {
         // [contract review G3] A merged listing whose engine registers no
@@ -8275,13 +8281,17 @@ async function environmentItemAtOwnAddress(
  * protocol in the slot, or one without the list verb), and the caller answers
  * from the metadata service exactly as before; a throw travels to the caller,
  * ⛔ never a fallback to the un-merged read.
+ *
+ * [#45509] `options`: {@link DECLARATIONS_ONLY}, for a reader that judges the
+ * listed declarations and serves none of the listing.
  */
 export async function readMergedItems(
-    protocol: Pick<MetadataProtocol, 'getMetaItems'> | undefined | null,
+    protocol: MergedListRead | undefined | null,
     type: 'skill' | 'object' | 'action' | 'dataset' | 'ai_context',
+    options?: { diagnostics: false },
 ): Promise<unknown[] | undefined> {
     if (!protocol || typeof protocol.getMetaItems !== 'function') return undefined;
-    const answer = await protocol.getMetaItems({ type });
+    const answer = await (options === undefined ? protocol.getMetaItems({ type }) : protocol.getMetaItems({ type }, options));
     // The declared `GetMetaItemsResponse` is `{ type, items }`, and the two
     // other `getMetaItems` consumers in this package read `res.items` the same
     // way. The bare-array arm matches what `packages/mcp` accepts for the stdio
@@ -8325,8 +8335,8 @@ export async function resolveAddressedRouteActionDeclaration(deps: ActionExecuti
     }
     try {
         const protocol = await deps.resolveService(requestContext, 'protocol', envId);
-        const objects = await readMergedItems(protocol, 'object');
-        const actions = await readMergedItems(protocol, 'action');
+        const objects = await readMergedItems(protocol, 'object', DECLARATIONS_ONLY);
+        const actions = await readMergedItems(protocol, 'action', DECLARATIONS_ONLY);
         const meta = objects !== undefined && actions !== undefined
             ? undefined
             : await deps.resolveService(requestContext, 'metadata', envId);

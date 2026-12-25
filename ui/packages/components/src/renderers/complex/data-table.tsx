@@ -4339,7 +4339,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const column = columns.find((col) => col.accessorKey === columnKey);
     if (column?.masked) return;
     const value: any = column ? columnValueOf(row, column) : row[columnKey];
-    const text = value != null ? String(value) : '';
+    const toText = column ? factsOf(row, column)?.toText : undefined;
+    const text = value == null ? '' : toText ? toText(value) : String(value);
     navigator.clipboard?.writeText(text).catch(() => {
       // Fallback for environments without clipboard API
     });
