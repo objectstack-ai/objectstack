@@ -879,7 +879,7 @@ async function validateObjectFieldRules(draft: unknown): Promise<SchemaFormIssue
       });
       for (const f of findings) {
         if (f.severity !== 'error') continue;
-        issues.push({ path: `fields.${pathKey}.${key}`, message: f.message });
+        issues.push({ path: `fields.${pathKey}.${key}`, message: f.message, ...(f.refusal ? { refusal: f.refusal } : {}) });
       }
     }
     if (entry.def.type === 'formula') {
@@ -895,7 +895,7 @@ async function validateObjectFieldRules(draft: unknown): Promise<SchemaFormIssue
       });
       for (const f of findings) {
         if (f.severity !== 'error') continue;
-        issues.push({ path: `fields.${pathKey}.expression`, message: f.message });
+        issues.push({ path: `fields.${pathKey}.expression`, message: f.message, ...(f.refusal ? { refusal: f.refusal } : {}) });
       }
     }
   }
@@ -997,7 +997,7 @@ async function validateObjectValidationRules(draft: unknown): Promise<SchemaForm
       });
       for (const f of findings) {
         if (f.severity !== 'error') continue;
-        issues.push({ path: `${path}.${key}`, message: f.message });
+        issues.push({ path: `${path}.${key}`, message: f.message, ...(f.refusal ? { refusal: f.refusal } : {}) });
       }
     }
     for (const branch of VALIDATION_RULE_BRANCH_KEYS) {

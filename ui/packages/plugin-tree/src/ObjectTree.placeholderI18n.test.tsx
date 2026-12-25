@@ -22,7 +22,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { ObjectTree } from './ObjectTree';
@@ -84,6 +84,15 @@ describe('ObjectTree placeholders read the bundle', () => {
     expect(await screen.findByText('暂无数据')).toBeInTheDocument();
     expect(screen.queryByText('No records')).toBeNull();
     expect(screen.queryByText('No data')).toBeNull();
+  });
+
+  it.each([
+    ['de', 'Einklappen', 'Erweitern'],
+    ['en', 'Collapse', 'Expand'],
+  ])('names the row chevron in %s, both ways (objectstack#44828)', async (language, collapse, expand) => {
+    renderTreeIn(language, makeDataSource([{ id: 'a', name: 'Root' }, { id: 'b', name: 'Leaf', parent_id: 'a' }]));
+    fireEvent.click(await screen.findByRole('button', { name: collapse }));
+    expect(await screen.findByRole('button', { name: expand })).toBeInTheDocument();
   });
 
   it('draws the en loading line while its read is pending', async () => {
