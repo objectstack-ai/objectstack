@@ -10,7 +10,9 @@
  * objectstack#44929 — in a line grid, a `lookupFilters` value `{ $record }`
  * reads the line being edited, as the line's own form reads its record: the
  * cells not saved yet included, asked again when the cell it reads changes, one
- * lookup hop too, and left out while that cell is empty.
+ * lookup hop too, and left out while that cell is empty. A path through the
+ * relationship to the parent reads the stored parent on a saved line and is left
+ * out on a new one, which does not hold its parent.
  *
  * Measured through the three hosts that edit child records in place: the entry
  * form, the record page's body table in its edit state and `record:line_items`.
@@ -47,20 +49,34 @@ const LINE = {
     qty: { type: 'number', label: 'Qty' },
   },
 };
+/** The same line with its one filter read through the relationship to the parent. */
+const LINE_BY_PARENT: typeof LINE = {
+  ...LINE,
+  fields: {
+    ...LINE.fields,
+    special_price: {
+      ...LINE.fields.special_price,
+      lookupFilters: [
+        { field: 'status', operator: 'eq', value: 'approved' },
+        { field: 'customer', operator: 'eq', value: { $record: 'order.customer' } },
+      ],
+    },
+  },
+};
 const ORDER = {
   name: 'sales_order',
-  fields: { name: { type: 'text', label: 'Name' } },
+  fields: { name: { type: 'text', label: 'Name' }, customer: { type: 'lookup', label: 'Customer', reference: 'customer' } },
   fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'order_line' }],
 };
 const ROWS: Record<string, Record<string, unknown>[]> = {
-  sales_order: [{ id: 'o1', name: 'Order 1' }],
+  sales_order: [{ id: 'o1', name: 'Order 1', customer: 'c1' }],
   order_line: [{ id: 'l1', order: 'o1', product: 'pa', special_price: 'sa', region: 'north', qty: 1 }],
   product: [{ id: 'pa', name: 'Pump A', family: 'pumps' }, { id: 'pb', name: 'Valve B', family: 'valves' }],
   special_price: [
-    { id: 'sa', name: 'Price for A', status: 'approved', product: 'pa', family: 'pumps', region: 'north' },
-    { id: 'sa3', name: 'Price for A, south', status: 'approved', product: 'pa', family: 'pumps', region: 'south' },
-    { id: 'sa2', name: 'Draft for A', status: 'draft', product: 'pa', family: 'pumps', region: 'north' },
-    { id: 'sb', name: 'Price for B', status: 'approved', product: 'pb', family: 'valves', region: 'north' },
+    { id: 'sa', name: 'Price for A', status: 'approved', product: 'pa', family: 'pumps', region: 'north', customer: 'c1' },
+    { id: 'sa3', name: 'Price for A, south', status: 'approved', product: 'pa', family: 'pumps', region: 'south', customer: 'c2' },
+    { id: 'sa2', name: 'Draft for A', status: 'draft', product: 'pa', family: 'pumps', region: 'north', customer: 'c1' },
+    { id: 'sb', name: 'Price for B', status: 'approved', product: 'pb', family: 'valves', region: 'north', customer: 'c1' },
   ],
 };
 
@@ -69,12 +85,12 @@ function matches(row: Record<string, unknown>, filter: Record<string, unknown> =
     v && typeof v === 'object' && '$in' in v ? (v as { $in: unknown[] }).$in.includes(row[k]) : row[k] === v);
 }
 
-function source() {
+function source(line = LINE) {
   const filters: Record<string, unknown>[] = [];
   const hopReads: unknown[] = [];
   const ds = {
     getObjectSchema: vi.fn(async (name: string) =>
-      name === 'order_line' ? LINE : name === 'sales_order' ? ORDER : { name, fields: { name: { type: 'text', label: 'Name' } } }),
+      name === 'order_line' ? line : name === 'sales_order' ? ORDER : { name, fields: { name: { type: 'text', label: 'Name' } } }),
     find: vi.fn(async (name: string, params?: { $filter?: Record<string, unknown> }) => {
       // The candidate query, not the read of the names the cells hold.
       if (name === 'special_price' && params?.$filter && !('id' in params.$filter)) filters.push(params.$filter);
@@ -133,8 +149,8 @@ async function open(line: number, column: 'product' | 'special_price') {
 }
 
 describe.each(HOSTS)('%s reads { $record } off the line being edited (objectstack#44929)', (_host, element) => {
-  async function mount() {
-    const all = source();
+  async function mount(line = LINE) {
+    const all = source(line);
     render(<SchemaRendererContext.Provider value={{ dataSource: all.ds } as never}>{element(all.ds)}</SchemaRendererContext.Provider>);
     await waitFor(() => expect(within(cell(0, 'special_price')).getByText('Price for A')).toBeTruthy());
     return all;
@@ -173,6 +189,20 @@ describe.each(HOSTS)('%s reads { $record } off the line being edited (objectstac
     expect(offered()).toEqual(['Price for A', 'Price for A, south', 'Price for B']);
     expect(filters).toEqual([{ status: 'approved' }]);
     expect(hopReads).toEqual([]);
+  });
+
+  it("sends the stored parent's value on a saved line, and leaves the entry out on a new one", async () => {
+    const { filters } = await mount(LINE_BY_PARENT);
+    await open(0, 'special_price');
+    expect(offered()).toEqual(['Price for A', 'Price for B']);
+    expect(filters).toEqual([{ status: 'approved', customer: 'c1' }]);
+    await act(async () => { fireEvent.click(cell(0, 'special_price')); });
+
+    await act(async () => { fireEvent.click(screen.getByTestId('line-items-add')); });
+    await waitFor(() => expect(screen.getAllByTestId('lookup-trigger')).toHaveLength(4));
+    await open(1, 'special_price');
+    expect(offered()).toEqual(['Price for A', 'Price for A, south', 'Price for B']);
+    expect(filters.slice(1)).toEqual([{ status: 'approved' }]);
   });
 });
 

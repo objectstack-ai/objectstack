@@ -656,9 +656,11 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    *
    * Filters that read no record pass through as authored, the same array.
    *
-   * A line grid draws one picker per line (`compact`), so its hop is read when
-   * the cell is first opened, not at mount: a grid of twenty lines asks for no
-   * row until somebody opens a picker (objectstack#44929).
+   * A `compact` picker reads its hop when it is first opened, not at mount: a
+   * grid of twenty lines asks for no row until somebody opens a picker
+   * (objectstack#44929). `compact` is a layout prop, not the mark of a line
+   * grid: inline edit on a record page passes it too, but stamps no field, so
+   * it reads no hop either way.
    */
   const filtersReadRecord = readsRecord(lookupFilters);
   const recordBeingEdited = readRecordBeingEdited(fieldMeta);

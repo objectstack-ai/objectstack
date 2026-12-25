@@ -74,10 +74,14 @@ price_book: Field.lookup('price_book', {
 - **Where it resolves.** In a record form, whatever its layout, and in a lookup cell of a line
   grid: the lines of a master-detail entry form, a record page's body table while the page is
   edited, and `record:line_items`. There the record being edited is the line, including cells
-  that are not saved yet. A line that is not saved yet does not hold its parent, so a path
-  through the relationship to the parent is empty there. Every other picker host leaves every
-  `{ $record }` entry out: inline edit on a record page, a record page's header or related list,
-  an action's parameter dialog, and a bulk action over selected rows.
+  that are not saved yet. Every other picker host leaves every `{ $record }` entry out: inline
+  edit on a record page, a record page's header or related list, an action's parameter dialog,
+  and a bulk action over selected rows.
+- **What a line knows.** A hop reads the stored row: change the order's customer without saving,
+  and a saved line's `{ $record: 'order.customer' }` still sends the stored customer. A new line
+  holds its cells, plus the child object's declared defaults in the entry form and in the record
+  page's table, not in `record:line_items`. It does not hold its parent, so a path through that
+  relationship is empty there.
 - **An empty value.** While the referenced value is empty (null, unset, an empty string, an
   empty list under `notIn`, or a hop whose lookup is unset) or cannot be read, the entry is left
   out of the candidate query: a quote whose account has no market is offered every book the other
