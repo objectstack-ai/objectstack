@@ -2133,8 +2133,9 @@ the chain resolves from either end:
 
 **A calling flow waits for the flow it called.** The parent goes on only when the
 child has ended. While the child is being resumed, a resume of the parent answers
-**409** `RESUME_IN_PROGRESS`: neither run changes, and the same resume can be sent
-again once the child has paused again or ended. If the process that resumed the
+**409** `RESUME_IN_PROGRESS`: neither run changes, and the parent can be resumed
+again once the child has paused again or ended. Read the run first: it can be at
+another step by then. If the process that resumed the
 child stopped before it was done, or the child's result could not be handed to
 the parent, the answer stays the same; the message and the server log name the
 parent run, and an operator ends it by cancelling that run
