@@ -4,10 +4,11 @@
  * (objectstack#25994, slice 1).
  */
 
+import React from 'react';
 import { createSafeTranslation } from '@object-ui/i18n';
 
 // Default English fallback translations for the grid
-const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
+export const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.actions': 'Actions',
   'grid.edit': 'Edit',
   'grid.delete': 'Delete',
@@ -141,7 +142,7 @@ const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.stateChange.confirm': 'Change',
   'grid.stateChange.cancel': 'Cancel',
   // objectstack#45404 — a block pasted into the list, or a range cleared
-  // (`objectGridRangeSave`). Byte-identical to the `en` pack.
+  // (`objectGridRangeSave`). Byte-identical to the lazy `grid-range` namespace's `en`.
   'grid.range.stateTitle': 'Change {{fields}} on {{count}} records?',
   'grid.range.stateTitle_one': 'Change {{fields}} on {{count}} record?',
   'grid.range.stateTitle_other': 'Change {{fields}} on {{count}} records?',
@@ -181,3 +182,20 @@ const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
  * replaced wrapped the hook in try/catch (rules-of-hooks, objectui#2879).
  */
 export const useGridTranslation = createSafeTranslation(GRID_DEFAULT_TRANSLATIONS, 'grid.actions');
+
+/**
+ * `t` for `grid.range.*`, a namespace the grid fetches on its own: until it has
+ * landed, or when it could not be fetched, a sentence is its English default.
+ */
+export function useGridRangeTranslation() {
+  const { t: translate } = useGridTranslation();
+  const t = React.useCallback((key: string, options?: Record<string, unknown>): string => {
+    const defaults: Record<string, unknown> = {};
+    for (const form of ['', '_one', '_other']) {
+      const text = GRID_DEFAULT_TRANSLATIONS[key + form];
+      if (text !== undefined) defaults[`defaultValue${form}`] = text;
+    }
+    return translate(key, { ...defaults, ...options });
+  }, [translate]);
+  return { t };
+}

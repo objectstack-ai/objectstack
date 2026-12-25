@@ -117,7 +117,7 @@ import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns, type Rela
 import { rowRecordId } from './objectGridLinkCell';
 import { recordIsGone } from './objectGridRecordGone';
 import { pruneSelectionToRows } from './objectGridSelection';
-import { useGridTranslation } from './objectGridTranslations';
+import { useGridRangeTranslation, useGridTranslation } from './objectGridTranslations';
 import { inlineEditRuleRefusals, inlineRuleRefusalError } from './objectGridInlineRules';
 import { DEFAULT_DISPLAY_PAGE_SIZE, DEFAULT_SELECTION_TYPE, type RowHeightMode, resolvePageSize, resolveRowHeightMode } from './objectGridDefaults';
 import { type RowConflictChoice, type WrittenRowVersion, rowVersionOf, rowVersionToSend, writtenAfter } from './objectGridRowVersion';
@@ -1121,6 +1121,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // language → 'en' (objectui#4272). Read unconditionally at component level.
   const displayLocale = useDisplayLocale();
   const { t, language: uiLanguage } = useGridTranslation();
+  const { t: tRange } = useGridRangeTranslation();
   const { fieldLabel: resolveFieldLabel, fieldOptionLabel: resolveFieldOptionLabel, translateOptions, actionLabel: resolveActionLabel } = useSafeFieldLabel();
   const localizeActionTexts = useActionTextLocalizer();
   // The session's object metadata (objectui#12105) — what a promoted bulk
@@ -1699,7 +1700,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const gridEditable = schema.editable ?? false;
   const isRecordGone = (row: any) => recordIsGone(dataSource, objectName, rowRecordId(row));
   // objectstack#45404 — bound where the helpers a range write needs are in scope.
-  const rangeSave = useGridRangeSave(t);
+  const rangeSave = useGridRangeSave();
   const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone, saveRange: rangeSave.saveRange });
   React.useLayoutEffect(() => {
     latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone, saveRange: rangeSave.saveRange };
@@ -1768,7 +1769,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             ...(toText ? { toText } : {}),
             ...(toToken ? { toToken } : {}),
             ...(fromToken ? { fromToken } : {}),
-            ...(takes ? { textRefusal: t(takes) } : {}),
+            ...(takes ? { textRefusal: tRange(takes) } : {}),
             ...(readOnlyOnEveryRecord(kind, fieldDef) ? { readOnlyColumn: true } : {}),
             // objectstack#36023 — a picker opens under the cell; a required
             // field refuses Backspace; a commit is judged by the form's rules.
@@ -1810,7 +1811,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       }
     : null), [
     hostCellSelection, opensReferencedRecords, savesRanges, objectFields, objectSchema, objectName, perms,
-    gridEditable, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, leaveHeldRows, cellLockScope,
+    gridEditable, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, tRange, leaveHeldRows, cellLockScope,
   ]);
   /** A state-machine field's value as the reader sees it. */
   function stateValueLabel(columnKey: string, value: unknown): string {
@@ -5956,7 +5957,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       )}
       {rowConflictDialog}
       {stateChangeDialog}
-      {rangeSave.renderDialog()}
+      {hostCellSelection && rangeSave.renderDialog()}
       {requiredPrompt.renderDialog()}
     </div>
     {bulkDialog}

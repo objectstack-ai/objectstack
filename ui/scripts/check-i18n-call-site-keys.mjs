@@ -1452,6 +1452,8 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   'packages/i18n/src/namespaces/calendar-subscription/': Object.freeze(['packages/app-shell/src/views/']),
   // `grid.import.*`, read under `ImportWizard`'s own namespace frame.
   'packages/i18n/src/namespaces/grid-import/': Object.freeze(['packages/plugin-grid/src/']),
+  // `grid.range.*`, with an English default at each call until the grid has fetched it.
+  'packages/i18n/src/namespaces/grid-range/': Object.freeze(['packages/plugin-grid/src/']),
   // objectstack#43743: `linkedAccounts.*`, `connectorConnections.*` and `publicFormsSetup.*`, each
   // read by one page, which renders under app-shell's `I18nNamespaceGate`. In
   // `views/setup/` those are `ConnectorConnectionsPage.tsx` and

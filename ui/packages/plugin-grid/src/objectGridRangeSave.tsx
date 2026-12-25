@@ -35,11 +35,11 @@ import {
 import { captureUpdateUndoData, declaredUserMessage } from '@object-ui/core';
 import { notifyDataChanged } from '@object-ui/react';
 import { collectRequiredWhenPromptFields, requiredWhenPromptAsksOn, requiredWhenPromptReads } from '@object-ui/fields';
+import { useGridRangeNamespace } from '@object-ui/i18n/namespaces/grid-range';
+import { useGridRangeTranslation } from './objectGridTranslations';
 import type { CellUndoStack, RangeSaveUndo } from './objectGridCellUndo';
 import { isStateMachineField } from './objectGridStateConfirm';
 import { rowVersionOf } from './objectGridRowVersion';
-
-type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /** The most reasons one message lists; the cells carry the rest. */
 const REASONS_SAID = 3;
@@ -124,17 +124,24 @@ async function updateOneByOne(dataSource: DataSource, resource: string, records:
   return outcomes;
 }
 
+/** Fetches the words of a range write in the page's language, and draws nothing. */
+function GridRangeStrings(): null {
+  useGridRangeNamespace();
+  return null;
+}
+
 /**
  * The range write a grid hands its table, and the question it renders once.
  * `bind` gives it what this render holds; the grid calls it where its helpers
  * are in scope, which is after the renders that return early.
  */
-export function useGridRangeSave(t: Translate): {
+export function useGridRangeSave(): {
   bind: (inputs: GridRangeSaveInputs) => void;
   saveRange: (write: GridRangeWrite) => Promise<GridRangeRefusal[] | null>;
   undoRange: (entry: RangeSaveUndo) => Promise<void>;
   renderDialog: () => React.ReactNode;
 } {
+  const { t } = useGridRangeTranslation();
   const latest = React.useRef<GridRangeSaveInputs>(null!);
   const bind = (inputs: GridRangeSaveInputs) => { latest.current = inputs; };
 
@@ -314,22 +321,25 @@ export function useGridRangeSave(t: Translate): {
   };
 
   const renderDialog = (): React.ReactNode => (
-    <AlertDialog open={move !== null} onOpenChange={(open) => { if (!open) answer(false); }}>
-      <AlertDialogContent onCloseAutoFocus={(e) => e.preventDefault()}>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t('grid.range.stateTitle', { fields: move?.fields ?? '', count: move?.count ?? 0 })}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {move?.to != null
-              ? t('grid.range.stateTo', { fields: move.fields, to: move.to })
-              : t('grid.range.stateEach', { fields: move?.fields ?? '' })}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t('grid.stateChange.cancel')}</AlertDialogCancel>
-          <AlertDialogAction onClick={() => answer(true)}>{t('grid.stateChange.confirm')}</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <>
+      <GridRangeStrings />
+      <AlertDialog open={move !== null} onOpenChange={(open) => { if (!open) answer(false); }}>
+        <AlertDialogContent onCloseAutoFocus={(e) => e.preventDefault()}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('grid.range.stateTitle', { fields: move?.fields ?? '', count: move?.count ?? 0 })}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {move?.to != null
+                ? t('grid.range.stateTo', { fields: move.fields, to: move.to })
+                : t('grid.range.stateEach', { fields: move?.fields ?? '' })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('grid.stateChange.cancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => answer(true)}>{t('grid.stateChange.confirm')}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 
   return { bind, saveRange, undoRange, renderDialog };
