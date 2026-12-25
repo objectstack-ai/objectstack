@@ -161,6 +161,11 @@ export * from './utils/internal-write-response.js';
 // that `@objectstack/metadata-protocol`'s atomic `batchData` also uses.
 export * from './utils/migration-journal.js';
 
+// Export the door for a save that is stored whole or not at all (ADR-0119 D4),
+// which `@objectstack/rest` and `@objectstack/metadata-protocol` both open and
+// `@objectstack/objectql` stands behind.
+export * from './utils/save-unit.js';
+
 // Export the advisory-hit aggregation scope (#13889) — the seam between the
 // evaluator that PRODUCES an advisory hit (`@objectstack/objectql`) and the
 // machine load path that REPORTS a run's worth of them as one summary

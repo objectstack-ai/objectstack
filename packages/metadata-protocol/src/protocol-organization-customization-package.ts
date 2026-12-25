@@ -166,7 +166,8 @@ async function ensureOnce(
 
 /**
  * THE TYPE GATE (merge question 18): the organization customization package
- * takes positions, permission sets and views, and no other type. `null` unless
+ * takes positions, permission sets, views and object extensions, and no other
+ * type. `null` unless
  * `request.packageId` is the INSTALLED package (the id AND the namespace,
  * read off the registry: a package under the id with another namespace is an
  * author's and takes any type) and the type is not one it takes; else the

@@ -465,7 +465,14 @@ export const zhHant: PlatformTranslationData = {
         cloudflare_models: { label: '更多模型', help: '此提供者的其他模型 ID，每行一個。上方的模型排在最前。' },
         siliconflow_models: { label: '更多模型', help: '此提供者的其他模型 ID，每行一個。上方的模型排在最前。' },
         openrouter_models: { label: '更多模型', help: '此提供者的其他模型 ID，每行一個。上方的模型排在最前。' },
-        structured_output_provider: { label: '提供者', help: '一個已開啟的提供者。留空則使用預設提供者。' },
+        structured_output_provider: {
+          label: '提供者',
+          help: '一個已開啟的提供者。留空則使用預設提供者。',
+          options: {
+            dashscope: '阿里通义 DashScope (OpenAI-compatible)',
+            siliconflow: '硅基流动 SiliconFlow (OpenAI-compatible)',
+          },
+        },
         structured_output_model: { label: '模型', help: '該提供者的模型之一。留空則使用其第一個模型。' },
         embedder_provider: {
           label: '提供者',

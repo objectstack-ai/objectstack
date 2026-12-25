@@ -40,7 +40,7 @@ export interface ConditionField {
   referenceTo?: string;
   displayField?: string;
   idField?: string;
-  /** Listed but not choosable anew (a sort the list keeps only because it is in use). */
+  /** Named but not choosable anew: a sort kept only because it is in use, a computed field in the filter. */
   disabled?: boolean;
   /**
    * Set on a field of a related record, whose `value` is the path

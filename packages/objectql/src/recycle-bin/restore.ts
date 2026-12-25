@@ -810,7 +810,7 @@ async function writeBack(
         // stripped as a caller forgery under the caller's context. ⛔ Not
         // `isSystem`, and ⛔ not the `__referentialFieldClear` context marker.
         // The undo below is the same kind of write and carries the same channel.
-        const relink: ReferentialClearOption = { object: ref.object, id: ref.id, field: ref.field };
+        const relink: ReferentialClearOption = { kind: 'relink', object: ref.object, id: ref.id, field: ref.field };
         await this.update(ref.object, { id: ref.id, [ref.field]: next }, { context: writeContext, [REFERENTIAL_CLEAR_OPTION]: relink });
         // Through `engine.update`, so the re-link publishes `data.record.updated`
         // when it lands, and its undo publishes one more: a restore that fails
