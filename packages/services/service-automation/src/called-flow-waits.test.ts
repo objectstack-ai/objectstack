@@ -224,6 +224,31 @@ async function start(name: string, inner = 'inner') {
 }
 
 describe('a calling flow waits for the flow it called', () => {
+    it('that another resume takes just before its own does: refused, and told to read the calling run again', async () => {
+        const runs = await start('outer');
+        const release = holdWork();
+        const find = b.ql.find.bind(b.ql);
+        let reads = 0;
+        let first: Promise<{ status?: string }> | undefined;
+        vi.spyOn(b.ql, 'find').mockImplementation((async (object: string, query: any, ...rest: any[]) => {
+            // The calling run's resume reads the called run twice before that run's own resume does.
+            if (object === TABLE && query?.where?.id === runs.inner && ++reads === 3) {
+                first = a.engine.resume(runs.inner, note);
+                await working();
+            }
+            return (find as any)(object, query, ...rest);
+        }) as never);
+        expect(await b.engine.resume(runs.outer, note)).toMatchObject({
+            success: false,
+            code: 'RESUME_IN_PROGRESS',
+            error: expect.stringMatching(/another resume has just taken .* read run '.*' again before resuming it$/),
+        });
+        release();
+        expect((await first)?.status).toBe('paused');
+        expect(trail).toEqual(['work', 'sign']);
+        expect(await pausedAt(a, runs.outer)).toBe('call');
+    });
+
     it.each([
         ['the called run was resumed through the calling run', 'outer'],
         ['the called run was resumed by its own id', 'inner'],

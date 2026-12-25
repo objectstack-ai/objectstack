@@ -2039,7 +2039,7 @@ export async function resumeInternal(
                 }
                 // Gone between the read above and the called run's own: another
                 // resume took it, and it is going on or has just ended. Not
-                // this run's end, and a retry reads which.
+                // this run's end, and a read of the run tells which.
                 if (foundNoSuspension.has(childRes)) {
                     delegatedRunId = undefined;
                     return {
@@ -2047,7 +2047,7 @@ export async function resumeInternal(
                         code: 'RESUME_IN_PROGRESS',
                         error:
                             `Run '${runId}' is waiting on run '${childRunId}', which another resume has just taken — ` +
-                            `nothing was changed. Retry once run '${childRunId}' has parked again or ended`,
+                            `nothing was changed. That resume carries run '${childRunId}' on: read run '${runId}' again before resuming it`,
                         durationMs: Date.now() - run.startTime,
                     };
                 }

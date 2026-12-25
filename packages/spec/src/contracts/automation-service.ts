@@ -686,7 +686,8 @@ export interface AutomationResult {
      *    1. A concurrent resume of this run, or of the called run its signal
      *       was handed down to, is already running; this duplicate was refused
      *       so side effects cannot run twice. The other resume is doing the
-     *       work, so callers should treat it as benign.
+     *       work, so callers should treat it as benign, and read the run again
+     *       before resuming it.
      *    2. The run waits at a `subflow` node for a run it called, which has no
      *       pause to read and is not known to have ended: it is being resumed,
      *       or its history has no end for it. The caller sends the resume again
@@ -1011,6 +1012,8 @@ export interface ResumeSignal {
      *
      * Not taken where the run waits for a called run or a `map` item that
      * ended without a result: the run goes on with its own values.
+     * Not taken either where a restored pause holds the result which that run
+     * or item handed over: the run goes on with that result.
      */
     output?: Record<string, unknown>;
     /**
@@ -1026,6 +1029,8 @@ export interface ResumeSignal {
      *
      * Not taken where the run waits for a called run or a `map` item that
      * ended without a result: the run follows the way its own values lead.
+     * Not taken either where a restored pause holds the result which that run
+     * or item handed over: the run follows the way that result leads.
      */
     branchLabel?: string;
     /**
@@ -1036,6 +1041,8 @@ export interface ResumeSignal {
      *
      * Not taken where the run waits for a called run or a `map` item that
      * ended without a result: the run goes on with its own values.
+     * Not taken either where a restored pause holds the result which that run
+     * or item handed over: the run goes on with that result.
      */
     variables?: Record<string, unknown>;
     /**
