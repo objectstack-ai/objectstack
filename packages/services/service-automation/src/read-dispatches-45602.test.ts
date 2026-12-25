@@ -15,16 +15,15 @@ function testLogger() {
     return { logger, warn };
 }
 
-/** A ledger table that answers only a read by primary key; every query's keys are kept. */
+/** A ledger table that answers equality and `$in`; every query's keys are kept. */
 function ledger(rows: Array<Record<string, unknown>>) {
     const reads: string[][] = [];
     const engine: FlowDispatchStoreEngine = {
         async find(_table, options) {
-            const id = (options?.where as { id?: unknown } | undefined)?.id;
-            const ids = typeof id === 'string' ? [id] : (id as { $in?: string[] } | undefined)?.$in;
-            if (!Array.isArray(ids)) throw new Error(`unsupported where ${JSON.stringify(options?.where)}`);
-            reads.push(ids);
-            const found = rows.filter((row) => ids.includes(String(row.id)));
+            const where = (options?.where ?? {}) as Record<string, unknown>;
+            const wanted = (value: unknown) => (value as { $in?: unknown[] } | null)?.$in ?? [value];
+            reads.push(wanted(where.id).map(String));
+            const found = rows.filter((row) => Object.entries(where).every(([field, value]) => wanted(value).includes(row[field])));
             return typeof options?.limit === 'number' ? found.slice(0, options.limit) : found;
         },
         async insert() { throw new Error('a read writes nothing'); },
