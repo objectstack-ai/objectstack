@@ -15,7 +15,7 @@ function testLogger() {
     return { logger, warn };
 }
 
-/** A ledger table that answers equality and `$in`; every query's keys are kept. */
+/** A ledger table that answers equality and `$in` and refuses a combinator; every query's keys are kept. */
 function ledger(rows: Array<Record<string, unknown>>) {
     const reads: string[][] = [];
     const engine: FlowDispatchStoreEngine = {
@@ -23,7 +23,10 @@ function ledger(rows: Array<Record<string, unknown>>) {
             const where = (options?.where ?? {}) as Record<string, unknown>;
             const wanted = (value: unknown) => (value as { $in?: unknown[] } | null)?.$in ?? [value];
             reads.push(wanted(where.id).map(String));
-            const found = rows.filter((row) => Object.entries(where).every(([field, value]) => wanted(value).includes(row[field])));
+            const found = rows.filter((row) => Object.entries(where).every(([field, value]) => {
+                if (field.startsWith('$')) throw new Error(`this ledger does not implement ${field}`);
+                return wanted(value).includes(row[field]);
+            }));
             return typeof options?.limit === 'number' ? found.slice(0, options.limit) : found;
         },
         async insert() { throw new Error('a read writes nothing'); },
