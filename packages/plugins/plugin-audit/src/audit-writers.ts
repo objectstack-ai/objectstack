@@ -1700,8 +1700,9 @@ function auditWriteFailureLine(f: {
   const once =
     `Every later audited write of '${f.object}' that \`${f.refusedTable}\` refuses with this same code loses ` +
     `its \`${f.refusedTable}\` row the same way. This line is printed ONCE per audited object, refused table, ` +
-    'error code and set of lost rows: the same fault on another audited object prints its own line, and so does ' +
-    'a different code, or the same code with other rows lost. Raise the log level to `debug` to see every repeat. ';
+    'error code and set of lost rows it names: the same fault on another audited object prints its own line, and ' +
+    'so does a different code, or the same code with other rows named as lost. Raise the log level to `debug` ' +
+    'to see every repeat. ';
   const fix =
     f.missingTable !== undefined
       ? `Fix: \`${f.missingTable}\` does not exist on the connection this write reached, and this line cannot ` +
