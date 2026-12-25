@@ -230,6 +230,34 @@ for (const cell of CELLS) {
         expect(errors.filter((line) => line.includes('is NOT stored'))).toHaveLength(undone ? 3 : 0);
       });
 
+      // MySQL undoes the whole transaction of a deadlock's victim, savepoints
+      // included, so a hook that catches the deadlock cannot save the write.
+      it.skipIf(cell.label !== 'MySQL')('a hook that catches a deadlock does cost the write, and nothing of it is stored', async () => {
+        const engine = await newEngine();
+        for (const id of ['one', 'two']) await driver.create(NOTE, { id, title: id });
+        const touch = (ctx: any, id: string) => ctx.api.object(NOTE).update({ title: `${id} by the hook` }, { where: { id } });
+        engine.registerHook('beforeInsert', (ctx: any) => note(ctx, 'before the deadlock'), { object: ITEM, packageId: PACKAGE });
+        let met: unknown;
+        ask(engine, 'afterInsert', async (ctx) => {
+          await touch(ctx, 'one');
+          // The other side writes more rows, so MySQL picks this one as the victim.
+          const side = await other.beginTransaction();
+          for (let i = 0; i < 40; i++) await other.create(PLAIN, { title: `heavy ${i}` }, { transaction: side } as never);
+          await other.update(NOTE, 'two', { title: 'two by the other' }, { transaction: side } as never);
+          const waits = other.update(NOTE, 'one', { title: 'one by the other' }, { transaction: side } as never);
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          met = await touch(ctx, 'two').then(() => undefined, (error: unknown) => error);
+          await waits;
+          await other.commit(side);
+          await note(ctx, 'after the deadlock').catch(() => {});
+        });
+        await expect(engine.insert(ITEM, { title: 'x' })).rejects.toThrow();
+        expect(met).toBeDefined();
+        expect(await titles(driver, ITEM)).toEqual([]);
+        expect(await titles(driver, NOTE)).toEqual(['one by the other', 'two by the other']);
+        expect(errors.filter((line) => line.includes('is NOT stored'))).toEqual([]);
+      });
+
       it('writes a hook makes at once, each with hooks of its own, all belong to the transaction', async () => {
         const engine = await newEngine();
         let fail = false;

@@ -53,6 +53,13 @@ const WRITE_EVENTS = [
  */
 export type OwnWriteUnit = false | 'abort' | 'required';
 
+/**
+ * The driver's mark on the error of a savepoint it rolled back because the body
+ * had caught a refused statement: `SAVEPOINT_UNDONE` in `@objectstack/driver-sql`,
+ * by its registered name, because the engine imports no driver.
+ */
+const SAVEPOINT_UNDONE: unique symbol = Symbol.for('objectstack.driver.savepointUndone');
+
 /** The unit entry as the engine's ambient store holds it, with this module's one mark. */
 interface MarkedUnit { transaction?: unknown; hookSavepoints?: boolean }
 
@@ -140,7 +147,9 @@ export function markHookSavepoints(txStore: Pick<UnitHost['txStore'], 'getStore'
  * mark on, so a write the body makes has its hooks in savepoints too.
  *
  * A body that threw is thrown on. One that returned after catching a statement
- * the database refused has its savepoint rolled back, and the write goes on.
+ * the database refused has its savepoint rolled back, the driver says so with
+ * its mark, and the write goes on. Any other error ends the write: without the
+ * mark nothing says that the transaction is still there.
  */
 export async function runHandlerInUnit(
   host: Pick<UnitHost, 'facade' | 'logger' | 'txStore'>,
@@ -158,7 +167,7 @@ export async function runHandlerInUnit(
       returned = true;
     });
   } catch (error) {
-    if (!returned) throw error;
+    if (!returned || (error as { [SAVEPOINT_UNDONE]?: unknown } | null | undefined)?.[SAVEPOINT_UNDONE] !== true) throw error;
     host.logger.error(
       '[hook] A hook caught a statement the database refused and let the write go on, so what the hook itself wrote '
         + 'was undone and is NOT stored. The write is stored and will look complete. Fix the refused statement, or run '

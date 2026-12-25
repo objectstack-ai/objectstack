@@ -17,6 +17,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Knex } from 'knex';
 import { SqlDriver } from './sql-driver.js';
+import { SAVEPOINT_UNDONE } from './sql-driver-savepoint-turns.js';
 import { DIALECT_CELLS, LIVE_CELL_TIMEOUT_MS, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os44854_rows';
@@ -61,7 +62,7 @@ for (const cell of DIALECT_CELLS) {
         await insert('after');
         await driver.commit(trx);
         expect(inBody).toBeDefined();
-        if (abortsOnRefusal) expect(outcome).toMatchObject({ code: '23505' });
+        if (abortsOnRefusal) expect(outcome).toMatchObject({ code: '23505', [SAVEPOINT_UNDONE]: true });
         else expect(outcome).toBeUndefined();
         expect(await ids()).toEqual(abortsOnRefusal ? ['after', 'before'] : ['after', 'before', 'mine']);
       });
@@ -91,6 +92,28 @@ for (const cell of DIALECT_CELLS) {
         await trx.transaction(async (sp) => {
           await insert('mine', sp);
           await caught(Promise.reject(new Error('the body\'s own')));
+        });
+        await driver.commit(trx);
+        expect(await ids()).toEqual(['mine']);
+      });
+
+      it('CONTROL a body that throws ends in its own error, without the mark', async () => {
+        const outcome = await caught(trx.transaction(async (sp) => { await insert('taken again', sp); }));
+        await driver.rollback(trx);
+        expect(outcome).toBeDefined();
+        expect((outcome as { [SAVEPOINT_UNDONE]?: unknown })[SAVEPOINT_UNDONE]).toBeUndefined();
+      });
+
+      // `EPIPE` has the five characters of an SQLSTATE. A failed socket undoes nothing.
+      it('CONTROL a statement the connection failed under is no refusal', async () => {
+        const failed = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+        await trx.transaction(async (sp) => {
+          await insert('mine', sp);
+          const client = sp.client as unknown as { _query: (...args: unknown[]) => Promise<unknown> };
+          const send = client._query;
+          client._query = () => Promise.reject(failed);
+          expect(await caught(insert('never sent', sp))).toBeDefined();
+          client._query = send;
         });
         await driver.commit(trx);
         expect(await ids()).toEqual(['mine']);

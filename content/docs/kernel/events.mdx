@@ -133,6 +133,8 @@ if (engine.canRequireTransaction?.('order')) {
 
 The record and what the hook writes through `ctx.api` are stored together, no other connection sees one without the other, and a throw stores neither. The option is accepted on the six insert, update and delete events and refused on any other. A write inside a transaction that is already open joins it.
 
+On the in-memory driver `canRequireTransaction` answers `true` too, but nothing there is hidden from other readers before the end.
+
 The transaction covers the default datasource alone. Where none can cover the write, the write is refused with `ERR_TRANSACTION_UNSUPPORTED`, so ask `canRequireTransaction` first. In a transaction opened for this option every hook of the write runs in a savepoint, which costs two statements per hook and record on a SQL database. A write that joins a transaction already open takes none.
 
 ### Ordering
