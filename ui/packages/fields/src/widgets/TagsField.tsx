@@ -7,6 +7,7 @@ import { useFieldTranslation } from './useFieldTranslation.js';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { isImeKey } from './imeKey.js';
 import { InCellOptionList } from './InCellOptionList.js';
+import { inCellSearchProps } from './inCellSearchProps.js';
 
 /**
  * The box. Below `sm` every line of it is 44 px high (the tags and the draft
@@ -102,7 +103,7 @@ export function TagsField({ value, onChange, field, readonly, className, error, 
         onPick={(v) => (tags.includes(v) ? removeTag(v) : onChange([...tags, v]))}
         onAdd={addTag}
         placeholder={field?.placeholder || t('fields.tags.placeholder')}
-        inputProps={{ id: domProps.id, 'aria-describedby': domProps['aria-describedby'], 'aria-invalid': !!error }}
+        inputProps={inCellSearchProps(domProps, error)}
       />
     );
   }
