@@ -1,0 +1,618 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0153] One test read of a connector source
+ * (`IAutomationService.trialConnectorSource`), asked before a mapping's
+ * `connectorSource` is saved. A block written by hand goes wrong in silence: a
+ * paged list with no `paging` copies its first page and says `completed`, and a
+ * change parameter the source does not know reads everything every time. So the
+ * first page is read, and the way to the second is not guessed but tried.
+ *
+ * It resolves the connector (`readableConnectorAction`) and reads its pages
+ * (`readConnectorPages`) with the pull's own code, so what a test finds is what
+ * the pull does. What it does not do:
+ *
+ * - **It sends reads only.** `rest` is called with `GET`, an `openapi` action
+ *   must declare `effect: 'read'`. A pull does not ask, because its mapping was
+ *   reviewed; this input was typed a moment ago.
+ * - **It writes nothing** but one log line, which names who asked for what and
+ *   never a value: no record, no `sys_sync_run` row, no read position, no lease.
+ * - **It calls the source at most {@link MAX_CALLS} times**, waits
+ *   {@link TRIAL_WAIT_MS} in all, and answers at most {@link SAMPLE_RECORDS}
+ *   records. The connector may send one call again after a `429`, a `5xx` or a
+ *   network failure, as it does for a pull.
+ *
+ * The wait cannot end the request behind it (a connector handler takes no
+ * signal), so a test that timed out keeps its person's place on that connector
+ * until the request settles: a second one is refused rather than sent beside it.
+ */
+
+import type { ConnectorSourceTrialInput, Logger } from '@objectstack/spec/contracts';
+import type { ConnectorSourceTrialReport } from '@objectstack/spec/api';
+import { judgeConnectorInput, findConnectorActionInputSchema } from './connector-input-schema.js';
+import {
+    atPath,
+    connectorPagingOf,
+    isBlankValue,
+    isPlainObject,
+    readConnectorPages,
+    type ConnectorPageReadInit,
+    type ConnectorPaging,
+} from './connector-page-read.js';
+import { declaredOutputSchema, readableConnectorAction, type ConnectorPullDeps } from './connector-pull.js';
+import type { ConnectorPullRefusalReason } from './pull-refusal.js';
+import { declaredRecordFields } from './source-drift.js';
+
+/** The most calls one test makes: the first page, and the second or the change parameter. */
+export const MAX_CALLS = 2;
+/** How long one test waits for the source, over all its calls. */
+export const TRIAL_WAIT_MS = 30_000;
+/** The most records an answer carries. */
+export const SAMPLE_RECORDS = 20;
+/** The longest text of one value in the sample. */
+export const SAMPLE_TEXT = 200;
+/** The most fields and lists an answer names. */
+const MAX_FIELDS = 200;
+const MAX_LISTS = 5;
+/** How deep below the answer's body a list of records, or a paging marker, is looked for. */
+const LOOK_DEPTH = 4;
+
+type Rec = Record<string, unknown>;
+type Report = ConnectorSourceTrialReport;
+type Field = Report['fields'][number];
+type FieldType = Field['type'];
+type Paging = Report['paging'];
+type Followed = Extract<ConnectorPaging, { param: string }>;
+
+export type SourceTrialRefusalReason =
+    | ConnectorPullRefusalReason
+    /** The action is not declared a read, so it is not sent. */
+    | 'action_not_read'
+    /** The same person's earlier test of the connector is still waiting for the source. */
+    | 'trial_running';
+
+/** A test that was not sent. `code` + `status` are the ADR-0112 pair, `reason` what a caller branches on. */
+export class SourceTrialError extends Error {
+    constructor(readonly code: string, readonly status: number, readonly reason: SourceTrialRefusalReason, message: string) {
+        super(message);
+        this.name = 'SourceTrialError';
+    }
+}
+
+/** Ends the test with what is known: the source was asked. */
+class TrialEnd extends Error {
+    constructor(readonly outcome: Report['outcome'], readonly sourceStatus?: number) {
+        super(outcome);
+    }
+}
+
+export interface SourceTrialDeps extends Pick<ConnectorPullDeps, 'registry' | 'providerOf'> {
+    logger: Pick<Logger, 'info' | 'warn' | 'debug' | 'error'>;
+    /** {@link TRIAL_WAIT_MS}, for a test. */
+    waitMs?: number;
+}
+
+const refuse = (code: string, status: number, reason: SourceTrialRefusalReason, message: string): never => {
+    throw new SourceTrialError(code, status, reason, message);
+};
+
+// ── what the first answer holds ─────────────────────────────────────────────
+
+/** The lists of records under the action's result, likeliest first: the shallowest, then the longest. */
+function listsIn(result: Rec): Report['lists'] {
+    const found: Array<{ path: string; records: number; depth: number }> = [];
+    const look = (value: unknown, path: string, depth: number): void => {
+        if (Array.isArray(value)) {
+            if (value.every(isPlainObject)) found.push({ path, records: value.length, depth });
+            return;
+        }
+        if (!isPlainObject(value) || depth >= LOOK_DEPTH) return;
+        // A dot path cannot name a key that holds a dot.
+        for (const [key, inner] of Object.entries(value)) if (!key.includes('.')) look(inner, `${path}.${key}`, depth + 1);
+    };
+    look(result.body, 'body', 0);
+    return found
+        .sort((a, b) => Number(b.records > 0) - Number(a.records > 0) || a.depth - b.depth || b.records - a.records)
+        .slice(0, MAX_LISTS)
+        .map(({ path, records }) => ({ path, records }));
+}
+
+const HAS_ZONE = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+/** The instant a date and time names; one with no zone reads as UTC, on both sides of every comparison here. */
+function instantOf(value: unknown): number | undefined {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value)) return undefined;
+    const at = Date.parse(HAS_ZONE.test(value) ? value : `${value.replace(' ', 'T')}Z`);
+    return Number.isNaN(at) ? undefined : at;
+}
+
+function typeOf(value: unknown): FieldType {
+    if (Array.isArray(value)) return 'list';
+    if (typeof value === 'number') return Number.isInteger(value) ? 'integer' : 'number';
+    if (typeof value === 'boolean') return 'boolean';
+    if (typeof value !== 'string') return 'object';
+    if (instantOf(value) !== undefined) return 'datetime';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value))) return 'date';
+    return /^\/Date\(-?\d+(?:[+-]\d{4})?\)\/$/.test(value) ? 'odata_date' : 'text';
+}
+
+function typeOfAll(values: readonly unknown[]): FieldType {
+    const types = new Set(values.map(typeOf));
+    if (types.size === 0) return 'unknown';
+    // One value that is not one value decides: it is the one a sync refuses.
+    for (const type of ['object', 'list', 'odata_date'] as const) if (types.has(type)) return type;
+    if (types.size === 1) return [...types][0];
+    return [...types].every((t) => t === 'integer' || t === 'number') ? 'number' : 'mixed';
+}
+
+/** An OpenAPI property's type, in the words above. */
+function typeDeclared(schema: unknown): FieldType {
+    if (!isPlainObject(schema)) return 'unknown';
+    const type = Array.isArray(schema.type) ? schema.type.find((t) => t !== 'null') : schema.type;
+    if (type === 'string') return schema.format === 'date-time' ? 'datetime' : schema.format === 'date' ? 'date' : 'text';
+    if (type === 'array') return 'list';
+    return type === 'integer' || type === 'number' || type === 'boolean' || type === 'object' ? type : 'unknown';
+}
+
+/** The declared properties of a record at `recordsPath`, where `declaredRecordFields` could read them. */
+function declaredProperties(outputSchema: unknown, recordsPath: string): Rec | undefined {
+    if (declaredRecordFields(outputSchema, recordsPath) === undefined) return undefined;
+    let at: any = outputSchema;
+    for (const segment of recordsPath.split('.').slice(1)) at = at.properties[segment];
+    return at.items.properties as Rec;
+}
+
+const filledIn = (records: readonly Rec[], key: string): unknown[] => records.map((r) => r[key]).filter((v) => !isBlankValue(v));
+
+function fieldsOf(records: readonly Rec[], declared: Rec | undefined): Field[] {
+    const fields: Field[] = [];
+    const names = new Set(records.flatMap((r) => Object.keys(r)));
+    for (const name of names) {
+        const values = filledIn(records, name);
+        const type = values.length === 0 && declared && Object.prototype.hasOwnProperty.call(declared, name) ? typeDeclared(declared[name]) : typeOfAll(values);
+        const problem: Field['problem'] = declared && !Object.prototype.hasOwnProperty.call(declared, name) ? 'undeclared'
+            : type === 'object' || type === 'list' || type === 'odata_date' ? type
+                : values.some((v) => Number.isInteger(v) && !Number.isSafeInteger(v)) ? 'inexact' : undefined;
+        fields.push({ name, type, filled: values.length, ...(problem ? { problem } : {}) });
+        const inside = type === 'object' ? values.filter(isPlainObject) : [];
+        for (const key of new Set(inside.flatMap((v) => Object.keys(v)))) {
+            const inner = filledIn(inside, key);
+            fields.push({ name: key, parent: name, type: typeOfAll(inner), filled: inner.length, problem: 'nested' });
+        }
+    }
+    for (const [name, schema] of Object.entries(declared ?? {})) {
+        if (names.has(name)) continue;
+        const type = typeDeclared(schema);
+        fields.push({ name, type, filled: 0, ...(type === 'object' || type === 'list' ? { problem: type } : {}) });
+    }
+    return fields;
+}
+
+const cut = (text: string): string => (text.length > SAMPLE_TEXT ? `${text.slice(0, SAMPLE_TEXT)}…` : text);
+
+function sampleOf(records: readonly Rec[], fields: readonly Field[]): Report['sample'] {
+    const names = fields.filter((f) => f.parent === undefined).map((f) => f.name);
+    return records.slice(0, SAMPLE_RECORDS).map((record) => Object.fromEntries(names
+        .filter((name) => Object.prototype.hasOwnProperty.call(record, name))
+        .map((name) => {
+            const value = record[name];
+            if (value === null || value === undefined) return [name, null];
+            if (typeof value === 'number' || typeof value === 'boolean') return [name, value];
+            return [name, cut(typeof value === 'string' ? value : JSON.stringify(value))];
+        })));
+}
+
+/** The fields a sync could key on, or read a change time from: whole, copyable, and filled in every record. */
+const everywhere = (fields: readonly Field[], records: number): Field[] =>
+    fields.filter((f) => f.parent === undefined && f.problem === undefined && records > 0 && f.filled === records);
+
+function keysOf(records: readonly Rec[], fields: readonly Field[]): string[] {
+    const unique = everywhere(fields, records.length)
+        .filter((f) => f.type === 'text' || f.type === 'integer')
+        .filter((f) => records.every((r) => !/\s/.test(String(r[f.name])) && String(r[f.name]).length <= SAMPLE_TEXT))
+        .filter((f) => new Set(records.map((r) => String(r[f.name]))).size === records.length)
+        .map((f) => f.name);
+    const rank = (name: string): number => (/^(id|uuid|guid)$/i.test(name) ? 0
+        : /(?:^|_)(id|uuid|guid|key|code|number|no)$/i.test(name) || /[a-z](Id|ID|Key|Code|Number|No)$/.test(name) ? 1 : 2);
+    return unique.sort((a, b) => rank(a) - rank(b));
+}
+
+function changeTimesOf(records: readonly Rec[], fields: readonly Field[]): Report['changeTimes'] {
+    const rank = (name: string): number => (/updat|modif|chang/i.test(name) ? 0 : /last|sync|time/i.test(name) ? 1 : 2);
+    return everywhere(fields, records.length)
+        .filter((f) => f.type === 'datetime')
+        .sort((a, b) => rank(a.name) - rank(b.name))
+        .map(({ name }) => {
+            // The test needs a time with a record before it (an ignored parameter
+            // sends that one) and one after it (a parameter that asks for equality does not).
+            const times = [...new Set(records.map((r) => instantOf(r[name])!))].sort((a, b) => a - b);
+            return times.length < 3 ? { field: name } : { field: name, testFrom: new Date(times[times.length - 2]).toISOString() };
+        });
+}
+
+// ── how the source pages ────────────────────────────────────────────────────
+
+/** A value of the first answer outside its records: where it is, its key, and the key in one spelling. */
+interface Mark {
+    path: string;
+    key: string;
+    named: string;
+    value: unknown;
+    /** Whether a dot path can name it. */
+    reachable: boolean;
+}
+
+const spelling = (key: string): string => key.toLowerCase().replace(/^@odata\./, '').replace(/[^a-z0-9]/g, '');
+
+function marksIn(result: Rec): Mark[] {
+    const marks: Mark[] = [];
+    const look = (value: unknown, path: string, parent: string, reachable: boolean, depth: number): void => {
+        if (!isPlainObject(value) || depth > LOOK_DEPTH) return;
+        for (const [key, inner] of Object.entries(value)) {
+            const at = `${path}.${key}`;
+            const named = spelling(key);
+            const can = reachable && !key.includes('.');
+            if (isPlainObject(inner)) look(inner, at, named, can, depth + 1);
+            // `paging.next`, `cursors.after`: the parent says what it is.
+            else if (!Array.isArray(inner)) marks.push({ path: at, key, named: /^(next|after)$/.test(named) && /cursor/.test(parent) ? 'nextcursor' : named, value: inner, reachable: can });
+        }
+    };
+    look(result.body, 'body', '', true, 0);
+    return marks;
+}
+
+const isLink = (value: unknown): value is string => typeof value === 'string' && (/^https?:\/\//i.test(value) || value.startsWith('/'));
+
+/** The query parameter a next cursor found under `mark` is usually sent back as, first guess first. */
+function cursorParams(mark: Mark): string[] {
+    const snake = mark.key.includes('_');
+    if (mark.named === 'offset') return ['offset'];
+    if (mark.named === 'nextpagetoken') return [snake ? 'page_token' : 'pageToken'];
+    if (/token$|^scrollid$/.test(mark.named)) return [mark.key, mark.key.replace(/^next_?/i, '').replace(/^./, (c) => c.toLowerCase())];
+    if (mark.named === 'endcursor') return ['after', 'cursor'];
+    return ['cursor', 'after', 'starting_after'];
+}
+
+const PAGE_PARAMS = ['page', 'page_number', 'pageNumber', 'page_no', 'pageNo', 'page_num', 'pageNum', 'p'];
+const OFFSET_PARAMS = ['offset', 'skip', '$skip', 'start', 'startAt', 'start_at', 'startIndex'];
+
+/**
+ * How the first answer says the source pages: a convention to try, or a
+ * verdict that needs no second call. `declared` are the query parameters an
+ * `openapi` operation declares; one it does not declare is refused before it is
+ * sent, so it is not tried. An answer that says nothing is tried by `page`,
+ * the commonest convention, on a connector that can be sent any parameter.
+ *
+ * An answer that says it is everything (`complete`) still carries the
+ * convention it suggests: a source grows, and a pull that asks for its second
+ * page by a wrong parameter is refused, while one that asks for none reads the
+ * first page and marks the rest deleted.
+ */
+function lookForPaging(result: Rec, records: number, declared: ReadonlySet<string> | undefined): { try: Followed } | Paging {
+    const marks = marksIn(result);
+    const value = (...names: string[]): Mark | undefined => marks.find((m) => names.includes(m.named));
+    const more = marks.find((m) => /^(has)?(more|next)(page|items|records)?$/.test(m.named) && typeof m.value === 'boolean');
+    const total = value('total', 'totalcount', 'totalrecords', 'totalelements', 'totalsize', 'totalitems');
+    const last = value('totalpages', 'pages', 'pagecount', 'lastpage');
+    const link = marks.find((m) => /^(next|nextlink|nextpage|nextpageurl|nexturl|nextrecordsurl)$/.test(m.named) && isLink(m.value));
+    const saysEnd = more ? more.value === false
+        : (typeof total?.value === 'number' && total.value <= records)
+            || (typeof last?.value === 'number' && last.value <= 1)
+            || marks.some((m) => m.named.startsWith('next') && isBlankValue(m.value))
+            || marks.some((m) => m.key.startsWith('@odata.'));
+    const convention = conventionIn(marks, { more, last, link }, records, declared);
+    if (link || !saysEnd) return convention;
+    return 'try' in convention ? { state: 'complete', ...convention.try } : convention.state === 'zero_based' ? convention : { state: 'complete' };
+}
+
+function conventionIn(
+    marks: readonly Mark[],
+    said: { more: Mark | undefined; last: Mark | undefined; link: Mark | undefined },
+    records: number,
+    declared: ReadonlySet<string> | undefined,
+): { try: Followed } | Paging {
+    const { more, last, link } = said;
+    const sendable = (names: readonly string[]): string | undefined => names.find((name) => !declared || declared.has(name));
+    const value = (...names: string[]): Mark | undefined => marks.find((m) => names.includes(m.named));
+
+    const cursor = marks.find((m) => m.reachable && !isLink(m.value) && (isBlankValue(m.value) || typeof m.value === 'string' || typeof m.value === 'number')
+        && (/^next(page)?(cursor|token)$|^endcursor$|^(continuation|pagination)token$|^scrollid$/.test(m.named)
+            || (m.named === 'offset' && typeof m.value === 'string')));
+    const cursorParam = cursor && sendable(cursorParams(cursor));
+    if (cursor && cursorParam) return { try: { style: 'cursor', param: cursorParam, nextPath: cursor.path } };
+
+    const says = more ?? link;
+    const marker = says?.reachable ? { nextPath: says.path } : {};
+    const inLink = link ? linkedPage(link.value as string, records) : undefined;
+    if (inLink && sendable([inLink.param])) return { try: { ...inLink, ...marker } };
+    if (marks.some((m) => m.key === '__next' || m.key.startsWith('@odata.'))) {
+        return sendable(['$skip']) ? { try: { style: 'offset', param: '$skip', ...marker } } : { state: 'unknown' };
+    }
+    const at = value('page', 'currentpage', 'pagenumber', 'pageno', 'pagenum', 'pageindex') ?? (last ? value('number') : undefined);
+    if (link && !at) return { state: 'marker_is_link', nextPath: link.path };
+    if (at?.value === 0) return { state: 'zero_based' };
+
+    const skipped = value('offset', 'skip', 'start', 'startat', 'startindex');
+    const offset = sendable(skipped ? [skipped.key, ...OFFSET_PARAMS] : OFFSET_PARAMS);
+    const page = sendable(at && PAGE_PARAMS.includes(at.key) ? [at.key, ...PAGE_PARAMS] : PAGE_PARAMS);
+    if (page && !(skipped && offset)) return { try: { style: 'page', param: page, ...marker } };
+    return offset ? { try: { style: 'offset', param: offset, ...marker } } : { state: 'unknown' };
+}
+
+/** The page a next link asks for by number: `?page=2`, or `?offset=100` after 100 records. */
+function linkedPage(link: string, records: number): Followed | undefined {
+    const query = new URLSearchParams(link.slice(link.indexOf('?') + 1));
+    for (const [param, value] of link.includes('?') ? query : []) {
+        if (PAGE_PARAMS.includes(param) && value === '2') return { style: 'page', param };
+        if (OFFSET_PARAMS.includes(param) && Number(value) === records) return { style: 'offset', param };
+    }
+    return undefined;
+}
+
+// ── the test ────────────────────────────────────────────────────────────────
+
+/** The tests of one process. */
+export class ConnectorSourceTrials {
+    /** Who has a request out to which connector. */
+    private readonly waiting = new Set<string>();
+
+    constructor(private readonly deps: () => SourceTrialDeps) {}
+
+    async run(request: ConnectorSourceTrialInput): Promise<Report> {
+        const deps = this.deps();
+        const { connector, action } = request;
+        const asked = readableConnectorAction(deps, request, { reads: 'This test reads', calls: 'This test calls' }, refuse);
+        const at = `${connector}.${action}`;
+        const inputSchema = findConnectorActionInputSchema(deps.registry, connector, action, asked.instancePackage);
+        const input = this.inputOf(deps, request, asked);
+        const paging = connectorPagingOf(request.paging);
+        if (typeof paging === 'string') return refuse('VALIDATION_ERROR', 400, 'paging_unhonourable', `This test cannot be sent: ${paging}.`);
+        const param = paging && paging.style !== 'none' ? paging.param : undefined;
+        if (param !== undefined && param === request.watermark?.param) {
+            return refuse('VALIDATION_ERROR', 400, 'paging_unhonourable',
+                `This test cannot be sent: the page and the time to read from are both asked for by '${param}'. Name the parameter the source takes each on.`);
+        }
+        // A cursor is sent from the second page on, so only its name can be judged now.
+        const cursor = paging?.style === 'cursor' && judgeConnectorInput(inputSchema, { query: { [paging.param]: '' } })?.undeclaredKey === true ? paging.param : undefined;
+        if (cursor !== undefined) {
+            return refuse('VALIDATION_ERROR', 400, 'input_schema_mismatch', `This test cannot be sent: '${at}' declares no query parameter '${cursor}' to send the next cursor by.`);
+        }
+        const query = {
+            ...(isPlainObject(input.query) ? input.query : {}),
+            ...(request.watermark ? { [request.watermark.param]: request.watermark.from } : {}),
+            ...(param === undefined || paging?.style === 'cursor' ? {} : { [param]: paging?.style === 'page' ? 1 : 0 }),
+        };
+        const wrong = judgeConnectorInput(inputSchema, Object.keys(query).length > 0 ? { ...input, query } : input);
+        if (wrong) {
+            return refuse('VALIDATION_ERROR', 400, 'input_schema_mismatch',
+                `This test cannot be sent: '${at}' does not take this input — ${wrong.violations}. Its inputSchema is listed by GET /api/v1/automation/connectors.`);
+        }
+
+        const place = JSON.stringify([request.requestedBy, asked.instancePackage ?? null, connector]);
+        if (this.waiting.has(place)) {
+            return refuse('RESOURCE_CONFLICT', 409, 'trial_running',
+                `Your last test of connector "${connector}" is still waiting for the source. Wait for it to end, then test again.`);
+        }
+        this.waiting.add(place);
+        const began = Date.now();
+        const out: Array<Promise<unknown>> = [];
+        let report: Report;
+        try {
+            report = await readTrial({
+                deps, request, input, paging, inputSchema, at, began, out,
+                call: (sent) => asked.handler(sent, {
+                    variables: new Map(),
+                    automation: { tenantId: request.organizationId },
+                    logger: deps.logger as Logger,
+                }),
+                declared: asked.provider === 'openapi' ? declaredOutputSchema(deps.registry, connector, action, asked.instancePackage) : undefined,
+                declaredQuery: asked.provider === 'openapi' ? declaredQueryOf(inputSchema) : undefined,
+            });
+        } finally {
+            void Promise.allSettled(out).then(() => this.waiting.delete(place));
+        }
+        // Who asked for what and how it went. Never a value: the path is logged without its query.
+        const path = asked.provider === 'rest' ? cut(String(input.path ?? '/').split(/[?#]/)[0]) : undefined;
+        deps.logger.info(
+            `[Automation] source test of ${at}: ${report.outcome}, ${report.calls} call(s), ${report.records} record(s) in ${report.durationMs} ms`,
+            {
+                user: request.requestedBy, organization: request.organizationId, connector, action, ...(path === undefined ? {} : { path }),
+                calls: report.calls, records: report.records, durationMs: report.durationMs, outcome: report.outcome, paging: report.paging.state,
+            },
+        );
+        return report;
+    }
+
+    /** The input the action is sent: a read, and nothing the request could make of it otherwise. */
+    private inputOf(deps: SourceTrialDeps, request: ConnectorSourceTrialInput, asked: { provider: string; instancePackage: string | null | undefined }): Rec {
+        const { connector, action, path, query } = request;
+        const given = query === undefined ? {} : { query };
+        if (asked.provider === 'rest') {
+            if (action !== 'request') {
+                return refuse('VALIDATION_ERROR', 400, 'connector_action_unknown', `This test calls action "${action}" of connector "${connector}"; a rest connector is read through "request".`);
+            }
+            if (path !== undefined && typeof path !== 'string') {
+                return refuse('VALIDATION_ERROR', 400, 'input_schema_mismatch', `This test cannot be sent: connector "${connector}" is a rest connector, so \`path\` is the text appended to its base URL.`);
+            }
+            return { method: 'GET', ...(path === undefined ? {} : { path }), ...given };
+        }
+        const effect = deps.registry.getConnectorDescriptors()
+            .find((d) => d.name === connector && (asked.instancePackage === undefined || (d.packageId ?? null) === asked.instancePackage))
+            ?.actions.find((a) => a.key === action)?.effect;
+        if (effect !== 'read') {
+            return refuse('VALIDATION_ERROR', 400, 'action_not_read',
+                `This test calls action "${action}" of connector "${connector}", which is not declared a read. Only a GET operation is tested: anything else could change the source.`);
+        }
+        if (typeof path === 'string') {
+            return refuse('VALIDATION_ERROR', 400, 'input_schema_mismatch', `This test cannot be sent: connector "${connector}" is an openapi connector, so \`path\` names the operation's path parameters and their values.`);
+        }
+        return { ...(path === undefined ? {} : { path }), ...given };
+    }
+}
+
+/** The query parameters the action declares, or `undefined` when it takes any. */
+function declaredQueryOf(inputSchema: unknown): ReadonlySet<string> | undefined {
+    const takes = (name: string): boolean => judgeConnectorInput(inputSchema, { query: { [name]: '' } })?.undeclaredKey !== true;
+    if (takes('a parameter nobody declares')) return undefined;
+    const query = isPlainObject(inputSchema) && isPlainObject(inputSchema.properties) ? inputSchema.properties.query : undefined;
+    return new Set(isPlainObject(query) && isPlainObject(query.properties) ? Object.keys(query.properties) : []);
+}
+
+interface TrialRead {
+    deps: SourceTrialDeps;
+    request: ConnectorSourceTrialInput;
+    input: Rec;
+    paging: ConnectorPaging | undefined;
+    inputSchema: unknown;
+    at: string;
+    began: number;
+    /** Every request sent, settled or not. */
+    out: Array<Promise<unknown>>;
+    call: ConnectorPageReadInit['call'];
+    /** The declared response of an `openapi` action. */
+    declared: unknown;
+    declaredQuery: ReadonlySet<string> | undefined;
+}
+
+/** What an answer that is not a page says. */
+function outcomeOfStatus(status: unknown): TrialEnd {
+    const answered = typeof status === 'number' ? status : undefined;
+    const outcome = answered === undefined ? 'source_error'
+        : answered === 401 || answered === 403 ? 'unauthorized'
+            : answered === 404 || answered === 410 ? 'not_found'
+                : answered === 429 ? 'rate_limited' : answered >= 500 ? 'source_error' : 'rejected';
+    return new TrialEnd(outcome, answered);
+}
+
+/** What a call that threw says: the connector's own refusal of its credential, a body it could not read, or no answer. */
+function outcomeOfThrown(err: unknown): TrialEnd {
+    const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown };
+    if (code === 'SERVICE_UNAVAILABLE') return new TrialEnd('unauthorized');
+    if (code === 'VALIDATION_ERROR') return new TrialEnd('rejected');
+    return new TrialEnd(typeof message === 'string' && message.endsWith('a body that is not valid JSON') ? 'not_json' : 'unreachable');
+}
+
+async function readTrial(read: TrialRead): Promise<Report> {
+    const { deps, request, paging, began } = read;
+    const until = began + (deps.waitMs ?? TRIAL_WAIT_MS);
+    let calls = 0;
+    let lists: Report['lists'] = [];
+    let recordsPath = request.recordsPath;
+    let first: Rec | undefined;
+
+    /** Send one request, or end the test when the time is up. */
+    const send = async (sent: Rec): Promise<Rec> => {
+        calls += 1;
+        const going = read.call(sent);
+        read.out.push(going);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TrialEnd('timed_out')), Math.max(0, until - Date.now())); });
+        let result: unknown;
+        try {
+            result = await Promise.race([going, late]);
+        } catch (err) {
+            throw err instanceof TrialEnd ? err : outcomeOfThrown(err);
+        } finally {
+            clearTimeout(timer);
+        }
+        if (!isPlainObject(result) || result.ok === false) throw outcomeOfStatus(isPlainObject(result) ? result.status : undefined);
+        if (typeof result.body === 'string') throw new TrialEnd('not_json', Number(result.status) || undefined);
+        return result;
+    };
+
+    /** The pull's page reader over {@link send}. A reason it refuses with is told by the caller. */
+    const pagesOf = (by: ConnectorPaging | undefined, replay?: Rec) => {
+        let kept = replay;
+        const init: ConnectorPageReadInit = {
+            mapping: '', at: read.at, input: read.input, paging: by,
+            ...(request.watermark ? { watermark: request.watermark } : {}),
+            recordsPath: recordsPath ?? '',
+            inputSchema: read.inputSchema,
+            matchFields: [],
+            project: (records) => records,
+            refuse: (_code, _status, reason) => { throw new PageRefused(reason); },
+            call: async (sent) => {
+                const result = kept ?? await send(sent);
+                kept = undefined;
+                if (first === undefined) {
+                    first = result;
+                    lists = listsIn(result);
+                    recordsPath ??= lists[0]?.path;
+                    if (!Array.isArray(recordsPath === undefined ? undefined : atPath(result, recordsPath))) {
+                        throw new TrialEnd('no_list', Number(result.status) || undefined);
+                    }
+                    init.recordsPath = recordsPath!;
+                }
+                return result;
+            },
+        };
+        return readConnectorPages(init);
+    };
+
+    const answer = (outcome: Report['outcome'], more: Partial<Report> = {}): Report => ({
+        outcome, calls, durationMs: Date.now() - began, lists, records: 0, fields: [], fieldsLeftOut: 0, sample: [], keys: [], changeTimes: [],
+        paging: { state: 'not_tried' }, ...more,
+    });
+
+    let pages = pagesOf(paging);
+    let records: Rec[];
+    try {
+        records = (await pages.next()).value?.records ?? [];
+    } catch (err) {
+        if (err instanceof TrialEnd) return answer(err.outcome, err.sourceStatus === undefined ? {} : { sourceStatus: err.sourceStatus });
+        // The list holds something that is not a record.
+        if (err instanceof PageRefused) return answer('no_list', { ...statusOf(first) });
+        throw err;
+    }
+    const described = { ...statusOf(first), recordsPath, records: records.length };
+    if (records.length === 0) {
+        return answer('no_records', { ...described, ...(request.watermark ? { watermark: { state: 'unproven' as const } } : {}) });
+    }
+    const all = fieldsOf(records, declaredProperties(read.declared, recordsPath!));
+    const fields = all.slice(0, MAX_FIELDS);
+    const page = { ...described, fields, fieldsLeftOut: all.length - fields.length, sample: sampleOf(records, fields), keys: keysOf(records, fields), changeTimes: changeTimesOf(records, fields) };
+    if (request.watermark) return answer('records', { ...page, watermark: { state: keptTo(records, request.watermark) } });
+    if (paging?.style === 'none') return answer('records', { ...page, paging: { state: 'not_tried', style: 'none' } });
+
+    // The second page: by the paging the request declares, or by what the first answer says.
+    let by = paging;
+    if (by === undefined) {
+        const found = lookForPaging(first!, records.length, read.declaredQuery);
+        if (!('try' in found)) return answer('records', { ...page, paging: found });
+        by = found.try;
+        pages = pagesOf(by, first);
+        await pages.next();
+    } else if (by.nextPath !== undefined && atPath(first, by.nextPath) === undefined) {
+        return answer('records', { ...page, paging: { ...by, state: 'marker_missing' } });
+    } else if (by.style === 'cursor' && isLink(atPath(first, by.nextPath))) {
+        return answer('records', { ...page, paging: { ...by, state: 'marker_is_link' } });
+    }
+    return answer('records', { ...page, paging: { ...by, ...await secondPage(pages, records) } });
+}
+
+/** A page the pull's reader would refuse the pull for; the message is the reason. */
+class PageRefused extends Error {}
+
+const statusOf = (result: Rec | undefined): { sourceStatus?: number } => (typeof result?.status === 'number' ? { sourceStatus: result.status } : {});
+
+/** Ask for the second page, and say what it proves. */
+async function secondPage(pages: ReturnType<typeof readConnectorPages>, first: readonly Rec[]): Promise<Pick<Paging, 'state' | 'sourceStatus'>> {
+    try {
+        const second = await pages.next();
+        // Nothing on it, or the marker said that there is none.
+        if (second.done) return { state: 'complete' };
+        const seen = new Set(first.map((r) => JSON.stringify(r)));
+        return { state: second.value.records.some((r) => !seen.has(JSON.stringify(r))) ? 'proven' : 'repeated' };
+    } catch (err) {
+        if (err instanceof TrialEnd) return { state: 'second_page_failed', ...(err.sourceStatus === undefined ? {} : { sourceStatus: err.sourceStatus }) };
+        if (err instanceof PageRefused) return { state: err.message === 'paging_not_advancing' ? 'repeated' : 'second_page_failed' };
+        throw err;
+    }
+}
+
+/** Whether the source kept to the time it was asked from. */
+function keptTo(records: readonly Rec[], asked: { field: string; from: string }): 'kept' | 'ignored' | 'unproven' {
+    const from = Date.parse(asked.from);
+    const times = records.map((r) => instantOf(r[asked.field]));
+    if (times.some((at) => at === undefined || at < from)) return 'ignored';
+    return times.some((at) => at! > from) ? 'kept' : 'unproven';
+}

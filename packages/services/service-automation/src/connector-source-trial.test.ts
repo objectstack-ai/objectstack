@@ -1,0 +1,321 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * One test read of a connector source: what is sent, how little, and what the
+ * report says of answers shaped as real services shape them. The connector is
+ * an in-memory handler; over HTTP and through the door it is
+ * `packages/qa/dogfood/test/connector-source-trial.dogfood.test.ts`.
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ConnectorSourceTrialReportSchema } from '@objectstack/spec/api';
+import type { ConnectorSourceTrialInput } from '@objectstack/spec/contracts';
+import { readConnectorAnswer } from '@objectstack/types';
+import { ConnectorSourceTrials, SAMPLE_RECORDS, SAMPLE_TEXT, SourceTrialError } from './connector-source-trial.js';
+
+type Rec = Record<string, any>;
+type Answer = Rec | Error | Promise<never>;
+
+const ok = (body: unknown, status = 200): Rec => ({ status, ok: status < 400, body });
+const stamp = (n: number): string => new Date(Date.UTC(2026, 0, 1) + n * 60_000).toISOString();
+const rec = (n: number, extra: Rec = {}): Rec => ({ id: `c${n}`, name: `Name ${n}`, updated_at: stamp(n), ...extra });
+const range = (from: number, to: number, make = rec): Rec[] => Array.from({ length: to - from + 1 }, (_, i) => make(from + i));
+
+const REST_INPUT = { type: 'object', properties: { method: { type: 'string' }, path: { type: 'string' }, headers: { type: 'object' }, query: { type: 'object' }, body: {} } };
+
+interface Setup {
+    provider?: string;
+    origin?: 'declarative' | 'plugin';
+    degraded?: string;
+    resolution?: Rec;
+    inputSchema?: Rec;
+    outputSchema?: Rec;
+    effect?: 'read' | 'write';
+    waitMs?: number;
+}
+
+function source(answer: (query: Rec, call: number) => Answer, over: Setup = {}) {
+    const provider = over.provider ?? 'rest';
+    const action = provider === 'rest' ? 'request' : 'listOrders';
+    const sent: Rec[] = [];
+    const contexts: Rec[] = [];
+    const lines: Array<[string, Rec]> = [];
+    const handler = async (input: Rec, ctx: Rec) => {
+        sent.push(input);
+        contexts.push(ctx);
+        const answered = await answer(input.query ?? {}, sent.length);
+        if (answered instanceof Error) throw answered;
+        return answered;
+    };
+    const inputSchema = over.inputSchema ?? (provider === 'rest' ? REST_INPUT : undefined);
+    const logger = { debug() {}, warn() {}, error() {}, info: (message: string, meta: Rec) => { lines.push([message, meta]); } };
+    const trials = new ConnectorSourceTrials(() => ({
+        registry: {
+            getConnectorDescriptors: () => [{
+                name: 'shop', label: 'Shop', type: 'api', origin: 'declarative', state: 'ready', packageId: 'com.acme.shop',
+                actions: [{ key: action, label: action, inputSchema, outputSchema: over.outputSchema, effect: over.effect }],
+            }] as never,
+            resolveConnectorAction: (_name: string, id: string) => (id === action ? handler as never : undefined),
+            resolveConnectorActionInputSchema: () => inputSchema,
+            getConnectorOrigin: (name: string) => (name === 'shop' ? over.origin ?? 'declarative' : undefined),
+            getConnectorDegradedReason: () => over.degraded,
+            resolveConnectorInstanceFor: () => (over.resolution ?? { status: 'instance', packageId: 'com.acme.shop' }) as never,
+        },
+        providerOf: () => provider,
+        logger: logger as never,
+        ...(over.waitMs === undefined ? {} : { waitMs: over.waitMs }),
+    }));
+    const run = async (more: Partial<ConnectorSourceTrialInput> = {}) => {
+        const report = await trials.run({
+            connector: 'shop', action, callerPackageId: 'com.acme.shop', organizationId: 'org_a', requestedBy: 'u_1',
+            ...(provider === 'rest' ? { path: '/orders' } : {}), ...more,
+        });
+        return ConnectorSourceTrialReportSchema.parse(report);
+    };
+    return { run, sent, contexts, lines };
+}
+
+/** A list of `total` records answered `size` at a time, by whatever `start` reads from the query. */
+const slices = (total: number, size: number, start: (q: Rec) => number, wrap: (rows: Rec[], next: number | undefined) => unknown) => (q: Rec): Rec => {
+    const from = start(q);
+    const rows = range(from + 1, Math.min(from + size, total));
+    return ok(wrap(rows, from + size < total ? from + size : undefined));
+};
+
+afterEach(() => { vi.useRealTimers(); });
+
+describe('what is sent', () => {
+    it('is GET, with the path and the fixed parameters, in the caller\'s organization', async () => {
+        const s = source(() => ok(range(1, 2)));
+        await s.run({ path: '/orders?open=1', query: { region: 'eu' }, paging: { style: 'none' } });
+        expect(s.sent).toEqual([{ method: 'GET', path: '/orders?open=1', query: { region: 'eu' } }]);
+        expect(s.contexts[0].automation).toEqual({ tenantId: 'org_a' });
+    });
+
+    it('is at most two calls, whatever the source answers', async () => {
+        const s = source((_q, n) => ok({ rows: range(n * 10, n * 10 + 9), next_cursor: `c${n}` }));
+        expect((await s.run()).calls).toBe(2);
+        expect(s.sent).toHaveLength(2);
+    });
+
+    it('leaves one log line, with no value and no query in it', async () => {
+        const s = source(() => ok(range(1, 3)));
+        await s.run({ path: '/orders?token=abc123', query: { secretish: 'xyz789' }, paging: { style: 'none' } });
+        expect(s.lines).toHaveLength(1);
+        expect(s.lines[0][1]).toMatchObject({ user: 'u_1', organization: 'org_a', connector: 'shop', path: '/orders', calls: 1, records: 3, outcome: 'records' });
+        expect(JSON.stringify(s.lines)).not.toMatch(/abc123|xyz789|Name 1/);
+    });
+});
+
+describe('what is refused before anything is sent', () => {
+    it.each<[string, Setup, Partial<ConnectorSourceTrialInput>, Rec]>([
+        ['an openapi action that is not declared a read', { provider: 'openapi' }, {}, { status: 400, reason: 'action_not_read' }],
+        ['one declared a write', { provider: 'openapi', effect: 'write' }, {}, { status: 400, reason: 'action_not_read' }],
+        ['a connector nobody registered', {}, { connector: 'nope' }, { status: 400, reason: 'connector_not_registered' }],
+        ['one a plugin registered in code', { origin: 'plugin' }, {}, { status: 400, reason: 'connector_plugin_origin' }],
+        ['one that is not rest or openapi', { provider: 'mcp' }, {}, { status: 400, reason: 'connector_provider_unsupported' }],
+        ['one that is degraded', { degraded: 'no key' }, {}, { status: 503, reason: 'connector_degraded' }],
+        ['an action the connector does not have', {}, { action: 'drop' }, { status: 400, reason: 'connector_action_unknown' }],
+        ['openapi path values on a rest connector', {}, { path: { id: 1 } }, { status: 400, reason: 'input_schema_mismatch' }],
+        ['a path text on an openapi one', { provider: 'openapi', effect: 'read' }, { path: '/orders' }, { status: 400, reason: 'input_schema_mismatch' }],
+        ['a cursor with no place to read it', {}, { paging: { style: 'cursor', param: 'after' } }, { status: 400, reason: 'paging_unhonourable' }],
+        ['one parameter for the page and the time', {}, { paging: { style: 'page', param: 'p' }, watermark: { field: 'updated_at', param: 'p', from: stamp(1) } }, { status: 400, reason: 'paging_unhonourable' }],
+    ])('%s', async (_what, setup, request, refusal) => {
+        const s = source(() => ok([]), setup);
+        const refused = await s.run(request).catch((e: unknown) => e);
+        expect(refused).toBeInstanceOf(SourceTrialError);
+        expect(refused).toMatchObject(refusal);
+        expect(s.sent).toHaveLength(0);
+        expect(s.lines).toHaveLength(0);
+    });
+
+    it('a parameter the openapi operation does not declare, a cursor\'s included', async () => {
+        const inputSchema = { type: 'object', properties: { query: { type: 'object', properties: { page: { type: 'integer' } } } } };
+        const s = source(() => ok([]), { provider: 'openapi', effect: 'read', inputSchema });
+        await expect(s.run({ query: { limit: 5 } })).rejects.toMatchObject({ status: 400, reason: 'input_schema_mismatch' });
+        await expect(s.run({ paging: { style: 'cursor', param: 'after', nextPath: 'body.next' } })).rejects.toMatchObject({ reason: 'input_schema_mismatch' });
+        expect(s.sent).toHaveLength(0);
+    });
+
+    it('a second test of the connector while the first still waits, by the same person only', async () => {
+        let release!: (value: never) => void;
+        const s = source((_q, n) => (n === 1 ? new Promise<never>((done) => { release = done; }) : ok([])), { waitMs: 20 });
+        expect(await s.run()).toMatchObject({ outcome: 'timed_out', calls: 1 });
+        // The request behind it is still out.
+        await expect(s.run()).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409, reason: 'trial_running' });
+        expect((await s.run({ requestedBy: 'u_2' })).outcome).toBe('no_records');
+        release(ok([]) as never);
+        await vi.waitFor(async () => expect((await s.run()).outcome).toBe('no_records'));
+    });
+});
+
+describe('how the first page went', () => {
+    it.each<[string, Answer, Rec]>([
+        ['a refused credential', ok({ error: 'key abc' }, 401), { outcome: 'unauthorized', sourceStatus: 401 }],
+        ['a credential short of a right', ok({}, 403), { outcome: 'unauthorized', sourceStatus: 403 }],
+        ['an address it does not know', ok({}, 404), { outcome: 'not_found', sourceStatus: 404 }],
+        ['a request it refuses', ok({}, 422), { outcome: 'rejected', sourceStatus: 422 }],
+        ['a rate limit', ok({}, 429), { outcome: 'rate_limited', sourceStatus: 429 }],
+        ['a failure of its own', ok({}, 502), { outcome: 'source_error', sourceStatus: 502 }],
+        ['a page of text', ok('<html>'), { outcome: 'not_json', sourceStatus: 200 }],
+        ['no list anywhere', ok({ id: 1, tags: ['a'] }), { outcome: 'no_list', sourceStatus: 200 }],
+        ['an empty list', ok({ items: [] }), { outcome: 'no_records', recordsPath: 'body.items' }],
+        ['a network failure', new Error('connect ECONNREFUSED 10.0.0.7:443'), { outcome: 'unreachable' }],
+        ['a credential nobody set', Object.assign(new Error('no credential'), { code: 'SERVICE_UNAVAILABLE', status: 503 }), { outcome: 'unauthorized' }],
+    ])('%s', async (_what, answer, expected) => {
+        const report = await source(() => answer).run();
+        expect(report).toMatchObject({ calls: 1, records: 0, sample: [], paging: { state: 'not_tried' }, ...expected });
+        // Nothing the source or the network said is repeated.
+        expect(JSON.stringify(report)).not.toMatch(/abc|10\.0\.0\.7/);
+    });
+
+    it('a body that is not valid JSON, in the words the connectors use', async () => {
+        const broken = await readConnectorAnswer('shop', { status: 200 }, { type: 'none' }, async () => JSON.parse('{') as Rec).catch((e: Error) => e);
+        expect((await source(() => broken as Error).run()).outcome).toBe('not_json');
+    });
+
+    it('says so when recordsPath holds no list, and names the ones there are', async () => {
+        const report = await source(() => ok({ data: { orders: range(1, 3) } })).run({ recordsPath: 'body.orders' });
+        expect(report).toMatchObject({ outcome: 'no_list', lists: [{ path: 'body.data.orders', records: 3 }] });
+    });
+});
+
+describe('what the records hold', () => {
+    const one = { paging: { style: 'none' as const } };
+
+    it('takes the shallowest list with records first, and reads the one asked for', async () => {
+        const body = { warnings: [], data: { orders: range(1, 2), lines: range(1, 5) } };
+        const found = await source(() => ok(body)).run(one);
+        expect(found.lists).toEqual([{ path: 'body.data.lines', records: 5 }, { path: 'body.data.orders', records: 2 }, { path: 'body.warnings', records: 0 }]);
+        expect(await source(() => ok(body)).run({ ...one, recordsPath: 'body.data.orders' })).toMatchObject({ recordsPath: 'body.data.orders', records: 2 });
+    });
+
+    it('names each field\'s type, how often it is filled, and why a sync cannot copy one', async () => {
+        const rows = [
+            { id: 'a', n: 1, price: 1, on: true, day: '2026-01-02', at: stamp(1), v2: '/Date(1735689600000)/', customer: { name: 'X', vip: true }, tags: ['t'], big: 12345678901234567890, note: '' },
+            { id: 'b', n: 2, price: 2.5, on: false, day: '2026-01-03', at: stamp(2), v2: '/Date(1735689600000+0000)/', customer: null, tags: [], big: 1, note: null, late: 'x' },
+        ];
+        const { fields } = await source(() => ok(rows)).run(one);
+        const of = (name: string, parent?: string) => fields.find((f) => f.name === name && f.parent === parent);
+        expect(of('id')).toEqual({ name: 'id', type: 'text', filled: 2 });
+        expect(of('n')).toEqual({ name: 'n', type: 'integer', filled: 2 });
+        expect(of('price')).toEqual({ name: 'price', type: 'number', filled: 2 });
+        expect([of('on')?.type, of('day')?.type, of('at')?.type]).toEqual(['boolean', 'date', 'datetime']);
+        expect(of('v2')).toEqual({ name: 'v2', type: 'odata_date', filled: 2, problem: 'odata_date' });
+        expect(of('customer')).toEqual({ name: 'customer', type: 'object', filled: 1, problem: 'object' });
+        expect(of('name', 'customer')).toEqual({ name: 'name', parent: 'customer', type: 'text', filled: 1, problem: 'nested' });
+        expect(of('tags')).toMatchObject({ type: 'list', problem: 'list' });
+        expect(of('big')).toMatchObject({ problem: 'inexact' });
+        expect(of('note')).toEqual({ name: 'note', type: 'unknown', filled: 0 });
+        expect(of('late')).toEqual({ name: 'late', type: 'text', filled: 1 });
+    });
+
+    it('answers at most the sample\'s records, with long values cut, and counts over all of them', async () => {
+        const report = await source(() => ok(range(1, 45, (n) => rec(n, { memo: 'm'.repeat(5000), owner: { bio: 'b'.repeat(5000) } })))).run(one);
+        expect(report.records).toBe(45);
+        expect(report.fields.find((f) => f.name === 'memo')?.filled).toBe(45);
+        expect(report.sample).toHaveLength(SAMPLE_RECORDS);
+        expect(report.sample[0]).toMatchObject({ id: 'c1', memo: `${'m'.repeat(SAMPLE_TEXT)}…` });
+        expect(String(report.sample[0].owner)).toHaveLength(SAMPLE_TEXT + 1);
+    });
+
+    it('suggests a key that is filled and different in every record, and a change time', async () => {
+        const rows = range(1, 5, (n) => rec(n, { email: `p${n}@x.test`, status: 'open', legacy_id: n === 3 ? null : n, created: stamp(0) }));
+        const report = await source(() => ok(rows)).run(one);
+        expect(report.keys).toEqual(['id', 'email']);
+        // One before it and one after it: what the parameter test needs.
+        expect(report.changeTimes).toEqual([{ field: 'updated_at', testFrom: stamp(4) }, { field: 'created' }]);
+    });
+
+    it('adds what a closed openapi response declares, and marks what it does not', async () => {
+        const outputSchema = {
+            type: 'object',
+            properties: { items: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, due: { type: 'string', format: 'date-time' } } } } },
+        };
+        const s = source(() => ok({ items: [{ id: 'a', extra: 1 }] }), { provider: 'openapi', effect: 'read', outputSchema });
+        expect((await s.run(one)).fields).toEqual([
+            { name: 'id', type: 'text', filled: 1 },
+            { name: 'extra', type: 'integer', filled: 1, problem: 'undeclared' },
+            { name: 'due', type: 'datetime', filled: 0 },
+        ]);
+    });
+});
+
+describe('whether every page can be read', () => {
+    const cases: Array<[string, (q: Rec, n: number) => Answer, Rec, number]> = [
+        ['a cursor, sent back as `cursor`', slices(250, 100, (q) => Number(q.cursor ?? 0), (rows, next) => ({ rows, next_cursor: next === undefined ? null : String(next) })),
+            { state: 'proven', style: 'cursor', param: 'cursor', nextPath: 'body.next_cursor' }, 2],
+        ['Airtable\'s `offset`', slices(250, 100, (q) => Number(String(q.offset ?? 'r/0').slice(2)), (rows, next) => ({ records: rows, ...(next === undefined ? {} : { offset: `r/${next}` }) })),
+            { state: 'proven', style: 'cursor', param: 'offset', nextPath: 'body.offset' }, 2],
+        ['a page number, with a "more" flag', slices(250, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows, next) => ({ rows, page: 1, has_more: next !== undefined })),
+            { state: 'proven', style: 'page', param: 'page', nextPath: 'body.has_more' }, 2],
+        ['a page number nothing in the answer names', slices(250, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows) => rows), { state: 'proven', style: 'page', param: 'page' }, 2],
+        ['a link that holds the page number', slices(250, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows, next) => ({ count: 250, next: next === undefined ? null : 'https://x.test/orders?page=2', results: rows })),
+            { state: 'proven', style: 'page', param: 'page', nextPath: 'body.next' }, 2],
+        ['SAP\'s OData V2, whose link holds only a token', slices(2300, 100, (q) => Number(q.$skip ?? 0), (rows, next) => ({ d: { results: rows, ...(next === undefined ? {} : { __next: 'https://sap.test/A_Customer?$skiptoken=9f' }) } })),
+            { state: 'proven', style: 'offset', param: '$skip', nextPath: 'body.d.__next' }, 2],
+        ['Salesforce, whose next page is a link and nothing else', () => ok({ totalSize: 4500, done: false, nextRecordsUrl: '/services/data/v60.0/query/01gD-2000', records: range(1, 50) }),
+            { state: 'marker_is_link', nextPath: 'body.nextRecordsUrl' }, 1],
+        ['pages counted from 0', () => ok({ content: range(1, 20), number: 0, totalPages: 9, totalElements: 180 }), { state: 'zero_based' }, 1],
+        ['a source that ignores the parameter', () => ok(range(1, 100)), { state: 'repeated', style: 'page', param: 'page' }, 2],
+        ['an empty second page', (_q, n) => ok(n === 1 ? range(1, 7) : []), { state: 'complete', style: 'page', param: 'page' }, 2],
+        ['a source that says it is everything', () => ok({ rows: range(1, 7), has_more: false }), { state: 'complete', style: 'page', param: 'page', nextPath: 'body.has_more' }, 1],
+        ['a total no larger than the page', () => ok({ rows: range(1, 7), total: 7 }), { state: 'complete', style: 'page', param: 'page' }, 1],
+        ['a second page that fails', (_q, n) => ok(n === 1 ? range(1, 7) : {}, n === 1 ? 200 : 400), { state: 'second_page_failed', style: 'page', param: 'page', sourceStatus: 400 }, 2],
+    ];
+    it.each(cases)('%s', async (_what, answer, paging, calls) => {
+        const report = await source(answer).run();
+        expect(report).toMatchObject({ outcome: 'records', calls });
+        expect(report.paging).toEqual(paging);
+    });
+
+    it('tries the paging the request declares, as the pull would send it', async () => {
+        const s = source(slices(250, 100, (q) => Number(q.from ?? 0), (rows) => ({ rows })));
+        expect((await s.run({ paging: { style: 'offset', param: 'from' } })).paging).toEqual({ state: 'proven', style: 'offset', param: 'from' });
+        expect(s.sent.map((i) => i.query)).toEqual([{ from: 0 }, { from: 100 }]);
+    });
+
+    it('a misspelt marker is named, not read as the last page', async () => {
+        const s = source(slices(250, 100, (q) => Number(q.after ?? 0), (rows, next) => ({ rows, next: String(next) })));
+        const report = await s.run({ paging: { style: 'cursor', param: 'after', nextPath: 'body.nxt' } });
+        expect(report.paging).toEqual({ state: 'marker_missing', style: 'cursor', param: 'after', nextPath: 'body.nxt' });
+        expect(report.calls).toBe(1);
+    });
+
+    it('a declared cursor that is a link cannot be sent back', async () => {
+        const s = source(() => ok({ rows: range(1, 5), next: 'https://x.test/rows?t=1' }));
+        expect((await s.run({ paging: { style: 'cursor', param: 'after', nextPath: 'body.next' } })).paging.state).toBe('marker_is_link');
+    });
+
+    it('tries only what an openapi operation declares', async () => {
+        const query = (properties: Rec) => ({ type: 'object', properties: { query: { type: 'object', properties } } });
+        const on = (properties: Rec) => source((q) => ok(range(Number(q.skip ?? 0) + 1, Number(q.skip ?? 0) + 10)), { provider: 'openapi', effect: 'read', inputSchema: query(properties) });
+        expect((await on({ limit: { type: 'integer' } }).run()).paging).toEqual({ state: 'unknown' });
+        expect((await on({ limit: { type: 'integer' }, skip: { type: 'integer' } }).run()).paging).toEqual({ state: 'proven', style: 'offset', param: 'skip' });
+    });
+
+    it('a declared single page is taken at its word, and not asked for twice', async () => {
+        const report = await source(() => ok(range(1, 5))).run({ paging: { style: 'none' } });
+        expect(report).toMatchObject({ calls: 1, paging: { state: 'not_tried', style: 'none' } });
+    });
+});
+
+describe('the "changed since" parameter', () => {
+    const watermark = { field: 'updated_at', param: 'since', from: stamp(90) };
+    const since = (rows: Rec[], keep: (at: number, from: number) => boolean) => (q: Rec) =>
+        ok(q.since === undefined ? rows : rows.filter((r) => keep(Date.parse(r.updated_at), Date.parse(String(q.since)))));
+
+    it.each<[string, (q: Rec) => Answer, string]>([
+        ['kept, by a source that sends what is on or after it', since(range(1, 100), (at, from) => at >= from), 'kept'],
+        ['kept, by one that sends only what is after it', since(range(1, 100), (at, from) => at > from), 'kept'],
+        ['ignored', since(range(1, 100), () => true), 'ignored'],
+        ['not proven by one that matches the time exactly', since(range(1, 100), (at, from) => at === from), 'unproven'],
+        ['not proven by an empty answer', () => ok([]), 'unproven'],
+        ['ignored when a record has no time', () => ok([rec(95), { id: 'x', updated_at: null }]), 'ignored'],
+    ])('%s', async (_what, answer, state) => {
+        const s = source(answer);
+        const report = await s.run({ watermark });
+        expect(report).toMatchObject({ calls: 1, watermark: { state }, paging: { state: 'not_tried' } });
+        expect(s.sent[0].query).toEqual({ since: stamp(90) });
+    });
+});

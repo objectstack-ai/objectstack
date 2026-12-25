@@ -165,6 +165,8 @@ import type {
   // [#35928] The record-update preview's request and its payload.
   RecordUpdateStartsRequest,
   RecordUpdateStartsResponse,
+  ConnectorSourceTrialRequest,
+  ConnectorSourceTrialResponse,
   PurgeSyncedRowsRequest,
   PurgeSyncedRowsResponse,
   RunPullJobRequest,
@@ -6815,6 +6817,23 @@ export class ObjectStackClient {
       runPullJob: async (request: RunPullJobRequest): Promise<RunPullJobResponse['data']> => {
           const route = this.getRoute('automation');
           const res = await this.fetch(`${this.baseUrl}${route}/_sync-run`, {
+              method: 'POST',
+              body: JSON.stringify(request),
+          });
+          return this.unwrapResponse(res);
+      },
+
+      /**
+       * Test one read of a connector source before a mapping is saved, in your
+       * current organization — `POST /automation/_source-trial`. Needs
+       * `manage_metadata` and `setup.write`. The source is sent reads only, at
+       * most two, and nothing is written. Resolves whenever the source was
+       * asked: `outcome` says how it answered, and `paging.state` whether a
+       * sync could read every page. Throws only when it was not asked.
+       */
+      trialConnectorSource: async (request: ConnectorSourceTrialRequest): Promise<ConnectorSourceTrialResponse['data']> => {
+          const route = this.getRoute('automation');
+          const res = await this.fetch(`${this.baseUrl}${route}/_source-trial`, {
               method: 'POST',
               body: JSON.stringify(request),
           });

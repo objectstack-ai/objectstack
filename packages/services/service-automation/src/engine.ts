@@ -6,8 +6,8 @@ import type {
     ActionDescriptor,
     FlowRunSummary,
 } from '@objectstack/spec/automation';
-import type { AutomationContext, AutomationResult, ResumeSignal, IAutomationService, RunListResult, ScreenSpec, ConnectorSourcePullRequest, ConnectorSourcePullResult, SyncPurgeRequest, SyncPurgeStarted, SyncRunStarted, ScheduledWorkState, ConnectorCredentialRef, ConnectorCredentialSetRequest, ConnectorCredentialClearRequest, ConnectorConnectionState, ConnectorConnectionRequest, ConnectorConnectionBegin, ConnectorConnectionCallbackRequest, FlowDryRunOptions, FlowDryRunResult, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
-import type { FlowRegistration, RecordUpdateStart } from '@objectstack/spec/api';
+import type { AutomationContext, AutomationResult, ResumeSignal, IAutomationService, RunListResult, ScreenSpec, ConnectorSourcePullRequest, ConnectorSourcePullResult, ConnectorSourceTrialInput, SyncPurgeRequest, SyncPurgeStarted, SyncRunStarted, ScheduledWorkState, ConnectorCredentialRef, ConnectorCredentialSetRequest, ConnectorCredentialClearRequest, ConnectorConnectionState, ConnectorConnectionRequest, ConnectorConnectionBegin, ConnectorConnectionCallbackRequest, FlowDryRunOptions, FlowDryRunResult, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
+import type { ConnectorSourceTrialReport, FlowRegistration, RecordUpdateStart } from '@objectstack/spec/api';
 import type { IPubSub, Logger } from '@objectstack/spec/contracts';
 import { type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
 // [ADR-0126 §7.3, #20761] "Does a code package ship this flow?" is NOT read
@@ -205,7 +205,7 @@ import { ConnectorDoorsModule, type ConnectorPullSource, type ConnectorPullStart
 // [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
 import { DispatchModule } from './engine-dispatch.js';
 // [#38905 item 3] The plugin extension registries own their state; the engine delegates to them.
-import { ExtensionsModule } from './engine-extensions.js';
+import { ExtensionsModule, type DeclaredConnectorSources } from './engine-extensions.js';
 // [#38905 item 4] Running a flow and the run log own their state; the engine delegates to them.
 import { RunModule } from './engine-run.js';
 // [#38905 item 5] Suspensions and resume own their state; the engine delegates to them.
@@ -1063,6 +1063,9 @@ export class AutomationEngine implements IAutomationService {
         return this.extensions.unregisterConnectorProvider(providerKey);
     }
 
+    /** What the automation plugin knows of its declared instances: which provider made one (served on its descriptor), and the test read of one. */ setDeclaredConnectorSources(sources: DeclaredConnectorSources | undefined): void { return this.extensions.setDeclaredConnectorSources(sources); }
+    /** `IAutomationService.trialConnectorSource`. Rejects on an engine no plugin attached {@link setDeclaredConnectorSources} to. */ trialConnectorSource(request: ConnectorSourceTrialInput): Promise<ConnectorSourceTrialReport> { return this.extensions.trialConnectorSource(request); }
+
     /** Resolve a provider factory by key, or `undefined` when none is installed. */
     getConnectorProvider(providerKey: string): ConnectorProviderFactory | undefined {
         return this.extensions.getConnectorProvider(providerKey);
@@ -1074,11 +1077,8 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * Get a designer-facing descriptor for every registered connector — its
-     * identity plus the actions it exposes (input/output JSON Schema). Backs
-     * `GET /api/v1/automation/connectors` so the designer can fill the
-     * `connector_action` node's connector / action / input pickers (ADR-0022).
-     * Handlers are omitted — they are runtime code, not metadata.
+     * A designer-facing descriptor of every registered connector: its identity and its actions, without handlers. Backs
+     * `GET /api/v1/automation/connectors`, from which a designer fills the `connector_action` pickers (ADR-0022).
      */
     getConnectorDescriptors(): ConnectorDescriptor[] {
         return this.extensions.getConnectorDescriptors();

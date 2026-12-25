@@ -47,8 +47,8 @@
  */
 
 import { FLOW_STRUCTURAL_NODE_TYPES, type ActionDescriptor, type FlowNodeParsed, type FlowParsed } from '@objectstack/spec/automation';
-import type { AutomationContext, AutomationResult, Logger, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
-import type { RecordUpdateStart } from '@objectstack/spec/api';
+import type { AutomationContext, AutomationResult, ConnectorSourceTrialInput, Logger, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
+import type { ConnectorSourceTrialReport, RecordUpdateStart } from '@objectstack/spec/api';
 import type {
     Connector,
     ConnectorActionEffect,
@@ -111,6 +111,16 @@ import { recordChangeWriteRefusal, startRecordChangeRun } from './record-change-
 
 /** Depth bound for the alias → canonical hop in {@link ExtensionsModule.resolveCanonicalDescriptor}. */
 const MAX_ALIAS_HOPS = 4;
+
+/**
+ * What the automation plugin knows of the declared instances it materialized
+ * and the engine does not: which provider made one, and the test read of one
+ * as a sync source (`./connector-source-trial.ts`).
+ */
+export interface DeclaredConnectorSources {
+    providerOf(connector: string, packageId: string | null): string | undefined;
+    trial(request: ConnectorSourceTrialInput): Promise<ConnectorSourceTrialReport>;
+}
 
 /** The plugin extension registries of one `AutomationEngine`, and the state they read. */
 export class ExtensionsModule {
@@ -1452,6 +1462,34 @@ export class ExtensionsModule {
         return [...this.connectorProviders.keys()];
     }
 
+    /** See `AutomationEngine#setDeclaredConnectorSources`. */
+    private declaredConnectorSources?: DeclaredConnectorSources;
+
+    /** `AutomationEngine#setDeclaredConnectorSources`; the method's docblock there is its contract. */
+    setDeclaredConnectorSources(sources: DeclaredConnectorSources | undefined): void {
+        this.declaredConnectorSources = sources;
+    }
+
+    /** `AutomationEngine#trialConnectorSource`; the method's docblock there is its contract. */
+    async trialConnectorSource(request: ConnectorSourceTrialInput): Promise<ConnectorSourceTrialReport> {
+        if (!this.declaredConnectorSources) {
+            throw Object.assign(
+                new Error(
+                    `[Automation] trialConnectorSource('${request.connector}'): this automation engine has no connector sync `
+                    + 'executor attached — it is attached by AutomationServicePlugin at init(). Nothing was read.',
+                ),
+                { code: 'SERVICE_UNAVAILABLE', status: 503 },
+            );
+        }
+        return this.declaredConnectorSources.trial(request);
+    }
+
+    /** The descriptor's `provider`, for an instance the plugin materialized. */
+    private declaredProvider(name: string, packageId: string | null, origin: ConnectorOrigin): { provider?: string } {
+        const provider = origin === 'declarative' ? this.declaredConnectorSources?.providerOf(name, packageId) : undefined;
+        return provider === undefined ? {} : { provider };
+    }
+
     /** `AutomationEngine#getConnectorDescriptors`; the method's docblock there is its contract. */
     getConnectorDescriptors(): ConnectorDescriptor[] {
         return this.connectors.entries().map(({ packageId, registered: { def, origin, state, degradedReason } }) => ({
@@ -1464,6 +1502,8 @@ export class ExtensionsModule {
             description: def.description,
             icon: def.icon,
             origin,
+            // Read here and not kept on the registration: the plugin tracks it.
+            ...(state === 'ready' ? this.declaredProvider(def.name, packageId, origin) : {}),
             state,
             degradedReason,
             actions: (def.actions ?? []).map((a) => ({

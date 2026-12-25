@@ -87,6 +87,7 @@ import { connectorReadWithheldText, type ConnectorFailureTextRewrite } from './c
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, rewrittenThrown } from '@objectstack/types';
 import { createConnectorCredentialSource } from './connector-credential-source.js';
 import { SyncPullStarter } from './sync-pull-start.js';
+import { ConnectorSourceTrials } from './connector-source-trial.js';
 import { SyncPurger } from './sync-purge.js';
 import { SyncLeases } from './sync-lease.js';
 import { connectorNameResolver, mappingNameResolver, packageScopedRegistryOf } from './connector-package-scope.js';
@@ -2070,6 +2071,13 @@ export class AutomationServicePlugin implements Plugin {
         logger: () => this.ctx?.logger,
     });
 
+    /** The test reads of this process (`./connector-source-trial.ts`): one waits at a time per person and connector. */
+    private readonly connectorSourceTrials = new ConnectorSourceTrials(() => ({
+        registry: this.engine!,
+        providerOf: (connector, packageId) => this.materializedProviderOf(connector, packageId),
+        logger: this.ctx!.logger,
+    }));
+
     /** [ADR-0153 D4] The purges this process runs (`./sync-purge.ts`); {@link destroy} ends them. */
     private readonly syncPurger = new SyncPurger(() => {
         const ctx = this.ctx;
@@ -2477,6 +2485,12 @@ export class AutomationServicePlugin implements Plugin {
             (request) => this.pullConnectorSource(request),
             (request) => this.syncPullStarter.start(request),
         );
+
+        // The test read of a connector source, and which provider made each declared instance.
+        this.engine.setDeclaredConnectorSources({
+            providerOf: (connector, packageId) => this.materializedProviderOf(connector, packageId),
+            trial: (request) => this.connectorSourceTrials.run(request),
+        });
 
         // [ADR-0153 D4] The purge of one mapping's rows, attached beside it.
         this.engine.setSyncPurgeSource((request) => this.syncPurger.start(request));

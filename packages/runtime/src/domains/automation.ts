@@ -64,6 +64,7 @@ import type { ResumeFailureDetails } from '@objectstack/spec/api';
 import { parseEnumParam, parseIntegerParam, parseStringParam } from '../query-param.js';
 import { capabilityUnavailable } from './unavailable.js';
 import { isSyncRunDoor, refuseUngrantedSyncRun, respondToSyncRun } from './automation-sync-run.js';
+import { isSourceTrialDoor, refuseUngrantedSourceTrial, respondToSourceTrial } from './automation-source-trial.js';
 import { isSyncPurgeDoor, refuseUngrantedSyncPurge, respondToSyncPurge } from './automation-sync-purge.js';
 // [#9446] The ONE #9378 status table, now shared with the `/actions` door.
 import {
@@ -800,15 +801,17 @@ function refuseUngrantedFlowWrite(
  * (`@objectstack/metadata-core`), never restated: admitted under `single`, with
  * no `tenancy` service, for `isSystem` and for the `PLATFORM_ADMIN` rung;
  * refused for everyone else under a wall, with this domain's
- * `403 PERMISSION_DENIED`.
+ * `403 PERMISSION_DENIED`. The source test asks it of the `mapping` it is made
+ * for.
  */
 async function refuseWalledFlowDefinitionWrite(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
+    type: 'flow' | 'mapping' = 'flow',
 ): Promise<HttpDispatcherResult | undefined> {
     const ec: any = context?.executionContext;
     const verdict = walledCatalogWriteVerdict({
-        type: 'flow',
+        type,
         tenancyPosture: await readEffectiveTenancyPosture(deps, context),
         isSystem: ec?.isSystem === true,
         callerPosture: ec?.posture,
@@ -4298,6 +4301,14 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         const refusal = refuseUngrantedSyncRun(deps, context, connectorConnectionDelegatedCaller(context));
         if (refusal) return refusal;
     }
+    // SOURCE TEST GATE — that gate with `manage_metadata` beside it, then the
+    // walled refusal: whoever may test a source may also save the mapping and
+    // the job that read it, so the test shows nobody more than they had.
+    if (isSourceTrialDoor(parts, m)) {
+        const refusal = refuseUngrantedSourceTrial(deps, context, connectorConnectionDelegatedCaller(context))
+            ?? await refuseWalledFlowDefinitionWrite(deps, context, 'mapping');
+        if (refusal) return refusal;
+    }
 
     // [ADR-0126 §5] ACTIVATION-WRITE GATE — the install-wide enable/disable
     // switch needs the platform operator in a walled posture. Placed directly
@@ -4651,6 +4662,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
             logger: deps.logger ?? console,
         });
     }
+
+    // POST /_source-trial → read a connector source once, before a mapping is saved.
+    if (isSourceTrialDoor(parts, m)) return respondToSourceTrial(deps, automationService, body, query, context);
 
     // Routes with :name
     if (parts.length >= 1) {
