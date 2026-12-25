@@ -8,7 +8,8 @@
  * exactly these two: **Details**, which opens the package's marketplace page
  * (where Update and the sample-data Re-seed / Purge menu live), and
  * **Uninstall**, offered only on an entry of this runtime's install-local
- * ledger (an install the control plane lists is managed there). The Packages page renders this only when the marketplace capability
+ * ledger (an install the control plane lists is managed there). The Packages
+ * page renders this only when the marketplace capability
  * (`features.installLocal`) is present and the viewer is a workspace admin —
  * the same two gates the Installed Apps page had.
  *

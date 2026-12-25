@@ -312,7 +312,18 @@ describe('Packages — a cloud-connected environment keeps its local installs\' 
     expect(await row(PSA)).toBeInTheDocument();
   });
 
-  it('an app on both lists is one row, at the control plane\'s version and managed there', async () => {
+  it('an app on both lists that the runtime loaded is one row, at the running version and managed by the control plane', async () => {
+    await serve([LOADED], undefined, { cloud: connected(cloudRow(LOADED.manifestId, '1.1.0')) });
+    renderPackages(EN);
+
+    const r = await row(LOADED.manifestId);
+    expect(screen.getAllByTestId(`pkg-row-${LOADED.manifestId}`)).toHaveLength(1);
+    expect(within(r).getByText(LOADED_ROW.manifest.version)).toBeInTheDocument();
+    expect(within(r).queryByText('1.1.0')).toBeNull();
+    expect(actionsOf(r)).toEqual({ details: true, uninstall: false });
+  });
+
+  it('an app on both lists that the runtime did not load is one row, at the control plane\'s version and managed there', async () => {
     await serve([REFUSED], undefined, { cloud: connected(cloudRow(REFUSED.manifestId, '3.3.0')) });
     renderPackages(EN);
 
