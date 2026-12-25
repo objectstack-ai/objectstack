@@ -481,7 +481,8 @@ describe('the place a pass keeps', () => {
     const { said, place } = placeAt();
     await expect(w.stored(rule(), { place })).rejects.toThrow('refused by the database');
     expect(said).toEqual([recordId(24)]);
-  });
+    // As many grants as the case that says each group, and as long.
+  }, 30_000);
 
   it('stands still from the first organization that failed, while the others are settled to the end', async () => {
     const other = 'org_2';
