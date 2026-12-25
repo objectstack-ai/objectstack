@@ -2,6 +2,7 @@
 '@objectstack/metadata-protocol': patch
 '@objectstack/cloud-connection': patch
 '@objectstack/spec': patch
+'@object-ui/app-shell': patch
 ---
 
 fix(metadata-protocol)!: a save that removes or retypes a live field of an object extension asks first, as an object save does
@@ -16,6 +17,7 @@ Skills-docs: none — no published skill describes this refusal
 - Only a removed field and a changed type are asked about. A save that loses neither answers as before.
 - To go ahead over REST, send the same save with `?force=true`. The dispatcher and MCP accept no `force`, as for an object.
 - Duplicating a package again into a package that holds its own extension of the same object reports such an extension in `failed[]` and leaves the held one as it is, as it does for an object. That door accepts no `force`: duplicate into another package, or reconcile the held extension first.
+- Studio asks the person before the Save of an installed app's object, and now sends `force` when they agree, so they are asked once.
 - Installing a paired customization package or the organization customization package is not asked, as before: the file replaces the extensions the package holds.
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the save door's answer to an extension save that loses a live field, which the same save with `force` still makes -->
