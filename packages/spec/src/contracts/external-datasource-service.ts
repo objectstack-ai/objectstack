@@ -93,7 +93,10 @@ export interface ObjectDraft {
    * For a field that is absent nothing is claimed.
    */
   lowest?: Record<string, number>;
-  /** Columns whose mapping is lossy or unknown, surfaced for human review. */
+  /**
+   * Columns whose mapping is lossy or unknown, or whose digits a field cannot
+   * declare, surfaced for human review.
+   */
   review: Array<{ column: string; remoteType: string; note: string }>;
 }
 

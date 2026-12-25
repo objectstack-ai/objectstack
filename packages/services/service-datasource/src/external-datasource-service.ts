@@ -595,22 +595,28 @@ type DraftField = { type: FieldType; label: string; reference?: string };
 const MAX_FIELD_SCALE = 100;
 
 /**
- * The digits a numeric column declares ({@link ObjectDraft.digits}): an integer has no decimal places, a decimal the ones it names. The producer
- * reports them apart from the type or inside it (`decimal(12,2)`); a float, and a
- * decimal reported with no digits, says nothing.
+ * The digits a numeric column declares: an integer has no decimal places, a
+ * decimal the ones it names. The producer reports them apart from the type or
+ * inside it (`decimal(12,2)`); a float, and a decimal reported with no digits,
+ * says nothing.
  */
 function numberDigits(column: IntrospectedColumn, dialect: SqlDialect | undefined): NonNullable<ObjectDraft['digits']>[string] | undefined {
   const canonical = canonicalizeSqlType(column.type, dialect);
   if (canonical === 'integer' || canonical === 'bigint') return { scale: 0 };
   if (canonical !== 'decimal') return undefined;
-  const spelled = /\(\s*(\d+)\s*,\s*(\d+)\s*\)/.exec(column.type);
+  const spelled = /\(\s*(\d+)\s*,\s*(-?\d+)\s*\)/.exec(column.type);
   const precision = column.numericPrecision ?? (spelled ? Number(spelled[1]) : undefined);
   const scale = column.numericScale ?? (spelled ? Number(spelled[2]) : undefined);
-  if (precision === undefined || scale === undefined) return undefined;
-  // SQLite keeps any spelling, `decimal(0,0)` too, and a field declares at least one digit.
-  if (precision < 1) return undefined;
-  // PostgreSQL admits a scale from -1000 to 1000 and Oracle up to 127, which a field cannot declare.
-  return scale < 0 || scale > MAX_FIELD_SCALE ? undefined : { precision, scale };
+  return precision === undefined || scale === undefined ? undefined : { precision, scale };
+}
+
+/**
+ * Whether a field can declare these digits. SQLite keeps any spelling,
+ * `decimal(0,0)` too, and a field declares at least one digit. PostgreSQL
+ * admits a scale from -1000 to 1000 and Oracle up to 127.
+ */
+function fieldDeclares({ precision = 1, scale }: NonNullable<ObjectDraft['digits']>[string]): boolean {
+  return precision >= 1 && scale >= 0 && scale <= MAX_FIELD_SCALE;
 }
 
 /**
@@ -1414,7 +1420,14 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       if (isPk) primaryKeyFields.push(fieldName);
       if (fieldType === 'number') {
         const declared = numberDigits(col, dialect);
-        if (declared) digits[fieldName] = declared;
+        if (declared && fieldDeclares(declared)) digits[fieldName] = declared;
+        else if (declared) {
+          review.push({
+            column: col.name,
+            remoteType: col.type,
+            note: 'a field cannot declare the digits of this column, so it sets no limit — the database may round a longer value',
+          });
+        }
         const floor = lowestInteger(col, dialect);
         if (floor !== undefined) lowest[fieldName] = floor;
       }

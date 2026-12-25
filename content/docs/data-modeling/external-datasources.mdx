@@ -164,15 +164,25 @@ field's `max_scale` or `max_precision`, for example "Amount must have at most 2 
 Without the limit, PostgreSQL and MySQL round such a value and report it as saved. A column that
 declares no digits, such as `double precision` or a bare `numeric` on PostgreSQL, gives the field no
 limit. A bare `numeric` on MySQL is `decimal(10,0)`: MySQL keeps whole numbers in it, so the field
-takes whole numbers only.
+takes whole numbers only. A field cannot declare a negative scale, as in PostgreSQL's `numeric(8,-2)`,
+or one above 100: that field sets no limit, the database may still round, and the import's `review`
+says so.
 
 An object imported before this has no limits until you import its table again. That import's `review`
 then names each field that takes fewer digits than before, in Studio's import window, in the results of
 "Import selected" and in the answer of `import_object`. Look at the flows and integrations that write
 such a field, and round there: in a flow, `{ dialect: 'cel', source: 'round(price * 100.0) / 100.0' }`
-for two places. SQLite does not hold a column to the digits it declares, so a row there can keep a longer value.
-It still opens, and its other fields still save. A list shows the declared places: 12.3 as 12.30, and
-a stored 4.5 in a whole-number column as 5.
+for two places.
+
+SQLite does not hold a column to the digits it declares, so a row there can keep a longer value. It
+still opens. A form sends only the fields a person changed, so another field still saves. A write that
+sends the long value back is refused until it is rounded, even unchanged: an integration that sends
+whole records, or a form saved with nothing changed.
+
+The declared places also change how every import shows its numbers, a read-only one too. A list shows
+12.3 as 12.30, and a stored 4.5 in a whole-number column as 5. A whole-number column loses its
+thousands separators: 1,234,567 reads 1234567, unless the field sets `useGrouping: true`,
+which the next import resets.
 
 **An import never changes what an existing object reads.** Importing a remote table (the
 Tables tab, "Sync objects", `import_object`) names the object after the table, without

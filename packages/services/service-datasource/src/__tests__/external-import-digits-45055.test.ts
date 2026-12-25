@@ -57,15 +57,20 @@ describe('[#45055] an import stores the digits of its columns', () => {
     expect(review).toEqual([]);
   });
 
-  it('leaves out digits a field cannot declare, so the object still saves', async () => {
+  it('leaves out digits a field cannot declare, with a note, so the object still saves', async () => {
     const { store, import: run } = shop('sqlite');
-    const { definition } = await run([
-      column('tens', 'numeric', 5, -1), column('fine', 'numeric', 200, 100), column('finer', 'numeric', 200, 101), column('none', 'decimal(0,0)'),
+    const { definition, review } = await run([
+      column('tens', 'numeric', 5, -1), column('spelled', 'numeric(8,-2)'), column('fine', 'numeric', 200, 100),
+      column('finer', 'numeric', 200, 101), column('small', 'numeric', 2, 4), column('none', 'decimal(0,0)'), column('free', 'numeric'),
     ]);
+    const unset = [undefined, undefined];
     expect(digitsOf(store.get('orders'))).toEqual({
-      tens: [undefined, undefined], fine: [200, 100], finer: [undefined, undefined], none: [undefined, undefined],
+      tens: unset, spelled: unset, fine: [200, 100], finer: unset, small: [2, 4], none: unset, free: unset,
     });
     expect(ObjectSchema.safeParse(definition).success).toBe(true);
+    expect(review.map((r) => r.column)).toEqual(['tens', 'spelled', 'finer', 'none']);
+    expect(new Set(review.map((r) => r.note)).size).toBe(1);
+    expect(review[0]!.note).toContain('sets no limit');
   });
 
   it('under the field name, where the column is renamed', async () => {
