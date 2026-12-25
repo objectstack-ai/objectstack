@@ -101,10 +101,12 @@ export async function addMembers(
     zone: string;
     /** A person's name where the caller has read it; the choice's own label otherwise. */
     nameOf?: (userId: string) => string | undefined;
+    /** The sentence for a batch nobody could confirm, or that was not taken now (`saveOutcomeMessage`). */
+    outcomeOf?: (err: unknown) => string | null;
     c: MembersCopy;
   },
 ): Promise<AddMembersOutcome> {
-  const { position, rows, activeOrganizationId, zone, nameOf, c } = opts;
+  const { position, rows, activeOrganizationId, zone, nameOf, outcomeOf, c } = opts;
   const validUntil = choice.endDay ? validUntilForEndDay(choice.endDay, zone) : null;
   const plan = planAdditions(choice.userIds, rows, choice.businessUnitId, Date.now(), activeOrganizationId);
   const failures: string[] = [];
@@ -134,7 +136,7 @@ export async function addMembers(
     } catch (err) {
       if (isRowAlreadyThere(err)) duplicates.push(step.userId);
       else if (isRowAlreadyGone(err)) conflict = true;
-      else failed(step.userId, reasonOf(err, c));
+      else failed(step.userId, outcomeOf?.(err) ?? reasonOf(err, c));
     }
   }
   if (duplicates.length > 0) {

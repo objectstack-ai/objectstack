@@ -38,7 +38,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           user: "사용자",
           group: "그룹",
           position: "직위",
-          unit_and_subordinates: "사업부 및 하위 사업부"
+          unit_and_subordinates: "사업부 및 하위 사업부",
+          business_unit: "사업부"
         }
       },
       recipient_id: {
