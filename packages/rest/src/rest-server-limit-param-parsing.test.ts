@@ -39,6 +39,10 @@
 import { describe, it, expect, vi } from 'vitest';
 // `.js` on purpose — NodeNext resolution requires the extension.
 import { RestServer } from './rest-server.js';
+// The server reaches `@objectstack/objectql` only through a dynamic import inside a
+// handler; paid here at module scope so the first load lands during collection,
+// not inside a clocked window (`pnpm check:test-source-alias`).
+import '@objectstack/objectql';
 
 const META = '/api/v1/meta';
 const DATA = '/api/v1/data';

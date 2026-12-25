@@ -1,10 +1,10 @@
 ---
-'@objectstack/spec': minor
-'@objectstack/rest': minor
-'@object-ui/core': minor
-'@object-ui/plugin-list': minor
-'@object-ui/plugin-grid': minor
-'@object-ui/i18n': minor
+'@objectstack/spec': patch
+'@objectstack/rest': patch
+'@object-ui/core': patch
+'@object-ui/plugin-list': patch
+'@object-ui/plugin-grid': patch
+'@object-ui/i18n': patch
 ---
 
 feat(rest,plugin-list): an export holds every record of the list, up to 50,000, and the list says so when it holds fewer

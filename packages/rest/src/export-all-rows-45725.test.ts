@@ -16,6 +16,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import { EXPORT_MAX_ROWS } from '@objectstack/spec/api';
 import { RestServer } from './rest-server';
+// The server reaches `@objectstack/objectql` only through a dynamic import inside a
+// handler; paid here at module scope so the first load lands during collection,
+// not inside a clocked window (`pnpm check:test-source-alias`).
+import '@objectstack/objectql';
 import { loadXlsxWorkbook } from './xlsx-test-loader.js';
 
 const TASK = {
@@ -105,6 +109,6 @@ describe('[#45725] a read that fails after rows were written answers its error',
         const refusal = Object.assign(new Error('Not now'), { status: 403, code: 'PERMISSION_DENIED' });
         const res = await boot(12_000, 5_000, refusal).get('format=csv');
         expect(res.status).toBe(403);
-        expect((await res.json()).code).toBe('PERMISSION_DENIED');
+        expect(await res.json()).toMatchObject({ code: 'PERMISSION_DENIED' });
     });
 });
