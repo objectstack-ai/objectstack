@@ -66,6 +66,7 @@ metadata:
   会被跳过,所以一卡一条命令(`--only ID`);同一份构建跨轮复用,换了构建(只经 PR),Reading 点名这一变量。
 - **问数日轮的节奏**:每周一轮 `--ask-repeats 5`,只跑带技能臂(§2);操作回合不重复,只跑一次(README〈Repeats〉)。
   不带技能臂每月一次,`objectstack-ask` 技能改了之后的那一轮也加跑;上次哪一轮跑的、下次何时到期,住座位贴。
+  同一个会话还跑知识检索基准(§7),规划表带上它。
 - **发版周并轮**:发版验收清单里的 MCP 问数那一项,就是当周的问数轮。在该候选版的发布包上跑一次(`--create-version` 钉它),
   立一张记录,标题两个名字都带;⛔ 同卡、同臂、同次数不隔天另跑一遍。
 - **问数日轮的开跑条件**:日轮在 #34911(ask 模式遇 `422 UNMANAGED_INSTALL_UNCOPYABLE` 改走托管安装)与 #34882
@@ -206,28 +207,39 @@ nohup pnpm --filter @objectstack/scenarios run-scenarios \
 
 ## 7. 知识检索基准 —— 每周一次,随问数周轮
 
-`@objectstack/knowledge-bench`:固定的中英文语料,向量、关键词、混合三种检索各报 hit@3;不搭建、不调模型。
+`@objectstack/knowledge-bench`:固定的中英文语料,向量、关键词、混合三种检索各报 hit@3;不搭建、不跑模型回合。
 机制与环境变量名住 `packages/qa/knowledge-bench/README.md`,⛔ 不在此复述。
 
-- **谁、何时**:评测席,每周一次,在问数周轮的那个会话里跑;合并触及 `service-knowledge`、`knowledge-turso`、
-  `service-segmenter` 或 `embedder-openai` 之后,下一个评测会话加跑一次。
-- **主机**:这一跑要一个 embedder,它的密钥只在跑它的那个 shell 里。评测席自己的登录可能没有:那就由容器里带网关密钥的
-  车队项目代跑(首读数就是这样跑的,#41885 评论 8040863318),或照实立 `not_measured` 并写原因,⛔ 不记 0。
-  ⛔ 密钥不进文本、日志与记录。
-- **embedder 每周不换**,读数才可比:沿用首读数的 `openai/text-embedding-3-small`、1024 维,经 OpenAI 兼容端点
-  (`OS_AI_EMBEDDER_PROVIDER=custom`;其余变量名见该 README)。
-- **命令**:先建依赖闭包,再跑;`FILE` 传绝对路径(§4)。
-- **记录**:进当轮那张 `eval-run` issue,`## Scope` 里自成一行(`weekly knowledge bench`);`## Results` 写三种模式的
-  hit@3,旁列上一次读数的三个数。某一模式比上一次读数低出一题以上 ⇒ 发现,照 §6;语料版本不同的两次读数 ⛔ 不比。
+- **谁、何时**:评测席,每周一次,在问数周轮的那个会话里跑。其它评测会话开头跑下方的 `git log`
+  (`COMMIT` 是上一次 measured 读数那行的提交):有输出就加跑一次。
+- **embedder 每周不换**,读数才可比:首读数的 `openai/text-embedding-3-small`、1024 维,经 OpenAI 兼容端点
+  (`OS_AI_EMBEDDER_PROVIDER=custom`;其余变量名见该 README)。它按量计费,是 Guardrails 点名的那一个例外。
+- **变量只给基准这一条命令**:六个 `OS_AI_EMBEDDER_*` 只写在 bench 命令自己那一行,⛔ 不 `export`;会话环境里本来就带着的
+  (环境 secrets),场景轮与问数轮的每条命令照下方用 `env -u` 逐个去掉。runner 把调用方的环境整个交给它起的应用,
+  带着它们应用就有了 embedder。⛔ 值不进文本、日志与记录。
+- **会话里没有 embedder**,顺序固定:① 读上一次 measured 读数那行的主机席,经该席的信箱问一次,带当轮 `eval-run` 卡号;
+  ② 该席跑完,把记录行作为评论贴在那张卡上;③ 到本轮收口那次问仍没换来读数,才记 `not_measured`,附那次问的链接,⛔ 不记 0。
+- **记录**:进当轮那张 `eval-run` issue,`## Scope` 里自成一行(`weekly knowledge bench`);`## Results` 一行写三种模式的
+  hit@3,连同语料版本、模型、维数、提交与主机席,旁列基线。
+- **基线固定**:同一语料版本、模型、维数上第一次 measured 的读数。语料 v1 配上面的 embedder,基线是 #41885 评论
+  8040863318:向量 60、关键词 47、混合 58(共 60 题)。任一模式低于基线 ⇒ 发现,照 §6;三者有一不同的读数 ⛔ 不比,
+  它在新组合上自立基线。
 
 ```bash
 pnpm install && pnpm turbo run build --filter='@objectstack/knowledge-bench^...' --concurrency=2
-pnpm --filter @objectstack/knowledge-bench bench --out FILE
+pnpm --filter @objectstack/knowledge-bench bench --out FILE   # FILE 传绝对路径(§4)
+# 加跑的判据:上一次读数之后,这四个包有没有合并
+git log --oneline COMMIT..origin/main -- packages/services/service-knowledge packages/services/service-segmenter \
+  packages/plugins/knowledge-turso packages/plugins/embedder-openai
+# 会话环境带着这些变量时,场景轮与问数轮的每条 runner 命令这样起
+env -u OS_AI_EMBEDDER_PROVIDER -u OS_AI_EMBEDDER_API_KEY -u OS_AI_EMBEDDER_BASE_URL -u OS_AI_EMBEDDER_MODEL \
+  -u OS_AI_EMBEDDER_DIMENSIONS -u OS_AI_EMBEDDER_BATCH_SIZE pnpm --filter @objectstack/scenarios run-scenarios ARGS
 ```
 
 ## Guardrails
 
 - ⛔ 不派 `os-dev`、不改产品代码、不开 PR(`lanes/eval.md` 边界);runner 或卡要改,立卡交车道。
-- ⛔ 不用 API 计费;花费只报 CLI 报的名义数(车道成本规则)。
+- ⛔ 不用 API 计费;花费只报 CLI 报的名义数(车道成本规则)。唯一例外是 §7 的基准跑:它调计费的 embedder,三个 hit@3 数
+  进 `eval-run` 记录;`lanes/eval.md` 的成本规则与「⛔ 不对外发布准确率数字」两行对它是同一个例外。
 - `not measured` 就是 `not measured`:⛔ 不记 pass、不记 fail、不挑重复、不剔离群。
 - 一轮一张记录;回放重评另立一张,⛔ 不改旧记录的分数。
