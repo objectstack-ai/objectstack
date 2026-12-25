@@ -347,7 +347,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Résultat",
-        help: "Ce qu’est devenu le lancement. « Réussi » : c’est fait, et une relance simple ne le refait pas. « Échec » : le flux a rencontré une erreur, et une relance l’exécute à nouveau. Un échec ultérieur ne remplace pas « Réussi ». Un flux lié à la date des enregistrements a une ligne par enregistrement. Vide signifie qu’aucun résultat n’a été noté : l’exécution a été interrompue, ou la ligne est antérieure à l’ajout de ce champ. Une relance simple exécute alors à nouveau un flux planifié, mais un enregistrement d’un flux lié à une date seulement si on la force.",
+        help: "Ce qu’est devenu le lancement. « Réussi » : c’est fait, et une relance simple ne le refait pas. « Échec » : le flux a rencontré une erreur, et une relance l’exécute à nouveau. Un échec ultérieur ne remplace pas « Réussi ». Un flux lié à la date des enregistrements a ses propres lignes pour chaque enregistrement. Vide signifie qu’aucun résultat n’est noté : l’exécution est encore en cours, elle a été interrompue, ou la ligne a été écrite par une version antérieure. Une relance simple exécute alors à nouveau un flux planifié, mais un enregistrement d’un flux lié à une date seulement si on la force.",
         options: {
           succeeded: "Réussi",
           failed: "Échec"

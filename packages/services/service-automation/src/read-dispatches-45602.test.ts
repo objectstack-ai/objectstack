@@ -48,7 +48,7 @@ describe('AutomationEngine.readDispatches', () => {
         engine.setFlowDispatchStore(new ObjectStoreFlowDispatchStore(ql));
 
         const claims = await engine.readDispatches(['a', 'b', 'c', 'never']);
-        expect(claims.map(({ key, outcome }) => [key, outcome])).toEqual([['a', 'succeeded'], ['b', 'failed'], ['c', null]]);
+        expect(claims?.map(({ key, outcome }) => [key, outcome])).toEqual([['a', 'succeeded'], ['b', 'failed'], ['c', null]]);
         expect(reads).toEqual([['a', 'b', 'c', 'never']]);
     });
 
@@ -66,7 +66,7 @@ describe('AutomationEngine.readDispatches', () => {
         const read = vi.fn(async (key: string) => (key === 'b' ? null : { key, claimedAt: AT, outcome: 'failed' as const, settledAt: AT }));
         const engine = new AutomationEngine(testLogger().logger);
         engine.setFlowDispatchStore({ claim: async () => true, settle: async () => {}, read });
-        expect((await engine.readDispatches(['a', 'b', 'c'])).map((c) => c.key)).toEqual(['a', 'c']);
+        expect((await engine.readDispatches(['a', 'b', 'c']))?.map((c) => c.key)).toEqual(['a', 'c']);
         expect(read).toHaveBeenCalledTimes(3);
     });
 
@@ -75,14 +75,20 @@ describe('AutomationEngine.readDispatches', () => {
         await engine.claim('a');
         await engine.settleDispatch('a', 'failed');
         await engine.claim('b');
-        expect((await engine.readDispatches(['a', 'b', 'never'])).map(({ key, outcome }) => [key, outcome])).toEqual([['a', 'failed'], ['b', null]]);
+        expect((await engine.readDispatches(['a', 'b', 'never']))?.map(({ key, outcome }) => [key, outcome])).toEqual([['a', 'failed'], ['b', null]]);
     });
 
-    it('answers no claim, and warns, when the ledger cannot be read', async () => {
+    it('answers null for a ledger that keeps claims and cannot be asked about them', async () => {
+        const engine = new AutomationEngine(testLogger().logger);
+        engine.setFlowDispatchStore({ claim: async () => true });
+        expect(await engine.readDispatches(['a'])).toBeNull();
+    });
+
+    it.each(['readMany', 'read'] as const)('answers null, and warns once, when `%s` of the ledger fails', async (method) => {
         const { logger, warn } = testLogger();
         const engine = new AutomationEngine(logger);
-        engine.setFlowDispatchStore({ claim: async () => true, readMany: async () => { throw new Error('ledger offline'); } });
-        expect(await engine.readDispatches(['a', 'b'])).toEqual([]);
+        engine.setFlowDispatchStore({ claim: async () => true, [method]: async () => { throw new Error('ledger offline'); } });
+        expect(await engine.readDispatches(['a', 'b'])).toBeNull();
         expect(warn).toHaveBeenCalledTimes(1);
         expect(JSON.stringify(warn.mock.calls[0])).toContain('ledger offline');
     });

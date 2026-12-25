@@ -54,7 +54,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * The predicate is `isSettleAllowed` in `flow-dispatch-store.ts`, and refusing
  * is a no-op rather than a throw — it is the invariant working, not an error.
  *
- * A row left at `outcome: null` is a dispatch whose process died mid-flight, or
+ * A row at `outcome: null` is a dispatch still running, or whose process died, or
  * a claim written before its trigger settled claims (`schedule:` keys since
  * #14501, `time-relative:` keys since #45602). The two triggers read it
  * differently. For a `schedule:` key it is **not delivered** — the `replay()`
@@ -121,7 +121,7 @@ export const SysFlowDispatch = ObjectSchema.create({
       label: 'Outcome',
       required: false,
       description:
-        'What the dispatch turned into: succeeded (done, and a plain replay does not do it again) or failed (the run failed; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has one row per record. Empty means that no result was recorded: the run was cut off, or the row is older than this field. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.',
+        'What the dispatch turned into: succeeded (done, and a plain replay does not do it again) or failed (the run failed; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has rows of its own for each record. Empty means that no result is recorded: the run is still going, it was cut off, or an older version wrote the row. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.',
       group: 'State',
     }),
 

@@ -13,8 +13,9 @@ A flow that acts on records by date (a `timeRelative` start) runs once per match
 
 - a plain `replay()` on the job service runs the failed records of the current window again, and no record that succeeded;
 - a later sweep, or a `trigger()`, still leaves a failed record alone, but its job run is `degraded` and names the records. The count of failures in a row stays until a run succeeds;
-- a record whose run left no result, because the process stopped during it, is named in the same way. A plain `replay()` leaves it alone, since it may have been handled; `replay()` with `force` runs it;
-- a `replay()` that finds nothing to run is recorded `degraded` and says so. It is not refused.
+- a record whose run left no result, because the process stopped during it or it is still going on another server, is named in the same way. A plain `replay()` leaves it alone, since it may have been handled; `replay()` with `force` runs it. Use `force` only while no sweep of the job is running, or that record is run twice;
+- a `replay()` that finds nothing to run is recorded `degraded` and says so. It is not refused;
+- when the result of a record that was run could not be written, the job run is `degraded` and names the record, because a further replay may run it again.
 
 **On the day of the upgrade, do not use `force` on such a job without looking first.** Claims written before the upgrade have no result, so `force` runs every record already handled that day once more and can send its reminder a second time. A plain `replay()` and the ordinary sweeps run none of them; for the rest of that day they are recorded `degraded` and name those records. From the next day on, every claim has a result.
 
@@ -22,6 +23,6 @@ A sweep now also writes each record's result, which made the first sweep of 500 
 
 For code that embeds these packages, all of it optional to implement:
 
-- `FlowDispatchClaimSurface` in `@objectstack/trigger-schedule` gains `settleDispatch` and `readDispatches`. An automation service of your own without them works as before.
+- `FlowDispatchClaimSurface` in `@objectstack/trigger-schedule` gains `settleDispatch` and `readDispatches`. An automation service of your own without them works as before: a `replay()` is then a plain sweep.
 - `FlowDispatchStore` in `@objectstack/service-automation` gains `readMany`. A store without it is read one key at a time.
-- `AutomationEngine` gains `readDispatches`.
+- `AutomationEngine` gains `readDispatches`, which answers `null` when the ledger cannot be read.

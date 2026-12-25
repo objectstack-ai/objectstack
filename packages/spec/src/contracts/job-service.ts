@@ -288,9 +288,11 @@ export interface IJobService {
      * A `timeRelative` flow's replay is never refused: it sweeps the current
      * window and judges each record by its own claim. Absent or **failed**, the
      * record runs. **Succeeded**, it is left alone, with `force` too. With no
-     * outcome (the run was cut off, or the claim is older than outcomes), it
-     * runs only with `force`. A replay that ran nothing, or left such a record
-     * behind, settles `degraded` and its reason says so.
+     * outcome (the run is still going, it was cut off, or the claim is older
+     * than outcomes), it runs only with `force`. A replay that ran nothing, or
+     * left such a record behind, settles `degraded` and its reason says so. An
+     * adapter that does not announce a replay to the flow's trigger gives a
+     * plain sweep, which runs no claimed record.
      *
      * **The refusal is an ADR-0112 envelope, never a silent no-op.** The
      * promise **rejects** (it does not resolve having done nothing — the

@@ -347,7 +347,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Outcome",
-        help: "What the dispatch turned into: succeeded (done, and a plain replay does not do it again) or failed (the run failed; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has one row per record. Empty means that no result was recorded: the run was cut off, or the row is older than this field. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.",
+        help: "What the dispatch turned into: succeeded (done, and a plain replay does not do it again) or failed (the run failed; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has rows of its own for each record. Empty means that no result is recorded: the run is still going, it was cut off, or an older version wrote the row. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.",
         options: {
           succeeded: "succeeded",
           failed: "failed"

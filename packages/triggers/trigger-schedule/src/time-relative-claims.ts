@@ -12,10 +12,11 @@
  * | no outcome | left behind | left behind | runs |
  *
  * A failed run may have sent something before it failed, so only a person's
- * replay repeats it, never a timer. A claim with no outcome is a run that was
- * cut off, or a claim of a release that recorded none: the record may well have
- * been done, so a plain replay leaves it out where a cron flow's would run it.
- * A cron flow risks one repeat there; a sweep risks one for every record.
+ * replay repeats it, never a timer. A claim with no outcome is a run that is
+ * still going on another server, one that was cut off, or a claim of a release
+ * that recorded none: the record may well have been done, so a plain replay
+ * leaves it out where a cron flow's would run it. A cron flow risks one repeat
+ * there; a sweep risks one for every record.
  */
 
 import type { FlowDispatchClaimSurface } from './time-relative-trigger.js';
@@ -48,12 +49,13 @@ export class SweepClaims {
 
     /**
      * How each record ended, by its `claimKey`, in one read. Delivered under
-     * either of a record's keys is delivered. A ledger that cannot answer
-     * answers no claim at all; `claim()` then still refuses a claimed record.
+     * either of a record's keys is delivered. `null` when the claims cannot be
+     * read; `claim()` then still refuses a claimed record.
      */
-    async read(flowName: string, records: readonly RecordKeys[]): Promise<RecordOutcomes> {
+    async read(flowName: string, records: readonly RecordKeys[]): Promise<RecordOutcomes | null> {
         const keys = records.flatMap((r) => (r.legacyKey ? [r.claimKey, r.legacyKey] : [r.claimKey]));
         const held = await this.outcomesOf(flowName, keys);
+        if (!held) return null;
         const byRecord = new Map<string, ScheduleDispatchOutcome | null>();
         for (const { claimKey, legacyKey } of records) {
             const found = [claimKey, legacyKey].filter((k): k is string => k !== null && held.has(k)).map((k) => held.get(k));
@@ -63,18 +65,30 @@ export class SweepClaims {
         return byRecord;
     }
 
-    private async outcomesOf(flowName: string, keys: string[]): Promise<RecordOutcomes> {
+    /**
+     * Whether the attached surface keeps how a run ended. With one that does
+     * not, a replay is a plain sweep, as it was before outcomes were recorded.
+     */
+    keepsOutcomes(): boolean {
+        const surface = this.getSurface();
+        if (typeof surface?.claim !== 'function') return true;
+        return typeof surface.settleDispatch === 'function' && typeof surface.readDispatches === 'function';
+    }
+
+    private async outcomesOf(flowName: string, keys: string[]): Promise<RecordOutcomes | null> {
         const surface = this.getSurface();
         if (typeof surface?.claim !== 'function') return new Map([...this.local].map(([key, claim]) => [key, claim.outcome]));
-        if (keys.length === 0 || typeof surface.readDispatches !== 'function') return new Map();
+        if (keys.length === 0) return new Map();
+        if (typeof surface.readDispatches !== 'function') return null;
         try {
-            return new Map((await surface.readDispatches(keys)).map((claim) => [claim.key, claim.outcome]));
+            const claims = await surface.readDispatches(keys);
+            return claims && new Map(claims.map((claim) => [claim.key, claim.outcome]));
         } catch (err) {
             this.logger.warn(
                 `[time-relative] flow '${flowName}' could not read how its records ended today, so none of them is ` +
                     `run again: ${errMessage(err)}`,
             );
-            return new Map();
+            return null;
         }
     }
 
@@ -93,7 +107,7 @@ export class SweepClaims {
         } catch (err) {
             this.logger.warn(
                 `[time-relative] flow '${flowName}' could not record the outcome '${outcome}' for key '${claimKey}'. ` +
-                    `The claim keeps no outcome, so a plain replay leaves the record out: ${errMessage(err)}`,
+                    `The ledger keeps what it held before, so a further replay may run the record again: ${errMessage(err)}`,
             );
         }
     }
@@ -103,6 +117,10 @@ export class SweepClaims {
 export interface LeftBehind {
     readonly failed: string[];
     readonly unsettled: string[];
+    /** Claimed, and how the run ended cannot be read: only a replay names these. */
+    readonly unread: string[];
+    /** Run now and succeeded, but the claim does not say so. */
+    readonly unrecorded: string[];
 }
 
 /** The most records a note names. */
@@ -117,7 +135,7 @@ function named(ids: readonly string[]): string {
  * The note an administrator reads on the job run, or `undefined` when nothing
  * was left behind. No screen replays a job, so it says who can.
  */
-export function leftBehindNote({ failed, unsettled }: LeftBehind): string | undefined {
+export function leftBehindNote({ failed, unsettled, unread, unrecorded }: LeftBehind): string | undefined {
     const parts: string[] = [];
     if (failed.length > 0) {
         const one = failed.length === 1;
@@ -131,8 +149,24 @@ export function leftBehindNote({ failed, unsettled }: LeftBehind): string | unde
         const one = unsettled.length === 1;
         parts.push(
             `${one ? '1 record was' : `${unsettled.length} records were`} started earlier today with no result on ` +
-                `record, so ${one ? 'it' : 'they'} may have been done: ${named(unsettled)}. Check ${one ? 'it' : 'them'} ` +
-                `by hand; a developer can replay this job with force to run ${one ? 'it' : 'them'} again.`,
+                `record: ${named(unsettled)}. ${one ? 'It' : 'They'} may still be running, or have been done. Check ` +
+                `${one ? 'it' : 'them'} by hand. While no sweep of this job is running, a developer can replay it with ` +
+                `force to run ${one ? 'it' : 'them'} again.`,
+        );
+    }
+    if (unread.length > 0) {
+        const one = unread.length === 1;
+        parts.push(
+            `${one ? '1 record was' : `${unread.length} records were`} started earlier today, but how ` +
+                `${one ? 'its run' : 'their runs'} ended could not be read, so nothing was ` +
+                `repeated: ${named(unread)}. Try again later.`,
+        );
+    }
+    if (unrecorded.length > 0) {
+        const one = unrecorded.length === 1;
+        parts.push(
+            `${one ? '1 record was' : `${unrecorded.length} records were`} run now without a failure, but the result ` +
+                `could not be put on record: ${named(unrecorded)}. A further replay may run ${one ? 'it' : 'them'} again.`,
         );
     }
     return parts.length > 0 ? parts.join(' ') : undefined;

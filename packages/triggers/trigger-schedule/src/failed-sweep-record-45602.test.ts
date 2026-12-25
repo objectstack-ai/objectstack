@@ -27,12 +27,16 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise<void>(
 function database() {
     const tables: Record<string, any[]> = { sys_flow_dispatch: [] };
     const statements: string[] = [];
+    /** What the ledger refuses while it is set. */
+    const refuses = { bulkRead: false, update: false };
     const matches = (value: unknown, wanted: any) => (wanted && typeof wanted === 'object' ? wanted.$in.includes(value) : value === wanted);
     return {
         tables,
         statements,
+        refuses,
         async find(table: string, opts: any = {}) {
             statements.push(`read ${table}`);
+            if (refuses.bulkRead && typeof opts.where?.id === 'object') throw new Error('read refused');
             const rows = tables[table].filter((r) => Object.entries(opts.where ?? {}).every(([k, v]) => matches(r[k], v)));
             return (typeof opts.limit === 'number' ? rows.slice(0, opts.limit) : rows).map((r) => ({ ...r }));
         },
@@ -44,6 +48,7 @@ function database() {
         },
         async update(table: string, data: any, options?: Record<string, unknown>) {
             assertEngineUpdateDispatch(data, options);
+            if (refuses.update) throw new Error('write refused');
             statements.push(`write ${table}`);
             const row = tables[table].find((r) => r.id === data.id);
             if (!row) throw new Error(`row ${data.id} not in ${table}`);
@@ -287,6 +292,7 @@ describe('a record that succeeded is never run twice', () => {
         await flush();
         expect(d.ran).toEqual(['a']);
         await p.replay(true);
+        expect(d.lastRun(), 'and does not call it done').toMatchObject({ trigger: 'replay', status: 'degraded', error: expect.stringContaining('may still be running') });
         release();
         await sweep;
         expect(d.ran).toEqual(['a']);
@@ -345,17 +351,75 @@ describe('a claim with no outcome', () => {
         expect(await d.ranBy(() => p.replay(true)), 'delivered now').toEqual([]);
     });
 
-    it('a ledger that cannot be read repeats nothing', async () => {
+    it('a run still going on another server has none: it is left alone, and the note does not call it done', async () => {
+        const d = deployment({ packaged: true });
+        d.records.matching = ['a'];
+        d.records.failing.clear();
+        const [one, two] = [await d.boot(), await d.boot()];
+        let release!: () => void;
+        d.held.run = new Promise<void>((r) => { release = r; });
+        const sweep = one.sweep();
+        await flush();
+        expect(await d.ranBy(two.sweep)).toEqual([]);
+        expect(await d.ranBy(() => two.replay())).toEqual([]);
+        expect(d.lastRun().error).toContain('It may still be running, or have been done');
+        expect(d.lastRun().error).toContain('While no sweep of this job is running');
+        release();
+        await sweep;
+        expect(await d.ranBy(() => two.replay(true))).toEqual([]);
+    });
+});
+
+describe('a ledger that fails', () => {
+    it('outcomes that cannot be read: a replay repeats nothing, says why and does not advise force', async () => {
+        const d = deployment({ packaged: true });
+        d.records.failing.clear();
+        const p = await d.boot();
+        await p.sweep();
+        d.db.refuses.bulkRead = true;
+        for (const force of [false, true]) {
+            expect(await d.ranBy(() => p.replay(force))).toEqual([]);
+            const { status, error } = d.lastRun();
+            expect(status).toBe('degraded');
+            expect(error).toContain('could not be read');
+            expect(error).not.toContain('force');
+        }
+        expect(await d.ranBy(p.sweep)).toEqual([]);
+        expect(d.lastRun(), 'a sweep has nothing to say about it, as before').toMatchObject({ status: 'success' });
+    });
+
+    it('a repair whose result cannot be written is no clean success: the job run names the record a replay would run again', async () => {
+        const d = deployment({ packaged: true });
+        const p = await d.boot();
+        await p.sweep();
+        d.records.failing.clear();
+        d.db.refuses.update = true;
+        expect(await d.ranBy(() => p.replay())).toEqual(['b']);
+        const { status, error } = d.lastRun();
+        expect(status).toBe('degraded');
+        expect(error).toContain("could not be put on record: 'b'. A further replay may run it again");
+
+        d.db.refuses.update = false;
+        expect(await d.ranBy(() => p.replay()), 'the limit the note names').toEqual(['b']);
+        expect(d.lastRun()).toMatchObject({ status: 'success' });
+    });
+
+    it('a first sweep whose results cannot be written is no clean success either', async () => {
         const d = deployment();
-        const p = await d.boot((engine) => ({
-            claim: (key) => engine.claim(key),
-            settleDispatch: (key, outcome) => engine.settleDispatch(key, outcome),
-            readDispatches: async () => { throw new Error('read refused'); },
-        }));
+        d.records.failing.clear();
+        const p = await d.boot();
+        d.db.refuses.update = true;
+        expect(await d.ranBy(p.sweep)).toEqual(['a', 'b', 'c']);
+        expect(d.lastRun()).toMatchObject({ status: 'degraded', error: expect.stringContaining("'a', 'b', 'c'") });
+    });
+
+    it('an automation service that keeps no outcomes: a replay is a plain sweep, as before', async () => {
+        const d = deployment();
+        const p = await d.boot((engine) => ({ claim: (key) => engine.claim(key) }));
         await p.sweep();
         d.records.failing.clear();
         expect(await d.ranBy(() => p.replay(true))).toEqual([]);
-        expect(d.lastRun()).toMatchObject({ status: 'degraded' });
+        expect(d.lastRun()).toMatchObject({ trigger: 'replay', status: 'success' });
     });
 });
 
@@ -411,8 +475,9 @@ describe('a sweep of many records', () => {
         expect(Object.entries(d.outcomes()).filter(([, outcome]) => outcome === 'failed').map(([key]) => key))
             .toEqual(['time-relative:renewals:2026-09-07:within30:r3']);
         d.records.failing.clear();
-        // The sweep's one read, the read before the run, and the settle's own.
-        expect(await ledgerReads(() => p.replay())).toBe(3);
+        // The sweep's one read, the read before the run, the settle's own, and
+        // the one that checks what was put on record.
+        expect(await ledgerReads(() => p.replay())).toBe(4);
     });
 
     it('names the first five records it left behind and counts the rest', async () => {
