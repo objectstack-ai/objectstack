@@ -587,6 +587,7 @@
     "data/Mapping:_packageId",
     "data/Mapping:_packageVersion",
     "data/Mapping:_provenance",
+    "data/Mapping:blankKeyFields",
     "data/Mapping:connectorSource",
     "data/Mapping:datasourceSource",
     "data/Mapping:fieldMapping",

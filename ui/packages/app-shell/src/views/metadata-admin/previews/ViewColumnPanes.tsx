@@ -367,7 +367,7 @@ export function AddFieldPopover({
       key={name}
       type="button"
       onClick={add}
-      className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
+      className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-1.5 text-start text-xs hover:bg-accent"
     >
       <FieldIcon type={type} />
       <span

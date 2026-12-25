@@ -63,6 +63,7 @@ import type { NavigationItemType } from '@object-ui/types';
 import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import { useNavTargetLabel } from '../../../hooks/useNavTargetLabel.js';
 import type { MetadataPreviewProps } from '../preview-registry.js';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { t as tr, translateMetadataType } from '../i18n.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 import { AppNavCanvas } from './AppNavCanvas.js';
@@ -353,6 +354,8 @@ function RuntimeLink({
 }
 
 export function AppPreview({ name, draft, editing, selection, onSelectionChange, onPatch, locale }: MetadataPreviewProps) {
+  // Text, not an icon, so the page's style sheet does not turn it.
+  const onward = useObjectTranslation().direction === 'rtl' ? '←' : '→';
   const appName = String((draft as any).name ?? name ?? '');
   // `label` is `I18nLabel` too: resolved in the designer locale, the app's own
   // name only when it authored none (objectui#11100).
@@ -447,7 +450,7 @@ export function AppPreview({ name, draft, editing, selection, onSelectionChange,
               {homeItem ? (
                 <>
                   {tr('engine.appPreview.homeFirst', locale)}
-                  <span className="ms-1.5 [unicode-bidi:isolate]">→ {homeItem.label}</span>
+                  <span className="ms-1.5 [unicode-bidi:isolate]">{onward} {homeItem.label}</span>
                 </>
               ) : (
                 <>{tr('engine.appPreview.homeNone', locale)}</>

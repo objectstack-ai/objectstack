@@ -49,7 +49,7 @@ export function UserMenu({
   const imageUrl = avatarUrl ?? user.image;
 
   return (
-    <div className="flex items-center gap-2 text-left text-sm">
+    <div className="flex items-center gap-2 text-start text-sm">
       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground overflow-hidden">
         {imageUrl ? (
           <img src={imageUrl} alt={user.name} className="h-full w-full object-cover" />

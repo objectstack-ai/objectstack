@@ -1209,13 +1209,14 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                 && declinesPackageLessRowAt(host, request.type, request.name, draftRec as ServedOverrideRow)) {
                 draftRec = undefined;
             }
+            // [ADR-0168 D4.7] A pair adjustment draft whose body cannot be read
+            // previews as unreadable, as the strict draft read serves it.
+            const draftType = String(draftRec?.type ?? request.type);
+            const pairDraft = draftRec && isPairAdjustmentType(draftType) ? readStoredPairRowBody(draftType, draftRec.metadata) : undefined;
             const draftItem = draftRec
-                ? host.convertStoredItem(
-                    String(draftRec.type ?? request.type),
-                    typeof draftRec.metadata === 'string'
-                        ? JSON.parse(draftRec.metadata)
-                        : draftRec.metadata,
-                ) as any
+                ? (pairDraft?.readable === false
+                    ? unreadablePairRowItem(draftType, request.name, (draftRec as { package_id?: string | null }).package_id ?? undefined, pairDraft.reason)
+                    : host.convertStoredItem(draftType, storedRowDocument(draftRec))) as any
                 : undefined;
             // ADR-0160 D7: the stored seam yields no item of a draft row of the
             // retired action type, so there is no draft to preview and the

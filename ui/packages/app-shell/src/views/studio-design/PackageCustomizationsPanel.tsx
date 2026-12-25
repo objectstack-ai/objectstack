@@ -280,7 +280,7 @@ export function PackageCustomizationsPanel({
               type="button"
               data-testid="pkg-detail-customizations-show-all"
               onClick={() => setExpanded(true)}
-              className="w-full border-t px-3 py-1.5 text-left text-[11px] text-primary hover:underline max-md:min-h-11"
+              className="w-full border-t px-3 py-1.5 text-start text-[11px] text-primary hover:underline max-md:min-h-11"
             >
               {tFormat(`${K}.showAll`, locale, { count: visible.length })}
             </button>

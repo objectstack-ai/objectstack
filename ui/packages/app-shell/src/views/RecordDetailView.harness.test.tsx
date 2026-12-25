@@ -3502,6 +3502,23 @@ describe('RecordDetailView.recordEditState-35599', () => {
     expect(line()!.className).toContain('text-destructive');
   });
 
+  it('more changes than one save takes: the edit bar says so and keeps every edit (#45358)', async () => {
+    const view = renderPage(objectsWith());
+    await enterEditState(view);
+    const body = { error: 'Batch too large: 202 records (max 200)', code: 'BATCH_TOO_LARGE', count: 202, max: 200 };
+    view.dataSource.batchTransaction.mockRejectedValueOnce(
+      Object.assign(new Error(body.error), { httpStatus: 400, code: body.code, details: body }),
+    );
+    editEverything(view.container);
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    const line = () => view.container.querySelector('[data-record-edit-error]');
+    await waitFor(() => expect(line()).not.toBeNull(), { timeout: 5000 });
+    expect(line()!.textContent).toContain('This save holds 202 changes, and one save takes at most 200.');
+    expect(line()!.textContent).not.toContain('Batch too large');
+    expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+    expect(cells(editor(view.container, 'showcase_line.quote')!, 'Quantity')[0].value).toBe('5');
+  });
+
   it('a refused batch keeps every edit and places the reason on its line; Cancel then restores', async () => {
     const view = renderPage(objectsWith());
     await enterEditState(view);

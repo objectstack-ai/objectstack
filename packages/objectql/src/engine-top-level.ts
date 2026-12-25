@@ -103,7 +103,7 @@ export interface AdmittedValueShapeViolationTally {
  * push a handler's own `ctx.api` writes outside the transaction the write ran
  * in, and an in-engine audit hook depends on landing inside it.
  *
- * Four ordinary paths open such a unit around the dispatch:
+ * Five ordinary paths open such a unit around the dispatch:
  *   - the write's own engine body, when the object has a metadata-bound
  *     `after*` hook that can abort — blocking with `onError` `abort`, or
  *     carrying a `condition` — so that abort rolls the row back as
@@ -111,6 +111,9 @@ export interface AdmittedValueShapeViolationTally {
  *     rule for `insert`, `update` and `delete`: the unit opens around the
  *     executor, inside the middleware chain, so a middleware's work before
  *     and after `next()` runs outside it (#35142, #35167);
+ *   - the same engine body, when a hook on the verb asks for it with
+ *     `requireTransaction` (#44854, `hook-write-unit.ts`). Each hook body then
+ *     runs in a savepoint of the unit;
  *   - a by-id {@link ObjectQL.delete} whose cascade is `'atomic'` — each
  *     dependent's own `afterDelete` fires inside the wrap the parent opened,
  *     and the parent's row removal can still refuse afterwards (#7413). The
@@ -3781,6 +3784,12 @@ export interface HookEntry {
    */
   accessReads?: () => HookAccessReads | Promise<HookAccessReads>;
   /**
+   * [#44854] Run the write and this hook in one transaction; see
+   * `IObjectQLEngine.registerHook` and `hook-write-unit.ts`. Valid on the six
+   * write events only.
+   */
+  requireTransaction?: boolean;
+  /**
    * Original metadata-form `Hook` definition this entry was bound from
    * (when registered via `bindHooksToEngine`). Pure code-paths that call
    * `engine.registerHook` directly leave this undefined.
@@ -3789,6 +3798,9 @@ export interface HookEntry {
   /** Hook `name` from metadata; used for diagnostics & deduplication. */
   hookName?: string;
 }
+
+/** What `ObjectQL.registerHook` takes beside the handler: every {@link HookEntry} member, each optional. */
+export type HookRegistrationOptions = Partial<Omit<HookEntry, 'handler'>>;
 
 /** `object` / `excludeObjects` in either accepted spelling → a name list. */
 function hookTargetList(target: string | string[] | undefined): string[] {

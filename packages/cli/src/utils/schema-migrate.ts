@@ -1317,14 +1317,21 @@ export async function bootSchemaStack(
      */
     leaveOutUncomposable?: boolean;
     /**
-     * [#44895] With {@link composeServedPlatform}, also register the packages
-     * installed on the running deployment (`os package install`, Setup), which
-     * the served boot reads from its install ledger once it is up. Read-only:
-     * no ledger file is written or moved. The boot names what it could not
-     * register in `composition.installedPackages.reading`, and the caller has
-     * to say so. Set by a command whose answer is read from what those
-     * packages declare: `os migrate record-depth` (their permission sets) and
-     * `os audit verify` (their sealed objects).
+     * [#44895] Also register the packages installed on the running deployment
+     * (`os package install`, Setup), which the served boot reads from its
+     * install ledger once it is up. Read-only: no ledger file is written or
+     * moved. The boot names what it could not register in
+     * `composition.installedPackages.reading`, and the caller has to say so
+     * (`printInstalledPackages`, `./installed-packages-reading.ts`). Set by a
+     * command whose answer is read from what those packages declare: `os audit
+     * verify` (their sealed objects), `os migrate record-depth` (their
+     * permission sets) and, since #44990, by `plan`, `apply`,
+     * `unmapped-columns`, `security-catalog-overlays`, `packageless-overlays`,
+     * `stored-forms`, `protocol`, `stored-references` (and `bind`) and
+     * `organization-ownership --apply`. The other `os migrate` commands do not
+     * read these packages. With {@link composeDeclaredDatasources}, and not
+     * with {@link composeInstalledPlugins}, the datasources these packages
+     * declare are connected as the compiled ones are.
      */
     composeInstalledPackages?: boolean;
     /**
@@ -1515,7 +1522,14 @@ export async function bootSchemaStack(
               ...(opts.leaveOutUncomposable === true ? { leaveOutAutoInjectedAi: true } : {}),
             } }
           : {}),
-        ...(opts.composeInstalledPackages === true ? { installedPackages: true } : {}),
+        ...(opts.composeInstalledPackages === true
+          ? {
+              installedPackages: true,
+              // ⛔ Not for the caller that composes the installed plugins too (`os audit verify`): it covers a
+              // deployment of installs alone, which a boot that plans tables does not.
+              connectInstalledDatasources: opts.composeDeclaredDatasources === true && opts.composeInstalledPlugins !== true,
+            }
+          : {}),
         ...(opts.composeInstalledPlugins === true ? { installedPlugins: true } : {}),
       }).catch((error: unknown) => {
         releaseStdout();
