@@ -475,9 +475,10 @@ function Page() {
             <ObjectChart
               objectName="showcase_invoice"
               type="bar"
-              aggregate={{ field: 'total', function: 'sum', groupBy: 'status' }}
+              filter={['account', '=', sel]}
+              aggregate={{ field: 'amount_home', function: 'sum', groupBy: 'status' }}
               xAxis={{ field: 'status' }}
-              yAxis={[{ field: 'total' }]}
+              yAxis={[{ field: 'amount_home' }]}
               title="Invoice value by status"
             />
             <ListView data={{ provider: 'object', object: 'showcase_invoice' }} filters={['account', '=', sel]} columns={['name', 'status', 'total']} navigation={{ mode: 'none' }} />
@@ -502,8 +503,14 @@ function Page() {
 
 `<ObjectChart>`'s axes name the **result columns** of its `aggregate`, not fields on the
 object: an inline aggregate returns rows keyed by the raw field names — `status` (its
-`groupBy`) and `total` (its `field`) — which is what `xAxis.field` and `yAxis[].field`
-bind to above. `os validate` checks both halves.
+`groupBy`) and `amount_home` (its `field`) — which is what `xAxis.field` and
+`yAxis[].field` bind to above. `os validate` checks both halves.
+
+The chart sums `amount_home`, the invoice's amount in the organization's home currency.
+An amount in each record's own currency (`currencyMode: 'record'`, as the invoice's
+`total` is) adds up only when `groupBy` is its currency field: grouped by anything else,
+the server refuses the query and the chart shows that its settings don't match its data.
+`os validate` does not check this one.
 
 ## Related
 
