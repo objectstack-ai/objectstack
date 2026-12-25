@@ -56,7 +56,7 @@ const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => HTM
  * copied from a list runs as a formula. A negative number stays a number.
  */
 const staysText = (text: string): boolean => text.split(/\r\n|\r|\n/).some((line) =>
-  /^0\d|^\d{12,}$|^[=@]|^\+\S|^-(?!\.?\d[\d.,]*(?:e[+-]?\d+)?%?$)./i.test(line.trim()));
+  /^0\d|^\d{12,}$|^[=@＝＠＋－]|^\+.|^-(?!\.?\d[\d.,]*(?:e[+-]?\d+)?%?$)./i.test(line.trim()));
 
 /** A line break that stays inside its cell: a spreadsheet starts a new row at a plain `<br>`. */
 const BREAK = '<br style="mso-data-placement:same-cell">';

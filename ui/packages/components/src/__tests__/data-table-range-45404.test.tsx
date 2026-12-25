@@ -174,6 +174,49 @@ describe('copying, pasting and clearing a range', () => {
     expect(t.onRowSave.mock.calls[0].slice(0, 2)).toEqual([1, { amount: 3 }]);
     expect(t.onRowSave.mock.invocationCallOrder[0]).toBeGreaterThan(t.saveRange.mock.invocationCallOrder[1]);
   });
+  it('the last value of a cell stands when it is the one the first save sent', async () => {
+    const t = renderTable();
+    let landed = (_refused: GridRangeRefusal[]) => {};
+    t.saveRange.mockImplementationOnce(() => new Promise((resolve) => { landed = resolve; }));
+    fireEvent.click(t.cell(0, 1));
+    await t.paste('5\n5');
+    fireEvent.click(t.cell(0, 1));
+    await t.paste('6\n6');
+    fireEvent.click(t.cell(1, 1));
+    await t.paste('5');
+    await act(async () => { landed([]); });
+    await waitFor(() => expect(t.onRowSave).toHaveBeenCalledTimes(1));
+    expect(changesOf(t.saveRange.mock.calls[1][0])).toEqual([['1', { amount: 6 }], ['2', { amount: 6 }]]);
+    expect(t.onRowSave.mock.calls[0].slice(0, 2)).toEqual([1, { amount: 5 }]);
+  });
+  it('and when it is the one the cell\'s own save sent', async () => {
+    const t = renderTable();
+    let landed = () => {};
+    t.onRowSave.mockImplementationOnce(() => new Promise<void>((resolve) => { landed = resolve; }));
+    fireEvent.click(t.cell(1, 1));
+    await t.paste('5');
+    fireEvent.click(t.cell(0, 1));
+    await t.paste('6\n6');
+    fireEvent.click(t.cell(1, 1));
+    await t.paste('5');
+    await act(async () => { landed(); });
+    await waitFor(() => expect(t.onRowSave).toHaveBeenCalledTimes(2));
+    expect(changesOf(t.saveRange.mock.calls[0][0])).toEqual([['1', { amount: 6 }], ['2', { amount: 6 }]]);
+    expect(t.onRowSave.mock.calls[1].slice(0, 2)).toEqual([1, { amount: 5 }]);
+  });
+  it('a slower paste on other records leaves the marks of a later one', async () => {
+    const t = renderTable();
+    let landed = (_refused: GridRangeRefusal[]) => {};
+    t.saveRange.mockImplementationOnce(() => new Promise((resolve) => { landed = resolve; }));
+    fireEvent.click(t.cell(0, 0));
+    await t.paste('One\nTwo');
+    fireEvent.click(t.cell(2, 0));
+    await t.paste('Three\tx\nFour\t9');
+    const marked = () => Array.from(t.container.querySelectorAll('[data-slot="cell-range-mark"]'), (el) => el.closest('td')!.getAttribute('data-grid-cell'));
+    expect(marked()).toEqual(['2:1']);
+    await act(async () => { landed([]); });
+    expect(marked()).toEqual(['2:1']);
+  });
   it('a paste on other records does not wait', async () => {
     const t = renderTable();
     t.saveRange.mockImplementationOnce(() => new Promise(() => {}));

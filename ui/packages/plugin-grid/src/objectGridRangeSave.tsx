@@ -246,7 +246,9 @@ export function useGridRangeSave(): {
     await inTurn(entry.rows.map(({ id }) => id), () => writeUndo(entry));
   };
   const writeUndo = async (entry: RangeSaveUndo): Promise<void> => {
-    const { toast } = latest.current;
+    const { objectName, toast } = latest.current;
+    // The grid may have been pointed at another object while the Undo waited.
+    if (entry.objectName !== objectName) return;
     const records = entry.rows.map(({ id, version, restore, shown, row }) => ({
       id, changes: restore, shown, row: latest.current.currentRowOf(id) ?? row, readVersion: version,
       ifMatch: latest.current.writtenVersion(id) ?? version,

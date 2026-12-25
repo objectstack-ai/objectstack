@@ -93,7 +93,7 @@ describe('the clipboard', () => {
   });
   it('marks as text what a spreadsheet would change or run', () => {
     const marked = (text: string) => clipboardHtml([[{ text }]], 's').includes('mso-number-format');
-    for (const text of ['013800138000', '=1+1', '-2+3', '-ABC', ' =1+1', '\t@a', 'a\n=1+1']) expect(marked(text), text).toBe(true);
+    for (const text of ['013800138000', '=1+1', '-2+3', '-ABC', ' =1+1', '\t@a', 'a\n=1+1', '+ 1', '＝1+1', '＠a', '＋1', '－1+2']) expect(marked(text), text).toBe(true);
     for (const text of ['-5', '-1,200.50', '-.5', '-12%', '-1e-7', '-', 'A-1']) expect(marked(text), text).toBe(false);
   });
 });

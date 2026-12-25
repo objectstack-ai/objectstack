@@ -282,7 +282,15 @@ export function useTableRange(table: RangeTable): TableRange {
       },
     });
     const refused = gathered.rows.length > 0 ? await now.saveRows(gathered.rows, run) : await run();
-    if (refused) setMarks(marksOf(gathered, refused, now.keyOf));
+    // Beside those of a write that began after this one and ended first.
+    const left = refused ? marksOf(gathered, refused, now.keyOf) : NO_MARKS;
+    if (left.size > 0) {
+      setMarks((prev) => {
+        const next = new Map(prev);
+        for (const [rowKey, reasons] of left) next.set(rowKey, { ...prev.get(rowKey), ...reasons });
+        return next;
+      });
+    }
     // The host's question took the focus.
     latest.current.refocus();
   };

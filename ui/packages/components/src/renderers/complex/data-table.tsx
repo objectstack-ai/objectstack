@@ -2286,6 +2286,15 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // first as render reads it.
   const rangeHoldsRef = useRef<Map<PendingRowKey, Array<Record<string, unknown>>>>(new Map());
   const rangeSavesRef = useRef<Map<PendingRowKey, Promise<unknown>>>(new Map());
+  /**
+   * What a save that has ended may take from the pending edits: not a cell a
+   * later range write holds, whose pending value was put there after that one.
+   */
+  const settledOf = (sent: ReadonlyMap<PendingRowKey, Record<string, unknown>>): Map<PendingRowKey, Record<string, unknown>> =>
+    new Map(Array.from(sent, ([rowKey, changes]) => {
+      const later = rangeHoldsRef.current.get(rowKey) ?? [];
+      return [rowKey, Object.fromEntries(Object.entries(changes).filter(([columnKey]) => !later.some((held) => columnKey in held)))];
+    }));
   const [rangeEdits, setRangeEdits] = useState<ReadonlyMap<PendingRowKey, Record<string, unknown>>>(new Map());
   /** Whether a save of the record is under way: a commit on it waits for that one. */
   const isRowSaving = (rowKey: PendingRowKey): boolean => runningSavesRef.current.has(rowKey) || rangeHoldsRef.current.has(rowKey);
@@ -3578,9 +3587,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
         if (startedOn === row) await schema.onRowSave?.(rowIndexOf(rowKey), sentChanges, row);
         else await schema.onRowSave?.(rowIndexOf(rowKey), sentChanges, row, startedOn);
       });
-      setPendingChanges((prev) => removeSentEdits(prev, sent));
-      leftEditsRef.current = removeSentEdits(leftEditsRef.current, sent);
-      settleKeptEdits(rowKey, sentChanges, null);
+      const settled = settledOf(sent);
+      setPendingChanges((prev) => removeSentEdits(prev, settled));
+      leftEditsRef.current = removeSentEdits(leftEditsRef.current, settled);
+      settleKeptEdits(rowKey, settled.get(rowKey)!, null);
       setRowCellErrors(rowKey, null);
       setRowRefusals((prev) => {
         if (!prev.has(rowKey)) return prev;
@@ -3705,19 +3715,21 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       refused = await run();
       return refused;
     } finally {
-      setPendingChanges((prev) => removeSentEdits(prev, sent));
-      leftEditsRef.current = removeSentEdits(leftEditsRef.current, sent);
+      for (const { rowKey, changes } of rows) {
+        const later = (rangeHoldsRef.current.get(rowKey) ?? []).filter((held) => held !== changes);
+        if (later.length > 0) rangeHoldsRef.current.set(rowKey, later);
+        else rangeHoldsRef.current.delete(rowKey);
+      }
+      const settled = settledOf(sent);
+      setPendingChanges((prev) => removeSentEdits(prev, settled));
+      leftEditsRef.current = removeSentEdits(leftEditsRef.current, settled);
       const kept = new Set((refused ?? []).map(({ row, columnKey }) => `${String(pendingRowKeyOf(row))}:${columnKey}`));
       for (const { rowKey, changes } of rows) {
         const columnKeys = Object.keys(changes);
         setCellSaveState(rowKey, columnKeys, null);
         if (refused) flashSaved(rowKey, columnKeys.filter((columnKey) => !kept.has(`${String(rowKey)}:${columnKey}`)));
-        const held = (rangeHoldsRef.current.get(rowKey) ?? []).filter((other) => other !== changes);
-        if (held.length > 0) {
-          rangeHoldsRef.current.set(rowKey, held);
-          continue;
-        }
-        rangeHoldsRef.current.delete(rowKey);
+        settleKeptEdits(rowKey, settled.get(rowKey)!, null);
+        if (rangeHoldsRef.current.has(rowKey)) continue;
         const left = leftEditsRef.current.get(rowKey);
         leftEditsRef.current.delete(rowKey);
         if (left) void autosaveRow(rowKey, left);
