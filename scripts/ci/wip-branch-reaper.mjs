@@ -15,22 +15,24 @@
 // ## Why a second reaper
 //
 // `merged-branch-reaper.yml` deletes a branch whose OWN pull request merged. A
-// backup branch never has a pull request of its own (`.claude/agents/os-dev.md`:
-// finished work its work branch cannot take is pushed to `claude/issue-N-wip`),
-// so that reaper can never reach one, and no cloud session may delete a ref.
+// backup branch is meant to have none (`.claude/agents/os-dev.md`: finished work
+// its work branch cannot take is pushed to `claude/issue-N-wip`), and most have
+// none, so that reaper does not reach them. No cloud session may delete a ref.
 //
-// ## What is deletable: all seven, and nothing is guessed
+// ## What is deletable: all seven must hold
 //
 //   1. the name is exactly `claude/issue-N-wip`; a longer form is only reported;
 //   2. N is a card, and the card is CLOSED;
 //   3. a pull request that declares the card (`Part of #N`, or a closing keyword
 //      on #N) has MERGED into `main`;
-//   4. no OPEN pull request declares the card;
+//   4. no OPEN pull request declares the card, or has the branch as head or base;
 //   5. the branch's last commit is older than the newest such merge;
 //   6. the merge and the close are both more than the grace period ago;
 //   7. every commit the branch has and `main` has not is a commit of such a merged
-//      pull request: the same SHA, or the same author date and subject line, which
-//      is what a rebase or a cherry-pick leaves of it.
+//      pull request: the same SHA, or, for a rebase or a cherry-pick, the same
+//      author date and subject line AND the same files with the same content.
+//      ⛔ The date and the subject alone prove nothing: `git commit --amend` keeps
+//      both, also when it leaves a part of the work out.
 //
 // The seventh is there because the first six are not enough. On 2026-12-25 they
 // passed twelve branches, and four of those held commits no merged pull request
@@ -47,9 +49,10 @@
 // request has. Where the SHA is the same, GitHub keeps the commit under that pull
 // request; where the commit was rewritten, a link to the old SHA goes dead once
 // GitHub drops it. Every deletion is printed with the tip it removed, before and
-// after the act, and the list is kept as the run's artifact.
-// `git push origin SHA:refs/heads/claude/issue-N-wip` restores one while GitHub
-// still has the commit. The grace period is the time to object.
+// after the act, and the list is kept as the run's artifact. `restoreCommand`
+// brings one back while GitHub still has the commit: it creates the ref over the
+// API, so it needs no clone that holds the commit, as a `git push` would. The
+// grace period is the time to object.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
@@ -64,6 +67,8 @@ export const WIP_BRANCH = /^claude\/issue-([1-9]\d*)-wip$/;
 export const OTHER_WIP_BRANCH = /^claude\/.*-wip$/;
 export const BASE_REF = 'main';
 export const GRACE_DAYS = 7;
+/** A deletion list older than this is refused: `delete` run again alone would act on old readings. */
+export const LIST_MAX_AGE_HOURS = 6;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SHA = /^[0-9a-f]{40}$/;
@@ -78,10 +83,24 @@ const hasLanded = (pull) => Boolean(pull.mergedAt) && pull.base === BASE_REF;
 /** What a rebase or a cherry-pick keeps of a commit: its author date and its subject line. */
 const rewriteKey = (c) => `${c.commit?.author?.date} ${String(c.commit?.message).split('\n')[0]}`;
 
-/** How many of `commits` are not among `landed`, by SHA or by what a rewrite keeps. Pure. */
-export function countStrays(commits, landed) {
-  const known = new Set(landed.flatMap((c) => [c.sha, rewriteKey(c)]));
-  return commits.filter((c) => !known.has(c.sha) && !known.has(rewriteKey(c))).length;
+/**
+ * How many of `commits` are not among `landed`: by SHA, or by `rewriteKey` and the
+ * same content. `contentOf(sha)` answers one string for the files a commit leaves
+ * and their blobs, or null when that could not be read whole, which counts as
+ * different.
+ */
+export async function countStrays(commits, landed, contentOf) {
+  const known = new Set(landed.map((c) => c.sha));
+  let strays = 0;
+  for (const c of commits) {
+    if (known.has(c.sha)) continue;
+    const twins = landed.filter((l) => rewriteKey(l) === rewriteKey(c));
+    const content = twins.length > 0 ? await contentOf(c.sha) : null;
+    let found = false;
+    for (const twin of twins) found ||= content !== null && (await contentOf(twin.sha)) === content;
+    if (!found) strays += 1;
+  }
+  return strays;
 }
 
 /**
@@ -90,11 +109,12 @@ export function countStrays(commits, landed) {
  * `pulls` the pull requests that declare the card, `{ number, state, mergedAt, base }`,
  * or null when the list is not whole; `tipDate` the tip's committer date; `strays`
  * how many commits of the branch neither `main` nor a merged pull request of the
- * card has, or null when that could not be read. Pure.
+ * card has, or null when that could not be read; `ownPulls` the numbers of the open
+ * pull requests that have the branch as head or base, or null when not read. Pure.
  *
  * @returns {{ verdict: 'delete'|'keep', reason: string, pr?: number, mergedAt?: string }}
  */
-export function judge({ protectedBranch = false, card, pulls, tipDate, strays, now, graceDays = GRACE_DAYS }) {
+export function judge({ protectedBranch = false, card, pulls, tipDate, ownPulls, strays, now, graceDays = GRACE_DAYS }) {
   const keep = (reason) => ({ verdict: 'keep', reason });
   if (protectedBranch) return keep('protected');
   if (card === null || pulls === null) return keep('not read');
@@ -108,6 +128,8 @@ export function judge({ protectedBranch = false, card, pulls, tipDate, strays, n
   if (!Object.values(at).every(Number.isFinite)) return keep('not read');
   if (at.tip >= at.merged) return keep('it has a commit newer than the merge');
   if (Math.max(at.merged, at.closed) > now - graceDays * DAY_MS) return keep('inside the grace period');
+  if (!Array.isArray(ownPulls)) return keep('not read');
+  if (ownPulls.length > 0) return keep(`open pull request #${ownPulls[0]} has the branch as head or base`);
   if (!Number.isInteger(strays)) return keep('not read');
   if (strays > 0) return keep(`commits in no merged pull request of the card: ${strays}`);
   return { verdict: 'delete', reason: `#${newest.number} merged`, pr: newest.number, mergedAt: newest.mergedAt };
@@ -143,6 +165,24 @@ async function pullsOfCard(api, repo, n) {
   return out;
 }
 
+/** The files one commit changes and the blob each is left at, as one string, or null when not read whole. */
+async function contentOfCommit(api, repo, sha) {
+  const res = await api('GET', `repos/${repo}/commits/${sha}?per_page=100`);
+  const files = res.body?.files;
+  // An empty list and a full page prove nothing.
+  if (res.status !== 200 || !Array.isArray(files) || files.length === 0 || files.length >= 100) return null;
+  return JSON.stringify(files.map((f) => [f.filename, f.status, f.previous_filename ?? '', f.sha]).sort());
+}
+
+/** The open pull requests that have the branch as head or base, or null when not read whole. */
+async function openPullsOf(api, repo, branch) {
+  const heads = await pages(api, `repos/${repo}/pulls?state=open&head=${repo.split('/')[0]}:${branch}`);
+  const bases = await pages(api, `repos/${repo}/pulls?state=open&base=${branch}`);
+  if (heads === null || bases === null) return null;
+  // Held to the names, so an ignored filter never answers for another branch.
+  return [...heads.filter((p) => p.head?.ref === branch), ...bases.filter((p) => p.base?.ref === branch)].map((p) => p.number);
+}
+
 /** The branch's commits that neither `main` nor a landed pull request of the card has, or null when not read whole. */
 async function straysOf(api, repo, sha, pulls) {
   const ahead = await api('GET', `repos/${repo}/compare/${BASE_REF}...${sha}?per_page=100`);
@@ -154,7 +194,7 @@ async function straysOf(api, repo, sha, pulls) {
     if (rows === null) return null;
     landed.push(...rows);
   }
-  return countStrays(commits, landed);
+  return countStrays(commits, landed, (commitSha) => contentOfCommit(api, repo, commitSha));
 }
 
 /** Read the remote and judge every backup branch. Reads only. */
@@ -174,16 +214,20 @@ export async function classify({ api, repo, graceDays = GRACE_DAYS, now = Date.n
     const pulls = card?.state === 'closed' && !card.isPull ? await pullsOfCard(api, repo, n) : [];
     const tipDate = commit.status === 200 ? commit.body.committer?.date : null;
     const readings = { protectedBranch: branch.protected === true, card, pulls, tipDate, now, graceDays };
-    // Its commits are read only for a branch every other reading would delete.
-    const strays = judge({ ...readings, strays: 0 }).verdict === 'delete' ? await straysOf(api, repo, sha, pulls) : 0;
-    rows.push({ branch: branch.name, sha, card: Number(n), tipDate, ...judge({ ...readings, strays }) });
+    // The last two are read only for a branch every other reading would delete.
+    const candidate = judge({ ...readings, ownPulls: [], strays: 0 }).verdict === 'delete';
+    const ownPulls = candidate ? await openPullsOf(api, repo, branch.name) : [];
+    const strays = candidate ? await straysOf(api, repo, sha, pulls) : 0;
+    rows.push({ branch: branch.name, sha, card: Number(n), tipDate, ...judge({ ...readings, ownPulls, strays }) });
   }
-  return { ok: true, graceDays, total: branches.length, rows, others };
+  return { ok: true, readAt: new Date(now).toISOString(), graceDays, total: branches.length, rows, others };
 }
 
 /** The deletion list, checked again in the job that deletes: one bad entry refuses the whole list. */
-export function readDeletionList(report) {
+export function readDeletionList(report, now = Date.now()) {
   if (report?.ok !== true || !Array.isArray(report.rows)) return { ok: false, reason: 'the report is not a finished classification' };
+  const ageHours = (now - Date.parse(report.readAt ?? '')) / (60 * 60 * 1000);
+  if (!(ageHours <= LIST_MAX_AGE_HOURS)) return { ok: false, reason: `the classification is not from the last ${LIST_MAX_AGE_HOURS} hours: run the whole workflow again` };
   const list = report.rows.filter((r) => r.verdict === 'delete');
   const bad = list.filter((r) => !WIP_BRANCH.test(String(r.branch)) || !SHA.test(String(r.sha)));
   if (bad.length > 0) return { ok: false, reason: `${bad.length} entr(y/ies) are not a \`claude/issue-N-wip\` name with a full SHA` };
@@ -194,7 +238,7 @@ export function readDeletionList(report) {
 export async function deleteListed({ api, repo, list, log = console.log }) {
   for (const r of list) log(`will delete ${r.branch} at ${r.sha} (${r.reason})`);
   const rows = [];
-  for (const { branch, sha } of list) {
+  for (const { branch, sha, pr } of list) {
     const ref = await api('GET', `repos/${repo}/git/ref/heads/${branch}`);
     let result;
     if (ref.status === 404) result = 'already gone';
@@ -205,12 +249,13 @@ export async function deleteListed({ api, repo, list, log = console.log }) {
       result = res.status === 204 ? 'deleted' : `failed: the delete answered ${res.status}`;
     }
     log(`${result}: ${branch} at ${sha}`);
-    rows.push({ branch, sha, result });
+    rows.push({ branch, sha, pr, result });
   }
   return rows;
 }
 
-const restore = (r) => `\`git push origin ${r.sha}:refs/heads/${r.branch}\``;
+/** The command that brings a deleted branch back, from any machine that is signed in with push access. */
+export const restoreCommand = (repo, { branch, sha }) => `gh api repos/${repo}/git/refs -f ref=refs/heads/${branch} -f sha=${sha}`;
 
 export function renderClassification(report) {
   if (!report.ok) return `## Backup branches: NOT MEASURED\n\n${report.reason}. Nothing was judged.\n`;
@@ -227,13 +272,13 @@ export function renderClassification(report) {
   ].join('\n');
 }
 
-export function renderDeletion(rows) {
+export function renderDeletion(repo, rows) {
   return [
     '## Backup branches: deletion pass',
     '',
-    `${rows.filter((r) => r.result === 'deleted').length} of ${rows.length} deleted. The last column brings one back.`,
+    `${rows.filter((r) => r.result === 'deleted').length} of ${rows.length} deleted. The last column brings one back while GitHub still has the commit.`,
     '',
-    ...(rows.length ? ['| branch | result | restore |', '|---|---|---|', ...rows.map((r) => `| \`${r.branch}\` | ${r.result} | ${restore(r)} |`), ''] : []),
+    ...(rows.length ? ['| branch | merged in | result | restore |', '|---|---|---|---|', ...rows.map((r) => `| \`${r.branch}\` | #${r.pr} | ${r.result} | \`${restoreCommand(repo, r)}\` |`), ''] : []),
   ].join('\n');
 }
 
@@ -243,13 +288,13 @@ export function renderDeletion(rows) {
 // `--self-test`".
 
 const SELF_TEST_BATTERIES = Object.freeze({
-  'the verdict: each condition alone keeps the branch': 15,
+  'the verdict: each condition alone keeps the branch': 17,
   'the names': 3,
-  'commits no merged pull request has': 5,
+  'commits no merged pull request has': 9,
   'what declares the card': 5,
-  'the sweep over a remote': 8,
-  'an unread answer keeps the branch': 8,
-  'the deletion': 8,
+  'the sweep over a remote': 13,
+  'an unread answer keeps the branch': 10,
+  'the deletion': 10,
 });
 const SELF_TEST_BATTERY_FLOOR = 7;
 
@@ -267,7 +312,7 @@ async function selfTest() {
 
   const NOW = Date.parse('2026-12-24T00:00:00Z');
   const LANDED = { number: 7, state: 'closed', mergedAt: '2026-12-10T00:00:00Z', base: 'main' };
-  const GOOD = { card: { state: 'closed', closedAt: '2026-12-10T01:00:00Z', isPull: false }, pulls: [LANDED], tipDate: '2026-12-09T00:00:00Z', strays: 0, now: NOW };
+  const GOOD = { card: { state: 'closed', closedAt: '2026-12-10T01:00:00Z', isPull: false }, pulls: [LANDED], tipDate: '2026-12-09T00:00:00Z', ownPulls: [], strays: 0, now: NOW };
   const says = (over) => judge({ ...GOOD, ...over });
   {
     const B = 'the verdict: each condition alone keeps the branch';
@@ -285,6 +330,8 @@ async function selfTest() {
     keeps('a merge inside the grace period', { pulls: [{ ...LANDED, mergedAt: '2026-12-18T00:00:00Z' }] }, 'grace');
     keeps('a card closed inside the grace period, long after the merge', { card: { ...GOOD.card, closedAt: '2026-12-20T00:00:00Z' } }, 'grace');
     keeps('one commit no merged pull request has', { strays: 1 }, 'of the card: 1');
+    keeps('an open pull request of its own', { ownPulls: [44] }, '#44 has the branch');
+    keeps('its own pull requests unread', { ownPulls: null }, 'not read');
     keeps('commits that could not be read', { strays: null }, 'not read');
     t(B, 'the NEWEST merge decides: a tip between two merges is older than the last one', says({ pulls: [LANDED, { ...LANDED, number: 9, mergedAt: '2026-12-12T00:00:00Z' }], tipDate: '2026-12-11T00:00:00Z' }).pr === 9);
   }
@@ -307,12 +354,20 @@ async function selfTest() {
   const commit = (c, date, message) => ({ sha: sha(c), commit: { author: { date }, message } });
   {
     const B = 'commits no merged pull request has';
-    const one = commit('1', '2026-12-01T10:00:00Z', 'fix: a\n\nbody');
-    t(B, 'the same SHA has landed', countStrays([one], [one]) === 0);
-    t(B, 'so has a cherry-pick: another SHA, the same author date and subject', countStrays([one], [commit('2', '2026-12-01T10:00:00Z', 'fix: a\n\nreworded body')]) === 0);
-    t(B, 'the same subject at another time has not', countStrays([one], [commit('2', '2026-12-01T10:00:01Z', 'fix: a')]) === 1);
-    t(B, 'nor has another subject at the same time', countStrays([one], [commit('2', '2026-12-01T10:00:00Z', 'fix: b')]) === 1);
-    t(B, 'a branch `main` holds whole has none', countStrays([], []) === 0);
+    const at = '2026-12-01T10:00:00Z';
+    const one = commit('1', at, 'fix: a\n\nbody');
+    const same = async () => 'x.ts at blob 1';
+    const strays = (commits, landed, contentOf = same) => countStrays(commits, landed, contentOf);
+    t(B, 'the same SHA has landed, and its content is not asked for', await strays([one], [one], async () => { throw new Error('asked'); }) === 0);
+    t(B, 'so has a cherry-pick: another SHA, the same author date, subject and content', await strays([one], [commit('2', at, 'fix: a\n\nreworded body')]) === 0);
+    t(B, '⭐ an amended commit that left a part out has not: same date, same subject, other content', await strays([one], [commit('2', at, 'fix: a')], async (s) => (s === sha('1') ? 'x.ts, y.ts' : 'x.ts')) === 1);
+    t(B, 'nor has one whose content could not be read, on either side', await strays([one], [commit('2', at, 'fix: a')], async () => null) === 1
+      && await strays([one], [commit('2', at, 'fix: a')], async (s) => (s === sha('1') ? 'x.ts' : null)) === 1);
+    t(B, 'of two landed twins, the one with the same content counts', await strays([one], [commit('2', at, 'fix: a'), commit('3', at, 'fix: a')], async (s) => (s === sha('2') ? 'other' : 'x.ts')) === 0);
+    t(B, 'two commits of one second and one subject are two', await strays([one, commit('4', at, 'fix: a')], [commit('2', at, 'fix: a')], async (s) => (s === sha('4') ? 'y.ts' : 'x.ts')) === 1);
+    t(B, 'the same subject at another time has not', await strays([one], [commit('2', '2026-12-01T10:00:01Z', 'fix: a')]) === 1);
+    t(B, 'nor has another subject at the same time', await strays([one], [commit('2', at, 'fix: b')]) === 1);
+    t(B, 'a branch `main` holds whole has none', await strays([], []) === 0);
   }
 
   // One remote: card 1 landed, card 2 is open, card 3 landed but only mentioned, one slug form, one work branch.
@@ -322,7 +377,7 @@ async function selfTest() {
     const pull = (number, body) => ({ event: 'cross-referenced', source: { issue: { number, body, pull_request: {}, repository: { full_name: 'o/r' } } } });
     const timelines = {
       1: [pull(7, 'Part of #1'), { event: 'closed' }, { event: 'cross-referenced', source: { issue: { number: 99, body: 'Part of #1' } } }],
-      3: [pull(8, 'as #3 did')],
+      3: [pull(8, 'as #3 did'), { event: 'cross-referenced', source: { issue: { number: 7, body: 'Part of #3', pull_request: {}, repository: { full_name: 'o/other' } } } }],
     };
     const api = async (method, path) => {
       calls.push(`${method} ${path}`);
@@ -335,6 +390,8 @@ async function selfTest() {
       if ((m = /^issues\/(\d+)\/timeline$/.exec(p))) return { status: 200, body: timelines[m[1]] ?? [] };
       if (/^git\/commits\//.test(p)) return { status: 200, body: { committer: { date: '2026-12-09T00:00:00Z' } } };
       if (/^compare\/main\.\.\.[0-9a-f]{40}$/.test(p)) return { status: 200, body: { total_commits: 1, commits: [commit('1', 'd', 'fix: a')] } };
+      if (p.startsWith('pulls?state=open&')) return { status: 200, body: [] };
+      if ((m = /^commits\/([0-9a-f])\1{39}$/.exec(p))) return { status: 200, body: { files: [{ filename: 'x.ts', status: 'modified', sha: 'blob1' }] } };
       if (/^pulls\/\d+\/commits$/.test(p)) return { status: 200, body: [commit('1', 'd', 'fix: a'), commit('2', 'd', 'fix: b')] };
       if (/^pulls\/\d+$/.test(p)) return { status: 200, body: { state: 'closed', merged_at: '2026-12-10T00:00:00Z', base: { ref: 'main' } } };
       if ((m = /^git\/ref\/heads\/(.+)$/.exec(p))) return refs[m[1]] ? { status: 200, body: { object: { sha: refs[m[1]] } } } : { status: 404 };
@@ -353,6 +410,17 @@ async function selfTest() {
     t(B, 'carries the tip of the deletable one', report.rows[0].sha === sha('a'));
     t(B, 'reports the slug form and judges it not', report.others.join() === 'claude/issue-1-more-wip');
     t(B, 'buys no timeline for an open card', !calls.some((c) => c.includes('issues/2/timeline')));
+    t(B, 'nor does a pull request of another repository that declares ITS card of that number', report.rows[2].verdict === 'keep');
+    const own = (side) => look((method, path) => (path.includes(`pulls?state=open&${side}=`) ? { status: 200, body: [{ number: 44, head: { ref: 'claude/issue-1-wip' }, base: { ref: 'claude/issue-1-wip' } }] } : undefined));
+    t(B, 'a branch that is the head of an open pull request is kept', (await own('head')).report.rows[0].reason.startsWith('open pull request #44'));
+    t(B, 'so is one that is the base of one', (await own('base')).report.rows[0].reason.startsWith('open pull request #44'));
+    const foreign = await look((method, path) => (path.includes('pulls?state=open&') ? { status: 200, body: [{ number: 45, head: { ref: 'claude/other' }, base: { ref: 'main' } }] } : undefined));
+    t(B, 'an answer about another branch does not count', foreign.report.rows[0].verdict === 'delete');
+    const rewritten = (blob) => look((method, path) => {
+      if (path.includes('/compare/')) return { status: 200, body: { total_commits: 1, commits: [commit('8', 'd', 'fix: a')] } };
+      return path.includes(`/commits/${sha('8')}?`) && !path.includes('/git/') ? { status: 200, body: { files: [{ filename: 'x.ts', status: 'modified', sha: blob }] } } : undefined;
+    });
+    t(B, 'a rewritten commit counts by its blobs', (await rewritten('blob1')).report.rows[0].verdict === 'delete' && (await rewritten('blob2')).report.rows[0].reason.endsWith('of the card: 1'));
     const extra = await look((method, path) => (path.includes('/compare/') ? { status: 200, body: { total_commits: 2, commits: [commit('1', 'd', 'fix: a'), commit('8', 'e', 'wip: not in the pull request')] } } : undefined));
     t(B, 'a commit the pull request never had keeps the branch', extra.report.rows[0].verdict === 'keep' && extra.report.rows[0].reason.endsWith('of the card: 1'));
     t(B, 'a merged pull request that only mentions the card does not count', report.rows[2].reason.startsWith('no pull request'));
@@ -362,7 +430,7 @@ async function selfTest() {
   {
     const B = 'an unread answer keeps the branch';
     const failing = (part) => look((method, path) => (path.includes(part) ? { status: 502 } : undefined));
-    for (const part of ['issues/1?', 'issues/1/timeline', 'pulls/7?', 'git/commits/', '/compare/', 'pulls/7/commits']) {
+    for (const part of ['issues/1?', 'issues/1/timeline', 'pulls/7?', 'git/commits/', '/compare/', 'pulls/7/commits', 'pulls?state=open&head=', 'pulls?state=open&base=']) {
       const { report } = await look((method, path) => (`${path}?`.includes(part) ? { status: 502 } : undefined));
       t(B, `${part} unread`, report.rows[0].verdict === 'keep' && report.rows[0].reason === 'not read');
     }
@@ -374,12 +442,12 @@ async function selfTest() {
   {
     const B = 'the deletion';
     const { report, api, refs } = await look();
-    const { list } = readDeletionList(JSON.parse(JSON.stringify(report)));
+    const { list } = readDeletionList(JSON.parse(JSON.stringify(report)), NOW);
     const said = [];
     const rows = await deleteListed({ api, repo: 'o/r', list, log: (l) => said.push(l) });
     t(B, 'deletes the listed branch and no other', rows.map((r) => r.result).join() === 'deleted' && Object.keys(refs).length === 5 && !refs['claude/issue-1-wip']);
     t(B, 'prints name and SHA before the act', said[0].startsWith('will delete claude/issue-1-wip at aaaa'));
-    t(B, 'the summary carries the command that restores it', renderDeletion(rows).includes(`git push origin ${sha('a')}:refs/heads/claude/issue-1-wip`));
+    t(B, 'the summary names the pull request and the command that restores the branch without a clone', renderDeletion('o/r', rows).includes(`| #7 | deleted | \`gh api repos/o/r/git/refs -f ref=refs/heads/claude/issue-1-wip -f sha=${sha('a')}\` |`));
     const run = async (on, l = list) => { const w = world(on); return { w, rows: await deleteListed({ api: w.api, repo: 'o/r', list: l, log: () => {} }) }; };
     const moved = await run(undefined, [{ ...list[0], sha: sha('9') }]);
     t(B, 'a branch that moved since is kept', moved.rows[0].result.startsWith('kept') && !moved.w.calls.some((c) => c.startsWith('DELETE')));
@@ -387,8 +455,10 @@ async function selfTest() {
     t(B, 'a branch already gone is no failure', gone.rows[0].result === 'already gone');
     const refused = await run((method) => (method === 'DELETE' ? { status: 403 } : undefined));
     t(B, 'a refused delete is a failure', refused.rows[0].result === 'failed: the delete answered 403');
-    const listed = (branch, s) => readDeletionList({ ok: true, rows: [report.rows[0], { verdict: 'delete', branch, sha: s }] }).ok;
+    const listed = (branch, s) => readDeletionList({ ...report, rows: [report.rows[0], { verdict: 'delete', branch, sha: s }] }, NOW).ok;
     t(B, 'one name outside the class refuses the whole list', !listed('claude/issue-1-more-wip', sha('a')) && !listed('main', sha('a')) && listed('claude/issue-4-wip', sha('a')));
+    t(B, 'a list of the last hours is taken, an old one is refused', readDeletionList(report, NOW + 5 * 3_600_000).ok && !readDeletionList(report, NOW + 7 * 3_600_000).ok);
+    t(B, 'so is one that does not say when it was read', !readDeletionList({ ...report, readAt: undefined }, NOW).ok);
     t(B, 'so does a short SHA', !listed('claude/issue-4-wip', 'abc1234'));
   }
 
@@ -445,7 +515,7 @@ if (isEntrypoint(import.meta.url)) {
       const { ok, reason, list } = readDeletionList(JSON.parse(readFileSync(flag('--in'), 'utf8')));
       if (!ok) usage(`${reason}. Nothing was deleted.`);
       const rows = await deleteListed({ api: makeApi(), repo, list });
-      summary(renderDeletion(rows));
+      summary(renderDeletion(repo, rows));
       if (rows.some((r) => r.result.startsWith('failed'))) process.exitCode = 1;
     } else usage('say `classify` or `delete`.');
   }
