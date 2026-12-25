@@ -40,7 +40,7 @@
 import * as React from 'react';
 import { Download, Loader2 } from 'lucide-react';
 import { Button, Popover, PopoverContent, PopoverTrigger } from '@object-ui/components';
-import { buildExportFileName, isObjectExportOffered, type SchemaLike } from '@object-ui/core';
+import { buildExportFileName, csvBlob, isObjectExportOffered, type SchemaLike } from '@object-ui/core';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useSettledSchema } from '@object-ui/react';
@@ -138,24 +138,86 @@ export function buildReportCsv(snapshot: ReportTableSnapshot, includeHeaders: bo
 }
 
 /** The XLSX bytes of a snapshot: one sheet, measure cells as numbers. */
-export async function buildReportXlsx(
+export function buildReportXlsx(
   snapshot: ReportTableSnapshot,
   includeHeaders: boolean,
   sheetName: string,
 ): Promise<ArrayBuffer> {
+  return buildXlsx([{ ...snapshot, label: sheetName }], includeHeaders);
+}
+
+/** A drawn table with the label it is drawn under. */
+export interface DrawnTable extends ReportTableSnapshot {
+  label?: string;
+}
+
+/**
+ * A sheet name Excel takes: at most 31 characters, none of : \\ / ? * [ ], no
+ * apostrophe at either end, and not one of `taken` in any letter case. A name
+ * already taken gets a number.
+ */
+function sheetNameFor(label: string | undefined, taken: Set<string>): string {
+  const base = (label ?? '').replace(/[:\\/?*[\]]/g, ' ').trim().slice(0, 31).replace(/^'+|'+$/g, '').trim() || 'Report';
+  let name = base;
+  for (let n = 2; taken.has(name.toLowerCase()); n++) {
+    const suffix = ` (${n})`;
+    name = `${base.slice(0, 31 - suffix.length)}${suffix}`;
+  }
+  taken.add(name.toLowerCase());
+  return name;
+}
+
+async function buildXlsx(tables: readonly DrawnTable[], includeHeaders: boolean): Promise<ArrayBuffer> {
   const mod = await import('exceljs');
   const ExcelJS = (mod as unknown as { default?: typeof mod }).default ?? mod;
   const wb = new ExcelJS.Workbook();
-  // Excel refuses a sheet name over 31 characters or carrying any of : \ / ? * [ ]
-  const ws = wb.addWorksheet(sheetName.replace(/[:\\/?*[\]]/g, ' ').slice(0, 31).trim() || 'Report');
-  if (includeHeaders) {
-    const header = ws.addRow(snapshot.header);
-    header.font = { bold: true };
-  }
-  for (const row of snapshot.rows) {
-    ws.addRow(row.map((c) => (c.value !== undefined ? c.value : guardFormula(c))));
+  const taken = new Set<string>();
+  for (const table of tables) {
+    const ws = wb.addWorksheet(sheetNameFor(table.label, taken));
+    if (includeHeaders) {
+      const header = ws.addRow(table.header);
+      header.font = { bold: true };
+    }
+    for (const row of table.rows) {
+      ws.addRow(row.map((c) => (c.value !== undefined ? c.value : guardFormula(c))));
+    }
   }
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+}
+
+/**
+ * The CSV text of several tables. One table is its header and rows alone, as
+ * {@link buildReportCsv} writes it. CSV has no sheets, so more than one follow
+ * each other in the one file, each under a line with its label, an empty line
+ * between two.
+ */
+function buildTablesCsv(tables: readonly DrawnTable[]): string {
+  if (tables.length === 1) return buildReportCsv(tables[0]!, true);
+  return tables
+    .map((table) => {
+      const csv = buildReportCsv(table, true);
+      return table.label ? `${csvField(guardFormula({ text: table.label, fromData: true }))}\r\n${csv}` : csv;
+    })
+    .join('\r\n\r\n');
+}
+
+/**
+ * Downloads tables a page has drawn as one file: a CSV
+ * ({@link buildTablesCsv}) or an XLSX with one sheet per table, named by its
+ * label. The writer behind the report page's own Export, offered to another
+ * page that draws a table no server export can be asked for: an action's
+ * result dialog (objectstack#45170). Who may export is the caller's question.
+ */
+export async function downloadDrawnTables(
+  format: ReportTableExportFormat,
+  tables: readonly DrawnTable[],
+  fileLabel: string,
+): Promise<void> {
+  const blob =
+    format === 'csv'
+      ? csvBlob(buildTablesCsv(tables))
+      : new Blob([await buildXlsx(tables, true)], { type: XLSX_MIME });
+  downloadBlob(blob, buildExportFileName(format, { label: fileLabel }));
 }
 
 function downloadBlob(blob: Blob, fileName: string): void {
