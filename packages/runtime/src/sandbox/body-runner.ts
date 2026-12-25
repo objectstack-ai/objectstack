@@ -100,7 +100,7 @@ import { bodyErrorPositionFields } from './body-error-position.js';
 import { isRelayedSandboxRefusal } from './quickjs-runner.js';
 import { isHookResultNotCarried } from './hook-result-carry.js';
 import { sayWriteIsStored } from './hook-result-stored.js';
-import { buildActionTextSurface, buildHookTextSurface } from './hook-text.js';
+import { buildActionTextSurface, buildHookTextSurface, mayOpenTransaction } from './hook-text.js';
 import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors.js';
 import { jobExecutionContext } from '../job-execution-context.js';
 import { apiOfBodyOwner, deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
@@ -570,6 +570,15 @@ function withoutZoneWait<T>(engineCtx: any, run: () => T): T {
 }
 
 /**
+ * [#45011] Whether a body's organization language is read before it runs: it may
+ * open a transaction, and the settings read is not one that a hook above this
+ * body may be holding up ({@link withoutZoneWait}).
+ */
+function readsLanguageFirst(body: Parameters<typeof mayOpenTransaction>[0]): boolean {
+  return mayOpenTransaction(body) && !NO_ZONE_WAIT.getStore();
+}
+
+/**
  * [#26153] The one log line for a sandboxed hook's or action's throw, written
  * by both catches below before they rethrow.
  *
@@ -676,12 +685,16 @@ export function hookBodyRunnerFactory(
       // as its input or writes it back.
       if (typeof engineCtx?.object === 'string' && isStoredMetadataBodyObject(engineCtx.object)) return;
       const wait = engineCtx?.[HOOK_RUN_WAIT] as { readonly over: boolean } | undefined;
+      const text = buildHookTextSurface(hook, engineCtx, {
+        i18n: opts.i18n, getService: opts.getService, logger: opts.logger,
+        readLanguageFirst: readsLanguageFirst(body) && !firesOnPlatformRead(engineCtx),
+      });
       const sandboxCtx = buildSandboxContext(
         engineCtx,
         opts.ql,
         buildBodyLogSurface(opts, { kind: 'hook', name: hook.name }),
         buildTitleSurface(engineCtx, opts.ql, { kind: 'hook', name: hook.name }),
-        buildHookTextSurface(hook, engineCtx, { i18n: opts.i18n, getService: opts.getService, logger: opts.logger }),
+        text,
       );
       installBodyDoors(
         sandboxCtx,
@@ -700,6 +713,7 @@ export function hookBodyRunnerFactory(
       // [#44366] After everything above has read the engine's context: awaiting
       // first would let a fire-and-forget hook read it once the engine moved on.
       sandboxCtx.timezone = await hookTimezone(engineCtx, opts);
+      await text.languageRead;
       // Once a body has run out of time, nothing it does counts: not started here, not written back below.
       if (wait?.over) return;
       try {
@@ -842,17 +856,18 @@ export function actionBodyRunnerFactory(
       const subjectRefusal = actionSubjectRecordRefusal(actionCtx, action);
       if (subjectRefusal) throw subjectRefusal;
       const doorCaller = actionDoorCaller(actionCtx);
+      // [#34374 PR2] The action's declared texts, in the organization's
+      // language — the hook body's `ctx.text`, built by the same core — for
+      // the door caller's organization, so every action door answers alike.
+      const text = buildActionTextSurface(action, doorCaller.organizationId, {
+        i18n: opts.i18n, getService: opts.getService, logger: opts.logger, readLanguageFirst: readsLanguageFirst(body),
+      });
       const sandboxCtx = buildActionSandboxContext(
         actionCtx,
         opts.ql,
         owner,
         buildBodyLogSurface(opts, { kind: 'action', name: action.name }),
-        // [#34374 PR2] The action's declared texts, in the organization's
-        // language — the hook body's `ctx.text`, built by the same core — for
-        // the door caller's organization, so every action door answers alike.
-        buildActionTextSurface(action, doorCaller.organizationId, {
-          i18n: opts.i18n, getService: opts.getService, logger: opts.logger,
-        }),
+        text,
       );
       installBodyDoors(
         sandboxCtx,
@@ -870,6 +885,7 @@ export function actionBodyRunnerFactory(
           action: action.name,
           object: action.object,
         });
+        await text.languageRead;
         const result = await runner.run(body, sandboxCtx, {
           origin: { kind: 'action', name: action.name, object: action.object },
           // As with hooks above: no declared timeout → let the runner's

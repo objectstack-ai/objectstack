@@ -459,7 +459,7 @@ function renderBlocks(blocks: Block[], size: MarkdownSize): ReactNode[] {
         return <p key={i}>{renderInline(b.text ?? '')}</p>;
       case 'ul':
         return (
-          <ul key={i} className="ml-1 flex list-none flex-col gap-1.5">
+          <ul key={i} className="ms-1 flex list-none flex-col gap-1.5">
             {(b.items ?? []).map((it, j) => (
               <li key={j} className="flex gap-2">
                 <span aria-hidden="true" className="mt-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-violet-500/70" />
@@ -470,9 +470,9 @@ function renderBlocks(blocks: Block[], size: MarkdownSize): ReactNode[] {
         );
       case 'ol':
         return (
-          <ol key={i} className="ml-5 flex list-decimal flex-col gap-1.5 marker:text-muted-foreground">
+          <ol key={i} className="ms-5 flex list-decimal flex-col gap-1.5 marker:text-muted-foreground">
             {(b.items ?? []).map((it, j) => (
-              <li key={j} className="pl-1">{renderInline(it)}</li>
+              <li key={j} className="ps-1">{renderInline(it)}</li>
             ))}
           </ol>
         );
@@ -512,7 +512,7 @@ function renderBlocks(blocks: Block[], size: MarkdownSize): ReactNode[] {
         return <hr key={i} className="border-border" />;
       case 'quote':
         return (
-          <blockquote key={i} className={`flex flex-col ${cls.stack} border-l-2 border-violet-500/40 pl-4 text-muted-foreground`}>
+          <blockquote key={i} className={`flex flex-col ${cls.stack} border-s-2 border-violet-500/40 ps-4 text-muted-foreground`}>
             {renderBlocks(b.children ?? [], size)}
           </blockquote>
         );

@@ -13,6 +13,9 @@
  * `history` read and the data adapter's `find`.
  */
 
+// Reached on demand by the module under test: the first load is paid here, at
+// collection, never inside a case's clock (`pnpm check:test-source-alias`).
+import '@objectstack/spec/kernel';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +27,7 @@ afterEach(cleanup);
 
 const EVENTS = [
   { seq: 4, op: 'publish', version: 3, actor: 'u_ada', message: 'Split the queue by priority' },
-  { seq: 3, op: 'update', version: 2, actor: 'u_gone', message: 'publish app package \'com.x\'' },
+  { seq: 3, op: 'publish', version: 2, actor: 'u_gone', message: 'publish app package \'com.x\'' },
   { seq: 2, op: 'update', version: 2, actor: 'u_ada' },
   { seq: 1, op: 'create', version: 1, actor: null },
 ];
@@ -94,7 +97,7 @@ describe('HistoryPanel shows the change note under the row (ADR-0146 D1)', () =>
     const [newest, second, third] = await rows();
 
     expect(within(newest!).getByTestId('history-event-note')).toHaveTextContent('Split the queue by priority');
-    expect(within(second!).getByTestId('history-event-note')).toHaveTextContent("publish app package 'com.x'");
+    expect(within(second!).getByTestId('history-event-note')).toHaveTextContent('Published together with the whole package');
     expect(within(third!).queryByTestId('history-event-note')).toBeNull();
   });
 });

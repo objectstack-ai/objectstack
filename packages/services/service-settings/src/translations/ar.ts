@@ -628,7 +628,21 @@ export const ar: PlatformTranslationData = {
         cloudflare_models: { label: 'نماذج إضافية', help: 'معرّفات نماذج أخرى لهذا المزوّد، واحد في كل سطر. يأتي النموذج أعلاه أولاً.' },
         siliconflow_models: { label: 'نماذج إضافية', help: 'معرّفات نماذج أخرى لهذا المزوّد، واحد في كل سطر. يأتي النموذج أعلاه أولاً.' },
         openrouter_models: { label: 'نماذج إضافية', help: 'معرّفات نماذج أخرى لهذا المزوّد، واحد في كل سطر. يأتي النموذج أعلاه أولاً.' },
-        structured_output_provider: { label: 'المزوّد', help: 'مزوّد مشغّل. اتركه فارغًا لاستخدام المزوّد الافتراضي.' },
+        structured_output_provider: {
+          label: 'المزوّد',
+          help: 'مزوّد مشغّل. اتركه فارغًا لاستخدام المزوّد الافتراضي.',
+          options: {
+            gateway: 'Vercel AI Gateway',
+            openai: 'OpenAI',
+            anthropic: 'Anthropic',
+            google: 'Google Generative AI',
+            deepseek: 'DeepSeek (متوافق مع OpenAI)',
+            dashscope: 'Alibaba Cloud DashScope (متوافق مع OpenAI)',
+            cloudflare: 'Cloudflare AI Gateway (متوافق مع OpenAI)',
+            siliconflow: 'SiliconFlow (متوافق مع OpenAI)',
+            openrouter: 'OpenRouter (متوافق مع OpenAI)',
+          },
+        },
         structured_output_model: { label: 'النموذج', help: 'أحد نماذج ذلك المزوّد. اتركه فارغًا لاستخدام نموذجه الأول.' },
         embedder_provider: {
           label: 'المزوّد',

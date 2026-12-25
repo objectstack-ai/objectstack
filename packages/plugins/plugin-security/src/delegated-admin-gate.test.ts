@@ -2829,3 +2829,64 @@ describe('[ADR-0105 D8] inviteePending speaks for an insert alone, and one calle
     expect(callers).toEqual(['invitation-placement.ts']);
   });
 });
+
+describe('[ADR-0105 D8] assertUnitPlacement — an invitation that names a unit and no position', () => {
+  const place = (unit: string, context: any, gate = h.gate) =>
+    gate.assertUnitPlacement(unit, context).then(() => 'admit', (e: any) => [e?.code, e?.status]);
+  const DENIED = ['PERMISSION_DENIED', 403];
+  const OUTSIDE = ['DELEGATION_SCOPE_VIOLATION', 403];
+
+  /** The harness's units and one of another organization, for an organization administrator of `org_a`. */
+  const organizationGate = (sets: any[] = [{ name: 'organization_admin', objects: { '*': { allowRead: true, modifyAllRecords: true } } }]) => {
+    h.tables.sys_business_unit.push({ id: 'bu_foreign', name: 'foreign', parent_business_unit_id: null, organization_id: 'org_b' });
+    bindTestSecurityCatalog(h.ql, () => catalogFromTables(h.tables));
+    return new DelegatedAdminGate({ ql: h.ql, resolveSets: async () => sets });
+  };
+
+  it('a tenant-level administrator places into any unit; a caller with no authority into none', async () => {
+    expect(await place('bu_west', h.ctxOf('tenant_admin'))).toBe('admit');
+    expect(await place('bu_west', h.ctxOf('crud_only'))).toEqual(DENIED);
+  });
+
+  it('an organization administrator places into a unit of its organization only', async () => {
+    const gate = organizationGate();
+    expect(await place('bu_west', h.ctxOf('org_admin'), gate)).toBe('admit');
+    expect(await place('bu_foreign', h.ctxOf('org_admin'), gate)).toEqual(DENIED);
+    expect(await place('bu_nowhere', h.ctxOf('org_admin'), gate)).toEqual(DENIED);
+  });
+
+  it('a delegate places into its own subtree only', async () => {
+    expect(await place('bu_es', h.ctxOf('delegate'))).toBe('admit');
+    expect(await place('bu_west', h.ctxOf('delegate'))).toEqual(OUTSIDE);
+  });
+
+  it.each([['the unit', 'bu_es'], ["the scope's own unit above it", 'bu_east']])(
+    'a delegate places nobody once %s is switched off',
+    async (_which, off) => {
+      h.tables.sys_business_unit.find((u: any) => u.id === off)!.active = false;
+      expect(await place('bu_es', h.ctxOf('delegate'))).toEqual(OUTSIDE);
+    },
+  );
+
+  it('a scope without manageAssignments places nobody', async () => {
+    const gate = organizationGate([{ name: 'sub_admin', objects: {}, adminScope: { ...EAST_SCOPE, manageAssignments: false } }]);
+    expect(await place('bu_es', h.ctxOf('delegate'), gate)).toEqual(DENIED);
+  });
+
+  it('no principal, no unit, or no active organization is refused', async () => {
+    expect(await place('bu_es', {})).toEqual(DENIED);
+    expect(await place('', h.ctxOf('tenant_admin'))).toEqual(DENIED);
+    expect(await place('bu_es', { ...h.ctxOf('delegate'), organizationId: undefined })).toEqual(DENIED);
+    expect(await place('bu_es', { ...h.ctxOf('org_admin'), organizationId: undefined }, organizationGate())).toEqual(DENIED);
+  });
+
+  it('admits exactly the units the delegable-scope report offers', async () => {
+    const offered = (await h.gate.describeDelegableScope(h.SETS.delegate, h.ctxOf('delegate'))).placeableBusinessUnitIds;
+    const admitted: string[] = [];
+    for (const { id } of h.tables.sys_business_unit) {
+      if (await place(id, h.ctxOf('delegate')) === 'admit') admitted.push(id);
+    }
+    expect(admitted.sort()).toEqual([...offered].sort());
+    expect(admitted.length).toBeGreaterThan(0);
+  });
+});

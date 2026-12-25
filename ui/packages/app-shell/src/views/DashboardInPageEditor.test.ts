@@ -6,6 +6,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+// Reached on demand by the module under test: the first load is paid here, at
+// collection, never inside a case's clock (`pnpm check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect, vi } from 'vitest';
 // Paid during collection, not inside a case's clock: Studio's dashboard panels
 // reach both through dynamic imports (check:test-source-alias).
@@ -23,7 +26,10 @@ import {
   type StagedDashboard,
 } from './DashboardInPageEditor';
 import { dashboardHeldEdit } from './studio-design/metadataError';
-import { tFormat } from './metadata-admin/i18n';
+import { tFormat, type SupportedLocale } from './metadata-admin/i18n';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+
+await loadStudioCatalogue('zh');
 
 /**
  * objectstack#36372 — opening a dashboard for in-page editing, and the two
@@ -180,6 +186,17 @@ describe('the page\'s own buffer edits', () => {
     const widgets = added.doc.widgets as Array<{ id: string; type: string }>;
     expect(widgets.map((w) => w.id)).toEqual(['widget_1', 'widget_2']);
     expect(widgets[1].type).toBe('pie');
+  });
+
+  it('titles the card in the author’s language (objectstack#44760)', () => {
+    const title = (type: string, locale: SupportedLocale) => {
+      const { doc, label } = withAddedWidget({ widgets: [] }, type, locale);
+      expect((doc.widgets as Array<{ title: string }>)[0].title).toBe(label);
+      return label;
+    };
+    expect(['pie', 'table', 'metric', 'sankey'].map((type) => title(type, 'zh-CN'))).toEqual(['新饼图', '新数据表格', '新指标', '新桑基图']);
+    // The menu's "Metric (KPI)" loses its gloss; an acronym keeps its capitals.
+    expect(['pie', 'table', 'metric', 'kpi'].map((type) => title(type, 'en-US'))).toEqual(['New pie chart', 'New data table', 'New metric', 'New KPI']);
   });
 
   it('resizes a card, keeping the coordinates the span does not name', () => {
