@@ -5433,6 +5433,7 @@ export * from './widgets/VectorField.js';
 // first use, or earlier through `preloadGridField` (objectstack#36102). The
 // pure helpers beside them are eager. See `widgets/GridField.ts`.
 export { evalArith, lookupAutofillPatch, computeRow, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, HOST_FILLED_CELLS, hostFilledCells, COMPUTED_CELLS, holdsNoInput, columnHelpByField } from './widgets/GridField.js';
+export { decimalSum } from './widgets/decimalSum.js';
 export type { ColumnCurrencies, ColumnHelp } from './widgets/GridField.js';
 export type { GridColumn } from './widgets/GridField.js';
 export * from './widgets/lookupAutofill.js';
@@ -5520,6 +5521,10 @@ export { useUploadingScope, UploadingScopeProvider } from './widgets/uploadingSc
 // "tell my host I am uploading" would reach only half the sinks.
 export { useUploadingSignal } from './widgets/useUploadingSignal.js';
 export type { UploadingScope } from './widgets/uploadingScope.js';
+// What a host that saves a record does with that answer: the gate, the Save
+// label and the visible reason, one copy for the record forms and the record page.
+export { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './widgets/uploadGate.js';
+export type { UploadGate } from './widgets/uploadGate.js';
 
 // The headings a markdown value's `document` face draws, read from the face's
 // own parse (`./widgets/markdownHeadings.ts`, objectstack#37562): a reader that

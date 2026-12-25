@@ -128,6 +128,7 @@ import { useObjectGridGroupingDecisions } from './objectGridGroupingDecisions';
 import { useObjectGridRowLoad } from './objectGridRowLoad';
 import { useObjectGridGrouping } from './objectGridGrouping';
 import { hostedLoadOf, useHostedLoadReport, type ObjectGridHostedFetch } from './objectGridHostedFetch';
+import { useBulkDialogOpenReport, type ObjectGridBulkDialogHost } from './objectGridBulkDialogHost';
 import { temporalCellText } from './temporalCellFace';
 import { useObjectGridSummaries, declaredColumnSummaryKey } from './objectGridSummaries';
 import { SummaryCellPicker } from './objectGridSummaryPicker';
@@ -371,6 +372,14 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    */
   hostedFetch?: ObjectGridHostedFetch;
   /**
+   * [objectstack#44673] The host list draws its own panels in this grid's
+   * place: whether the bulk action dialog is open, so the host keeps the grid
+   * (and the result the dialog shows) until it closes, and whether the grid
+   * draws that dialog alone, over the host's panel. A RUNTIME prop, never
+   * authored metadata.
+   */
+  bulkDialogHost?: ObjectGridBulkDialogHost;
+  /**
    * [objectui#8674] Narrow ONE row's generic Edit / Delete entries — the layer
    * that lets a host withhold an operation the record itself cannot accept.
    *
@@ -529,6 +538,14 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    * key reaches it.
    */
   onColumnHide?: (field: string) => void;
+  /**
+   * [objectstack#43834] The action of the column menu's "Filter by this
+   * column", by the column's field (a related column's path included), or
+   * `undefined` for a column the host offers no filter on.
+   *
+   * A RUNTIME prop, never authored metadata, as `onColumnHide` is.
+   */
+  onColumnFilter?: (field: string) => (() => void) | undefined;
   /**
    * [objectstack#36015] Opens a record that a lookup cell's chip names, in
    * place, as the HOST that owns the page does it (the list page opens it in
@@ -1035,6 +1052,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   cellSelection: cellSelectionProp,
   headerMenu: hostHeaderMenu,
   onColumnHide: hostOnColumnHide,
+  onColumnFilter: hostOnColumnFilter,
   openReferencedRecord,
   onBulkDelete,
   onBulkChangeOwner,
@@ -1081,6 +1099,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   onResidentSummaryRowChange,
   onRowGroupsChange,
   hostedFetch,
+  bulkDialogHost,
 }) => {
   const [data, setData] = useState<any[]>([]);
   // objectstack#36290 — the field change-history card a cell's context menu
@@ -1184,6 +1203,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const [selectionResetKey, setSelectionResetKey] = useState(0);
   const [totalMatching, setTotalMatching] = useState<number | undefined>(undefined);
   const [activeBulkDef, setActiveBulkDef] = useState<BulkActionDef | null>(null);
+  useBulkDialogOpenReport(bulkDialogHost?.onOpenChange, !!activeBulkDef);
   const [activeBulkRows, setActiveBulkRows] = useState<any[]>([]);
   // Selected records the def's `visible` excluded (#3067) — shown in the
   // dialog so a run over fewer records than the user picked says so.
@@ -2618,7 +2638,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     );
   }
 
-  if (loadError) {
+  // objectstack#44673 — nor does a read that failed after a bulk run take the
+  // open dialog's result away: this panel comes when the dialog closes.
+  if (loadError && !activeBulkDef) {
     return (
       <div className="p-3 sm:p-4 border border-red-300 bg-red-50 rounded-md">
         <h3 className="text-red-800 font-medium">{t('grid.errorLoading')}</h3>
@@ -3051,6 +3073,15 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     variant: 'danger',
   });
 
+  // objectstack#45103 — the read after a bulk run that was refused, or whose
+  // answer says nothing certain about the rows. It is declared on the
+  // data-invalidation bus, the path a successful action's refresh takes (the
+  // host's `onRefresh`; a refused action calls none): on a list page the list
+  // holds the rows, and `refreshKey` reads only where this grid loads its own.
+  const rereadAfterRefusal = () => {
+    if (objectName) notifyDataChanged({ objectName });
+  };
+
   const dispatchBulkAction = (action: string, rows: any[]) => {
     void (async () => {
       const expanded = await resolveBulkRows(rows);
@@ -3123,6 +3154,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       if (res?.success) {
         resetSelection();
         setRefreshKey(k => k + 1);
+      } else {
+        // One call for every selected record: it may have written some of them
+        // before it was refused. The selection stays, for the retry.
+        rereadAfterRefusal();
       }
     })();
   };
@@ -3309,9 +3344,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     } else if (result?.aggregateRejection || result?.aggregateUnreadable || result?.aggregateUnconfirmed?.length) {
       // A rejected or unreadable aggregate run is ONE call that may have
       // written rows nobody counted, as may one that left rows unconfirmed,
-      // so the grid re-reads them by the same path. The selection stays:
-      // re-running the whole action is the retry, as for a total failure.
-      setRefreshKey(k => k + 1);
+      // so whoever holds the rows re-reads them. The selection stays, without
+      // the rows that left the list: re-running the whole action is the retry,
+      // as for a total failure.
+      rereadAfterRefusal();
     }
   };
 
@@ -4315,6 +4351,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // objectstack#35955 — the column menu's "Hide column", to the host that
     // keeps the columns shown.
     ...(hostOnColumnHide ? { onColumnHide: hostOnColumnHide } : {}),
+    ...(hostOnColumnFilter ? { onColumnFilter: hostOnColumnFilter } : {}),
     onColumnsReorder: (newColumns: any[]) => {
       const order = newColumns
         .map((c) => c?.accessorKey)
@@ -5098,7 +5135,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // keyed sibling of the layout, inside a top-level fragment, so React keeps
   // the one dialog (its step, its values, its result) when a run empties the
   // list or a phone is turned and the layout under it changes. The first-load
-  // face above draws no dialog and gives way while one is open.
+  // face and the load error above draw no dialog and give way while one is open.
   //
   // ⭐ objectui#9722: `dataSource` reaches this hand-off through a `!`, and
   // that non-null assertion is ALL that is erased here. It used to be an
@@ -5131,6 +5168,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       runAggregate={runBulkActionAggregate}
     />
   );
+
+  // objectstack#44673 — the host's panel stands in the grid's place.
+  if (bulkDialogHost?.dialogOnly) return <>{bulkDialog}</>;
 
   // A phone draws its own cards.
   const cardFace = useCardView;

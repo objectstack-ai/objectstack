@@ -132,11 +132,14 @@ describe('ObjectGrid — string bulk action refreshes the list on success', () =
     );
   });
 
-  it('does NOT refresh or clear selection when the bulk action fails', async () => {
+  it('a refused bulk action keeps the selection and reads the rows again (objectstack#45103)', async () => {
     const ds = makeDataSource();
-    // A failing action must leave the selection intact (so the user can retry)
-    // and must not trigger a phantom refresh.
-    const approve = vi.fn(async () => ({ success: false, error: 'nope' }));
+    // One call for every selected record: it changed Plan A and was then
+    // refused. The rows are read again, and the selection stays for the retry.
+    const approve = vi.fn(async () => {
+      ds.store.r1.status = 'approved';
+      return { success: false, error: 'nope' };
+    });
     renderGrid(ds, { approve });
 
     await waitFor(() => expect(screen.getByText('Plan A')).toBeInTheDocument());
@@ -149,10 +152,8 @@ describe('ObjectGrid — string bulk action refreshes the list on success', () =
 
     await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
 
-    // Give any (unwanted) refetch a chance to fire, then assert none did and the
-    // selection bar is still present.
-    await new Promise((r) => setTimeout(r, 50));
-    expect(ds.find.mock.calls.length).toBe(findCallsBefore);
+    await waitFor(() => expect(screen.getByText('approved')).toBeInTheDocument());
+    expect(ds.find.mock.calls.length).toBe(findCallsBefore + 1);
     expect(screen.queryByTestId('bulk-actions-bar')).toBeInTheDocument();
   });
 });

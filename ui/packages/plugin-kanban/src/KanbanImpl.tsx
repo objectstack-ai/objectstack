@@ -58,6 +58,10 @@ const useKanbanT = createSafeTranslation(
     // The heading of the swimlane that holds cards with no value in the
     // swimlane field, unless its grouping level names one (objectui#12899); the bucket key stays `UNCATEGORIZED_LANE`.
     'kanban.uncategorized': 'Uncategorized',
+    // The badge of a lane over its `limit`, and the board's accessible names.
+    'kanban.laneFull': 'Full',
+    'kanban.boardLabel': 'Kanban board',
+    'kanban.swimlaneBoardLabel': 'Kanban board with swimlanes',
     // The accessible names of a lane's card list and of a swimlane cell's card
     // list (objectui#12838): one sentence each, with the column (and lane)
     // label interpolated, so the words around the label are translated too.
@@ -1355,7 +1359,7 @@ function KanbanColumnView({
             </span>
             {isLimitExceeded && (
               <Badge variant="destructive" className="text-xs h-[20px] px-1.5">
-                Full
+                {t('kanban.laneFull')}
               </Badge>
             )}
             {/* A total over cards that have not arrived is the same false `0`. */}
@@ -2173,7 +2177,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
            become a second horizontal scroller competing with the ONE axis
            objectui#8448 settled on the header row and the lane rows. Pinned by
            `__tests__/swimlaneVerticalScroll-8449.test.tsx`. */
-        <div className={cn("flex flex-col gap-2 px-4 sm:px-6 pb-3 sm:pb-4 min-w-0 overflow-x-hidden overflow-y-auto", className)} role="region" aria-label="Kanban board with swimlanes">
+        <div className={cn("flex flex-col gap-2 px-4 sm:px-6 pb-3 sm:pb-4 min-w-0 overflow-x-hidden overflow-y-auto", className)} role="region" aria-label={t('kanban.swimlaneBoardLabel')}>
           {/* Column headers.
               This is a SECOND header implementation, parallel to the per-column
               `<h3 id={`kanban-col-${column.id}`}>` that `KanbanColumnView`
@@ -2390,7 +2394,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
         </div>
       ) : (
         /* Standard flat layout */
-        <div ref={flatScrollRef} className={cn("flex gap-3 sm:gap-4 overflow-x-auto snap-x snap-mandatory px-4 sm:px-6 py-3 sm:py-4 [-webkit-overflow-scrolling:touch] min-w-0 min-h-0 h-full", className)} role="region" aria-label="Kanban board">
+        <div ref={flatScrollRef} className={cn("flex gap-3 sm:gap-4 overflow-x-auto snap-x snap-mandatory px-4 sm:px-6 py-3 sm:py-4 [-webkit-overflow-scrolling:touch] min-w-0 min-h-0 h-full", className)} role="region" aria-label={t('kanban.boardLabel')}>
           {boardColumns.map((column) => (
             <KanbanColumnView
               key={column.id}

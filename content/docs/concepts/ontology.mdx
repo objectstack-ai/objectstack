@@ -45,7 +45,7 @@ bounds what an agent must hold to reason about the business: the core, not every
   class inheritance and axioms, and are *reasoned over* by an inference engine.
   ObjectStack has no object inheritance, no axioms and no reasoner: the definition is
   *validated* — by Zod schemas and `os validate` — and then *run*. The `abstract` key was
-  removed from the spec for exactly that reason (ADR-0049).
+  removed from the spec for exactly that reason.
 - **Not the industry's semantic layer.** A semantic layer is a read-only mapping over
   existing systems: it describes the business but does not run it. ObjectStack's ontology
   *is* the system — the database, API, UI and agent tools are derived from it. Federating

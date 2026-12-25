@@ -44,7 +44,7 @@ const manifest = {
     { type: 'select', key: 'provider', label: 'Provider', required: true, default: 'log',
       options: [
         { value: 'log', label: 'None (log only — no real delivery)' },
-        { value: 'aliyun', label: 'Aliyun SMS (阿里云短信)' },
+        { value: 'aliyun', label: 'Aliyun SMS' },
         { value: 'twilio', label: 'Twilio' },
       ],
     },
@@ -54,9 +54,9 @@ const manifest = {
       visible: "${data.provider === 'aliyun'}" },
     { type: 'password', key: 'aliyun_access_key_secret', label: 'AccessKey Secret', required: true, encrypted: true,
       visible: "${data.provider === 'aliyun'}" },
-    { type: 'text', key: 'aliyun_sign_name', label: 'Sign name (短信签名)', required: true,
+    { type: 'text', key: 'aliyun_sign_name', label: 'Sign name', required: true,
       visible: "${data.provider === 'aliyun'}" },
-    { type: 'text', key: 'aliyun_template_code', label: 'Default template code (短信模板)', required: false,
+    { type: 'text', key: 'aliyun_template_code', label: 'Default template code', required: false,
       description: 'Used when a send carries no explicit template. A catch-all template with a single ${content} variable enables generic notification SMS.',
       visible: "${data.provider === 'aliyun'}" },
 

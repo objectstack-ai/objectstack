@@ -767,8 +767,15 @@ Roll-up summary from child records.
 | `summaryOperations.object` | `string` | **required** | Child object to aggregate |
 | `summaryOperations.field` | `string` | **required** for `sum`, `avg`, `min`, `max` | Child field to aggregate; a `count` counts the child rows and reads no field, so it may omit it |
 | `summaryOperations.function` | `enum` | **required** | `count`, `sum`, `avg`, `min`, or `max` |
-| `summaryOperations.relationshipField` | `string` | auto | Child FK back to the parent when it cannot be inferred |
+| `summaryOperations.relationshipField` | `string` | auto | Child field that points back to the parent. Left out, it is the child's first authored `lookup` / `master_detail` to the parent that holds one record (then, for a roll-up on Users, its first `user` field that holds one person) |
 | `summaryOperations.filter` | `FilterCondition` | — | Only child rows matching this `where` predicate are aggregated |
+
+The platform gives a business object lookups of its own: `created_by`, `updated_by` and
+`owner_id` to Users, `owning_business_unit_id` to business units, `organization_id` to
+organizations. To roll up through one of them, name it: `relationshipField: 'created_by'`
+on a Users field counts the records that person created. When such a column is the child's
+only link to the parent, an unnamed roll-up uses it and the publish check warns
+(`rollup/platform-column-as-parent-reference`).
 
 A `sum`, `avg`, `min` or `max` over a child amount declared `currencyMode: 'record'` is
 refused when the object registers (`INVALID_METADATA` / 422): child rows in different
@@ -941,6 +948,8 @@ the field. To plot the records of an object on a map, use an `object-map` view o
 
 ### `address`
 Structured postal address. Stored as `{ street, city, state, postalCode, country, countryCode, formatted }` (all parts optional). No per-type config properties. The schema is strict: an undeclared key such as `postal_code` or `zipCode` is refused with a rename to `postalCode`, not silently dropped.
+
+A `required` address needs at least one filled part. An address whose parts are all missing or blank, `{}` included, is refused like a missing value. A `requiredWhen` that holds asks for the same. There is no setting that names which parts must be filled.
 
 ```typescript
 { name: 'billing_address', label: 'Billing Address', type: 'address' }

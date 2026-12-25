@@ -38,7 +38,7 @@
  * this module.
  */
 
-import { REFERENCE_VALUE_TYPES, referenceCarrierOf, referenceTargetOf } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES, referenceTargetOf, summaryRelationOf } from '@objectstack/spec/data';
 import type { QueryAST, ServiceObject } from '@objectstack/spec/data';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -437,43 +437,23 @@ export class SummariesAndExpansionFacet {
         // rather than thrown on — see the two comments below.
         const unreadableCarriers: string[] = [];
         if (!fkField) {
-          const child = this._registry.getObject(childObject) as any;
-          const cfields = child?.fields || {};
-          for (const [cfName, cdef] of Object.entries(cfields)) {
-            const cd: any = cdef;
-            if (cd?.type !== 'master_detail' && cd?.type !== 'lookup') continue;
-            // [#19082] The carrier is read through the ONE arbiter, the same
-            // one {@link ObjectQL.planCascadeAtomicity} and
-            // {@link ObjectQL.cascadeDeleteRelations} were routed through —
-            // but its refusal is CAUGHT here instead of propagated, for a
-            // reason those two seams do not have: this is a SCAN over every
-            // relation field on the child, looking for the one that points
-            // back. Letting the first unreadable carrier throw would hide a
-            // perfectly readable sibling that IS the foreign key, turning a
-            // roll-up that works today into a hard failure of every write.
-            // The three answers stay distinct:
-            //
-            //  - ABSENCE (`undefined` / `null` / `''`) is unchanged and still
-            //    silent — `referenceCarrierOf` answers `undefined` for all
-            //    three, this `continue` skips the field, and a field that
-            //    names no target is a legal thing to declare.
-            //  - A READABLE carrier compares exactly as `cd.reference ===
-            //    parent.name` compared it, so every roll-up that resolved
-            //    before resolves now.
-            //  - UNREADABILITY is recorded, and it is what the skip below
-            //    stops being silent about.
-            let carrier: string | undefined;
-            try {
-              carrier = referenceCarrierOf(cd, 'ObjectQL.buildSummaryIndex');
-            } catch {
-              unreadableCarriers.push(`${childObject}.${cfName}`);
-              continue;
-            }
-            if (carrier === parent.name) {
-              fkField = cfName;
-              break;
-            }
-          }
+          // [#44748] An authored link wins over the platform's own columns
+          // ({@link summaryRelationOf}).
+          //
+          // [#19082] The carrier is read through the ONE arbiter, the same
+          // one {@link ObjectQL.planCascadeAtomicity} and
+          // {@link ObjectQL.cascadeDeleteRelations} were routed through —
+          // but its refusal is CAUGHT here instead of propagated, for a
+          // reason those two seams do not have: this is a SCAN over every
+          // relation field on the child, looking for the one that points
+          // back. Letting the first unreadable carrier throw would hide a
+          // perfectly readable sibling that IS the foreign key, turning a
+          // roll-up that works today into a hard failure of every write.
+          // Unreadability is recorded, and it is what the skip below stops
+          // being silent about; a field that names no target is a legal thing
+          // to declare and stays silent.
+          fkField = summaryRelationOf(this._registry.getObject(childObject), parent.name,
+            (field) => unreadableCarriers.push(`${childObject}.${field}`))?.field;
         }
         if (!fkField) {
           // [#19082] The skip is unchanged; its SILENCE is what ends here.
@@ -863,6 +843,28 @@ export class SummariesAndExpansionFacet {
       );
     }, this.summaryRetryOptions);
 
+    // [#44986] A roll-up without a parent record has no total to keep, so it
+    // does not fail the child's write: a cascade can remove the parent before
+    // its children, and a stored link can name a record that is not there. The
+    // read runs where the write ran, so a parent of another organization is
+    // absent too, and the answer does not tell the two apart. A parent that is
+    // there keeps the failure (a hook of it can answer "not found" about some
+    // other record), and so does one that cannot be read.
+    const parentIsAbsent = async (parentObject: string, parentId: string, err: unknown): Promise<boolean> => {
+      if ((err as { code?: unknown } | null)?.code !== 'RECORD_NOT_FOUND') return false;
+      try {
+        if (await this.facade.findOne(parentObject, { where: { id: parentId }, fields: ['id'], context: systemCtx })) return false;
+      } catch (readErr) {
+        // Not an answer: the write's own failure is recorded below.
+        this.logger.warn('Roll-up summary: whether its parent record exists could not be read', {
+          childObject, parentObject, parentId, error: (readErr as any)?.message,
+        });
+        return false;
+      }
+      this.logger.debug('Roll-up summary not recomputed: it has no parent record', { childObject, parentObject, parentId });
+      return true;
+    };
+
     if (reachesChild()) {
       for (const { parentObject, parentId, descs } of writes.values()) {
         const fields: Record<string, unknown> = {};
@@ -885,6 +887,7 @@ export class SummariesAndExpansionFacet {
         try {
           await writeParent(parentObject, parentId, fields);
         } catch (err) {
+          if (await parentIsAbsent(parentObject, parentId, err)) continue;
           for (const desc of computed) recordFailure(desc, parentId, err);
         }
       }
@@ -916,6 +919,7 @@ export class SummariesAndExpansionFacet {
       try {
         await writeParent(parentObject, parentId, fields);
       } catch (err) {
+        if (await parentIsAbsent(parentObject, parentId, err)) continue;
         // The one write carried every field below, so each is as stale as
         // the write left it: one failure per field, as before.
         for (const desc of computed) recordFailure(desc, parentId, err);

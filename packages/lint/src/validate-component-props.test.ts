@@ -1492,6 +1492,17 @@ describe('validateComponentProps — record:line_items is dispatched (#21142)', 
     );
     expect(findings).toEqual([]);
   });
+
+  it('takes `title` as an inline locale map and refuses a value that is no label (#44946)', () => {
+    const titled = (title: unknown) => validateComponentProps(stackWith([{
+      ...fieldKeyed,
+      properties: { ...fieldKeyed.properties, columns: [{ name: 'title' }], title },
+    }]));
+    expect(titled({ en: 'Tasks', 'zh-CN': '任务' })).toEqual([]);
+    expect(titled(42).map((f) => [f.rule, f.path])).toEqual([
+      [COMPONENT_PROPS_INVALID, 'pages[0].regions[0].components[0].properties.title'],
+    ]);
+  });
 });
 
 /**

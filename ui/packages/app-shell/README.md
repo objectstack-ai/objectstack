@@ -460,11 +460,12 @@ breadcrumb on a dashboard or page route (objectui#12526).
 
 ### ConsolePageHeader
 
-The console's page header: an icon chip, the title, a secondary line beside the
-title from the `sm` breakpoint up, and actions on the right, in one row. Object
-lists and dashboards draw it, and a console page outside this package imports it
-to draw the same header. Below `sm` it draws the icon, the title and the actions;
-the secondary line is hidden there.
+The console's page header: an icon, the title and actions on the right, in one
+row. Object lists and dashboards draw it, and a console page outside this package
+imports it to draw the same header. The secondary line is read behind an info
+icon beside the title from 768px up. On a phone, below 768px, it is a line under
+that row, which wraps; one longer than four lines folds, with a button that opens
+it. Opened, it takes at most 40% of the screen's height and scrolls in it.
 
 Its props are the exported `ConsolePageHeaderProps`: `title` (required),
 `subtitle`, `icon` (a rendered element, sized by the chip), `iconTile` (an
@@ -1298,6 +1299,9 @@ Config keys come in three editable shapes so authors never hand-write JSON:
   stored as the CEL value envelope `{ dialect: 'cel', source }`, and a malformed
   envelope shows the spec's `AssignmentValueSchema` refusal inline
   (objectui#7588, `flow-value-envelope.ts`).
+  On a record node the key is picked from the target object's fields, by label;
+  a **Filter** also lists the record's own `id`, as **Record ID**
+  (objectstack#45137).
 - **String arrays** — a script's **Recipients** / **Output variables** — use a
   single-column **string-list editor** (`stringList` kind).
 - **Arrays of objects** — a `screen` node's **Fields** (a list of

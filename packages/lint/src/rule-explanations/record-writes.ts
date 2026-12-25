@@ -365,6 +365,23 @@ export const BODY_UNRUNNABLE_WRITE_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const HOOK_ASYNC_RESULT_WRITE_EXPLANATION: RuleExplanation = {
+  rule: 'hook-async-result-write',
+  covers: 'why an async hook cannot change the result',
+  paragraphs: [
+    'On an `after*` event a hook may change `ctx.result`: set or remove a key, drop a row, assign another list. What ' +
+      'it leaves there reaches the caller. An `async: true` hook is not waited for, so the answer has left by the ' +
+      'time the hook is done, and its change to `ctx.result` is not used. Nothing fails, and the hook\'s other work ' +
+      'still happens.',
+    'The body is read, never run. A change is recognised on `ctx.result` itself, on a name bound to it or to one of ' +
+      'its records, on the variable of a `for … of` over it, and on the parameter of a callback such as `forEach`. A ' +
+      'change made through a function the record is handed to is not seen here; the runtime logs one warning per hook ' +
+      'when a run did change the result.',
+    'To fix it, drop `async: true` when the hook is there to change the result. When it only does work beside the ' +
+      'answer, drop the change, and keep a value you compute in a variable of your own.',
+  ],
+};
+
 export const SEED_RECORD_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   rule: 'seed-record-unknown-field',
   covers: 'which keys a seed record may carry',

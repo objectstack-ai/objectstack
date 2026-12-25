@@ -42,11 +42,12 @@ import { trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { READABLE_IDS_WRITE_IN_FLIGHT } from './engine-readable-ids-permission-formula.js';
 import { isDetachedUnitHandle, trioCommitQueueOf } from './unit-detach.js';
 import { bridgeAuthzInvalidation } from './authz-invalidation-bridge.js';
+import { settlingStoredWrite } from './stored-write-refusal.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { ORGANIZATION_OBJECT, SystemWriteOrganizationRequiredError, carriesOrganization, resolveSystemWriteOrganization, resolveTenantFieldName, type SystemWriteOrganizationDecision } from './tenancy/system-write-organization.js';
 import { isFederatedObject } from './federated-object.js';
 import { cascadeBatchIdsOf } from './engine-top-level.js';
-import { filterNamesADay, withContextTimezone } from './context-timezone.js';
+import { filterNamesADay, withContextTimezone, withOperationTimezone, withoutZoneWait } from './context-timezone.js';
 import type { EngineMiddleware, EngineMiddlewareOptions, OperationContext } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
 
@@ -124,7 +125,7 @@ export class MiddlewareAndContextFacet {
   /**
    * Execute an operation through the middleware chain
    */
-  static async executeWithMiddleware(this: Pick<MiddlewareAndContextHost, 'facade' | 'middlewares' | 'summaryBatchStore' | 'txStore' | 'writeEpoch'>, ctx: OperationContext, executor: () => Promise<any>): Promise<any> {
+  static async executeWithMiddleware(this: Pick<MiddlewareAndContextHost, 'facade' | 'logger' | 'middlewares' | 'summaryBatchStore' | 'txStore' | 'writeEpoch'>, ctx: OperationContext, executor: () => Promise<any>): Promise<any> {
     // [#11968] Advance the write epoch FIRST — ahead of every middleware, and
     // so ahead of any `isSystem` bypass one of them applies. The writes most
     // likely to change what a caller may see are system ones: the platform
@@ -182,36 +183,31 @@ export class MiddlewareAndContextFacet {
     // [ADR-0053 D-D1 items 11-18] A context built without a zone is completed
     // before the first middleware, so every rule of the chain, and all that
     // reads `ctx.context` after it, has the organization's day. A system
-    // operation meets no rule and is left as it came; its own filter was read
-    // in the zone by the where stage.
+    // operation meets no rule: it is completed where its object names a day (a
+    // default, a formula, a dated autonumber, a validation rule, a hook's
+    // condition) and is left as it came elsewhere.
     const settled = async (): Promise<void> => {
-      if (!ctx.context?.isSystem) ctx.context = await withContextTimezone(this.facade, ctx.context);
+      ctx.context = await withOperationTimezone(this.facade, ctx);
       await chain();
     };
-    await publishTrioHandleFor(this.txStore, ctx.context?.transaction, settled);
+    const run = () => withoutZoneWait(ctx, () => publishTrioHandleFor(this.txStore, ctx.context?.transaction, settled));
+    // A stored write a hook refused completes first, and throws here.
+    await settlingStoredWrite(ctx, run, this.logger);
     return ctx.result;
   }
 
   /**
-   * [commit 34ce8e7db] Build the declared `HookContext.referentialFieldClear` marker —
-   * the read-only hook-context projection of the operation-private
-   * `__referentialFieldClear` that {@link ObjectQL.cascadeDeleteRelations}
-   * stamps on the cleanup write's ExecutionContext (#3023).
+   * Was this execution context made by {@link ObjectQL.cascadeDeleteRelations}
+   * for a reference cleanup — the operation-private `__referentialFieldClear`
+   * it stamps on the cleanup write's ExecutionContext (#3023)?
    *
-   * `true | undefined`, never `false`: the key is ABSENT from every dispatch
-   * whose envelope does not carry the marker, so a handler reads it as
-   * `ctx.referentialFieldClear === true` and an absent key keeps meaning "not
-   * a referential cleanup" — the same back-compatible direction as `dispatch`.
-   *
-   * Why a projection of the ENVELOPE rather than a fresh per-call-site signal:
-   * the `__` key's semantics have always been operation-scoped — the cleanup
-   * context is `{ ...callerContext, transaction, __referentialFieldClear: true }`,
-   * plugin-security's ownership-anchor exemption keys on the envelope, and a
-   * write a hook issues through `ctx.api` during a cleanup dispatch inherits
-   * it — so the declared face projects the fact faithfully instead of quietly
-   * re-scoping it. Consumed by `update()`'s hook-context assembly only: every
-   * reference-cleanup write the engine issues is an update, and the per-row /
-   * after-phase contexts ride the batch context's spread.
+   * It says so of the CONTEXT, which a write a hook issues through `ctx.api`
+   * during the cleanup inherits, so it never says that a given write IS the
+   * cleanup, and nothing may be allowed on it. Its one reader is
+   * `resolvePredicateRelated`, which resolves nothing where it holds. What
+   * says that a write is the engine's clear is the option the walk puts on that
+   * write: `update()` reads the declared `HookContext.referentialFieldClear`
+   * and `OperationContext.referentialClear` from there.
    */
   static buildReferentialFieldClear(execCtx?: ExecutionContext): true | undefined {
     return (execCtx as any)?.__referentialFieldClear === true ? true : undefined;
