@@ -39,9 +39,10 @@
  * and with nothing else: the right to edit the master, a row rule and a
  * required capability refuse it here as they would in the walk.
  *
- * What it cannot ask in advance is a hook, whose refusal needs the hook to run.
- * That one still comes in the middle of the walk, and rolls the delete back
- * where the store can.
+ * What it cannot ask in advance is a hook, whose refusal needs the hook to run,
+ * and a save that gives the record to somebody else while the walk runs, on a
+ * store that does not hold the row. Those still come after the first removal,
+ * and roll the delete back where the store can.
  *
  * ## What refuses from outside
  *

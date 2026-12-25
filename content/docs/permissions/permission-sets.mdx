@@ -86,7 +86,8 @@ objects: {
   `'business_unit'`), stay with `allowDelete`.
 - **One record, by its id.** A delete by filter and the permanent delete stay
   with `allowDelete` and `manageRecycleBin`. An object whose records the
-  recycle bin does not keep gives nothing to this key.
+  recycle bin does not keep gives nothing to this key, and neither does one on
+  a datasource that cannot delete by a condition (OData).
 - **The record's own detail lines go with it**, whoever added them: the
   records of a `controlled_by_parent` object whose master is the record, and
   their own lines. That needs edit on the record, as every write of a line
@@ -95,7 +96,9 @@ objects: {
   that points here through a lookup with `deleteBehavior: 'cascade'`.
 - **All or nothing.** Every line is judged before the first one is removed: a
   line a row rule keeps, or a record elsewhere that must not lose its link,
-  refuses the whole delete.
+  refuses the whole delete. A failure during the delete, such as a hook that
+  refuses or the record being given to somebody else at that moment, is rolled
+  back; on a datasource without transactions the lines removed by then are gone.
 - **The way back is a grant of its own.** With `allowRestoreOwnDeleted` the
   person restores the record and its lines from the recycle bin. Deleting a
   record whose approval is pending cancels the request, and that restore is

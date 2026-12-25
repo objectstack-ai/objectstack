@@ -789,11 +789,12 @@ export class DeleteAndAggregateFacet {
                 }
                 const bin = this.openRecycleBinCapture(object, hookContext.input.id as string | number, writeContext, options?.multi === true || permanent);
                 // [ADR-0148 D2] A delete that stands on the grant to delete
-                // one's own record alone keeps the record restorable, or does
+                // one's own record alone keeps the record restorable and
+                // names its owner in the statement that removes it, or does
                 // not happen; and everything it takes is judged once the bin
                 // has read it and before the walk removes the first row.
                 const ownDelete = opCtx.ownDeleteAdmission;
-                if (ownDelete?.onlyBasis && !bin) throw ownDelete.denied();
+                if (ownDelete?.onlyBasis && (!bin || typeof driver.deleteMany !== 'function')) throw ownDelete.denied();
                 const onCollected = ownDelete && bin
                   ? async (set: CascadeDeleteSet): Promise<void> => {
                     await bin.onCollected(set);
@@ -817,10 +818,13 @@ export class DeleteAndAggregateFacet {
                   const deleteOptions = this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck });
                   // [#42745] With no cascade the compare is in the DELETE's own WHERE.
                   // [ADR-0148 D2] So is the owner, whatever the cascade: the row
-                  // goes only while it is still the person's own.
+                  // goes only while it is still the person's own. Where the row
+                  // is held for the unit it cannot have moved. Where it is not,
+                  // a refusal here comes after the walk: the unit takes the
+                  // lines back, and a store that cannot roll back has lost them.
                   const expect = {
                     ...(plan === 'none' ? callerPrecondition : undefined),
-                    ...(ownDelete?.onlyBasis && typeof driver.deleteMany === 'function' ? { owner_id: ownDelete.ownerId } : undefined),
+                    ...(ownDelete?.onlyBasis ? { owner_id: ownDelete.ownerId } : undefined),
                   };
                   removed = Object.keys(expect).length > 0
                     ? await deleteByIdExpecting(this.logger, driver, object, hookContext.input.id, expect, deleteOptions)

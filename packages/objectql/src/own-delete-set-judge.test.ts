@@ -141,6 +141,27 @@ describe('a delete admitted on the grant to delete one\'s own record', () => {
       expect(driver.removed).toEqual([]);
     });
 
+    it('given to somebody else during the walk, the record stays; a store that can neither hold it nor roll back has lost the lines', async () => {
+      const remove1 = driver.delete;
+      driver.delete = async (o: string, id: string) => {
+        if (o === 'line') driver.seed('doc', { id: 'd1', name: 'Doc', owner_id: 'u_other' });
+        return remove1.call(driver, o, id);
+      };
+      await expect(remove()).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+      expect(driver.ids('doc')).toEqual(['d1']);
+      expect(driver.ids('line')).toEqual([]);
+      expect(driver.ids('sys_recycle_bin')).toEqual([]);
+    });
+
+    it('is refused on a driver that cannot delete by a condition, and the delete grant is not', async () => {
+      driver.deleteMany = undefined;
+      await expect(remove()).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+      expect(driver.removed).toEqual([]);
+      onlyBasis = false;
+      await remove();
+      expect(driver.ids('doc')).toEqual([]);
+    });
+
     it('and for a holder of the delete grant as well, it is then the delete they always had', async () => {
       driver.seed('doc', { id: 'd1', name: 'Doc', owner_id: 'u_other' });
       onlyBasis = false;

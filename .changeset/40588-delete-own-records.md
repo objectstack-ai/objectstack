@@ -24,13 +24,13 @@ objects: {
 ```
 
 - **The owner is the record's current `owner_id`.** Having created it, holding a share, a write depth or a queue does not count. A record without an owner, and an object without an owner column, stay with `allowDelete`.
-- **One record, by its id, into the recycle bin.** A delete by filter and the permanent delete are not covered. `allowRestoreOwnDeleted` is the way back, and is a grant of its own.
+- **One record, by its id, into the recycle bin.** A delete by filter and the permanent delete are not covered, nor is an object whose driver has no conditional delete (OData). `allowRestoreOwnDeleted` is the way back, and is a grant of its own.
 - **The record's own `controlled_by_parent` lines go with it**, a colleague's included, and come back with it. The person must be able to edit the record. A line deleted on its own, and any other record the delete would take along, still need `allowDelete`.
-- **All or nothing.** Every line, and every reference that would stop the delete, is checked before the first row is removed, so a refused delete has removed nothing, on a store without rollback too. A hook that refuses in the middle is the exception it already was.
+- **All or nothing.** Every line, and every reference that would stop the delete, is checked before the first row is removed, so a refused delete has removed nothing, on a store without rollback too. A failure in the middle is the exception it already was: a hook that refuses, or the record given to somebody else while it is being deleted. It leaves the lines already removed gone only on a store that cannot roll back.
 - `allowDelete` and `modifyAllRecords` imply it; it implies neither, so `can(object, 'delete')` and `/auth/me/permissions` answer as before. It is refused on the `'*'` entry and on a `guest` binding.
 
 **What else says so.** `security/explain` names the grant when it denies `delete` on an object, and answers for one record by its owner. The access matrix snapshot has a `deleteOwn` column, written only when set. The position and object access readings of `ISecurityService` carry `allowDeleteOwn`. `os validate` still warns about an action that deletes as its caller, and says that the invokers may delete their own records alone.
 
-**For a plugin that registers an engine middleware**: `registerMiddleware(fn, { judgesDelete: true })` marks one that can refuse a `delete` or narrow its rows. The engine asks the marked ones about every line before the first is removed; such a run ends in a `next()` that does nothing, so a marked middleware must not write before it calls `next()`. One that is not marked is asked when the row is deleted, as before.
+**For a plugin that registers an engine middleware**: `registerMiddleware(fn, { judgesDelete: true })` marks one that can refuse a `delete` or narrow its rows. The engine asks the marked ones about every line before the first is removed; such a run ends in a `next()` that does nothing, so a marked middleware must not write, count or publish for a delete, before `next()` or after it. One that is not marked is asked when the row is deleted, as before.
 
 No app has to change: nothing grants the new key until a set carries it, and a delete by a holder of `allowDelete` asks the store exactly what it asked before.

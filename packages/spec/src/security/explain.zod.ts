@@ -656,8 +656,8 @@ export const AccessMatrixEntrySchema = lazySchema(() => z.object({
   viewAllFields: z.boolean().optional(),
   /**
    * The set's raw `allowDeleteOwn` bit on the entry: delete a record the
-   * holder owns, where `delete` is not granted. Emitted only when `true`, as
-   * `viewAllFields` is.
+   * holder owns. Beside a granted `delete` it adds nothing. Emitted only when
+   * `true`, as `viewAllFields` is.
    */
   deleteOwn: z.boolean().optional(),
   readScope: z.string().optional(),

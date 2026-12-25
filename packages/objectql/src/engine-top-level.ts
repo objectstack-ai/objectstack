@@ -4364,16 +4364,22 @@ export interface OperationContext {
   /**
    * [ADR-0148 D2] The security middleware admitted this by-id `delete` on the
    * grant to delete one's OWN record (`allowDeleteOwn`), for the caller, for
-   * the person an agent acts for, or for both. Set by that middleware alone,
-   * on the operation it judges: no option bag, no execution context and no
-   * request carries it, and a delete made inside this one (a hook's, the
-   * cascade's) starts without it.
+   * the person an agent acts for, or for both. Set on the operation it judges:
+   * no option bag, no execution context and no request carries it, and a delete
+   * made inside this one (a hook's, the cascade's) starts without it. The
+   * engine trusts the field: ⛔ no other middleware may write it.
    *
    * The engine reads it three ways (`own-delete-set-judge.ts`): the record's
    * own lines go with it, judged whole before the first row is removed; the
-   * record is removed only while `ownerId` still owns it; and where the recycle
-   * bin does not keep the record and the key is the delete's `onlyBasis`, the
-   * delete is refused with `denied()`.
+   * record is removed only while `ownerId` still owns it; and where the key is
+   * the delete's `onlyBasis`, the delete is refused with `denied()` if the
+   * recycle bin does not keep the record or the driver cannot delete by a
+   * condition (`deleteMany`).
+   *
+   * A record given to somebody else DURING the delete stays, and so do its
+   * lines, except on a store that neither holds the row nor rolls back, or in a
+   * cascade across two datasources: there the lines removed before the last
+   * statement are gone, as after any failure in the middle of a cascade.
    */
   ownDeleteAdmission?: OwnDeleteAdmission;
   /**
@@ -4614,10 +4620,10 @@ export interface EngineMiddlewareOptions {
    */
   withholdSearchFields?: SearchFieldWithholder;
   /**
-   * [ADR-0148 D2] The middleware is a gate of `delete`: every refusal of a
-   * delete it makes, it makes before it calls `next()`, and until then it only
-   * reads. The engine may then run it on its own, with a `next()` that does
-   * nothing, to ask whether a row may go before any row does
+   * [ADR-0148 D2] The middleware is a gate of `delete`: it refuses a delete, or
+   * narrows its rows, before it calls `next()`, and until then it only reads.
+   * The engine may then run it on its own, with a `next()` that does nothing,
+   * to ask whether the rows of a cascade may go before the first of them does
    * (`own-delete-set-judge.ts`). ⛔ Never on a middleware that writes, counts or
    * publishes for a delete, before `next()` or after it: it would do so for a
    * delete that never ran. One that refuses deletes and is registered without

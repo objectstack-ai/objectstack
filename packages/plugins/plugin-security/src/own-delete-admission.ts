@@ -36,8 +36,9 @@
  *
  * ## Whose record it is
  *
- * The STORED row's owner, read as the platform inside the write's transaction:
- * the person may not be able to read the column, and an owner the payload or
+ * The STORED row's owner, read as the platform, in the caller's transaction
+ * where there is one; the engine compares it again inside the delete's own unit
+ * of work and in the statement that removes the row. The person may not be able to read the column, and an owner the payload or
  * the caller names is not evidence. Not the creator, not a sharing recipient,
  * not the member of a queue that owns the record, and never "nobody": an empty
  * owner matches no one.
