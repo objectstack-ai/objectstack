@@ -98,6 +98,24 @@ export const SORT_FIELD_UNPROVISIONED_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const SORT_FIELD_BY_RECORD_ID_EXPLANATION: RuleExplanation = {
+  rule: 'sort-field-by-record-id',
+  covers: 'why sorting by a linked record looks like no order',
+  paragraphs: [
+    'A `lookup`, `master_detail`, `user` or `tree` field stores the id of the record it points at, and ' +
+      '`sort` orders by the stored value. The list shows the record\'s name in that column, so the rows ' +
+      'follow no order a reader can see, and the Console\'s sort button names the field "(by ID)". ' +
+      'Nothing refuses it, so this is a warning.',
+    'To keep the rows of one linked record together, group the list by the field. To order by a name or ' +
+      'another value of the linked record, store that value on the object the list shows and sort by it: ' +
+      '`sort` reaches only the object\'s own columns, so a path such as `account.name` is no way round. A ' +
+      'field that holds several records (`multiple: true`) cannot be grouped by.',
+    'Judged on a list view\'s sort and on every stored page sort, a column the platform adds (`owner_id`, ' +
+      '`created_by`) included. A field another sort check already reports is not reported twice.',
+    LIST_VIEW_FIELD_SKIPS,
+  ],
+};
+
 export const GRID_AGGREGATION_FIELD_TYPE_REFUSED_EXPLANATION: RuleExplanation = {
   rule: 'grid-aggregation-field-type-refused',
   covers: 'why a grouped grid cannot aggregate that field that way',
