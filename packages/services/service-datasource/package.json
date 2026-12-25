@@ -44,7 +44,7 @@
     "@objectstack/spec": "workspace:*",
     "@objectstack/types": "workspace:*",
     "pg-connection-string": "^2.14.0",
-    "pinyin-pro": "^3.29.4"
+    "pinyin-pro": "3.29.4"
   },
   "peerDependencies": {
     "@objectstack/driver-mongodb": "workspace:^",

@@ -747,14 +747,22 @@ function importNameRefusedError(message: string): Error {
 const ORGANIZATION_FIELD = 'organization_id';
 
 /**
- * The field each column of `table` has on the object that already reads it. The
- * organization field is left out: whose rows a table holds is what the import
- * itself states, never what an earlier one did.
+ * The field each column of `table` has on the object that already reads it. A
+ * field belongs to the column its `columnMap` names, so a column added since
+ * that merely spells the same (`usd` beside `金额USD`, which has the field
+ * `usd`) has none yet: it would take over the field, and every record, filter
+ * and formula that reads it. The organization field is left out: whose rows a
+ * table holds is what the import itself states, never what an earlier one did.
  */
 function storedColumnNames(object: ObjectLike, table: IntrospectedTable): Map<string, string> {
+  const columnMap = object.external?.columnMap ?? {};
+  const mapped = new Map<string, string>();
+  for (const [column, field] of Object.entries(columnMap)) if (!mapped.has(field)) mapped.set(field, column);
+
   const names = new Map<string, string>();
   for (const { name: column } of table.columns) {
-    const field = object.external?.columnMap?.[column] ?? column;
+    const field = columnMap[column] ?? column;
+    if ((mapped.get(field) ?? column) !== column) continue;
     if (field === ORGANIZATION_FIELD || !Object.prototype.hasOwnProperty.call(object.fields ?? {}, field)) continue;
     names.set(column, field);
   }

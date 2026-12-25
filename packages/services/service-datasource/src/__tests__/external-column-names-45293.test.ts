@@ -271,6 +271,24 @@ describe('importing a table again', () => {
     expect(Object.keys(fields)).toEqual(expect.arrayContaining(Object.keys(OLD.fields)));
   });
 
+  // Listed last, as a column added to a table is: whichever is read last must not win.
+  it.each([
+    ['a mapped Chinese column', 'create table clients (id integer primary key, "金额USD" real, usd real)', { 金额USD: 'usd' }, 'usd'],
+    ['a mapped Latin column', 'create table clients (id integer primary key, "OrderId" text, order_id text)', { OrderId: 'order_id' }, 'order_id'],
+  ])('leaves a stored field to %s when a column of that very name is added', async (_, sql, columnMap, field) => {
+    const { saved, import: importTable } = await over(await remote(sql));
+    store(saved, {
+      name: 'crm_clients',
+      label: 'Clients',
+      external: { remoteName: 'clients', columnMap },
+      fields: { id: { type: 'number', label: 'Id' }, [field]: { type: 'text', label: 'Stored' } },
+    });
+    const { external, fields } = await importTable('clients');
+
+    expect(external.columnMap).toEqual({ ...columnMap, [field]: `${field}_2` });
+    expect(Object.keys(fields)).toEqual(['id', field, `${field}_2`]);
+  });
+
   it('refreshes the object an earlier import made of a table whose name is partly Chinese', async () => {
     const { saved, import: importTable } = await over(
       await remote('create table "客户Orders" (id integer primary key, "备注" text)'),

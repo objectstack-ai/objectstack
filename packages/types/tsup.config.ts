@@ -19,7 +19,7 @@ import { dropSourcesContent } from '../../scripts/tsup-drop-sources-content.mjs'
  *
  * (Identical shape to `packages/metadata/tsup.config.ts`, which already ships a
  * `./node` subpath this way. The only reason this file exists at all — rather
- * than the shared `../../tsup.config.ts` — is the second entry.)
+ * than the shared `../../tsup.config.ts` — is the entries beside the root.)
  */
 export default defineConfig({
   entry: ['src/index.ts', 'src/node.ts', 'src/slug-han.ts'],

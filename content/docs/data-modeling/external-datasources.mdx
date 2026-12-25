@@ -138,14 +138,20 @@ table everyone may read, choose `sharingModel: 'public_read'`.
 wizard keep a column name that is already lower-case snake_case, and spell any other one that
 way (`OrderDate` becomes `order_date`). Chinese is written in pinyin, word by word, as Studio
 does when you type a Chinese label: `客户名称` becomes `kehu_mingcheng`, and `客户ID` becomes
-`kehu_id`. A column whose name has nothing to spell, such as one in Cyrillic or Japanese kana,
+`kehu_id`. A leading digit gets a prefix: `2024_sales` becomes `_2024_sales`, and `2024年销售`
+becomes `n_2024_nian_xiaoshou`. A column whose name has nothing to spell, such as one in Cyrillic or Japanese kana,
 is named by its place in the table (`column_7`), and the draft's review asks you to rename it.
 An imported table's own name follows the same rule, except that one with nothing to spell is named
 `table_` and eight characters derived from its name. The label is the remote name itself wherever
 the spelling loses part of it, and `external.columnMap` holds the remote name of every column
 whose field is named differently. Over the API, `rename` gives a column a field name of your
-choice. Importing a table again keeps the object's name and the field names it already gives the
-columns, so only a column added since is named by this rule.
+choice.
+
+Importing a table again refreshes the object that has the name an import gives the table. It keeps
+that name and the field names the object already gives the columns, so only a column added since is
+named by this rule. If you imported the table under a `name` of your own, give the same `name`
+again; without it, a second object is made. Do the same if a Node.js upgrade on the server changes
+how a Chinese table name is split into words, and so the name an import gives it.
 
 **An import never changes what an existing object reads.** Importing a remote table (the
 Tables tab, "Sync objects", `import_object`) names the object after the table, without

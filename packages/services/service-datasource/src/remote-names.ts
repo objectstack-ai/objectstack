@@ -32,6 +32,14 @@
  * a caller included, so an import of three columns names them as an import of
  * all of them does. It also gives way to every name the first rule produces: a
  * column that already is `kehu` keeps it, wherever it stands in the table.
+ *
+ * Two things outside this file could still move a Chinese spelling. The
+ * dictionary's readings change between versions, so `pinyin-pro` is pinned to
+ * one version in this package. Where a word ends is `Intl.Segmenter`'s answer,
+ * from the ICU data of the running Node, and a Node upgrade can move it
+ * (`dingdan_biao`, `dingdanbiao`). A column is safe from both, since an import
+ * repeated keeps its stored field by the remote column. A table is not: its
+ * object is found by name, so after such a move the caller names the object.
  */
 
 import { createHash } from 'node:crypto';
