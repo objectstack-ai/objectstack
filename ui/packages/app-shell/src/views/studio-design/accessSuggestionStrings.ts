@@ -14,9 +14,11 @@
  * nothing.
  */
 
+import { createElement } from 'react';
 import type { SuggestedBindingsStrings } from '../../components/SuggestedBindingsPanel.js';
 import type { SuggestedBinding } from '../../services/suggestedBindingsApi.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
+import { NotInForceReason } from '../setup/positions/NotInForceReason.js';
 
 export function accessSuggestionStrings(
   locale: string,
@@ -40,6 +42,7 @@ export function accessSuggestionStrings(
     guestUnsupported: t('engine.studio.access.suggestGuestUnsupported', locale),
     acceptedState: (s) => tFormat('engine.studio.access.suggestAcceptedState', locale, { set: setLabel(s) }),
     notInForceState: (s) => tFormat('engine.studio.access.suggestNotInForceState', locale, { set: setLabel(s) }),
+    notInForceReason: (s) => createElement(NotInForceReason, { binding: s }),
     dismissedState: (s) => tFormat('engine.studio.access.suggestDismissedState', locale, { set: setLabel(s) }),
     revoke: t('engine.studio.access.suggestRevoke', locale),
     revoking: t('engine.studio.access.suggestRevoking', locale),

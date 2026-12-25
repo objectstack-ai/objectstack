@@ -3280,7 +3280,7 @@ const STUDIO_EN: Record<string, string> = {
   // dismiss on an accepted row revokes it; a `guest` row cannot be accepted.
   'engine.studio.access.suggestGuestUnsupported': 'A permission set cannot be granted to visitors by default here.',
   'engine.studio.access.suggestAcceptedState': 'Every member has this permission set by default, and new members get it automatically.',
-  'engine.studio.access.suggestNotInForceState': 'Every member is set to have “{set}” by default, but it has not taken effect yet. The server log says why.',
+  'engine.studio.access.suggestNotInForceState': 'Every member is set to have “{set}” by default, but it is not in effect, so it gives them nothing.',
   'engine.studio.access.suggestDismissedState': 'Members do not get “{set}” by default: the suggestion was dismissed or cancelled.',
   'engine.studio.access.suggestRevoke': 'Stop granting by default',
   'engine.studio.access.suggestRevoking': 'Stopping…',

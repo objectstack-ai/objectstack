@@ -2939,7 +2939,7 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#22801 → A — accepted / not-in-force / dismissed states and revoke.
   'engine.studio.access.suggestGuestUnsupported': '这里不能把权限集默认授予访客。',
   'engine.studio.access.suggestAcceptedState': '所有成员默认拥有这个权限集，新加入的人也会自动拥有。',
-  'engine.studio.access.suggestNotInForceState': '已设为所有成员默认拥有「{set}」，但还没有生效。原因见服务器日志。',
+  'engine.studio.access.suggestNotInForceState': '已设为所有成员默认拥有「{set}」，但没有生效，成员不会因此得到它。',
   'engine.studio.access.suggestDismissedState': '成员不会默认拥有「{set}」：这条建议已被忽略或取消。',
   'engine.studio.access.suggestRevoke': '取消默认授予',
   'engine.studio.access.suggestRevoking': '取消中…',

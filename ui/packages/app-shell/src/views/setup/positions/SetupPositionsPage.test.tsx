@@ -673,6 +673,56 @@ describe('全体成员 and the app suggestions', () => {
   });
 });
 
+describe('an accepted app suggestion an upgrade took out of 全体成员 (objectstack#45238)', () => {
+  /** The definition names the baseline set only: the withheld set is on the record alone. */
+  const withheld = (over: Partial<SuggestedBinding>) =>
+    suggestion({ id: 'w1', status: 'confirmed', deployment_decision: true, in_force: false, ...over });
+
+  it('keeps a card that says it is not in effect and why, and Remove revokes it without claiming anyone loses anything', async () => {
+    api.listSuggestedBindings.mockResolvedValue([withheld({ not_in_force: { kind: 'not_default' } })]);
+    await mount('/everyone/sets');
+    const section = screen.getByTestId('position-suggestions-not-in-force');
+    expect(section).toHaveTextContent(ZH['sets.withheld.title']);
+    const card = within(section).getByTestId('position-set-card');
+    expect(card).toHaveAttribute('data-set', 'crm_export');
+    expect(card).toHaveAttribute('data-in-force', 'false');
+    expect(card).toHaveTextContent('数据导出');
+    expect(within(card).getByTestId('position-set-not-in-force')).toHaveTextContent(ZH['sets.withheld.notDefault']);
+
+    fireEvent.click(within(card).getByTestId('position-set-remove'));
+    const dialog = await screen.findByTestId('position-remove-set-confirm');
+    expect(dialog).toHaveTextContent(ZH['remove.bodyNotInForce']);
+    expect(dialog).not.toHaveTextContent(ZH['remove.whoEveryone']);
+    fireEvent.click(screen.getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(api.dismissSuggestedBinding).toHaveBeenCalledWith('w1'));
+  });
+
+  it('CONTROL: an acceptance in force draws no such card', async () => {
+    api.listSuggestedBindings.mockResolvedValue([withheld({ in_force: true })]);
+    await mount('/everyone/sets');
+    expect(screen.queryByTestId('position-suggestions-not-in-force')).toBeNull();
+  });
+
+  it.each<[string, SuggestedBinding['not_in_force'], string]>([
+    ['system functions', { kind: 'forbidden_bit', bit: { kind: 'system_permissions', tokens: ['manage_users'] } }, ZH['sets.withheld.system']],
+    ['view or modify all', { kind: 'forbidden_bit', bit: { kind: 'view_modify_all', object: '*' } }, ZH['sets.withheld.viewModifyAll'].replace('{obj}', ZH['ops.allObjects'])],
+    ['all fields', { kind: 'forbidden_bit', bit: { kind: 'view_all_fields', object: 'obj_x' } }, ZH['sets.withheld.viewAllFields'].replace('{obj}', 'obj_x')],
+    ['delete', { kind: 'forbidden_bit', bit: { kind: 'delete_transfer', object: 'obj_x' } }, ZH['sets.withheld.deleteTransfer'].replace('{obj}', 'obj_x')],
+    ['export', { kind: 'forbidden_bit', bit: { kind: 'export', object: 'obj_x' } }, ZH['sets.withheld.export'].replace('{obj}', 'obj_x')],
+    ['a set no app serves', { kind: 'not_served' }, ZH['sets.withheld.notServed']],
+    ['another app', { kind: 'other_package', package_id: 'com.example.unlisted' }, ZH['sets.withheld.otherApp'].replace('{app}', 'com.example.unlisted')],
+    ['no app', { kind: 'other_package', package_id: null }, ZH['sets.withheld.noApp']],
+    ['a refused name', { kind: 'name_refused' }, ZH['sets.withheld.nameRefused']],
+    ['no cause', undefined, ZH['sets.withheld.unknown']],
+    ['a cause this console does not know', { kind: 'later_kind' } as never, ZH['sets.withheld.unknown']],
+  ])('words the cause: %s', async (_what, cause, sentence) => {
+    api.listSuggestedBindings.mockResolvedValue([withheld({ not_in_force: cause })]);
+    await mount('/everyone/sets');
+    const card = within(screen.getByTestId('position-suggestions-not-in-force')).getByTestId('position-set-card');
+    expect(within(card).getByTestId('position-set-not-in-force')).toHaveTextContent(sentence);
+  });
+});
+
 describe('the read-only admin', () => {
   beforeEach(() => {
     held.canWrite = false;

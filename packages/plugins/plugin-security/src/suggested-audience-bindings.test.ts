@@ -477,6 +477,108 @@ describe('the derivation reads the definition as it stands', () => {
   });
 });
 
+describe('an acceptance says whether it is in force, and why not (#45238)', () => {
+  /** The CRM package, one version: its `crm_readonly` set as `patch` leaves it. */
+  const crm = (patch: Record<string, unknown> = {}) => ({
+    enabled: true,
+    manifest: {
+      id: 'com.example.crm',
+      permissions: [{ name: 'crm_readonly', isDefault: true, objects: { crm_account: { allowRead: true } }, ...patch }],
+    },
+  });
+  /** `crm_readonly` accepted on the first version; `upgrade` swaps the packages and re-derives, as a boot does. */
+  async function acceptedDeployment() {
+    const ql = makeQl([crm()]);
+    const deps = makeDeps(ql);
+    await syncAudienceBindingSuggestions(ql);
+    const accept = await confirmAudienceBindingSuggestion(deps, ADMIN_CTX, rows(ql)[0].id);
+    const upgrade = async (packages: any[]) => {
+      ql.registry.getAllPackages = () => packages;
+      await deps.rederiveEveryone();
+    };
+    const listed = async () =>
+      (await listAudienceBindingSuggestions(deps, ADMIN_CTX)).suggestions.find((r) => r.package_id === 'com.example.crm');
+    return { ql, deps, accept, upgrade, listed };
+  }
+
+  it('CONTROL: in force, the accept and the list both say so and name no cause', async () => {
+    const { ql, accept, upgrade, listed } = await acceptedDeployment();
+    expect(accept).toMatchObject({ bindingCreated: true, suggestion: { status: 'confirmed', in_force: true } });
+    await upgrade([crm({ label: 'Read only' })]);
+    const row = await listed();
+    expect(row).toMatchObject({ status: 'confirmed', deployment_decision: true, in_force: true });
+    expect(row).not.toHaveProperty('not_in_force');
+    // What the list says is computed, never stored.
+    expect(rows(ql)[0]).not.toHaveProperty('in_force');
+  });
+
+  it.each([
+    ['adds a forbidden bit', [crm({ objects: { crm_account: { allowRead: true, allowDelete: true } } })],
+      { kind: 'forbidden_bit', bit: { kind: 'delete_transfer', object: 'crm_account' } }],
+    ['drops isDefault', [crm({ isDefault: false })], { kind: 'not_default' }],
+    ['no longer ships the set', [{ enabled: true, manifest: { id: 'com.example.crm', permissions: [] } }], { kind: 'not_served' }],
+    ['is switched off', [{ ...crm(), enabled: false }], { kind: 'not_served' }],
+  ])('an upgrade that %s: the row keeps the decision and says why it is not in force', async (_what, packages, cause) => {
+    const { ql, upgrade, listed } = await acceptedDeployment();
+    await upgrade(packages);
+    expect(everyoneSets(ql)).not.toContain('crm_readonly');
+    expect(await listed()).toMatchObject({ status: 'confirmed', deployment_decision: true, in_force: false, not_in_force: cause });
+  });
+
+  it('a set another package, or no package, declares now is named so', async () => {
+    const { upgrade, listed } = await acceptedDeployment();
+    const other = crm();
+    other.manifest.id = 'com.example.sales';
+    await upgrade([other]);
+    expect(await listed()).toMatchObject({ in_force: false, not_in_force: { kind: 'other_package', package_id: 'com.example.sales' } });
+    const unowned: any = crm();
+    delete unowned.manifest.id;
+    await upgrade([unowned]);
+    expect(await listed()).toMatchObject({ in_force: false, not_in_force: { kind: 'other_package', package_id: null } });
+  });
+
+  it('a withheld set the baseline names is in force: the baseline gives it', async () => {
+    const { ql, upgrade, listed } = await acceptedDeployment();
+    await upgrade([crm({ isDefault: false })]);
+    declareInBaseline(ql, 'crm_readonly');
+    const row = await listed();
+    expect(row).toMatchObject({ in_force: true });
+    expect(row).not.toHaveProperty('not_in_force');
+  });
+
+  it('accepted but not derived yet: not in force, and no cause is made up', async () => {
+    const { ql, listed } = await acceptedDeployment();
+    declareEveryoneBaseline(ql.registry, SECURITY_PACKAGE, BASELINE);
+    const row = await listed();
+    expect(row).toMatchObject({ in_force: false });
+    expect(row).not.toHaveProperty('not_in_force');
+  });
+
+  it('only an acceptance says it: a pending, a dismissed and an observed row carry neither key', async () => {
+    const ql = makeQl([crm()]);
+    const deps = makeDeps(ql);
+    const one = async () => (await listAudienceBindingSuggestions(deps, ADMIN_CTX)).suggestions[0];
+    const seen: any[] = [await one()];
+    seen.push((await dismissAudienceBindingSuggestion(deps, ADMIN_CTX, seen[0].id)).suggestion, await one());
+    await reopenAudienceBindingSuggestion(deps, ADMIN_CTX, seen[0].id);
+    declareInBaseline(ql, 'crm_readonly');
+    seen.push(await one());
+    expect(seen.map((r) => r.status)).toEqual(['pending', 'dismissed', 'dismissed', 'confirmed']);
+    for (const r of seen) {
+      expect(r).not.toHaveProperty('in_force');
+      expect(r).not.toHaveProperty('not_in_force');
+    }
+  });
+
+  it('a withheld acceptance can still be revoked', async () => {
+    const { ql, deps, upgrade } = await acceptedDeployment();
+    await upgrade([crm({ isDefault: false })]);
+    const { suggestion } = await dismissAudienceBindingSuggestion(deps, ADMIN_CTX, rows(ql)[0].id);
+    expect(suggestion).toMatchObject({ status: 'dismissed' });
+    expect(suggestion).not.toHaveProperty('in_force');
+  });
+});
+
 describe('dismissAudienceBindingSuggestion', () => {
   it('marks a pending suggestion dismissed with the resolver identity', async () => {
     const ql = makeQl([CRM_PACKAGE]);
@@ -1016,11 +1118,12 @@ describe('[ADR-0131 D5] the walled posture: deployment-level acceptance is host 
     expect(derived.accepted).toEqual(['crm_readonly']);
     expect(derived.withheld).toEqual([
       { set: 'no_such_set', packageId: '', forbidden: false, source: 'host-configuration',
+        cause: { kind: 'not_served' },
         reason: 'the security catalog serves no set of that name (package uninstalled or disabled)' },
       { set: 'crm_admin', packageId: 'com.example.crm', forbidden: false, source: 'host-configuration',
-        reason: 'the set no longer declares isDefault: true' },
+        cause: { kind: 'not_default' }, reason: 'the set no longer declares isDefault: true' },
       { set: 'loose_default', packageId: '', forbidden: false, source: 'host-configuration',
-        reason: "the set is declared by 'no package' now" },
+        cause: { kind: 'other_package', package_id: null }, reason: "the set is declared by 'no package' now" },
     ]);
   });
 
@@ -1219,5 +1322,16 @@ describe('[ADR-0150 D8 R3] a suggestion reads its set by its package column', ()
       expect.objectContaining({ set: SHARED, packageId: SUITE, reason: expect.stringContaining('--id a_suite') }),
     ]);
     expect(derived.withheld[0].reason).toContain(HR);
+  });
+
+  it('two packages\' acceptances of one name are told apart: the refused one is not in force though the name is (#45238)', async () => {
+    const ql = scopedQl();
+    rows(ql).push(row('a_crm', CRM, CRM, 'confirmed'), row('a_suite', SUITE, null, 'confirmed'));
+    const deps = makeDeps(ql);
+    await deps.rederiveEveryone();
+    expect(everyoneSets(ql)).toContain(SHARED);
+    const { suggestions } = await listAudienceBindingSuggestions(deps, ADMIN_CTX, { status: 'confirmed' });
+    expect(suggestions.find((r) => r.id === 'a_crm')).toMatchObject({ in_force: true });
+    expect(suggestions.find((r) => r.id === 'a_suite')).toMatchObject({ in_force: false, not_in_force: { kind: 'name_refused' } });
   });
 });
