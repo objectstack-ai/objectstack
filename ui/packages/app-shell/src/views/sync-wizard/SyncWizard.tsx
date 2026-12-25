@@ -268,7 +268,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
       setError({ step: 2, text: plainRefusal(e).message });
     } finally { setBusy(false); }
   };
-  React.useEffect(() => { if (error) setStep(error.step); }, [error]);
+  React.useLayoutEffect(() => { if (error) setStep(error.step); }, [error]);
 
   const row = web ? 'sm:grid-cols-[1.25rem_minmax(0,1.1fr)_minmax(0,1.2fr)_minmax(0,1fr)_5.5rem]' : 'sm:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.2fr)_6.5rem]';
   const steps = [t('engine.studio.sync.step1', locale), t('engine.studio.sync.step2', locale), t('engine.studio.sync.step3', locale)];
