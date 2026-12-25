@@ -1066,7 +1066,7 @@ export function DataModelDesigner({
       </div>
 
       {/* Right sidebar: Property Editor & Panels */}
-      <div className="w-64 border-l flex flex-col bg-background shrink-0">
+      <div className="w-64 border-s flex flex-col bg-background shrink-0">
         {/* Properties panel */}
         <div className="flex flex-col flex-1 min-h-0">
           <button type="button"

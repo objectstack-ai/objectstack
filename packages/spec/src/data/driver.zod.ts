@@ -560,8 +560,8 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
   /**
    * [ADR-0155 D4, O1 as ruled] The fixed-read leaves this driver's filter
    * compiler evaluates exactly, by name (`FIXED_READ_LEAF_NAMES`,
-   * `./fixed-read-leaf.ts`): `SharedRecordIds` today, and ADR-0147's leaf on
-   * the card that adds it. A fixed-read leaf is a branded `$in` comparand that
+   * `./fixed-read-leaf.ts`): `SharedRecordIds` and `UnitSharedRecordIds`
+   * (ADR-0170 D3) today, and ADR-0147's leaf on the card that adds it. A fixed-read leaf is a branded `$in` comparand that
    * arrives composed and denotes `field IN (SELECT column FROM table WHERE
    * <bound predicates> AND column IS NOT NULL AND column <> '')` under system
    * authority (`fixedInnerReadOf`).

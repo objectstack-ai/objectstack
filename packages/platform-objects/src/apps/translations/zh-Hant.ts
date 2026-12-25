@@ -206,6 +206,11 @@ export const zhHant: TranslationData = {
     'com.objectstack.organization-customization': { name: '組織定製' },
   },
 
+  books: {
+    setup_manual: { label: '系統設定手冊', groups: { all: { label: '文件' } } },
+    studio_manual: { label: '應用搭建手冊', groups: { all: { label: '文件' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: '系統概覽',

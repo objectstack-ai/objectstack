@@ -114,7 +114,7 @@ export function ActionDialogNoticeList({ notices, actionLabel, className }: Acti
             role="status"
             data-notice={notice.name}
             data-severity={severity}
-            className={cn('flex items-start gap-3 rounded-md border px-3 py-2 text-left text-sm', tone)}
+            className={cn('flex items-start gap-3 rounded-md border px-3 py-2 text-start text-sm', tone)}
           >
             <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', iconTone)} aria-hidden="true" />
             <div className="min-w-0 flex-1">

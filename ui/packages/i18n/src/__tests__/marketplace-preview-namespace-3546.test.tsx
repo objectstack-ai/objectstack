@@ -308,7 +308,8 @@ describe('objectui#3546 slice five — the marketplace and preview namespaces', 
     // Three keys end in U+2026 (the two "…ing" progress labels and the history
     // loader); one carries U+00B7 (following `marketplace.detail.installedV`,
     // "Installed · v{{version}}"); one carries U+2192 (following
-    // `marketplace.browseLink`, which every pack including `ar` keeps as "→").
+    // `marketplace.browseLink`), which `ar` writes as U+2190: the arrow points the
+    // way the page is read (objectstack#44676).
     const ellipsised = KEYS.filter((k) => (at(builtInLocales.en, k) as string).endsWith('…'));
     expect(ellipsised.sort()).toEqual([
       'marketplace.org.installing',
@@ -326,7 +327,7 @@ describe('objectui#3546 slice five — the marketplace and preview namespaces', 
         `${lang} runtime.node lost the middle dot`,
       ).toBe(true);
       expect(
-        (at(builtInLocales[lang], 'marketplace.install.updateTo') as string).includes(' → '),
+        (at(builtInLocales[lang], 'marketplace.install.updateTo') as string).includes(lang === 'ar' ? ' ← ' : ' → '),
         `${lang} install.updateTo lost the arrow`,
       ).toBe(true);
     }
@@ -892,7 +893,7 @@ describe('objectui#3546 slice five — the marketplace and preview namespaces', 
       }
       // The one place a Latin run is unavoidable is the interpolated version, and
       // it stays inside the string rather than leading it.
-      expect(result.current.t('marketplace.install.updateTo', { version: '2.1.0' })).toBe('تحديث → v2.1.0');
+      expect(result.current.t('marketplace.install.updateTo', { version: '2.1.0' })).toBe('تحديث ← v2.1.0');
     });
 
     it('fr keeps its straight apostrophe and its space before punctuation', () => {

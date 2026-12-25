@@ -162,36 +162,24 @@ describe('[#20333] the blank template ships every wired barrel', () => {
       .toEqual(SCAFFOLD_WIRED_BARRELS.map((b) => b.stackKey).filter((k) => k !== 'objects').sort());
   });
 
-  // [#32152] The blank starter ships a starter app and the sample object's
-  // list view, so `src/apps/index.ts` and `src/views/index.ts` carry what
-  // `os g app` / `os g view` append to the barrel `os init` writes: its bytes
-  // verbatim, then one `export { Name } from './…';` line per
-  // scaffold. Every other wired barrel stays byte-identical. So the binding
-  // holds either way: the barrel `os init` writes is the template's prefix,
-  // and nothing but generator export lines follows it (`GENERATED_EXPORT`,
-  // above).
-
+  // [#45318] The Blank ships nothing of its own, no app and no view, so every
+  // barrel it carries is the one `os init` writes, byte for byte, with no
+  // export line after it.
   it.each(empty.map((b) => [b.file, b] as const))(
-    '%s is the one `os init` writes, plus only the export lines `os generate` appends',
+    '%s is the empty barrel `os init` writes',
     (_file, b) => {
-      const shipped = readFileSync(join(BLANK, b.file), 'utf8');
-      expect(shipped.startsWith(b.init as string), `${b.file} starts with the barrel \`os init\` writes`).toBe(true);
-      const appended = shipped.slice((b.init as string).length).split('\n').filter((line) => line !== '');
-      for (const line of appended) expect(line).toMatch(GENERATED_EXPORT);
+      expect(readFileSync(join(BLANK, b.file), 'utf8')).toBe(b.init);
     },
   );
 
-  it('the starter app and list view are what the apps and views barrels append', () => {
-    // Vacuity guard: the prefix rule above must be exercised, not only
-    // satisfied by barrels that append nothing.
-    const appendedTo = (file: string): string[] => {
-      const b = empty.find((e) => e.file === file);
-      expect(b, file).toBeDefined();
-      return readFileSync(join(BLANK, file), 'utf8').slice((b!.init as string).length).split('\n').filter(Boolean);
-    };
-    // [#40334] The Blank ships its app and no view: the Starter's views come
-    // from the example package, laid over the Blank at scaffold time.
-    expect(appendedTo('src/apps/index.ts')).toEqual([barrelExportLine('app', 'main', './main.app.js').line]);
-    expect(appendedTo('src/views/index.ts')).toEqual([]);
+  it('the export line of the app `os init` ships is what the comparison strips, and the Blank has none', () => {
+    // Vacuity guard: `os init -t app` really carries an app's export line, in
+    // the shape `os g app` appends, so the byte comparison above would see one
+    // in the Blank.
+    const line = barrelExportLine('app', 'main', './main.app.js').line;
+    expect(line).toMatch(GENERATED_EXPORT);
+    const lines = (source: string): string[] => source.split('\n');
+    expect(lines(TEMPLATES.app.srcFiles['src/apps/index.ts']('my-app', 'my_app'))).toContain(line);
+    expect(lines(readFileSync(join(BLANK, 'src/apps/index.ts'), 'utf8')).filter((l) => GENERATED_EXPORT.test(l))).toEqual([]);
   });
 });

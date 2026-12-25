@@ -22,6 +22,7 @@
  */
 
 import * as React from 'react';
+import type { UninstallPackageApiResponse } from '@objectstack/spec/api';
 import { Copy } from 'lucide-react';
 import {
   AlertDialog,
@@ -184,9 +185,23 @@ export type PackageDeleteMode = 'structure' | 'all';
  * metadata row, active and draft, and, unless the author keeps the data, each
  * object's physical table. The server refuses a read-only package
  * (`WRITABLE_PACKAGE_REQUIRED`).
+ *
+ * Answers what the uninstall leaves for the person to know, one sentence each:
+ * records of the package's sync jobs that another job still writes, say.
  */
-export function deletePackage(id: string, mode: PackageDeleteMode): Promise<unknown> {
-  return packagesApiJson(`${packagePath(id)}${mode === 'structure' ? '?keepData=true' : ''}`, { method: 'DELETE' });
+export async function deletePackage(id: string, mode: PackageDeleteMode): Promise<string[]> {
+  const answer = await packagesApiJson<Partial<UninstallPackageApiResponse['data']> | null>(
+    `${packagePath(id)}${mode === 'structure' ? '?keepData=true' : ''}`,
+    { method: 'DELETE' },
+  );
+  return (answer?.advisories ?? []).map((finding) => finding.userMessage || finding.message);
+}
+
+/** The toast options that show what {@link deletePackage} answered under the title, long enough to be read; none for no notice. */
+export function packageNoticesToast(notices: readonly string[]) {
+  return notices.length > 0
+    ? [{ description: notices.join('\n'), classNames: { description: 'whitespace-pre-line' }, duration: 10_000 }]
+    : [];
 }
 
 /**

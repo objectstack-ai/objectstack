@@ -3065,7 +3065,7 @@ export const ElementTextPropsSchema = lazySchema(() => strictObject({
   )
     .optional().default('body').describe('Text style variant'),
   align: z.enum(['left', 'center', 'right'])
-    .optional().default('left').describe('Text alignment'),
+    .optional().describe('Text alignment. A written side is kept in every language; omitted, the text starts on the side the language is read from'),
   /** ARIA accessibility */
   aria: AriaPropsSchema.optional().describe('ARIA accessibility attributes'),
 }));
@@ -8228,8 +8228,9 @@ const OBJECT_TREE_FLAT_CONFIG_GUIDANCE: readonly KeySetGuidance[] = [
  * parent-field detection), `filter` (read once through `useResolvedFilter`,
  * which resolves its context tokens — objectui#10666 — and holds the result:
  * it is sent to `$filter` on the object fetch and on the inline `value`
- * provider's `ValueDataSource` query, objectui#9136's), `tree` (the nested
- * config block `getTreeConfig` reads, and the registration's declared
+ * provider's `ValueDataSource` query, objectui#9136's), `sort` (through
+ * `convertSortToQueryParams` to `$orderby`, on the same two queries), `tree`
+ * (the nested config block `getTreeConfig` reads, and the registration's declared
  * `{ name: 'tree', type: 'object' }` input) and `navigation` (handed to
  * `useNavigationOverlay`, typed since objectui#11168 slice 3).
  *
@@ -8259,10 +8260,7 @@ const OBJECT_TREE_FLAT_CONFIG_GUIDANCE: readonly KeySetGuidance[] = [
  * which `ViewData` cannot publish (a discriminated union over OBJECT variants),
  * for which `staticData` is this block's declared door, and which the renderer
  * itself no longer accepts from an authored node (see the host-prop read
- * above); `sort` — this renderer's fetch carries `$filter`, `$top` and
- * `$expand` and NO `$orderby`, the inline query carries `$filter` and `$top`
- * only, and nothing else reads an order, so declaring one would publish a key
- * with no read site; a row cap, for the same reason `object-gantt` declares
+ * above); a row cap, for the same reason `object-gantt` declares
  * none (the `$top` is the platform ceiling, spread in as core's
  * `nonGridRowCeilingQuery()` on both queries, marked "⛔ Not authorable"); and
  * `filter.tree`, the legacy stash — ⚠️ no longer read: objectui#9549 deleted
@@ -8329,6 +8327,9 @@ export const ObjectTreePropsSchema = lazySchema(() => strictObject({
     }),
   }).optional()
     .describe('Base query filter — the ViewFilterRule array form `[{ field, operator, value }, ...]`, the one filter orthography every `filter` door in this map shares; lowered to the wire `$filter`. The MongoDB-style record form is refused — see migration `element-data-source-and-object-block-filter-rule-array`'),
+  /** Row order — the platform's one `SortItem` array orthography, as on `object-gantt`. */
+  sort: z.array(SortItemSchema).optional()
+    .describe('Row order for the fetched and the inline rows — the SortItem array form `[{ field, order }, ...]`, the one sort orthography every declared `sort` door on this platform shares; lowered to the wire `$orderby`. A child stays under its parent: the records under one parent, and the roots, are each drawn in this order'),
   tree: TreeConfigSchema.optional()
     .describe('Tree/hierarchy configuration, the author face — the same block `ListViewSchema.tree` declares: { parentField?, labelField?, fields?, defaultExpandedDepth? }. `parentField` auto-detects from the object schema when omitted'),
   /**

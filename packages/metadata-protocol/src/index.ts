@@ -198,6 +198,20 @@ export type {
     ConnectorConnectionGuardPassOutcome,
 } from './migrations/connector-connection-packageless-index.js';
 
+// [#44073] `sys_user_position`'s one assignment per (user_id, position,
+// organization_id) among the assignments without a business unit: the grant
+// guard's case on the assignment table, whose key gained the NULL-distinct
+// `business_unit_id`. Built by `createRuntimeIndexesAtSchemaSync`.
+export {
+    ensureUserPositionUnitlessIndex,
+    buildUserPositionUnitlessIndexSql,
+    buildUserPositionUnitlessDuplicateProbeSql,
+    USER_POSITION_UNITLESS_INDEX_NAME,
+    USER_POSITION_UNITLESS_INDEX_COLUMNS,
+    USER_POSITION_OLD_KEY_INDEX_NAME,
+} from './migrations/user-position-unitless-index.js';
+export type { EnsureUserPositionUnitlessIndexResult } from './migrations/user-position-unitless-index.js';
+
 // [#8629] `sys_setting`'s declared ROW IDENTITY, delivered as a runtime
 // NULL-safe UNIQUE migration — the `ensureOverlayIndex` paradigm again, for the
 // object whose `user_id` key part is NULL on every tenant- and global-scope row
@@ -436,6 +450,9 @@ export type { StoredFormApplyResult, StoredFormRemoved, StoredFormRowKey, Stored
 // read by the automation boot pull, which judges a flow override on the
 // column (`isServedOverrideRowOf`), ⛔ never on the body's `_packageId`.
 export { bindStoredRow, storedRowBindingOf } from './stored-row-binding.js';
+// Which rows an insert stored although it threw: asked by a flow's
+// `create_record` over a list, which must not write a stored record again.
+export { StoredRows } from './stored-rows.js';
 // [#34402 ruling A 7666203447] "Is this stored row its package's OWN item,
 // beside an unrelated package's shipped item of the name": the one verdict the
 // reads, the lists and the registry hydration ask, exported so the automation

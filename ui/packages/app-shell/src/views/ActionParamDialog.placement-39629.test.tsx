@@ -13,7 +13,8 @@
  * The two params carry widget hints (`delegable-business-unit`,
  * `delegable-positions`); `actionParamPlacement.ts` reads the caller's
  * delegable scope through the auth client and narrows the pair, leaves it out
- * when there is nothing to delegate, and refuses a half placement. The field
+ * when there is no unit to delegate, and refuses positions without a unit; a
+ * unit alone is sent as it is (objectstack#45315). The field
  * widget is a stand-in that records the field bag it is drawn with, so each
  * assertion reads what the real widget would be handed.
  */
@@ -54,7 +55,7 @@ import { SchemaRendererContext } from '@object-ui/react';
 import { ActionParamDialog } from './ActionParamDialog';
 import {
   applyDelegableScope,
-  halfPlacementParam,
+  missingPlacementUnitParam,
   PLACEMENT_POSITIONS_WIDGET,
   PLACEMENT_UNIT_WIDGET,
 } from './actionParamPlacement';
@@ -132,7 +133,6 @@ describe('Invite User placement params (objectstack#39629)', () => {
   it.each([
     ['no delegated-administration runtime', null],
     ['no unit to place into', { ...PLANT_ADMIN, placeableBusinessUnitIds: [] }],
-    ['no position to assign', { ...PLANT_ADMIN, assignablePositions: [] }],
   ])('hides both params when the issuer has %s', async (_case, scope) => {
     describeDelegableScope = vi.fn(async () => scope);
     mount();
@@ -142,7 +142,26 @@ describe('Invite User placement params (objectstack#39629)', () => {
     expect(screen.queryByTestId('widget-positions')).toBeNull();
   });
 
-  it('refuses a unit without positions, naming the missing half, and does not run', async () => {
+  it('offers the unit alone when the issuer has no position to assign', async () => {
+    describeDelegableScope = vi.fn(async () => ({ ...PLANT_ADMIN, assignablePositions: [] }));
+    mount();
+    await screen.findByTestId('widget-businessUnitId');
+    expect(screen.queryByTestId('widget-positions')).toBeNull();
+  });
+
+  it('refuses positions without a unit, naming the unit, and does not run', async () => {
+    const { run } = mount();
+    // The stand-in widget is a new component per render, so type only once the
+    // scope's answer has drawn the pair (a real lazy widget is cached).
+    await screen.findByTestId('widget-businessUnitId');
+    fireEvent.change(screen.getByTestId('widget-email'), { target: { value: 'lee@example.com' } });
+    fireEvent.change(screen.getByTestId('widget-positions'), { target: { value: 'line_operator' } });
+    fireEvent.click(confirm());
+    expect(await screen.findByText('actionDialog.placementIncomplete {"label":"Business Unit","field":"Business Unit"}')).toBeTruthy();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('submits a unit without positions', async () => {
     const { run } = mount();
     // The stand-in widget is a new component per render, so type only once the
     // scope's answer has drawn the pair (a real lazy widget is cached).
@@ -150,8 +169,9 @@ describe('Invite User placement params (objectstack#39629)', () => {
     fireEvent.change(screen.getByTestId('widget-email'), { target: { value: 'lee@example.com' } });
     fireEvent.change(screen.getByTestId('widget-businessUnitId'), { target: { value: 'bu_plant_a' } });
     fireEvent.click(confirm());
-    expect(await screen.findByText('actionDialog.placementIncomplete {"label":"Positions","field":"Positions"}')).toBeTruthy();
-    expect(run).not.toHaveBeenCalled();
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run.mock.calls[0][0]).toMatchObject({ email: 'lee@example.com', businessUnitId: 'bu_plant_a' });
+    expect(run.mock.calls[0][0].positions).toBeUndefined();
   });
 
   it('submits unit + positions together under the invite door\'s body keys', async () => {
@@ -182,10 +202,11 @@ describe('Invite User placement params (objectstack#39629)', () => {
 });
 
 describe('placement helpers', () => {
-  it('canPlaceFrom needs a unit and a position', () => {
+  it('canPlaceFrom needs a unit and no position', () => {
     expect(canPlaceFrom(null)).toBe(false);
     expect(canPlaceFrom(PLANT_ADMIN)).toBe(true);
-    expect(canPlaceFrom({ ...PLANT_ADMIN, assignablePositions: [] })).toBe(false);
+    expect(canPlaceFrom({ ...PLANT_ADMIN, assignablePositions: [] })).toBe(true);
+    expect(canPlaceFrom({ ...PLANT_ADMIN, placeableBusinessUnitIds: [] })).toBe(false);
   });
 
   it('applyDelegableScope leaves a dialog without placement params untouched', () => {
@@ -193,10 +214,10 @@ describe('placement helpers', () => {
     expect(applyDelegableScope(plain, null)).toBe(plain);
   });
 
-  it('halfPlacementParam is null for a whole placement or none', () => {
-    expect(halfPlacementParam(PARAMS, {})).toBeNull();
-    expect(halfPlacementParam(PARAMS, { businessUnitId: 'bu', positions: ['p'] })).toBeNull();
-    expect(halfPlacementParam(PARAMS, { positions: ['p'] })).toBe('businessUnitId');
-    expect(halfPlacementParam(PARAMS, { businessUnitId: 'bu', positions: [] })).toBe('positions');
+  it('missingPlacementUnitParam asks for a unit only when positions are chosen', () => {
+    expect(missingPlacementUnitParam(PARAMS, {})).toBeNull();
+    expect(missingPlacementUnitParam(PARAMS, { businessUnitId: 'bu', positions: ['p'] })).toBeNull();
+    expect(missingPlacementUnitParam(PARAMS, { businessUnitId: 'bu', positions: [] })).toBeNull();
+    expect(missingPlacementUnitParam(PARAMS, { positions: ['p'] })).toBe('businessUnitId');
   });
 });

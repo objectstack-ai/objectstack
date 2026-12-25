@@ -32,12 +32,14 @@ import {
 import { collectDuplicateIdentifierReport } from './duplicates.js';
 // Paid at collection, not inside a clocked case: the command's schema-migration
 // boot reaches these through dynamic imports (check:test-source-alias).
+import '@objectstack/cloud-connection';
 import '@objectstack/driver-turso';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 
 /**
  * The registry view the booted stack hands the command — the same objects
@@ -261,7 +263,7 @@ describe('#8928 os migrate duplicates — the report document', () => {
     });
   });
 
-  it('names the seven runtime-managed indexes (five built at kernel:ready, the grant and connection guards at schema sync), and the migration behind each — none for the retired sys_view_definition (ADR-0131 D13)', async () => {
+  it('names the eight runtime-managed indexes (the overlay pair built at kernel:ready, the others at schema sync), and the migration behind each — none for the retired sys_view_definition (ADR-0131 D13)', async () => {
     const report = await collect();
     expect(
       report.runtimeIndexPreflight.map((p) => `${p.migration}:${p.table}:${p.index}`),
@@ -281,6 +283,9 @@ describe('#8928 os migrate duplicates — the report document', () => {
       // One package-less connection per (organization_id, connector_name),
       // ADR-0150 D8 row R11 (#31699): the connection key gained its package column.
       'ensureConnectorConnectionPackagelessIndex:sys_connector_connection:uniq_sys_connector_connection_packageless',
+      // One assignment without a business unit per (user_id, position,
+      // organization_id), #44073: the assignment key gained its unit.
+      'ensureUserPositionUnitlessIndex:sys_user_position:uniq_sys_user_position_unitless',
     ]);
   });
 

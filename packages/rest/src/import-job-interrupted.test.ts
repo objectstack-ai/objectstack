@@ -27,6 +27,10 @@ import {
 } from './import-job-lifetime.js';
 import { IMPORT_UNDO_ANSWER_MS, IMPORT_UNDO_PROGRESS_EVERY } from './import-undo-run.js';
 
+// The larger cases start two engines and write hundreds of rows to a real file, one by one:
+// about 1 s alone and 3 to 6 s on a loaded CI machine, past the default limit of 5 s.
+vi.setConfig({ testTimeout: 30_000 });
+
 const TASK = {
   name: 'task', label: 'Task', systemFields: false,
   fields: {

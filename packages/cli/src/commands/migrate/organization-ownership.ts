@@ -7,6 +7,11 @@ import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { resolveTenancyPosture } from '@objectstack/types';
 import {
+  installedPackagesOf,
+  printInstalledPackages,
+  unreadInstalledPackages,
+} from '../../utils/installed-packages-reading.js';
+import {
   printHeader,
   printSuccess,
   printError,
@@ -730,6 +735,9 @@ export default class OrganizationOwnershipCeremony extends Command {
         composeHostStack: true,
         composeServedPlatform: true,
         composeAuthGatedSecurity: true,
+        // [#44990] The served catalog holds what INSTALLED packages ship: a grant
+        // of one of their permission sets resolves here as it does there.
+        composeInstalledPackages: true,
         serveFlags: { dev: flags.dev === true },
       });
     } catch (error: unknown) {
@@ -805,6 +813,7 @@ export default class OrganizationOwnershipCeremony extends Command {
       const liveStack = stack;
       const { siblings, homeOf } = await ceremonySiblings(stack);
       if (!json) for (const sibling of siblings) printInfo(describeTelemetryDatabase(sibling.database));
+      if (!json) printInstalledPackages(stack.composition, 'Its tables, permission sets, positions and sharing rules are unknown to this run.');
       report = await applyOrganizationOwnership({
         executor,
         siblings,
@@ -1112,7 +1121,7 @@ export default class OrganizationOwnershipCeremony extends Command {
     const target = reportFile;
     const verdictCode = report.complete && report.blocking === 0 ? 0 : 1;
     if (json) {
-      await emitJson({ file: target, report }, verdictCode);
+      await emitJson({ file: target, report, installedPackages: installedPackagesOf(stack.composition) }, verdictCode);
       return;
     }
     console.log('');
@@ -1179,6 +1188,14 @@ export default class OrganizationOwnershipCeremony extends Command {
       printWarning(
         `${held} row(s) of a departure this release cannot perform stay NULL and are reported as advisory, not as ` +
           'discrepancies; each is named above with what removes it.',
+      );
+    }
+    const unread = unreadInstalledPackages(stack.composition);
+    if (unread > 0) {
+      printWarning(
+        `${unread} installed package(s) could not be read (named above). A blocker that finds no declaration for a permission set, ` +
+          'position or sharing rule may only be missing one of them: get the package to load before you remove a grant, a ' +
+          'binding or a rule a blocker names. Its tables were not examined, so re-run --apply once it loads.',
       );
     }
     if (verdictCode === 0) {

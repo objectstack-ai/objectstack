@@ -7,9 +7,9 @@
  * ## The defect
  *
  * `SettingsService.loadRows` picks its store on `if (this.engine)`, exactly as
- * `upsertRow` does, and the engine is bound in one place: `SettingsServicePlugin`
- * registers a `kernel:ready` hook from its `start()` and calls `bindEngine`
- * inside it. A `get()` / `getNamespace()` issued before that hook runs takes the
+ * `upsertRow` does, and the engine is bound in one place:
+ * `SettingsServicePlugin.start()` (until #45050 its `kernel:ready` hook). A
+ * `get()` / `getNamespace()` issued before that `start()` runs takes the
  * `this.memory` branch, which at boot holds nothing — so the caller receives the
  * specifier's declared `default`, with `source: 'default'` and `locked: false`,
  * and no diagnostic of any kind, while the operator's saved row is never read.
@@ -174,8 +174,8 @@ class EnginePlugin implements Plugin {
 }
 
 /**
- * A reader in the shape the census measured: it registers its `kernel:ready`
- * hook from `start()` and reads a settings namespace from inside it. Whether
+ * A reader in the shape an app's seed has: it reads a settings namespace from
+ * its own `start()`. Whether
  * that read lands inside or outside the window is decided purely by whether
  * this plugin starts before or after `SettingsServicePlugin` — which is the
  * whole point.
@@ -186,11 +186,11 @@ class SettingsReadingPlugin implements Plugin {
   type = 'standard' as const;
   /** Set when the declaration under test is wanted (the correctly-ordered leg). */
   optionalDependencies?: string[];
-  /** `resolved:<json>` — what the in-hook read actually saw. */
-  readAtReady?: string;
-  engineBoundAtReady?: boolean;
+  /** `resolved:<json>` — what the read actually saw. */
+  read?: string;
+  engineBoundAtRead?: boolean;
 
-  constructor(opts: { declareSettingsOrder?: boolean } = {}) {
+  constructor(private readonly opts: { declareSettingsOrder?: boolean; readAtReady?: boolean } = {}) {
     if (opts.declareSettingsOrder) {
       this.optionalDependencies = ['com.objectstack.service.settings'];
     }
@@ -200,18 +200,21 @@ class SettingsReadingPlugin implements Plugin {
   init = async () => {};
 
   start = async (ctx: PluginContext) => {
-    ctx.hook('kernel:ready', async () => {
-      let svc: SettingsService | undefined;
-      try { svc = ctx.getService<SettingsService>('settings'); } catch { /* absent */ }
-      if (!svc) return;
-      // Reaching into the private field on purpose: "was the engine bound at
-      // this instant" is the fact the window is defined by, and there is no
-      // public spelling of it.
-      this.engineBoundAtReady = Boolean((svc as unknown as { engine?: unknown }).engine);
-      const r = await svc.get<string>('read_probe', 'provider');
-      this.readAtReady = `resolved:${JSON.stringify(r.value)}`;
-    });
+    if (this.opts.readAtReady) ctx.hook('kernel:ready', () => this.readProvider(ctx));
+    else await this.readProvider(ctx);
   };
+
+  private async readProvider(ctx: PluginContext): Promise<void> {
+    let svc: SettingsService | undefined;
+    try { svc = ctx.getService<SettingsService>('settings'); } catch { /* absent */ }
+    if (!svc) return;
+    // Reaching into the private field on purpose: "was the engine bound at
+    // this instant" is the fact the window is defined by, and there is no
+    // public spelling of it.
+    this.engineBoundAtRead = Boolean((svc as unknown as { engine?: unknown }).engine);
+    const r = await svc.get<string>('read_probe', 'provider');
+    this.read = `resolved:${JSON.stringify(r.value)}`;
+  }
 }
 
 /**
@@ -227,6 +230,8 @@ async function bootKernel(opts: {
   readerFirst: boolean;
   declareSettingsOrder?: boolean;
   withEngine?: boolean;
+  /** Read from a `kernel:ready` hook registered in `start()`, not from `start()` itself. */
+  readAtReady?: boolean;
   /**
    * Row seeded before boot — the value an in-window read misses. The probe
    * manifest is `scope: 'global'`, so the row is seeded where that rung is
@@ -256,7 +261,7 @@ async function bootKernel(opts: {
     });
   }
 
-  const reader = new SettingsReadingPlugin({ declareSettingsOrder: opts.declareSettingsOrder });
+  const reader = new SettingsReadingPlugin(opts);
   const settings = new SettingsServicePlugin({
     registerRoutes: false,
     manifests: [probeManifest],
@@ -301,12 +306,12 @@ describe('a settings read inside the pre-bind window warns', () => {
     });
 
     // The window, measured on the reader itself.
-    expect(reader.engineBoundAtReady).toBe(false);
+    expect(reader.engineBoundAtRead).toBe(false);
     // THE DEFECT, still observable: the read answered with the manifest default
     // (`log`) while `sys_setting` held `twilio`. The fix does NOT change this —
     // that is deliberate (commit 1ec36b730 left reads open on purpose) — so this
     // assertion is the reason the warning has to exist at all.
-    expect(reader.readAtReady).toBe('resolved:"log"');
+    expect(reader.read).toBe('resolved:"log"');
 
     // THE DIRECTION PIN: the residual is audible. Asserted as the WHOLE line,
     // not "a warn happened" — a diagnostic whose text nobody pins is one nobody
@@ -352,10 +357,10 @@ describe('a correctly-ordered boot stays silent', () => {
       seedPersisted: 'twilio',
     });
 
-    expect(reader.engineBoundAtReady).toBe(true);
+    expect(reader.engineBoundAtRead).toBe(true);
     // The whole point of the ordering fix, stated as a value: the operator's
     // saved row, not the manifest default.
-    expect(reader.readAtReady).toBe('resolved:"twilio"');
+    expect(reader.read).toBe('resolved:"twilio"');
     expect(preBindWarnings()).toEqual([]);
   });
 
@@ -366,8 +371,8 @@ describe('a correctly-ordered boot stays silent', () => {
       readerFirst: false,
       seedPersisted: 'twilio',
     });
-    expect(reader.engineBoundAtReady).toBe(true);
-    expect(reader.readAtReady).toBe('resolved:"twilio"');
+    expect(reader.engineBoundAtRead).toBe(true);
+    expect(reader.read).toBe('resolved:"twilio"');
     expect(preBindWarnings()).toEqual([]);
   });
 
@@ -382,8 +387,9 @@ describe('a correctly-ordered boot stays silent', () => {
     // `SettingsServicePlugin` declares `objectql` OPTIONAL and degrades on
     // purpose. On such a kernel no engine is ever coming, so reading the
     // fallback is correct rather than premature, and warning would make every
-    // lean/embedded boot noisy forever.
-    const { svc, preBindWarnings } = await bootKernel({ readerFirst: false, withEngine: false });
+    // lean/embedded boot noisy forever. Whether an engine is coming is settled
+    // at `kernel:ready`, so that is where this reader reads.
+    const { svc, preBindWarnings } = await bootKernel({ readerFirst: false, withEngine: false, readAtReady: true });
     await svc.get('read_probe', 'provider');
     await svc.getNamespace('read_probe');
     expect(preBindWarnings()).toEqual([]);
