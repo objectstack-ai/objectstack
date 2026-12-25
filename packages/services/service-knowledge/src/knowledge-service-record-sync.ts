@@ -144,10 +144,11 @@ export async function recordSources(
   const store = this.options.syncState;
   if (!store) return;
   for (const entry of this.registry.entries()) {
-    if (this.syncStateRecorded.has(entry.key)) continue;
+    const { label } = entry.authored;
+    if (this.syncStateRecorded.get(entry.key) === label) continue;
     try {
       await store.ensure(this.syncStateIdentity(entry));
-      this.syncStateRecorded.add(entry.key);
+      this.syncStateRecorded.set(entry.key, label);
     } catch (err) {
       this.syncStateWriteFailed(`the sync-state row of source '${entry.face}' could not be written`, err);
     }
@@ -201,8 +202,7 @@ export async function pendingRecordSyncs(
 export async function recordSyncFailure(
   this: Pick<
     KnowledgeRecordSyncHost,
-    'options' | 'registry' | 'requestSourceReconcile' | 'syncStateIdentity' | 'syncStateRecorded' |
-    'syncStateWriteFailed'
+    'options' | 'registry' | 'requestSourceReconcile' | 'syncStateIdentity' | 'syncStateWriteFailed'
   >,
   data: unknown,
   err: unknown,
@@ -222,7 +222,6 @@ export async function recordSyncFailure(
       new Date().toISOString(),
       syncFailureText(message.recordId, attempts.attempt, attempts.maxAttempts, err),
     );
-    this.syncStateRecorded.add(entry.key);
   } catch (writeErr) {
     this.syncStateWriteFailed(`a failed sync of source '${entry.face}' was not counted`, writeErr);
     return;

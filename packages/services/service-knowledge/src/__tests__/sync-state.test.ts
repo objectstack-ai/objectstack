@@ -626,6 +626,40 @@ describe('the rows: one per source, removed with it, the service the only writer
     expect(update).not.toHaveBeenCalled();
   });
 
+  it('a source registered again under another label renames its row while the server runs, without a rebuild', async () => {
+    const n = await bootNode({ file: freshFile(), store: makeStore() });
+    const labelOf = async () => (await n.stateRows()).find((r) => r.source === 'kb')?.source_label;
+    expect(await labelOf()).toBe(source({}).label);
+
+    n.service.registerSource(source({ label: 'Help centre' }));
+    await vi.waitFor(async () => expect(await labelOf()).toBe('Help centre'), { timeout: 5000, interval: 10 });
+    expect((await n.stateRows()).map((r) => r.source)).toEqual(['kb']);
+
+    // The same label again asks the store nothing.
+    const ensure = vi.spyOn(ObjectStoreKnowledgeSyncState.prototype, 'ensure');
+    try {
+      n.service.registerSource(source({ label: 'Help centre' }));
+      await n.service.recordSources();
+      expect(ensure).not.toHaveBeenCalled();
+    } finally {
+      ensure.mockRestore();
+    }
+  });
+
+  it('a row another node removed between the read and the write of its label is no failure', async () => {
+    const n = await bootNode({ file: freshFile(), store: makeStore() });
+    const state = new ObjectStoreKnowledgeSyncState(n.ql);
+    const find = n.ql.find.bind(n.ql);
+    const spy = vi.spyOn(n.ql, 'find').mockImplementationOnce(async (...args: Parameters<typeof find>) => {
+      const rows = await find(...args);
+      await state.remove('kb');
+      return rows;
+    });
+    await expect(state.ensure({ key: 'kb', source: 'kb', label: 'Help centre' })).resolves.toBeUndefined();
+    spy.mockRestore();
+    expect(await state.read('kb')).toBeUndefined();
+  });
+
   it('the object is the platform administrator\'s and engine-owned: no data door writes a row, and Setup lists it behind the same capability', () => {
     expect(SysKnowledgeSyncState.name).toBe(KNOWLEDGE_SYNC_STATE_OBJECT);
     expect(SysKnowledgeSyncState.requiredPermissions).toEqual(['manage_platform_settings']);

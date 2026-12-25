@@ -1583,7 +1583,7 @@
       "title": "The developer Flow Runs page triggers a run with typed inputs and drives a screen flow's pause to completion (no orphaned paused rows)",
       "since": "v16",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -1599,7 +1599,7 @@
       "steps": [
         "boot the showcase on its own port and DB (dogfood §0); sign in as the dev admin",
         "open the developer Flow Runs PAGE (apps/console FlowRunsPage) at /apps/showcase_app/component/developer/flow-runs (console route developer/flow-runs) — NOT the Studio flow-designer Runs preview",
-        "typed-input run: pick 'Batch Task Reminders (Loop)' (showcase_batch_reminders) in the flow picker, a combobox button showing the picked flow ('Notify on Task Completed (showcase_task_completed)' by default), not a native select element (ui/apps/console/src/pages/developer/FlowRunsPage.tsx FlowPicker); the Test Run panel shows the `tasks` input as a JSON `list` textarea; paste three task-shaped objects [{id,title,owner}×3] and click 'Run Flow'",
+        "typed-input run: pick 'Batch Task Reminders (Loop)' (showcase_batch_reminders) in the flow picker, a combobox button showing the picked flow ('Notify on Task Completed' by default, the machine name behind it only where two flows share a label), not a native select element (ui/apps/console/src/pages/developer/FlowRunsPage.tsx FlowPicker); the Test Run panel shows the `tasks` input as a JSON `list` textarea; paste three task-shaped objects [{id,title,owner}×3] and click 'Run Flow'",
         "record the trigger POST (client.automation.execute → POST /api/v1/automation/showcase_batch_reminders/trigger) and screenshot the Result envelope; confirm a fresh row appeared in the Recent Runs panel (client.automation.listRuns → GET /automation/showcase_batch_reminders/runs)",
         "GET /api/v1/automation/showcase_batch_reminders/runs and match the newest run id/status against the panel row",
         "screen-flow run: pick showcase_reassign_wizard in the same picker; fill recordId (a real showcase_task id) and LEAVE new_assignee EMPTY, click 'Run Flow' — the Result reads 'Waiting for input' (status=paused) and the FlowRunner dialog opens on THIS page. ⚠ A non-empty new_assignee satisfies the screen's one required field up front (the caller supplied a declared field — packages/services/service-automation/src/screen-input-contract.ts), so the run completes WITHOUT pausing and never reaches the FlowRunner hand-off this item exists for",
@@ -1680,6 +1680,12 @@
           "date": "2026-11-14",
           "change": "steps[2], [5] and [9]: the flow picker is the console's shared Select (a combobox button, FlowRunsPage.tsx FlowPicker, objectui#11865), not a native select; Continue run reopens the dialog on the same run. No clause changed. Read from source at base 87330e89. Source record: QA record #33096 (comment 6851700388) on #32908. Batch E of the #32908 close-out, card #33331",
           "ref": "#33331"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-25",
+          "change": "steps[2]: the flow picker shows a flow by its label, in the reader's language where the app translates it; the machine name follows only where two flows share a label. No clause changed. Read from source",
+          "ref": "#45396"
         }
       ]
     },

@@ -1068,8 +1068,9 @@ export async function recordBuildStart(
   durable.buildId = buildId;
   this.runningBuildIds.set(entry.key, buildId);
   try {
+    const { label } = entry.authored;
     await store.startBuild(this.syncStateIdentity(entry), buildId, record.trigger, record.startedAt);
-    this.syncStateRecorded.add(entry.key);
+    this.syncStateRecorded.set(entry.key, label);
   } catch (err) {
     this.syncStateWriteFailed(`the start of the build of source '${entry.face}' was not recorded`, err);
   }

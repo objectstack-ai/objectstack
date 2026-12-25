@@ -162,8 +162,8 @@ export class KnowledgeService implements IKnowledgeService {
   private readonly builds = new Map<string, KnowledgeBuildRecord>();
   /** The durable id of the build each source runs on this node now ({@link rebuildOf}), by index key. */
   private readonly runningBuildIds = new Map<string, string>();
-  /** Sources whose sync-state row this node has written once at least ({@link recordSources}), by index key. */
-  private readonly syncStateRecorded = new Set<string>();
+  /** The label each sync-state row this node has written names its source by ({@link recordSources}), by index key. */
+  private readonly syncStateRecorded = new Map<string, string>();
   /** Set once a sync-state write failed: said once, at `error` ({@link syncStateWriteFailed}). */
   private syncStateWriteReported = false;
   /**
@@ -773,8 +773,9 @@ export class KnowledgeService implements IKnowledgeService {
 
   /**
    * Write a sync-state row for each registered source that has none yet, so
-   * Setup lists every source, built or not. Rows this node has written are
-   * not asked again. Never throws.
+   * Setup lists every source, built or not, and write a source's changed label
+   * onto its row. A row this node has written with the label its source has now
+   * is not asked again. Never throws.
    */
   recordSources(): Promise<void> {
     return KnowledgeRecordSyncFacet.recordSources.call(knowledgeServiceHost.of(this));

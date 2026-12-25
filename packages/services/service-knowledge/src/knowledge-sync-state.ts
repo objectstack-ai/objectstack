@@ -463,7 +463,7 @@ export class ObjectStoreKnowledgeSyncState implements KnowledgeSyncStateStore {
     const row = await this.readRow(identity.key);
     if (row) {
       const { source_label } = identityFields(identity);
-      if ((row.source_label ?? null) !== source_label) await this.updateWhere({ id: identity.key }, { source_label });
+      if ((row.source_label ?? null) !== source_label) await this.updateById(identity.key, { source_label });
       return;
     }
     try {

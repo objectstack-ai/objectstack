@@ -62,7 +62,8 @@ export interface DefaultDatasourceDefinition {
   config?: Record<string, unknown>;
   /**
    * The host's own name for its database. Without one the listed datasource
-   * carries no label, and each screen words `default` in its reader's language.
+   * carries no label, and the Datasources page words `default` in its reader's
+   * language.
    */
   label?: string;
 }
