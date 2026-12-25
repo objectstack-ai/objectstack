@@ -146,16 +146,48 @@ export function hasMetadataPlugin(plugins: readonly unknown[]): boolean {
   });
 }
 
+/** What every `createODataDriverPlugin` instance is named, before its datasource's name. */
+const ODATA_DRIVER_PLUGIN_NAME = 'com.objectstack.driver-odata.';
+
+function isODataDriverPlugin(plugin: unknown): boolean {
+  const name = asBag(plugin)?.name;
+  return typeof name === 'string' && name.startsWith(ODATA_DRIVER_PLUGIN_NAME);
+}
+
 /**
- * Does `plugins[]` already provide a storage driver? (`serve.ts` step 2.)
+ * The names of the drivers `createODataDriverPlugin` mounts (the `<name>` of
+ * each `driver.<name>` service). An OData service takes no DDL, so none of them
+ * can hold the platform's own tables: `serve.ts`'s no-storage guard does not
+ * take them for storage.
+ */
+export function odataDriverNames(plugins: readonly unknown[]): ReadonlySet<string> {
+  return new Set(plugins.filter(isODataDriverPlugin)
+    .map((plugin) => (asBag(plugin)?.name as string).slice(ODATA_DRIVER_PLUGIN_NAME.length)));
+}
+
+/**
+ * Does `plugins[]` already provide the DEFAULT store? (`serve.ts` step 2.)
  *
  * A `DefaultDatasourcePlugin` counts (#3826): the standalone stack DECLARES its
  * `default` datasource and connects it at boot through the datasource
  * connection service, so building a storage driver beside it would construct a
  * duplicate pool the engine then discards as already-registered.
+ *
+ * So does every plugin named like a driver, except the OData plugin: beside no
+ * other store it used to count, so the boot built no database, the engine made
+ * the service its default driver, and the platform's own tables were looked up
+ * in it.
+ *
+ * ⛔ A datasource declared `schemaMode: 'external'` on a plugin's driver is not a
+ * reason to leave that plugin out. A stack may keep the platform's tables in
+ * its one custom driver and also read existing tables through it: such a stack
+ * boots, and a second database beside that driver would become the default and
+ * leave its users and records behind. Nothing a driver states about itself
+ * tells the two apart.
  */
-function hasStorageDriverPlugin(plugins: readonly unknown[]): boolean {
+function hasDefaultStorePlugin(plugins: readonly unknown[]): boolean {
   return plugins.some((p) => {
+    if (isODataDriverPlugin(p)) return false;
     const plugin = asBag(p);
     const name = plugin?.name;
     const ctor = (plugin?.constructor as { name?: string } | undefined)?.name;
@@ -193,7 +225,7 @@ export function shouldAutoRegisterObjectQL(stack: unknown, plugins: readonly unk
 
 /** `os serve` step 2 — should this boot auto-register a storage driver? */
 export function shouldAutoRegisterStorageDriver(stack: unknown, plugins: readonly unknown[]): boolean {
-  return declaresObjects(stack) && !hasStorageDriverPlugin(plugins);
+  return declaresObjects(stack) && !hasDefaultStorePlugin(plugins);
 }
 
 /**

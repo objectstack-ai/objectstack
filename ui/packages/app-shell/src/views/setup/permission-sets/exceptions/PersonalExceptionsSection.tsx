@@ -61,9 +61,9 @@ import {
 import { useAuth } from '@object-ui/auth';
 import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { resolveAffordance, type SchemaLike } from '@object-ui/core';
-import { useLocalization } from '@object-ui/i18n';
+import { useLocalization, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
-import { extractWriteErrorMessage, useAdapter, useMetadata } from '@object-ui/react';
+import { extractWriteErrorMessage, saveOutcomeMessage, useAdapter, useMetadata } from '@object-ui/react';
 import { AlertCircle, Check, Info, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { membershipOrganization } from '../../../metadata-admin/organization-members.js';
@@ -140,6 +140,7 @@ export function PersonalExceptionsSection({
 }: PersonalExceptionsSectionProps): React.ReactElement {
   const adapter = useAdapter() as unknown as DataSource | null;
   const { c } = usePermissionSetsCopy();
+  const { t } = useObjectTranslation();
   const { timezone } = useLocalization();
   const zone = calendarZone(timezone);
   const auth = useAuth();
@@ -241,6 +242,12 @@ export function PersonalExceptionsSection({
           await adapter.create(GRANT_OBJECT, newExceptionPayload(setName, choice.userId, validUntil, choice.reason));
         }
       } catch (err) {
+        const outcome = saveOutcomeMessage(err, t);
+        if (outcome) {
+          // It may be stored all the same (objectstack#44545): the rows say.
+          await settle();
+          return outcome;
+        }
         if (plan.replaces && !isRowAlreadyGone(err) && !isRowAlreadyThere(err)) {
           return c('ex.reAddRefused', { reason: said(err) || c('ex.refused') });
         }
@@ -250,7 +257,7 @@ export function PersonalExceptionsSection({
       toast.success(c('ex.added'));
       return null;
     },
-    [adapter, c, zone, rows, activeOrganizationId, setName, refused, settle],
+    [adapter, c, zone, rows, activeOrganizationId, setName, refused, settle, t],
   );
 
   const fix = React.useCallback(

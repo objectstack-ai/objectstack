@@ -89,6 +89,9 @@ const DEFAULT_MEMORY_MB = 32;
 // interrupt handler can't fire while no VM code runs — so a separate, generous
 // wall ceiling cuts it off. 30s matches the spec cap on `ScriptBody.timeoutMs`.
 const DEFAULT_WALL_CEILING_MS = 30_000;
+// [#45508] How long past its wall limit a run waits for its own commit. Nothing
+// else ends one that never answers: a lock timeout covers waiting for a lock.
+const COMMIT_WAIT_MS = 20_000;
 // The floor of the time the `ctx.result` comparison may take at each end of a
 // run. 5,000 records of 20 keys measure under 150 ms, so what this cuts off is a
 // getter or a proxy that does not return; a body budget raised above it (a slow
@@ -169,10 +172,83 @@ export interface QuickJSScriptRunnerOptions {
  * The host calls of one run: every deferred promise the VM was handed, kept so
  * the teardown can free the ones still pending, and what the pump loop sleeps on
  * while it waits for them.
+ *
+ * ## The wall limit and a commit
+ *
+ * [#45508] A run is stopped at its wall limit, but not while its own commit is
+ * being carried out: stopped there, it would answer "timed out" for work that is
+ * stored. It waits for the commit ({@link COMMIT_WAIT_MS} at most), and then the
+ * body may run its last lines. Past the limit no other call is sent any more, a
+ * commit included, so a run that asks for one is stopped with its transaction
+ * still open, and the teardown rolls that back. {@link sendText} is the exception.
  */
 class HostCalls extends Set<QuickJSDeferredPromise> {
   /** Ends the sleep in progress; `undefined` while the loop is not asleep. */
   private endSleep: (() => void) | undefined;
+  /** Commits of this run the database has not answered yet. */
+  private readonly commits = new Set<object>();
+  /** The texts asked for after a commit that have not come yet. */
+  private readonly texts = new Set<object>();
+  /** A commit of this run was answered. */
+  private committed = false;
+  /** What the run waited for was answered, and the body has not run on yet. */
+  private answered = false;
+  /** The body asked for a call past the limit, and it was not sent. */
+  askedPastLimit = false;
+
+  constructor(private readonly wallDeadline: number) {
+    super();
+  }
+
+  /** Carry out a call of the body. Past the wall limit it is not sent, and the run ends. */
+  send(call: () => Promise<void>): void {
+    if (Date.now() > this.wallDeadline) this.askedPastLimit = true;
+    else void call();
+  }
+
+  /**
+   * Carry out `ctx.text`. After the run's own commit it is sent past the limit
+   * too, and waited for as the commit is: it reads the catalogue and writes
+   * nothing, and what was done, in the user's language, is what such a body
+   * answers last. `call` calls `onAnswer` when the body is given the text.
+   */
+  sendText(call: (onAnswer: () => void) => Promise<void>): void {
+    if (!this.committed) return this.send(() => call(() => {}));
+    this.texts.add(call);
+    void call(() => {
+      this.texts.delete(call);
+      this.answered = true;
+    });
+  }
+
+  /** The commit of a transaction this run opened goes out. The function answered is called when the body is given its outcome. */
+  commitSent(): () => void {
+    const commit = {};
+    this.commits.add(commit);
+    return () => {
+      this.commits.delete(commit);
+      this.committed = true;
+      this.answered = true;
+    };
+  }
+
+  get commitUnderWay(): boolean {
+    return this.commits.size > 0;
+  }
+
+  /** The body has run on after the answer, as far as it comes without another call. */
+  ranLastLines(): void {
+    this.answered = false;
+  }
+
+  /** Is the run over its wall limit, with nothing left to wait for? */
+  isOver(): boolean {
+    const now = Date.now();
+    if (this.commitUnderWay) return now > this.wallDeadline + COMMIT_WAIT_MS;
+    if (this.askedPastLimit) return true;
+    if (this.answered) return false;
+    return now > this.wallDeadline + (this.texts.size > 0 ? COMMIT_WAIT_MS : 0);
+  }
 
   override add(deferred: QuickJSDeferredPromise): this {
     void deferred.settled.then(() => this.endSleep?.());
@@ -370,13 +446,21 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // Set while the runner's own code runs in the VM on a budget of its own (the
     // `ctx.result` comparison): the body's budget is then neither read nor spent.
     let ownDeadline: number | undefined;
+    // Every host call hands the VM a `vm.newPromise()` deferred; the newPromise
+    // contract requires each be `dispose()`d. On the settled path the runner
+    // already lets them go, which the old asyncify build tolerated — but the sync
+    // variant's `JS_FreeRuntime` aborts (`Assertion failed: list_empty`) if the
+    // context is torn down while a deferred is still pending (a timed-out
+    // never-settling host call). We track them and dispose any survivors in the
+    // finally, before `vm.dispose()`.
+    const deferreds = new HostCalls(wallDeadline);
     // Fires only while VM code runs, so `now - sliceStart` is the in-flight slice;
     // added to finished `cpuMs` it is total CPU. Cuts a runaway synchronous loop
     // the instant the CPU budget (or the wall ceiling) is exceeded.
     runtime.setInterruptHandler(
       () => ownDeadline !== undefined
         ? Date.now() > ownDeadline
-        : cpuMs + (Date.now() - sliceStart) > cpuBudget || Date.now() > wallDeadline,
+        : cpuMs + (Date.now() - sliceStart) > cpuBudget || deferreds.isOver(),
     );
     // Map a settled-VM state to the right budget error, or null if the body is
     // simply still progressing. Callers add the just-run slice to `cpuMs` first,
@@ -402,7 +486,19 @@ export class QuickJSScriptRunner implements ScriptRunner {
           `${args.origin.kind} '${args.origin.name}' exceeded CPU budget of ${cpuBudget}ms (after ${pumps} pump iterations)`,
         );
       }
-      if (Date.now() > wallDeadline) {
+      if (deferreds.isOver()) {
+        if (deferreds.commitUnderWay) {
+          if (args.origin.kind === 'action') {
+            return markRunnerOwnFault(new SandboxError(
+              `action '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms and its commit did not answer in the time it was given after that, so it is not known whether its work is stored`,
+              unknownCommitSentence(args.origin.name, wallCeiling),
+              { status: 500 },
+            ));
+          }
+          return new SandboxError(
+            `${args.origin.kind} '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms and its commit did not answer in the time it was given after that, so it is not known whether its work is stored`,
+          );
+        }
         if (args.origin.kind === 'action') {
           return markRunnerOwnFault(new SandboxError(
             `action '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms while awaiting host calls (after ${pumps} pump iterations)`,
@@ -424,14 +520,6 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // its commit/rollback settled).
     const txState: TxState = { api: null, handle: null, open: false, owned: true, wrote: false, stored: false };
 
-    // Every host call hands the VM a `vm.newPromise()` deferred; the newPromise
-    // contract requires each be `dispose()`d. On the settled path the runner
-    // already lets them go, which the old asyncify build tolerated — but the sync
-    // variant's `JS_FreeRuntime` aborts (`Assertion failed: list_empty`) if the
-    // context is torn down while a deferred is still pending (a timed-out
-    // never-settling host call). We track them and dispose any survivors in the
-    // finally, before `vm.dispose()`.
-    const deferreds = new HostCalls();
     // [#23702] The L2 body's OWN promise — the wrapper's completion value. The
     // pump loop reads its rejection reason to ask whether the body let an
     // engine refusal leave unchanged ({@link relayedEngineRefusal}). Held, so
@@ -707,6 +795,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
           ), err?.stack);
         }
 
+        // First, for the body may have ended without awaiting a call that was not sent.
+        const unsent = deferreds.askedPastLimit ? budgetError(pumps) : null;
+        if (unsent) throw unsent;
         const errH = vm.getProp(vm.global, '__error');
         const errStr = vm.dump(errH);
         errH.dispose();
@@ -813,6 +904,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
           };
         }
 
+        deferreds.ranLastLines();
         const budget = budgetError(pumps);
         if (budget) throw budget;
         // Progress this pump → reset to the fast path; genuinely idle → ramp the
@@ -997,7 +1089,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // must not open a second driver transaction. `txState.owned` carries that
     // verdict back to the three close paths below.
     const apiTx = ctx.api as Record<string, unknown> | undefined;
-    const installTxLeaf = (name: string, run: (flag: boolean) => Promise<boolean | void>): void => {
+    // `onAnswer`: what to do in the same breath as the VM is given the leaf's outcome.
+    const installTxLeaf = (name: string, run: (flag: boolean, onAnswer: (then: () => void) => void) => Promise<boolean | void>): void => {
       const fn = vm.newFunction(name, (flagH) => {
         if (!caps.has('api.transaction')) {
           throwCapabilityDenial(
@@ -1011,18 +1104,21 @@ export class QuickJSScriptRunner implements ScriptRunner {
         const flag = flagH !== undefined && vm.dump(flagH) === true;
         const deferred = vm.newPromise();
         deferreds.add(deferred);
-        void (async () => {
+        deferreds.send(async () => {
+          let answered: (() => void) | undefined;
           try {
-            const settled = await run(flag);
+            const settled = await run(flag, (then) => { answered = then; });
+            answered?.();
             if (!vm.alive) return;
             deferred.resolve(settled === undefined ? vm.undefined : settled ? vm.true : vm.false);
           } catch (err) {
+            answered?.();
             if (!vm.alive) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
           }
-        })();
+        });
         return deferred.handle;
       });
       vm.setProp(apiObj, name, fn);
@@ -1082,21 +1178,22 @@ export class QuickJSScriptRunner implements ScriptRunner {
       return opened;
     });
 
-    installTxLeaf('__txCommit', async () => {
-      const { handle, open, owned } = txState;
+    installTxLeaf('__txCommit', async (_flag, onAnswer) => {
+      const { handle, open, owned, wrote } = txState;
       txState.api = null;
       txState.handle = null;
       txState.open = false;
       txState.owned = true;
+      txState.wrote = false;
       const commit = apiTx?.commitTransaction;
       // A JOINED transaction is committed by whoever opened it, not here
       // (#6406): committing early would land the body's writes outside the
       // outer caller's control and let them survive its rollback.
       if (open && owned && handle != null && typeof commit === 'function') {
+        onAnswer(deferreds.commitSent());
         await (commit as (h: unknown) => Promise<void>).call(apiTx, handle);
-        txState.stored ||= txState.wrote;
+        txState.stored ||= wrote;
       }
-      txState.wrote = false;
     });
 
     installTxLeaf('__txRollback', async () => {
@@ -1209,7 +1306,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         const input = inputH === undefined ? undefined : vm.dump(inputH);
         const deferred = vm.newPromise();
         deferreds.add(deferred);
-        void (async () => {
+        deferreds.send(async () => {
           try {
             if (txState.open) {
               throw Object.assign(
@@ -1239,7 +1336,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
             deferred.reject(errH);
             errH.dispose();
           }
-        })();
+        });
         return deferred.handle;
       });
       vm.setProp(doorObj, fnName, doorFn);
@@ -1301,7 +1398,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         }
         const deferred = vm.newPromise();
         deferreds.add(deferred);
-        void (async () => {
+        deferreds.send(async () => {
           try {
             // Read `txState` HERE, at call time: a related-title read must ride
             // a transaction the body opened after this function was installed,
@@ -1319,7 +1416,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
             deferred.reject(errH);
             errH.dispose();
           }
-        })();
+        });
         return deferred.handle;
       });
       vm.setProp(ctxObj, 'title', titleFn);
@@ -1345,20 +1442,22 @@ export class QuickJSScriptRunner implements ScriptRunner {
           : undefined;
         const deferred = vm.newPromise();
         deferreds.add(deferred);
-        void (async () => {
+        deferreds.sendText(async (onAnswer) => {
           try {
             const value = await ctx.text!(String(key), params);
+            onAnswer();
             if (!vm.alive) return;
             const h = jsonToHandle(vm, value);
             deferred.resolve(h);
             h.dispose();
           } catch (err) {
+            onAnswer();
             if (!vm.alive) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
           }
-        })();
+        });
         return deferred.handle;
       });
       vm.setProp(ctxObj, 'text', textFn);
@@ -1498,14 +1597,15 @@ export class QuickJSScriptRunner implements ScriptRunner {
     const sugar = vm.evalCode(
       `__ctx.api.transaction = async function (fn, opts) {
          var owned = await __ctx.api.__txBegin(!!opts && opts.require === true);
+         var r;
          try {
-           var r = await fn(__ctx.api, { owned: owned });
-           await __ctx.api.__txCommit();
-           return r;
+           r = await fn(__ctx.api, { owned: owned });
          } catch (e) {
            await __ctx.api.__txRollback();
            throw e;
          }
+         await __ctx.api.__txCommit();
+         return r;
        };`,
     );
     if (sugar.error) {
@@ -1793,7 +1893,7 @@ function installApiMethod(
 
     const deferred = vm.newPromise();
     deferreds.add(deferred);
-    void (async () => {
+    deferreds.send(async () => {
       try {
         // While a transaction is open, resolve the repository from the
         // tx-scoped context so this op reuses the transaction's connection;
@@ -1820,7 +1920,7 @@ function installApiMethod(
         deferred.reject(errH);
         errH.dispose();
       }
-    })();
+    });
     // The pump loop is the sole driver of executePendingJobs, so the resolution
     // propagates into the VM on a subsequent pump iteration — no nudge here, to
     // avoid any re-entrant executePendingJobs.
@@ -2931,6 +3031,15 @@ function actionTimeoutSentence(actionName: string, limitMs: number, waitingOnHos
   return waitingOnHostCalls
     ? `Action '${actionName}' timed out: it exceeded its ${limitMs} ms time limit while waiting on platform calls, and was stopped.`
     : `Action '${actionName}' timed out: it exceeded its ${limitMs} ms time limit and was stopped.`;
+}
+
+/**
+ * [#45508] The caller sentence of an action whose commit did not answer in time.
+ * It does not say "stopped": the work may be stored, or be stored a moment later.
+ */
+function unknownCommitSentence(actionName: string, limitMs: number): string {
+  return `Action '${actionName}' reached its ${limitMs} ms time limit while its work was being saved, so the result is not known. `
+    + 'Look at the record before you run it again.';
 }
 
 /**
