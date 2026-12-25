@@ -5341,26 +5341,25 @@ export class SchemaRegistry {
    */
   private readonly residualOwnerDependencies = new Map<string, readonly string[]>();
 
-  /**
-   * Record the dependencies residual owner `ownerId` declares on its stack's
-   * manifest, as the artifact door registers its residual. The latest record
-   * wins (a reinstall of the stack restates them).
-   */
+  /** Record the dependencies residual owner `ownerId` declares on its stack's manifest, as the artifact door registers its residual; the latest record wins. */
   recordResidualOwnerDependencies(ownerId: string, dependencies: readonly string[]): void {
     // [#33949 codemod] The body moved to `registry-packages.ts` (see `PackagesHost`).
     return PackagesFacet.recordResidualOwnerDependencies.call(packagesHost.of(this), ownerId, dependencies);
   }
 
   /**
-   * The dependencies residual owner `id` declared, or `undefined` for an id
-   * that is no recorded residual owner. The one closure walk
-   * (`packageDependencyClosure` in `@objectstack/metadata-core`) reads it for
-   * an id {@link getPackage} cannot produce, so a residual reaches what it
-   * declares through every reader of that walk.
+   * The dependencies residual owner `id` declared, or `undefined` for an id that is no recorded residual owner.
+   * The one closure walk (`packageDependencyClosure` in `@objectstack/metadata-core`) reads it for an id
+   * {@link getPackage} cannot produce, so a residual reaches what it declares through every reader of that walk.
    */
   residualOwnerDependenciesOf(id: string): readonly string[] | undefined {
     // [#33949 codemod] The body moved to `registry-packages.ts` (see `PackagesHost`).
     return PackagesFacet.residualOwnerDependenciesOf.call(packagesHost.of(this), id);
+  }
+
+  /** [ADR-0150 D2] The namespace residual owner `id` declared, or `undefined`: read for an id {@link getPackage} cannot produce. */
+  residualOwnerNamespaceOf(id: string): string | undefined {
+    return BareNamesFacet.residualOwnerNamespaceOf.call(bareNamesHost.of(this), id);
   }
 
   getAllPackages(): InstalledPackage[] {

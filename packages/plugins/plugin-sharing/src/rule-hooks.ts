@@ -17,7 +17,7 @@ import {
 } from './bulk-recompute.js';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import { checkRecordGrantsAfterCommit } from './record-pass-after-commit.js';
-import { RULE_PASS_REMEDY } from './rule-pass-second-reading.js';
+import { RULE_PASSES_REMEDY } from './rule-pass-second-reading.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
@@ -305,7 +305,7 @@ export function bindRuleHooks(
     const reportFollowUpFailure = (what: string, err: any): void => reportError(
       logger,
       `[sharing-rule] an update of '${objectName}' committed, and ${what} failed, so rule grants on its records may ` +
-        `not match the rules until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+        `not match the rules until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
       { object: objectName, error: err?.message },
     );
 

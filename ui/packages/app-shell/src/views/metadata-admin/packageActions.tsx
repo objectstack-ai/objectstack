@@ -40,9 +40,9 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from '@object-ui/components';
-import { createAuthenticatedFetch } from '@object-ui/auth';
 import { useAdapter, useMetadata } from '@object-ui/react';
 import { t, tFormat, translateMetadataType, useMetadataLocale, type SupportedLocale } from './i18n.js';
+import { consoleApiFetch } from './metadataClientFactory.js';
 import {
   holdsAccess,
   readPackageAccessContents,
@@ -65,9 +65,9 @@ import type { InstalledPackageRow, PackageManifestRow } from './PackagesPage.js'
 
 export const PACKAGES_API = '/api/v1/packages';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's shared fetch, authenticated: a read met by a starting system waits, a write is sent once. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 /**

@@ -227,6 +227,36 @@ describe('[#18783] /auth/me/permissions `objects` is the one effective-map funct
         expect(again.objects.deal.apiOperations).toEqual(expect.arrayContaining(['create', 'update', 'delete', 'import']));
     });
 
+    it('[ADR-0066 D3] withholds what an object\'s requiredPermissions refuse the caller — the same bytes', async () => {
+        SCHEMAS.gated = { name: 'gated', requiredPermissions: ['manage_settings'] };
+        try {
+            const sets = (systemPermissions: string[]) => [
+                RESOLVED[0],
+                { name: 'reader', objects: { gated: { allowRead: true } }, fields: {}, systemPermissions },
+            ];
+            const answer = async (systemPermissions: string[]) => {
+                const resolved = sets(systemPermissions);
+                const body: any = await (await mount(resolved).request(`http://localhost${ME_PERMISSIONS}`)).json();
+                expect(JSON.stringify(body.objects)).toBe(JSON.stringify(buildEffectiveObjectPermissions(resolved, {
+                    allSchemas: () => ql.registry.getAllObjects(),
+                    schemaOf: (name) => ql.getSchema(name),
+                    heldCapabilities: new Set(systemPermissions),
+                })));
+                return body.objects;
+            };
+            // The super-user's wildcard would grant every verb; the capability is not held.
+            const without = await answer([]);
+            expect(without.gated).toMatchObject({ allowRead: false, allowEdit: false, allowDelete: false, apiOperations: [] });
+            expect(without.gated.viewAllRecords === true || without.gated.modifyAllRecords === true).toBe(false);
+            expect(without.deal).toMatchObject({ allowRead: true });
+            // CONTROL: the holder is served the grants.
+            const holder = await answer(['manage_settings']);
+            expect(holder.gated).toMatchObject({ allowRead: true, allowEdit: true, allowDelete: true });
+        } finally {
+            delete SCHEMAS.gated;
+        }
+    });
+
     it('keeps the rest of the envelope on its own merges', async () => {
         const body: any = await (await mount().request(`http://localhost${ME_PERMISSIONS}`)).json();
         expect(body.permissionSets).toEqual(['ops_admin', 'sales']);

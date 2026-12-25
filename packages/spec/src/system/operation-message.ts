@@ -5,7 +5,8 @@
  *
  * The localized message templates for the data path's OPERATION-level
  * refusals — a write the engine declines as a whole, rather than a constraint
- * one field violated. Members today: the referential-integrity refusal
+ * one field violated — and, for the four `record_*_unanswered*` keys, for a
+ * write that was done and whose answer was refused. Members today: the referential-integrity refusal
  * (`409 DELETE_RESTRICTED`, `cascadeDeleteRelations`'s `restrict` branch, #7307),
  * three `403 PERMISSION_DENIED` gates in plugin-security — the object CRUD
  * grant and the capability AND-gate (#7414, #7451), the row-level pre-image
@@ -48,6 +49,7 @@
  * | `record_closed` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change or delete a record, or a line of a record, that is in one of its object's closed states | nothing to the record as it stands: its status locks it, and only the app's own action or automation moves it on |
  * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: the status of the record in the way locks it |
  * | `record_closed_unjudged` | they made a write the closed-state lock could not judge (a line naming its master by something other than one id, a failed read of the state, or a many-row write past the per-row ceiling), so it was refused rather than taken for open | ask an administrator if it keeps happening |
+ * | `record_saved_unanswered` / `record_deleted_unanswered` (and their `_opaque` forms) | their save or delete was done, and only its answer could not be given to them | nothing to repeat: reload to see it, or ask an administrator if it keeps happening |
  *
  * `record_write_denied` (commit aa5994e17) is NOT `record_access_denied` restated: the
  * sharing middleware's by-id write gate fires on a row the READ path already
@@ -396,6 +398,16 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     reason in `message` names business units and permission sets by their
  *     API names and ids; the user's half names none of them.
  *
+ * The four `record_*_unanswered*` keys are the `userMessage` of a write that is
+ * stored although its caller gets an error: a hook body changed `ctx.result`
+ * after the write, and the change cannot be carried back
+ * (`sandbox/hook-result-stored.ts`, `@objectstack/runtime`). They say that the
+ * write was done, so that nobody sends it again, and are set only where no
+ * transaction is open that could still take it back. `{{object}}` is the
+ * object's LABEL in the caller's locale, because the write may be one an action
+ * made; an object with no label reads the `_opaque` form, which names nothing. `record_saved_*` is one key for
+ * an insert and an update: the user's situation is the same.
+ *
  * The five `print_*` keys are the print door's own sentences for a print that
  * failed on the server (`POST /api/v1/print/records`, `@objectstack/service-print`):
  * the `message` of a 5xx whose producer declared no text for its caller. The
@@ -584,6 +596,14 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This record cannot be deleted: deleting it would also remove a related record that is locked by its current status, or one of its lines',
     record_closed_unjudged:
       'It could not be confirmed that this action is still allowed on this record, so nothing was done. If this keeps happening, contact your administrator.',
+    record_saved_unanswered:
+      'The {{object}} was saved, but the result could not be shown. Do not save it again: reload to see it. If this keeps happening, contact your administrator.',
+    record_saved_unanswered_opaque:
+      'The record was saved, but the result could not be shown. Do not save it again: reload to see it. If this keeps happening, contact your administrator.',
+    record_deleted_unanswered:
+      'The {{object}} was deleted, but the result could not be shown. There is no need to delete it again. If this keeps happening, contact your administrator.',
+    record_deleted_unanswered_opaque:
+      'The record was deleted, but the result could not be shown. There is no need to delete it again. If this keeps happening, contact your administrator.',
     record_not_found: 'This record does not exist, or you do not have access to it.',
     query_field_not_readable:
       'This request filters, sorts or groups by a field you do not have access to. Remove that condition and try again, or contact your administrator if you need access.',
@@ -745,6 +765,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_closed_delete_blocked_untitled: '无法删除该{{object}}：删除它会一并删除一条因当前状态而锁定的{{blockingObject}}或其明细行',
     record_closed_delete_blocked_opaque: '无法删除该记录：删除它会一并删除一条因当前状态而锁定的记录或其明细行',
     record_closed_unjudged: '无法确认该记录当前是否仍允许此操作，本次操作未执行。如反复出现，请联系管理员。',
+    record_saved_unanswered: '该{{object}}已保存，只是无法显示保存结果。请勿重复保存，刷新后即可查看。如反复出现，请联系管理员。',
+    record_saved_unanswered_opaque: '该记录已保存，只是无法显示保存结果。请勿重复保存，刷新后即可查看。如反复出现，请联系管理员。',
+    record_deleted_unanswered: '该{{object}}已删除，只是无法显示删除结果，无需再次删除。如反复出现，请联系管理员。',
+    record_deleted_unanswered_opaque: '该记录已删除，只是无法显示删除结果，无需再次删除。如反复出现，请联系管理员。',
     record_not_found: '该记录不存在，或您无权访问它。',
     query_field_not_readable: '当前请求按您无权查看的字段筛选、排序或分组，请去掉该条件后重试，或联系管理员。',
     aggregate_field_not_readable: '当前请求对您无权查看的字段进行汇总、计数或分组，请去掉该字段后重试，或联系管理员。',
@@ -900,6 +924,14 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_closed_delete_blocked_opaque: 'このレコードは削除できません。削除すると、現在のステータスによりロックされているレコードまたはその明細も削除されます',
     record_closed_unjudged:
       'このレコードに対してこの操作がまだ許可されているか確認できなかったため、何も実行されませんでした。繰り返し発生する場合は管理者にお問い合わせください。',
+    record_saved_unanswered:
+      'この{{object}}は保存されましたが、結果を表示できませんでした。もう一度保存せず、再読み込みして確認してください。繰り返し発生する場合は管理者にお問い合わせください。',
+    record_saved_unanswered_opaque:
+      'このレコードは保存されましたが、結果を表示できませんでした。もう一度保存せず、再読み込みして確認してください。繰り返し発生する場合は管理者にお問い合わせください。',
+    record_deleted_unanswered:
+      'この{{object}}は削除されましたが、結果を表示できませんでした。もう一度削除する必要はありません。繰り返し発生する場合は管理者にお問い合わせください。',
+    record_deleted_unanswered_opaque:
+      'このレコードは削除されましたが、結果を表示できませんでした。もう一度削除する必要はありません。繰り返し発生する場合は管理者にお問い合わせください。',
     record_not_found: 'このレコードは存在しないか、アクセスする権限がありません。',
     query_field_not_readable:
       'この要求は、閲覧権限のない項目で絞り込み、並べ替え、またはグループ化しています。その条件を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
@@ -1089,6 +1121,14 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No se puede eliminar este registro: al eliminarlo también se eliminaría un registro bloqueado por su estado actual, o una de sus líneas',
     record_closed_unjudged:
       'No se pudo confirmar que esta acción siga estando permitida en este registro, así que no se realizó nada. Si sigue ocurriendo, contacte con su administrador.',
+    record_saved_unanswered:
+      'Se guardó «{{object}}», pero no se pudo mostrar el resultado. No vuelva a guardar: recargue para verlo. Si sigue ocurriendo, contacte con su administrador.',
+    record_saved_unanswered_opaque:
+      'El registro se guardó, pero no se pudo mostrar el resultado. No vuelva a guardarlo: recargue para verlo. Si sigue ocurriendo, contacte con su administrador.',
+    record_deleted_unanswered:
+      'Se eliminó «{{object}}», pero no se pudo mostrar el resultado. No es necesario volver a eliminar. Si sigue ocurriendo, contacte con su administrador.',
+    record_deleted_unanswered_opaque:
+      'El registro se eliminó, pero no se pudo mostrar el resultado. No es necesario volver a eliminarlo. Si sigue ocurriendo, contacte con su administrador.',
     record_not_found: 'Este registro no existe o no tiene acceso a él.',
     query_field_not_readable:
       'Esta solicitud filtra, ordena o agrupa por un campo al que no tiene acceso. Quite esa condición e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',

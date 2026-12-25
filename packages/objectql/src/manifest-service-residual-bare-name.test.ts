@@ -193,6 +193,16 @@ describe('the recorded namespace follows the stack', () => {
     expect(refused(await register(appWith('com.acme.other', 'suite')))).toEqual(conflict('com.acme.other', SUITE));
   });
 
+  it('is answered by the registry\'s reader, for the stack\'s own id alone', async () => {
+    const { ql, register } = await boot();
+    expect(ql.registry.residualOwnerNamespaceOf(SUITE)).toBeUndefined();
+    await register(suite());
+    expect(ql.registry.residualOwnerNamespaceOf(SUITE)).toBe('suite');
+    expect(ql.registry.residualOwnerNamespaceOf(BODY), 'a package answers by its record').toBeUndefined();
+    await register(suite({ namespace: undefined }));
+    expect(ql.registry.residualOwnerNamespaceOf(SUITE)).toBeUndefined();
+  });
+
   it('an upgrade that declares none removes it', async () => {
     const { register } = await boot();
     await register(suite());

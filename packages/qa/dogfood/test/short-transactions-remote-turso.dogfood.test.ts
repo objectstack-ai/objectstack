@@ -16,7 +16,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { Plugin, PluginContext } from '@objectstack/core';
+import { saveReceiptFor, saveUnitOf, storedSaveRecordsOf, type Plugin, type PluginContext } from '@objectstack/core';
 import { TursoDriver } from '@objectstack/driver-turso';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 
@@ -70,6 +70,10 @@ const isCommit = (statements: any[]) => statements.some((s) => /^\s*COMMIT/i.tes
 const calling = new AsyncLocalStorage<{ requests: number }>();
 let opened = 0;
 let loseCommitAnswer = false;
+/** Lose a COMMIT on its way to the database. */
+let dropCommit = false;
+/** Lose the question that follows a COMMIT without an answer. */
+let cutAsking = false;
 /** Lose the connection at the first statement that names this text. */
 let cutAt: string | undefined;
 
@@ -79,7 +83,11 @@ function countingClient(file: string) {
   const count = () => { const call = calling.getStore(); if (call) call.requests += 1; };
   for (const member of ['execute', 'batch']) {
     const send = client[member].bind(client);
-    client[member] = (...args: unknown[]) => { count(); return send(...args); };
+    client[member] = async (...args: unknown[]) => {
+      count();
+      if (cutAsking && JSON.stringify(args).includes('sys_write_receipt')) throw new TypeError('fetch failed');
+      return send(...args);
+    };
   }
   const open = client.transaction.bind(client);
   client.transaction = async (mode: string) => {
@@ -89,6 +97,7 @@ function countingClient(file: string) {
     tx.batch = async (statements: any[]) => {
       count();
       if (cutAt && JSON.stringify(statements).includes(cutAt)) throw new TypeError('fetch failed');
+      if (dropCommit && isCommit(statements)) throw new TypeError('fetch failed');
       const answer = await batch(statements);
       if (loseCommitAnswer && isCommit(statements)) throw new TypeError('terminated');
       return answer;
@@ -138,7 +147,7 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
     token = await stack.signIn();
     ql = await stack.kernel.getServiceAsync<any>('objectql');
   }, 180_000);
-  afterEach(() => { loseCommitAnswer = false; cutAt = undefined; });
+  afterEach(() => { loseCommitAnswer = false; dropCommit = false; cutAsking = false; cutAt = undefined; });
   afterAll(async () => {
     await stack?.stop();
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -197,24 +206,70 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
     expect(opened - before).toBe(4);
   });
 
-  it('a COMMIT whose answer is lost reads as unknown on every road, and never as rolled back', async () => {
+  it('[#44543] a COMMIT whose answer is lost: the receipt says that it is stored, on every road, and the work that waited for it runs', async () => {
+    const announced: string[] = [];
+    ql.registerHook('afterInsert', async (ctx: any) => {
+      const { name } = ctx.result;
+      ql.runAfterOpenUnitsCommit(() => { announced.push(name); });
+    }, { object: ORDER, packageId: 'dogfood.announce' });
     loseCommitAnswer = true;
-    const answers = {
-      batch: await post('/batch', order('lost-batch', 1)),
-      atomic: await post(`/data/${ORDER}/batch`, { operation: 'create', records: [{ data: { name: 'lost-atomic' } }], options: { atomic: true } }),
-      action: await post(`/actions/${ORDER}/stx_place`, { params: { name: 'lost-action' } }),
-    };
-    const native = await ql.createContext({ isSystem: true }).transaction(async (tx: any) => { await tx.object(ORDER).insert({ name: 'lost-native' }); })
-      .then(() => 'committed', (error: any) => error);
+    const answers = [
+      await post('/batch', order('lost-batch', 1)),
+      await post(`/data/${ORDER}/batch`, { operation: 'create', records: [{ data: { name: 'lost-atomic' } }], options: { atomic: true } }),
+      await post(`/actions/${ORDER}/stx_place`, { params: { name: 'lost-action' } }),
+    ];
+    await ql.createContext({ isSystem: true }).transaction(async (tx: any) => { await tx.object(ORDER).insert({ name: 'lost-native' }); });
     loseCommitAnswer = false;
-    for (const [road, { status, body }] of Object.entries(answers)) {
-      expect(status, `${road}: ${JSON.stringify(body)}`).toBeGreaterThanOrEqual(500);
-      expect(JSON.stringify(body), road).toContain('ERR_TRANSACTION_OUTCOME_UNKNOWN');
-      expect(JSON.stringify(body), road).not.toMatch(/rolled.?back/i);
-    }
-    expect(native).toMatchObject({ code: 'ERR_TRANSACTION_OUTCOME_UNKNOWN' });
-    // It was stored each time: "rolled back" would have been false.
-    for (const name of ['lost-batch', 'lost-atomic', 'lost-action', 'lost-native']) expect(await stored(name), name).toBe(1);
+    expect(answers.map(({ status }) => status), JSON.stringify(answers)).toEqual([200, 200, 200]);
+    const names = ['lost-batch', 'lost-atomic', 'lost-action', 'lost-native'];
+    for (const name of names) expect(await stored(name), name).toBe(1);
+    await expect.poll(() => announced).toEqual(names);
+
+    // Lost before the database ran it: nothing is stored, and nothing is announced.
+    dropCommit = true;
+    const dropped = await post('/batch', order('dropped', 1));
+    dropCommit = false;
+    expect([dropped.status, codeOf(dropped.body)], JSON.stringify(dropped.body)).toEqual([409, 'ERR_TRANSACTION_ENDED']);
+    expect(await stored('dropped')).toBe(0);
+    await post('/batch', order('after-dropped', 1));
+    await expect.poll(() => announced).toEqual([...names, 'after-dropped']);
+    ql.unregisterHooksByPackage('dogfood.announce');
+  });
+
+  it('[#44543] and when the database cannot be asked either, it reads as unknown, never as rolled back', async () => {
+    loseCommitAnswer = true;
+    cutAsking = true;
+    const { status, body } = await post('/batch', order('unknown', 1));
+    loseCommitAnswer = false;
+    cutAsking = false;
+    expect([status, codeOf(body)], JSON.stringify(body)).toEqual([500, 'ERR_TRANSACTION_OUTCOME_UNKNOWN']);
+    expect(JSON.stringify(body)).not.toMatch(/rolled.?back/i);
+    // It was stored: "rolled back" would have been false.
+    expect(await stored('unknown')).toBe(1);
+  }, 60_000);
+
+  it('[#44543] a save sent twice under one key, at the same time and later: one document, and every answer names it', async () => {
+    const send = async (name: string, content: unknown = 'one') => {
+      const records: Array<{ object: string; id: string; action: string }> = [];
+      const receipt = { ...saveReceiptFor({ userId: 'u' }, 'key-0001', content), records: () => records };
+      try {
+        return await saveUnitOf(ql, receipt)!(async (ctx: any) => {
+          const { id } = await ql.insert(ORDER, { name }, { context: { ...ctx, isSystem: true } });
+          records.push({ object: ORDER, id, action: 'create' });
+          return id;
+        }, { isSystem: true });
+      } catch (error) {
+        const first = storedSaveRecordsOf(error);
+        if (first) return first[0]!.id;
+        throw error;
+      }
+    };
+    const ids = [...(await Promise.all([send('once'), send('once')])), await send('once')];
+    expect(await stack.rows(ORDER, { name: 'once' })).toMatchObject([{ id: ids[0] }]);
+    expect(new Set(ids).size).toBe(1);
+    await expect(send('twice', 'two')).rejects.toMatchObject({ code: 'ERR_IDEMPOTENCY_KEY_REUSED', status: 422 });
+    expect(await stored('twice')).toBe(0);
+    expect((await stack.apiAs(token, 'GET', '/data/sys_write_receipt')).status).toBeGreaterThanOrEqual(400);
   });
 
   it('a connection lost halfway refuses the whole save with 409, no row to blame, and nothing is stored', async () => {
