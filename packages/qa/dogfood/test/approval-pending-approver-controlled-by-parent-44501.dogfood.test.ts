@@ -20,7 +20,8 @@
 //     list and in a list filtered on the field that names them, downloads its
 //     attachment and reads its comments;
 //   - nothing else opens: another request of the same account, the account;
-//   - read only: an edit and a delete are refused and nothing lands;
+//   - read only: an edit and a delete are refused and nothing lands, and so is
+//     an export, by an approver whose sets carry no export grant;
 //   - a colleague with the same grants, on no slate, reads nothing;
 //   - the read ends with the step: decided, recalled, or handed to someone else.
 //
@@ -141,7 +142,7 @@ const submitterSet: PermissionSet = PermissionSetSchema.parse({
   objects: {
     sys_approval_request: READ_ONLY,
     [ACCOUNT]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
-    [REQUEST]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+    [REQUEST]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true },
     sys_attachment: { allowRead: true, allowCreate: true, allowEdit: false, allowDelete: false },
     sys_file: { allowRead: true, allowCreate: true, allowEdit: false, allowDelete: false },
     sys_comment: { allowRead: true, allowCreate: true, allowEdit: false, allowDelete: false },
@@ -259,6 +260,15 @@ describe('[#44501] the pending approver opens the detail record under review, wh
         expect(await readStatus(colleague, REQUEST, review)).toBe(404);
         expect(await listIds(colleague)).toEqual([]);
 
+        const exportOf = async (token: string, query = ''): Promise<{ status: number; text: string }> => {
+          const res = await stack.apiAs(token, 'GET', `/data/${REQUEST}/export${query}`);
+          return { status: res.status, text: await res.text() };
+        };
+        // The export door's control: an export grant of one's own carries the record out.
+        const own = await exportOf(submitter);
+        expect(own.status, own.text).toBe(200);
+        expect(own.text).toContain('under review');
+
         const filtered = `?approver_email=${encodeURIComponent(HOLDER)}`;
         for (const [who, token] of [['the holder', holder], ['the approver with no grant', noGrant]] as const) {
           // Soft, so a red run names every door that refuses, not the first.
@@ -273,6 +283,12 @@ describe('[#44501] the pending approver opens the detail record under review, wh
           // Read only.
           expect((await stack.apiAs(token, 'PATCH', `/data/${REQUEST}/${review}`, { name: 'edited' })).status, `${who} edits`).toBe(403);
           expect((await stack.apiAs(token, 'DELETE', `/data/${REQUEST}/${review}`)).status, `${who} deletes`).toBe(403);
+          // Reading it is no export right: neither approver's sets grant one.
+          for (const query of ['', filtered]) {
+            const exported = await exportOf(token, query);
+            expect(exported.status, `${who} exports: ${exported.text}`).toBe(403);
+            expect(exported.text).not.toContain('under review');
+          }
         }
         expect((await ql.findOne(REQUEST, { where: { id: review }, context: SYS.context }))?.name).toBe('under review');
 
