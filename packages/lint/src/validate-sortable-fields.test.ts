@@ -1236,6 +1236,11 @@ describe('validateSortableFields — a sort by a field that holds a record id (#
       expect(gridOf(type, { grouping }), type).toEqual([]);
       expect(gridOf(type, {}), type).toEqual([['dataSource.sort[0]', 'groupable']]);
     }
+    // A board groups by its swimlane: `swimlaneField`, else the first level.
+    expect(gridOf('object-kanban', {})).toEqual([['dataSource.sort[0]', 'groupable']]);
+    expect(gridOf('object-kanban', { grouping })).toEqual([]);
+    expect(gridOf('object-kanban', { swimlaneField: 'project' })).toEqual([]);
+    expect(gridOf('object-kanban', { swimlaneField: 'stage', grouping })).toEqual([['dataSource.sort[0]', 'groupable']]);
     expect(gridOf('list-view', { type: 'gantt', grouping })).toEqual([['dataSource.sort[0]', 'plain']]);
     expect(gridOf('object-gantt', { grouping })).toEqual([['dataSource.sort[0]', 'plain']]);
   });

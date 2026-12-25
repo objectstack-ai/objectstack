@@ -666,13 +666,14 @@ function unsortableFinding(
  * The fields a list view or grid groups its rows by, or `undefined` where it
  * cannot group. The list hands its `grouping` to a grid (the kind of a view that
  * names none), a gallery and a kanban board, and the board reads the first level
- * alone, as its swimlane. No other kind reads the key.
+ * alone, as its swimlane, after the `swimlaneField` its page block can name. No
+ * other kind reads the key.
  */
 function groupingFieldsOf(list: AnyRec | undefined): ReadonlySet<unknown> | undefined {
   const kind = list?.type ?? 'grid';
   if (!list || (kind !== 'grid' && kind !== 'gallery' && kind !== 'kanban')) return undefined;
   const levels = valuesAtSlot(list, 'grouping.fields[]', '').map(({ value }) => (isRec(value) ? value.field : value));
-  return new Set(kind === 'kanban' ? levels.slice(0, 1) : levels);
+  return new Set(kind === 'kanban' ? [strName(list.swimlaneField) ?? levels[0]] : levels);
 }
 
 /**
@@ -908,9 +909,10 @@ function validatePageSorts(
       const where = `page "${pageName}" · ${type}`;
       const props = isRec(component.properties) ? component.properties : undefined;
       const dataSource = isRec(component.dataSource) ? component.dataSource : undefined;
-      // The two blocks that can group. The data-source gate writes `dataSource.sort`
+      // The three blocks that can group. The data-source gate writes `dataSource.sort`
       // onto the block, so its `grouping` answers for that sort as well.
-      const list = type === 'list-view' || type === 'object-grid' ? props ?? {} : undefined;
+      const list = type === 'object-kanban' ? { ...props, type: 'kanban' }
+        : type === 'list-view' || type === 'object-grid' ? props ?? {} : undefined;
 
       if (dataSource) {
         check(dataSource.sort, strName(dataSource.object), where, `${path}.dataSource.sort`, `${type} dataSource sort`, pageShown, list);
