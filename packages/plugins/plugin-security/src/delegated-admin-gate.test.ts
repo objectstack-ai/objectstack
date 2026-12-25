@@ -2860,6 +2860,14 @@ describe('[ADR-0105 D8] assertUnitPlacement — an invitation that names a unit 
     expect(await place('bu_west', h.ctxOf('delegate'))).toEqual(OUTSIDE);
   });
 
+  it.each([['the unit', 'bu_es'], ["the scope's own unit above it", 'bu_east']])(
+    'a delegate places nobody once %s is switched off',
+    async (_which, off) => {
+      h.tables.sys_business_unit.find((u: any) => u.id === off)!.active = false;
+      expect(await place('bu_es', h.ctxOf('delegate'))).toEqual(OUTSIDE);
+    },
+  );
+
   it('a scope without manageAssignments places nobody', async () => {
     const gate = organizationGate([{ name: 'sub_admin', objects: {}, adminScope: { ...EAST_SCOPE, manageAssignments: false } }]);
     expect(await place('bu_es', h.ctxOf('delegate'), gate)).toEqual(DENIED);

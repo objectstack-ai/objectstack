@@ -45,7 +45,7 @@
  * no placement — fail closed, never a silently unchecked assignment).
  */
 
-import { resolveUserAuthzGrants } from '@objectstack/core';
+import { isGrantExpired, resolveUserAuthzGrants } from '@objectstack/core';
 import { PermissionDeniedError } from './errors.js';
 
 const SYSTEM_CTX = { isSystem: true } as const;
@@ -165,37 +165,19 @@ export function createInvitationPlacementService(
       ...extra,
     }));
 
-  /** Does the user hold a primary unit membership in `organizationId`? */
-  const hasPrimaryIn = async (userId: string, organizationId: string | null): Promise<boolean> => {
-    const primaries = await ql.find(
-      'sys_business_unit_member',
-      { where: { user_id: userId, is_primary: true } },
-      { context: SYSTEM_CTX },
-    );
-    const unitIds = [...new Set((primaries ?? []).map((m: any) => m?.business_unit_id).filter(Boolean))];
-    if (unitIds.length === 0) return false;
-    if (!organizationId) return true;
-    // Judged on the unit's organization, not the membership row's own stamp,
-    // which a row written without one does not carry.
-    const units = await ql.find(
-      'sys_business_unit',
-      { where: { id: { $in: unitIds } } },
-      { context: SYSTEM_CTX },
-    );
-    return (units ?? []).some((u: any) => !u?.organization_id || String(u.organization_id) === organizationId);
-  };
-
   /**
    * The unit the intent names, when an invitation to `invitedTo` may name it:
    * it exists, its organization, where it has one, is the invitation's, and it
-   * is not switched off (`active: false`, which a SQL driver hands back as `0`).
+   * is not switched off. `active` is read as the write rules of the membership
+   * read it (plugin-sharing, `business-unit-member-write-rules.ts`): a driver may
+   * hand `false` back as `0`, or as text.
    */
   const invitableUnit = async (businessUnitId: string, invitedTo: string | null): Promise<any> => {
     const unit = await ql.findOne('sys_business_unit', { where: { id: businessUnitId } }, { context: SYSTEM_CTX });
     // A missing unit and one of another organization answer alike.
     const reason = !unit || (unit.organization_id && invitedTo && String(unit.organization_id) !== invitedTo)
       ? 'does not exist in the organization the invitation is for'
-      : unit.active === false || unit.active === 0
+      : [false, 0, '0', 'false'].includes(unit.active)
         ? 'is switched off, so nobody can be placed in it; switch it on first, or name another unit'
         : null;
     if (reason) {
@@ -228,34 +210,34 @@ export function createInvitationPlacementService(
   };
 
   /**
-   * Write the `sys_business_unit_member` row. It is the primary one when the
-   * user has no other in the unit's organization (at most one per person and
-   * organization), and `is_primary` is always written: the column defaults to
-   * true. A read that fails throws, because without it neither value is safe.
+   * Write the `sys_business_unit_member` row, unless the user is in the unit
+   * already. `is_primary` is left out: which unit is a person's primary one is
+   * decided by the write rules of that object, for this write as for any other
+   * (plugin-sharing, `business-unit-member-write-rules.ts`).
+   *
+   * A person has one row per unit, so a membership that has ended (read as
+   * those rules read it) cannot be joined by a second one. It places nobody, and
+   * whoever ended it decides whether it goes on: it is reported, not reopened.
    */
   const joinUnit = async (
     businessUnitId: string,
     userId: string,
     organizationId: string | null,
-  ): Promise<'created' | 'made-primary' | 'unchanged'> => {
+  ): Promise<'created' | 'unchanged'> => {
     const existing = await ql.findOne(
       'sys_business_unit_member',
       { where: { user_id: userId, business_unit_id: businessUnitId } },
       { context: SYSTEM_CTX },
     );
-    if (existing?.is_primary) return 'unchanged';
-    const isPrimary = !(await hasPrimaryIn(userId, organizationId));
-    if (existing) {
-      if (!isPrimary) return 'unchanged';
-      await ql.update('sys_business_unit_member', { id: existing.id, is_primary: true }, { context: SYSTEM_CTX });
-      return 'made-primary';
+    if (existing && isGrantExpired({ valid_until: existing.effective_to }, Date.now())) {
+      throw new Error('the person was in this unit before and that membership has ended; clear or move its end date to place them again');
     }
+    if (existing) return 'unchanged';
     await ql.insert(
       'sys_business_unit_member',
       {
         user_id: userId,
         business_unit_id: businessUnitId,
-        is_primary: isPrimary,
         ...(organizationId ? { organization_id: organizationId } : {}),
       },
       { context: SYSTEM_CTX },
@@ -304,7 +286,7 @@ export function createInvitationPlacementService(
       const failed = (what: string, err: unknown) =>
         failures.push(`${what}: ${err instanceof Error ? err.message : String(err)}`);
 
-      let unitMembership: 'created' | 'made-primary' | 'unchanged' | undefined;
+      let unitMembership: 'created' | 'unchanged' | undefined;
       try {
         unitMembership = await joinUnit(
           intent.businessUnitId,

@@ -133,13 +133,7 @@ async function boot(opts: { security: boolean } = { security: true }): Promise<R
       { ...inline('sys_user', ['name', 'primary_business_unit_id']), managedBy: 'better-auth' },
       { ...inline('sys_organization', ['name']), managedBy: 'better-auth' },
       inline('sys_business_unit', ['name', 'parent_business_unit_id', 'organization_id']),
-      {
-        ...inline('sys_business_unit_member', ['user_id', 'business_unit_id', 'organization_id']),
-        fields: {
-          ...inline('sys_business_unit_member', ['user_id', 'business_unit_id', 'organization_id']).fields,
-          is_primary: { name: 'is_primary', type: 'boolean' as const },
-        },
-      },
+      inline('sys_business_unit_member', ['user_id', 'business_unit_id', 'organization_id']),
       inline('sys_member', ['user_id', 'organization_id', 'role', 'created_at']),
       SysPermissionSet,
       SysPosition,

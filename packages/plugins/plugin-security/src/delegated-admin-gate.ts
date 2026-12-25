@@ -1025,7 +1025,7 @@ export class DelegatedAdminGate {
    * - a tenant-level administrator passes, as for an assignment;
    * - an organization administrator: a unit of its active organization;
    * - a delegate: a unit inside the subtree of a held scope that grants
-   *   `manageAssignments`.
+   *   `manageAssignments`, on the units that count today ({@link Counted}).
    *
    * Everyone else, a call with no principal and a call with no unit are
    * refused. {@link describeDelegableScope} offers the same units
@@ -1065,9 +1065,9 @@ export class DelegatedAdminGate {
     }
     const failure = this.firstApprovalFailure(held, (s) => {
       if (!s.scope.manageAssignments) return 'the scope does not grant manageAssignments';
-      return s.subtree.has(businessUnitId)
+      return scopeCovers(s, 'current', [businessUnitId])
         ? null
-        : outsideScope(`business unit '${businessUnitId}' is outside the delegated subtree`);
+        : outsideSubtree(s, 'current', `business unit '${businessUnitId}' is outside the delegated subtree`);
     });
     if (failure) throw refusalFor(failure, 'placing a person in a business unit rejected', details);
   }

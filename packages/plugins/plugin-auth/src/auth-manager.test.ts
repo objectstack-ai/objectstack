@@ -1236,7 +1236,7 @@ describe('AuthManager', () => {
       // The first line says what is missing and what to do about it.
       expect(reported).toEqual([
         [
-          expect.stringMatching(/joined the organization.*nothing retries it.*Fix: add the person to the business unit/),
+          expect.stringMatching(/joined the organization.*nothing retries it.*Fix: see `reason`.*add by hand what is missing.*refused, do not write it/),
           { invitationId: 'inv-1', userId: 'u-3', businessUnitId: 'bu_plant_a', reason },
         ],
       ]);

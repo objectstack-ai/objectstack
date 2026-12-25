@@ -1315,7 +1315,8 @@ unit alone; the Console's invite dialogs ask for a unit and a position together.
 On acceptance the person becomes a member of the unit (a
 `sys_business_unit_member` row), and the positions become real
 `sys_user_position` rows. The unit is their primary one when they have no
-primary unit in that organization; otherwise their primary unit stays as it is.
+primary unit in that organization, or only one whose membership has ended;
+otherwise their primary unit stays as it is.
 An invitation that names a unit and no position is authorized again at this
 point, on what its issuer may do now; one with positions is not.
 
@@ -1323,7 +1324,10 @@ The rows are written right after the organization membership, not in one
 transaction with it. If one of them cannot be written, the person is still a
 member of the organization, and the server logs one `error` that names the
 invitation, the person, the unit and every reason. Nothing retries it: add what
-is missing by hand.
+is missing by hand. A unit that was switched off after the invitation was sent is
+refused at this point: the person joins the organization, and neither the unit
+nor the positions are written. A person whose earlier membership of the unit has
+ended is reported the same way: change its end date to place them again.
 
 <Callout type="warn">
 Earlier releases registered every declared position and permission-set name as

@@ -859,7 +859,9 @@ export async function applyInvitationAcceptedEffects(
   if (intent) {
     try {
       const svc = await config.invitationPlacement?.();
-      // An invitation issued before the runtime was taken out of the deployment.
+      // The door refuses such an invitation, so this one was issued while the
+      // deployment had the runtime, or names a unit and no position and was
+      // issued before that was refused.
       if (!svc) throw new Error('this deployment has no delegated-administration runtime to write it');
       await svc.apply({
         intent,
@@ -871,8 +873,10 @@ export async function applyInvitationAcceptedEffects(
       console.error(
         '[auth] invitation placement failed: the person joined the organization and the invitation reads accepted, ' +
           'but not everything it names was written, and nothing retries it. ' +
-          'Fix: add the person to the business unit, and assign the positions the invitation lists, by hand.',
-        // Everything an administrator needs to do that.
+          'Fix: see `reason`. If a row could not be written, add by hand what is missing of the business unit and the ' +
+          'positions the invitation lists. If the placement was refused, do not write it as it stands: an administrator ' +
+          'of the organization decides which unit the person belongs in.',
+        // Everything an administrator needs for either.
         {
           invitationId: invitation?.id,
           userId: user?.id ?? member?.userId,

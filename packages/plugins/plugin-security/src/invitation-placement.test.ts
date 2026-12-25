@@ -16,7 +16,7 @@ import {
   createInvitationPlacementService,
   readPlacementIntent,
 } from './invitation-placement.js';
-import { assertEngineFindOnePredicate, assertEngineUpdateDispatch, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
+import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { DelegatedAdminGate } from './delegated-admin-gate.js';
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
@@ -51,10 +51,6 @@ function makeQl(tables: Record<string, any[]> = {}) {
       const stored = { id: `${object}_${(tables[object] ??= []).length + 1}`, ...row };
       tables[object].push(stored);
       return stored;
-    }),
-    update: vi.fn(async (object: string, row: any, opts?: any) => {
-      assertEngineUpdateDispatch(row, opts);
-      return Object.assign(tables[object].find((r) => r.id === row.id), row);
     }),
   };
 }
@@ -239,9 +235,10 @@ describe('apply — accept-time placement', () => {
   });
 });
 
-// The invitee joins the unit the invitation names, and it is their primary one
-// when they have no other in the organization. `is_primary` defaults to true in
-// the column, so each case asserts the stored value.
+// The invitee joins the unit the invitation names. Whether it is their primary
+// one is for the write rules of `sys_business_unit_member` to decide
+// (plugin-sharing), so the row must not name a flag; the outcome is pinned over
+// HTTP in the dogfood suite, `delegated-admin-invite.dogfood.test.ts`.
 describe('apply — the unit membership', () => {
   const UNIT_ONLY = { businessUnitId: 'bu_plant_a', positions: [] };
   const UNITS = [
@@ -255,13 +252,11 @@ describe('apply — the unit membership', () => {
     await svc.apply({ intent, userId: 'u', organizationId: 'org_1' });
     return ql;
   };
-  const primaryUnits = (ql: any) =>
-    ql.tables.sys_business_unit_member.filter((m: any) => m.is_primary).map((m: any) => m.business_unit_id);
 
-  it('a unit with no position places the invitee, as primary, and assigns nothing', async () => {
+  it('a unit with no position places the invitee, names no primary flag, and assigns nothing', async () => {
     const ql = await acceptWith([]);
-    expect(ql.tables.sys_business_unit_member).toEqual([
-      expect.objectContaining({ user_id: 'u', business_unit_id: 'bu_plant_a', organization_id: 'org_1', is_primary: true }),
+    expect(ql.insert.mock.calls.map(([object, row]) => [object, row])).toEqual([
+      ['sys_business_unit_member', { user_id: 'u', business_unit_id: 'bu_plant_a', organization_id: 'org_1' }],
     ]);
     expect(ql.insert.mock.calls[0][2].context).toMatchObject({ isSystem: true });
     expect(ql.tables.sys_user_position ?? []).toEqual([]);
@@ -269,32 +264,30 @@ describe('apply — the unit membership', () => {
 
   it('an invitation with positions writes the membership too', async () => {
     const ql = await acceptWith([], INTENT);
-    expect(primaryUnits(ql)).toEqual(['bu_plant_a']);
+    expect(ql.tables.sys_business_unit_member.map((m: any) => m.business_unit_id)).toEqual(['bu_plant_a']);
     expect(ql.tables.sys_user_position).toHaveLength(2);
   });
 
-  it('a person who already has a primary unit in the organization keeps it', async () => {
-    const ql = await acceptWith([{ id: 'm1', user_id: 'u', business_unit_id: 'bu_plant_b', is_primary: true }]);
-    expect(ql.tables.sys_business_unit_member[1]).toMatchObject({ business_unit_id: 'bu_plant_a', is_primary: false });
-    expect(primaryUnits(ql)).toEqual(['bu_plant_b']);
+  it('a person already in the unit gets no second row, and theirs is not touched', async () => {
+    for (const is_primary of [true, false]) {
+      const mine = { id: 'm1', user_id: 'u', business_unit_id: 'bu_plant_a', is_primary };
+      const ql = await acceptWith([{ ...mine }]);
+      expect(ql.tables.sys_business_unit_member).toEqual([mine]);
+    }
   });
 
-  it("another organization's primary unit, and another person's, do not count", async () => {
-    const ql = await acceptWith([
-      { id: 'm1', user_id: 'u', business_unit_id: 'bu_elsewhere', is_primary: true },
-      { id: 'm2', user_id: 'u_other', business_unit_id: 'bu_plant_b', is_primary: true },
-    ]);
-    expect(ql.tables.sys_business_unit_member[2]).toMatchObject({ business_unit_id: 'bu_plant_a', is_primary: true });
-  });
-
-  it('a person already in the unit gets no second row; it becomes primary when they have none', async () => {
-    const mine = { id: 'm1', user_id: 'u', business_unit_id: 'bu_plant_a', is_primary: false };
-    const promoted = await acceptWith([{ ...mine }]);
-    expect(promoted.tables.sys_business_unit_member).toEqual([{ ...mine, is_primary: true }]);
-
-    const other = { id: 'm2', user_id: 'u', business_unit_id: 'bu_plant_b', is_primary: true };
-    const kept = await acceptWith([{ ...mine }, { ...other }]);
-    expect(kept.tables.sys_business_unit_member).toEqual([mine, other]);
+  it('a membership of the unit that has ended is reported and not reopened; one still to come is left as it is', async () => {
+    const accept = async (dates: Record<string, string>) => {
+      const mine = { id: 'm1', user_id: 'u', business_unit_id: 'bu_plant_a', is_primary: false, ...dates };
+      const ql = makeStore({ sys_business_unit_member: [{ ...mine }] });
+      const { svc } = makeService({ ql });
+      const err: any = await svc.apply({ intent: INTENT, userId: 'u', organizationId: 'org_1' }).then(() => null, (e) => e);
+      expect(ql.tables.sys_business_unit_member).toEqual([mine]);
+      expect(ql.tables.sys_user_position).toHaveLength(2);
+      return err?.message ?? null;
+    };
+    expect(await accept({ effective_to: '2020-01-01T00:00:00Z' })).toMatch(/^unit membership: .*that membership has ended/);
+    expect(await accept({ effective_from: '2999-01-01T00:00:00Z' })).toBeNull();
   });
 
   /** Accept with inserts refused where `refuses` says so; the error `apply` throws. */
@@ -325,9 +318,13 @@ describe('apply — the unit membership', () => {
   });
 
   it('a unit of another organization, one switched off, or one that does not exist, places nobody', async () => {
-    for (const businessUnitId of ['bu_elsewhere', 'bu_off', 'bu_nowhere']) {
+    for (const businessUnitId of ['bu_elsewhere', 'bu_off', 'bu_off_text', 'bu_nowhere']) {
       for (const positions of [[], ['qc_inspector']]) {
-        const ql = makeStore({ sys_business_unit: [...UNITS, { id: 'bu_off', organization_id: 'org_1', active: false }] });
+        const ql = makeStore({ sys_business_unit: [
+          ...UNITS,
+          { id: 'bu_off', organization_id: 'org_1', active: false },
+          { id: 'bu_off_text', organization_id: 'org_1', active: 'false' },
+        ] });
         const { svc } = makeService({ ql });
         const err: any = await svc.apply({ intent: { businessUnitId, positions }, userId: 'u', organizationId: 'org_1' })
           .then(() => null, (e) => e);
@@ -354,12 +351,15 @@ describe('apply — the unit membership', () => {
     expect(refused.ql.insert).not.toHaveBeenCalled();
   });
 
-  it('an unreadable primary membership writes no guess', async () => {
+  it('when it cannot be read whether the person is in the unit, no membership is written and the reason is reported', async () => {
     const ql = makeStore();
-    ql.find.mockRejectedValue(new Error('driver hiccup'));
-    ql.findOne = vi.fn(async (object: string) => (object === 'sys_business_unit' ? UNITS[0] : null));
+    const findOne = ql.findOne;
+    ql.findOne = vi.fn(async (object: string, query?: any) => {
+      if (object === 'sys_business_unit_member') throw new Error('driver hiccup');
+      return findOne(object, query);
+    });
     const { svc } = makeService({ ql });
-    await expect(svc.apply({ intent: UNIT_ONLY, userId: 'u', organizationId: 'org_1' })).rejects.toThrow('driver hiccup');
+    await expect(svc.apply({ intent: UNIT_ONLY, userId: 'u', organizationId: 'org_1' })).rejects.toThrow('unit membership: driver hiccup');
     expect(ql.insert).not.toHaveBeenCalled();
   });
 });
@@ -375,6 +375,7 @@ describe('assertIssuable — the unit belongs to the organization the invitation
         { id: 'bu_on', organization_id: 'org_1', active: 1 },
         { id: 'bu_off', organization_id: 'org_1', active: false },
         { id: 'bu_off_sql', organization_id: 'org_1', active: 0 },
+        { id: 'bu_off_text', organization_id: 'org_1', active: '0' },
       ],
     }) }).svc
       .assertIssuable({ intent: { businessUnitId, positions }, actorUserId: 'u_root', organizationId: 'org_1' })
@@ -399,6 +400,7 @@ describe('assertIssuable — the unit belongs to the organization the invitation
     expect(await issue('bu_on', positions)).toBe('issued');
     expect(await issue('bu_off', positions)).toEqual(['PERMISSION_DENIED', 403]);
     expect(await issue('bu_off_sql', positions)).toEqual(['PERMISSION_DENIED', 403]);
+    expect(await issue('bu_off_text', positions)).toEqual(['PERMISSION_DENIED', 403]);
   });
 });
 
