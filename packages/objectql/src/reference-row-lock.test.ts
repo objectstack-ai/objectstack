@@ -11,6 +11,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { ObjectQL } from './engine.js';
+import { runInSavepoint } from './open-transaction.js';
 
 type Row = Record<string, any>;
 
@@ -249,6 +250,36 @@ describe('[#44795] a save holds the records its links name', () => {
     expect(upToTheWrite()).toEqual(['begin', 'update offer in']);
     await engine.transaction((context: any) => engine.update('offer', { id: 'o1', price: 4 }, { context: { ...context, userId: 'u1' } } as any));
     expect(upToTheWrite().slice(0, 2)).toEqual(['begin', 'change basket ["b1"] in']);
+  });
+
+  it('a parent that the open transaction holds already is not asked for again; what a savepoint took is forgotten with it', async () => {
+    const { engine, driver } = await rig();
+    for (const id of ['b1', 'b2']) driver.of('basket').set(id, { id, total: 1 });
+    for (const [id, basket] of [['o1', 'b1'], ['o2', 'b1'], ['o3', 'b2'], ['o4', 'b2']]) driver.of('offer').set(id, { id, basket, price: 1, double: 2 });
+    // A handle that nests as knex's does: a savepoint is a handle of its own.
+    const handle = (): Row => ({ transaction: (body: (nested: Row) => Promise<unknown>) => body(handle()) });
+    driver.beginTransaction = async () => handle();
+    const price = (id: string, transaction?: unknown) => engine.update('offer', { id, price: 5 }, { context: { userId: 'u1', ...(transaction ? { transaction } : {}) } } as any);
+    const parents = () => (driver.calls.splice(0) as string[]).filter((call) => call.startsWith('change basket'));
+    await engine.transaction(async () => {
+      for (const id of ['o1', 'o2', 'o3', 'o1']) await price(id);
+      expect(parents()).toEqual(['change basket ["b1"] in', 'change basket ["b2"] in']);
+    });
+    // The next transaction holds nothing yet.
+    await engine.transaction(async ({ transaction }: any) => {
+      const undone = async (write: () => Promise<unknown>) => {
+        await expect(runInSavepoint(engine, async () => { await write(); throw new Error('undone'); })).rejects.toThrow('undone');
+      };
+      await undone(() => price('o1'));
+      expect(parents()).toEqual(['change basket ["b1"] in']);
+      // A hook in a savepoint may name the transaction around it: the lock goes with the savepoint all the
+      // same, so nothing is kept, and an update that locks its own row asks before it and at its write.
+      await undone(() => price('o3', transaction));
+      expect(parents()).toEqual(['change basket ["b2"] in', 'change basket ["b2"] in']);
+      await price('o2');
+      await price('o4');
+      expect(parents()).toEqual(['change basket ["b1"] in', 'change basket ["b2"] in']);
+    });
   });
 
   it('a readonly link that a hook sets is not held, also where the caller sent a value for it', async () => {

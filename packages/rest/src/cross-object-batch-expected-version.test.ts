@@ -382,7 +382,8 @@ describe('[#43202] the version phase locks every versioned row before it compare
     expect(inTransaction[0]!.where).toEqual({ id: { $in: ['inv-1'] } });
     expect([...(inTransaction[1]!.where as any).id.$in].sort()).toEqual(['line-0', 'line-1']);
     expect(inTransaction.filter((r) => r.lock && !r.hold)).toHaveLength(2);
-    expect(inTransaction.filter((r) => r.hold).map((r) => [r.object, r.hold])).toEqual([['ev_invoice', 'change'], ['ev_invoice', 'change']]);
+    // Two of the ops move the total of one invoice: it is held once.
+    expect(inTransaction.filter((r) => r.hold).map((r) => [r.object, r.hold])).toEqual([['ev_invoice', 'change']]);
     expect(new Set(inTransaction.map((r) => r.transaction)).size).toBe(1);
   });
 

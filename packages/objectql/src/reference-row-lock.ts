@@ -28,10 +28,10 @@
  * around it and the write where none is open: the hooks and the roll-up of a
  * parent run outside it, as before. The lock of a save (`keep`) asks only that
  * the record stays. Any number of saves hold it on one record, and an update of
- * that record goes on beside them. Inside an open transaction, each update of a
- * row that moves a total of its parent sends one statement more, to hold the
- * parent first: the lock the roll-up takes on it anyway, taken earlier. Here
- * too it is two for an update that locks its own row.
+ * that record goes on beside them. Inside an open transaction, the first update
+ * of a row that moves a total of its parent sends one statement more, to hold
+ * the parent first: the lock the roll-up takes on it anyway, taken earlier. The
+ * next one under the same parent sends none ({@link parentsHeldIn}).
  *
  * ## Where it holds nothing, and everything stays as it was
  *
@@ -153,7 +153,7 @@ export async function writeHoldingReferences<T>(
   if (named.length === 0 || (!isOpen(w.driverOptions) && !driverSupportsTransactions(w.driver))) return write(w.driverOptions);
   for (;;) {
     const answer = await inTransaction(w, async (options) => {
-      const gone = await holdAll(named, options);
+      const gone = await holdAll(w.engine, named, options);
       return gone.length > 0 ? { gone } : { result: await write(options) };
     });
     if (answer.gone === undefined) return answer.result;
@@ -195,7 +195,7 @@ export async function holdReferencesFirst(w: ReferencingWrite, check: () => Prom
       named = named.filter((one) => one.hold !== 'keep');
     }
   }
-  await holdAll(named, w.driverOptions);
+  await holdAll(w.engine, named, w.driverOptions);
 }
 
 type ReferenceCheck = (data: Row, storedRows: StoredReferenceRows, messages?: ValidationMessageContext) => Promise<void>;
@@ -303,12 +303,32 @@ function engineDriverOf(engine: ObjectQL, object: string): unknown {
   }
 }
 
+const parentsHeld = new WeakMap<object, Set<string>>();
+
+/**
+ * The parents `transaction` holds already (`change`): such a lock stays until
+ * the end, so it is asked for once. Not for `keep`: that read is also the check
+ * that the record is still there.
+ *
+ * A savepoint has a handle of its own, so what it took is forgotten when it is
+ * rolled back. A hook in one may still name the handle of the transaction around
+ * it. What that takes goes with the savepoint too, so nothing is kept then.
+ */
+function parentsHeldIn(engine: ObjectQL, transaction: unknown): Set<string> {
+  if (engine['txStore'].getStore()?.transaction !== transaction) return new Set();
+  const held = parentsHeld.get(transaction as object) ?? new Set();
+  parentsHeld.set(transaction as object, held);
+  return held;
+}
+
 /** Hold every named record, in the order of `named` and by id; answers the links of the write whose record is gone. */
-async function holdAll(named: readonly Named[], options: DriverOptions & { transaction: unknown }): Promise<NamedReference[]> {
+async function holdAll(engine: ObjectQL, named: readonly Named[], options: DriverOptions & { transaction: unknown }): Promise<NamedReference[]> {
   const gone: NamedReference[] = [];
+  const parents = parentsHeldIn(engine, options.transaction);
   for (const { object, hold, read, options: scope, references } of named) {
     const within = { ...scope, transaction: options.transaction } as DriverOptions;
     const ids = [...new Map(references.map((r) => [String(r.value), r.value])).entries()]
+      .filter(([id]) => hold !== 'change' || !parents.has(`${object} ${id}`))
       .sort(([a], [b]) => (a < b ? -1 : 1)).map(([, id]) => id);
     const found = new Set<string>();
     for (let i = 0; i < ids.length; i += ObjectQLStatics.REFERENCE_PROBE_BATCH) {
@@ -317,7 +337,10 @@ async function holdAll(named: readonly Named[], options: DriverOptions & { trans
       for (const row of rows ?? []) found.add(String(row.id));
     }
     // A parent that is gone rolls nothing up, which is the roll-up's to say.
-    if (hold === 'change') continue;
+    if (hold === 'change') {
+      for (const id of found) parents.add(`${object} ${id}`);
+      continue;
+    }
     for (const id of ids) {
       if (found.has(String(id))) continue;
       // The database may spell a key another way than the caller did (a UUID in

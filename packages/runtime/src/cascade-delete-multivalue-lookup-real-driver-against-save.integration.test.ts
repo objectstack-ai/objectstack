@@ -31,7 +31,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, runInSavepoint } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { Field, ObjectSchema } from '@objectstack/spec/data';
 
@@ -200,10 +200,11 @@ function declareCell(cell: DialectCell): void {
     /**
      * Start `first`, stop it at the driver's `method` on `object`, start
      * `second`, and let `first` go on once `second` has finished, or has not
-     * after a quarter of a second because it waits for `first`.
+     * after a quarter of a second because it waits for `first`. `skip`: how
+     * many calls of `method` go by before the one that stops.
      */
     async function meet(
-        at: { method: 'create' | 'bulkCreate' | 'update' | 'updateMany' | 'incrementById' | 'delete' | 'deleteMany'; object: string },
+        at: { method: 'create' | 'bulkCreate' | 'update' | 'updateMany' | 'incrementById' | 'delete' | 'deleteMany'; object: string; skip?: number },
         first: () => Promise<unknown>,
         second: () => Promise<unknown>,
     ): Promise<[PromiseSettledResult<unknown>, PromiseSettledResult<unknown>, { waited: boolean }]> {
@@ -213,8 +214,9 @@ function declareCell(cell: DialectCell): void {
         let release!: () => void;
         const released = new Promise<void>((resolve) => { release = resolve; });
         let used = false;
+        let skip = at.skip ?? 0;
         (driver as any)[at.method] = async function (this: unknown, object: string, ...rest: unknown[]) {
-            if (!used && object === at.object) { used = true; arrived(); await released; }
+            if (!used && object === at.object && skip-- <= 0) { used = true; arrived(); await released; }
             return original.call(this, object, ...rest);
         };
         try {
@@ -415,6 +417,23 @@ function declareCell(cell: DialectCell): void {
         // Stopped with the line written and the total not yet: the delete then waits for the header, not for the line.
         const [edit, removal] = await meet({ method: 'update', object: 'zs_header' },
             () => ql.transaction((ctx: any) => ql.update('zs_item', { id, qty: 5 }, { context: { ...ctx, userId: 'u1' } } as any)),
+            () => ql.delete('zs_header', { where: { id: header }, ...USER } as any));
+        expect([refusalOf(edit), refusalOf(removal)]).toEqual([null, null]);
+        expect(await stored('zs_item', {})).toHaveLength(0);
+    });
+
+    it('the same, after an edit of that line in a savepoint that was rolled back: its lock went with it', async () => {
+        const ql = await rig();
+        const header = await add(ql, 'zs_header', { name: 'h' });
+        const id = await add(ql, 'zs_item', { name: 'l', qty: 1, header });
+        const [edit, removal] = await meet({ method: 'update', object: 'zs_header', skip: 1 },
+            () => ql.transaction(async (ctx: any) => {
+                await expect(runInSavepoint(ql, async () => {
+                    await ql.update('zs_item', { id, qty: 3 }, USER as any);
+                    throw new Error('undone');
+                })).rejects.toThrow('undone');
+                await ql.update('zs_item', { id, qty: 5 }, { context: { ...ctx, userId: 'u1' } } as any);
+            }),
             () => ql.delete('zs_header', { where: { id: header }, ...USER } as any));
         expect([refusalOf(edit), refusalOf(removal)]).toEqual([null, null]);
         expect(await stored('zs_item', {})).toHaveLength(0);
