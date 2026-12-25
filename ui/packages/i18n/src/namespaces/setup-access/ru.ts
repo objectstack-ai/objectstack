@@ -738,7 +738,7 @@ const ru = {
           baseline: "«{{set}}», есть у всех участников", derived: "«{{set}}», даётся по статусу человека",
         },
         cell: {
-          allowRead: "просматривать", allowCreate: "создавать", allowEdit: "редактировать", allowDelete: "удалять", allowExport: "экспортировать",
+          allowRead: "просматривать", allowCreate: "создавать", allowEdit: "редактировать", allowDelete: "удалять", allowDeleteOwn: "удалять свои", allowExport: "экспортировать",
           allowTransfer: "менять владельца", allowRestoreOwnDeleted: "восстанавливать удалённое собой", manageRecycleBin: "управлять корзиной",
           viewAllRecords: "просматривать все записи", modifyAllRecords: "редактировать все записи", viewAllFields: "просматривать все поля", other: "использовать другие разрешения",
         },
@@ -985,7 +985,7 @@ const ru = {
         viewAllFields: "все поля «{{obj}}»",
         deleteTransfer: "удаление, управление корзиной или передачу в «{{obj}}»",
         export: "экспорт в «{{obj}}»", guestWildcard: "доступ ко всем объектам",
-        guestEdit: "редактирование в «{{obj}}»",
+        guestEdit: "редактирование в «{{obj}}»", guestDeleteOwn: "удаление своих записей в «{{obj}}»",
       },
       adj: {
         adjust: "Изменить", done: "Завершить изменение",

@@ -314,7 +314,7 @@ describe('the upgrade notices page in a language that is neither Chinese nor Eng
 const IMPACT = (() => {
   const given = { objects: [], fields: [], apps: [], systemPermissions: [] };
   const none = { ...given, records: [] };
-  const cells = ['allowRead', 'allowTransfer', 'allowRestoreOwnDeleted', 'manageRecycleBin', 'viewAllRecords', 'modifyAllRecords', 'viewAllFields'];
+  const cells = ['allowRead', 'allowDeleteOwn', 'allowTransfer', 'allowRestoreOwnDeleted', 'manageRecycleBin', 'viewAllRecords', 'modifyAllRecords', 'viewAllFields'];
   const rules = (...objects: string[]) => objects.map((object) => ({ object, permissionSets: ['S1'] }));
   const lost = { ...none, objects: [{ object: 'o1', cells }], fields: [{ field: 'o1.f1', cells: ['readable', 'editable'] }], apps: [{ app: 'A1', from: 'visible', to: null }], systemPermissions: ['c1', 'c2'], recordRules: rules('*', 'sys_a', 'sys_b') };
   const gained = { ...none, objects: [{ object: 'o2', cells: ['allowCreate', 'allowEdit', 'allowDelete', 'allowExport'] }], fields: [{ field: 'o1.f2', cells: ['readable'], overriding: ['S2'] }], records: [{ object: 'o1', from: 'private', to: 'public' }], recordRules: rules('o3') };

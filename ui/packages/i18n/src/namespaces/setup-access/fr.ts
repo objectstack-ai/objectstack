@@ -717,7 +717,7 @@ const fr = {
           baseline: "« {{set}} », que tous les membres ont", derived: "« {{set}} », que son statut lui donne",
         },
         cell: {
-          allowRead: "consulter", allowCreate: "créer", allowEdit: "modifier", allowDelete: "supprimer", allowExport: "exporter",
+          allowRead: "consulter", allowCreate: "créer", allowEdit: "modifier", allowDelete: "supprimer", allowDeleteOwn: "supprimer ses propres enregistrements", allowExport: "exporter",
           allowTransfer: "changer le propriétaire", allowRestoreOwnDeleted: "restaurer ses propres suppressions", manageRecycleBin: "gérer la corbeille",
           viewAllRecords: "consulter tous les enregistrements", modifyAllRecords: "modifier tous les enregistrements", viewAllFields: "consulter tous les champs", other: "utiliser d’autres autorisations",
         },
@@ -959,7 +959,7 @@ const fr = {
         viewAllFields: "tous les champs de « {{obj}} »",
         deleteTransfer: "supprimer, gérer la corbeille ou transférer sur « {{obj}} »",
         export: "exporter sur « {{obj}} »", guestWildcard: "accès à tous les objets",
-        guestEdit: "modifier sur « {{obj}} »",
+        guestEdit: "modifier sur « {{obj}} »", guestDeleteOwn: "supprimer ses propres enregistrements sur « {{obj}} »",
       },
       adj: {
         adjust: "Ajuster", done: "Terminer l’ajustement",

@@ -22,7 +22,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 // The source under test reaches these through dynamic imports: their first load is paid at collection.
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@objectstack/spec/identity';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -189,5 +191,14 @@ describe('Assigned Users does not take the grid’s height (objectstack#26885)',
     expect(table.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Control: the panel is the Setup scope's — the stub really mounted in it.
     expect(within(panel).getByTestId('assigned-users-stub')).toBeTruthy();
+  });
+});
+
+describe('a grant the matrix draws no column for', () => {
+  it('`allowDeleteOwn` is saved as it was stored when another box of its row changes', async () => {
+    const server = await renderSet({ crm_case: { allowRead: true, allowDeleteOwn: true, allowRestoreOwnDeleted: true } });
+    fireEvent.click(screen.getByLabelText('crm_case Export records'));
+    const payload = await save(server);
+    expect(payload.objects.crm_case).toEqual({ allowRead: true, allowDeleteOwn: true, allowRestoreOwnDeleted: true, allowExport: true });
   });
 });

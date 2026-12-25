@@ -717,7 +717,7 @@ const es = {
           baseline: "«{{set}}» de todos los miembros", derived: "«{{set}}», que le corresponde por su condición en el sistema",
         },
         cell: {
-          allowRead: "ver", allowCreate: "crear", allowEdit: "editar", allowDelete: "eliminar", allowExport: "exportar",
+          allowRead: "ver", allowCreate: "crear", allowEdit: "editar", allowDelete: "eliminar", allowDeleteOwn: "eliminar lo propio", allowExport: "exportar",
           allowTransfer: "cambiar el propietario", allowRestoreOwnDeleted: "restaurar lo que eliminó", manageRecycleBin: "administrar la papelera",
           viewAllRecords: "ver todos los registros", modifyAllRecords: "editar todos los registros", viewAllFields: "ver todos los campos", other: "usar otros permisos",
         },
@@ -958,7 +958,7 @@ const es = {
         viewAllFields: "todos los campos de «{{obj}}»",
         deleteTransfer: "eliminar, administrar la papelera o transferir en «{{obj}}»",
         export: "exportar en «{{obj}}»", guestWildcard: "acceso a todos los objetos",
-        guestEdit: "editar en «{{obj}}»",
+        guestEdit: "editar en «{{obj}}»", guestDeleteOwn: "eliminar lo propio en «{{obj}}»",
       },
       adj: {
         adjust: "Ajustar", done: "Terminar el ajuste",
