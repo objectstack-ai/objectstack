@@ -62,6 +62,7 @@ import {
 } from '@object-ui/components';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { actionErrorDetail } from '@object-ui/core';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter } from '@object-ui/react';
 import { toast } from 'sonner';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
@@ -84,6 +85,7 @@ import { adjustmentOf, sourceOf } from '../positions/positionsModel.js';
 import { sentenceGap, usePositionsCopy } from '../positions/positionsCopy.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { showRefusal } from '../positions/ConfirmWriteDialog.js';
+import { SetupAccessFrame } from '../positions/setupAccessWords.js';
 import { useAccessOverviewCopy } from './accessOverviewCopy.js';
 import { UpgradeNoticeLink } from '../upgradeNotices/UpgradeNoticeBanner.js';
 import { useUpgradeFindings } from '../upgradeNotices/useUpgradeFindings.js';
@@ -166,7 +168,16 @@ export function positionWhatPath(position: string): string {
   return `${ACCESS_DIRECTORY_PATH}/${SETUP_POSITIONS_TYPE}/${encodeURIComponent(position)}/what`;
 }
 
+/** The page, once the words of the console's language are here. */
 export function AccessOverviewPage(): React.ReactElement {
+  return (
+    <SetupAccessFrame>
+      <AccessOverviewGate />
+    </SetupAccessFrame>
+  );
+}
+
+function AccessOverviewGate(): React.ReactElement {
   const { c } = useAccessOverviewCopy();
   const { systemPermissions } = usePermissions();
   if (!holdsAccessDirectoryCapability(systemPermissions)) {
@@ -183,6 +194,7 @@ export function AccessOverviewPage(): React.ReactElement {
 
 function AccessOverview(): React.ReactElement {
   const { c } = useAccessOverviewCopy();
+  const { t } = useObjectTranslation();
   const adapter = useAdapter() as ObjectStackAdapter | null;
   const canWrite = useCanAuthorMetadata();
   const positionsData = useSetupPositions({ canWrite: false });
@@ -365,7 +377,7 @@ function AccessOverview(): React.ReactElement {
 
   let body: React.ReactNode;
   if (!adapter || read.state === 'loading') {
-    body = <Skeleton className="h-40 w-full" data-testid="access-overview-loading" aria-label={c('loading')} />;
+    body = <Skeleton className="h-40 w-full" data-testid="access-overview-loading" aria-label={t('common.loading')} />;
   } else if (read.state === 'unserved') {
     body = <p className="text-sm text-muted-foreground" data-testid="access-overview-unserved">{c('unserved')}</p>;
   } else if (read.state === 'failed') {
@@ -373,7 +385,7 @@ function AccessOverview(): React.ReactElement {
       <div className="space-y-2" data-testid="access-overview-failed">
         <p className="text-sm text-destructive">{c('failed', { reason: read.message })}</p>
         <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
-          {c('retry')}
+          {positionsC('list.retry')}
         </Button>
       </div>
     );
@@ -454,12 +466,12 @@ function AccessOverview(): React.ReactElement {
                     onClick={() => setSystemOpen((v) => !v)}
                     data-testid="access-overview-system-toggle"
                   >
-                    {systemOpen ? '▾' : '▸'} {c('system.more', { n: folded.length })}
+                    <span className="inline-block rtl:-scale-x-100">{systemOpen ? '▾' : '▸'}</span> {c('system.more', { count: folded.length })}
                   </button>
                   {systemOpen ? (
                     <div className="mt-1 space-y-1" data-testid="access-overview-system-list">
                       <p className="text-xs text-muted-foreground">{c('system.hint')}</p>
-                      <p className="text-xs text-muted-foreground">{folded.map((r) => r.label).join('、')}</p>
+                      <p className="text-xs text-muted-foreground">{folded.map((r) => r.label).join(c('list.sep'))}</p>
                     </div>
                   ) : null}
                 </td>
@@ -478,11 +490,10 @@ function AccessOverview(): React.ReactElement {
   const optionLabel = (p: (typeof positionOptions)[number]): string => {
     const label = positionLabelOf(p);
     const n = holderCountOf(p.name);
-    if ((labelCounts.get(label) ?? 0) > 1) {
-      const source = sourceLabel(sourceOf(p, positionsData.packages, { position: true }), positionsC);
-      return n === null ? c('byPosition.source', { position: label, source }) : c('byPosition.optionSource', { position: label, source, n });
-    }
-    return n === null ? label : c('byPosition.option', { position: label, n });
+    const name = (labelCounts.get(label) ?? 0) > 1
+      ? c('object.source', { object: label, source: sourceLabel(sourceOf(p, positionsData.packages, { position: true }), positionsC) })
+      : label;
+    return n === null ? name : `${name} · ${c('people', { count: n })}`;
   };
   // objectstack#41687 — the picker groups as the table classifies: the apps,
   // then the platform objects the table shows, then the ones it folds, last.
@@ -526,12 +537,12 @@ function AccessOverview(): React.ReactElement {
         ) : null}
         <div className="flex flex-wrap items-start gap-2">
           {renderSidebarExpand ? <div className="shrink-0">{renderSidebarExpand()}</div> : null}
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-56">
             <h1 className="text-lg font-semibold">{c('title')}</h1>
             <p className="text-sm text-muted-foreground">{c('subtitle')}</p>
           </div>
           <Button variant="outline" size="sm" onClick={() => setExplainOpen(true)} data-testid="access-overview-explain">
-            {c('explain')}
+            {c('explain.title')}
           </Button>
           <HeaderAssistantGroup className="flex h-9 shrink-0 items-center" />
         </div>
@@ -652,7 +663,7 @@ function WhoCell({
             {positionLabel(position)}
             {adjusted(position) ? (
               <span className="ms-1 [unicode-bidi:isolate] text-violet-700 dark:text-violet-300" data-testid="access-overview-chip-adjusted">
-                {c('chip.adjusted')}
+                {c('adjusted')}
               </span>
             ) : null}
             {n !== null ? <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">{n}</span> : null}
@@ -661,7 +672,7 @@ function WhoCell({
       })}
       {row.exceptionHolderCount ? (
         <span className="text-xs text-muted-foreground" data-testid="access-overview-exceptions">
-          {c('exceptions', { n: row.exceptionHolderCount })}
+          {c('exceptions.some', { n: row.exceptionHolderCount })}
         </span>
       ) : null}
     </div>
@@ -742,7 +753,7 @@ function DefaultCell({
             className="border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-300"
             data-testid="access-overview-owd-adjusted"
           >
-            {c('owd.adjusted')}
+            {c('adjusted')}
           </Badge>
         ) : null}
         {canChange && entry?.adjustable ? (
@@ -884,7 +895,7 @@ export function DefaultVisibilityDialog({
           body.current?.querySelector('input')?.focus();
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('owd.dialog.title', { object: objectLabel })}</DialogTitle>
           <DialogDescription>{c('owd.dialog.intro')}</DialogDescription>
         </DialogHeader>
@@ -948,7 +959,7 @@ export function DefaultVisibilityDialog({
                   .join(sentenceGap(locale))}
               </p>
               {details.length > 0 ? (
-                <p>{c(widensCurrent ? 'owd.change.detailsWiden' : 'owd.change.detailsTighten', { details: details.join(c('explain.list')), object: objectLabel })}</p>
+                <p>{c(widensCurrent ? 'owd.change.detailsWiden' : 'owd.change.detailsTighten', { details: details.join(c('list.sep')), object: objectLabel })}</p>
               ) : null}
               {sentences.includes('owd.change.external') ? <p>{c('owd.change.external')}</p> : null}
             </div>

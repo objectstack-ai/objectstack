@@ -78,6 +78,7 @@ const TWO_LANGUAGES: Record<SetupAccessGroup, { en: Record<string, string>; zh: 
   members: flatGroup('members'),
   directory: flatGroup('directory'),
   upgradeNotices: flatGroup('upgradeNotices'),
+  accessOverview: flatGroup('accessOverview'),
 };
 
 /** A group's words for a two-language surface: Chinese for a Chinese locale, English otherwise. */
@@ -126,15 +127,14 @@ export function useSetupAccessWords<G extends SetupAccessGroup>(group: G): { loc
   const framed = React.useContext(FramedContext);
   const { t, language } = useObjectTranslation();
   const designerLocale = useMetadataLocale();
-  // Under a frame the namespace's probe key is there. With no i18next instance it reads as itself.
-  if (framed && t('setupAccess.positions.list.title') !== SETUP_ACCESS_NAMESPACE_PROBE_KEY) {
-    return {
-      locale: language,
-      say: (key, values) => {
-        const path = `setupAccess.${group}.${key}`;
-        return t(path, isRTL(language) && !STORED_AS_A_NAME.has(`${group}.${key}`) ? isolated(values) : values);
-      },
-    };
-  }
-  return { locale: designerLocale, say: twoLanguageSay(group, designerLocale) };
+  // One identity for as long as the words are the same: a page keys its memos on the formatter.
+  return React.useMemo(() => {
+    // Under a frame the namespace's probe key is there. With no i18next instance it reads as itself.
+    if (!framed || t('setupAccess.positions.list.title') === SETUP_ACCESS_NAMESPACE_PROBE_KEY) {
+      return { locale: designerLocale, say: twoLanguageSay(group, designerLocale) };
+    }
+    const say: SetupAccessSay<G> = (key, values) =>
+      t(`setupAccess.${group}.${key}`, isRTL(language) && !STORED_AS_A_NAME.has(`${group}.${key}`) ? isolated(values) : values);
+    return { locale: language, say };
+  }, [framed, t, language, designerLocale, group]);
 }
