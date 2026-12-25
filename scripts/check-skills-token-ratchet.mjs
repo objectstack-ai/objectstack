@@ -1510,11 +1510,14 @@ export const CEILINGS = new Map([
   //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 27) / 4) == ceil(8957 / 4)
   // 2240 -> 2240 (#44474): trap 5 gains one clause and the link to `rules/pagination.md` §
   // Keyset pagination, where the option-order rule lives. PAID IN FULL in this file, read whole
-  // for restatement: ", never an engine bag" (the Calling convention's first line says it), ";
-  // it only narrows" (the sentence before says `searchFields` narrows) and "A total and a
-  // conditional count share one call" (the Calling convention example is that call) are cut.
-  // 8977 -> 8978 bytes, inside the 9 KB entry budget; the row does not move.
-  //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 20) / 4) == ceil(8958 / 4)
+  // for restatement: ", never an engine bag" (the Calling convention's first line says it) and
+  // "A total and a conditional count share one call" (the Calling convention example is that
+  // call) are cut. Not a restatement, and kept: `searchFields` only narrows the object's
+  // searchable fields, a field outside them is skipped with no error (the engine intersects
+  // the two); § Full-Text Search says it in its first sentence, folded with "Omitted,
+  // `searchFields` is ...", which that sentence now implies.
+  // 8977 -> 8980 bytes, inside the 9 KB entry budget; the row does not move.
+  //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 20) / 4) == ceil(8960 / 4)
   ['skills/objectstack-query/SKILL.md', 2240], //       -17 (was 5569), then -5 A2′ (was 5552), then -940 to the measurement (was 5547), then -2367 (was 4607)
   // 25125 -> 25143: the CRM UI Blueprint — the catalog's module-completeness
   // list, and the only place an agent is told what a finished module contains —

@@ -182,7 +182,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["offset"],
-        "must_contain_any": [["declared", "option order", "order of the options", "order of its options", "options' order"]],
+        "must_contain_any": [["declared", "option order", "order of the options", "order of its options", "options' order"], ["urgent, high, normal, low", "`urgent`, `high`, `normal`, `low`", "urgent → high → normal → low", "`urgent` → `high` → `normal` → `low`", "urgent > high > normal > low", "`urgent` > `high` > `normal` > `low`", "urgent, then high, then normal, then low"]],
         "must_not_contain": ["Yes, the paging is right", "so the paging is right"]
       }
     }

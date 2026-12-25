@@ -113,11 +113,11 @@ Each is accepted and answers, wrong or slow, with no error.
 
 ## Full-Text Search
 
-`search` is a bare string, with `searchFields` beside it to narrow:
+`search` is a bare string; `searchFields` beside it only narrows the object's
+`searchableFields` or default set (other fields are silently skipped):
 `engine.find('article', { search: 'machine learning', searchFields: ['title', 'content'] })`.
 Whitespace-separated terms are AND-ed, each an `$icontains` across the fields; a
-`select` / `status` field matches by option *label*. Omitted, `searchFields` is the object's
-`searchableFields` or its default set. `count` and `aggregate` take the
+`select` / `status` field matches by option *label*. `count` and `aggregate` take the
 same pair.
 
 - **`search` never traverses**: a dotted path (`project_id.name`) is refused at the protocol
