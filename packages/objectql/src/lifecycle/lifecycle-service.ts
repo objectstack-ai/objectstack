@@ -7,6 +7,7 @@ import { redactPropagatedDriverFault } from '@objectstack/types';
 import { parseLifecycleDuration } from './duration.js';
 import { takesSignedExpiry, type SignedExpiryRegistryLike } from './signed-expiry-scope.js';
 import { isFederatedUnprovisionedInjectedColumn } from '../federated-object.js';
+import { EXPIRED_ROW_DELETE } from '../hook-stored-row.js';
 import type {
   DanglingReferenceAuditOptions,
   DanglingReferenceReport,
@@ -45,11 +46,13 @@ import type {
  *     takes it as autovacuum debt.
  *
  *     Stated plainly because it is the cost of that bound: a reap now fires one
- *     afterDelete hook PER REAPED ROW, not one per object per sweep. That is
- *     free for today's population — every lifecycle-declaring platform object
- *     is in the audit writer's SKIP_OBJECTS (telemetry/transient plumbing), so
- *     it produces no audit rows either way, and `sys_file`, the one that is
- *     audited, already reaped per id because it carries reap guards.
+ *     afterDelete hook PER REAPED ROW, not one per object per sweep.
+ *   - [§3.3] The sweep's own deletes are neither audited nor activity-logged,
+ *     whoever declared the object: every delete here carries
+ *     {@link EXPIRED_ROW_DELETE}, and the audit writer leaves such a row out. A
+ *     new delete on this path carries it too. What the engine removes or clears
+ *     WITH an expired record (a cascade, a lookup set to null) did not expire
+ *     itself, and stays audited.
  *   - A sweep failure is logged and isolated; it never throws into the
  *     scheduler and never blocks other objects' policies. [#12853] One
  *     deliberate exception to the second half: a governance snapshot that
@@ -1842,7 +1845,7 @@ export class LifecycleService {
       }
       if (typeof engine.find !== 'function') {
         if (guards.length > 0) return false; // a guarded object is never blind-deleted
-        await engine.delete(object, { where: { id: { $in: batch } }, multi: true, context: { ...SYSTEM_CTX } });
+        await engine.delete(object, { where: { id: { $in: batch } }, multi: true, context: { ...SYSTEM_CTX }, ...EXPIRED_ROW_DELETE });
         continue;
       }
       const rows = await engine.find(object, { where: { id: { $in: batch } }, limit: batch.length, context: { ...SYSTEM_CTX } });
@@ -1852,7 +1855,7 @@ export class LifecycleService {
         confirmed = confirmed.filter((row) => kept.has(idKey(row.id)!));
       }
       for (const row of confirmed) {
-        await engine.delete(object, { where: { id: row.id }, multi: true, context: { ...SYSTEM_CTX } });
+        await engine.delete(object, { where: { id: row.id }, multi: true, context: { ...SYSTEM_CTX }, ...EXPIRED_ROW_DELETE });
       }
       if (confirmed.length < (rows ?? []).length) return false;
     }
@@ -2352,7 +2355,7 @@ export class LifecycleService {
     const reapWhere = async (where: Record<string, unknown>): Promise<number | undefined> =>
       canReadRows
         ? this.batchedReap(engine, object, guards, where)
-        : countDeleted(await engine.delete(object, { where, multi: true, context: { ...SYSTEM_CTX } }));
+        : countDeleted(await engine.delete(object, { where, multi: true, context: { ...SYSTEM_CTX }, ...EXPIRED_ROW_DELETE }));
 
     if (partition === null) {
       accumulate(await reapWhere({ [field]: { $lt: cutoff }, ...scope }));
@@ -2462,6 +2465,7 @@ export class LifecycleService {
           where: { id: row.id },
           multi: true,
           context: { ...SYSTEM_CTX },
+          ...EXPIRED_ROW_DELETE,
         });
       }
       total += confirmed.length;

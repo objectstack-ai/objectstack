@@ -55,6 +55,29 @@ import type { StoredHookRow } from '@objectstack/core';
 export { storedHookRow } from '@objectstack/core';
 export type { StoredHookRow } from '@objectstack/core';
 
+const EXPIRED_MARK: unique symbol = Symbol('objectql.expiredRowDelete');
+
+/**
+ * [ADR-0057 §3.3] The lifecycle service's mark on a delete it issues because a
+ * record's declared time is over: spread into that delete's options. It is kept
+ * with the row and answered as {@link StoredHookRow.expired}, which the audit
+ * writer reads.
+ *
+ * On the options, never on the context: a cascade hands its context to the
+ * deletes it issues and a hook's `ctx.api` inherits it, while the options are
+ * this one call's. So what goes with an expired record is recorded as ever.
+ * Its key is a symbol of this module, so no options a door, a body or an app
+ * builds carry it. ⛔ Not re-exported by `index.ts` or `core.ts`.
+ */
+export const EXPIRED_ROW_DELETE = Object.freeze({ [EXPIRED_MARK]: true });
+
+/** The mark as the delete behind an `afterDelete` context carries it. Read before the first handler of that phase runs. */
+function expiredMark(event: string, context: HookContext): { expired?: true } {
+  if (event !== 'afterDelete') return {};
+  const options = (context.input as { options?: { [EXPIRED_MARK]?: unknown } } | undefined)?.options;
+  return options?.[EXPIRED_MARK] === true ? { expired: true } : {};
+}
+
 const BEFORE_WITH_PRE_IMAGE: ReadonlySet<string> = new Set(['beforeUpdate', 'beforeDelete']);
 const AFTER_WITH_PRE_IMAGE: ReadonlySet<string> = new Set(['afterUpdate', 'afterDelete']);
 
@@ -164,6 +187,7 @@ export function keepStoredHookRow(event: string, context: HookContext): void {
     previous: carried ? preImages.get(context) : hasPreImage ? copyRow(previous) : undefined,
     handed: result,
     ahead: false,
+    ...expiredMark(event, context),
   });
   if (carried) preImages.delete(context);
 }
@@ -210,12 +234,12 @@ export function keepPredicateRow(
       result[key] = kind ? temporalStorageForm(value, kind) : value;
     }
   }
-  kept.set(afterContext, { result, previous, handed: afterContext.result, ahead: true });
+  kept.set(afterContext, { result, previous, handed: afterContext.result, ahead: true, ...expiredMark(afterContext.event, afterContext) });
 }
 
 addStoredHookRowLookup((context) => {
   const row = kept.get(context);
-  return row && { result: copyRow(row.result), previous: copyRow(row.previous) };
+  return row && { result: copyRow(row.result), previous: copyRow(row.previous), ...(row.expired ? { expired: true as const } : {}) };
 });
 
 /**
