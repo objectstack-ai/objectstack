@@ -109,7 +109,7 @@ import {
 } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
-import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices, type RelatedColumnFace } from '@object-ui/plugin-grid';
+import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices, type ObjectGridComponentProps, type RelatedColumnFace } from '@object-ui/plugin-grid';
 import { useGroupedGridLoad, type GroupedGridHostedFetch } from './groupedGridLoad';
 
 /**
@@ -4252,6 +4252,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // grid's own answer, told through `hostedFetch` below, is what the empty
   // state, the error panel and the busy marks here are drawn from.
   const groupedGridLoad = useGroupedGridLoad(gridOwnsGroupedFetch, () => setLoading(true));
+  // objectstack#44673 — the grid's bulk action dialog is open. A panel drawn in
+  // the grid's place keeps the grid beside it, drawing that dialog alone, so
+  // the run's result stays until the person closes it.
+  const [bulkDialogOpen, setBulkDialogOpen] = React.useState(false);
   // A read is in flight for what this list shows, whichever side sent it.
   const listBusy = loading || groupedGridLoad.busy;
 
@@ -8475,6 +8479,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     [displayOffered],
   );
 
+  // What stands in the view's place: the load error, the loading face or the
+  // empty state, first match wins.
+  const drawsLoadError = !!loadError && data.length === 0;
+  const drawsLoading = loading && data.length === 0 && !calendarWindowed;
+  const drawsEmptyState = gridOwnsGroupedFetch
+    // objectstack#42687 — this component holds no rows of a grouped grid:
+    // the list is empty when the grid says its query matched nothing.
+    ? groupedGridLoad.empty
+    : !loading && data.length === 0 && (currentView === 'grid' || currentView === 'gallery' || currentView === 'tree');
+  const drawsPanel = groupingNeedsHeaderQuery || drawsLoadError || drawsLoading || drawsEmptyState;
+
   return (
     <OwnWritesContext.Provider value={ownWrites}>
     <OpenRowEditsContext.Provider value={rowEdits}>
@@ -9372,7 +9387,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             title={t('list.loadErrorTitle')}
             message={t('grid.grouping.needsHeaderQuery')}
           />
-        ) : loadError && data.length === 0 ? (
+        ) : drawsLoadError ? (
           <DataErrorState
             // This panel IS the load failure, and since objectui#7143 it is
             // rendered by the component named for that — `DataErrorState` —
@@ -9454,7 +9469,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               </Button>
             )}
           </DataErrorState>
-        ) : loading && data.length === 0 && !calendarWindowed ? (
+        ) : drawsLoading ? (
           // [objectui#12081] Not over a windowed calendar: the calendar holds
           // the date it shows, and this panel would unmount it, so a refetch
           // after moving to an empty month would reopen it on today. It draws
@@ -9462,11 +9477,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // objectstack#39927 — the first load in the grid draws the route
           // skeleton's table rows in place; see `ListLoadingState`.
           <ListLoadingState firstLoad={firstLoad} view={currentView} label={t('list.loading')} />
-        ) : (gridOwnsGroupedFetch
-          // objectstack#42687 — this component holds no rows of a grouped grid:
-          // the list is empty when the grid says its query matched nothing.
-          ? groupedGridLoad.empty
-          : !loading && data.length === 0 && (currentView === 'grid' || currentView === 'gallery' || currentView === 'tree')) ? (
+        ) : drawsEmptyState ? (
           // objectui#12217 — the gallery draws the grid's empty state, through
           // the one shared component: the authored `emptyState`, resolved
           // against the display locale, otherwise the localized `list.*` copy.
@@ -9546,7 +9557,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             t={t}
             displayLocale={displayLocale}
           />
-        ) : compactPosture ? (
+        ) : null}
+        {/* objectstack#44673 — the view, unless a panel stands in its place. A
+            grid whose bulk action dialog is open stays beside the panel. */}
+        {drawsPanel && !bulkDialogOpen ? null : compactPosture ? (
           // objectui#12703 — the compact posture's rows, in place of the grid:
           // no row-number column, no header row, no pager.
           <ListViewCompactRows
@@ -9631,7 +9645,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                     reloadKey: `${refreshKey}:${String(schema.refreshTrigger ?? '')}`,
                     onLoadChange: (load) => {
                       groupedGridLoad.report(load.status);
-                      if (load.status === 'failed') showLoadFailure(load.error);
+                      // A grid kept beside the panel (objectstack#44673) tells
+                      // its failure after every render: it is shown once, and
+                      // goes when the grid has an answer.
+                      if (load.status === 'failed') {
+                        if (!loadError) showLoadFailure(load.error);
+                      } else if (loadError && (load.status === 'ready' || load.status === 'empty')) {
+                        setLoadError(null);
+                      }
                     },
                   } satisfies GroupedGridHostedFetch,
                 }
@@ -9664,6 +9685,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               // objectstack#36370 — the lane header's 「⋯」 and 「+」, on the
               // board's host channel (a React prop, never a node key).
               ? { laneMenu: boardLaneMenu }
+              : {})}
+            {...(viewComponentSchema.type === 'object-grid'
+              // objectstack#44673 — on the grid's host channel (a React prop,
+              // never a node key).
+              ? { bulkDialogHost: { onOpenChange: setBulkDialogOpen, dialogOnly: drawsPanel } satisfies ObjectGridComponentProps['bulkDialogHost'] }
               : {})}
             {...(viewComponentSchema.type === 'object-grid' && rowAdornment
               // objectui#13330 — the host's node beside each row's title, on

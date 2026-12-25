@@ -7,8 +7,12 @@ import { F } from '@objectstack/spec/shared';
  * sys_business_unit_member — User ↔ Business Unit Assignment
  *
  * Many-to-many between `sys_user` and `sys_business_unit`. A user can belong
- * to multiple business units (matrix orgs) but exactly one is marked
- * `is_primary` to drive the default reporting view.
+ * to multiple business units (matrix orgs), and at most one per organization is
+ * marked `is_primary`: the person's own department.
+ *
+ * The write rules (one primary per person, no placement in a unit that is
+ * switched off, no end before the start) are plugin-sharing's
+ * `business-unit-member-write-rules.ts`, the package that registers this object.
  *
  * Effective-dated so that historical reports & audits can reconstruct
  * who reported to which unit at any point in time.
@@ -92,11 +96,13 @@ export const SysBusinessUnitMember = ObjectSchema.create({
       },
     ),
 
+    // No `defaultValue`: whether a new membership is the primary one depends on
+    // the person's other memberships, so the write rules answer it. A default of `true`
+    // stored the second department of a person as a second primary one.
     is_primary: Field.boolean({
       label: 'Primary Assignment',
       required: false,
-      defaultValue: true,
-      description: 'When the user is in multiple business units, this marks the canonical one for reporting.',
+      description: 'The person\'s main business unit; a person has at most one in each organization. The first business unit a person joins there is the main one. Turning it on here turns it off on their other business units in that organization.',
       group: 'Assignment',
     }),
 

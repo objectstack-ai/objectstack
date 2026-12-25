@@ -575,6 +575,13 @@ field type, a required field, validation rules, and new labels of the shipped fi
   or because its relationship field does not refer to one record of this object, is refused the same way, and
   so is one that is `unique`: each write of a child record would fail.
 
+Who can fill the fields in is decided [as for a developer's field](#fields-on-users-and-organizations):
+each person can edit the field on their own record, and platform administrators on everyone's,
+until a permission set locks it. The set that locks the field and the set that keeps it can be
+saved into the same package. A set marked `isDefault: true` does nothing until an administrator
+accepts it under **Setup → Positions → Everyone**. The administrators' bulk import of users takes
+the fields as columns.
+
 The package's export carries the fields to another environment, with the permission sets and
 views that name them.
 

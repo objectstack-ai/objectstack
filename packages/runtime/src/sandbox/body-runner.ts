@@ -22,8 +22,9 @@
  *      proxy bound to the current organization/user.
  *   3. `ScriptRunner.runScript` evaluates the body inside QuickJS with
  *      the declared capabilities + timeout.
- *   4. After settle, we write back two kinds of mutations to the host
- *      `ctx.input`:
+ *   4. After settle, we write the body's change to `ctx.result` back to the
+ *      host context on an `after*` event (`hook-result-carry.ts`), and two
+ *      kinds of mutations to the host `ctx.input`:
  *      a. `result.mutatedInput` — a snapshot of `ctx.input` taken inside
  *         the VM, used to propagate direct property writes such as
  *         `ctx.input.account_number = 'ABC'`.
@@ -35,6 +36,9 @@
  *      keys the VM deleted are diffed out of the entry snapshot and
  *      deleted on the host separately (#12277) — see
  *      {@link applyMutationsToInput}.
+ *      Once a body has run out of time, nothing it does counts: a run its hook
+ *      no longer waits for writes back neither, and one not started yet is not
+ *      started.
  *
  * The ACTION path deliberately has no step 4: its output is the script's
  * return value, and its write channel is `ctx.api.object(...)`. In particular
@@ -94,6 +98,8 @@ import {
 } from './hook-refusal-catalogue.js';
 import { bodyErrorPositionFields } from './body-error-position.js';
 import { isRelayedSandboxRefusal } from './quickjs-runner.js';
+import { isHookResultNotCarried } from './hook-result-carry.js';
+import { sayWriteIsStored } from './hook-result-stored.js';
 import { buildActionTextSurface, buildHookTextSurface, mayOpenTransaction } from './hook-text.js';
 import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors.js';
 import { jobExecutionContext } from '../job-execution-context.js';
@@ -471,6 +477,21 @@ function executionContextFromHook(engineCtx: any): any {
 }
 
 /**
+ * The mark on the error a hook's run ends with when its change to `ctx.result`
+ * cannot be carried back, holding the hook context of that run. Read by
+ * `wrapDeclarativeHook` (`packages/objectql/src/hook-wrappers.ts`), which spells
+ * the same registered symbol.
+ */
+const HOOK_RESULT_NOT_CARRIED = Symbol.for('objectstack.hookResultNotCarried');
+
+/**
+ * Where `wrapDeclarativeHook` puts, for the synchronous start of a run, the
+ * object that says whether the hook still waits for it (`{ over }`; same file,
+ * same registered symbol). Absent for a hook with no `timeoutMs` of its own.
+ */
+const HOOK_RUN_WAIT = Symbol.for('objectstack.hookRunWait');
+
+/**
  * [#44366] The zone every body reads as `ctx.timezone`: the effective time zone
  * of the organization it runs for, always a name (`UTC` when nobody set one).
  *
@@ -655,12 +676,15 @@ export function hookBodyRunnerFactory(
       );
     }
 
+    let toldUnusedResultChange = false;
+
     return async function boundBodyHandler(engineCtx: any): Promise<void> {
       // [#21520] The dispatch-side half of the binding refusal above: whatever
       // admitted this event (a wildcard, a global registration), a body does not
       // run on a stored-metadata table's event, so it never receives that row
       // as its input or writes it back.
       if (typeof engineCtx?.object === 'string' && isStoredMetadataBodyObject(engineCtx.object)) return;
+      const wait = engineCtx?.[HOOK_RUN_WAIT] as { readonly over: boolean } | undefined;
       const text = buildHookTextSurface(hook, engineCtx, {
         i18n: opts.i18n, getService: opts.getService, logger: opts.logger,
         readLanguageFirst: readsLanguageFirst(body) && !firesOnPlatformRead(engineCtx),
@@ -679,12 +703,21 @@ export function hookBodyRunnerFactory(
         hookDoorCaller(engineCtx, hook.name, opts.logger),
         engineCtx?.transaction,
       );
+      // On an `after*` event the body's change to `ctx.result` is carried back,
+      // as an in-process handler's change reaches the engine. An `async` hook
+      // runs beside the answer, so its change has nothing left to reach: it is
+      // only detected, and said once. On a `before*` event there is no result
+      // yet, and the engine sets its own over whatever a handler assigned.
+      const isAfterEvent = typeof engineCtx?.event === 'string' && engineCtx.event.startsWith('after');
+      const resultChange = !isAfterEvent ? undefined : hook.async === true ? 'detect' : 'carry';
       // [#44366] After everything above has read the engine's context: awaiting
       // first would let a fire-and-forget hook read it once the engine moved on.
       sandboxCtx.timezone = await hookTimezone(engineCtx, opts);
+      await text.languageRead;
+      // Once a body has run out of time, nothing it does counts: not started here, not written back below.
+      if (wait?.over) return;
       try {
         opts.logger?.debug?.('[BodyRunner] hook fired', { appId: opts.appId, hook: hook.name });
-        await text.languageRead;
         const result = await withoutZoneWait(engineCtx, () => runner.run(body, sandboxCtx, {
           origin: {
             kind: 'hook',
@@ -696,9 +729,29 @@ export function hookBodyRunnerFactory(
           // defaults to 250ms). Hardcoding the fallback here would make that
           // constructor option dead for hooks.
           timeoutMs: (body as any).timeoutMs,
+          resultChange,
         }));
-        applyMutationsToInput(engineCtx, result, sandboxCtx.input);
+        if (result.resultChange) {
+          if (!wait?.over) engineCtx.result = result.resultChange.commit();
+        } else if (result.resultChanged && !toldUnusedResultChange) {
+          toldUnusedResultChange = true;
+          opts.logger?.warn?.(
+            `[BodyRunner] hook '${hook.name}' is declared 'async: true' and changed ctx.result, but the caller does not wait `
+              + 'for an async hook, so the change was not used. Drop \'async: true\' to let the hook change the result.',
+            { appId: opts.appId, hook: hook.name, event: engineCtx.event },
+          );
+        }
+        if (!wait?.over) applyMutationsToInput(engineCtx, result, sandboxCtx.input);
       } catch (err: any) {
+        // The body ran, and what it did to `ctx.result` cannot be handed on. The
+        // operation fails whatever the hook's `onError` says, and the body is
+        // not run again: the policy wrapper reads this mark (`hook-wrappers.ts`).
+        // One that has it already is another hook's: this body made the write
+        // it is about, and let its refusal leave.
+        if (isHookResultNotCarried(err) && !(HOOK_RESULT_NOT_CARRIED in err)) {
+          Object.defineProperty(err, HOOK_RESULT_NOT_CARRIED, { value: engineCtx, configurable: true });
+          sayWriteIsStored(err, engineCtx, opts);
+        }
         // [#26170] A hook that declares `refusals` refuses by code only: the
         // body's throw is answered with the declared entry in the caller's
         // locale, or refused loudly when the catalogue cannot answer it.

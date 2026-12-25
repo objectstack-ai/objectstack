@@ -9,9 +9,11 @@ import { Step, Steps } from 'fumadocs-ui/components/steps';
 import { File, Folder, Files } from 'fumadocs-ui/components/files';
 import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 import { LLMCopyButton, ViewOptions } from '@/components/ai/page-actions';
+import { DocsVersionLine } from '@/components/docs-version-line';
 import { gitConfig } from '@/lib/layout.shared';
 import { footerNeighbours } from '@/lib/client-page-tree';
 import { absoluteUrl } from '@/lib/site';
+import { DOCS_VERSION, docsVersionSentence } from '@/lib/version';
 import {
   breadcrumbList,
   compact,
@@ -176,6 +178,7 @@ export default async function Page(props: {
       footer={{ items: footerNeighbours(source.pageTree[params.lang], page.url) }}
     >
       <JsonLd graph={docsGraph(page, params.lang)} />
+      <DocsVersionLine />
       <DocsTitle>{page.data.title}</DocsTitle>
       <DocsDescription className="mb-0">{page.data.description}</DocsDescription>
       <div className="flex flex-row gap-2 items-center border-b pb-6">
@@ -240,6 +243,9 @@ export async function generateMetadata(props: {
     title: page.data.title,
     description: page.data.description,
     alternates: { canonical },
+    // The line above the title, for a reader of the `<head>`. The title itself
+    // stays the page's name: it is what a tab and a search result show.
+    other: { 'docs-version': docsVersionSentence(DOCS_VERSION) },
     openGraph: {
       type: 'article',
       title: page.data.title,

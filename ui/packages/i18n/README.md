@@ -528,6 +528,18 @@ reached through the `@object-ui/i18n/namespaces/settings-pages` subpath, shaped
 and gated like `organization`: `useSettingsPagesNamespace()`, with app-shell's
 `I18nNamespaceGate` as the frame each of the three pages renders under.
 
+## The `setup-access` namespace — Setup's access pages' strings
+
+`setupAccess.*` holds the words of Setup's access pages, one sub-group per
+surface. `setupAccess.positions.*` (the positions list, a position's page and
+its dialogs) and `setupAccess.members.*` (its Members tab) live in
+[`src/namespaces/setup-access/`](./src/namespaces/setup-access/index.ts),
+reached through the `@object-ui/i18n/namespaces/setup-access` subpath and gated
+like `settings-pages`: `useSetupAccessNamespace()`, with app-shell's
+`SetupAccessFrame` as the frame. Two of its catalogues have a subpath of their
+own, `…/setup-access/en` and `…/setup-access/zh-Hans`: app-shell reads them
+where one of these dialogs opens on a two-language surface (Studio).
+
 Every pack-shaped namespace is built by one runtime, `createPackNamespace()` in
 [`src/namespaces/packNamespace.ts`](./src/namespaces/packNamespace.ts). A new
 pack-shaped namespace is a directory of catalogues, one call to it, a row in
