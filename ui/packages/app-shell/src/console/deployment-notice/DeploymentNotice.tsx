@@ -205,7 +205,7 @@ export function DeploymentNotice({ placement }: DeploymentNoticeProps) {
                   })}
                 </p>
               )}
-              <ul className="list-disc space-y-1 pl-5" data-testid="deployment-notice-findings">
+              <ul className="list-disc space-y-1 ps-5" data-testid="deployment-notice-findings">
                 {high.map((f) => (
                   <li key={f.id} data-finding={f.id}>
                     {findingText(f, t)}{' '}
