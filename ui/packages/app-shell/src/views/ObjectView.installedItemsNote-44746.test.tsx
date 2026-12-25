@@ -92,9 +92,12 @@ const off = (type: string, name: string, active: unknown = false) => ({ metadata
 /** What the two reads answer: the type's metadata list, and the ledger's rows. */
 let served: Record<string, unknown[]> = {};
 let ledger: () => Promise<unknown> = async () => ({ data: [], total: 0 });
+/** Settled by the test that keeps a read open, so that waiting for the reads ends there too. */
+let held: Promise<unknown> = new Promise(() => {});
 
 beforeEach(() => {
   served = {};
+  held = new Promise(() => {});
   ledger = async () => ({ data: [], total: 0 });
   perms.isLoaded = true;
   perms.systemPermissions = ['studio.access'];
@@ -107,6 +110,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Lets every answer given so far reach the page. A read a test holds open is not waited for. */
+async function reads(find: { mock: { results: { value: unknown }[] } }) {
+  const answers = [...find.mock.results, ...metadata.list.mock.results].map((r) => r.value);
+  await act(async () => { await Promise.race([Promise.allSettled(answers), held]); });
+  await act(async () => {});
+}
+
 async function mount(objectName: string, language = 'en') {
   const find = vi.fn(async (resource: string) => (resource === LEDGER ? ledger() : { data: ROWS, total: ROWS.length }));
   const dataSource = { find, findOne: vi.fn(async () => null), create: vi.fn(), update: vi.fn(), delete: vi.fn() };
@@ -118,7 +128,7 @@ async function mount(objectName: string, language = 'en') {
           <Routes>
             <Route
               path="/apps/:appName/:objectName"
-              element={<ObjectView dataSource={dataSource as never} objects={OBJECTS as any} onEdit={() => {}} />}
+              element={<ObjectView dataSource={dataSource as never} objects={OBJECTS as never} onEdit={() => {}} />}
             />
           </Routes>
         </MemoryRouter>
@@ -126,7 +136,8 @@ async function mount(objectName: string, language = 'en') {
     </I18nProvider>,
   );
   await screen.findByText('own_item', {}, { timeout: 8000 });
-  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+  if (installedItemTypeOf(objectName)) await waitFor(() => expect(find.mock.calls.some(([resource]) => resource === LEDGER)).toBe(true));
+  await reads(find);
   return { find };
 }
 
@@ -171,12 +182,14 @@ describe('the line above Setup’s queue and rule lists (objectstack#44746)', ()
     served.queue = [packaged('a')];
     let answer: (value: unknown) => void = () => {};
     ledger = () => new Promise((resolve) => { answer = resolve; });
+    held = Promise.resolve();
     await mount('sys_queue');
     expect(note()).toBeNull();
     act(() => answer({ data: [], total: 0 }));
     await waitFor(() => expect(note()).not.toBeNull());
     cleanup();
 
+    held = new Promise(() => {});
     ledger = async () => { throw new Error('403'); };
     await mount('sys_queue');
     expect(note()).toBeNull();
