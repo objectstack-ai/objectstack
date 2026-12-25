@@ -20,7 +20,7 @@
  * Measured through the REAL `MasterDetailForm` and `GridField`.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import React from 'react';
 
 import { registerAllFields } from '@object-ui/fields';
@@ -39,8 +39,13 @@ const PARENT_SCHEMA = {
   fields: { ref: { type: 'text', label: 'Ref' }, status: { type: 'text', label: 'Status' } },
 };
 
+/** The child's `userActions`, set by the cases on its create condition. */
+let childUserActions: Record<string, unknown> | undefined;
+afterEach(() => { childUserActions = undefined; });
+
 const childSchema = (note: Record<string, unknown>) => ({
   name: CHILD,
+  ...(childUserActions ? { userActions: childUserActions } : {}),
   fields: {
     order: { type: 'master_detail', reference: PARENT, label: 'Order' },
     qty: { type: 'number', label: 'Qty' },
@@ -147,5 +152,65 @@ describe('MasterDetailForm: the parent object\'s uiReadonlyWhen hand-locks its i
     const ds = makeDS('confirmed');
     mount(ds, DERIVED, 'create');
     await waitFor(() => expect(screen.getByTestId('line-items-add')).toBeTruthy());
+  });
+});
+
+/**
+ * objectstack#45599 — a new line is a child created under the parent, so the
+ * child's `userActions.create.visibleWhen` is read against it, as New reads it.
+ */
+describe("MasterDetailForm: a new line reads the child's create.visibleWhen (objectstack#45599)", () => {
+  const NOT_CONFIRMED = { create: { visibleWhen: "record.status != 'confirmed'" } };
+  const plainDS = (status: string) => {
+    const ds = makeDS(status);
+    ds.getObjectSchema.mockImplementation(async (obj: string) =>
+      (obj === PARENT ? { name: PARENT, fields: PARENT_SCHEMA.fields } : obj === CHILD ? childSchema({}) : null) as any);
+    return ds;
+  };
+
+  it.each([
+    ['derived columns', DERIVED],
+    ['a fully configured entry', CONFIGURED],
+  ] as const)('false for the parent, %s: no Add line and no Duplicate; the lines stay editable and removable', async (_label, details) => {
+    childUserActions = NOT_CONFIRMED;
+    const ds = plainDS('confirmed');
+    mount(ds, details as typeof DERIVED);
+    await lineLoaded(ds);
+    await waitFor(() => expect(offered()).toEqual({ add: false, duplicate: false, remove: true, reorder: true }));
+    expect(qtyCell().disabled).toBe(false);
+  });
+
+  it('true for the parent: as before', async () => {
+    childUserActions = NOT_CONFIRMED;
+    const ds = plainDS('draft');
+    mount(ds);
+    await lineLoaded(ds);
+    await waitFor(() => expect(offered()).toEqual({ add: true, duplicate: true, remove: true, reorder: true }));
+  });
+
+  it('the parent is read as it stands in the form', async () => {
+    childUserActions = NOT_CONFIRMED;
+    const ds = plainDS('draft');
+    mount(ds);
+    await lineLoaded(ds);
+    await waitFor(() => expect(offered().add).toBe(true));
+    fireEvent.change(screen.getByDisplayValue('draft'), { target: { value: 'confirmed' } });
+    await waitFor(() => expect(offered().add).toBe(false));
+    fireEvent.change(screen.getByDisplayValue('confirmed'), { target: { value: 'draft' } });
+    await waitFor(() => expect(offered().add).toBe(true));
+  });
+
+  it('CONTROL: a create form has no parent record, so the condition is not judged', async () => {
+    childUserActions = NOT_CONFIRMED;
+    mount(plainDS('draft'), DERIVED, 'create');
+    await waitFor(() => expect(screen.getByTestId('line-items-add')).toBeTruthy());
+  });
+
+  it('CONTROL: an object that closes create itself keeps its lines addable here, as before', async () => {
+    childUserActions = { create: false };
+    const ds = plainDS('draft');
+    mount(ds);
+    await lineLoaded(ds);
+    expect(offered().add).toBe(true);
   });
 });

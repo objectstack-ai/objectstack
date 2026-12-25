@@ -75,6 +75,7 @@ import {
   optionRanksOf,
   parentRelationshipFieldDef,
   parseRelatedColumn,
+  relatedCreateVisible,
   type FieldContainerLike,
   PLATFORM_RECORD_COLUMNS,
   shownQuantityUnitReads,
@@ -1544,7 +1545,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // The record this list hangs under (ADR-0144 D2 as amended): a child amount
   // that follows its parent's currency reads the code off it, since this list
   // never expands its own foreign key (`filterFK`).
-  const parentRecord = useRecordContext()?.data as Record<string, unknown> | undefined;
+  const recordContext = useRecordContext();
+  const parentRecord = recordContext?.data as Record<string, unknown> | undefined;
+  const parentFields = (recordContext?.objectSchema as { fields?: unknown } | undefined)?.fields;
   // The compact card's date chip formats in the reader's display locale.
   const displayLocale = useDisplayLocale();
   const [collapsed, setCollapsed] = React.useState(defaultCollapsed);
@@ -2962,11 +2965,26 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * The button and its dialog are withheld when the row is closed: the server
    * refuses that write for this caller. With no permission provider every
    * grant reads open, as before.
+   *
+   * A link row is a child created under the page's record, so the child's
+   * `create.visibleWhen` is judged against that record too, by New's own
+   * function (objectstack#45599). With no record in context it is not judged.
    */
+  const addLinkField = add?.linkField;
+  const parentInContext = recordContext?.recordId != null;
+  const addCreateAllowed = React.useMemo(() => {
+    if (!addLinkField) return false;
+    const verdict = resolveAffordance('relatedNew', { objectSchema, objectName: api, perms });
+    return verdict.allowed && (!parentInContext || relatedCreateVisible(verdict.predicates, {
+      record: parentRecord,
+      fields: parentFields,
+      scope: predicateScope,
+    }));
+  }, [addLinkField, objectSchema, api, perms, parentInContext, parentRecord, parentFields, predicateScope]);
   const addGranted = !add
     ? false
     : add.linkField
-      ? resolveAffordance('relatedNew', { objectSchema, objectName: api, perms }).allowed
+      ? addCreateAllowed
       : resolveAffordance('relatedRowEdit', {
           objectSchema: add.picker?.object === api ? objectSchema : null,
           objectName: add.picker?.object,

@@ -33,7 +33,7 @@
 import React, { startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
-import { fieldReadOnlyByHand, resolveAffordance, type runBatchTransaction } from '@object-ui/core';
+import { fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
 import { computeRow, decimalSum, isRowArithmetic, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, type ComputedDefaultsForm } from '@object-ui/components';
 import {
@@ -1192,6 +1192,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   const [parentHandLock, setParentHandLock] = useState<unknown>(headerRecord.objectHandLock);
   // objectstack#41075 — the parent's field groups, for a placed collection's heading.
   const [parentFieldGroups, setParentFieldGroups] = useState<unknown>(headerRecord.objectFieldGroups);
+  const [parentSchema, setParentSchema] = useState<unknown>(headerRecord.objectSchema);
   const fieldLabels = useSafeFieldLabel();
   const { sectionLabel } = fieldLabels;
   const { language } = useObjectTranslation();
@@ -1210,6 +1211,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         setObjectFields(headerRecord.objectFields);
         setParentHandLock(headerRecord.objectHandLock);
         setParentFieldGroups(headerRecord.objectFieldGroups);
+        setParentSchema(headerRecord.objectSchema);
         return;
       }
       editedKeyRef.current = '';
@@ -1379,7 +1381,15 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         // before it is ever written, never a server delete. With no permission
         // provider mounted both read open, as before.
         const lineSource = { objectSchema: null, objectName: d.childObject, perms };
-        const lineAddGranted = resolveAffordance('relatedNew', lineSource).allowed;
+        // The child's `create.visibleWhen` reads the parent as it stands in
+        // this form, by New's own function (objectstack#45599). A create form
+        // has no parent record yet, so there it is not judged.
+        const lineAddGranted = resolveAffordance('relatedNew', lineSource).allowed && (
+          formMode !== 'edit' || relatedCreateVisible(
+            resolveAffordance('relatedNew', { ...lineSource, objectSchema: (childSchemas[d.childObject] ?? null) as SchemaLike | null }).predicates,
+            { record: parentRecord, fields: (parentSchema as { fields?: unknown } | undefined)?.fields, scope: predicateScope },
+          )
+        );
         const lineRemoveGranted =
           formMode === 'create' || resolveAffordance('relatedRowDelete', lineSource).allowed;
         // A column the caller may not read is left out above (`servedColumns`);
