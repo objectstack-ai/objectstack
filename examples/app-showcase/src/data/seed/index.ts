@@ -251,7 +251,17 @@ const orgUnits = SeedSchema.parse({
   object: 'sys_business_unit',
   externalId: 'id',
   records: [
-    { id: 'bu_acme', name: 'Acme Corporation', code: 'ACME', kind: 'company', active: true },
+    // The company profile (#44078) the seeded invoices name as their seller and
+    // the invoice print page prints. No `logo`: a seed cannot mint a file id
+    // (see `showcase_task.cover` above), so it is uploaded on the unit.
+    {
+      id: 'bu_acme', name: 'Acme Corporation', code: 'ACME', kind: 'company', active: true,
+      legal_name: 'Acme Corporation Ltd · 顶点有限公司',
+      tax_id: '91310000EXAMPLE018',
+      registered_address: '100 Example Road, Pudong, Shanghai · 上海市浦东新区示例路 100 号',
+      bank_name: 'Example Bank, Shanghai Branch · 示例银行上海分行',
+      bank_account: '0000 1234 5678 9012',
+    },
     { id: 'bu_field_ops', name: 'Field Operations', code: 'FOPS', kind: 'division', parent_business_unit_id: 'bu_acme', active: true },
     { id: 'bu_west_coast', name: 'West Coast', code: 'FOPS-W', kind: 'office', parent_business_unit_id: 'bu_field_ops', active: true },
     { id: 'bu_east_coast', name: 'East Coast', code: 'FOPS-E', kind: 'office', parent_business_unit_id: 'bu_field_ops', active: true },
@@ -396,22 +406,22 @@ const exchangeRates = SeedSchema.parse({
 const invoices = defineSeed(Invoice, {
   externalId: 'name',
   records: [
-    { name: 'INV-1001', account: 'Northwind', owner: 'ada@example.com', status: 'sent', issued_on: cel`daysAgo(10)`, tax_rate: 8, region: 'amer', currency_code: 'USD', invoice_date: cel`daysAgo(10)` },
-    { name: 'INV-1002', account: 'Contoso', owner: 'ada@example.com', status: 'draft', tax_rate: 0, region: 'amer', currency_code: 'USD' },
-    { name: 'INV-1003', account: 'Contoso', owner: 'linus@example.com', status: 'paid', issued_on: cel`daysAgo(30)`, paid_on: cel`daysAgo(2)`, tax_rate: 8, region: 'amer', currency_code: 'USD', invoice_date: cel`daysAgo(30)` },
-    { name: 'INV-1004', account: 'Fabrikam', owner: 'grace@example.com', status: 'draft', tax_rate: 0, region: 'emea', currency_code: 'EUR' },
+    { name: 'INV-1001', account: 'Northwind', seller_company: 'bu_acme', owner: 'ada@example.com', status: 'sent', issued_on: cel`daysAgo(10)`, tax_rate: 8, region: 'amer', currency_code: 'USD', invoice_date: cel`daysAgo(10)` },
+    { name: 'INV-1002', account: 'Contoso', seller_company: 'bu_acme', owner: 'ada@example.com', status: 'draft', tax_rate: 0, region: 'amer', currency_code: 'USD' },
+    { name: 'INV-1003', account: 'Contoso', seller_company: 'bu_acme', owner: 'linus@example.com', status: 'paid', issued_on: cel`daysAgo(30)`, paid_on: cel`daysAgo(2)`, tax_rate: 8, region: 'amer', currency_code: 'USD', invoice_date: cel`daysAgo(30)` },
+    { name: 'INV-1004', account: 'Fabrikam', seller_company: 'bu_acme', owner: 'grace@example.com', status: 'draft', tax_rate: 0, region: 'emea', currency_code: 'EUR' },
     // Volume spread across months + regions so the Revenue Pulse filtered
     // dashboard (framework#2501) shows visible movement when the date range
     // or region filter changes — not just one bar. `issued_on` spans ~6
     // months; regions cover AMER / EMEA / APAC.
-    { name: 'INV-1005', account: 'Contoso', owner: 'ada@example.com', status: 'paid', issued_on: cel`daysAgo(45)`, paid_on: cel`daysAgo(40)`, tax_rate: 8, region: 'amer', currency_code: 'USD', invoice_date: cel`daysAgo(45)` },
-    { name: 'INV-1006', account: 'Globex', owner: 'linus@example.com', status: 'sent', issued_on: cel`daysAgo(15)`, tax_rate: 8, region: 'amer', currency_code: 'USD', invoice_date: cel`daysAgo(15)` },
-    { name: 'INV-1007', account: '华宁科技', owner: 'grace@example.com', status: 'paid', issued_on: cel`daysAgo(60)`, paid_on: cel`daysAgo(50)`, tax_rate: 6, region: 'apac', currency_code: 'JPY', invoice_date: cel`daysAgo(60)` },
-    { name: 'INV-1008', account: '华宁科技', owner: 'ada@example.com', status: 'sent', issued_on: cel`daysAgo(5)`, tax_rate: 6, region: 'apac', currency_code: 'JPY', invoice_date: cel`daysAgo(5)` },
-    { name: 'INV-1009', account: 'Vandelay Industries', owner: 'linus@example.com', status: 'paid', issued_on: cel`daysAgo(100)`, paid_on: cel`daysAgo(90)`, tax_rate: 20, region: 'emea', currency_code: 'EUR', invoice_date: cel`daysAgo(100)` },
-    { name: 'INV-1010', account: 'Fabrikam', owner: 'grace@example.com', status: 'sent', issued_on: cel`daysAgo(75)`, tax_rate: 20, region: 'emea', currency_code: 'EUR', invoice_date: cel`daysAgo(75)` },
-    { name: 'INV-1011', account: 'Stark Industries', owner: 'ada@example.com', status: 'paid', issued_on: cel`daysAgo(130)`, paid_on: cel`daysAgo(120)`, tax_rate: 8, region: 'amer', currency_code: 'USD', invoice_date: cel`daysAgo(130)` },
-    { name: 'INV-1012', account: 'Hooli', owner: 'linus@example.com', status: 'sent', issued_on: cel`daysAgo(170)`, tax_rate: 8, region: 'amer', currency_code: 'USD', invoice_date: cel`daysAgo(170)` },
+    { name: 'INV-1005', account: 'Contoso', seller_company: 'bu_acme', owner: 'ada@example.com', status: 'paid', issued_on: cel`daysAgo(45)`, paid_on: cel`daysAgo(40)`, tax_rate: 8, region: 'amer', currency_code: 'USD', invoice_date: cel`daysAgo(45)` },
+    { name: 'INV-1006', account: 'Globex', seller_company: 'bu_acme', owner: 'linus@example.com', status: 'sent', issued_on: cel`daysAgo(15)`, tax_rate: 8, region: 'amer', currency_code: 'USD', invoice_date: cel`daysAgo(15)` },
+    { name: 'INV-1007', account: '华宁科技', seller_company: 'bu_acme', owner: 'grace@example.com', status: 'paid', issued_on: cel`daysAgo(60)`, paid_on: cel`daysAgo(50)`, tax_rate: 6, region: 'apac', currency_code: 'JPY', invoice_date: cel`daysAgo(60)` },
+    { name: 'INV-1008', account: '华宁科技', seller_company: 'bu_acme', owner: 'ada@example.com', status: 'sent', issued_on: cel`daysAgo(5)`, tax_rate: 6, region: 'apac', currency_code: 'JPY', invoice_date: cel`daysAgo(5)` },
+    { name: 'INV-1009', account: 'Vandelay Industries', seller_company: 'bu_acme', owner: 'linus@example.com', status: 'paid', issued_on: cel`daysAgo(100)`, paid_on: cel`daysAgo(90)`, tax_rate: 20, region: 'emea', currency_code: 'EUR', invoice_date: cel`daysAgo(100)` },
+    { name: 'INV-1010', account: 'Fabrikam', seller_company: 'bu_acme', owner: 'grace@example.com', status: 'sent', issued_on: cel`daysAgo(75)`, tax_rate: 20, region: 'emea', currency_code: 'EUR', invoice_date: cel`daysAgo(75)` },
+    { name: 'INV-1011', account: 'Stark Industries', seller_company: 'bu_acme', owner: 'ada@example.com', status: 'paid', issued_on: cel`daysAgo(130)`, paid_on: cel`daysAgo(120)`, tax_rate: 8, region: 'amer', currency_code: 'USD', invoice_date: cel`daysAgo(130)` },
+    { name: 'INV-1012', account: 'Hooli', seller_company: 'bu_acme', owner: 'linus@example.com', status: 'sent', issued_on: cel`daysAgo(170)`, tax_rate: 8, region: 'amer', currency_code: 'USD', invoice_date: cel`daysAgo(170)` },
   ],
 });
 
