@@ -101,7 +101,6 @@ import { usePermissions } from '@object-ui/permissions';
 import { ViewSwitcher } from './ViewSwitcher';
 import { useStableIdentity, isStructurallyEqual } from './stableIdentity';
 import { useFormSaveFeedback } from './formSaveFeedback';
-import { useCascadeDeleteLabels } from './cascadeDeleteLabels';
 
 /**
  * The create / edit form, loaded the first time one opens (objectstack#37444).
@@ -706,7 +705,6 @@ const VIEW_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'console.objectView.bulkDeleteQuestion': 'Delete {{count}} selected records?',
   'console.objectView.bulkDeleteQuestion_one': 'Delete {{count}} selected record?',
   'console.objectView.bulkDeleteQuestion_other': 'Delete {{count}} selected records?',
-  'objectActions.deleteCascade': 'This also deletes their related records in: {{objects}}.',
   'actions.undo': 'Undo',
   'objectActions.restoredNamed': '{{label}} "{{name}}" restored',
   'objectActions.restoreSuccess': '{{label}} restored',
@@ -1963,20 +1961,18 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
     open: boolean;
     records: Record<string, unknown>[];
     bulk: boolean;
-    cascadeLabels: readonly string[];
   } | null>(null);
-  const withCascadeLabels = useCascadeDeleteLabels(schema.objectName, objectSchema, dataSource);
 
   const handleDelete = useCallback((record: Record<string, unknown>) => {
     if (record?.id == null) return;
-    withCascadeLabels((cascadeLabels) => setDeleteRequest({ open: true, records: [record], bulk: false, cascadeLabels }));
-  }, [withCascadeLabels]);
+    setDeleteRequest({ open: true, records: [record], bulk: false });
+  }, []);
 
   const handleBulkDelete = useCallback((records: Record<string, unknown>[]) => {
     const valid = records.filter((r) => r?.id != null);
     if (valid.length === 0) return;
-    withCascadeLabels((cascadeLabels) => setDeleteRequest({ open: true, records: valid, bulk: true, cascadeLabels }));
-  }, [withCascadeLabels]);
+    setDeleteRequest({ open: true, records: valid, bulk: true });
+  }, []);
 
   /**
    * A write THIS host made — a form save or a delete — reported to both
@@ -3535,7 +3531,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
   const deleteLabel = (objectSchema?.label as string) || schema.objectName;
   const deleteCopy = deleteRequest
     ? recordDelete.confirmCopy(
-        { objectName: schema.objectName, t: tView, label: deleteLabel, objectDef: objectSchema, cascadeLabels: deleteRequest.cascadeLabels },
+        { objectName: schema.objectName, t: tView, label: deleteLabel, objectDef: objectSchema },
         deleteRequest.bulk
           ? { count: deleteRequest.records.length }
           : { record: deleteRequest.records[0] },
