@@ -357,9 +357,10 @@ describe('what the sweep reads follows the rules, not the grants', () => {
     };
     const few = await costOf(25);
     expect(await costOf(400)).toEqual(few);
-    // Rows: the three stored rules, a group per rule the grants name, one per declared rule and organization.
+    // Rows: the three stored rules and the count that closes their read, a group per rule the grants name,
+    // and one per declared rule and organization.
     // Of the statements, three read the grants; one of those serves every declared rule.
-    expect(few).toEqual({ statements: 7, rows: 10 });
+    expect(few).toEqual({ statements: 7, rows: 11 });
   });
 });
 

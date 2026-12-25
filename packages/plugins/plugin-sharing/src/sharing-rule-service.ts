@@ -2152,7 +2152,7 @@ export class SharingRuleService implements ISharingRuleService {
       groupedReadFailed: (error) => this.logger?.warn?.(
         '[sharing-rule] the database did not answer which sharing rules the stored grants name, so the ' +
           'orphaned-grant sweep reads every rule grant instead; on a large sys_record_share the start takes ' +
-          'longer. Remedy: if the error below is a statement timeout, raise it for this connection.',
+          'longer. Remedy: if the database cancelled the query at its statement timeout, raise that timeout.',
         { error: error instanceof Error ? error.message : String(error) },
       ),
     }, { everywhere: live, inOrganizations: liveDeclared });
