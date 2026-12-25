@@ -112,8 +112,8 @@ describe('LocaleSchema', () => {
     const result = LocaleSchema.safeParse(locale);
     expect(result.error!.issues.map((i) => i.code)).toEqual(['invalid_format']);
     const text = result.error!.issues[0]!.message;
-    expect(text).toContain('Run `os migrate meta --from 18.1` to list the mechanical edits for the underscore and surrounding-space cases');
-    expect(text).toContain('you write the rest, such as a language name, by hand.');
+    expect(text).toContain('Run `os migrate meta --from 18.1` to list the mechanical edits for the underscore and surrounding-space cases in translations and in ');
+    expect(text).toContain('you write the rest, such as the `locale` of a `defineSeed` dataset or a language name, by hand.');
 
     const conversion = ALL_CONVERSIONS.find((c) => c.id === 'translation-locale-tag-canonicalized')!;
     const edits: unknown[] = [];
@@ -126,6 +126,19 @@ describe('LocaleSchema', () => {
     expect(edits).toEqual(written === undefined ? [] : [JSON.stringify(written)]);
     expect(todos).toEqual(written === undefined ? ['translations[0].locale'] : []);
     expect(out.translations).toEqual([{ name: 'qa_locale', locale: written ?? locale, messages: { x: 'y' } }]);
+  });
+
+  it('the refusal names the `i18n` keys the conversion edits, and no other', () => {
+    const text = LocaleSchema.safeParse('zh_CN').error!.issues[0]!.message;
+    const conversion = ALL_CONVERSIONS.find((c) => c.id === 'translation-locale-tag-canonicalized')!;
+    const paths: string[] = [];
+    conversion.apply(
+      { i18n: { defaultLocale: 'zh_CN', fallbackLocale: 'zh_CN', supportedLocales: ['zh_CN'], sourceLocale: 'zh_CN' } },
+      (n) => paths.push(n.path),
+    );
+    const edited = paths.map((p) => p.replace(/\[\d+\]$/, ''));
+    expect(edited).toEqual(['i18n.defaultLocale', 'i18n.fallbackLocale', 'i18n.supportedLocales']);
+    expect([...text.matchAll(/`(i18n\.\w+)`/g)].map((m) => m[1])).toEqual(edited);
   });
 
   it('data at rest: the conversion reports what it cannot rewrite instead of guessing', () => {
