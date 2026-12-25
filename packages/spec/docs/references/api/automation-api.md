@@ -46,6 +46,7 @@ POST   /api/v1/automation/:name/clone          — Copy a flow, switched off, in
 GET    /api/v1/automation/:name/runs           — List execution runs
 GET    /api/v1/automation/:name/runs/:runId    — Get single execution run
 POST   /api/v1/automation/_record-starts       — Flows a proposed record update would start
+POST   /api/v1/automation/_source-trial        — Test one read of a connector source
 ```
 
 > **Source:** `packages/spec/src/api/automation-api.zod.ts`
@@ -53,8 +54,8 @@ POST   /api/v1/automation/_record-starts       — Flows a proposed record updat
 ## TypeScript Usage
 
 ```typescript
-import { AutomationApiErrorCode, AutomationFlowPathParamsSchema, AutomationRunPathParamsSchema, CloneFlowRequestSchema, CloneFlowResponseSchema, DeleteFlowRequestSchema, DeleteFlowResponseSchema, FlowFailureDetailsSchema, FlowInnerRefusalSchema, GetFlowRequestSchema, GetFlowResponseSchema, GetRunRequestSchema, GetRunResponseSchema, ListRunsRequestSchema, ListRunsResponseSchema, PurgeSyncedRowsRequestSchema, PurgeSyncedRowsResponseSchema, RecordUpdateStartSchema, RecordUpdateStartsRequestSchema, RecordUpdateStartsResponseSchema, ResumeFailureDetailsSchema, RunPullJobRequestSchema, RunPullJobResponseSchema, ToggleFlowRequestSchema, ToggleFlowResponseSchema, TriggerFlowRequestSchema, TriggerFlowResponseSchema, UpdateFlowRequestSchema, UpdateFlowResponseSchema } from '@objectstack/spec/api';
-import type { AutomationApiErrorCode, AutomationFlowPathParams, AutomationRunPathParams, CloneFlowRequest, CloneFlowResponse, DeleteFlowRequest, DeleteFlowResponse, FlowFailureDetails, FlowInnerRefusal, GetFlowRequest, GetFlowResponse, GetRunRequest, GetRunResponse, ListRunsRequest, ListRunsResponse, PurgeSyncedRowsRequest, PurgeSyncedRowsResponse, RecordUpdateStart, RecordUpdateStartsRequest, RecordUpdateStartsResponse, ResumeFailureDetails, RunPullJobRequest, RunPullJobResponse, ToggleFlowRequest, ToggleFlowResponse, TriggerFlowRequest, TriggerFlowResponse, UpdateFlowRequest, UpdateFlowResponse } from '@objectstack/spec/api';
+import { AutomationApiErrorCode, AutomationFlowPathParamsSchema, AutomationRunPathParamsSchema, CloneFlowRequestSchema, CloneFlowResponseSchema, ConnectorSourceTrialReportSchema, ConnectorSourceTrialRequestSchema, ConnectorSourceTrialResponseSchema, DeleteFlowRequestSchema, DeleteFlowResponseSchema, FlowFailureDetailsSchema, FlowInnerRefusalSchema, GetFlowRequestSchema, GetFlowResponseSchema, GetRunRequestSchema, GetRunResponseSchema, ListRunsRequestSchema, ListRunsResponseSchema, PurgeSyncedRowsRequestSchema, PurgeSyncedRowsResponseSchema, RecordUpdateStartSchema, RecordUpdateStartsRequestSchema, RecordUpdateStartsResponseSchema, ResumeFailureDetailsSchema, RunPullJobRequestSchema, RunPullJobResponseSchema, ToggleFlowRequestSchema, ToggleFlowResponseSchema, TriggerFlowRequestSchema, TriggerFlowResponseSchema, UpdateFlowRequestSchema, UpdateFlowResponseSchema } from '@objectstack/spec/api';
+import type { AutomationApiErrorCode, AutomationFlowPathParams, AutomationRunPathParams, CloneFlowRequest, CloneFlowResponse, ConnectorSourceTrialReport, ConnectorSourceTrialRequest, ConnectorSourceTrialResponse, DeleteFlowRequest, DeleteFlowResponse, FlowFailureDetails, FlowInnerRefusal, GetFlowRequest, GetFlowResponse, GetRunRequest, GetRunResponse, ListRunsRequest, ListRunsResponse, PurgeSyncedRowsRequest, PurgeSyncedRowsResponse, RecordUpdateStart, RecordUpdateStartsRequest, RecordUpdateStartsResponse, ResumeFailureDetails, RunPullJobRequest, RunPullJobResponse, ToggleFlowRequest, ToggleFlowResponse, TriggerFlowRequest, TriggerFlowResponse, UpdateFlowRequest, UpdateFlowResponse } from '@objectstack/spec/api';
 
 // Validate data
 const result = AutomationApiErrorCode.parse(data);
@@ -160,6 +161,163 @@ const result = AutomationApiErrorCode.parse(data);
 | **packageId** | `string` | ✅ | The package the copy landed in: the one the request named, else the source's paired customization package `<base>.custom`. |
 | **notice** | `string` | ✅ | One line for the administrator, in the server's words: the copy is switched off until someone switches it on, and its references are not re-pointed. |
 | **noticeCode** | `string` | optional | A stable code naming the `notice` sentence beside it, so a client can show that sentence in its own language: a client maps a code it knows to its own translated sentence, and falls back to `notice` verbatim for a code it does not know or when this key is absent (an older server sends none). The values are the server's; `notice` stays the English fallback. |
+
+
+---
+
+## ConnectorSourceTrialReport
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **outcome** | `Enum<'records' \| 'no_records' \| 'no_list' \| 'not_json' \| 'unauthorized' \| 'not_found' \| 'rejected' \| 'rate_limited' \| 'source_error' \| 'unreachable' \| 'timed_out'>` | ✅ | How the first page went. `records`: read. `no_records`: a list with nothing in it. `no_list`: the answer holds no list of records, or none at `recordsPath`. `not_json`: the answer is not JSON. `unauthorized`: the source refused the connector's credential, or there is none to send. `not_found`: it knows no such address. `rejected`: it refused the request for another reason. `rate_limited`: it asks for fewer calls. `source_error`: it failed itself. `unreachable`: no answer came back. `timed_out`: no answer came back in time. |
+| **sourceStatus** | `integer` | optional | The HTTP status the source answered the first page with, when it answered. |
+| **calls** | `integer` | ✅ | How often the connector was called: at most 2. The connector itself may send one call again after an error or a rate limit. |
+| **durationMs** | `integer` | ✅ | How long the test took, in milliseconds. |
+| **lists** | `{ path: string; records: integer }[]` | ✅ | The lists of records the first answer holds, the likeliest first. |
+| **recordsPath** | `string` | optional | The list that was read. |
+| **records** | `integer` | ✅ | Records on the first page. `fields` counts over all of them. |
+| **fields** | `{ name: string; parent?: string; type: Enum<'text' \| 'integer' \| 'number' \| 'boolean' \| 'date' \| 'datetime' \| 'odata_date' \| …>; filled: integer; … }[]` | ✅ | The fields of the records, in the order they first appear. |
+| **fieldsLeftOut** | `integer` | ✅ | Fields found beyond the ones listed. |
+| **sample** | `Record<string, string \| number \| boolean \| null>[]` | ✅ | At most 20 records, top-level fields only. A long text is cut, and an object or a list is its JSON text, cut. |
+| **keys** | `string[]` | ✅ | Fields that can tell one record from another, the likeliest first: filled in every record of the page and different in each. |
+| **changeTimes** | `{ field: string; testFrom?: string }[]` | ✅ | Fields that can say when a record was last changed, the likeliest first. |
+| **paging** | `{ state: Enum<'proven' \| 'complete' \| 'repeated' \| 'unknown' \| 'marker_missing' \| …>; style?: Enum<'page' \| 'cursor' \| 'offset' \| 'none'>; param?: string; nextPath?: string; … }` | ✅ | Whether every page can be read. Only `proven` and `complete` say so. |
+| **watermark** | `{ state: Enum<'kept' \| 'ignored' \| 'unproven'> }` | optional | The answer to a `watermark` test; absent when none was asked or the source did not answer with a list. |
+
+### Nested Shape: `ConnectorSourceTrialReport.lists[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **path** | `string` | ✅ | Dot path to the list, as `connectorSource.recordsPath` takes it. |
+| **records** | `integer` | ✅ | How many records the list holds on this page. |
+
+### Nested Shape: `ConnectorSourceTrialReport.fields[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **name** | `string` | ✅ | The key in the record. With `parent`, the key inside that object. |
+| **parent** | `string` | optional | The key of the object this one is inside. |
+| **type** | `Enum<'text' \| 'integer' \| 'number' \| 'boolean' \| 'date' \| 'datetime' \| 'odata_date' \| …>` | ✅ | What the values are. `odata_date` is the text form `/Date(…)/`. `unknown`: no record of the page holds a value. |
+| **filled** | `integer` | ✅ | Records of the page that hold a value here. |
+| **problem** | `Enum<'nested' \| 'object' \| 'list' \| 'odata_date' \| 'inexact' \| 'undeclared'>` | optional | Why a sync cannot copy the field. `nested`: it is inside an object, and a sync copies top-level fields. `object`, `list`: the value is not one value. `odata_date`: a date field refuses this form. `inexact`: whole numbers too large to arrive with every digit. `undeclared`: the connector's OpenAPI document does not declare it, so the sync is refused. |
+
+### Nested Shape: `ConnectorSourceTrialReport.changeTimes[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **field** | `string` | ✅ | A date and time that every record of the page holds. |
+| **testFrom** | `string` | optional | The time to send as `watermark.from` to test a "changed since" parameter. Absent when the page holds too few different times to tell. |
+
+### Nested Shape: `ConnectorSourceTrialReport.paging`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **state** | `Enum<'proven' \| 'complete' \| 'repeated' \| 'unknown' \| 'marker_missing' \| …>` | ✅ | `proven`: the second page held new records, by the first of `keys`, and a sync could go on from it. `complete`: the source says, or an empty second page shows, that the first page is everything. `repeated`: the second page held nothing new, or named the cursor it was sent, so the source does not page by this parameter. `unknown`: the first answer does not say how to ask for more, or names a parameter that a sync cannot send. `marker_missing`: the first answer holds nothing at `nextPath`, or no next page there while it says elsewhere that there is more; a sync would read no further than this page. `marker_is_link`: the next page is named by a link only, which a sync cannot follow. `zero_based`: the source counts its pages from 0 and a sync from 1. `second_page_empty`: the second page held no records though the source says that there is more; it may count its pages from 0, or take another parameter. `second_page_failed`: the source did not answer the second page with a list, or a sync could not go on from it. `not_tried`: the first page held no records, or the request asked for no second page. |
+| **style** | `Enum<'page' \| 'cursor' \| 'offset' \| 'none'>` | optional | The convention that was tried; at `complete` with nothing to try, the one the answer suggests. With `param` and `nextPath` it is a `connectorSource.paging` block. |
+| **param** | `string` | optional |  |
+| **nextPath** | `string` | optional | Where the next cursor, the "more pages" marker or the link was found or looked for. |
+| **sourceStatus** | `integer` | optional | The HTTP status of a second page that failed. |
+
+### Nested Shape: `ConnectorSourceTrialReport.watermark`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **state** | `Enum<'kept' \| 'ignored' \| 'unproven'>` | ✅ | `kept`: every record is from that time on, and some are later. `ignored`: the source sent a record from before it, or one with no time. `unproven`: no later record came back, so the test cannot tell. |
+
+
+---
+
+## ConnectorSourceTrialRequest
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **package** | `string` | ✅ | The package the mapping would belong to: a package id, or `_env` for the environment. The connector name is resolved from it, as the mapping's pull resolves it. |
+| **connector** | `string` | ✅ | Name of a declared `rest` or `openapi` connector instance. |
+| **action** | `string` | ✅ | The action that reads the records: `request` on a `rest` connector, the key of an operation declared a read (`GET` or `HEAD`) on an `openapi` one. |
+| **path** | `string \| Record<string, string \| number \| boolean>` | optional | On a `rest` connector, the path appended to its base URL. On an `openapi` one, the values of the operation's path parameters, by name. |
+| **query** | `Record<string, string \| number \| boolean \| (string \| number \| boolean)[]>` | optional | Fixed query parameters, by name. |
+| **recordsPath** | `string` | optional | Dot path to the list of records in the action's result, such as `body.results`. Omitted, the first of the lists the answer holds is read. |
+| **paging** | `{ style: Enum<'page' \| 'cursor' \| 'offset' \| 'none'>; param?: string; nextPath?: string }` | optional | How the source pages. Omitted, the test looks for it in the first answer and tries what it finds. |
+| **watermark** | `{ field: string; param: string; from: string }` | optional | Test the "changed since" parameter instead of the paging: one call, and the answer says whether the source kept to it. |
+
+### Nested Shape: `ConnectorSourceTrialRequest.paging`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **style** | `Enum<'page' \| 'cursor' \| 'offset' \| 'none'>` | ✅ | As `connectorSource.paging.style`. `none` states that one answer is everything, and no second page is asked for. |
+| **param** | `string` | optional | The query parameter that receives the page, offset or cursor. Required for every style but `none`. |
+| **nextPath** | `string` | optional | Dot path to the next cursor, or to the marker that says there are more pages. Required for `cursor`. |
+
+### Nested Shape: `ConnectorSourceTrialRequest.watermark`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **field** | `string` | ✅ | The field that holds when a record was last changed. |
+| **param** | `string` | ✅ | The query parameter that asks for the records changed since a time. |
+| **from** | `string` | ✅ | The time to ask from: the `testFrom` an earlier test answered for this field. |
+
+
+---
+
+## ConnectorSourceTrialResponse
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **success** | `boolean` | ✅ | Operation success status |
+| **error** | `{ code: Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| …>; declaredCode?: string; message: string; userMessage?: string; … }` | optional | Error details if success is false |
+| **meta** | `{ timestamp: string; duration?: integer; requestId?: string; traceId?: string }` | optional | Response metadata |
+| **data** | `{ outcome: Enum<'records' \| 'no_records' \| 'no_list' \| 'not_json' \| 'unauthorized' \| 'not_found' \| …>; sourceStatus?: integer; calls: integer; durationMs: integer; … }` | ✅ |  |
+
+### Nested Shape: `ConnectorSourceTrialResponse.error`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| …>` | ✅ | Error code (e.g. VALIDATION_ERROR; StandardErrorCode ∪ the ledger the serving side registers — ERROR_CODE_LEDGER for framework packages) |
+| **declaredCode** | `string` | optional | The producer-declared code, verbatim, when it is not a member of the closed `code` vocabulary — the open, author-authored channel (app-specific spellings; ADR-0112) |
+| **message** | `string` | ✅ | Readable error message |
+| **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
+| **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
+| **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
+| **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
+| **details** | `any` | optional | Additional error context (e.g. field validation errors) |
+| **requestId** | `string` | optional | Request ID for tracking |
+
+### Nested Shape: `ConnectorSourceTrialResponse.meta`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **timestamp** | `string` | ✅ |  |
+| **duration** | `integer` | optional | Server-side processing duration in milliseconds |
+| **requestId** | `string` | optional |  |
+| **traceId** | `string` | optional |  |
+
+### Nested Shape: `ConnectorSourceTrialResponse.data`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **outcome** | `Enum<'records' \| 'no_records' \| 'no_list' \| 'not_json' \| 'unauthorized' \| 'not_found' \| …>` | ✅ | How the first page went. `records`: read. `no_records`: a list with nothing in it. `no_list`: the answer holds no list of records, or none at `recordsPath`. `not_json`: the answer is not JSON. `unauthorized`: the source refused the connector's credential, or there is none to send. `not_found`: it knows no such address. `rejected`: it refused the request for another reason. `rate_limited`: it asks for fewer calls. `source_error`: it failed itself. `unreachable`: no answer came back. `timed_out`: no answer came back in time. |
+| **sourceStatus** | `integer` | optional | The HTTP status the source answered the first page with, when it answered. |
+| **calls** | `integer` | ✅ | How often the connector was called: at most 2. The connector itself may send one call again after an error or a rate limit. |
+| **durationMs** | `integer` | ✅ | How long the test took, in milliseconds. |
+| **lists** | `{ path: string; records: integer }[]` | ✅ | The lists of records the first answer holds, the likeliest first. |
+| **recordsPath** | `string` | optional | The list that was read. |
+| **records** | `integer` | ✅ | Records on the first page. `fields` counts over all of them. |
+| **fields** | `{ name: string; parent?: string; type: Enum<'text' \| 'integer' \| 'number' \| 'boolean' \| 'date' \| 'datetime' \| 'odata_date' \| …>; filled: integer; … }[]` | ✅ | The fields of the records, in the order they first appear. |
+| **fieldsLeftOut** | `integer` | ✅ | Fields found beyond the ones listed. |
+| **sample** | `Record<string, string \| number \| boolean \| null>[]` | ✅ | At most 20 records, top-level fields only. A long text is cut, and an object or a list is its JSON text, cut. |
+| **keys** | `string[]` | ✅ | Fields that can tell one record from another, the likeliest first: filled in every record of the page and different in each. |
+| **changeTimes** | `{ field: string; testFrom?: string }[]` | ✅ | Fields that can say when a record was last changed, the likeliest first. |
+| **paging** | `{ state: Enum<'proven' \| 'complete' \| 'repeated' \| 'unknown' \| 'marker_missing' \| …>; style?: Enum<'page' \| 'cursor' \| 'offset' \| 'none'>; param?: string; nextPath?: string; … }` | ✅ | Whether every page can be read. Only `proven` and `complete` say so. |
+| **watermark** | `{ state: Enum<'kept' \| 'ignored' \| 'unproven'> }` | optional | The answer to a `watermark` test; absent when none was asked or the source did not answer with a list. |
 
 
 ---

@@ -63,10 +63,15 @@ describe('the inner read names the sys_record_share declaration\'s own table, co
       expect(select.slice(0, select.indexOf('],'))).toContain(`'${unitRead.equals.source}'`);
     });
 
-    it('`unit_and_subordinates` is a recipient_type the table stores', () => {
-      // `business_unit` joins the select with the first writer of such a row.
+    it('both row types it reads are ones the table stores', () => {
       const select = source.slice(source.search(/^\s*recipient_type:\s*Field\.select\(/m));
-      expect(select.slice(0, select.indexOf('],'))).toContain(`value: '${unitRead.equals.recipient_type}'`);
+      const options = select.slice(0, select.indexOf('],'));
+      for (const recipientType of ['unit_and_subordinates', 'business_unit'] as const) {
+        const { equals } = UnitSharedRecordIds.innerRead(UnitSharedRecordIds.read({
+          object: 'account', user: 'u1', recipientType, organization: 'org_a', units: ['bu_1'],
+        }));
+        expect(options).toContain(`value: '${equals.recipient_type}'`);
+      }
     });
   });
 });

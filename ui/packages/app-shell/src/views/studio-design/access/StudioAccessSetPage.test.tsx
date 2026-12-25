@@ -80,6 +80,10 @@ vi.mock('../../metadata-admin/inspectors/objectPickerClosure.js', () => ({
 vi.mock('../../../chrome/unsavedEdits.js', () => ({ registerUnsavedEdits: () => () => {} }));
 const toasts = vi.hoisted(() => ({ success: vi.fn(), message: vi.fn(), error: vi.fn() }));
 vi.mock('sonner', () => ({ toast: toasts }));
+vi.mock('../../../services/suggestedBindingsApi.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  listSuggestedBindings: async () => [],
+}));
 
 const writes = vi.hoisted(() => ({
   readSetForDraft: vi.fn(),
@@ -89,6 +93,12 @@ const writes = vi.hoisted(() => ({
 vi.mock('./studioAccessWrites.js', () => writes);
 
 import { StudioAccessSetPage } from './StudioAccessSetPage.js';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@object-ui/plugin-editor';
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 
 const PKG = 'com.acme.crm';
 const REP = {
