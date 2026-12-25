@@ -14,6 +14,7 @@ Skills-docs: none — no skill under `skills/**` teaches what a member removal d
 
 - A calendar app subscribed with such a link gets a `404`, as it already did while the person was out, and still does after they are back.
 - A connected AI client is refused `401` on its next call, where it was answered an empty result while the person was out. That includes an access token issued before the removal, which is otherwise valid for up to an hour. Its refresh token mints nothing.
+- This reaches every OAuth client the person authorized in that organization, an application that signs people in through this platform included, not only AI clients. One exception: a client an administrator registered with `skip_consent` stores no consent to withdraw, so an access token it already holds works again after a return, until it expires (one hour at most).
 - Links and AI clients of the person's other organizations are untouched, also when the same client is authorized in both. A client authorized with no organization is withdrawn only when the person's last membership ends.
 - If a link or a client cannot be ended, **Remove Member** and leaving still succeed, and the server logs one error that says what to end by hand.
 - A host or a script that rebuilds memberships by deleting the rows and inserting them again ends the links and connections on every pass. Change the row in place instead.

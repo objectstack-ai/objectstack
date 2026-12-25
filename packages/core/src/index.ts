@@ -103,6 +103,9 @@ export * as QA from './qa/index.js';
 
 // Export security utilities
 export * from './security/index.js';
+// The Default Organization as the resolver keeps it between requests: for a
+// caller that asks on every write and can live with the memo's bounds.
+export { memoisedDefaultOrganizationId } from './security/resolve-authz-context.js';
 
 // Export environment utilities
 export * from './utils/env.js';
@@ -300,6 +303,11 @@ export * from './namespace-resolver.js';
 // (service-messaging's two outbox dispatchers, service-queue's DbQueueAdapter).
 // It lives here because it is a timing primitive belonging to neither domain.
 export * from './dispatch-loop.js';
+// Which `metadata:reloaded` consumers a reload concerns: the one closed list of
+// display types and the one rule over it. Here because its consumers (the
+// translation sync, @objectstack/service-automation, @objectstack/objectql)
+// cannot import each other.
+export * from './metadata-reload-scope.js';
 
 // How many record-change flow runs the code being executed descends from: the
 // async scope and its stored form. Here because its readers

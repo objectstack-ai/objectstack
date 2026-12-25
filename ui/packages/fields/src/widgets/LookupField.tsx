@@ -34,7 +34,7 @@ import type { RecordPickerFilterColumn } from './RecordPickerDialog.js';
 import { PeoplePicker } from './PeoplePicker.js';
 import { useRecordQuery } from './useRecordQuery.js';
 import { objectResolvesSearch } from './searchOffer.js';
-import { deriveFilterColumns, deriveLookupColumns, lookupRowFieldCandidates, pickLookupRowFields } from './deriveLookupColumns.js';
+import { deriveFilterColumns, deriveLookupColumns, lookupRowFieldCandidates, pickLookupPreviewFields } from './deriveLookupColumns.js';
 import { readFileValue } from './file-value.js';
 import { buildExpandFields, declaredNameField, getRecordDisplayName, mergeFilterNodes, resolveAffordance, resolveNameField, toPredicateRecord, withoutDeniedFields } from '@object-ui/core';
 import { getRecentLookupIds, pushRecentLookupId } from './recentLookups.js';
@@ -740,7 +740,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * `descriptionField`, alone; else its authored `lookupColumns`; else the
    * referenced object's own `highlightFields` (what `pickerColumns` derives).
    * A row then shows the first one or two of these the record holds a value
-   * for (`pickLookupRowFields`) and that fit beside the name.
+   * for (`pickLookupPreviewFields`) and that fit beside the name.
    *
    * The fields the row's NAME already shows are skipped. A declared
    * `displayField` is that field. Without one, `displayField` is only the
@@ -1908,10 +1908,10 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       const served = previewRows.get(String(option.value));
       const row = { ...option, ...(served ?? optionRecord(option)) };
       const byField = new Map(readablePreviewColumns.map((c) => [c.field, c]));
-      const shown = pickLookupRowFields(
+      const shown = pickLookupPreviewFields(
         row as Record<string, unknown>,
         readablePreviewColumns.map((c) => c.field),
-        (f) => previewDescriptors[f]?.type ?? byField.get(f)?.type,
+        (f) => previewDescriptors[f] ?? byField.get(f),
       );
       if (shown.length === 0) return null;
       const cellRenderer = getCellRendererResolver();
