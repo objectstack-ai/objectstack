@@ -39,9 +39,10 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { validateObjectReferences } from '@objectstack/lint';
+import { runAuthoringRules, validateObjectReferences } from '@objectstack/lint';
 
 import { artifactPackages, packageBodyAsStack, runPerPackageAuthoringRules } from './artifact-packages.js';
+import { authoringRuleUnionStack } from './stack-collections.js';
 
 /**
  * A two-package artifact in the shape `composeStacks(…, { manifest: 'preserve' })`
@@ -188,5 +189,135 @@ describe('runPerPackageAuthoringRules — a flow on a declared dependency\'s obj
 
   it('with the dependency declared the pass has nothing to say about the trigger object', () => {
     expect(triggerFindings({ 'com.example.expense': '^1.0.0' })).toEqual([]);
+  });
+});
+
+/**
+ * [#45158] What the run over one package resolves a name against: the siblings'
+ * views and forms, and the objects, views and forms only the TOP LEVEL of the
+ * stack declares. Both stacks run in the app as written: the boot registers
+ * every body and then the top-level items no body holds.
+ *
+ * `run` makes both runs a door makes, so a finding counted here is one an
+ * author is shown.
+ */
+describe('runPerPackageAuthoringRules — a name the artifact holds outside the package (#45158)', () => {
+  type Rec = Record<string, unknown>;
+  const order = (name = 'pp_order') => ({
+    name, label: 'Order', pluralLabel: 'Orders', sharingModel: 'private',
+    fields: { name: { type: 'text', label: 'Order Number' }, status: { type: 'text', label: 'Status' } },
+  });
+  const lists = (object: string, ...keys: string[]) => ({
+    object,
+    listViews: Object.fromEntries(keys.map((key) => [key, {
+      label: key, type: 'grid', data: { provider: 'object', object }, columns: ['name', 'status'],
+    }])),
+  });
+  const opens = (viewName: string, objectName = 'pp_order') => [{
+    name: 'pp_desk', label: 'Desk',
+    navigation: [{ id: 'nav_order', type: 'object', objectName, viewName, label: 'Orders' }],
+  }];
+  const manifest = (id: string, extra: Rec = {}) => ({
+    id: `com.example.pp.${id}`, name: `pp ${id}`, namespace: 'pp', version: '1.0.0', type: 'module',
+    engines: { protocol: '^19' }, ...extra,
+  });
+  const run = (parsed: Rec) => {
+    const union = authoringRuleUnionStack(parsed);
+    const unionFindings = runAuthoringRules('validate', { normalized: union, parsed: union });
+    const { findings } = runPerPackageAuthoringRules({ command: 'validate', parsed, unionFindings });
+    const all = [...unionFindings, ...findings];
+    return { errors: all.filter((f) => f.severity === 'error'), perPackage: findings };
+  };
+  const refusals = (parsed: Rec) => run(parsed).errors.map((f) => f.rule);
+
+  /** Stack 1: `orders` gives its object the list `mine`; `desk` adds `extra` and opens `mine`. */
+  const siblings = (viewName: string, desk: Rec = { dependencies: { 'com.example.pp.orders': '^1.0.0' } }): Rec => ({
+    manifest: manifest('desk'),
+    packages: [
+      { manifest: { ...manifest('orders'), objects: [order()], views: [lists('pp_order', 'mine')] } },
+      { manifest: { ...manifest('desk', desk), views: [lists('pp_order', 'extra')], apps: opens(viewName) } },
+    ],
+  });
+  /** Stack 2: the top level declares the object; the package gives it its lists. */
+  const topLevel = (body: Rec, top: Rec = {}): Rec => ({
+    manifest: manifest('app'),
+    objects: [order()],
+    ...top,
+    packages: [{ manifest: { ...manifest('desk'), ...body } }],
+  });
+
+  it('a menu entry opens a list a sibling package gives the same object', () => {
+    expect(run(siblings('mine')).errors).toEqual([]);
+    expect(refusals(siblings('mnie'))).toEqual(['view-ref-nav-view-missing']);
+  });
+
+  it('answers the same whether or not the package declares the sibling: the object beside it does too', () => {
+    // `dependencies` decides who may use whom in the rules that read it. The
+    // rules that resolve a name against the artifact read none of it.
+    const undeclared = siblings('mine', {});
+    const desk = (undeclared.packages as Array<{ manifest: Rec }>)[1].manifest;
+    desk.objects = [{ ...order('pp_note'), fields: { name: { type: 'text' }, order: { type: 'lookup', label: 'Order', reference: 'pp_order' } } }];
+    expect(run(undeclared).errors).toEqual([]);
+    expect(refusals(siblings('mnie', {}))).toEqual(['view-ref-nav-view-missing']);
+  });
+
+  it('a view, its lists and a menu entry on them use an object only the top level declares', () => {
+    const body = (object: string, viewName: string): Rec => ({
+      views: [{ ...lists(object, 'mine'), list: lists(object, 'all').listViews.all }],
+      apps: opens(viewName),
+    });
+    expect(run(topLevel(body('pp_order', 'mine'))).errors).toEqual([]);
+    expect(refusals(topLevel(body('pp_ordr', 'mine')))).toEqual(['object-reference-unknown']);
+    expect(refusals(topLevel(body('pp_order', 'mnie')))).toEqual(['view-ref-nav-view-missing']);
+  });
+
+  it('a list on that object is still held to its fields', () => {
+    const views = [lists('pp_order', 'mine')];
+    (views[0].listViews.mine as Rec).columns = ['name', 'nope'];
+    expect(refusals(topLevel({ views }))).toEqual(['list-view-field-unknown']);
+  });
+
+  it('a lookup, and a menu entry on a top-level list, resolve too', () => {
+    const line = (reference: string) => ({
+      ...order('pp_line'), fields: { ...order().fields, order: { type: 'lookup', label: 'Order', reference } },
+    });
+    const top = { views: [lists('pp_order', 'mine')] };
+    expect(run(topLevel({ objects: [line('pp_order')], views: [lists('pp_line', 'all')], apps: opens('mine') }, top)).errors).toEqual([]);
+    expect(refusals(topLevel({ objects: [line('pp_ordr')] }, top))).toEqual(['object-reference-unknown']);
+    expect(refusals(topLevel({ apps: opens('mnie') }, top))).toEqual(['view-ref-nav-view-missing']);
+  });
+
+  it('⛔ a top-level container the boot does not register is no name to resolve against', () => {
+    // A body gives `pp_order` a container, so the top level's for the same
+    // object is never registered: `GET /meta/view?object=` does not answer it.
+    const stack = topLevel(
+      { views: [lists('pp_order', 'mine')], apps: opens('top') },
+      { views: [lists('pp_order', 'top')] },
+    );
+    expect(run(stack).perPackage.map((f) => f.rule)).toContain('view-ref-nav-view-missing');
+  });
+
+  it('a finding of a sibling, or of the top level, is reported once', () => {
+    // `pp_order` is a sibling's in the first stack and the top level's in the second; its
+    // broken lookup is that owner's, whichever package reads the object.
+    const broken = () => {
+      const obj = order() as Rec;
+      obj.fields = { ...(obj.fields as Rec), ghost: { type: 'lookup', label: 'Ghost', reference: 'pp_nowhere' } };
+      return obj;
+    };
+    const first = siblings('mine');
+    (first.packages as Array<{ manifest: Rec }>)[0].manifest.objects = [broken()];
+    expect(refusals(first)).toEqual(['object-reference-unknown']);
+    const second = topLevel({ views: [lists('pp_order', 'mine')], apps: opens('mine') }, { objects: [broken()] });
+    expect(refusals(second)).toEqual(['object-reference-unknown']);
+  });
+
+  it('a composed artifact, whose top level only repeats its bodies, gets no entry beside its own', () => {
+    // The flattened copy is each body's own item, so the rules read the same
+    // `packages[]` the artifact carries and report the same findings.
+    const composed = siblings('mine');
+    const bodies = (composed.packages as Array<{ manifest: Rec }>).map((p) => p.manifest);
+    const flat = { ...composed, objects: bodies[0].objects, views: bodies.flatMap((b) => b.views as Rec[]), apps: bodies[1].apps };
+    expect(run(flat)).toEqual(run(composed));
   });
 });
