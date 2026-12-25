@@ -112,7 +112,7 @@ function makeAdapter() {
  * meaningful once it has stopped moving.
  */
 const settle = async (adapter: ReturnType<typeof makeAdapter>) => {
-  await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
   await waitFor(() => expect(screen.getAllByTestId('map-marker')).toHaveLength(2));
   await waitFor(() => expect(adapter.getObjectSchema).toHaveBeenCalled());
   const seen = adapter.find.mock.calls.length;

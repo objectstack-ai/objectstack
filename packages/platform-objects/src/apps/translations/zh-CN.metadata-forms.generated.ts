@@ -3363,22 +3363,141 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     }
   },
   job: {
-    label: "后台作业",
-    fields: {
-      name: {
-        label: "名称"
-      },
-      label: {
-        label: "显示名称"
+    label: "后台任务",
+    sections: {
+      basics: {
+        label: "基础信息",
+        description: "任务叫什么，是否运行。"
       },
       schedule: {
-        label: "调度计划"
+        label: "何时运行",
+        description: "任务会在这些时间自动运行。"
       },
-      enabled: {
-        label: "已启用"
+      pull: {
+        label: "要导入的数据",
+        description: "任务每次运行做什么。在这里创建的任务按一个导入映射导入数据。"
+      },
+      limits: {
+        label: "时限与重试",
+        description: "一次尝试最多用多久，运行失败后怎么办。"
+      },
+      code: {
+        label: "软件包中的代码",
+        description: "显示软件包提供的任务所运行的代码。带代码的任务在软件包里编写，不能在这里保存。"
+      }
+    },
+    fields: {
+      label: {
+        label: "显示名称",
+        helpText: "给人看的名称，例如“夜间导入订单”。"
+      },
+      name: {
+        label: "名称",
+        helpText: "唯一标识，使用 snake_case。任务创建后不能修改。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "写明任务做什么、为什么需要它，方便维护的人查看。"
+      },
+      enabled: {
+        label: "已启用",
+        helpText: "关闭后保留任务，但不再运行。"
+      },
+      schedule: {
+        label: "调度计划",
+        helpText: "先选择任务怎样重复，再填写随之出现的各项。"
+      },
+      "schedule.type": {
+        label: "重复方式",
+        helpText: "按 cron 表达式、按固定间隔，或只运行一次。",
+        options: {
+          cron: "Cron 表达式",
+          interval: "固定间隔",
+          once: "仅一次"
+        }
+      },
+      "schedule.expression": {
+        label: "Cron 表达式",
+        helpText: "依次为分钟、小时、日、月、星期，用空格隔开。例如 0 2 * * * 表示每天 02:00 运行。"
+      },
+      "schedule.timezone": {
+        label: "时区",
+        helpText: "按哪个时区理解 cron 表达式，例如 Asia/Shanghai 或 America/New_York。留空则为 UTC。"
+      },
+      "schedule.intervalMs": {
+        label: "间隔（毫秒）",
+        helpText: "两次运行之间的时间，以毫秒计。一小时是 3600000。"
+      },
+      "schedule.at": {
+        label: "运行时间",
+        helpText: "运行的日期和时间，使用 UTC，例如 2030-01-31T02:00:00Z。"
+      },
+      pull: {
+        label: "导入",
+        helpText: "每次运行按哪个导入映射取回数据。"
+      },
+      "pull.mapping": {
+        label: "导入映射",
+        helpText: "导入映射的名称，使用 snake_case。它必须从连接器或数据源读取数据；数据写入哪个对象、怎样写入，都由它决定。"
+      },
+      organization: {
+        label: "组织",
+        helpText: "任务以哪个组织的身份运行，填写组织 ID。系统中有多个组织时，导入数据必须填写；否则请留空。"
+      },
+      timeoutMs: {
+        label: "时限（毫秒）",
+        helpText: "一次尝试最多用多久，以毫秒计。留空表示任务不设时限。"
+      },
+      retryPolicy: {
+        label: "重试",
+        helpText: "运行失败或超时后再试。各项都留空则只运行一次，不重试。"
+      },
+      "retryPolicy.maxRetries": {
+        label: "重试次数",
+        helpText: "最多再试几次，1 到 10。只要填写了这里的其他项，就必须填写此项。"
+      },
+      "retryPolicy.backoffMs": {
+        label: "首次等待（毫秒）",
+        helpText: "第一次重试前等待多久，以毫秒计。"
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "等待倍数",
+        helpText: "之后每次等待都是上一次乘以这个数。填 1 则每次等待相同。"
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "最长等待（毫秒）",
+        helpText: "两次重试之间的等待不会超过这个时长，以毫秒计。"
+      },
+      "retryPolicy.jitter": {
+        label: "随机调整等待",
+        helpText: "随机缩短每次等待，避免同时失败的任务在同一时刻一起重试。"
+      },
+      body: {
+        label: "脚本",
+        helpText: "任务运行的脚本，用来代替导入。"
+      },
+      "body.language": {
+        label: "语言",
+        helpText: "任务只能运行 JavaScript。",
+        options: {
+          js: "JavaScript（沙箱）"
+        }
+      },
+      "body.source": {
+        label: "源码",
+        helpText: "脚本本身。不能引用其他文件。"
+      },
+      "body.capabilities": {
+        label: "能力",
+        helpText: "脚本可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send 或 activity.append。"
+      },
+      "body.memoryMb": {
+        label: "内存上限（MB）",
+        helpText: "一次运行最多使用多少内存，以 MB 计，最大 256。"
+      },
+      handler: {
+        label: "处理器",
+        helpText: "任务所运行的软件包函数的名称。这是提供代码的旧方式；同时设置了脚本时，运行的是脚本。"
       }
     }
   },

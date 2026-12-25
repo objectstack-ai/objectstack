@@ -2120,10 +2120,10 @@ export class ObjectStackProtocolImplementation implements
         type: string,
         item: unknown,
         name: string,
-        binding: string | null | undefined,
+        binding: string | null | undefined, requestObjectExtensions?: readonly unknown[],
     ): Error | undefined {
         // [#29985 codemod] The body moved to `protocol-class-head.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolClassHeadFacet.objectExtensionItemRefusal(protocolHost(this), type, item, name, binding);
+        return ProtocolClassHeadFacet.objectExtensionItemRefusal(protocolHost(this), type, item, name, binding, requestObjectExtensions);
     }
 
     /** Docblock and body: {@link ProtocolClassHeadFacet.registerStoredObjectExtension} in `protocol-class-head.ts` [#29985 codemod]. */
