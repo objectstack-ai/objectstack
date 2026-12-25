@@ -4095,6 +4095,7 @@ const ar = {
     bookNotFoundDescription: 'لا يوجد دليل مثبّت باسم {{name}}.',
     bookOrDocNotFoundDescription: 'لا يوجد دليل أو مستند مثبّت باسم {{name}}.',
     bookEmpty: 'لا يحتوي هذا الدليل على أي مستندات بعد.',
+    appHasNoDocs: 'لا توجد وثائق لهذا التطبيق بعد.',
     documentation: 'الوثائق',
     uncategorized: 'غير مصنف',
     backToApp: 'العودة إلى {{app}}',

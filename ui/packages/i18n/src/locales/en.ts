@@ -4596,6 +4596,7 @@ const en = {
     bookNotFoundDescription: 'No book named {{name}} is installed.',
     bookOrDocNotFoundDescription: 'No book or document named {{name}} is installed.',
     bookEmpty: 'This book has no documents yet.',
+    appHasNoDocs: 'This app does not ship any documentation yet.',
     documentation: 'Documentation',
     uncategorized: 'Uncategorized',
     backToApp: 'Back to {{app}}',

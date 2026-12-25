@@ -3810,6 +3810,7 @@ const ja = {
     bookNotFoundDescription: '{{name}} という名前のブックはインストールされていません。',
     bookOrDocNotFoundDescription: '{{name}} という名前のブックまたはドキュメントはインストールされていません。',
     bookEmpty: 'このブックにはまだドキュメントがありません。',
+    appHasNoDocs: 'このアプリにはまだドキュメントがありません。',
     documentation: 'ドキュメント',
     uncategorized: '未分類',
     backToApp: '{{app}}に戻る',

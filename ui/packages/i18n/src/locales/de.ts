@@ -3808,6 +3808,7 @@ const de = {
     bookNotFoundDescription: 'Es ist kein Handbuch namens {{name}} installiert.',
     bookOrDocNotFoundDescription: 'Es ist kein Handbuch oder Dokument namens {{name}} installiert.',
     bookEmpty: 'Dieses Handbuch enthält noch keine Dokumente.',
+    appHasNoDocs: 'Diese App enthält noch keine Dokumentation.',
     documentation: 'Dokumentation',
     uncategorized: 'Nicht kategorisiert',
     backToApp: 'Zurück zu {{app}}',

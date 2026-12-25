@@ -3877,6 +3877,7 @@ const fr = {
     bookNotFoundDescription: 'Aucun manuel nommé {{name}} n’est installé.',
     bookOrDocNotFoundDescription: 'Aucun manuel ni document nommé {{name}} n’est installé.',
     bookEmpty: 'Ce manuel ne contient encore aucun document.',
+    appHasNoDocs: 'Cette application n’a pas encore de documentation.',
     documentation: 'Documentation',
     uncategorized: 'Non classé',
     backToApp: 'Retour à {{app}}',
