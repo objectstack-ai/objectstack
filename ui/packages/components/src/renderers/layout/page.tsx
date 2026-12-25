@@ -344,7 +344,7 @@ const PageLayoutRefusal: React.FC<{ kind: string; title: string; items: string[]
     data-page-refusal={kind}
   >
     <div className="font-medium">{title}</div>
-    <ul className="mt-1 list-disc space-y-0.5 pl-5">
+    <ul className="mt-1 list-disc space-y-0.5 ps-5">
       {items.map((item, i) => (
         <li key={i}>{item}</li>
       ))}
@@ -885,7 +885,7 @@ export const PageRenderer: React.FC<{
         return (
           <div className="m-4 rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
             <div className="font-medium">HTML page failed to compile ({errors.length})</div>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            <ul className="mt-1 list-disc space-y-0.5 ps-5">
               {errors.slice(0, 8).map((e, i) => (
                 <li key={i}>{e.message}</li>
               ))}

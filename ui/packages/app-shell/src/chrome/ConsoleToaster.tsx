@@ -200,25 +200,30 @@ function useDrawerClearance(): DrawerClearance | null {
 
   useEffect(() => {
     let frame = 0;
+    let observed: (HTMLElement | null)[] = [];
     const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => schedule());
     const contents = new MutationObserver(() => schedule());
     const measure = () => {
       frame = 0;
       const drawers = openRightDrawers();
-      sizes?.disconnect();
-      contents.disconnect();
-      for (const drawer of drawers) {
-        sizes?.observe(drawer);
-        const header = headerOf(drawer);
-        if (header) sizes?.observe(header);
+      // Observed again only when the drawers or their headers are other
+      // elements: a ResizeObserver reports every element it starts to observe,
+      // so observing here each time asked for the next measure on every frame
+      // for as long as a drawer stood open (objectstack#44856).
+      const targets = drawers.flatMap((drawer) => [drawer, headerOf(drawer)]);
+      if (targets.length !== observed.length || targets.some((el, i) => el !== observed[i])) {
+        observed = targets;
+        sizes?.disconnect();
+        contents.disconnect();
+        for (const el of targets) if (el) sizes?.observe(el);
         // The record renders after the drawer opens (its header and actions
         // arrive with the data), so the first control row can appear late.
-        contents.observe(drawer, { childList: true, subtree: true });
+        for (const drawer of drawers) contents.observe(drawer, { childList: true, subtree: true });
       }
-      const next = clearanceFor(drawers);
+      const clear = clearanceFor(drawers);
       // Compared by value: a fresh-but-equal object would re-render the
       // toaster on every DOM mutation the observers below report.
-      setClearance((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      setClearance((prev) => (JSON.stringify(prev) === JSON.stringify(clear) ? prev : clear));
     };
     function schedule() {
       if (!frame) frame = window.requestAnimationFrame(measure);

@@ -33,6 +33,7 @@
  * | Key | The user's situation | What they can do |
  * |---|---|---|
  * | `permission_denied` | their permissions do not cover this action, on this object, at all | ask an administrator |
+ * | `cascade_delete_denied` / `cascade_delete_denied_opaque` | they may delete this record, but not the related records its delete removes with it | ask an administrator for access to those records |
  * | `record_access_denied` | they may work with this kind of record, but not with THIS one | ask its owner, or an administrator |
  * | `record_change_not_allowed` | they may edit this record, but not into the state they just asked for | change what they entered |
  * | `record_write_denied` | they can see this record, but changing or deleting it is beyond their access | ask its owner, or an administrator |
@@ -218,6 +219,16 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * sentence names nothing: no object, no operation, no `positions`. The machine
  * detail stays on the error's structured `details` and on `developerMessage`,
  * which is logged server-side (see `plugin-security`'s CRUD gate).
+ *
+ * The cascade case is the gate's view only. The gate judging a child cannot
+ * tell the person which delete they asked for; the engine's cascade walk can,
+ * and it rewords the refusal with `cascade_delete_denied`: the whole situation
+ * (this record's delete removes those too), so naming the child no longer
+ * misleads. It takes `{{dependentObject}}`, the LABEL of the refused object in
+ * the caller's locale. `cascade_delete_denied_opaque` names nothing: for a
+ * caller who cannot read every related record that is in the way, and for an
+ * object with no label. Both hold whether the grant on the object or the access to one of its
+ * records is what is missing. Code, status and `details` are unchanged.
  *
  * The three `PERMISSION_DENIED` keys take no placeholders EITHER, and #7451
  * re-derived that per site rather than inheriting it (the question "may this
@@ -572,6 +583,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'You do not have permission to edit one or more of the fields you changed. Undo those changes and try again, or contact your administrator if you need access.',
     field_label_quoted: '“{{label}}”',
     field_label_list_separator: ', ',
+    cascade_delete_denied:
+      'This record cannot be deleted because its related {{dependentObject}} records would be deleted with it, and you do not have permission to delete them. Contact your administrator if you need access.',
+    cascade_delete_denied_opaque:
+      'This record cannot be deleted because related records would be deleted with it, and you do not have permission to delete them. Contact your administrator if you need access.',
     delete_restricted:
       'This {{object}} is still referenced by {{count}} {{dependentObject}} record(s) through “{{field}}”. Delete or reassign them first.',
     delete_restricted_required:
@@ -757,6 +772,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     field_edit_denied_opaque: '您无权编辑所修改的部分字段，请撤销这些修改后重试，或联系管理员。',
     field_label_quoted: '「{{label}}」',
     field_label_list_separator: '、',
+    cascade_delete_denied:
+      '无法删除该记录：相关的{{dependentObject}}记录会一并删除，而您没有删除这些记录的权限，如需访问请联系管理员。',
+    cascade_delete_denied_opaque:
+      '无法删除该记录：相关记录会一并删除，而您没有删除这些记录的权限，如需访问请联系管理员。',
     delete_restricted:
       '该{{object}}正被 {{count}} 条{{dependentObject}}记录通过「{{field}}」引用，请先删除或改派这些记录。',
     delete_restricted_required:
@@ -919,6 +938,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       '変更した項目の一部を編集する権限がありません。その変更を取り消して再試行するか、管理者にお問い合わせください。',
     field_label_quoted: '「{{label}}」',
     field_label_list_separator: '、',
+    cascade_delete_denied:
+      'このレコードは削除できません。関連する{{dependentObject}}レコードも一緒に削除されますが、それらを削除する権限がありません。アクセスが必要な場合は管理者にお問い合わせください。',
+    cascade_delete_denied_opaque:
+      'このレコードは削除できません。関連するレコードも一緒に削除されますが、それらを削除する権限がありません。アクセスが必要な場合は管理者にお問い合わせください。',
     delete_restricted:
       'この{{object}}は {{count}} 件の{{dependentObject}}レコードから「{{field}}」で参照されています。先にそれらを削除するか、参照先を変更してください。',
     delete_restricted_required:
@@ -1109,6 +1132,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No tiene permiso para editar uno o varios de los campos que ha modificado. Deshaga esos cambios e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
     field_label_quoted: '«{{label}}»',
     field_label_list_separator: ', ',
+    cascade_delete_denied:
+      'No se puede eliminar este registro porque también se eliminarían sus registros relacionados de {{dependentObject}} y usted no tiene permiso para eliminarlos. Póngase en contacto con su administrador si necesita acceso.',
+    cascade_delete_denied_opaque:
+      'No se puede eliminar este registro porque también se eliminarían registros relacionados y usted no tiene permiso para eliminarlos. Póngase en contacto con su administrador si necesita acceso.',
     delete_restricted:
       '{{count}} registro(s) de {{dependentObject}} todavía hacen referencia a este {{object}} mediante «{{field}}». Elimínelos o reasígnelos primero.',
     delete_restricted_required:

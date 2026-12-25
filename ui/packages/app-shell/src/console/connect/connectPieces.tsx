@@ -39,7 +39,7 @@ export function CopyButton({
       }}
     >
       {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-      {label ? <span className="ml-1">{copied && copiedLabel ? copiedLabel : label}</span> : null}
+      {label ? <span className="ms-1">{copied && copiedLabel ? copiedLabel : label}</span> : null}
     </Button>
   );
 }

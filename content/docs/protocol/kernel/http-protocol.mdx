@@ -65,7 +65,8 @@ Host: api.acme.com
     "cron": { "enabled": false },
     "automation": { "enabled": false },
     "search": { "enabled": false },
-    "transactionalBatch": { "enabled": true, "description": "Atomic cross-object batch endpoint (POST {basePath}/batch)…" }
+    "transactionalBatch": { "enabled": true, "description": "Atomic cross-object batch endpoint (POST {basePath}/batch)…" },
+    "idempotentBatch": { "enabled": false }
   },
   "scoping": {
     "enabled": false,
@@ -104,7 +105,7 @@ always one of `production` / `sandbox` / `development` — never a raw `NODE_ENV
 Disabled/uninstalled route keys are omitted from `routes` entirely rather than set to
 `null`; check `services` to tell "not installed" apart from "installed but not yet mounted
 here." `capabilities` maps each platform capability (`comments`, `automation`, `cron`,
-`search`, `export`, `chunkedUpload`, `transactionalBatch`) to a `{ "enabled": … }`
+`search`, `export`, `chunkedUpload`, `transactionalBatch`, `idempotentBatch`) to a `{ "enabled": … }`
 descriptor, each derived from what is actually registered — never hardcoded. See
 [API → Discovery](/docs/api#discovery) for the field-by-field reference.
 
@@ -957,6 +958,46 @@ Content-Type: application/json
 - A `{ "$ref": <index> }` that does not resolve to an earlier create's id
   returns `400 BATCH_UNRESOLVED_REF` (never a silently-written null value)
 - Returns HTTP 501 if the underlying runtime does not support transactions
+
+**Sending a save twice.** When an answer is lost, the client cannot tell whether
+the batch was stored. Where `/discovery` reports `capabilities.idempotentBatch`
+as `true`, name the batch in a header, 8 to 128 visible ASCII characters, and
+send it again under the same name:
+
+```http
+POST /api/v1/batch
+Idempotency-Key: 5f0c9a1e-6d0b-4a57-9d0f-0b7a3c1f2e88
+```
+
+- The batch is stored once. The repeat answers `200` with the header
+  `Idempotent-Replayed: true` and, in `results`, the `id` of each record in
+  order, without its other fields.
+- The same key with other operations is refused with
+  `422 ERR_IDEMPOTENCY_KEY_REUSED`. A key belongs to the user who sent it, so
+  without a user the answer is `400`. It is kept for 7 days.
+- `POST /data/{object}/batch` takes the header too when `options.atomic` is `true`.
+
+<Callout type="warn">
+Where `idempotentBatch` is `false` or missing, the header is not read, and a
+repeat creates the records a second time.
+</Callout>
+
+**On a remote Turso database** the transaction is a short one, and every other
+write waits for it. So a batch holds at most **50** operations there, and three
+more answers are possible. After each of them nothing of the batch is stored:
+
+| Answer | Meaning |
+|:---|:---|
+| `409 ERR_TRANSACTION_BUSY` | It did not get its turn. The body carries `retryable: true` and `retryAfterSeconds`: send it again after that. |
+| `409 ERR_TRANSACTION_ENDED` | The database or the connection ended it. The same two fields. |
+| `409 ERR_TRANSACTION_TIME_LIMIT` | It took longer than 5 seconds. Send fewer operations. |
+
+An operation that would be refused with `404`, `405` or `501` is answered `422`
+there, with its own `code`.
+
+`500 ERR_TRANSACTION_OUTCOME_UNKNOWN` says that the database could not be asked
+whether the batch was stored. Send it again under the same key, or look for the
+records first.
 
 ## Metadata API
 

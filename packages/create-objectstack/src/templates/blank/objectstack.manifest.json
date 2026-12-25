@@ -2,6 +2,6 @@
   "$schema": "https://schemas.objectstack.dev/template-manifest.json",
   "namespace": "blank",
   "displayName": "Blank",
-  "description": "An empty ObjectStack environment, with tasks and notes from the platform in the menu.",
+  "description": "An empty ObjectStack environment: no app, no objects, ready for your own.",
   "readmePath": "README.md"
 }
