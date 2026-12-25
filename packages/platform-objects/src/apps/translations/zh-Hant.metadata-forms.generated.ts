@@ -3497,7 +3497,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       handler: {
         label: "處理程式",
-        helpText: "工作所執行的套件函式的名稱。這是提供程式碼的舊方式；同時設定了指令碼時，執行的是指令碼。"
+        helpText: "工作所執行的套件函式的名稱。這是提供程式碼的舊方式；同時設定了指令碼時，執行的是指令碼。清空後工作改為匯入資料；帶程式碼的工作不能在這裡儲存。"
       }
     }
   },
@@ -3738,7 +3738,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "groups.include": {
         label: "收集的文件",
-        helpText: "要收集的文件名稱，* 代表任意文字。例如 crm_guide_* 會收集名稱以 crm_guide_ 開頭的所有文件。"
+        helpText: "要收集的文件名稱，* 代表任意文字。例如 crm_guide_* 會收集名稱以 crm_guide_ 開頭的所有文件。如需依標籤收集，請在手冊的原始碼中設定。"
       },
       "groups.pages": {
         label: "依此順序的文件",

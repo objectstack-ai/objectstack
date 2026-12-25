@@ -3497,7 +3497,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       handler: {
         label: "Gestionnaire",
-        helpText: "Nom de la fonction du package que la tâche exécute. C’est une ancienne façon de lui donner du code ; si un script est aussi défini, c’est le script qui sert."
+        helpText: "Nom de la fonction du package que la tâche exécute. C’est une ancienne façon de lui donner du code ; si un script est aussi défini, c’est le script qui sert. Videz ce champ pour transformer la tâche en import ; une tâche avec du code ne peut pas être enregistrée ici."
       }
     }
   },
@@ -3738,7 +3738,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.include": {
         label: "Pages à réunir",
-        helpText: "Noms des pages à réunir ; * remplace n’importe quel texte. Par exemple, crm_guide_* réunit toutes les pages dont le nom commence par crm_guide_."
+        helpText: "Noms des pages à réunir ; * remplace n’importe quel texte. Par exemple, crm_guide_* réunit toutes les pages dont le nom commence par crm_guide_. Pour réunir par mot-clé, indiquez-le dans la source du livre."
       },
       "groups.pages": {
         label: "Pages dans cet ordre",

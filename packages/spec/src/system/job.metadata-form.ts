@@ -125,7 +125,7 @@ export const jobForm = defineMetadataForm({
             { field: 'memoryMb', label: 'Memory limit (MB)', type: 'number', helpText: 'The most memory one run may use, in megabytes, up to 256.' },
           ],
         },
-        { field: 'handler', type: 'text', visibleWhen: 'data.handler != null', helpText: 'Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set.' },
+        { field: 'handler', type: 'text', visibleWhen: 'data.handler != null', helpText: 'Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set. Clear it to turn the job into an import; a job with code cannot be saved here.' },
       ],
     },
   ],

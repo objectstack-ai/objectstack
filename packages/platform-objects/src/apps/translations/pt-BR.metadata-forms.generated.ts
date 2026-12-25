@@ -3497,7 +3497,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       handler: {
         label: "Função do pacote",
-        helpText: "Nome da função do pacote que a tarefa executa. É uma forma antiga de dar código à tarefa; se também houver um script, o script é usado."
+        helpText: "Nome da função do pacote que a tarefa executa. É uma forma antiga de dar código à tarefa; se também houver um script, o script é usado. Limpe este campo para transformar a tarefa em uma importação; uma tarefa com código não pode ser salva aqui."
       }
     }
   },
@@ -3738,7 +3738,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.include": {
         label: "Páginas a reunir",
-        helpText: "Nomes das páginas a reunir; * vale por qualquer texto. Por exemplo, crm_guide_* reúne todas as páginas cujo nome começa com crm_guide_."
+        helpText: "Nomes das páginas a reunir; * vale por qualquer texto. Por exemplo, crm_guide_* reúne todas as páginas cujo nome começa com crm_guide_. Para reunir por marcador, defina isso no código-fonte do livro."
       },
       "groups.pages": {
         label: "Páginas nesta ordem",

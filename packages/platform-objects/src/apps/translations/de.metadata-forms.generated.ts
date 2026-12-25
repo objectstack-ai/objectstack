@@ -3497,7 +3497,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       handler: {
         label: "Handler-Funktion",
-        helpText: "Name der Paketfunktion, die der Job ausführt. Eine ältere Art, einem Job Code zu geben; ist auch ein Skript gesetzt, wird das Skript verwendet."
+        helpText: "Name der Paketfunktion, die der Job ausführt. Eine ältere Art, einem Job Code zu geben; ist auch ein Skript gesetzt, wird das Skript verwendet. Leeren Sie das Feld, um aus dem Job einen Import zu machen; ein Job mit Code kann hier nicht gespeichert werden."
       }
     }
   },
@@ -3738,7 +3738,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.include": {
         label: "Zu sammelnde Seiten",
-        helpText: "Namen der zu sammelnden Seiten; * steht für beliebigen Text. Beispiel: crm_guide_* sammelt jede Seite, deren Name mit crm_guide_ beginnt."
+        helpText: "Namen der zu sammelnden Seiten; * steht für beliebigen Text. Beispiel: crm_guide_* sammelt jede Seite, deren Name mit crm_guide_ beginnt. Zum Sammeln nach Schlagwort legen Sie das im Quelltext des Buchs fest."
       },
       "groups.pages": {
         label: "Seiten in dieser Reihenfolge",

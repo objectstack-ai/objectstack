@@ -3497,7 +3497,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       handler: {
         label: "핸들러",
-        helpText: "작업이 실행하는 패키지 함수의 이름입니다. 코드를 지정하는 예전 방식이며, 스크립트도 설정되어 있으면 스크립트를 사용합니다."
+        helpText: "작업이 실행하는 패키지 함수의 이름입니다. 코드를 지정하는 예전 방식이며, 스크립트도 설정되어 있으면 스크립트를 사용합니다. 비우면 작업이 데이터 가져오기로 바뀝니다. 코드가 있는 작업은 여기서 저장할 수 없습니다."
       }
     }
   },
@@ -3738,7 +3738,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.include": {
         label: "모을 페이지",
-        helpText: "모을 페이지의 이름입니다. *는 임의의 글자를 뜻합니다. 예: crm_guide_*는 이름이 crm_guide_로 시작하는 페이지를 모두 모읍니다."
+        helpText: "모을 페이지의 이름입니다. *는 임의의 글자를 뜻합니다. 예: crm_guide_*는 이름이 crm_guide_로 시작하는 페이지를 모두 모읍니다. 태그로 모으려면 책의 소스에서 설정하세요."
       },
       "groups.pages": {
         label: "이 순서로 표시할 페이지",

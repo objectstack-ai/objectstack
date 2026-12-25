@@ -3497,7 +3497,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       handler: {
         label: "Manejador",
-        helpText: "Nombre de la función del paquete que ejecuta el trabajo. Es una forma antigua de darle código; si también hay un script, se usa el script."
+        helpText: "Nombre de la función del paquete que ejecuta el trabajo. Es una forma antigua de darle código; si también hay un script, se usa el script. Vacíe este campo para convertir el trabajo en una importación; un trabajo con código no se puede guardar aquí."
       }
     }
   },
@@ -3738,7 +3738,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.include": {
         label: "Páginas que se reúnen",
-        helpText: "Nombres de las páginas que se reúnen; * equivale a cualquier texto. Por ejemplo, crm_guide_* reúne todas las páginas cuyo nombre empieza por crm_guide_."
+        helpText: "Nombres de las páginas que se reúnen; * equivale a cualquier texto. Por ejemplo, crm_guide_* reúne todas las páginas cuyo nombre empieza por crm_guide_. Para reunir por etiqueta, indíquelo en el código fuente del libro."
       },
       "groups.pages": {
         label: "Páginas en este orden",

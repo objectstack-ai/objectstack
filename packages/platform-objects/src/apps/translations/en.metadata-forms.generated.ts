@@ -3497,7 +3497,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       handler: {
         label: "Handler",
-        helpText: "Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set."
+        helpText: "Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set. Clear it to turn the job into an import; a job with code cannot be saved here."
       }
     }
   },
@@ -3738,7 +3738,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.include": {
         label: "Pages to gather",
-        helpText: "Page names to gather, where * stands for any text. For example, crm_guide_* gathers every page whose name starts with crm_guide_."
+        helpText: "Page names to gather, where * stands for any text. For example, crm_guide_* gathers every page whose name starts with crm_guide_. To gather by tag, set that in the book's source."
       },
       "groups.pages": {
         label: "Pages in this order",

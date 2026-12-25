@@ -12,6 +12,9 @@ import { defineMetadataForm } from '../ui/view.zod';
  *
  * A group's `include` is a name pattern or `{ tag }`, and is a text box for the
  * same reason: it writes the pattern, and a stored `{ tag }` keeps its own input.
+ *
+ * `pages` takes page names. An entry can also be a node with its own title, a
+ * link or a badge: a list holding one is shown whole as JSON, never as names.
  */
 export const bookForm = defineMetadataForm({
   schemaId: 'book',
@@ -47,7 +50,7 @@ export const bookForm = defineMetadataForm({
           fields: [
             { field: 'label', type: 'text', required: true, helpText: 'Group title.' },
             { field: 'key', type: 'text', required: true, helpText: 'Short identifier in snake_case, unique in this book. A page can name it to join the group.' },
-            { field: 'include', label: 'Pages to gather', type: 'text', helpText: 'Page names to gather, where * stands for any text. For example, crm_guide_* gathers every page whose name starts with crm_guide_.' },
+            { field: 'include', label: 'Pages to gather', type: 'text', helpText: 'Page names to gather, where * stands for any text. For example, crm_guide_* gathers every page whose name starts with crm_guide_. To gather by tag, set that in the book\'s source.' },
             { field: 'pages', label: 'Pages in this order', widget: 'string-tags', helpText: 'Page names in the order to show them. When this list is filled in, the names above are not used.' },
             { field: 'order', type: 'number', helpText: 'Where the group comes in the book: lower numbers first. Blank: as listed here.' },
             { field: 'package', type: 'text', helpText: 'ID of the package to gather pages from. Blank: the book\'s own package.' },

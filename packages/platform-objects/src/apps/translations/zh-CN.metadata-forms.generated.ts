@@ -3497,7 +3497,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       handler: {
         label: "处理程序",
-        helpText: "任务所运行的软件包函数的名称。这是提供代码的旧方式；同时设置了脚本时，运行的是脚本。"
+        helpText: "任务所运行的软件包函数的名称。这是提供代码的旧方式；同时设置了脚本时，运行的是脚本。清空后任务改为导入数据；带代码的任务不能在这里保存。"
       }
     }
   },
@@ -3738,7 +3738,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.include": {
         label: "收集的文档",
-        helpText: "要收集的文档名称，* 代表任意文字。例如 crm_guide_* 会收集名称以 crm_guide_ 开头的所有文档。"
+        helpText: "要收集的文档名称，* 代表任意文字。例如 crm_guide_* 会收集名称以 crm_guide_ 开头的所有文档。如需按标签收集，请在手册的源代码中设置。"
       },
       "groups.pages": {
         label: "按此顺序的文档",

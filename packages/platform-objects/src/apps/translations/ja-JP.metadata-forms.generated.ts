@@ -3497,7 +3497,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       handler: {
         label: "ハンドラー",
-        helpText: "ジョブが実行するパッケージの関数名。コードを渡す古い方法で、スクリプトも設定されている場合はスクリプトが使われます。"
+        helpText: "ジョブが実行するパッケージの関数名。コードを渡す古い方法で、スクリプトも設定されている場合はスクリプトが使われます。空にするとジョブはデータのインポートに変わります。コードを持つジョブはここでは保存できません。"
       }
     }
   },
@@ -3738,7 +3738,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.include": {
         label: "集めるドキュメント",
-        helpText: "集めるドキュメントの名前。* は任意の文字列を表します。例: crm_guide_* は、名前が crm_guide_ で始まるドキュメントをすべて集めます。"
+        helpText: "集めるドキュメントの名前。* は任意の文字列を表します。例: crm_guide_* は、名前が crm_guide_ で始まるドキュメントをすべて集めます。タグで集める場合は、ブックのソースで設定します。"
       },
       "groups.pages": {
         label: "この順に並べるドキュメント",
