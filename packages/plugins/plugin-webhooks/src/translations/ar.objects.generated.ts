@@ -125,7 +125,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       active_webhook_has_trigger: {
-        message: "Choose at least one trigger. An active webhook with no trigger never sends anything. To keep it without triggers, switch Active off."
+        message: "اختر مشغّلًا واحدًا على الأقل. خطاف الويب النشط من دون مشغّل لا يرسل شيئًا أبدًا. للإبقاء عليه من دون مشغّلات، أوقف «نشط»."
       }
     },
     _relatedLists: {
