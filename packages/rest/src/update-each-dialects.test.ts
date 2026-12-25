@@ -36,10 +36,35 @@ const BIN = 'rest_each_bin_44290';
 const LOT = 'rest_each_lot_44290';
 /** Its table is made here, with a number for an id: `7` and `07` are one row of it. */
 const COUNTER = 'rest_each_counter_44290';
+/** Its base quantity and its home amount are converted at every write. */
+const LINE = 'rest_each_line_44290';
+const RATE = 'sys_exchange_rate';
 const PACKAGE = 'com.objectstack.qa.update-each';
 
 const OBJECTS = [
   { name: COUNTER, label: 'Counter', fields: { qty: { name: 'qty', type: 'number' as const } } },
+  {
+    name: RATE, label: 'Rate',
+    fields: {
+      currency: { name: 'currency', type: 'text' as const }, rate: { name: 'rate', type: 'number' as const, scale: 12, precision: 24 },
+      effective_date: { name: 'effective_date', type: 'date' as const },
+    },
+  },
+  {
+    name: LINE, label: 'Line',
+    fields: {
+      packs: { name: 'packs', type: 'number' as const, unitConfig: { unitMode: 'record', unitField: 'unit_code', baseQuantity: { field: 'pieces', factorField: 'per_pack', factorUsedField: 'factor' } } },
+      unit_code: { name: 'unit_code', type: 'text' as const },
+      per_pack: { name: 'per_pack', type: 'number' as const },
+      pieces: { name: 'pieces', type: 'number' as const, scale: 3, readonly: true, unitConfig: { unitMode: 'fixed', unit: 'H87' } },
+      factor: { name: 'factor', type: 'number' as const, scale: 12, readonly: true },
+      amount: { name: 'amount', type: 'currency' as const, currencyConfig: { currencyMode: 'record', currencyField: 'currency_code', homeAmount: { field: 'amount_home', rateDate: 'day', rateField: 'amount_rate' } } },
+      currency_code: { name: 'currency_code', type: 'text' as const, valueDomain: 'iso_4217_currency' },
+      day: { name: 'day', type: 'date' as const },
+      amount_home: { name: 'amount_home', type: 'currency' as const, readonly: true },
+      amount_rate: { name: 'amount_rate', type: 'number' as const, scale: 12, readonly: true },
+    },
+  },
   {
     name: BIN, label: 'Bin',
     fields: {
@@ -287,7 +312,7 @@ for (const cell of CELLS) {
 
       const dropTables = async () => {
         if (cell.id === 'sqlite') return;
-        for (const table of [LOT, BIN, COUNTER]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
+        for (const table of [LOT, BIN, COUNTER, LINE, RATE]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
       };
       const system = { isSystem: true };
       const all = (object: string) => engine.find(object, { orderBy: [{ field: 'id', order: 'asc' }] } as never, { context: system } as never);
@@ -364,7 +389,7 @@ for (const cell of CELLS) {
         for (const name of ['find', 'updateMany', 'bulkUpdate', 'update'] as const) {
           const real = (driver as any)[name].bind(driver);
           (driver as any)[name] = (object: string, ...rest: unknown[]) => {
-            if (object === LOT) sent?.push(name);
+            if (object === LOT || object === LINE) sent?.push(name);
             if (object === BIN && name !== 'find' && binsRefuse) return Promise.reject(new Error('the bin is out of reach'));
             return real(object, ...rest);
           };
@@ -427,6 +452,39 @@ for (const cell of CELLS) {
         } finally {
           delete (driver as { supports?: unknown }).supports;
         }
+      });
+
+      it('a stored base quantity and a home amount are converted again for each entry, from its own row', async () => {
+        engine.setHomeLocalizationResolver(async () => ({ currency: 'CNY' }));
+        await engine.insert(RATE, [
+          { id: 'usd', currency: 'USD', effective_date: '2026-01-01', rate: 0.125 }, { id: 'eur', currency: 'EUR', effective_date: '2026-01-01', rate: 0.1 },
+        ] as never, { context: system } as never);
+        const line = (id: string, per_pack: number, currency_code: string) => ({ id, packs: 1, unit_code: 'XBX', per_pack, amount: 1, currency_code, day: '2026-03-01' });
+        const entries = [
+          { where: { id: 'a', packs: 1 }, data: { packs: 2, amount: 5 } },
+          { where: { id: 'b', packs: 1 }, data: { packs: 2, amount: 5 } },
+          { where: { id: 'c', packs: 9 }, data: { packs: 2, amount: 5 } },
+          { where: { id: 'd', packs: 1 }, data: { per_pack: 7 } },
+        ];
+        const after = async (write: () => Promise<unknown>) => {
+          await engine.delete(LINE, { where: { id: { $ne: '' } }, multi: true, context: system } as never);
+          await engine.insert(LINE, [line('a', 10, 'USD'), line('b', 200, 'EUR'), line('c', 30, 'USD'), line('d', 40, 'CNY')] as never, { context: system } as never);
+          sent = [];
+          await write();
+          return ((await all(LINE)) as Array<Record<string, unknown>>)
+            .map((r) => [r.id, ...['packs', 'pieces', 'factor', 'amount', 'amount_home', 'amount_rate'].map((field) => Number(r[field]))]);
+        };
+        const alone = await after(async () => {
+          for (const { where, data } of entries) await engine.update(LINE, data, { where, multi: true, context: system } as never);
+        });
+        expect(alone).toEqual([
+          ['a', 2, 20, 10, 5, 40, 0.125], ['b', 2, 400, 200, 5, 50, 0.1], ['c', 1, 30, 30, 1, 8, 0.125], ['d', 1, 7, 7, 1, 1, 1],
+        ]);
+        const joined = await after(async () => {
+          expect(await engine.updateEach(LINE, entries as never, { context: system } as never)).toEqual({ changed: 3, unchanged: [2] });
+        });
+        expect(joined).toEqual(alone);
+        expect(sent.filter((name) => name === 'bulkUpdate')).toHaveLength(1);
       });
 
       it('writes of other callers in the meantime do not split the list', async () => {
