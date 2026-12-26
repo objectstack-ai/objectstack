@@ -68,13 +68,15 @@ import { useAdornmentInset } from '../adornmentInset.js';
 // them by name and they import nothing heavy (objectstack#36102).
 import {
   computeRow,
-  currencyOfColumn,
+  currencyOfCell,
   currencyWidth,
   isRowArithmetic,
   isUntouchedNewRow,
   cellsNotCopied,
+  lineCurrencies,
   planLookupAutofill,
   sumColumn,
+  sumColumnByCurrency,
   UNTOUCHED_NEW_ROW,
   HOST_FILLED_CELLS,
   hostFilledCells,
@@ -191,6 +193,8 @@ const MIN_WIDTH_BY_TYPE: Record<string, number> = {
   boolean: 72,
   rating: 120,
 };
+/** The room one more character of a currency sign (`text-xs`) takes in its cell. */
+const SIGN_CHARACTER_PX = 9;
 const minWidthFor = (c: GridColumn): number => c.width ?? MIN_WIDTH_BY_TYPE[c.type ?? 'text'] ?? 132;
 
 /**
@@ -198,11 +202,12 @@ const minWidthFor = (c: GridColumn): number => c.width ?? MIN_WIDTH_BY_TYPE[c.ty
  * never gets crushed), while numeric / select / date / lookup columns get a
  * fixed sensible width — the role-based sizing every enterprise line grid uses
  * (Qty stays narrow, Description stays wide). Authors can still pin `width`.
+ * `signRoom` is what a wide currency sign takes beside the number typed.
  */
-function widthStyle(c: GridColumn): React.CSSProperties {
+function widthStyle(c: GridColumn, signRoom = 0): React.CSSProperties {
   if (c.width) return { width: c.width, minWidth: c.width };
   if ((c.type ?? 'text') === 'text') return { minWidth: 180 }; // flex, no fixed width
-  const w = MIN_WIDTH_BY_TYPE[c.type ?? 'text'] ?? 132;
+  const w = (MIN_WIDTH_BY_TYPE[c.type ?? 'text'] ?? 132) + signRoom;
   return { width: w, minWidth: w };
 }
 /** True for the three temporal column types, which all need a formatter on the
@@ -659,7 +664,9 @@ export type GridFieldWidgetProps = FieldWidgetComponentProps<Row[]> & {
    *  child schema hands the definitions over. A pick
    *  copies an amount into a column only in the same currency, and a column
    *  named here is in its definition's currency (a `fixed` code, or the code
-   *  a sibling field on the line holds), read as the record form reads it.
+   *  a sibling field on the line holds), read as the record form reads it. The
+   *  sign and the decimals each line's amount is drawn and worked out with are
+   *  that currency's too (objectstack#45940).
    *  {@link columnCurrencies} still decides a column it names. Absent: such a
    *  column counts as being in the tenant currency, as before. */
   columnFields?: Readonly<Record<string, unknown>>;
@@ -948,14 +955,26 @@ function GridFieldBody({
   const cellIdBase = React.useId();
   const onPaper = usePrintPage() !== null;
   const { ref: paperFrame, face: paperFace } = usePaperFace(onPaper && !!readonly);
-  // The tenant default currency (ADR-0053) — the resolver's last step, and in
-  // practice the currency of every `currency` column (objectui#10355, see
-  // `columnCurrency`). It decides the stored width of a computed currency
-  // cell (`computeRow`), the currency face `displayText` renders, and the
-  // editable currency cell's symbol.
+  // The tenant default currency (ADR-0053) — the resolver's last step
+  // (objectui#10355, see `columnCurrency`).
   const { currency: tenantCurrency } = useLocalization();
-  // Per column: the host's answer for a column it resolved, else the above.
-  const currencyOf = (c: GridColumn) => currencyOfColumn(c, tenantCurrency, columnCurrencies);
+  // Per column AND line (objectstack#45940): it decides the stored width of a
+  // computed currency cell (`computeRow`), the currency face `displayText`
+  // renders, and the editable currency cell's symbol.
+  const currencyOf = (c: GridColumn, line: Row) => currencyOfCell(c, line, tenantCurrency, columnCurrencies, columnFields);
+  // A currency column is sized for a sign of one character. Its lines may hold
+  // wider ones (`KWD`, `CHF`), which push the number's last digits out of its
+  // box, so the column grows by the widest.
+  const signRoomOf = (c: GridColumn): number => {
+    if (c.type !== 'currency' || c.computed) return 0;
+    const codes = new Set(rows.map((line) => currencyOf(c, line)));
+    return Math.max(0, ...[...codes].map((code) => (currencyAdornment(c, code, displayLocale).length - 1) * SIGN_CHARACTER_PX));
+  };
+  const workedOut = useCallback(
+    (cols: GridColumn[], line: Row) =>
+      computeRow(cols, line, tenantCurrency, lineCurrencies(cols, line, tenantCurrency, columnCurrencies, columnFields), fieldAccess),
+    [tenantCurrency, columnCurrencies, columnFields, fieldAccess],
+  );
 
   const booleanColumns = React.useMemo(
     () => allColumns.filter((c) => c.type === 'boolean' || isBooleanSelectColumn(c)).map((c) => c.name),
@@ -1071,14 +1090,14 @@ function GridFieldBody({
         c.name in hostFilled || cellRulesOf(c, edited, booleanColumns, contextRecord, fieldAccess).readonly) };
       if (isGhost) {
         if (maxRows != null && rows.length >= maxRows) return;
-        const line = computeRow(workedOutColumns, { ...held, ...patch }, tenantCurrency, columnCurrencies, fieldAccess);
+        const line = workedOut(workedOutColumns, { ...held, ...patch });
         lineKeys.set(line, lineKeys.entry);
         emit([...rows, line]);
         return;
       }
-      emit(rows.map((r, i) => (i === rowIdx ? lineKeys.carry(r, computeRow(workedOutColumns, { ...touched(r), ...patch }, tenantCurrency, columnCurrencies, fieldAccess)) : r)), false);
+      emit(rows.map((r, i) => (i === rowIdx ? lineKeys.carry(r, workedOut(workedOutColumns, { ...touched(r), ...patch })) : r)), false);
     },
-    [rows, allColumns, workedOutColumns, maxRows, blankRow, emit, tenantCurrency, columnCurrencies, booleanColumns, contextRecord, fieldAccess, lineKeys],
+    [rows, allColumns, workedOutColumns, maxRows, blankRow, emit, workedOut, booleanColumns, contextRecord, fieldAccess, lineKeys],
   );
 
   const applyCell = useCallback(
@@ -1367,11 +1386,11 @@ function GridFieldBody({
       const left = { ...removedChoicesNotCopied(copy, allColumns), ...cellsNotCopied(copy, fieldAccess, newRowValues) };
       // A copy is a line the user made, so it is not an untouched one.
       const line = touched({ ...copy, ...left });
-      next.splice(rowIdx + 1, 0, Object.keys(left).length > 0 ? computeRow([...allColumns, ...(offGridColumns ?? [])], line, tenantCurrency, columnCurrencies, fieldAccess) : line);
+      next.splice(rowIdx + 1, 0, Object.keys(left).length > 0 ? workedOut([...allColumns, ...(offGridColumns ?? [])], line) : line);
       cellVisit.current = null;
       emit(next);
     },
-    [rows, maxRows, emit, allColumns, offGridColumns, newRowValues, tenantCurrency, columnCurrencies, fieldAccess],
+    [rows, maxRows, emit, allColumns, offGridColumns, newRowValues, workedOut, fieldAccess],
   );
 
   /** Move a row from one position to another (drag-to-reorder). */
@@ -1420,6 +1439,17 @@ function GridFieldBody({
   const totalText = totalColumn?.type === 'number'
     ? gridNumberText(totalColumn, totalColumn.computed ? withoutResidue(total) : total, displayLocale)
     : total.toLocaleString(displayLocale);
+  // Lines in several currencies have no one sum: each currency has its own, as
+  // its lines read it (objectstack#45940).
+  const sums = totalColumn?.type === 'currency'
+    ? sumColumnByCurrency(rows, totalColumn.name, (line) => currencyOf(totalColumn, line))
+    : undefined;
+  const totalTexts = totalColumn && sums && sums.size > 1
+    ? [...sums].map(([currency, sum]) => currencyText(totalColumn, sum, currency, displayLocale))
+    : [totalText];
+  const totalFace = totalTexts.length > 1
+    ? totalTexts.map((text, i) => <span key={i} className="block whitespace-nowrap">{text}</span>)
+    : totalText;
   // Align the running total under the column it sums (not blindly under the
   // last column). The label sits right-aligned immediately to its left.
   const totalColIndex = showTotal ? columns.findIndex((c) => c.name === totalField) : -1;
@@ -1435,7 +1465,7 @@ function GridFieldBody({
             {/* Under no column, so it stays in view while a wide grid scrolls. */}
             <div className="sticky end-3 inline-block">
               <span className="text-xs font-medium text-muted-foreground">{totalOf}</span>
-              <span className="ms-3 font-medium text-foreground tabular-nums" data-testid="line-items-total">{totalText}</span>
+              <span className="ms-3 inline-block align-top font-medium text-foreground tabular-nums" data-testid="line-items-total">{totalFace}</span>
             </div>
           </td>
         </tr>
@@ -1445,7 +1475,7 @@ function GridFieldBody({
             {totalLabel}
           </td>
           <td className="px-3 py-2 text-right font-medium text-foreground tabular-nums" data-testid="line-items-total">
-            {totalText}
+            {totalFace}
           </td>
           {columns.length - totalColIndex - 1 + actionCells > 0 && (
             <td colSpan={columns.length - totalColIndex - 1 + actionCells} />
@@ -1507,7 +1537,7 @@ function GridFieldBody({
 
   // ── Read-only / view rendering ────────────────────────────────────────────
   if (readonly) {
-    const cellText = (c: GridColumn, value: any) => displayText(c, value, displayLocale, currencyOf(c));
+    const cellText = (c: GridColumn, row: Row) => displayText(c, row[c.name], displayLocale, currencyOf(c, row));
     // On a print page a heading and a short value stay in one piece while the
     // table fits its frame (objectstack#44908, `gridPaper.ts`).
     const paper = onPaper
@@ -1520,9 +1550,9 @@ function GridFieldBody({
               if (objectType && !isEmptyCell(row[c.name])) return objectPaperText(objectType, row[c.name], displayLocale);
               return c.type === 'lookup' || c.type === 'user' || unitCodeFieldOf(c)
                 ? isEmptyCell(row[c.name]) ? '' : paperFace?.texts[r]?.[i] || null
-                : cellText(c, row[c.name]);
+                : cellText(c, row);
             }),
-            ...(showTotal && i === totalColIndex ? [totalText] : []),
+            ...(showTotal && i === totalColIndex ? totalTexts : []),
           ],
         })), paperFace?.sizes)
       : null;
@@ -1594,7 +1624,7 @@ function GridFieldBody({
                         // (objectui#3569), a select's stored value instead of
                         // its option label, and an amount ungrouped and in no
                         // locale (objectui#12915).
-                        readOnlyFace(c, row[c.name], row, cellSource, columnFields) ?? cellText(c, row[c.name])
+                        readOnlyFace(c, row[c.name], row, cellSource, columnFields) ?? cellText(c, row)
                       )}
                     </td>
                   ))}
@@ -1700,7 +1730,7 @@ function GridFieldBody({
                     'px-2 py-2 text-xs font-medium text-muted-foreground whitespace-nowrap',
                     isNumeric(c.type) ? 'text-right' : 'text-start',
                   )}
-                  style={widthStyle(c)}
+                  style={widthStyle(c, signRoomOf(c))}
                 >
                   {c.label || c.name}
                   {c.required && !c.computed && <span className="text-destructive"> *</span>}
@@ -1874,7 +1904,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
   const fileText = cellTextOf(t, booleanWord);
   const displayText = (c: GridColumn, value: any, locale: string, cellCurrency?: string) =>
     cellDisplayText(c, value, locale, fileText, cellCurrency);
-  const currencyOf = (c: GridColumn) => currencyOfColumn(c, tenantCurrency, columnCurrencies);
+  const currencyOf = (c: GridColumn, line: Row) => currencyOfCell(c, line, tenantCurrency, columnCurrencies, columnFields);
   const cellRules = (c: GridColumn, line: Row) => cellRulesOf(c, line, booleanColumns, contextRecord, fieldAccess);
   const hasRowActions = showExpand || allowDelete || allowDuplicate;
   // One key per row action, read by both its `aria-label` and its `title`
@@ -1943,7 +1973,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
         // Muted exactly when the text is the em dash an empty cell reads as,
         // a stored empty list included (objectstack#36552).
         <span className={cn('px-2 text-sm text-foreground', isNumeric(c.type) && 'tabular-nums', isEmptyCell(val) && 'text-muted-foreground')}>
-          {displayText(c, val, displayLocale, currencyOf(c))}
+          {displayText(c, val, displayLocale, currencyOf(c, row))}
         </span>
       );
     }
@@ -1955,7 +1985,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
           title={t('fields.grid.computed', { defaultValue: 'Computed' })}
           data-computed={c.name}
         >
-          {displayText(c, val, displayLocale, currencyOf(c))}
+          {displayText(c, val, displayLocale, currencyOf(c, row))}
         </span>
       );
     }
@@ -2165,7 +2195,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
     }
     // The editable currency cell shows the SAME symbol its display face does
     // (objectui#10355) — `currencyAdornment`, never a default `¥`.
-    const adornment = c.type === 'currency' ? currencyAdornment(c, currencyOf(c), displayLocale) : '';
+    const adornment = c.type === 'currency' ? currencyAdornment(c, currencyOf(c, row), displayLocale) : '';
     // A `date` or `datetime` cell holding a value written on a day that does
     // not exist (objectui#10474, objectui#10567): its control can paint that
     // only blank — the `date` control sanitises the verbatim day

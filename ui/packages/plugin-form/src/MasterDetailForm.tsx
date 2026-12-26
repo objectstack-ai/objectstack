@@ -84,7 +84,7 @@ import { initialRowsFor } from './initialRows';
 import { rowAfterEditor, rowForEditor, settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { LinesNotRead, linesStatus, type LinesRead, type LinesStatus } from './linesRead';
-import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
+import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies, lineColumnCurrencies } from './parentCurrencyColumns';
 // objectui#11428 — the per-row form's offer test is the spec's rule.
 import { isInlineRowFormOffered } from '@objectstack/spec/browser-safe';
 // objectui#11396 — one `details` entry, by reference: the spec's own type for
@@ -448,10 +448,11 @@ interface DetailEntry {
   /**
    * The child object's own definition of `config.amountField`, kept from the
    * schema the resolve effect loaded, so the document totals stack can read the
-   * amount's currency off the FIELD (objectui#11132). Absent when no schema was
-   * loaded for this entry (a fully configured entry skips the fetch) or the
-   * child declares no such field; the stack then resolves to the tenant's
-   * currency. Internal state, never part of the authored config.
+   * amount's currency off the FIELD (objectui#11132). A fully configured entry
+   * skips that load and gets it where the lines are drawn (objectstack#45940).
+   * Absent when no schema was loaded or the child declares no such field; the
+   * stack then resolves to the tenant's currency. Internal state, never part of
+   * the authored config.
    */
   amountFieldDef?: CurrencyFieldDef;
   /**
@@ -1184,9 +1185,16 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       const served = { objectName: d.childObject, objectSchema: childSchemas[d.childObject], perms };
       const columns = d.columns && servedColumns(d.columns, served);
       const amountField = servedAmountField(d.amountField, served);
+      const childFields = childSchemas[d.childObject]?.fields;
       return {
         ...entry,
         config: { ...d, columns, amountField },
+        // An entry with every column typed skips the resolve effect's read, and
+        // its amounts, and the totals over them, are in the currency their
+        // fields say all the same (objectstack#45940).
+        amountFieldDef: entry.amountFieldDef ?? childFieldDef(childSchemas[d.childObject], amountField),
+        parentCurrencyFields: entry.parentCurrencyFields ?? parentCurrencyFieldsOf(childFields, d.relationshipField),
+        currencyFields: entry.currencyFields ?? currencyFieldDefsOf(childFields),
         offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchemas[d.childObject]), served),
         fieldAccess: lineFieldAccess(perms, d.childObject, childSchemas[d.childObject]),
       };
@@ -1288,7 +1296,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         // The grid is drawn, and Add with it, before the child schema answers.
         startsOn: newRowValuesByChild[entry.config.childObject] ?? null,
         recompute: (row) =>
-          computeRow(columns, row, tenantCurrency, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.fieldAccess),
+          computeRow(columns, row, tenantCurrency, lineColumnCurrencies(row, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.currencyFields, tenantCurrency), entry.fieldAccess),
       });
       if (settled !== rows) settleLines(entry.id, rows, settled);
     }
@@ -1302,7 +1310,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       const entry = entries.find((e) => e.id === entryId);
       if (!entry) return row;
       const columns = workedOutColumnsOf(entry).filter((c) => !!c.expr && isRowArithmetic(c.expr));
-      return computeRow(columns, row, tenantCurrency, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.fieldAccess);
+      return computeRow(columns, row, tenantCurrency, lineColumnCurrencies(row, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.currencyFields, tenantCurrency), entry.fieldAccess);
     };
   });
 
