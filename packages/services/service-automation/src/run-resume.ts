@@ -1467,6 +1467,13 @@ export async function settleUnresumableSuspension(this: Pick<RunResumeHost, 'nod
 const settledAsFailed = new WeakSet<AutomationResult>();
 
 /**
+ * The totals of a run that {@link resumeInternal} failed where it waited, for
+ * the frame above that goes on past it. Beside the answer, not in it: no
+ * caller of a resume is told them.
+ */
+const totalsWhereFailed = new WeakMap<AutomationResult, FlowRunSummary>();
+
+/**
  * Fail the runs above `run`, which has just failed without running a node of
  * its own: the run it called failed, or its flow is gone. Never throws: `run`
  * is failed, and its caller is answered why, whatever a write for a run above did.
@@ -2140,9 +2147,10 @@ export async function resumeInternal(
                         durationMs: Date.now() - run.startTime,
                     };
                 }
-                // With its flow gone the called run answers no totals: nothing
-                // ran now, so they are those of the steps before its pause.
-                const childTotals = childRes.summary ?? summarizeRun(childRun.steps);
+                // A called run that failed where it waited answers no totals.
+                // With its flow gone nothing ran now, so they are those of the
+                // steps before its pause.
+                const childTotals = childRes.summary ?? totalsWhereFailed.get(childRes) ?? summarizeRun(childRun.steps);
                 // The called run failed. A step that takes a failure
                 // (./child-run-failure.ts) fails in this run, which goes on
                 // from it below. A run this resume could not judge has not failed.
@@ -2213,9 +2221,9 @@ export async function resumeInternal(
                         error,
                         durationMs: Date.now() - run.startTime,
                         flowLabel: flow.label,
-                        summary,
                         ...carriedRefusalOfResult(childRes),
                     };
+                    totalsWhereFailed.set(failed, summary);
                     // Handed on only when known: a frame above bounds by it, and
                     // closes when there is none.
                     const endedOn = childEndingContextOf(childRes);

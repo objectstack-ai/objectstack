@@ -380,7 +380,7 @@ describe('what the run that goes on is and can be repaired to', () => {
     it('answered at the run in between, that run fails and the one above it counts the writes too', async () => {
         const { runId } = await engine.execute('top_works', {} as never);
         const told = await answer(parked('works'), 'bad');
-        expect(told).toMatchObject({ success: false, summary: { acted: 2 } });
+        expect(told.success).toBe(false);
         expect(at()).toEqual(['top_after']);
         expect((await engine.getRun(runId!))!.summary).toMatchObject({ failed: 1, acted: 2 });
     });
