@@ -3514,8 +3514,8 @@ export class SharingRuleService implements ISharingRuleService {
     if (this.emptyUnitExpansionSeen.has(key)) return;
     this.emptyUnitExpansionSeen.add(key);
     this.logger?.warn?.(
-      '[sharing-rule] active business-unit rule expands to NO recipients — it grants nobody and ' +
-        'will materialise no shares (logged once per rule per process). Check that the business ' +
+      '[sharing-rule] active business-unit rule expands to NO recipients — nobody sees a record ' +
+        'through it now (logged once per rule per process). Check that the business ' +
         'unit exists and is active, that its `sys_business_unit_member` rows are within their ' +
         '`effective_from` / `effective_to` dates, and that they carry the same ' +
         'organization_id as the rule — membership rows written by seed replay or by an elevated ' +

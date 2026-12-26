@@ -26,9 +26,8 @@
  *    rows says so (`unit-rule-record-write.ts`), and so does a pass that failed.
  *
  * It also removes rows that name a unit and whose `source_id` is no rule for a unit
- * that is served. A look that finds nothing makes two grouped reads of the grants for
- * all rules together, and one read of one row for a rule that is off. None of them
- * reads the records.
+ * that is served. A look that finds nothing makes three short reads of an index for
+ * each rule that has rows, whatever their number, and none of the records.
  *
  * ## The five lines of ADR-0169 D4 for a change of definition
  *
@@ -51,8 +50,7 @@
  * see the record until its next save or the next start.
  */
 
-import type { IDataEngine, IJobService, JobRunOutcome, SharingRuleRow } from '@objectstack/spec/contracts';
-import type { ExecutionContext } from '@objectstack/spec/kernel';
+import type { IDataDriver, IDataEngine, IJobService, JobRunOutcome, SharingRuleRow } from '@objectstack/spec/contracts';
 import {
   declaredRuleVersion, recordDeclaredRuleVersion, recordedDeclaredRuleVersions, versionToRecord,
 } from './declared-rule-backfill.js';
@@ -60,16 +58,13 @@ import type { DeclaredSharingRule } from './declared-sharing-rules.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import type { RulePassProgress, StandingRulePass } from './rule-pass-progress.js';
 import { isDeclaredSharingRule, type SharingRuleService } from './sharing-rule-service.js';
-import { SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS } from './unit-rule-pass.js';
+import { SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS, inTransaction } from './unit-rule-pass.js';
 
 /** The name the run is scheduled under on the `job` service. */
 export const UNIT_ROW_UPKEEP_JOB_NAME = 'sharing_unit_row_upkeep';
 
 /** How often it runs: the stated bound of ADR-0169 D4, line 4. */
 export const UNIT_ROW_UPKEEP_INTERVAL_MS = 5 * 60_000;
-
-/** Rules named by one grouped read. */
-const RULES_READ = 200;
 
 /** What the upkeep asks of the rule service. */
 export type UnitRowUpkeepRules = Pick<
@@ -79,7 +74,9 @@ export type UnitRowUpkeepRules = Pick<
 >;
 
 export interface UnitRowUpkeepDeps {
-  readonly engine: Pick<IDataEngine, 'find' | 'insert' | 'update' | 'delete' | 'aggregate'>;
+  readonly engine: Pick<IDataEngine, 'find' | 'insert' | 'update' | 'delete'> & {
+    getDriverForObject?(object: string): Pick<IDataDriver, 'aggregate'> | undefined;
+  };
   readonly rules: UnitRowUpkeepRules;
   readonly passes: RulePassProgress;
   readonly logger?: OptionalSharingLogger;
@@ -102,14 +99,20 @@ export interface UnitRowUpkeepReport {
 /** One rule: its projections share an id and all that is read here. */
 type Rules = ReadonlyMap<string, SharingRuleRow>;
 
+/** Which rows a rule has: some that name a unit, some that name a person. */
+interface Holding {
+  readonly units: boolean;
+  readonly people: boolean;
+}
+
 /** What a run judges a rule by, read once. */
 interface Standing {
   readonly rules: Rules;
   readonly declared: ReadonlyMap<string, DeclaredSharingRule>;
   readonly versions: ReadonlyMap<string, string>;
   readonly passes: ReadonlyMap<string, StandingRulePass>;
-  /** The rules for a unit that have rows of people on their object. */
-  readonly people: ReadonlySet<string>;
+  /** By `source_id`, a rule's or not; one that is not here has no row. */
+  readonly held: ReadonlyMap<string, Holding>;
 }
 
 const messageOf = (error: unknown): string => String((error as { message?: unknown } | null)?.message ?? error);
@@ -135,7 +138,7 @@ export class UnitRowUpkeep {
       await this.withdrawUnserved(standing, { atStart: true });
       const owed: string[] = [];
       for (const rule of standing.rules.values()) {
-        if (isDeclaredSharingRule(rule) && this.isServedUnitRule(rule) && standing.people.has(rule.id)) owed.push(rule.id);
+        if (isDeclaredSharingRule(rule) && this.isServedUnitRule(rule) && standing.held.get(rule.id)?.people) owed.push(rule.id);
       }
       if (owed.length === 0) return;
       await passes.ensure(owed, standing.passes);
@@ -176,7 +179,7 @@ export class UnitRowUpkeep {
       if (this.stopping) return { ...report, stopped: true };
       if (!this.deps.rules.storesUnitRows(rule)) continue;
       try {
-        if (!(await this.owesAPass(rule, standing, waiting))) continue;
+        if (!this.owesAPass(rule, standing, waiting)) continue;
         if (await this.pass(rule, standing)) report.passed.push(rule.id);
       } catch (error) {
         if (this.stopping) return { ...report, stopped: true };
@@ -197,7 +200,7 @@ export class UnitRowUpkeep {
     const declared = new Map((await rules.listDeclaredRules() ?? []).map((rule) => [rule.name, rule]));
     return {
       rules: every, declared, passes: await passes.rows(), versions: await recordedDeclaredRuleVersions(engine),
-      people: await this.withRowsOfPeople([...every.values()].filter((rule) => rules.storesUnitRows(rule))),
+      held: await this.holdings(),
     };
   }
 
@@ -205,17 +208,20 @@ export class UnitRowUpkeep {
     return rule.active && this.deps.rules.storesUnitRows(rule);
   }
 
-  private async owesAPass(rule: SharingRuleRow, standing: Standing, waiting: ReadonlySet<string>): Promise<boolean> {
+  private owesAPass(rule: SharingRuleRow, standing: Standing, waiting: ReadonlySet<string>): boolean {
     // A declared rule that another release of the app changed is that release's to run.
     if (this.isAnotherReleases(rule.id, standing)) return false;
     // Off: whatever it still holds goes, by the same pass.
-    if (!rule.active) return this.holds({ source_id: rule.id });
+    if (!rule.active) return standing.held.has(rule.id);
     // Its object cannot serve a unit row: the pass removes the rows of people and refuses, so it is never done.
-    if (this.deps.rules.unitRuleRefusal(rule) !== null) return standing.people.has(rule.id);
+    if (this.deps.rules.unitRuleRefusal(rule) !== null) return standing.held.get(rule.id)?.people === true;
     if (waiting.has(rule.id)) return true;
+    // Begun and not known to have stopped: another server runs it, and would hold the rule against this one.
+    const pass = standing.passes.get(rule.id);
+    if (pass?.owed && pass.begun) return false;
     const declared = standing.declared.get(rule.id);
     if (declared && isDeclaredSharingRule(rule) && standing.versions.get(rule.id) === declaredRuleVersion(declared)) return true;
-    return standing.people.has(rule.id);
+    return standing.held.get(rule.id)?.people === true;
   }
 
   /** Run the whole pass; `false` when the rule is served nowhere, or cannot be served. */
@@ -266,30 +272,6 @@ export class UnitRowUpkeep {
   }
 
   /**
-   * ⛔ Grouped, and for many rules at once. A read of one row for each rule makes
-   * PostgreSQL expect to meet one soon, so where there is none it walks the whole table.
-   */
-  private async withRowsOfPeople(rules: readonly SharingRuleRow[]): Promise<ReadonlySet<string>> {
-    const found: string[] = [];
-    for (let i = 0; i < rules.length; i += RULES_READ) {
-      const page = rules.slice(i, i + RULES_READ);
-      found.push(...await this.sources({
-        source_id: { $in: page.map((rule) => rule.id) },
-        object_name: { $in: [...new Set(page.map((rule) => rule.object_name))] },
-        recipient_type: 'user',
-      }));
-    }
-    return new Set(found);
-  }
-
-  private async holds(where: Record<string, unknown>): Promise<boolean> {
-    const rows = await this.deps.engine.find(SHARE_TABLE, {
-      where: { source: 'rule', ...where }, fields: ['id'], limit: 1, context: SYSTEM_CTX as ExecutionContext,
-    });
-    return Array.isArray(rows) && rows.length > 0;
-  }
-
-  /**
    * Remove the rows that name a unit and whose `source_id` is no served rule for one.
    *
    * While servers of two releases of an app run, a rule only the other one declares
@@ -302,8 +284,9 @@ export class UnitRowUpkeep {
     // Where a declared rule is served is not known, so none of its rows can be judged.
     if (!rules.declaredRuleScopesKnown) return 0;
     let withdrawn = 0;
-    for (const source of await this.sources({ recipient_type: { $in: [...UNIT_WORDS] } })) {
+    for (const [source, { units }] of standing.held) {
       if (this.stopping) return withdrawn;
+      if (!units) continue;
       const rule = standing.rules.get(source);
       if (rule && rules.storesUnitRows(rule)) continue;
       // A stored rule is the same rule on every server; a declared one, or none, may not be.
@@ -321,13 +304,31 @@ export class UnitRowUpkeep {
       && (pass.owed || (pass.finishedAt !== null && Date.now() - pass.finishedAt < UNIT_ROW_UPKEEP_INTERVAL_MS));
   }
 
-  /** The `source_id`s of the rule grants that `where` names. */
-  private async sources(where: Record<string, unknown>): Promise<string[]> {
-    const rows = await this.deps.engine.aggregate(SHARE_TABLE, {
-      where: { source: 'rule', ...where }, groupBy: ['source_id'],
-      aggregations: [{ function: 'count', field: 'source_id', alias: 'grants' }], context: SYSTEM_CTX as ExecutionContext,
-    }) as Array<{ source_id?: unknown }>;
-    return rows.flatMap(({ source_id: source }) => (typeof source === 'string' ? [source] : []));
+  /**
+   * What each rule has rows of: the first and the last recipient word under every
+   * `source_id`, taken from the ends of an index, so the time does not grow with the grants.
+   *
+   * A rule's rows name a unit or a person, and `user` sorts after both unit words.
+   *
+   * ⛔ Not as a read of one row for each rule: where there is none, PostgreSQL walks the
+   * whole table for it. ⛔ And on the driver, as the pass removes rows: the engine takes no
+   * `min` of a text.
+   */
+  private async holdings(): Promise<ReadonlyMap<string, Holding>> {
+    const share = this.deps.engine.getDriverForObject?.(SHARE_TABLE);
+    if (typeof share?.aggregate !== 'function') throw new Error(`[sharing-rule] the driver of '${SHARE_TABLE}' answers no first or last value`);
+    const end = async (kind: 'min' | 'max', field: string, where: Record<string, unknown>): Promise<unknown> => (await share.aggregate!(
+      SHARE_TABLE, { where: { source: 'rule', ...where }, aggregations: [{ function: kind, field, alias: 'word' }] }, inTransaction({}),
+    ))[0]?.word;
+    const held = new Map<string, Holding>();
+    for (let after: Record<string, unknown> = {}; ;) {
+      const source = await end('min', 'source_id', after);
+      if (typeof source !== 'string') return held;
+      const first = await end('min', 'recipient_type', { source_id: source });
+      const last = await end('max', 'recipient_type', { source_id: source });
+      held.set(source, { units: UNIT_WORDS.some((word) => word === first), people: last === 'user' });
+      after = { source_id: { $gt: source } };
+    }
   }
 }
 

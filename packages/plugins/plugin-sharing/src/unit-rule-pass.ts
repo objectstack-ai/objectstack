@@ -153,6 +153,7 @@ export class UnitRulePassIncompleteError extends Error {
     super(
       `[sharing-rule] the recompute of sharing rule '${name}' did not finish: `
         + `${held === 0 ? 'the rule itself was' : `${held} record(s) were`} held by another transaction the whole time, `
+        + `${held === 0 ? 'most likely by another server that is recomputing the same rule and will finish it, ' : ''}`
         + `so the rule may not be applied to every record yet. Remedy: once that work has ended, ${RULE_PASS_REMEDY}.`,
     );
     this.name = 'UnitRulePassIncompleteError';

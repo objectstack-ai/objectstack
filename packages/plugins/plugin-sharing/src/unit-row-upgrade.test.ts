@@ -88,6 +88,26 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
         expect(later.reads.filter((read) => read.endsWith(DEAL))).toEqual([]);
       });
 
+      it('a run with nothing to do asks an index three short questions for each rule that has rows', async () => {
+        await before();
+        await t.deals(4);
+        await t.rule();
+        await t.rule({ id: 'srule_position', name: 'for_one', recipient_type: 'user', recipient_id: `${UNIT}_u0` });
+        const later = await boot({ unitRows: true });
+        await t.evaluate(later);
+        await later.rules.evaluateRule('srule_position', SYSTEM);
+        expect(await kinds('srule_position')).toEqual({ user: 4 });
+        const { knex } = later.driver as unknown as { knex: { on(event: 'query', heard: (query: { sql: string; bindings: unknown[] }) => void): void; raw(sql: string, bindings: unknown[]): Promise<unknown> } };
+        const asked: Array<{ sql: string; bindings: unknown[] }> = [];
+        knex.on('query', ({ sql, bindings }) => { if (/from [`"]sys_record_share[`"]/.test(sql) && !/^explain/i.test(sql)) asked.push({ sql, bindings }); });
+        expect(await upkeepOn(later).run()).toEqual(NOTHING);
+        expect(asked).toHaveLength(2 * 3 + 1);
+        if (database.id === 'postgres') return;
+        for (const { sql, bindings } of asked) {
+          expect(JSON.stringify(await knex.raw(`explain query plan ${sql}`, bindings)), sql).toMatch(/SEARCH sys_record_share USING COVERING INDEX/);
+        }
+      });
+
       it('a member reads every shared record at each step of a pass of several pages', async () => {
         await before();
         const ids = await t.deals(2_200);
@@ -244,6 +264,22 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
         expect(await upkeep.run()).toEqual({ ...NOTHING, passed: [RULE] });
         expect(await kinds()).toEqual({ business_unit: 3 });
         expect((await passes.rows()).get(RULE)!.owed).toBe(false);
+      });
+
+      it('that another server runs is left to it although rows of people are there, until it comes no further', async () => {
+        await before();
+        await t.deals(3);
+        await t.rule();
+        await t.evaluate();
+        const later = await boot({ unitRows: true });
+        const pass = await new RulePassProgress(later.ql as never).begin(RULE, 'v');
+        const upkeep = upkeepOn(later);
+        expect(await upkeep.run()).toEqual(NOTHING);
+        await pass!.settled('d00000');
+        expect(await upkeep.run()).toEqual(NOTHING);
+        expect(await kinds()).toEqual({ user: 3 * PEOPLE });
+        expect(await upkeep.run()).toEqual({ ...NOTHING, passed: [RULE] });
+        expect(await kinds()).toEqual({ business_unit: 3 });
       });
 
       it('that has begun is left alone while it comes further, and run when it does not', async () => {
@@ -420,25 +456,6 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
     });
   });
 }
-
-describe('a look over many rules', () => {
-  it('reads all of them together, and runs the one that has rows of people', async () => {
-    const rules = Array.from({ length: 450 }, (_, i) => ({ id: `srule_${i}`, name: `r${i}`, object_name: DEAL, recipient_type: 'business_unit', active: true }));
-    const aggregate = vi.fn(async (_object: string, { where }: any) => (where.recipient_type === 'user' && where.source_id.$in.includes('srule_449') ? [{ source_id: 'srule_449', grants: 1 }] : []));
-    const evaluateRule = vi.fn(async () => ({}));
-    const upkeep = new UnitRowUpkeep({
-      engine: { aggregate, find: vi.fn(async () => []) } as never,
-      passes: { rows: async () => new Map() } as never,
-      rules: {
-        declaredRuleScopesKnown: true, evaluateRule, listDeclaredRules: async () => [], listEveryRule: async () => rules,
-        storesUnitRows: () => true, unitRuleRefusal: () => null,
-      } as never,
-    });
-    expect(await upkeep.run()).toEqual({ ...NOTHING, passed: ['srule_449'] });
-    expect(evaluateRule).toHaveBeenCalledTimes(1);
-    expect(aggregate.mock.calls.length).toBeLessThan(5);
-  });
-});
 
 describe('the schedule', () => {
   const upkeep = { run: async () => ({ ...NOTHING }) } as unknown as UnitRowUpkeep;
