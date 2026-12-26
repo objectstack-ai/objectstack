@@ -466,6 +466,50 @@ describe('whether every page can be read', () => {
         });
     });
 
+    describe('of records with no id', () => {
+        /** A file as a source lists it: a short link, signed anew on every request, ahead of its name. */
+        const file = (n: number, call: number): Rec => ({ link: `https://x.test/f/${n}?sig=${call}`, file_name: `f${n}.pdf`, size: n % 3 });
+        /** The same by a text that changes on every request and is no link. */
+        const ticket = (n: number, call: number): Rec => ({ ticket: `t${call}-${n}`, file_name: `f${n}.pdf`, size: n % 3 });
+        const OFFSET = { style: 'offset', param: 'offset' } as const;
+        const CURSOR = { style: 'cursor', param: 'cursor', nextPath: 'body.next_cursor' } as const;
+
+        it.each([['a signed link', file], ['another text', ticket]] as const)('a source that does not page is not proven by %s that changes on every request', async (_what, make) => {
+            const same = (_q: Rec, n: number) => ok({ rows: range(1, 5, (i) => make(i, n)), next_cursor: `c${n}` });
+            for (const paging of [OFFSET, CURSOR, undefined]) {
+                expect((await source(same).run(paging ? { paging } : {})).paging, JSON.stringify(paging)).toEqual({ ...(paging ?? CURSOR), state: 'repeated' });
+            }
+        });
+
+        it.each([[1, 'proven'], [0, 'zero_based']] as const)('a signed link does not hide where the pages start: counted from %i', async (base, state) => {
+            const PAGE = { style: 'page', param: 'page' } as const;
+            const pages = (q: Rec, n: number) => { const from = (Number(q.page ?? base) - base) * 100; return ok(range(from + 1, from + 100, (i) => file(i, n))); };
+            for (const paging of [PAGE, undefined]) expect((await source(pages).run(paging ? { paging } : {})).paging).toEqual({ ...PAGE, state });
+        });
+
+        it('a signed link is the last key it suggests', async () => {
+            expect((await source(() => ok(range(1, 5, (n) => file(n, 1)))).run({ paging: { style: 'none' } })).keys).toEqual(['file_name', 'link']);
+        });
+
+        it.each<[string, (n: number) => Rec]>([
+            ['a number that starts again on each page', (n) => ({ file_name: `f${n}.pdf`, position: (n - 1) % 100 })],
+            ['a link that stays', (n) => ({ url: `https://x.test/f/${n}`, file_name: `f${n}.pdf` })],
+        ])('a source that pages is still proven beside %s', async (_what, make) => {
+            const s = source((q) => ok(range(Number(q.offset ?? 0) + 1, Number(q.offset ?? 0) + 100, make)));
+            expect((await s.run({ paging: OFFSET })).paging).toEqual({ ...OFFSET, state: 'proven' });
+        });
+
+        it('one record a page is judged by its key alone', async () => {
+            const s = source((q) => ok([{ title: `T${Number(q.offset ?? 0)}`, status: 'open' }]));
+            expect((await s.run({ paging: OFFSET })).paging).toEqual({ ...OFFSET, state: 'proven' });
+        });
+
+        it('an id decides, whatever another text says', async () => {
+            const s = source((q) => ok(range(1, 100).map((r, i) => ({ id: `c${Number(q.offset ?? 0) + i}`, line: `L${i}`, name: r.name }))));
+            expect((await s.run({ paging: OFFSET })).paging).toEqual({ ...OFFSET, state: 'proven' });
+        });
+    });
+
     it('a page number that the operation declares as text cannot be sent, and is no fault', async () => {
         const inputSchema = { type: 'object', properties: { query: { type: 'object', properties: { page: { type: 'string' } } } } };
         const report = await source(() => ok({ rows: range(1, 5), page: 1 }), { provider: 'openapi', effect: 'read', inputSchema }).run();
