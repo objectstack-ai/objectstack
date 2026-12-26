@@ -17,15 +17,13 @@
  * the fourth until objectstack#36502 retired that pillar.)
  *
  * The REAL pillars against one server double that serves a pending draft
- * for the open object and the open flow. Access (since objectstack#36905 the
- * permission set's full-screen page) has no item-level draft: its writable
- * "saved as draft" note is the page's status.
+ * for the open object and the open flow. (The Access group's pages have a
+ * header of their own, with a draft line instead of a chip.)
  *
  * Pinned:
- *  - with a draft, the chip in all three headers is a child of the header's
+ *  - with a draft, the chip in both headers is a child of the header's
  *    title row at the same index, after the identity and outside the actions;
- *  - CONTROL: no draft (and, for Access, a read-only package), no chip, and
- *    Access's read-only link stays in the actions slot.
+ *  - CONTROL: no draft, no chip.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -108,15 +106,10 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-// The Access pillar's siblings that play no part in its header.
-vi.mock('../../components/SuggestedBindingsPanel', () => ({ SuggestedBindingsPanel: () => null }));
-vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
-
 // The source under test reaches a dynamic import of `@objectstack/lint`: its first
 // load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
 import { AutomationsPillar, DataPillar } from './StudioDesignSurface';
-import { StudioPermissionSetPage } from './StudioPermissionSetPage';
 import '../../services/builtinComponents.js';
 import { t } from '../metadata-admin/i18n';
 import { createEmptyDataSource, failOnAbsorbedFetchError } from './__tests__/emptyDataSource';
@@ -196,15 +189,6 @@ const CASES: PillarCase[] = [
       await screen.findByTestId('auto-flow-meta', undefined, { timeout: 8000 });
     },
   },
-  {
-    // objectstack#36905 — a permission set's full-screen page took the Access pillar's place.
-    pillar: 'Access',
-    testId: 'permission-detail-header',
-    element: (readOnly) => <StudioPermissionSetPage packageId={PKG} name="acme_rep" readOnly={readOnly} />,
-    settled: async (header) => {
-      await within(header).findByRole('button', { name: en('engine.studio.access.explain.open') }, { timeout: 8000 });
-    },
-  },
 ];
 
 async function openHeader(c: PillarCase, readOnly = false): Promise<HTMLElement> {
@@ -229,7 +213,7 @@ async function statusPlace(header: HTMLElement): Promise<{ index: number; chip: 
 }
 
 describe('the status chip sits in the same place in every pillar’s item header (objectui#12524)', () => {
-  it('with a draft, all three headers draw it as the same child of the title row: after the identity, before meta and actions', async () => {
+  it('with a draft, both headers draw it as the same child of the title row: after the identity, before meta and actions', async () => {
     const places: Array<{ pillar: string; index: number; text: string }> = [];
     for (const c of CASES) {
       const header = await openHeader(c);
@@ -251,20 +235,19 @@ describe('the status chip sits in the same place in every pillar’s item header
       cleanup();
     }
 
-    expect(places.map((p) => p.pillar)).toEqual(['Data', 'Automations', 'Access']);
-    // The same index in all three.
+    expect(places.map((p) => p.pillar)).toEqual(['Data', 'Automations']);
+    // The same index in both.
     expect(new Set(places.map((p) => p.index)).size, JSON.stringify(places)).toBe(1);
-    // The two item drafts say so; Access says its edits save as drafts.
+    // The item drafts say so.
     expect(places.map((p) => p.text)).toEqual([
       en('engine.studio.unpublishedDraft'),
       en('engine.studio.unpublishedDraft'),
-      en('engine.studio.access.banner'),
     ]);
   });
 
   it('CONTROL: with no draft, Data and Automations draw no status chip', async () => {
     server.drafts = false;
-    for (const c of CASES.slice(0, 2)) {
+    for (const c of CASES) {
       const header = await openHeader(c);
       // The draft read has settled (the header's identity is in), and nothing says draft.
       await waitFor(() => expect(mockClient.getDraft).toHaveBeenCalled());
@@ -272,17 +255,5 @@ describe('the status chip sits in the same place in every pillar’s item header
       expect(within(header).queryByText(en('engine.studio.unpublishedDraft')), c.pillar).toBeNull();
       cleanup();
     }
-  });
-
-  it('CONTROL: a read-only package draws no Access status; its read-only link stays in the actions slot', async () => {
-    const header = await openHeader(CASES[2], true);
-    expect(within(header).queryByTestId('studio-item-status')).toBeNull();
-    const link = within(header).getByTestId('studio-readonly-link');
-    const row = titleRow(header);
-    // A direct child of the page's primary action group, the group a direct
-    // child of the right-aligned actions slot: not merely somewhere inside it.
-    const slot = row.lastElementChild;
-    expect(slot).toHaveClass('ms-auto');
-    expect(link.parentElement!.parentElement).toBe(slot);
   });
 });

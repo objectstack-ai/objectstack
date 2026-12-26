@@ -47,8 +47,7 @@
 import { declaresOptions, judgeMailHoleGrammar, mailHolePattern, parseMailHole } from '@objectstack/formula';
 import type { OptionLabelTable } from '@objectstack/formula';
 import {
-  itemOwnerPackageId,
-  itemTranslateOptions,
+  objectTranslateOptions,
   translateObject,
   type ObjectFieldLike,
   type TranslationBundle,
@@ -74,6 +73,12 @@ export interface OptionLabelI18n {
  */
 export interface OptionLabelSources {
   getObject: (name: string) => unknown;
+  /**
+   * The engine's schema registry (`engine.registry`), which holds the text the
+   * package shipped: an option the customer renamed is then mailed as they
+   * wrote it. Absent, every option reads the catalog.
+   */
+  registry?: unknown;
   i18n?: OptionLabelI18n;
 }
 
@@ -133,14 +138,14 @@ function servedOptionFields(
   name: string,
   optionFields: Record<string, ObjectFieldLike>,
   locale: string | undefined,
-  i18n: OptionLabelI18n | undefined,
-  owner: string | undefined,
+  { i18n, registry }: OptionLabelSources,
+  schema: unknown,
 ): Record<string, ObjectFieldLike> {
   if (!locale || !i18n || Object.keys(optionFields).length === 0) return optionFields;
   try {
     const bundle = bundleOf(i18n);
     if (!bundle) return optionFields;
-    const translated = translateObject({ name, fields: optionFields }, bundle, itemTranslateOptions(i18n, locale, owner));
+    const translated = translateObject({ name, fields: optionFields }, bundle, objectTranslateOptions(i18n, locale, registry, name, schema));
     const fields = fieldsOf(translated);
     return fields ?? optionFields;
   } catch {
@@ -165,7 +170,7 @@ export function buildOptionLabelTable(
 
   // The served object of every name a hole gives, judged as the live universe:
   // a name nothing serves is unknown here, whatever its prefix.
-  const schemas = new Map<string, { name: string; owner: string | undefined; fields: Record<string, ObjectFieldLike> }>();
+  const schemas = new Map<string, { name: string; schema: unknown; fields: Record<string, ObjectFieldLike> }>();
   const objects = new Map<string, ReadonlyMap<string, boolean>>();
   for (const { object } of keys) {
     if (objects.has(object)) continue;
@@ -175,7 +180,7 @@ export function buildOptionLabelTable(
     const servedName = (schema as { name?: unknown }).name;
     schemas.set(object, {
       name: typeof servedName === 'string' && servedName ? servedName : object,
-      owner: itemOwnerPackageId(schema),
+      schema,
       fields,
     });
     // An option list with no option in it labels nothing: judged as a field
@@ -200,7 +205,7 @@ export function buildOptionLabelTable(
     if (!served) {
       const optionFields: Record<string, ObjectFieldLike> = {};
       for (const [name, def] of Object.entries(schema.fields)) if (declaresOptions(def)) optionFields[name] = def;
-      served = servedOptionFields(schema.name, optionFields, locale, sources.i18n, schema.owner);
+      served = servedOptionFields(schema.name, optionFields, locale, sources, schema.schema);
       translatedBy.set(object, served);
     }
     table[key] = labelsOf(served[field]);

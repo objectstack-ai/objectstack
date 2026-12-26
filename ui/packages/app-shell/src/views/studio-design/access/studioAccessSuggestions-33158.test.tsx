@@ -2,13 +2,13 @@
 
 /**
  * objectstack#33158 (ADR-0090 D5/D9) — Studio's suggested-bindings strip on a
- * READ-ONLY package, drawn since objectstack#36905 on the permission set's
- * full-screen page (`StudioPermissionSetPage`), as the Access pillar drew it. A marketplace-installed package is read-only in
+ * READ-ONLY package, on the permission set's page in the Access group. A
+ * marketplace-installed package is read-only in
  * Studio, and it is the package that ships an `isDefault` set; accepting or
  * dismissing that suggestion is a deployment decision about the package, not
  * an edit of it, so the strip is drawn whatever `readOnly` says.
  *
- * The REAL `StudioPermissionSetPage` and `SuggestedBindingsPanel`, over a metadata client
+ * The REAL Access section and `SuggestedBindingsPanel`, over a metadata client
  * double and a stub of the suggestion door's client.
  *
  * Pinned:
@@ -16,15 +16,14 @@
  *    and Dismiss, listed for this package;
  *  - CONTROL: a writable package renders the same strip;
  *  - CONTROL: on the read-only package the page still says nothing is saved
- *    (its header's read-only link), while the writable package draws none;
+ *    (its read-only line), while the writable package draws none;
  *  - a list refused `403` (a caller without `manage_metadata`) renders no
  *    strip and no error.
  */
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 // The source under test reaches a dynamic `import('@objectstack/lint')`; pay
 // that load during collection, never inside a case's clocked window.
 import '@objectstack/lint';
@@ -39,7 +38,7 @@ const api = vi.hoisted(() => ({
   reopen: vi.fn(),
 }));
 
-vi.mock('../../services/suggestedBindingsApi', () => ({
+vi.mock('../../../services/suggestedBindingsApi', () => ({
   listSuggestedBindings: api.list,
   confirmSuggestedBinding: api.confirm,
   dismissSuggestedBinding: api.dismiss,
@@ -54,14 +53,14 @@ const client = {
     type === 'permission' ? [{ name: 'crm_user', label: setLabel, isDefault: true }] : [],
   ),
   listDrafts: vi.fn(async () => []),
-  layered: vi.fn(async () => ({ effective: null, code: null, overlay: null, overlayScope: null })),
+  layered: vi.fn(async () => ({ effective: { name: 'crm_user', label: setLabel, isDefault: true }, code: null, overlay: null, overlayScope: null })),
   getDraft: vi.fn(async () => null),
   get: vi.fn(async () => ({ fields: [] })),
   save: vi.fn(),
   reset: vi.fn(),
 };
 
-vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
+vi.mock('../../metadata-admin/useMetadata', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
@@ -74,11 +73,17 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   };
 });
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
-vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
+vi.mock('../../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
 
 import { toast } from 'sonner';
-import { t, tFormat } from '../metadata-admin/i18n';
-import { StudioPermissionSetPage } from './StudioPermissionSetPage';
+import { t, tFormat } from '../../metadata-admin/i18n';
+import { AccessSetAt } from '../__tests__/accessSetsMount';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@object-ui/plugin-editor';
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 
 window.matchMedia = ((query: string) => ({
   matches: false,
@@ -90,6 +95,9 @@ window.matchMedia = ((query: string) => ({
   removeListener: () => {},
   dispatchEvent: () => false,
 })) as unknown as typeof window.matchMedia;
+
+// The page reads the package list; one double for the whole file, so no late read finds the network.
+vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ packages: [] }), { status: 200 })));
 
 const en = (key: string) => t(key, 'en');
 
@@ -112,11 +120,7 @@ afterEach(() => {
 });
 
 function renderAccess(readOnly: boolean) {
-  render(
-    <MemoryRouter>
-      <StudioPermissionSetPage packageId={PKG} name="crm_user" readOnly={readOnly} />
-    </MemoryRouter>,
-  );
+  render(<AccessSetAt packageId={PKG} name="crm_user" readOnly={() => readOnly} />);
 }
 
 describe('objectstack#33158 — the suggested-bindings strip on a read-only package', () => {
@@ -145,13 +149,13 @@ describe('objectstack#33158 — the suggested-bindings strip on a read-only pack
     api.list.mockResolvedValue([PENDING]);
     renderAccess(true);
     await screen.findByTestId('suggested-bindings-panel', undefined, { timeout: 8000 });
-    expect(await screen.findByTestId('studio-readonly-link')).toBeInTheDocument();
+    expect(await screen.findByTestId('studio-access-read-only')).toBeInTheDocument();
     cleanup();
 
     renderAccess(false);
     await screen.findByTestId('suggested-bindings-panel', undefined, { timeout: 8000 });
-    await screen.findByTestId('permission-detail-header');
-    expect(screen.queryByTestId('studio-readonly-link')).toBeNull();
+    await screen.findByTestId('studio-access-set-title');
+    expect(screen.queryByTestId('studio-access-read-only')).toBeNull();
   });
 
   it('a list refused 403 (no manage_metadata) renders no strip and no error', async () => {
@@ -159,10 +163,10 @@ describe('objectstack#33158 — the suggested-bindings strip on a read-only pack
       refused(403, 'PERMISSION_DENIED', 'listing audience-binding suggestions requires the `manage_metadata` capability.'),
     );
     renderAccess(true);
-    await screen.findByTestId('permission-detail-header', undefined, { timeout: 8000 });
+    await screen.findByTestId('studio-access-set-title', undefined, { timeout: 8000 });
     await waitFor(() => expect(api.list).toHaveBeenCalledTimes(1));
     // Let the refused read settle before asserting its absence.
-    await new Promise((r) => setTimeout(r, 0));
+    await act(async () => {});
     expect(screen.queryByTestId('suggested-bindings-panel')).toBeNull();
     expect(screen.queryByText(/manage_metadata/)).toBeNull();
     expect(toast.error).not.toHaveBeenCalled();
