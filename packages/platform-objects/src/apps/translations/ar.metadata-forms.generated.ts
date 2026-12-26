@@ -669,11 +669,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       actionLayout: {
         label: "ترتيب الإجراءات",
-        helpText: "ترتيب إجراءات هذا الكائن وأيّها يظهر أزرارًا، لكل نطاق: pinned (3 أزرار على الأكثر، بالترتيب) وmore (ترتيب قائمة «المزيد»؛ والإجراء غير المذكور في أيٍّ منهما يأتي بعدها بترتيبه الافتراضي). عند عدم التعيين: يختار كل سطح أزراره حسب ترتيب الإجراءات كما كان."
+        helpText: "الإجراءات التي تظهر كأزرار في هذا الكائن، وترتيب جميع الإجراءات. إذا تُرك فارغاً، يختار كل موضع أزراره حسب الترتيب المعتاد للإجراءات."
       },
       "actionLayout.list": {
         label: "القائمة",
-        helpText: "شريط أدوات صفحة القائمة، بالصيغة {\"pinned\": [...], \"more\": [...]}: أسماء الإجراءات الموضوعة في شريط أدوات القائمة؛ $import / $export في pinned فقط. 3 مثبتة على الأكثر. وإن لم تُثبَّت، تظل الصفحة ترسم قائمة الاستيراد / التصدير الخاصة بها. يرفض os validate الاسم الذي ليس إجراءً لهذا الكائن أو غير الموضوع في شريط أدوات القائمة؛ ومثل هذا الاسم لا يرسم شيئًا."
+        helpText: "شريط أدوات صفحة القائمة. استخدم أسماء API للإجراءات الموضوعة فيه؛ أي اسم آخر لا يعرض شيئاً. يمثل $import و$export الاستيراد والتصدير، ولا يكونان إلا أزراراً. من دونهما تعرض الصفحة قائمتها الخاصة بهما."
       },
       "actionLayout.list.pinned": {
         label: "الأزرار",
@@ -685,7 +685,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record": {
         label: "السجل",
-        helpText: "رأس السجل (صفحة السجل، والمعاينة الجانبية، والشريط السفلي في الهاتف)، بالصيغة {\"pinned\": [...], \"more\": [...]}: أسماء الإجراءات الموضوعة في رأس السجل أو في قائمة «المزيد» الخاصة به. 3 مثبتة على الأكثر. يرفض os validate الاسم الذي ليس إجراءً لهذا الكائن أو غير الموضوع في صفحة السجل؛ ومثل هذا الاسم لا يرسم شيئًا."
+        helpText: "أعلى السجل: في صفحته وفي المعاينة الجانبية وفي الشريط على الهاتف. استخدم أسماء API للإجراءات الموضوعة في صفحة السجل؛ أي اسم آخر لا يعرض شيئاً."
       },
       "actionLayout.record.pinned": {
         label: "الأزرار",
@@ -697,7 +697,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection": {
         label: "التحديد",
-        helpText: "شريط التحديد الذي تعرضه الشبكة عند تحديد صفين أو أكثر، في كل طريقة عرض شبكية لهذا الكائن، بالشكل {\"pinned\": [...], \"more\": [...]}: أسماء إجراءات موضوعة في selection. ثلاثة مثبّتة كحد أقصى؛ و[] لا يثبّت شيئًا، فتذهب كل الإجراءات، ومنها الحذف، إلى «المزيد». عند ضبطه تتصدّر الإجراءات الجماعية الخاصة بطريقة العرض «المزيد»، ومن دونه تتصدّر الشريط. يرفض os validate اسمًا ليس إجراءً لهذا الكائن أو غير موضوع في selection؛ ومثل هذا الاسم لا يعرض شيئًا."
+        helpText: "الشريط الذي يظهر عند تحديد صفين أو أكثر في الجدول. استخدم أسماء API للإجراءات الموضوعة فيه؛ أي اسم آخر لا يعرض شيئاً. بعد ضبط هذا الإعداد تأتي الإجراءات الجماعية الخاصة بالعرض أولاً ضمن «المزيد»."
       },
       "actionLayout.selection.pinned": {
         label: "الأزرار",
@@ -1467,10 +1467,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "بصيغة snake_case، فريد لكل بيئة"
       },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "الاسم الذي يظهر به هذا العرض."
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "جملة توضح ما يعرضه هذا العرض."
       },
       type: {
         label: "النوع",
@@ -1478,7 +1480,23 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       data: {
         label: "البيانات",
-        helpText: "مصدر البيانات — مثل {\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "المكان الذي يحصل منه العرض على صفوفه."
+      },
+      "data.provider": {
+        label: "المصدر",
+        helpText: "قراءة سجلات كائن، أو عرض قائمة ثابتة من الصفوف.",
+        options: {
+          object: "كائن",
+          value: "قائمة ثابتة"
+        }
+      },
+      "data.object": {
+        label: "الكائن",
+        helpText: "الكائن الذي يعرض العرض سجلاته."
+      },
+      "data.items": {
+        label: "الصفوف",
+        helpText: "صفوف القائمة الثابتة."
       },
       columns: {
         label: "الأعمدة",
@@ -1622,22 +1640,363 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "خيارات حجم الصفحة المتاحة"
       },
       kanban: {
-        label: "كانبان"
+        label: "كانبان",
+        helpText: "طريقة رسم اللوحة وبطاقاتها."
+      },
+      "kanban.groupByField": {
+        label: "الأعمدة حسب",
+        helpText: "للوحة عمود لكل خيار في هذا الحقل، وهو عادةً حقل الحالة."
+      },
+      "kanban.lanes": {
+        label: "الأعمدة الظاهرة",
+        helpText: "الأعمدة المطلوب رسمها بهذا الترتيب. اكتب القيمة المخزنة لكل خيار، لا اسمه. إذا تُرك فارغاً يكون لكل خيار عمود. السجلات ذات أي قيمة أخرى تظهر ضمن «غير مصنّف»."
+      },
+      "kanban.columns": {
+        label: "حقول البطاقة",
+        helpText: "الحقول التي تعرضها كل بطاقة تحت عنوانها."
+      },
+      "kanban.titleField": {
+        label: "حقل العنوان",
+        helpText: "الحقل الذي يكون عنوان كل بطاقة. إذا تُرك فارغاً فهو اسم السجل."
+      },
+      "kanban.summarizeField": {
+        label: "مجموع العمود",
+        helpText: "حقل رقمي. يعرض أعلى كل عمود مجموعه. لا يظهر عند ضبط ملخص العمود أدناه."
+      },
+      "kanban.summary": {
+        label: "ملخص العمود",
+        helpText: "رقم أسفل كل عمود، مثل العدد أو المتوسط."
+      },
+      "kanban.summary.type": {
+        label: "نوع الرقم",
+        helpText: "ما الذي يمثله الرقم.",
+        options: {
+          none: "لا شيء",
+          count: "العدد",
+          sum: "المجموع",
+          avg: "المتوسط",
+          min: "الأدنى",
+          max: "الأعلى"
+        }
+      },
+      "kanban.summary.field": {
+        label: "الحقل",
+        helpText: "الحقل الذي يُحسب منه الرقم. يحتاج إليه المجموع والمتوسط والأدنى والأعلى."
+      },
+      "kanban.showFieldLabels": {
+        label: "إظهار أسماء الحقول",
+        helpText: "كتابة اسم كل حقل بجانب قيمته. مفعّل ما لم توقفه."
+      },
+      "kanban.hideEmptyFields": {
+        label: "إخفاء الحقول الفارغة",
+        helpText: "عدم إظهار الحقل الذي لا قيمة له. مفعّل ما لم توقفه."
+      },
+      "kanban.cardFooter": {
+        label: "الأعداد على البطاقة",
+        helpText: "أعداد أسفل كل بطاقة، ويظهر كل منها عندما يزيد على صفر."
+      },
+      "kanban.cardFooter.comments": {
+        label: "التعليقات المفتوحة",
+        helpText: "عدد سلاسل تعليقات السجل التي لم تُحل بعد."
+      },
+      "kanban.cardFooter.attachments": {
+        label: "المرفقات",
+        helpText: "عدد الملفات المرفقة بالسجل. يجب أن يسمح الكائن بالمرفقات."
       },
       calendar: {
-        label: "التقويم"
+        label: "التقويم",
+        helpText: "الحقول التي تضع السجل في التقويم، وشكله هناك."
+      },
+      "calendar.startDateField": {
+        label: "حقل تاريخ البدء",
+        helpText: "يضع التقويم كل سجل في هذا التاريخ."
+      },
+      "calendar.endDateField": {
+        label: "حقل تاريخ الانتهاء",
+        helpText: "اليوم الأخير لسجل يمتد عدة أيام. إذا تُرك فارغاً يأخذ السجل يوماً واحداً."
+      },
+      "calendar.titleField": {
+        label: "حقل العنوان",
+        helpText: "نص العنصر في التقويم. إذا تُرك فارغاً فهو اسم السجل."
+      },
+      "calendar.colorField": {
+        label: "حقل اللون",
+        helpText: "يأخذ كل عنصر لون الخيار المحدد في هذا الحقل."
+      },
+      "calendar.allDayField": {
+        label: "حقل اليوم الكامل",
+        helpText: "حقل نعم/لا. العنصر الذي قيمته «نعم» يظهر أعلى اليوم من دون وقت."
+      },
+      "calendar.initialDate": {
+        label: "يفتح على",
+        helpText: "إذا تُرك فارغاً يفتح التقويم على اليوم. اكتب first_record لأقدم سجل، أو next_record للسجل التالي بدءاً من اليوم، أو كلمة تاريخ مثل {next_month_start}."
       },
       gantt: {
-        label: "مخطط جانت"
+        label: "مخطط جانت",
+        helpText: "الحقول التي تكوّن الشريط، وما يمكن للأشخاص فعله في المخطط."
+      },
+      "gantt.startDateField": {
+        label: "حقل تاريخ البدء",
+        helpText: "يبدأ كل شريط في هذا التاريخ."
+      },
+      "gantt.endDateField": {
+        label: "حقل تاريخ الانتهاء",
+        helpText: "ينتهي كل شريط في هذا التاريخ."
+      },
+      "gantt.titleField": {
+        label: "حقل العنوان",
+        helpText: "اسم المهمة في قائمة المهام وعلى شريطها."
+      },
+      "gantt.progressField": {
+        label: "حقل التقدم",
+        helpText: "نسبة مئوية من 0 إلى 100. يُملأ الشريط بقدرها."
+      },
+      "gantt.dependenciesField": {
+        label: "حقل المهام السابقة",
+        helpText: "الحقل الذي يسرد المهام التي تنتظرها هذه المهمة. يرسم المخطط خطاً بينها."
+      },
+      "gantt.colorField": {
+        label: "حقل اللون",
+        helpText: "يأخذ كل شريط لون الخيار المحدد في هذا الحقل."
+      },
+      "gantt.parentField": {
+        label: "الحقل الأب",
+        helpText: "الحقل الذي يحدد المهمة الأم. تعرض قائمة المهام عندئذٍ المهام على شكل شجرة."
+      },
+      "gantt.typeField": {
+        label: "حقل نوع الصف",
+        helpText: "حقل قيمته task أو summary أو milestone أو group. يحدد طريقة رسم الصف."
+      },
+      "gantt.baselineStartField": {
+        label: "حقل البدء المخطط",
+        helpText: "الموعد المخطط لبدء المهمة. عند وجود التاريخين المخططين تُرسم الخطة بجانب الشريط."
+      },
+      "gantt.baselineEndField": {
+        label: "حقل الانتهاء المخطط",
+        helpText: "الموعد المخطط لانتهاء المهمة."
+      },
+      "gantt.groupByField": {
+        label: "حقل التجميع",
+        helpText: "تجتمع المهام ذات القيمة نفسها في هذا الحقل تحت عنوان واحد."
+      },
+      "gantt.resourceView": {
+        label: "إظهار عبء العمل",
+        helpText: "إظهار مقدار العمل لدى كل شخص أو مورد بدلاً من أشرطة المهام. يحتاج إلى حقل المورد."
+      },
+      "gantt.assigneeField": {
+        label: "حقل المورد",
+        helpText: "الشخص أو المورد الذي تُحسب له المهمة في عبء العمل."
+      },
+      "gantt.effortField": {
+        label: "حقل الجهد",
+        helpText: "حقل رقمي: مقدار ما تُحسب به المهمة في عبء العمل. إذا تُرك فارغاً تُحسب كل مهمة بواحد."
+      },
+      "gantt.capacity": {
+        label: "السعة",
+        helpText: "مقدار ما يمكن أن يتحمله شخص أو مورد واحد في عبء العمل. يُميَّز ما يزيد عليه. إذا تُرك فارغاً فهو 1."
+      },
+      "gantt.tooltipFields": {
+        label: "حقول التلميح",
+        helpText: "الحقول التي تظهر عند وضع المؤشر على الشريط، بهذا الترتيب. اكتب أسماءها كقائمة، مثل [\"status\", \"owner\"]."
+      },
+      "gantt.quickFilters": {
+        label: "عوامل التصفية السريعة",
+        helpText: "قوائم تصفية فوق المخطط، واحدة لكل صف. اترك «الخيارات» فارغًا لعرض خيارات الحقل نفسه."
+      },
+      "gantt.quickFilters.field": {
+        label: "الحقل"
+      },
+      "gantt.quickFilters.label": {
+        label: "التسمية"
+      },
+      "gantt.quickFilters.options": {
+        label: "الخيارات"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "التكبير على المهام المصفّاة",
+        helpText: "بعد التصفية تُضبط التواريخ على المهام المتبقية. مفعّل ما لم توقفه."
+      },
+      "gantt.viewMode": {
+        label: "وحدة الزمن",
+        helpText: "ما يمثله العمود الواحد عند فتح المخطط.",
+        options: {
+          day: "يوم",
+          week: "أسبوع",
+          month: "شهر",
+          quarter: "ربع سنة",
+          year: "سنة"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "حقل لون الإطار",
+        helpText: "حقل يحمل لوناً، مثل red أو #ff0000. يحصل الشريط على إطار بهذا اللون، مثلاً للمهمة المتأخرة."
+      },
+      "gantt.lockField": {
+        label: "حقل القفل",
+        helpText: "حقل نعم/لا. الشريط الذي قيمته «نعم» يمكن فتحه، لكن لا يمكن نقله أو تغيير طوله أو ربطه."
+      },
+      "gantt.objectField": {
+        label: "حقل كائن الصف",
+        helpText: "لمخطط يجمع سجلات عدة كائنات: الحقل الذي يحمل اسم API للكائن الذي ينتمي إليه الصف. عند فتح الصف يُفتح ذلك السجل."
+      },
+      "gantt.summaryExtent": {
+        label: "طول شريط المهمة الأم",
+        helpText: "المصدر الذي يأخذ منه شريط المهمة الأم تواريخه. إذا تُرك فارغاً فمن مهامها الفرعية. المهمة الأم التي لا تواريخ لها تأخذها دائماً من مهامها الفرعية.",
+        options: {
+          children: "من مهامها الفرعية",
+          self: "من تواريخها الخاصة"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "مطوي بدءاً من المستوى",
+        helpText: "المهام في هذا المستوى وما دونه تبدأ مطوية. المستوى الأعلى هو 0. إذا تُرك فارغاً يبدأ كل شيء مفتوحاً."
+      },
+      "gantt.dependencyTypes": {
+        label: "أنواع الروابط",
+        helpText: "السماح باختيار نوع الرابط، مثل البدء إلى البدء. مفعّل افتراضيًا. أوقفه إذا كان حقل المهام السابقة يخزن فقط أي مهمة تأتي أولاً."
+      },
+      "gantt.timeZone": {
+        label: "المنطقة الزمنية",
+        helpText: "المنطقة الزمنية للمخطط، مثل Asia/Shanghai. إذا تُرك فارغاً فهي المستخدمة في الصفحات الأخرى."
+      },
+      "gantt.exportFileName": {
+        label: "اسم ملف التصدير",
+        helpText: "بداية اسم ملف PNG أو PDF المصدَّر. يُضاف الوقت بعدها."
+      },
+      "gantt.interactions": {
+        label: "ما يمكن تغييره",
+        helpText: "ما يمكن أن يفعله في المخطط شخص يحق له تحرير السجلات. كل عنصر مفعّل ما لم توقفه."
+      },
+      "gantt.interactions.move": {
+        label: "نقل الأشرطة",
+        helpText: "سحب الشريط إلى تواريخ أخرى."
+      },
+      "gantt.interactions.resize": {
+        label: "تغيير الطول",
+        helpText: "سحب بداية الشريط أو نهايته."
+      },
+      "gantt.interactions.progress": {
+        label: "ضبط التقدم",
+        helpText: "سحب تقدم الشريط."
+      },
+      "gantt.interactions.link": {
+        label: "ربط المهام",
+        helpText: "إضافة الخطوط بين المهام وإزالتها."
+      },
+      "gantt.timeSegments": {
+        label: "الورديات",
+        helpText: "تقسيم كل يوم إلى ورديات. يُستخدم عندما تكون وحدة الزمن «يوم»."
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "يبدأ اليوم عند",
+        helpText: "وقت بدء الوردية الأولى، مثل 08:00. إذا تُرك فارغاً يبدأ اليوم عند منتصف الليل."
+      },
+      "gantt.timeSegments.bands": {
+        label: "ورديات اليوم",
+        helpText: "الورديات بالترتيب من بداية اليوم. اكتب الأوقات بصيغة 08:00."
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "المفتاح"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "التسمية"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "البداية"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "النهاية"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "اللون"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "تمييز منتصف الليل",
+        helpText: "رسم خط متقطع عند منتصف الليل في الوردية التي تتجاوزه. مفعّل ما لم توقفه."
       },
       gallery: {
-        label: "المعرض"
+        label: "المعرض",
+        helpText: "ما تعرضه كل بطاقة وحجمها."
+      },
+      "gallery.coverField": {
+        label: "حقل الصورة",
+        helpText: "حقل الصورة أو المرفق الذي يأتي منه غلاف كل بطاقة."
+      },
+      "gallery.coverFit": {
+        label: "ملاءمة الصورة",
+        helpText: "ملء الغلاف يقص الصورة. تُرسم الصورة الكاملة صغيرة بجانب العنوان، وهذا يناسب الشعارات والأيقونات.",
+        options: {
+          cover: "ملء الغلاف",
+          contain: "الصورة كاملة"
+        }
+      },
+      "gallery.cardSize": {
+        label: "حجم البطاقة",
+        helpText: "حجم البطاقات في البداية. يمكن لكل شخص تغييره لنفسه من شريط الأدوات.",
+        options: {
+          small: "صغير",
+          medium: "متوسط",
+          large: "كبير"
+        }
+      },
+      "gallery.titleField": {
+        label: "حقل العنوان",
+        helpText: "الحقل الذي يكون عنوان كل بطاقة. إذا تُرك فارغاً فهو اسم السجل."
+      },
+      "gallery.visibleFields": {
+        label: "حقول البطاقة",
+        helpText: "الحقول التي تعرضها كل بطاقة تحت عنوانها."
       },
       timeline: {
-        label: "الخط الزمني"
+        label: "الخط الزمني",
+        helpText: "الحقول التي تضع السجل على الجدول الزمني، وكيفية تجميع العناصر."
+      },
+      "timeline.startDateField": {
+        label: "حقل تاريخ البدء",
+        helpText: "يوضع كل سجل على الجدول الزمني حسب هذا التاريخ."
+      },
+      "timeline.endDateField": {
+        label: "حقل تاريخ الانتهاء",
+        helpText: "عندما يختلف عن تاريخ البدء يعرض العنصر التاريخين."
+      },
+      "timeline.titleField": {
+        label: "حقل العنوان",
+        helpText: "نص العنصر."
+      },
+      "timeline.groupByField": {
+        label: "حقل التجميع",
+        helpText: "تجتمع العناصر ذات القيمة نفسها. إذا تُرك فارغاً تُجمع حسب التاريخ، مثل «اليوم» و«هذا الأسبوع»."
+      },
+      "timeline.colorField": {
+        label: "حقل اللون",
+        helpText: "يأخذ كل عنصر لون الخيار المحدد في هذا الحقل."
       },
       chart: {
-        label: "المخطط البياني"
+        label: "المخطط البياني",
+        helpText: "ما يرسمه المخطط. يحتاج إلى مجموعة بيانات ومقياس واحد على الأقل."
+      },
+      "chart.chartType": {
+        label: "نوع المخطط",
+        helpText: "طريقة رسم الأرقام. إذا تُرك فارغاً فهو مخطط شريطي.",
+        options: {
+          bar: "مخطط شريطي",
+          line: "مخطط خطي",
+          pie: "مخطط دائري",
+          area: "مخطط مساحة",
+          scatter: "مخطط نقطي"
+        }
+      },
+      "chart.dataset": {
+        label: "مجموعة البيانات",
+        helpText: "مجموعة البيانات التي يقرأ منها المخطط أرقامه."
+      },
+      "chart.dimensions": {
+        label: "الأبعاد",
+        helpText: "ما تُجمع حسبه الأرقام، بأسمائه في مجموعة البيانات."
+      },
+      "chart.values": {
+        label: "المقاييس",
+        helpText: "الأرقام المطلوب رسمها، بأسمائها في مجموعة البيانات."
       },
       userFilters: {
         label: "عوامل تصفية المستخدم",
@@ -1726,10 +2085,6 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "لون الصف",
         helpText: "السماح للمستخدمين بتهيئة تلوين الصفوف من شريط الأدوات. مفتاح منطقي — تقع قواعد الألوان نفسها في كتلة `rowColor` على مستوى طريقة العرض. متوقف افتراضيًا: تلوين الصفوف اشتراك اختياري."
       },
-      "userActions.buttons": {
-        label: "الأزرار",
-        helpText: "معرّفات أزرار الإجراءات المخصّصة المراد إظهارها في شريط الأدوات"
-      },
       addRecord: {
         label: "إضافة سجل",
         helpText: "تهيئة نقطة الدخول لإضافة السجل"
@@ -1740,7 +2095,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "addRecord.position": {
         label: "الموضع",
-        helpText: "موضع زر إضافة السجل: `top` (شريط الأدوات، الافتراضي)، أو `bottom` (تحت القائمة)، أو `both`"
+        helpText: "موضع زر إضافة السجل: `top` (شريط الأدوات، الافتراضي)، أو `bottom` (تحت القائمة)، أو `both`",
+        options: {
+          top: "في شريط الأدوات",
+          bottom: "أسفل القائمة",
+          both: "في كليهما"
+        }
       },
       showRecordCount: {
         label: "إظهار عدد السجلات",

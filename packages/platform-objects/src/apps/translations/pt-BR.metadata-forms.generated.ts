@@ -669,11 +669,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       actionLayout: {
         label: "Disposição das ações",
-        helpText: "A ordem das ações deste objeto e quais são botões, por escopo: pinned (no máximo 3 botões, em ordem) e more (a ordem do menu Mais; uma ação não nomeada em nenhum dos dois segue na sua ordem padrão). Sem definir: cada superfície escolhe seus botões pela ordem das ações, como antes."
+        helpText: "Quais ações deste objeto aparecem como botões e a ordem de todas elas. Se ficar vazio, cada lugar escolhe seus botões pela ordem habitual das ações."
       },
       "actionLayout.list": {
         label: "Lista",
-        helpText: "A barra de ferramentas da página de lista, como {\"pinned\": [...], \"more\": [...]}: nomes de ações colocadas na barra da lista; $import / $export apenas em pinned. No máximo 3 fixadas. Sem fixar, a página ainda mostra seu próprio menu Importar / Exportar. O os validate recusa um nome que não é uma ação deste objeto ou que não está na barra da lista; esse nome não desenha nada."
+        helpText: "A barra de ferramentas da página de lista. Use os nomes de API das ações colocadas nela; outros nomes não mostram nada. $import e $export representam Importar e Exportar e só podem ser botões. Sem eles, a página mostra o próprio menu para os dois."
       },
       "actionLayout.list.pinned": {
         label: "Botões",
@@ -685,7 +685,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.record": {
         label: "Registro",
-        helpText: "O cabeçalho do registro (página do registro, pré-visualização lateral, barra inferior do celular), como {\"pinned\": [...], \"more\": [...]}: nomes de ações colocadas no cabeçalho do registro ou no seu menu Mais. No máximo 3 fixadas. O os validate recusa um nome que não é uma ação deste objeto ou que não está na página do registro; esse nome não desenha nada."
+        helpText: "O topo de um registro: na página dele, na prévia lateral e na barra do celular. Use os nomes de API das ações colocadas na página do registro; outros nomes não mostram nada."
       },
       "actionLayout.record.pinned": {
         label: "Botões",
@@ -697,7 +697,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.selection": {
         label: "Seleção",
-        helpText: "A barra de seleção que uma grade mostra a partir de duas linhas selecionadas, em toda visualização em grade deste objeto, no formato {\"pinned\": [...], \"more\": [...]}: nomes de ações posicionadas em selection. No máximo 3 fixadas; [] não fixa nenhuma, e todas as ações, inclusive Excluir, vão para \"Mais\". Com isto definido, as ações em massa da própria visualização vêm primeiro em \"Mais\"; sem isto, vêm primeiro na barra. os validate recusa um nome que não seja ação deste objeto ou não esteja em selection; esse nome não mostra nada."
+        helpText: "A barra que aparece quando duas ou mais linhas de uma grade são selecionadas. Use os nomes de API das ações colocadas ali; outros nomes não mostram nada. Com isto definido, as ações em massa de uma visualização vêm primeiro em “Mais”."
       },
       "actionLayout.selection.pinned": {
         label: "Botões",
@@ -1467,10 +1467,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case, único por ambiente"
       },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "O nome com que esta visualização aparece."
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "Uma frase que explica o que esta visualização mostra."
       },
       type: {
         label: "Tipo",
@@ -1478,7 +1480,23 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       data: {
         label: "Dados",
-        helpText: "Fonte de dados — por exemplo {\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "De onde a visualização tira suas linhas."
+      },
+      "data.provider": {
+        label: "Origem",
+        helpText: "Ler os registros de um objeto ou mostrar uma lista fixa de linhas.",
+        options: {
+          object: "Um objeto",
+          value: "Uma lista fixa"
+        }
+      },
+      "data.object": {
+        label: "Objeto",
+        helpText: "O objeto cujos registros a visualização mostra."
+      },
+      "data.items": {
+        label: "Linhas",
+        helpText: "As linhas da lista fixa."
       },
       columns: {
         label: "Colunas",
@@ -1622,22 +1640,363 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Opções de tamanho de página disponíveis"
       },
       kanban: {
-        label: "Kanban"
+        label: "Kanban",
+        helpText: "Como o quadro e seus cartões são desenhados."
+      },
+      "kanban.groupByField": {
+        label: "Colunas por",
+        helpText: "O quadro tem uma coluna para cada opção deste campo, em geral um status."
+      },
+      "kanban.lanes": {
+        label: "Colunas visíveis",
+        helpText: "As colunas a desenhar, nesta ordem. Escreva o valor armazenado de cada opção, não o nome. Se ficar vazio, cada opção tem uma coluna. Registros com qualquer outro valor ficam em “Sem categoria”."
+      },
+      "kanban.columns": {
+        label: "Campos do cartão",
+        helpText: "Os campos que cada cartão mostra abaixo do título."
+      },
+      "kanban.titleField": {
+        label: "Campo de título",
+        helpText: "O campo que dá título a cada cartão. Se ficar vazio, é o nome do registro."
+      },
+      "kanban.summarizeField": {
+        label: "Total da coluna",
+        helpText: "Um campo numérico. O topo de cada coluna mostra o total dele. Não aparece quando o resumo da coluna abaixo está definido."
+      },
+      "kanban.summary": {
+        label: "Resumo da coluna",
+        helpText: "Um número no pé de cada coluna, como uma contagem ou uma média."
+      },
+      "kanban.summary.type": {
+        label: "Número",
+        helpText: "O que o número representa.",
+        options: {
+          none: "Nenhum",
+          count: "Contagem",
+          sum: "Soma",
+          avg: "Média",
+          min: "Mínimo",
+          max: "Máximo"
+        }
+      },
+      "kanban.summary.field": {
+        label: "Campo",
+        helpText: "O campo usado para calcular o número. Soma, média, mínimo e máximo precisam de um."
+      },
+      "kanban.showFieldLabels": {
+        label: "Mostrar nomes dos campos",
+        helpText: "Escrever o nome de cada campo ao lado do valor. Fica ativado, a menos que você desative."
+      },
+      "kanban.hideEmptyFields": {
+        label: "Ocultar campos vazios",
+        helpText: "Omitir um campo sem valor. Fica ativado, a menos que você desative."
+      },
+      "kanban.cardFooter": {
+        label: "Contagens no cartão",
+        helpText: "Contagens no pé de cada cartão; cada uma aparece quando é maior que zero."
+      },
+      "kanban.cardFooter.comments": {
+        label: "Comentários abertos",
+        helpText: "Quantas conversas de comentários do registro ainda não foram resolvidas."
+      },
+      "kanban.cardFooter.attachments": {
+        label: "Anexos",
+        helpText: "Quantos arquivos estão anexados ao registro. O objeto precisa permitir anexos."
       },
       calendar: {
-        label: "Calendário"
+        label: "Calendário",
+        helpText: "Quais campos posicionam um registro no calendário e como ele aparece ali."
+      },
+      "calendar.startDateField": {
+        label: "Campo de data de início",
+        helpText: "O calendário coloca cada registro nesta data."
+      },
+      "calendar.endDateField": {
+        label: "Campo de data de término",
+        helpText: "O último dia de um registro que dura vários dias. Se ficar vazio, um registro ocupa um dia."
+      },
+      "calendar.titleField": {
+        label: "Campo de título",
+        helpText: "O texto de uma entrada. Se ficar vazio, é o nome do registro."
+      },
+      "calendar.colorField": {
+        label: "Campo de cor",
+        helpText: "Cada entrada recebe a cor da opção escolhida neste campo."
+      },
+      "calendar.allDayField": {
+        label: "Campo de dia inteiro",
+        helpText: "Um campo sim/não. Uma entrada com “Sim” fica no topo do dia, sem horário."
+      },
+      "calendar.initialDate": {
+        label: "Abre em",
+        helpText: "Se ficar vazio, o calendário abre em hoje. Escreva first_record para o registro mais antigo, next_record para o próximo a partir de hoje ou uma palavra de data como {next_month_start}."
       },
       gantt: {
-        label: "Gantt"
+        label: "Gantt",
+        helpText: "Quais campos formam uma barra e o que as pessoas podem fazer no gráfico."
+      },
+      "gantt.startDateField": {
+        label: "Campo de data de início",
+        helpText: "Cada barra começa nesta data."
+      },
+      "gantt.endDateField": {
+        label: "Campo de data de término",
+        helpText: "Cada barra termina nesta data."
+      },
+      "gantt.titleField": {
+        label: "Campo de título",
+        helpText: "O nome de uma tarefa na lista de tarefas e na barra dela."
+      },
+      "gantt.progressField": {
+        label: "Campo de progresso",
+        helpText: "Uma porcentagem de 0 a 100. A barra é preenchida até esse ponto."
+      },
+      "gantt.dependenciesField": {
+        label: "Campo de predecessoras",
+        helpText: "O campo que lista as tarefas pelas quais esta espera. O gráfico desenha uma linha entre elas."
+      },
+      "gantt.colorField": {
+        label: "Campo de cor",
+        helpText: "Cada barra recebe a cor da opção escolhida neste campo."
+      },
+      "gantt.parentField": {
+        label: "Campo pai",
+        helpText: "O campo que indica a tarefa pai. A lista de tarefas passa a mostrá-las como uma árvore."
+      },
+      "gantt.typeField": {
+        label: "Campo de tipo de linha",
+        helpText: "Um campo que contém task, summary, milestone ou group. Ele decide como a linha é desenhada."
+      },
+      "gantt.baselineStartField": {
+        label: "Campo de início planejado",
+        helpText: "Quando a tarefa deveria começar. Com as duas datas planejadas, o plano é desenhado ao lado da barra."
+      },
+      "gantt.baselineEndField": {
+        label: "Campo de término planejado",
+        helpText: "Quando a tarefa deveria terminar."
+      },
+      "gantt.groupByField": {
+        label: "Campo de agrupamento",
+        helpText: "Tarefas com o mesmo valor neste campo ficam juntas sob um título."
+      },
+      "gantt.resourceView": {
+        label: "Mostrar carga de trabalho",
+        helpText: "Mostrar quanto trabalho cada pessoa ou recurso tem, no lugar das barras das tarefas. Precisa de um campo de recurso."
+      },
+      "gantt.assigneeField": {
+        label: "Campo de recurso",
+        helpText: "A pessoa ou o recurso para quem uma tarefa conta na carga de trabalho."
+      },
+      "gantt.effortField": {
+        label: "Campo de esforço",
+        helpText: "Um campo numérico: quanto uma tarefa conta na carga de trabalho. Se ficar vazio, cada tarefa conta como 1."
+      },
+      "gantt.capacity": {
+        label: "Capacidade",
+        helpText: "Quanto uma pessoa ou um recurso pode assumir na carga de trabalho. O que passar disso é marcado. Se ficar vazio, é 1."
+      },
+      "gantt.tooltipFields": {
+        label: "Campos da dica",
+        helpText: "Campos mostrados quando o ponteiro está sobre uma barra, nesta ordem. Escreva os nomes como uma lista, por exemplo [\"status\", \"owner\"]."
+      },
+      "gantt.quickFilters": {
+        label: "Filtros rápidos",
+        helpText: "Menus de filtro acima do gráfico, um por linha. Deixe as opções vazias para oferecer as do próprio campo."
+      },
+      "gantt.quickFilters.field": {
+        label: "Campo"
+      },
+      "gantt.quickFilters.label": {
+        label: "Rótulo"
+      },
+      "gantt.quickFilters.options": {
+        label: "Opções"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "Ajustar às tarefas filtradas",
+        helpText: "Depois de filtrar, ajustar as datas às tarefas que restam. Fica ativado, a menos que você desative."
+      },
+      "gantt.viewMode": {
+        label: "Unidade de tempo",
+        helpText: "O que uma coluna representa quando o gráfico é aberto.",
+        options: {
+          day: "Dia",
+          week: "Semana",
+          month: "Mês",
+          quarter: "Trimestre",
+          year: "Ano"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "Campo de cor do contorno",
+        helpText: "Um campo que contém uma cor, como red ou #ff0000. A barra ganha um contorno nessa cor, por exemplo para uma tarefa atrasada."
+      },
+      "gantt.lockField": {
+        label: "Campo de bloqueio",
+        helpText: "Um campo sim/não. Uma barra com “Sim” pode ser aberta, mas não movida, redimensionada nem vinculada."
+      },
+      "gantt.objectField": {
+        label: "Campo do objeto da linha",
+        helpText: "Para um gráfico que mistura registros de vários objetos: o campo com o nome de API do objeto a que uma linha pertence. Abrir a linha abre então esse registro."
+      },
+      "gantt.summaryExtent": {
+        label: "Comprimento de uma barra pai",
+        helpText: "De onde a barra de uma tarefa pai tira suas datas. Se ficar vazio, das subtarefas. Uma tarefa pai sem datas próprias sempre as tira das subtarefas.",
+        options: {
+          children: "Das subtarefas",
+          self: "Das próprias datas"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "Recolhido a partir do nível",
+        helpText: "Tarefas deste nível para baixo começam recolhidas. O nível mais alto é 0. Se ficar vazio, tudo começa aberto."
+      },
+      "gantt.dependencyTypes": {
+        label: "Tipos de vínculo",
+        helpText: "Permitir escolher o tipo de um vínculo, como início para início. Fica ativado por padrão. Desative quando o campo de predecessoras guarda apenas qual tarefa vem primeiro."
+      },
+      "gantt.timeZone": {
+        label: "Fuso horário",
+        helpText: "O fuso horário do gráfico, como Asia/Shanghai. Se ficar vazio, é o que as outras páginas usam."
+      },
+      "gantt.exportFileName": {
+        label: "Nome do arquivo exportado",
+        helpText: "O começo do nome de um arquivo PNG ou PDF exportado. O horário é acrescentado depois."
+      },
+      "gantt.interactions": {
+        label: "O que pode ser alterado",
+        helpText: "O que uma pessoa que pode editar os registros consegue fazer no gráfico. Tudo fica ativado, a menos que você desative."
+      },
+      "gantt.interactions.move": {
+        label: "Mover barras",
+        helpText: "Arrastar uma barra para outras datas."
+      },
+      "gantt.interactions.resize": {
+        label: "Mudar a duração",
+        helpText: "Arrastar o início ou o fim de uma barra."
+      },
+      "gantt.interactions.progress": {
+        label: "Definir o progresso",
+        helpText: "Arrastar o progresso de uma barra."
+      },
+      "gantt.interactions.link": {
+        label: "Vincular tarefas",
+        helpText: "Adicionar e remover as linhas entre tarefas."
+      },
+      "gantt.timeSegments": {
+        label: "Turnos",
+        helpText: "Dividir cada dia em turnos. Usado quando a unidade de tempo é “Dia”."
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "O dia começa às",
+        helpText: "Quando o primeiro turno começa, por exemplo 08:00. Se ficar vazio, o dia começa à meia-noite."
+      },
+      "gantt.timeSegments.bands": {
+        label: "Turnos do dia",
+        helpText: "Os turnos em ordem, a partir do início do dia. Escreva os horários como 08:00."
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "Chave"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "Rótulo"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "Início"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "Fim"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "Cor"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "Marcar a meia-noite",
+        helpText: "Desenhar uma linha tracejada à meia-noite em um turno que passa dela. Fica ativado, a menos que você desative."
       },
       gallery: {
-        label: "Galeria"
+        label: "Galeria",
+        helpText: "O que cada cartão mostra e o tamanho dele."
+      },
+      "gallery.coverField": {
+        label: "Campo de imagem",
+        helpText: "O campo de imagem ou de anexo de onde vem a capa de cada cartão."
+      },
+      "gallery.coverFit": {
+        label: "Ajuste da imagem",
+        helpText: "Uma capa preenchida corta a imagem. Uma imagem inteira aparece pequena ao lado do título, o que combina com logotipos e ícones.",
+        options: {
+          cover: "Preencher a capa",
+          contain: "Imagem inteira"
+        }
+      },
+      "gallery.cardSize": {
+        label: "Tamanho do cartão",
+        helpText: "O tamanho inicial dos cartões. Cada pessoa pode mudá-lo para si na barra de ferramentas.",
+        options: {
+          small: "Pequeno",
+          medium: "Médio",
+          large: "Grande"
+        }
+      },
+      "gallery.titleField": {
+        label: "Campo de título",
+        helpText: "O campo que dá título a cada cartão. Se ficar vazio, é o nome do registro."
+      },
+      "gallery.visibleFields": {
+        label: "Campos do cartão",
+        helpText: "Os campos que cada cartão mostra abaixo do título."
       },
       timeline: {
-        label: "Linha do tempo"
+        label: "Linha do tempo",
+        helpText: "Quais campos posicionam um registro na linha do tempo e como as entradas são agrupadas."
+      },
+      "timeline.startDateField": {
+        label: "Campo de data de início",
+        helpText: "Cada registro fica na linha do tempo nesta data."
+      },
+      "timeline.endDateField": {
+        label: "Campo de data de término",
+        helpText: "Quando é diferente da data de início, uma entrada mostra as duas datas."
+      },
+      "timeline.titleField": {
+        label: "Campo de título",
+        helpText: "O texto de uma entrada."
+      },
+      "timeline.groupByField": {
+        label: "Campo de agrupamento",
+        helpText: "Entradas com o mesmo valor ficam juntas. Se ficar vazio, são agrupadas por data, como “Hoje” e “Esta semana”."
+      },
+      "timeline.colorField": {
+        label: "Campo de cor",
+        helpText: "Cada entrada recebe a cor da opção escolhida neste campo."
       },
       chart: {
-        label: "Gráfico"
+        label: "Gráfico",
+        helpText: "O que o gráfico desenha. Precisa de um conjunto de dados e de pelo menos uma medida."
+      },
+      "chart.chartType": {
+        label: "Tipo de gráfico",
+        helpText: "Como os números são desenhados. Se ficar vazio, é um gráfico de barras.",
+        options: {
+          bar: "Gráfico de barras",
+          line: "Gráfico de linhas",
+          pie: "Gráfico de pizza",
+          area: "Gráfico de área",
+          scatter: "Gráfico de dispersão"
+        }
+      },
+      "chart.dataset": {
+        label: "Conjunto de dados",
+        helpText: "O conjunto de dados de onde o gráfico lê os números."
+      },
+      "chart.dimensions": {
+        label: "Dimensões",
+        helpText: "Pelo que os números são agrupados, com os nomes do conjunto de dados."
+      },
+      "chart.values": {
+        label: "Medidas",
+        helpText: "Os números a desenhar, com os nomes do conjunto de dados."
       },
       userFilters: {
         label: "Filtros do usuário",
@@ -1726,10 +2085,6 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Cor da linha",
         helpText: "Permitir que os usuários configurem a coloração das linhas pela barra de ferramentas. Alternância booleana — as regras de cor ficam no bloco `rowColor` da visualização. Desativado por padrão: a coloração das linhas é opcional."
       },
-      "userActions.buttons": {
-        label: "Botões",
-        helpText: "IDs dos botões de ação personalizados a exibir na barra de ferramentas"
-      },
       addRecord: {
         label: "Adicionar registro",
         helpText: "Configuração do ponto de entrada para adicionar registros"
@@ -1740,7 +2095,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "addRecord.position": {
         label: "Posição",
-        helpText: "Posição do botão de adicionar registro: `top` (a barra de ferramentas, o padrão), `bottom` (abaixo da lista) ou `both`"
+        helpText: "Posição do botão de adicionar registro: `top` (a barra de ferramentas, o padrão), `bottom` (abaixo da lista) ou `both`",
+        options: {
+          top: "Na barra de ferramentas",
+          bottom: "Abaixo da lista",
+          both: "Nos dois lugares"
+        }
       },
       showRecordCount: {
         label: "Mostrar contagem de registros",

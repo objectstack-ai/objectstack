@@ -1465,6 +1465,8 @@ const es = {
     exportColumnsNotServed: "El archivo exportado no incluye estas columnas: {{columns}}. El registro relacionado ya no contiene esta información, o la información de este tipo no se puede exportar. Oculte o quite estas columnas para no volver a ver este mensaje.",
     exportColumnsNothingToWrite: "Estas columnas no contienen nada que se pueda exportar: {{columns}}. El registro relacionado ya no contiene esta información, o la información de este tipo no se puede exportar. Ocúltelas o quítelas, muestre al menos otra columna y vuelva a exportar.",
     exportNoFile: "No se exportó ningún archivo. {{reasons}}",
+    exportFewerRecords: "El archivo exportado contiene {{held}} de {{total}} registros. Para exportar los demás, filtre la lista y vuelva a exportar.",
+    exportTooLarge: "Filtre la lista o muestre menos columnas y vuelva a exportar. No se creó ningún archivo porque sería demasiado grande.",
     noObject: "No se ha indicado ningún objeto: define {{property}} o dataSource.object.",
   },
   designer: {

@@ -232,7 +232,9 @@ In place, a value saves on Enter or a click elsewhere; a multi-line text saves
 on Cmd/Ctrl+Enter, since Enter starts a new line. Esc discards the edit and
 writes nothing, and an unchanged value writes nothing. A single select, a date,
 a record or a person opens its panel at once and saves on the pick; a
-multi-select saves when you move on; a check flips and saves on the click.
+multi-select saves when you move on; a check flips and saves on the click. An
+address opens its inputs in a wider layer, with the parts its `requiredParts`
+lists marked; the server is what refuses a save that lacks one.
 
 A `markdown`, `html` or `richtext` value opens a larger editing panel instead
 (`LongContentEditorPanel`): the field's label, a **Write | Preview** toggle and

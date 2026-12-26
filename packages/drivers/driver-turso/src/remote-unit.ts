@@ -28,6 +28,9 @@
  *
  * A read whose answer the unit has is not sent again (`remote-unit-reads.ts`).
  * It still waits for its turn, and a unit that is over still refuses it.
+ * [#45880] The reads whose answers a write changes are asked again behind it, in
+ * its request. They are the unit's own: the database refusing one refuses
+ * nothing the caller asked for, so the request is then sent without them.
  *
  * # Nested parts
  *
@@ -52,7 +55,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { asSingleStatementError, failedStatementIndex } from './remote-batch-error.js';
 import { isPlainRead, UnitPart } from './remote-unit-parts.js';
 import { MAX_WAITING_UNITS, type RemoteUnitPlace } from './remote-unit-places.js';
-import { SCHEMA_QUESTION, UnitReads } from './remote-unit-reads.js';
+import { SCHEMA_QUESTION, UnitReads, type ReadBehind } from './remote-unit-reads.js';
 import { rowsOf, SaveAlreadyStoredError, settle, SETTLE_MS, type ReceiptReading, type WriteReceipt } from './remote-unit-receipt.js';
 
 /** How long a unit may hold the write lock. `maxHoldMs` can only lower it. */
@@ -304,11 +307,24 @@ export class RemoteUnit {
     try {
       const known = this.reads.recall(statements);
       if (known) return known;
-      const results = await this.send(waiting, this.head(), statements);
-      this.reads.took(statements, results);
-      return results;
+      const behind = this.reads.behind(statements);
+      const results = await this.sendWithReads(waiting, statements, behind);
+      this.reads.took(statements, results, behind.slice(0, results.length - statements.length));
+      return results.slice(0, statements.length);
     } finally {
       for (const at of around) at.answered();
+    }
+  }
+
+  private async sendWithReads(waiting: Waiting, statements: InStatement[], behind: ReadBehind[]): Promise<ResultSet[]> {
+    try {
+      return await this.send(waiting, this.head(), [...statements, ...behind.map(({ statement }) => statement)]);
+    } catch (error) {
+      const refused = (error as { statementIndex?: unknown } | null | undefined)?.statementIndex;
+      if (this.end || typeof refused !== 'number' || refused < statements.length) throw error;
+      // The next head undoes the statements that ran before the refused read, and they run once more.
+      this.waiting.add(waiting);
+      return this.send(waiting, this.head(), statements);
     }
   }
 

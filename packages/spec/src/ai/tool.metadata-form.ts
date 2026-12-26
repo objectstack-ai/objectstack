@@ -54,7 +54,7 @@ export const toolForm = defineMetadataForm({
       description: 'The action or flow the tool runs (required): one this package declares, or, for a tool in an app\'s customization package, one that app declares.',
       fields: [
         { field: 'binding', widget: 'tool-binding', required: true, helpText: 'Pick an action (object-bound or top-level) or a flow of this package (or of the app a customization package customizes), then map each of its inputs to a constant, one of the parameters above, or the current user.' },
-        { field: 'effect', colSpan: 2, visibleWhen: "data.binding.type == 'flow'", helpText: 'Required on a flow binding, refused on an action binding. read: a call changes nothing, so a flow of this package runs without asking. write: every call waits for the person\'s confirmation.' },
+        { field: 'effect', visibleWhen: "data.binding.type == 'flow'", helpText: 'Required on a flow binding, refused on an action binding. read: a call changes nothing, so a flow of this package runs without asking. write: every call waits for the person\'s confirmation.' },
       ],
     },
   ],

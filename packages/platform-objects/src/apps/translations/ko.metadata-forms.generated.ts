@@ -669,11 +669,11 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       actionLayout: {
         label: "작업 배치",
-        helpText: "이 객체 작업의 순서와 버튼으로 표시할 작업을 범위별로 지정합니다: pinned(버튼 최대 3개, 순서대로)와 more(「더 보기」 메뉴의 순서. 둘 다에 없는 작업은 기본 순서로 뒤에 이어집니다). 설정하지 않으면 각 화면이 이전처럼 작업의 order로 버튼을 고릅니다."
+        helpText: "이 개체의 어떤 작업을 버튼으로 표시할지와 모든 작업의 순서입니다. 비워 두면 각 위치에서 작업의 기본 순서에 따라 버튼을 고릅니다."
       },
       "actionLayout.list": {
         label: "목록",
-        helpText: "목록 페이지 도구 모음, {\"pinned\": [...], \"more\": [...]} 형식: 목록 도구 모음에 배치된 작업 이름; $import / $export는 pinned에만 씁니다. 고정은 최대 3개. 고정하지 않아도 페이지는 자체 가져오기 / 내보내기 메뉴를 표시합니다. os validate는 이 객체의 작업이 아니거나 목록 도구 모음에 배치되지 않은 이름을 거부하며, 그런 이름은 아무것도 표시하지 않습니다."
+        helpText: "목록 페이지의 도구 모음입니다. 여기에 배치된 작업의 API 이름을 적습니다. 다른 이름은 아무것도 표시하지 않습니다. $import와 $export는 가져오기와 내보내기를 뜻하며 버튼으로만 쓸 수 있습니다. 둘을 적지 않으면 페이지가 자체 메뉴를 표시합니다."
       },
       "actionLayout.list.pinned": {
         label: "버튼",
@@ -685,7 +685,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record": {
         label: "레코드",
-        helpText: "레코드 헤더(레코드 페이지, 측면 미리보기, 휴대폰 하단 바), {\"pinned\": [...], \"more\": [...]} 형식: 레코드 헤더나 그 「더 보기」 메뉴에 배치된 작업 이름. 고정은 최대 3개. os validate는 이 객체의 작업이 아니거나 레코드 페이지에 배치되지 않은 이름을 거부하며, 그런 이름은 아무것도 표시하지 않습니다."
+        helpText: "레코드의 맨 위입니다. 레코드 페이지, 사이드 미리보기, 휴대폰의 막대에 적용됩니다. 레코드 페이지에 배치된 작업의 API 이름을 적습니다. 다른 이름은 아무것도 표시하지 않습니다."
       },
       "actionLayout.record.pinned": {
         label: "버튼",
@@ -697,7 +697,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection": {
         label: "선택 항목",
-        helpText: "그리드에서 두 행 이상을 선택하면 나타나는 선택 막대이며, 이 객체의 모든 그리드 뷰에 적용됩니다. {\"pinned\": [...], \"more\": [...]} 형태로 selection에 배치된 작업 이름을 적습니다. 최대 3개까지 고정하고, []이면 아무것도 고정하지 않아 삭제를 포함한 모든 작업이 막대의 더 보기로 들어갑니다. 설정하면 뷰 자체의 일괄 작업 정의가 더 보기의 맨 앞에, 설정하지 않으면 막대의 맨 앞에 옵니다. os validate는 이 객체의 작업이 아니거나 selection에 배치되지 않은 이름을 거부하며, 그런 이름은 표시되지 않습니다."
+        helpText: "표에서 두 행 이상을 선택하면 나타나는 막대입니다. 여기에 배치된 작업의 API 이름을 적습니다. 다른 이름은 아무것도 표시하지 않습니다. 설정하면 보기의 일괄 작업이 「더 보기」의 맨 앞에 옵니다."
       },
       "actionLayout.selection.pinned": {
         label: "버튼",
@@ -1467,10 +1467,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case이며 환경별로 고유"
       },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "이 보기가 표시되는 이름입니다."
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "이 보기가 무엇을 보여 주는지 알려 주는 한 문장입니다."
       },
       type: {
         label: "유형",
@@ -1478,7 +1480,23 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       data: {
         label: "데이터",
-        helpText: "데이터 소스(예: {\"provider\":\"object\",\"object\":\"task\"})"
+        helpText: "보기의 행을 가져오는 곳입니다."
+      },
+      "data.provider": {
+        label: "출처",
+        helpText: "개체의 레코드를 읽거나 고정된 행 목록을 표시합니다.",
+        options: {
+          object: "개체 하나",
+          value: "고정 목록"
+        }
+      },
+      "data.object": {
+        label: "개체",
+        helpText: "보기가 레코드를 표시하는 개체입니다."
+      },
+      "data.items": {
+        label: "행",
+        helpText: "고정 목록의 행입니다."
       },
       columns: {
         label: "열",
@@ -1622,22 +1640,363 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "선택 가능한 페이지 크기 옵션"
       },
       kanban: {
-        label: "칸반"
+        label: "칸반",
+        helpText: "보드와 카드를 그리는 방식입니다."
+      },
+      "kanban.groupByField": {
+        label: "열 기준",
+        helpText: "보드는 이 필드의 옵션마다 열을 하나씩 표시합니다. 보통 상태 필드입니다."
+      },
+      "kanban.lanes": {
+        label: "표시할 열",
+        helpText: "표시할 열을 이 순서대로 적습니다. 옵션의 이름이 아니라 저장된 값을 적습니다. 비워 두면 모든 옵션에 열이 있습니다. 다른 값을 가진 레코드는 「미분류」에 들어갑니다."
+      },
+      "kanban.columns": {
+        label: "카드 필드",
+        helpText: "각 카드의 제목 아래에 표시할 필드입니다."
+      },
+      "kanban.titleField": {
+        label: "제목 필드",
+        helpText: "각 카드의 제목이 되는 필드입니다. 비워 두면 레코드 이름입니다."
+      },
+      "kanban.summarizeField": {
+        label: "열 합계",
+        helpText: "숫자 필드입니다. 각 열의 맨 위에 합계를 표시합니다. 아래의 열 요약을 설정하면 표시하지 않습니다."
+      },
+      "kanban.summary": {
+        label: "열 요약",
+        helpText: "각 열의 맨 아래에 표시하는 수치입니다. 예: 개수, 평균."
+      },
+      "kanban.summary.type": {
+        label: "수치",
+        helpText: "어떤 수치를 표시할지 정합니다.",
+        options: {
+          none: "없음",
+          count: "개수",
+          sum: "합계",
+          avg: "평균",
+          min: "최소",
+          max: "최대"
+        }
+      },
+      "kanban.summary.field": {
+        label: "필드",
+        helpText: "수치를 계산하는 필드입니다. 합계, 평균, 최소, 최대에 필요합니다."
+      },
+      "kanban.showFieldLabels": {
+        label: "필드 이름 표시",
+        helpText: "각 값 옆에 필드 이름을 표시합니다. 끄지 않으면 켜져 있습니다."
+      },
+      "kanban.hideEmptyFields": {
+        label: "빈 필드 숨기기",
+        helpText: "값이 없는 필드를 표시하지 않습니다. 끄지 않으면 켜져 있습니다."
+      },
+      "kanban.cardFooter": {
+        label: "카드의 개수 표시",
+        helpText: "각 카드의 맨 아래에 표시하는 개수입니다. 0보다 클 때 표시합니다."
+      },
+      "kanban.cardFooter.comments": {
+        label: "미해결 댓글",
+        helpText: "레코드의 댓글 스레드 중 아직 해결되지 않은 수입니다."
+      },
+      "kanban.cardFooter.attachments": {
+        label: "첨부 파일",
+        helpText: "레코드에 첨부된 파일 수입니다. 개체에서 첨부 파일을 허용해야 합니다."
       },
       calendar: {
-        label: "캘린더"
+        label: "캘린더",
+        helpText: "레코드를 캘린더에 배치하는 필드와 표시 방식입니다."
+      },
+      "calendar.startDateField": {
+        label: "시작 날짜 필드",
+        helpText: "캘린더는 각 레코드를 이 날짜에 배치합니다."
+      },
+      "calendar.endDateField": {
+        label: "종료 날짜 필드",
+        helpText: "여러 날에 걸친 레코드의 마지막 날입니다. 비워 두면 레코드는 하루를 차지합니다."
+      },
+      "calendar.titleField": {
+        label: "제목 필드",
+        helpText: "항목에 표시할 텍스트입니다. 비워 두면 레코드 이름입니다."
+      },
+      "calendar.colorField": {
+        label: "색상 필드",
+        helpText: "각 항목은 이 필드에서 선택한 옵션의 색상을 사용합니다."
+      },
+      "calendar.allDayField": {
+        label: "종일 필드",
+        helpText: "예/아니요 필드입니다. 「예」인 항목은 시각 없이 그날의 맨 위에 표시됩니다."
+      },
+      "calendar.initialDate": {
+        label: "처음 여는 날짜",
+        helpText: "비워 두면 캘린더가 오늘을 엽니다. 가장 이른 레코드는 first_record, 오늘 이후의 다음 레코드는 next_record로 적거나 {next_month_start} 같은 날짜 표현을 적습니다."
       },
       gantt: {
-        label: "간트"
+        label: "간트",
+        helpText: "막대를 이루는 필드와 차트에서 할 수 있는 일입니다."
+      },
+      "gantt.startDateField": {
+        label: "시작 날짜 필드",
+        helpText: "각 막대는 이 날짜에 시작합니다."
+      },
+      "gantt.endDateField": {
+        label: "종료 날짜 필드",
+        helpText: "각 막대는 이 날짜에 끝납니다."
+      },
+      "gantt.titleField": {
+        label: "제목 필드",
+        helpText: "작업 목록과 막대에 표시되는 작업의 이름입니다."
+      },
+      "gantt.progressField": {
+        label: "진행률 필드",
+        helpText: "0에서 100까지의 백분율입니다. 막대가 그만큼 채워집니다."
+      },
+      "gantt.dependenciesField": {
+        label: "선행 작업 필드",
+        helpText: "이 작업이 기다리는 작업을 적은 필드입니다. 차트가 그 사이에 선을 그립니다."
+      },
+      "gantt.colorField": {
+        label: "색상 필드",
+        helpText: "각 막대는 이 필드에서 선택한 옵션의 색상을 사용합니다."
+      },
+      "gantt.parentField": {
+        label: "상위 필드",
+        helpText: "상위 작업을 가리키는 필드입니다. 작업 목록이 트리로 표시됩니다."
+      },
+      "gantt.typeField": {
+        label: "행 유형 필드",
+        helpText: "값이 task, summary, milestone, group 중 하나인 필드입니다. 행을 그리는 방식을 정합니다."
+      },
+      "gantt.baselineStartField": {
+        label: "계획 시작 필드",
+        helpText: "작업을 시작하기로 계획한 날짜입니다. 계획 날짜가 둘 다 있으면 막대 옆에 계획을 그립니다."
+      },
+      "gantt.baselineEndField": {
+        label: "계획 종료 필드",
+        helpText: "작업을 끝내기로 계획한 날짜입니다."
+      },
+      "gantt.groupByField": {
+        label: "그룹화 필드",
+        helpText: "이 필드의 값이 같은 작업을 한 제목 아래에 모읍니다."
+      },
+      "gantt.resourceView": {
+        label: "작업량 표시",
+        helpText: "작업 막대 대신 사람이나 리소스마다 작업이 얼마나 있는지 표시합니다. 리소스 필드가 필요합니다."
+      },
+      "gantt.assigneeField": {
+        label: "리소스 필드",
+        helpText: "작업량에서 작업을 세는 대상이 되는 사람 또는 리소스입니다."
+      },
+      "gantt.effortField": {
+        label: "공수 필드",
+        helpText: "숫자 필드입니다. 작업량에서 작업을 얼마로 셀지 정합니다. 비워 두면 작업마다 1로 셉니다."
+      },
+      "gantt.capacity": {
+        label: "수용량",
+        helpText: "한 사람 또는 한 리소스가 맡을 수 있는 작업량입니다. 넘는 부분은 표시됩니다. 비워 두면 1입니다."
+      },
+      "gantt.tooltipFields": {
+        label: "도구 설명 필드",
+        helpText: "막대에 포인터를 올리면 표시할 필드입니다. 이 순서대로 나옵니다. 필드 이름을 [\"status\", \"owner\"]처럼 목록으로 입력하세요."
+      },
+      "gantt.quickFilters": {
+        label: "빠른 필터",
+        helpText: "차트 위의 필터 메뉴입니다. 행마다 하나씩 표시합니다. 옵션을 비워 두면 필드 자체의 선택 항목이 나옵니다."
+      },
+      "gantt.quickFilters.field": {
+        label: "필드"
+      },
+      "gantt.quickFilters.label": {
+        label: "표시 이름"
+      },
+      "gantt.quickFilters.options": {
+        label: "옵션"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "필터링된 작업에 맞추기",
+        helpText: "필터링한 뒤 날짜 범위를 남은 작업에 맞춥니다. 끄지 않으면 켜져 있습니다."
+      },
+      "gantt.viewMode": {
+        label: "시간 단위",
+        helpText: "차트를 열 때 한 열이 나타내는 기간입니다.",
+        options: {
+          day: "일",
+          week: "주",
+          month: "월",
+          quarter: "분기",
+          year: "년"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "윤곽선 색상 필드",
+        helpText: "red 또는 #ff0000 같은 색상을 담은 필드입니다. 막대에 그 색상의 윤곽선이 생깁니다. 예를 들어 기한이 지난 작업에 씁니다."
+      },
+      "gantt.lockField": {
+        label: "잠금 필드",
+        helpText: "예/아니요 필드입니다. 「예」인 막대는 열 수 있지만 이동, 길이 변경, 연결은 할 수 없습니다."
+      },
+      "gantt.objectField": {
+        label: "행 개체 필드",
+        helpText: "여러 개체의 레코드를 섞은 차트에 씁니다. 행이 속한 개체의 API 이름을 담은 필드입니다. 행을 열면 해당 레코드가 열립니다."
+      },
+      "gantt.summaryExtent": {
+        label: "상위 막대의 길이",
+        helpText: "상위 작업의 막대가 날짜를 가져오는 곳입니다. 비워 두면 하위 작업에서 가져옵니다. 자체 날짜가 없는 상위 작업은 항상 하위 작업에서 가져옵니다.",
+        options: {
+          children: "하위 작업에서",
+          self: "자체 날짜에서"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "접기 시작 수준",
+        helpText: "이 수준과 그 아래의 작업은 처음에 접혀 있습니다. 가장 위 수준은 0입니다. 비워 두면 모두 펼쳐져 있습니다."
+      },
+      "gantt.dependencyTypes": {
+        label: "연결 유형",
+        helpText: "「시작-시작」 같은 연결 유형을 고를 수 있게 합니다. 기본으로 켜져 있습니다. 선행 작업 필드가 순서만 저장하면 끄세요."
+      },
+      "gantt.timeZone": {
+        label: "시간대",
+        helpText: "차트의 시간대입니다. 예: Asia/Shanghai. 비워 두면 다른 페이지와 같습니다."
+      },
+      "gantt.exportFileName": {
+        label: "내보내기 파일 이름",
+        helpText: "내보낸 PNG 또는 PDF 파일 이름의 앞부분입니다. 그 뒤에 시각이 붙습니다."
+      },
+      "gantt.interactions": {
+        label: "변경할 수 있는 것",
+        helpText: "레코드를 편집할 수 있는 사람이 차트에서 할 수 있는 일입니다. 모두 끄지 않으면 켜져 있습니다."
+      },
+      "gantt.interactions.move": {
+        label: "막대 이동",
+        helpText: "막대를 다른 날짜로 끌어 놓습니다."
+      },
+      "gantt.interactions.resize": {
+        label: "길이 변경",
+        helpText: "막대의 시작 또는 끝을 끕니다."
+      },
+      "gantt.interactions.progress": {
+        label: "진행률 설정",
+        helpText: "막대의 진행률을 끕니다."
+      },
+      "gantt.interactions.link": {
+        label: "작업 연결",
+        helpText: "작업 사이의 선을 추가하고 제거합니다."
+      },
+      "gantt.timeSegments": {
+        label: "근무조",
+        helpText: "하루를 근무조로 나눕니다. 시간 단위가 「일」일 때 사용합니다."
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "하루 시작 시각",
+        helpText: "첫 근무조가 시작하는 시각입니다. 예: 08:00. 비워 두면 하루가 자정에 시작합니다."
+      },
+      "gantt.timeSegments.bands": {
+        label: "하루의 근무조",
+        helpText: "하루 시작 시각부터 순서대로 적은 근무조입니다. 시각은 08:00처럼 적습니다."
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "키"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "표시 이름"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "시작"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "종료"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "색상"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "자정 표시",
+        helpText: "자정을 넘기는 근무조의 자정 위치에 점선을 그립니다. 끄지 않으면 켜져 있습니다."
       },
       gallery: {
-        label: "갤러리"
+        label: "갤러리",
+        helpText: "각 카드에 표시할 내용과 카드 크기입니다."
+      },
+      "gallery.coverField": {
+        label: "이미지 필드",
+        helpText: "각 카드의 표지로 쓰는 이미지 또는 첨부 파일 필드입니다."
+      },
+      "gallery.coverFit": {
+        label: "이미지 맞춤",
+        helpText: "표지를 채우면 이미지가 잘립니다. 전체 이미지는 제목 옆에 작게 그려지며 로고와 아이콘에 알맞습니다.",
+        options: {
+          cover: "표지 채우기",
+          contain: "전체 이미지"
+        }
+      },
+      "gallery.cardSize": {
+        label: "카드 크기",
+        helpText: "처음에 보이는 카드 크기입니다. 각자 도구 모음에서 바꿀 수 있습니다.",
+        options: {
+          small: "작게",
+          medium: "보통",
+          large: "크게"
+        }
+      },
+      "gallery.titleField": {
+        label: "제목 필드",
+        helpText: "각 카드의 제목이 되는 필드입니다. 비워 두면 레코드 이름입니다."
+      },
+      "gallery.visibleFields": {
+        label: "카드 필드",
+        helpText: "각 카드의 제목 아래에 표시할 필드입니다."
       },
       timeline: {
-        label: "타임라인"
+        label: "타임라인",
+        helpText: "레코드를 타임라인에 배치하는 필드와 항목을 묶는 방식입니다."
+      },
+      "timeline.startDateField": {
+        label: "시작 날짜 필드",
+        helpText: "각 레코드는 이 날짜로 타임라인에 배치됩니다."
+      },
+      "timeline.endDateField": {
+        label: "종료 날짜 필드",
+        helpText: "시작 날짜와 다르면 항목에 두 날짜를 모두 표시합니다."
+      },
+      "timeline.titleField": {
+        label: "제목 필드",
+        helpText: "항목에 표시할 텍스트입니다."
+      },
+      "timeline.groupByField": {
+        label: "그룹화 필드",
+        helpText: "값이 같은 항목을 함께 묶습니다. 비워 두면 「오늘」, 「이번 주」처럼 날짜로 묶습니다."
+      },
+      "timeline.colorField": {
+        label: "색상 필드",
+        helpText: "각 항목은 이 필드에서 선택한 옵션의 색상을 사용합니다."
       },
       chart: {
-        label: "차트"
+        label: "차트",
+        helpText: "차트가 그리는 내용입니다. 데이터 세트와 측정값이 하나 이상 필요합니다."
+      },
+      "chart.chartType": {
+        label: "차트 유형",
+        helpText: "숫자를 그리는 방식입니다. 비워 두면 막대 차트입니다.",
+        options: {
+          bar: "막대 차트",
+          line: "꺾은선형 차트",
+          pie: "원형 차트",
+          area: "영역 차트",
+          scatter: "분산형 차트"
+        }
+      },
+      "chart.dataset": {
+        label: "데이터 세트",
+        helpText: "차트가 숫자를 읽는 데이터 세트입니다."
+      },
+      "chart.dimensions": {
+        label: "차원",
+        helpText: "숫자를 묶는 기준입니다. 데이터 세트의 이름으로 적습니다."
+      },
+      "chart.values": {
+        label: "측정값",
+        helpText: "그릴 숫자입니다. 데이터 세트의 이름으로 적습니다."
       },
       userFilters: {
         label: "사용자 필터",
@@ -1726,10 +2085,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "행 색상",
         helpText: "사용자가 도구 모음에서 행 색상을 구성할 수 있도록 허용합니다. 부울 토글이며, 색상 규칙 자체는 뷰 수준의 `rowColor` 블록에 있습니다. 기본값은 꺼짐입니다. 행 색상은 명시적으로 켜야 합니다."
       },
-      "userActions.buttons": {
-        label: "버튼",
-        helpText: "도구 모음에 표시할 사용자 지정 작업 버튼 ID"
-      },
       addRecord: {
         label: "레코드 추가",
         helpText: "레코드 추가 진입점 구성"
@@ -1740,7 +2095,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "addRecord.position": {
         label: "위치",
-        helpText: "레코드 추가 버튼의 위치: `top`(도구 모음, 기본값), `bottom`(목록 아래) 또는 `both`"
+        helpText: "레코드 추가 버튼의 위치: `top`(도구 모음, 기본값), `bottom`(목록 아래) 또는 `both`",
+        options: {
+          top: "도구 모음",
+          bottom: "목록 아래",
+          both: "둘 다"
+        }
       },
       showRecordCount: {
         label: "레코드 수 표시",

@@ -405,7 +405,8 @@ function boot() {
             type: 'object', name: 'account', item: { name: 'account', fields: {} }, lock: 'none',
         }),
         findData: vi.fn(async ({ query }: any) => ({
-            records: ROWS.slice(query.offset, query.offset + query.limit),
+            records: (query.where ? ROWS.filter((r) => query.where.id.$in.includes(r.id)) : ROWS)
+                .slice(query.offset, query.offset + query.limit),
         })),
         rollbackMetaItem: vi.fn().mockResolvedValue({
             success: true, version: 'v2', seq: 9, restoredFromVersion: 3,
@@ -446,7 +447,8 @@ describe('#20139 census — exemption: export `?page=` changes chunking, never t
             params: { object: 'account' },
             query: { format: 'json', limit: String(ROWS.length), ...query },
         });
-        const takes = protocol.findData.mock.calls.map((call: any[]) => call[0].query.limit);
+        // Without the one read that lists the ids of the rest (#45725).
+        const takes = protocol.findData.mock.calls.filter((call: any[]) => !call[0].query.fields).map((call: any[]) => call[0].query.limit);
         return { ...answer, takes };
     };
 

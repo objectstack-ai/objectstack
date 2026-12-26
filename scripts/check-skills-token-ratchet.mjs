@@ -1981,7 +1981,19 @@ export const CEILINGS = new Map([
   // § Numbers). CHECKED: the file was read whole; no other sentence restates another of this
   // file. 18846 -> 19640 bytes; the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(19640 / 4)
-  ['skills/objectstack-data/rules/field-types.md', 4910],
+  // 4910 -> 4937 (#43030, row 3 of a scenario-round list): § Choosing a type gains one bullet,
+  // a record number nobody types is `autonumber`, never unique text, with its reason (a person
+  // who sees only some rows cannot know which numbers are taken). The skill named `autonumber`
+  // only as a row of the type table, so a model filling a unique text number guessed one the
+  // caller could not see was taken. It stands here and not in the entry, which the bullet would
+  // take past its 9 KB budget. Raise path the standing ruling 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B). PAID DOWN FIRST, same section: the dynamic-default
+  // bullet's "; a field saved empty still takes the default", which `SKILL.md` § Field Type
+  // Selection says ("fills a field SAVED empty on create"). CHECKED: the file was read for
+  // another restatement and none was found. 19640 -> 19745 bytes (+105), the measured
+  // remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(19745 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 4937],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
@@ -2816,7 +2828,17 @@ export const CEILINGS = new Map([
   // remainder only, pinned AT the measurement. Ruling (2026-10-27, tap A):
   // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B).
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(17880 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4470],
+  // 4470 -> 4530 (#43030, row 4 of a scenario-round list): § Action Parameter Patterns says
+  // what a field-backed param costs a caller who may not read the borrowed field, or any field
+  // the declaration names outside its labels and messages: the action is not shown, and a run
+  // answers the `404` of an unknown name ("has no declaration"); a caller who should run it is
+  // granted the field. An author who met that 404 re-declared an action that was already
+  // declared. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). PAID DOWN FIRST, same file: the `notices` bullet's "(no dialog
+  // opens)", which the `submitText` bullet above it says of the same condition. 17878 -> 18117
+  // bytes (+239), the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18117 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4530],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
@@ -3928,7 +3950,7 @@ export const CEILINGS = new Map([
   // restatement is left outside step 2, which this card does not touch.
   // Re-measured on the same PR before it landed, after its review asked that
   // the missing-field sentence judge a field by what it records, not by its
-  // label: a fallback sums a field whose label is not the user's word. Net
+  // label: a fallback sums a field whose label is not the user's word.
   // Re-measured once more after its contract review (record 8077374485): tasks
   // and notes are answered from `sys_task`/`sys_note` unless the app lists a
   // task or note object of its own, since an app built by the book names

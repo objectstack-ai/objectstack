@@ -48,7 +48,10 @@
  *   each field's older `group` taken off where a group now lists the
  *   membership (a listed field whose `group` names another group is refused
  *   at parse);
- * - highlight fields: the list as ordered, or the key taken off.
+ * - highlight fields: the list as ordered, or the key taken off;
+ * - fields created on a list (objectstack#45521): added after the object's
+ *   own fields, or to the pair's extension for an installed object. A name the
+ *   stored object or extension holds by now is refused, never written over.
  *
  * @module
  */
@@ -76,11 +79,13 @@ import { actionLayoutValue, changedScopes, pinsRefusal } from './designModeHeade
 import {
   objectChangeKey,
   objectChangeLabel,
+  objectChangeNotes,
   objectChangeParts,
   withObjectChangePart,
   type ObjectChange,
   type ObjectChangePart,
   type ObjectFieldGroupsPart,
+  type ObjectNewFieldsPart,
 } from './designModeObjectChange.js';
 
 /** The doors the write goes through; the defaults are the console's own ({@link consoleObjectChangeDoors}). */
@@ -106,6 +111,8 @@ export interface ObjectChangeSaveTexts {
   readonly pendingDraft: string;
   /** The customization package the server answered for an installed object is not writable. */
   readonly pairNotWritable: string;
+  /** objectstack#45521 — a field created here has a name the object holds by now. Absent for a surface that creates none. */
+  readonly fieldTaken?: (name: string) => string;
   /** An installed object's highlight fields: no customization key holds them. */
   readonly highlightsInstalled: string;
   /** `name`, pinned or in 「More」, is no action of the object. */
@@ -176,6 +183,18 @@ export function withoutGroupMarks(fields: unknown, groupKeys: ReadonlySet<string
   return next.some(([, def], i) => def !== entries[i][1]) ? Object.fromEntries(next) : fields;
 }
 
+/** Whether `fields` (either stored shape) holds a field named `name`. */
+function holdsField(fields: unknown, name: string): boolean {
+  if (Array.isArray(fields)) return fields.some((def) => (def as { name?: unknown } | null)?.name === name);
+  return !!fields && typeof fields === 'object' && Object.prototype.hasOwnProperty.call(fields, name);
+}
+
+/** objectstack#45521 — `fields` (its stored shape kept) with `added` after the fields it holds. */
+export function withNewFields(fields: unknown, added: ObjectNewFieldsPart['added']): unknown {
+  if (Array.isArray(fields)) return [...fields, ...Object.entries(added).map(([name, def]) => ({ name, ...def }))];
+  return { ...((fields ?? {}) as Record<string, unknown>), ...added };
+}
+
 /** The authored object as a document to write: less what a read adds and what belongs to its package (`_`-keys). */
 function authoredDocument(layers: AuthoredLayers | null): Record<string, unknown> {
   const body = stripReadDecorations(authoredPublished('object', layers)) as Record<string, unknown>;
@@ -200,13 +219,19 @@ export async function saveObjectChange(
   texts: ObjectChangeSaveTexts,
   doors: ObjectChangeSaveDoors,
 ): Promise<void> {
-  const { objectName, packageId, pins, tabs, fieldGroups, highlights } = change;
+  const { objectName, packageId, pins, tabs, fieldGroups, highlights, newFields } = change;
   if (pins) {
     const refusal = pinsRefusal(pins.served, pins.pins, texts);
     if (refusal) throw new Error(refusal);
   }
   const pinScopes = pins ? changedScopes(pins.pins, pins.served) : [];
-  if (pinScopes.length === 0 && !tabs && !fieldGroups && !highlights) return;
+  if (pinScopes.length === 0 && !tabs && !fieldGroups && !highlights && !newFields) return;
+  /** Refuses a created field whose name one of `stored` holds: it was free when the field was created. */
+  const refuseTaken = (...stored: unknown[]) => {
+    for (const name of Object.keys(newFields?.added ?? {})) {
+      if (stored.some((fields) => holdsField(fields, name))) throw new Error(texts.fieldTaken?.(name) ?? name);
+    }
+  };
   const manifests = await doors.listPackages();
   const listed = manifests.get(packageId);
   if (!listed) throw new Error(texts.notListed);
@@ -236,6 +261,10 @@ export async function saveObjectChange(
           if (fieldGroups) {
             patch.fieldGroups = composeFieldGroups(asList(extension?.fieldGroups) ?? asList(object.fieldGroups) ?? [], fieldGroups);
           }
+          if (newFields) {
+            refuseTaken(object.fields, extension?.fields);
+            patch.fields = withNewFields(extension?.fields, newFields.added) as Record<string, unknown>;
+          }
           return patch;
         },
         publishPin,
@@ -262,6 +291,11 @@ export async function saveObjectChange(
     const keys = new Set(groups.map(groupKeyOf).filter((key): key is string => key !== undefined));
     body = withKey(body, 'fieldGroups', groups);
     if (body.fields !== undefined) body = { ...body, fields: withoutGroupMarks(body.fields, keys) };
+  }
+  if (newFields) {
+    // Another package's fields are on the served object alone.
+    refuseTaken(authored.fields, (layers?.effective as { fields?: unknown } | null | undefined)?.fields);
+    body = withKey(body, 'fields', withNewFields(body.fields, newFields.added));
   }
   if (highlights) body = withKey(body, 'highlightFields', highlights.highlightFields ? [...highlights.highlightFields] : undefined);
 
@@ -373,6 +407,8 @@ export function useDesignModeObjectChange(objectName: string): {
       pairNotWritable: t('designMode.object.pairNotWritable', {
         defaultValue: "This app's customization package cannot be written, so this object's layout cannot be saved.",
       }),
+      fieldTaken: (name: string) =>
+        t('list.newField.takenSince', { name, defaultValue: 'The object now has a field named "{{name}}". Nothing was saved over it.' }),
       highlightsInstalled: t('designMode.object.highlightsInstalled', {
         defaultValue: 'This object is installed: its highlight fields are set by its package and cannot be changed here.',
       }),
@@ -398,7 +434,10 @@ export function useDesignModeObjectChange(objectName: string): {
       const merged: ObjectChange = parts.publishedRead
         ? parts
         : { ...parts, publishedRead: readObjectPublishPin(objectName, packageId, doors) };
-      stage(merged, (staged) => saveObjectChange(staged, texts, doors), { label: objectChangeLabel(merged, t) });
+      stage(merged, (staged) => saveObjectChange(staged, texts, doors), {
+        label: objectChangeLabel(merged, t),
+        ...objectChangeNotes(merged, t),
+      });
     },
     [value, objectName, stage, unstage, texts, t],
   );

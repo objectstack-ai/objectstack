@@ -62,12 +62,15 @@
  *
  * ## The answer
  *
- * `{ position, package, customizationPackage, outcome, extension }`:
+ * `{ position, package, customizationPackage, outcome, extension, advisories? }`:
  * `outcome` is `saved`, `deleted` or `unchanged`, `extension` the row as
  * stored now (`null`: none). `unchanged` means the same difference stored
  * under the app's current version: the same difference stored under an
  * earlier one is saved again with the new `basedOn` (「保持」 after an
- * upgrade, #41804).
+ * upgrade, #41804). `advisories` is there when the write has something to
+ * report: the approval flows, of any package, whose person may no longer make a
+ * step's write, in the shape a metadata save answers
+ * (`SaveMetaItemResponseSchema.advisories`). They refuse nothing.
  *
  * ## Authority
  *
@@ -81,7 +84,8 @@ import { PositionExtensionSchema, type PositionExtensionParsed } from '@objectst
 import { customizationBasePackageId, customizationPackageId } from '@objectstack/spec/kernel';
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 import { isWritablePackage, positionExtensionItemRefusal } from '@objectstack/metadata-protocol';
-import { POSITION_EXTENSION_TYPE, adjustablePositionOwner, securityCatalogReaderOf } from '@objectstack/core';
+import { POSITION_EXTENSION_TYPE, adjustablePositionOwner, securityCatalogReaderOf, userTextLocalesOf } from '@objectstack/core';
+import type { RuntimeAuthoringIssue } from '@objectstack/spec/api';
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { catalogNotImplemented } from './own-door-bridge.js';
@@ -120,7 +124,8 @@ interface AdjustmentProtocol {
     /** The one write of the row (`protocol-position-adjustment-write.ts`, `@objectstack/metadata-protocol`). */
     writePositionAdjustment?(request: {
         name: string; packageId: string; item: AnyRecord | null; parentVersion: string | null; note?: string; actor?: string;
-    }): Promise<unknown>;
+        userTextLocales?: readonly string[];
+    }): Promise<{ advisories?: RuntimeAuthoringIssue[] } | undefined>;
     getMetaItem?(request: AnyRecord): Promise<unknown>;
     /** The item's layers as the store holds them: `overlay` the stored row, `overlayVersion` its version token. */
     getMetaItemLayered?(request: AnyRecord, opts: { withVersion: true }): Promise<unknown>;
@@ -250,12 +255,19 @@ async function clearOrphanRow(
     }
     const ec: any = context.executionContext;
     const actorId = typeof ec?.userId === 'string' && ec.userId !== '' ? ec.userId as string : undefined;
-    await protocol.writePositionAdjustment({
+    const written = await protocol.writePositionAdjustment({
         name, packageId: pair, item: null, parentVersion: live.version,
         note: requestNote || `Adjustment of position '${name}' removed: the app no longer ships the position.`,
         ...(actorId !== undefined ? { actor: actorId } : {}),
+        userTextLocales: userTextLocalesOf(ec),
     });
-    return { handled: true, response: deps.success({ position: name, package: owner, customizationPackage: pair, outcome: 'deleted', extension: null }) };
+    return {
+        handled: true,
+        response: deps.success({
+            position: name, package: owner, customizationPackage: pair, outcome: 'deleted', extension: null,
+            ...(written?.advisories ? { advisories: written.advisories } : {}),
+        }),
+    };
 }
 
 /** `PUT /security/positions/:name/adjustment`. */
@@ -394,9 +406,12 @@ export async function handlePositionAdjustmentWrite(
             // app version is saved again: an ordinary save is how 「保持」 keeps
             // a position's adjustment, re-stamping `basedOn` and nothing else.
             : (differenceOf(live.item) === differenceOf(row) && basedOnOf(live.item) === row.basedOn ? 'unchanged' : 'saved');
-        const answerOf = (extension: unknown) => ({
+        const answerOf = (extension: unknown, written?: { advisories?: RuntimeAuthoringIssue[] }) => ({
             handled: true as const,
-            response: deps.success({ position: name, package: owner, customizationPackage: pair, outcome, extension }),
+            response: deps.success({
+                position: name, package: owner, customizationPackage: pair, outcome, extension,
+                ...(written?.advisories ? { advisories: written.advisories } : {}),
+            }),
         });
         if (outcome === 'unchanged') return answerOf(live.item);
         // A position authored in the organization's own package has an owner too,
@@ -437,11 +452,12 @@ export async function handlePositionAdjustmentWrite(
         const note = requestNote || (keptOnly ? `Position '${name}' adjustment kept as it is under the app's version ${row.basedOn ?? '(unknown)'}.` : row === null ? `Position '${name}' restored to the app's own.` : `Position '${name}' adjusted: ${describeDifference(row)}.`);
         // The protocol's one write of the row: the generic item doors refuse
         // any other write of it (ADR-0168 D3.2), so this is the only one.
-        await protocol.writePositionAdjustment({
+        const written = await protocol.writePositionAdjustment({
             name, packageId: pair, item: row as unknown as AnyRecord | null, parentVersion: live.version,
             ...(note !== undefined ? { note } : {}), ...(actorId !== undefined ? { actor: actorId } : {}),
+            userTextLocales: userTextLocalesOf(ec),
         });
-        return answerOf(row);
+        return answerOf(row, written);
     } catch (err: any) {
         return { handled: true, response: deps.errorFromThrown(err, 500) };
     }

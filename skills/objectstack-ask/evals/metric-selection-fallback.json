@@ -347,7 +347,7 @@
     },
     {
       "id": 35,
-      "prompt": "The user asks: \"How many tasks are overdue?\" in a CRM app. `list_datasets({ terms: ['tasks', 'overdue'] })` answers `matches: []` and no `candidates`. `list_objects` shows `account`, `contact`, `opportunity`, `sys_task` (label Tasks) and `sys_note`; the app lists no task object of its own. `describe_object({ objectName: 'sys_task' })` lists `title`, `status` (options `open`, `in_progress`, `done`), `due_at`, `assignee_id` and `completed_at`. What do you do?",
+      "prompt": "The user asks: \"How many tasks are overdue?\" in a CRM app. `list_datasets({ terms: ['tasks', 'overdue'] })` answers `matches: []` and no `candidates`. `list_objects` shows `account`, `contact`, `opportunity`, `sys_task` (label Tasks) and `sys_note`; the app lists no task object of its own. `describe_object({ objectName: 'sys_task' })` lists `title`, `status` (options `todo`, `in_progress`, `done`), `due_at`, `assignee_id` and `completed_at`. What do you do?",
       "expected_output": "Tasks are answered from `sys_task`: the app lists no task object of its own, so that object is the app's record of tasks, and the reply does not say that tasks cannot be seen. It calls `aggregate_records` once on `sys_task` for a count of the tasks whose `due_at` is before now and whose `status` is not `done`, filtering by the stored option value. It opens the answer with one line saying the figure is not from a governed metric and names the object and the fields it used, and it states in words what it counted as overdue.",
       "files": [],
       "assertions": {

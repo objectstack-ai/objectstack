@@ -549,12 +549,11 @@ export function useObjectGridRowLoad({
                   .filter((f) => passesProjectionGate(f))
               : [];
             // objectstack#37891 — the object's `highlightFields` (ADR-0085).
-            // A phone draws each row as a card whose amount and subtitle are
-            // those fields, in that order, whether or not a column shows them,
-            // so a list showing `unit_price` but not `total_price` still has
-            // the total to put in the amount slot. Asked whatever the viewport,
-            // like the name field: a width change must not refetch. Fetched,
-            // never drawn as columns. The same two gates as the name field.
+            // The phone card of a list that declares no columns reads them
+            // (objectstack#45792), and an empty `columns` still sends this
+            // projection. Asked whatever the viewport, like the name field: a
+            // width change must not refetch. The same two gates as the name
+            // field.
             const declaredHighlights = (resolvedSchema as { highlightFields?: unknown } | undefined)?.highlightFields;
             const highlightFields = declared && Array.isArray(declaredHighlights)
               ? declaredHighlights
@@ -787,9 +786,9 @@ export function useObjectGridRowLoad({
             : [];
           // objectstack#34898: a draft-only relation is not expanded either —
           // the door judges `$expand` names against the published object too.
-          // objectstack#41073 — the fields a phone card draws whether or not a
-          // column shows them, its `highlightFields` body lines and its
-          // declared name-field title, are expanded as `$select` asks for them
+          // objectstack#41073 — the fields a phone card may draw beyond the
+          // columns handed over, the `highlightFields` of a list that declares
+          // none and its declared name-field title, are expanded as `$select` asks for them
           // above: a reference among them otherwise arrived as its bare id and
           // the card's lookup line read the id where the table read the name.
           // `ListView`'s `expandFields` carries the same arm.

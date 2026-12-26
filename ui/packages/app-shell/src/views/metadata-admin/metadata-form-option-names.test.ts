@@ -36,7 +36,7 @@ import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import { describe, it, expect } from 'vitest';
-import type { TranslationData } from '@objectstack/spec/system';
+import { METADATA_FORM_REGISTRY, type TranslationData } from '@objectstack/spec/system';
 import { ChartTypeSchema, UrlNavItemSchema } from '@objectstack/spec/ui';
 import { STUDIO_LANGUAGE_CODES, loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { CHART_TYPE_NAME_KEY, translateEnumOption } from './i18n.js';
@@ -47,6 +47,7 @@ import { getDashboardForm } from './dashboard-schema.js';
 import { getViewForm } from './view-schema.js';
 import { getListColumnForm } from './inspectors/ViewColumnInspector.js';
 import { ZH_CN_SPEC_FORMS } from './metadata-form-zh-cn.js';
+import { localizeMetadataForm } from './metadata-form-i18n.js';
 
 type FormsTable = NonNullable<TranslationData['metadataForms']>;
 
@@ -60,6 +61,17 @@ const PLATFORM_PACK = new URL(
 const { zhCNMetadataForms: platform } = (await import(/* @vite-ignore */ PLATFORM_PACK)) as {
   zhCNMetadataForms: FormsTable;
 };
+
+/**
+ * The whole view form. `getViewForm` leaves out the rows the view inspector
+ * draws itself, `data` among them; the generic form still draws that row.
+ */
+const getWholeViewForm = (locale: string) =>
+  localizeMetadataForm(
+    METADATA_FORM_REGISTRY.view as unknown as Record<string, unknown>,
+    'view',
+    locale,
+  ) as unknown as FormViewSpec | undefined;
 
 /** Every `[type, fieldPath, options]` row of a forms table that names options. */
 function optionRows(table: FormsTable): Array<[string, string, Record<string, unknown>]> {
@@ -115,6 +127,14 @@ const ROWS: Array<[type: string, path: string, form: (locale: string) => FormVie
     ['report', 'chart.annotations.type', getReportForm],
     ['report', 'chart.annotations.axis', getReportForm],
     ['report', 'chart.annotations.style', getReportForm],
+    ['view', 'data.provider', getWholeViewForm],
+    ['view', 'kanban.summary.type', getViewForm],
+    ['view', 'gantt.viewMode', getViewForm],
+    ['view', 'gantt.summaryExtent', getViewForm],
+    ['view', 'gallery.coverFit', getViewForm],
+    ['view', 'gallery.cardSize', getViewForm],
+    ['view', 'chart.chartType', getViewForm],
+    ['view', 'addRecord.position', getViewForm],
   ] as const).map(([type, path, form]): (typeof ROWS)[number] => [type, path, form, path]),
 ];
 
@@ -139,6 +159,14 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
         'report:chart.annotations.type',
         'report:chart.annotations.axis',
         'report:chart.annotations.style',
+        'view:data.provider',
+        'view:kanban.summary.type',
+        'view:gantt.viewMode',
+        'view:gantt.summaryExtent',
+        'view:gallery.coverFit',
+        'view:gallery.cardSize',
+        'view:chart.chartType',
+        'view:addRecord.position',
       ].sort(),
     );
     for (const [type, path, options] of rows) {
@@ -226,6 +254,13 @@ describe('#45707 — the rows of the nested settings read in Chinese, as the pla
     ['page', 'interfaceConfig', getPageForm],
     ['page', 'aria', getPageForm],
     ['report', 'chart', getReportForm],
+    ['view', 'data', getWholeViewForm],
+    ['view', 'kanban', getViewForm],
+    ['view', 'calendar', getViewForm],
+    ['view', 'gantt', getViewForm],
+    ['view', 'gallery', getViewForm],
+    ['view', 'timeline', getViewForm],
+    ['view', 'chart', getViewForm],
   ] as const)('%s: every row under `%s` is the pack’s row', (type, root, getForm) => {
     const declared = (getForm('en-US')?.sections ?? []).flatMap((s) => rows(s.fields as unknown[]));
     const nested = declared.filter((path) => path.startsWith(`${root}.`));

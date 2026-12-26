@@ -1179,13 +1179,13 @@ export const ConnectorSourceTrialReportSchema = lazySchema(() => z.object({
   })).describe('Fields that can say when a record was last changed, the likeliest first.'),
   paging: z.object({
     state: z.enum(['proven', 'complete', 'repeated', 'unknown', 'marker_missing', 'marker_is_link', 'zero_based', 'second_page_empty', 'second_page_failed', 'not_tried']).describe(
-      '`proven`: the second page held new records, by the first of `keys`, and a sync could go on from it. `complete`: the source says, or an empty second page shows, that the first page is everything. '
-      + '`repeated`: the second page held nothing new, or named the cursor it was sent, so the source does not page by this parameter. `unknown`: the first answer does not say how to ask for more, or names a parameter that a sync cannot send or cannot start by. '
+      '`proven`: the second page held new records, by the first of `keys` (but see `repeated`), and a sync could go on from it. `complete`: the source says, or an empty second page shows, that the first page is everything. '
+      + '`repeated`: the second page held nothing new, or the same records by all their other fields where the first of `keys` is not named as an id, or named the cursor it was sent, so the source does not page by this parameter. `unknown`: the first answer does not say how to ask for more, or names a parameter that a sync cannot send or cannot start by. '
       + '`marker_missing`: the first answer holds nothing at `nextPath`, or no next page there while it says elsewhere that there is more; a sync would read no further than this page. '
       + '`marker_is_link`: the next page is named by a link only, which a sync cannot follow. `zero_based`: the source counts its pages from 0 and a sync from 1, as its answer says or as page 1 shows, which does not hold the first records. '
       + '`second_page_empty`: the second page held no records though the source says that there is more; it may count its pages from 0, or take another parameter. '
       + '`second_page_failed`: the source did not answer the second page, or the first one asked for by the parameter, with a list, or a sync could not go on from it; or the call that compares page 1 with an answer to no page ended in a timeout, no answer, a rate limit or an error on the way, which the next test may not meet. '
-      + '`not_tried`: the first page held no records, or the request asked for no second page.',
+      + '`not_tried`: the test brought no records (any `outcome` but `records`), or the request asked for no second page (`paging` with style `none`, or a `watermark` test).',
     ),
     style: z.enum(['page', 'cursor', 'offset', 'none']).optional().describe('The convention that was tried; at `complete` with nothing to try, the one the answer suggests. With `param` and `nextPath` it is a `connectorSource.paging` block.'),
     param: z.string().optional(),

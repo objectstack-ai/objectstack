@@ -113,11 +113,11 @@
  *
  * The maintainer's word 「两仓加治理行」 put `.github/workflows/**` on the
  * governed surface of the two public repositories; this register is read for
- * five, so a plain row would have governed `objectos` and `hotcrm` too, which
- * no ruling names. The ruling (letter B2, 「同意」) gives the register a
+ * every repository in `GOVERNED_REPOS`, so a plain row would have governed the
+ * others too, which no ruling names. The ruling (letter B2, 「同意」) gives the register a
  * per-row repository scope instead: a row's `repos` key names the ids it
  * governs, a row with none governs every repository in `GOVERNED_REPOS`, and
- * the `workflows` row lists `objectstack`, `objectui` and `cloud` — the two
+ * the `workflows` row was given `objectstack`, `objectui` and `cloud` — the two
  * ruled, plus cloud because its own table already carries the row, so the
  * central audit and cloud's table agree. `hotcrm` joined the row on 2026-11-19
  * (card #35321, item 4): the audit mirror, so a merged hotcrm workflow change
@@ -398,9 +398,10 @@
  *
  * The pre-merge line of defense is DISCIPLINE, not machinery: agent seats
  * never enqueue and never arm auto-merge on a governed PR before its tier's
- * record, and a seat flips a Tier H one ready only once ACCEPT and a same-head
- * contract review PASS are on record, so that the two suites a draft does not
- * run (`Test Core`, `Test UI`) run on it
+ * record. Where the two suites a draft does not run (`Test Core`, `Test UI`)
+ * are carried (`HANDOFF_SUITES_REPOS`, `handoff-suites.mjs`), a seat flips a
+ * Tier H one ready only once ACCEPT and a same-head contract review PASS are on
+ * record, so that both run; in any other repository it waits as a draft
  * (AGENTS.md Prime Directive #14; pm-dispatch SKILL.md ACCEPT fork). The
  * per-PR check that used to sit beside that discipline — `ADR maintainer
  * approval`, `.github/workflows/adr-merge-approval.yml` +
@@ -821,7 +822,7 @@
  * 「同意」. So the surface register above reaches every governed repository:
  * by default each row governs every repository in `GOVERNED_REPOS`, and since
  * the B2 ruling of 2026-10-13 (header section "The register is scoped per
- * row") a row may be scoped to a subset: the `workflows` row names `objectstack`, `objectui` and `cloud`. This sweep
+ * row") a row may be scoped to a subset, which its own `repos` key names. This sweep
  * still covers every governed repo in one invocation, judging each against the
  * rows that govern it; `--test` and `--branch` answer for ONE repository, the
  * checkout at `--root` (`checkoutRepoFor`), and say which one on stderr.
@@ -10581,7 +10582,7 @@ async function selfTest() {
     /hit its 40-page cap/.test(String(pullTruncationReason({ collected: 4000, changedFiles: 4000, pages: 40, pageCap: 40, morePages: true }))));
 
   // `--pr`'s argument. The qualified spelling exists because the PM audits
-  // five repos from one checkout; the repository it names is also the one the
+  // every governed repo from one checkout; the repository it names is also the one the
   // scoped register answers for.
   assert('a-bare-number-means-this-checkouts-own-repo',
     JSON.stringify(parsePullTarget('16997', 'objectstack-ai/objectstack')) === JSON.stringify({ slug: 'objectstack-ai/objectstack', pull: 16997 }));

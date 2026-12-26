@@ -669,11 +669,11 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       actionLayout: {
         label: "Disposition des actions",
-        helpText: "L’ordre des actions de cet objet et celles qui sont des boutons, par portée : pinned (au plus 3 boutons, dans l’ordre) et more (l’ordre du menu Plus ; une action nommée dans aucun des deux suit dans son ordre par défaut). Non défini : chaque surface choisit ses boutons selon l’ordre des actions, comme avant."
+        helpText: "Quelles actions de cet objet s’affichent en boutons, et l’ordre de toutes. Si ce champ est vide, chaque endroit choisit ses boutons selon l’ordre habituel des actions."
       },
       "actionLayout.list": {
         label: "Liste",
-        helpText: "La barre d’outils de la page de liste, sous la forme {\"pinned\": [...], \"more\": [...]} : noms d’actions placées dans la barre de la liste ; $import / $export seulement dans pinned. Au plus 3 épinglées. Non épinglés, la page affiche toujours son propre menu Importer / Exporter. os validate refuse un nom qui n’est pas une action de cet objet ou qui n’est pas placé dans la barre de la liste ; un tel nom n’affiche rien."
+        helpText: "La barre d’outils de la page de liste. Indiquez les noms d’API des actions qui y sont placées ; les autres noms n’affichent rien. $import et $export désignent Importer et Exporter, et ne peuvent être que des boutons. Sans eux, la page affiche son propre menu pour les deux."
       },
       "actionLayout.list.pinned": {
         label: "Boutons",
@@ -685,7 +685,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record": {
         label: "Enregistrement",
-        helpText: "L’en-tête de l’enregistrement (page de l’enregistrement, aperçu latéral, barre du bas sur téléphone), sous la forme {\"pinned\": [...], \"more\": [...]} : noms d’actions placées dans l’en-tête de l’enregistrement ou son menu Plus. Au plus 3 épinglées. os validate refuse un nom qui n’est pas une action de cet objet ou qui n’est pas placé sur la page de l’enregistrement ; un tel nom n’affiche rien."
+        helpText: "Le haut d’un enregistrement : sur sa page, dans l’aperçu latéral et dans la barre du téléphone. Indiquez les noms d’API des actions placées sur la page de l’enregistrement ; les autres noms n’affichent rien."
       },
       "actionLayout.record.pinned": {
         label: "Boutons",
@@ -697,7 +697,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection": {
         label: "Sélection",
-        helpText: "La barre de sélection qu’une grille affiche dès que deux lignes sont sélectionnées, sur chaque vue en grille de cet objet, sous la forme {\"pinned\": [...], \"more\": [...]} : noms d’actions placées à selection. 3 épinglées au plus ; [] n’en épingle aucune, et toutes les actions, y compris Supprimer, vont dans « Plus ». Avec ce réglage, les actions groupées propres à une vue viennent en tête de « Plus » ; sans lui, en tête de la barre. os validate refuse un nom qui n’est pas une action de cet objet ou n’est pas placé à selection ; un tel nom n’affiche rien."
+        helpText: "La barre qui apparaît quand au moins deux lignes d’une grille sont sélectionnées. Indiquez les noms d’API des actions qui y sont placées ; les autres noms n’affichent rien. Une fois ce réglage défini, les actions groupées d’une vue viennent en premier sous « Plus »."
       },
       "actionLayout.selection.pinned": {
         label: "Boutons",
@@ -1467,10 +1467,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, unique par environnement"
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le nom sous lequel cette vue s’affiche."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "Une phrase qui explique ce que montre cette vue."
       },
       type: {
         label: "Type",
@@ -1478,7 +1480,23 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       data: {
         label: "Données",
-        helpText: "Source de données — par ex. {\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "D’où la vue tire ses lignes."
+      },
+      "data.provider": {
+        label: "Origine",
+        helpText: "Lire les enregistrements d’un objet, ou afficher une liste fixe de lignes.",
+        options: {
+          object: "Un objet",
+          value: "Une liste fixe"
+        }
+      },
+      "data.object": {
+        label: "Objet",
+        helpText: "L’objet dont la vue affiche les enregistrements."
+      },
+      "data.items": {
+        label: "Lignes",
+        helpText: "Les lignes de la liste fixe."
       },
       columns: {
         label: "Colonnes",
@@ -1622,22 +1640,363 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Options de taille de page disponibles"
       },
       kanban: {
-        label: "Kanban"
+        label: "Kanban",
+        helpText: "Comment le tableau et ses cartes sont dessinés."
+      },
+      "kanban.groupByField": {
+        label: "Colonnes par",
+        helpText: "Le tableau a une colonne pour chaque option de ce champ, en général un statut."
+      },
+      "kanban.lanes": {
+        label: "Colonnes visibles",
+        helpText: "Les colonnes à dessiner, dans cet ordre. Écrivez la valeur enregistrée de chaque option, pas son nom. Si ce champ est vide, chaque option a une colonne. Les enregistrements ayant une autre valeur apparaissent dans « Non catégorisé »."
+      },
+      "kanban.columns": {
+        label: "Champs de la carte",
+        helpText: "Les champs que chaque carte affiche sous son titre."
+      },
+      "kanban.titleField": {
+        label: "Champ de titre",
+        helpText: "Le champ qui sert de titre à chaque carte. S’il est vide, c’est le nom de l’enregistrement."
+      },
+      "kanban.summarizeField": {
+        label: "Total de colonne",
+        helpText: "Un champ numérique. Le haut de chaque colonne en affiche le total. Absent si la synthèse de colonne ci-dessous est définie."
+      },
+      "kanban.summary": {
+        label: "Synthèse de colonne",
+        helpText: "Un chiffre au bas de chaque colonne, comme un nombre ou une moyenne."
+      },
+      "kanban.summary.type": {
+        label: "Chiffre",
+        helpText: "Ce que le chiffre indique.",
+        options: {
+          none: "Aucun",
+          count: "Nombre",
+          sum: "Somme",
+          avg: "Moyenne",
+          min: "Minimum",
+          max: "Maximum"
+        }
+      },
+      "kanban.summary.field": {
+        label: "Champ",
+        helpText: "Le champ qui sert à calculer le chiffre. Une somme, une moyenne, un minimum ou un maximum en a besoin."
+      },
+      "kanban.showFieldLabels": {
+        label: "Afficher les noms des champs",
+        helpText: "Écrire le nom de chaque champ à côté de sa valeur. Activé, sauf si vous le désactivez."
+      },
+      "kanban.hideEmptyFields": {
+        label: "Masquer les champs vides",
+        helpText: "Ne pas afficher un champ sans valeur. Activé, sauf si vous le désactivez."
+      },
+      "kanban.cardFooter": {
+        label: "Compteurs sur la carte",
+        helpText: "Compteurs au bas de chaque carte ; chacun s’affiche s’il est supérieur à zéro."
+      },
+      "kanban.cardFooter.comments": {
+        label: "Commentaires ouverts",
+        helpText: "Combien de fils de commentaires de l’enregistrement ne sont pas encore résolus."
+      },
+      "kanban.cardFooter.attachments": {
+        label: "Pièces jointes",
+        helpText: "Combien de fichiers sont joints à l’enregistrement. L’objet doit autoriser les pièces jointes."
       },
       calendar: {
-        label: "Calendrier"
+        label: "Calendrier",
+        helpText: "Quels champs placent un enregistrement dans le calendrier, et son apparence."
+      },
+      "calendar.startDateField": {
+        label: "Champ de date de début",
+        helpText: "Le calendrier place chaque enregistrement à cette date."
+      },
+      "calendar.endDateField": {
+        label: "Champ de date de fin",
+        helpText: "Le dernier jour d’un enregistrement qui dure plusieurs jours. S’il est vide, un enregistrement occupe un jour."
+      },
+      "calendar.titleField": {
+        label: "Champ de titre",
+        helpText: "Le texte d’une entrée. S’il est vide, c’est le nom de l’enregistrement."
+      },
+      "calendar.colorField": {
+        label: "Champ de couleur",
+        helpText: "Chaque entrée prend la couleur de l’option choisie dans ce champ."
+      },
+      "calendar.allDayField": {
+        label: "Champ « journée entière »",
+        helpText: "Un champ oui/non. Une entrée à « Oui » se place en haut du jour, sans heure."
+      },
+      "calendar.initialDate": {
+        label: "S’ouvre sur",
+        helpText: "Si ce champ est vide, le calendrier s’ouvre sur aujourd’hui. Écrivez first_record pour l’enregistrement le plus ancien, next_record pour le prochain à partir d’aujourd’hui, ou un mot de date comme {next_month_start}."
       },
       gantt: {
-        label: "Gantt"
+        label: "Gantt",
+        helpText: "Quels champs forment une barre, et ce que l’on peut faire dans le diagramme."
+      },
+      "gantt.startDateField": {
+        label: "Champ de date de début",
+        helpText: "Chaque barre commence à cette date."
+      },
+      "gantt.endDateField": {
+        label: "Champ de date de fin",
+        helpText: "Chaque barre se termine à cette date."
+      },
+      "gantt.titleField": {
+        label: "Champ de titre",
+        helpText: "Le nom d’une tâche dans la liste des tâches et sur sa barre."
+      },
+      "gantt.progressField": {
+        label: "Champ de progression",
+        helpText: "Un pourcentage de 0 à 100. La barre est remplie jusque-là."
+      },
+      "gantt.dependenciesField": {
+        label: "Champ des prédécesseurs",
+        helpText: "Le champ qui liste les tâches que celle-ci attend. Le diagramme trace une ligne entre elles."
+      },
+      "gantt.colorField": {
+        label: "Champ de couleur",
+        helpText: "Chaque barre prend la couleur de l’option choisie dans ce champ."
+      },
+      "gantt.parentField": {
+        label: "Champ parent",
+        helpText: "Le champ qui désigne la tâche parente. La liste des tâches s’affiche alors en arborescence."
+      },
+      "gantt.typeField": {
+        label: "Champ de type de ligne",
+        helpText: "Un champ qui contient task, summary, milestone ou group. Il décide de la façon dont la ligne est dessinée."
+      },
+      "gantt.baselineStartField": {
+        label: "Champ de début prévu",
+        helpText: "Quand la tâche devait commencer. Avec les deux dates prévues, le plan est dessiné à côté de la barre."
+      },
+      "gantt.baselineEndField": {
+        label: "Champ de fin prévue",
+        helpText: "Quand la tâche devait se terminer."
+      },
+      "gantt.groupByField": {
+        label: "Champ de regroupement",
+        helpText: "Les tâches ayant la même valeur dans ce champ sont réunies sous un même titre."
+      },
+      "gantt.resourceView": {
+        label: "Afficher la charge de travail",
+        helpText: "Afficher la charge de chaque personne ou ressource, à la place des barres des tâches. Il faut un champ de ressource."
+      },
+      "gantt.assigneeField": {
+        label: "Champ de ressource",
+        helpText: "La personne ou la ressource pour laquelle une tâche compte dans la charge de travail."
+      },
+      "gantt.effortField": {
+        label: "Champ d’effort",
+        helpText: "Un champ numérique : combien une tâche compte dans la charge de travail. S’il est vide, chaque tâche compte pour 1."
+      },
+      "gantt.capacity": {
+        label: "Capacité",
+        helpText: "Ce qu’une personne ou une ressource peut prendre dans la charge de travail. Tout dépassement est signalé. Si ce champ est vide, c’est 1."
+      },
+      "gantt.tooltipFields": {
+        label: "Champs de l’infobulle",
+        helpText: "Champs affichés quand le pointeur est sur une barre, dans cet ordre. Écrivez leurs noms sous forme de liste, par exemple [\"status\", \"owner\"]."
+      },
+      "gantt.quickFilters": {
+        label: "Filtres rapides",
+        helpText: "Menus de filtre au-dessus du diagramme, un par ligne. Laissez les options vides pour proposer celles du champ lui-même."
+      },
+      "gantt.quickFilters.field": {
+        label: "Champ"
+      },
+      "gantt.quickFilters.label": {
+        label: "Libellé"
+      },
+      "gantt.quickFilters.options": {
+        label: "Choix proposés"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "Zoomer sur les tâches filtrées",
+        helpText: "Après un filtrage, ajuster les dates aux tâches restantes. Activé, sauf si vous le désactivez."
+      },
+      "gantt.viewMode": {
+        label: "Unité de temps",
+        helpText: "Ce que représente une colonne à l’ouverture du diagramme.",
+        options: {
+          day: "Jour",
+          week: "Semaine",
+          month: "Mois",
+          quarter: "Trimestre",
+          year: "Année"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "Champ de couleur du contour",
+        helpText: "Un champ qui contient une couleur, comme red ou #ff0000. La barre reçoit un contour de cette couleur, par exemple pour une tâche en retard."
+      },
+      "gantt.lockField": {
+        label: "Champ de verrouillage",
+        helpText: "Un champ oui/non. Une barre à « Oui » peut être ouverte, mais pas déplacée, redimensionnée ni liée."
+      },
+      "gantt.objectField": {
+        label: "Champ de l’objet de la ligne",
+        helpText: "Pour un diagramme qui mélange les enregistrements de plusieurs objets : le champ qui contient le nom d’API de l’objet auquel appartient une ligne. Ouvrir la ligne ouvre alors cet enregistrement."
+      },
+      "gantt.summaryExtent": {
+        label: "Longueur d’une barre parente",
+        helpText: "D’où la barre d’une tâche parente tire ses dates. Si ce champ est vide, de ses sous-tâches. Une tâche parente sans dates propres les prend toujours de ses sous-tâches.",
+        options: {
+          children: "De ses sous-tâches",
+          self: "De ses propres dates"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "Réduit à partir du niveau",
+        helpText: "Les tâches de ce niveau et des niveaux inférieurs sont réduites au départ. Le niveau le plus haut est 0. Si ce champ est vide, tout est ouvert au départ."
+      },
+      "gantt.dependencyTypes": {
+        label: "Types de liens",
+        helpText: "Laisser choisir le type d’un lien, comme début à début. Activé par défaut. Désactivez-le si le champ des prédécesseurs n’enregistre que la tâche qui vient en premier."
+      },
+      "gantt.timeZone": {
+        label: "Fuseau horaire",
+        helpText: "Le fuseau horaire du diagramme, comme Asia/Shanghai. Si ce champ est vide, c’est celui des autres pages."
+      },
+      "gantt.exportFileName": {
+        label: "Nom du fichier exporté",
+        helpText: "Le début du nom d’un fichier PNG ou PDF exporté. L’heure est ajoutée ensuite."
+      },
+      "gantt.interactions": {
+        label: "Ce que l’on peut modifier",
+        helpText: "Ce qu’une personne autorisée à modifier les enregistrements peut faire dans le diagramme. Tout est activé, sauf si vous le désactivez."
+      },
+      "gantt.interactions.move": {
+        label: "Déplacer les barres",
+        helpText: "Faire glisser une barre vers d’autres dates."
+      },
+      "gantt.interactions.resize": {
+        label: "Changer la durée",
+        helpText: "Faire glisser le début ou la fin d’une barre."
+      },
+      "gantt.interactions.progress": {
+        label: "Régler la progression",
+        helpText: "Faire glisser la progression d’une barre."
+      },
+      "gantt.interactions.link": {
+        label: "Lier les tâches",
+        helpText: "Ajouter et supprimer les lignes entre les tâches."
+      },
+      "gantt.timeSegments": {
+        label: "Équipes horaires",
+        helpText: "Diviser chaque jour en équipes horaires. Utilisé quand l’unité de temps est « Jour »."
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "Le jour commence à",
+        helpText: "Quand commence la première équipe, par exemple 08:00. Si ce champ est vide, un jour commence à minuit."
+      },
+      "gantt.timeSegments.bands": {
+        label: "Équipes d’une journée",
+        helpText: "Les équipes dans l’ordre, à partir du début du jour. Écrivez les heures comme 08:00."
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "Clé"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "Libellé"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "Début"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "Fin"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "Couleur"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "Marquer minuit",
+        helpText: "Tracer une ligne pointillée à minuit dans une équipe qui le dépasse. Activé, sauf si vous le désactivez."
       },
       gallery: {
-        label: "Galerie"
+        label: "Galerie",
+        helpText: "Ce que chaque carte affiche, et sa taille."
+      },
+      "gallery.coverField": {
+        label: "Champ d’image",
+        helpText: "Le champ d’image ou de pièce jointe d’où vient la couverture de chaque carte."
+      },
+      "gallery.coverFit": {
+        label: "Ajustement de l’image",
+        helpText: "Une couverture remplie rogne l’image. Une image entière est dessinée en petit à côté du titre, ce qui convient aux logos et aux icônes.",
+        options: {
+          cover: "Remplir la couverture",
+          contain: "Image entière"
+        }
+      },
+      "gallery.cardSize": {
+        label: "Taille des cartes",
+        helpText: "La taille des cartes au départ. Chacun peut la changer pour soi dans la barre d’outils.",
+        options: {
+          small: "Petite",
+          medium: "Moyenne",
+          large: "Grande"
+        }
+      },
+      "gallery.titleField": {
+        label: "Champ de titre",
+        helpText: "Le champ qui sert de titre à chaque carte. S’il est vide, c’est le nom de l’enregistrement."
+      },
+      "gallery.visibleFields": {
+        label: "Champs de la carte",
+        helpText: "Les champs que chaque carte affiche sous son titre."
       },
       timeline: {
-        label: "Chronologie"
+        label: "Chronologie",
+        helpText: "Quels champs placent un enregistrement sur la chronologie, et comment les entrées sont regroupées."
+      },
+      "timeline.startDateField": {
+        label: "Champ de date de début",
+        helpText: "Chaque enregistrement est placé sur la chronologie à cette date."
+      },
+      "timeline.endDateField": {
+        label: "Champ de date de fin",
+        helpText: "Si elle diffère de la date de début, une entrée affiche les deux dates."
+      },
+      "timeline.titleField": {
+        label: "Champ de titre",
+        helpText: "Le texte d’une entrée."
+      },
+      "timeline.groupByField": {
+        label: "Champ de regroupement",
+        helpText: "Les entrées ayant la même valeur sont réunies. Si ce champ est vide, elles sont regroupées par date, comme « Aujourd’hui » et « Cette semaine »."
+      },
+      "timeline.colorField": {
+        label: "Champ de couleur",
+        helpText: "Chaque entrée prend la couleur de l’option choisie dans ce champ."
       },
       chart: {
-        label: "Graphique"
+        label: "Graphique",
+        helpText: "Ce que le graphique dessine. Il faut un jeu de données et au moins une mesure."
+      },
+      "chart.chartType": {
+        label: "Type de graphique",
+        helpText: "Comment les chiffres sont dessinés. Si ce champ est vide, c’est un graphique à barres.",
+        options: {
+          bar: "Graphique à barres",
+          line: "Graphique en courbes",
+          pie: "Graphique circulaire",
+          area: "Graphique en aires",
+          scatter: "Nuage de points"
+        }
+      },
+      "chart.dataset": {
+        label: "Jeu de données",
+        helpText: "Le jeu de données où le graphique lit ses chiffres."
+      },
+      "chart.dimensions": {
+        label: "Dimensions d’analyse",
+        helpText: "Ce par quoi les chiffres sont regroupés, avec leurs noms dans le jeu de données."
+      },
+      "chart.values": {
+        label: "Mesures",
+        helpText: "Les chiffres à dessiner, avec leurs noms dans le jeu de données."
       },
       userFilters: {
         label: "Filtres utilisateur",
@@ -1726,10 +2085,6 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Couleur de ligne",
         helpText: "Autoriser les utilisateurs à configurer la coloration des lignes depuis la barre d’outils. Bascule booléenne — les règles de couleur elles-mêmes se trouvent dans le bloc `rowColor` au niveau de la vue. Désactivé par défaut : la coloration des lignes est facultative."
       },
-      "userActions.buttons": {
-        label: "Boutons",
-        helpText: "ID des boutons d’action personnalisés à afficher dans la barre d’outils"
-      },
       addRecord: {
         label: "Ajouter un enregistrement",
         helpText: "Configuration du point d’entrée d’ajout d’enregistrement"
@@ -1740,7 +2095,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "addRecord.position": {
         label: "Position",
-        helpText: "Position du bouton d’ajout d’enregistrement : `top` (la barre d’outils, par défaut), `bottom` (sous la liste) ou `both`"
+        helpText: "Position du bouton d’ajout d’enregistrement : `top` (la barre d’outils, par défaut), `bottom` (sous la liste) ou `both`",
+        options: {
+          top: "Dans la barre d’outils",
+          bottom: "Sous la liste",
+          both: "Aux deux endroits"
+        }
       },
       showRecordCount: {
         label: "Afficher le nombre d’enregistrements",

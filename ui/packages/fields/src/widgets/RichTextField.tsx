@@ -239,8 +239,9 @@ function RichTextEditorSurface({
           className={cn(
             'font-mono placeholder:font-sans',
             fullHeight ? 'text-base h-full min-h-full resize-none' : 'text-sm',
-            // A full line stops before the full-screen button and the counter.
-            overlay && longTextEndRoom(maxLength),
+            // A full line stops before the full-screen button and the counter,
+            // whichever of the two stands over this box (none in the dialog).
+            (overlay || counter) && longTextEndRoom(maxLength),
             className,
           )}
           // After the spread, deliberately: `toDomProps` forwards the whole
@@ -282,6 +283,7 @@ function RichTextEditorSurface({
               testId={textareaTestId}
               className={className}
               cornerButton={Boolean(overlay)}
+              cornerCounter={Boolean(counter)}
               onFocus={domProps?.onFocus as React.FocusEventHandler<HTMLElement> | undefined}
               onBlur={domProps?.onBlur as React.FocusEventHandler<HTMLElement> | undefined}
               editableAttributes={editableAttributesFor({ domProps, error, describedBy, editorAria, label })}

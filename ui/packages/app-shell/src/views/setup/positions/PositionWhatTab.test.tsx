@@ -86,7 +86,7 @@ function answer(over: Partial<PositionObjectAccessAnswer> = {}): PositionObjectA
     objects: [
       {
         object: 'crm_account',
-        allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowDeleteOwn: false, allowExport: false, allowTransfer: false,
+        allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowDeleteOwn: true, allowExport: false, allowTransfer: false,
         readScope: 'unit', writeScope: 'own', grantedBy: ['crm_sales_user'], fields: [],
       },
       {
@@ -152,15 +152,15 @@ describe('[#41279] 能做什么 draws the server answer', () => {
     const account = within(table).getByTestId('position-what-row-crm_account');
     expect(account).toHaveTextContent('客户');
     const granted = (row: HTMLElement) =>
-      ['allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowExport', 'allowTransfer'].map(
+      ['allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowDeleteOwn', 'allowExport', 'allowTransfer'].map(
         (k) => within(row).getByTestId(`position-what-${k}`).getAttribute('data-granted'),
       );
-    expect(granted(account)).toEqual(['yes', 'yes', 'yes', 'no', 'no', 'no']);
+    expect(granted(account)).toEqual(['yes', 'yes', 'yes', 'no', 'yes', 'no', 'no']);
     expect(within(account).getByTestId('position-what-read-scope')).toHaveTextContent(ACCESS_WORD_FALLBACK['scope.unit']);
     expect(within(account).getByTestId('position-what-write-scope')).toHaveTextContent(ACCESS_WORD_FALLBACK['scope.own']);
     expect(within(account).getByTestId('position-what-from')).toHaveTextContent('CRM 销售用户');
     const opp = within(table).getByTestId('position-what-row-crm_opportunity');
-    expect(granted(opp)).toEqual(['yes', 'no', 'no', 'no', 'yes', 'no']);
+    expect(granted(opp)).toEqual(['yes', 'no', 'no', 'no', 'no', 'yes', 'no']);
     // No depth declared: the object's default decides. No edit or delete: no write scope.
     expect(within(opp).getByTestId('position-what-read-scope')).toHaveTextContent(ZH['what.scope.default']);
     expect(within(opp).queryByTestId('position-what-write-scope')).toBeNull();

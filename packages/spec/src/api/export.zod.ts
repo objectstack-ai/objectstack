@@ -45,6 +45,10 @@ export const ExportFormat = z.enum([
 ]);
 export type ExportFormat = z.input<typeof ExportFormat>;
 
+// [#40029] Declared in the zod-free `./export-limit`, so a browser's first
+// load reads it without the schema graph.
+export { EXPORT_MAX_ROWS } from './export-limit';
+
 // ==========================================
 // 2. Export Job API — RETIRED (#17158)
 // ==========================================

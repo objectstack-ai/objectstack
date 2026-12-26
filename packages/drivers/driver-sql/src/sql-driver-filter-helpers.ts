@@ -73,7 +73,8 @@ import type { OracleUuidBindingRole } from './sql-driver-oracle-dialect.js';
 import { jsonMembershipUnsupportedOnOracleError } from './sql-driver-predicate-emitters.js';
 import { oneTypeList, presentRecordKey } from './exact-integer-read.js';
 import { assertExactKeyText, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
-import { binaryUuidBytes, writtenUuidBytes } from './mysql-binary-uuid.js';
+import { binaryUuidBytes, binaryUuidLookup, writtenUuidBytes } from './mysql-binary-uuid.js';
+import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { assertFilterFieldHasRemoteColumn } from './sql-driver-field-mapping.js';
 import { integerColumnComparand } from './sql-driver-integer-column-comparand.js';
 import type { ReadPresentationKind } from './sql-driver-top-level.js';
@@ -912,7 +913,16 @@ export class FilterHelpersFacet {
           // here: `applyFilters` refused it at every other position.
           if (rawOp === '$in' && isComposedReadableIds(opValue)) {
             const mIn = logicalOp === 'or' ? 'orWhereIn' : 'whereIn';
-            (builder as any)[mIn](field, this.readableIdsSubquery(opValue, options));
+            const readable = this.readableIdsSubquery(opValue, options);
+            let lookup: string | Knex.Raw = field;
+            // [#44884] MySQL: a uuid kept as text on one side and as BINARY(16) on the other.
+            if (this.isMysql && table !== null) {
+              const parent = readableIdsLeafObject(opValue);
+              const key = this.remoteColumn(parent, 'id', 'id');
+              const bytes = (object: string, column: string) => ({ column, bytes: isBinaryUuidColumn(this.knex.client, object, column) });
+              lookup = binaryUuidLookup(this.knex, bytes(table, field), bytes(parent, key), readable);
+            }
+            (builder as any)[mIn](lookup, readable);
             continue;
           }
           // [ADR-0155 D2, D4] A fixed-read leaf, the other non-list a `$in` may

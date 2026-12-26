@@ -143,22 +143,22 @@ runtime) the sweeper still deletes sealed rows, which then read as missing.
 ## Save Notice
 
 A create/update hook calls `ctx.notice('Sent to your manager for approval')`
-— a sandboxed `body` or the deprecated inline `handler`, no capability. The
-answer carries it as `notice`; the console shows it on the save toast. **Info
-severity**: an outcome, never a problem — distinct from validation
-`warnings`. A `record:alert` banner is page metadata shown whenever the
-record's state says so; the notice is for what *this* save started.
+(sandboxed `body` or the deprecated inline `handler`, no capability). The
+answer carries it as `notice`, shown on the console's save toast. **Info
+severity**: an outcome, never a problem, not validation `warnings`. A
+`record:alert` banner is page metadata shown while the record's state says
+so; the notice is for what *this* save started.
 
 - One message per write, **the last call wins**; never stored.
-- Insert/update dispatches only. A write nobody waits on (batch, seed,
-  import, a nested write) sets nothing.
+- Insert/update dispatches only. `POST /api/v1/batch` answers each
+  operation's in `notices`; per-object bulk routes, seed, import and a
+  nested write set nothing.
 - Not a non-empty string ⇒ the write refuses; a refused write answers its
   error, no notice.
-- A hook's message is untranslated.
 - A flow a record create/update trigger starts sets it with a `save_notice`
-  node (`config.message`, `{{ }}` renders); refused in any other flow, and
-  after an `approval` / `wait`.
-  Its message translates under `flows.<flow>.notices.<node_id>.message`
-  in the saver's locale.
-  Refused by name in a `subflow` / `map` child; after one whose child can
-  pause, the flow is not armed (`unboundCause: 'notice_after_suspending_subflow'`).
+  node (`config.message`, `{{ }}` renders); refused in any other flow, after
+  an `approval`/`wait`, and by name in a `subflow`/`map` child; after one
+  whose child can pause, the flow is not armed
+  (`unboundCause: 'notice_after_suspending_subflow'`). Its message translates
+  under `flows.<flow>.notices.<node_id>.message` in the saver's locale; a
+  hook's does not.

@@ -669,11 +669,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       actionLayout: {
         label: "動作佈局",
-        helpText: "本物件動作的順序及哪些顯示為按鈕，按作用域分：pinned（最多 3 個按鈕，按順序）和 more（「更多」選單的順序；兩者都沒寫的動作按預設順序排在後面）。未設定時，各處仍按動作的排序選按鈕。"
+        helpText: "本物件的哪些動作顯示為按鈕，以及所有動作的順序。留空時，各處按動作原來的順序選出按鈕。"
       },
       "actionLayout.list": {
         label: "列表",
-        helpText: "列表頁工具列，寫作 {\"pinned\": [...], \"more\": [...]}：放在列表工具列上的動作名稱；$import / $export 只能放在 pinned。最多固定 3 個。未固定時，頁面仍顯示自己的匯入 / 匯出選單。os validate 會拒絕不是本物件動作、或未放在列表工具列上的名稱；這樣的名稱什麼也不顯示。"
+        helpText: "清單頁的工具列。填寫放在這裡的動作的 API 名稱，其他名稱什麼也不顯示。$import 和 $export 代表匯入和匯出，只能作為按鈕。不寫這兩項時，頁面顯示自己的匯入匯出選單。"
       },
       "actionLayout.list.pinned": {
         label: "按鈕",
@@ -685,7 +685,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "actionLayout.record": {
         label: "記錄",
-        helpText: "記錄頁頭（記錄頁、側邊預覽、手機底欄），寫作 {\"pinned\": [...], \"more\": [...]}：放在記錄頁頭或其「更多」選單中的動作名稱。最多固定 3 個。os validate 會拒絕不是本物件動作、或未放在記錄頁上的名稱；這樣的名稱什麼也不顯示。"
+        helpText: "記錄的頂部：記錄頁、側邊預覽和手機上的操作列。填寫放在記錄頁上的動作的 API 名稱，其他名稱什麼也不顯示。"
       },
       "actionLayout.record.pinned": {
         label: "按鈕",
@@ -697,7 +697,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "actionLayout.selection": {
         label: "已選項目",
-        helpText: "網格選取兩列或以上時顯示的選取列（本物件的每個網格檢視都顯示），寫作 {\"pinned\": [...], \"more\": [...]}：放在 selection 的動作名稱。最多固定 3 個；[] 不固定任何動作，所有動作（包括刪除）都進入選取列的「更多」。設定後，檢視自己的批次動作定義排在「更多」最前；未設定時排在選取列最前。os validate 會拒絕不是本物件動作、或未放在 selection 的名稱；這樣的名稱不會顯示。"
+        helpText: "在表格中選取兩列或以上時出現的操作列。填寫放在這裡的動作的 API 名稱，其他名稱什麼也不顯示。設定之後，檢視自己的批次動作排在「更多」的最前面。"
       },
       "actionLayout.selection.pinned": {
         label: "按鈕",
@@ -1467,10 +1467,12 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "snake_case，環境內唯一"
       },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "大家看到的檢視名稱。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "用一句話告訴大家這個檢視顯示什麼。"
       },
       type: {
         label: "類型",
@@ -1478,7 +1480,23 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       data: {
         label: "資料",
-        helpText: "資料來源——如：{\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "檢視的資料列從哪裡來。"
+      },
+      "data.provider": {
+        label: "來源",
+        helpText: "讀取某個物件的記錄，或顯示一份固定的資料列。",
+        options: {
+          object: "一個物件",
+          value: "固定清單"
+        }
+      },
+      "data.object": {
+        label: "物件",
+        helpText: "檢視顯示哪個物件的記錄。"
+      },
+      "data.items": {
+        label: "資料列",
+        helpText: "固定清單裡的資料列。"
       },
       columns: {
         label: "欄",
@@ -1622,22 +1640,363 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "可選的每頁筆數"
       },
       kanban: {
-        label: "看板"
+        label: "看板",
+        helpText: "看板和卡片的顯示方式。"
+      },
+      "kanban.groupByField": {
+        label: "分列欄位",
+        helpText: "看板按這個欄位的每個選項顯示一列，通常選狀態欄位。"
+      },
+      "kanban.lanes": {
+        label: "顯示哪幾列",
+        helpText: "要顯示的列，按此順序排列。填寫每個選項儲存的值，不是它的名稱。留空則每個選項一列。值不在其中的記錄歸入「未分類」。"
+      },
+      "kanban.columns": {
+        label: "卡片欄位",
+        helpText: "每張卡片在標題下面顯示的欄位。"
+      },
+      "kanban.titleField": {
+        label: "標題欄位",
+        helpText: "用作卡片標題的欄位。留空則顯示記錄名稱。"
+      },
+      "kanban.summarizeField": {
+        label: "列合計",
+        helpText: "選一個數字欄位，每列的頂部顯示它的合計。設定了下面的列底統計時不顯示。"
+      },
+      "kanban.summary": {
+        label: "列底統計",
+        helpText: "每列底部顯示的一個數字，例如數量或平均值。"
+      },
+      "kanban.summary.type": {
+        label: "統計方式",
+        helpText: "底部顯示哪種數字。",
+        options: {
+          none: "無",
+          count: "計數",
+          sum: "加總",
+          avg: "平均值",
+          min: "最小值",
+          max: "最大值"
+        }
+      },
+      "kanban.summary.field": {
+        label: "欄位",
+        helpText: "用來計算的欄位。加總、平均值、最小值和最大值都需要它。"
+      },
+      "kanban.showFieldLabels": {
+        label: "顯示欄位名稱",
+        helpText: "在每個值旁邊寫出欄位名稱。預設開啟，可以關閉。"
+      },
+      "kanban.hideEmptyFields": {
+        label: "隱藏空欄位",
+        helpText: "不顯示沒有值的欄位。預設開啟，可以關閉。"
+      },
+      "kanban.cardFooter": {
+        label: "卡片上的數量",
+        helpText: "顯示在每張卡片底部的數量，大於零時才顯示。"
+      },
+      "kanban.cardFooter.comments": {
+        label: "未解決的評論",
+        helpText: "這筆記錄還有多少則評論沒有解決。"
+      },
+      "kanban.cardFooter.attachments": {
+        label: "附件",
+        helpText: "這筆記錄帶有多少個附件。物件需要允許新增附件。"
       },
       calendar: {
-        label: "日曆"
+        label: "日曆",
+        helpText: "哪些欄位決定記錄在日曆上的位置，以及顯示方式。"
+      },
+      "calendar.startDateField": {
+        label: "開始日期欄位",
+        helpText: "日曆把每筆記錄放在這個日期上。"
+      },
+      "calendar.endDateField": {
+        label: "結束日期欄位",
+        helpText: "跨多天的記錄的最後一天。留空則每筆記錄佔一天。"
+      },
+      "calendar.titleField": {
+        label: "標題欄位",
+        helpText: "日曆項目上的文字。留空則顯示記錄名稱。"
+      },
+      "calendar.colorField": {
+        label: "顏色欄位",
+        helpText: "每個項目使用這個欄位中所選選項的顏色。"
+      },
+      "calendar.allDayField": {
+        label: "全天欄位",
+        helpText: "選一個是/否欄位。值為「是」的項目排在當天最上方，不帶具體時間。"
+      },
+      "calendar.initialDate": {
+        label: "開啟時的日期",
+        helpText: "留空則開啟今天。填 first_record 開啟最早的記錄，填 next_record 開啟從今天起的下一筆記錄，也可以填 {next_month_start} 這樣的日期詞。"
       },
       gantt: {
-        label: "甘特圖"
+        label: "甘特圖",
+        helpText: "哪些欄位組成任務條，以及大家可以在圖上做什麼。"
+      },
+      "gantt.startDateField": {
+        label: "開始日期欄位",
+        helpText: "任務條從這個日期開始。"
+      },
+      "gantt.endDateField": {
+        label: "結束日期欄位",
+        helpText: "任務條到這個日期結束。"
+      },
+      "gantt.titleField": {
+        label: "標題欄位",
+        helpText: "任務在任務列表和任務條上顯示的名稱。"
+      },
+      "gantt.progressField": {
+        label: "進度欄位",
+        helpText: "0 到 100 的百分比，任務條按它填滿。"
+      },
+      "gantt.dependenciesField": {
+        label: "前置任務欄位",
+        helpText: "記錄這個任務要等哪些任務完成的欄位。圖上會在它們之間畫線。"
+      },
+      "gantt.colorField": {
+        label: "顏色欄位",
+        helpText: "每個任務條使用這個欄位中所選選項的顏色。"
+      },
+      "gantt.parentField": {
+        label: "父級欄位",
+        helpText: "指出上層任務的欄位。設定後，任務列表以樹狀顯示。"
+      },
+      "gantt.typeField": {
+        label: "列類型欄位",
+        helpText: "值為 task、summary、milestone 或 group 的欄位，決定這一列怎麼畫。"
+      },
+      "gantt.baselineStartField": {
+        label: "計畫開始欄位",
+        helpText: "任務原計畫開始的日期。兩個計畫日期都有時，圖上會在任務條旁邊畫出原計畫。"
+      },
+      "gantt.baselineEndField": {
+        label: "計畫結束欄位",
+        helpText: "任務原計畫結束的日期。"
+      },
+      "gantt.groupByField": {
+        label: "分組欄位",
+        helpText: "這個欄位的值相同的任務歸在同一個標題下。"
+      },
+      "gantt.resourceView": {
+        label: "顯示工作量",
+        helpText: "不顯示任務條，改為顯示每個人或每項資源的工作量。需要設定資源欄位。"
+      },
+      "gantt.assigneeField": {
+        label: "資源欄位",
+        helpText: "任務的工作量算在哪個人或哪項資源上。"
+      },
+      "gantt.effortField": {
+        label: "工作量欄位",
+        helpText: "選一個數字欄位，表示任務算多少工作量。留空則每個任務算 1。"
+      },
+      "gantt.capacity": {
+        label: "容量",
+        helpText: "一個人或一項資源最多能承擔多少工作量，超出部分會標出來。留空則為 1。"
+      },
+      "gantt.tooltipFields": {
+        label: "懸停提示欄位",
+        helpText: "滑鼠停在任務條上時顯示的欄位，按此順序排列。欄位名稱寫成清單，例如 [\"status\", \"owner\"]。"
+      },
+      "gantt.quickFilters": {
+        label: "快速篩選",
+        helpText: "圖上方的篩選選單，每列一個。「選項」留空時，直接使用該欄位自己的選項。"
+      },
+      "gantt.quickFilters.field": {
+        label: "欄位"
+      },
+      "gantt.quickFilters.label": {
+        label: "顯示名稱"
+      },
+      "gantt.quickFilters.options": {
+        label: "選項"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "縮放到篩選結果",
+        helpText: "篩選之後，自動把日期範圍調到剩下的任務。預設開啟，可以關閉。"
+      },
+      "gantt.viewMode": {
+        label: "時間粒度",
+        helpText: "開啟圖時，每一欄代表多長時間。",
+        options: {
+          day: "天",
+          week: "週",
+          month: "月",
+          quarter: "季度",
+          year: "年"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "外框顏色欄位",
+        helpText: "存放顏色的欄位，例如 red 或 #ff0000。任務條會加上這個顏色的外框，例如用來標出逾期的任務。"
+      },
+      "gantt.lockField": {
+        label: "鎖定欄位",
+        helpText: "選一個是/否欄位。值為「是」的任務條可以開啟，但不能移動、改變長度或連線。"
+      },
+      "gantt.objectField": {
+        label: "列物件欄位",
+        helpText: "用於混合顯示多個物件的記錄的圖：存放該列所屬物件 API 名稱的欄位。開啟這一列時，會開啟對應的記錄。"
+      },
+      "gantt.summaryExtent": {
+        label: "上層任務條的長度",
+        helpText: "上層任務條的日期從哪裡來。留空則取自下層任務。上層任務自己沒有日期時，總是取自下層任務。",
+        options: {
+          children: "取自下層任務",
+          self: "取自自己的日期"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "從第幾層開始摺疊",
+        helpText: "這一層及以下的任務一開始是摺疊的。最上層是 0。留空則全部展開。"
+      },
+      "gantt.dependencyTypes": {
+        label: "連線類型",
+        helpText: "允許選擇連線的類型，例如「開始到開始」。預設開啟。如果前置任務欄位只存放先後順序，請關閉。"
+      },
+      "gantt.timeZone": {
+        label: "時區",
+        helpText: "圖使用的時區，例如 Asia/Shanghai。留空則與其他頁面相同。"
+      },
+      "gantt.exportFileName": {
+        label: "匯出檔案名稱",
+        helpText: "匯出的 PNG 或 PDF 檔案名稱的開頭，後面會加上時間。"
+      },
+      "gantt.interactions": {
+        label: "允許的修改",
+        helpText: "有權編輯記錄的人可以在圖上做什麼。每一項預設開啟，可以關閉。"
+      },
+      "gantt.interactions.move": {
+        label: "移動任務條",
+        helpText: "把任務條拖到其他日期。"
+      },
+      "gantt.interactions.resize": {
+        label: "改變長度",
+        helpText: "拖動任務條的開始或結束位置。"
+      },
+      "gantt.interactions.progress": {
+        label: "設定進度",
+        helpText: "拖動任務條上的進度。"
+      },
+      "gantt.interactions.link": {
+        label: "連接任務",
+        helpText: "新增和刪除任務之間的連線。"
+      },
+      "gantt.timeSegments": {
+        label: "班次",
+        helpText: "把每一天分成幾個班次。時間粒度為天時使用。"
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "一天的開始時間",
+        helpText: "第一個班次的開始時間，例如 08:00。留空則從零點開始。"
+      },
+      "gantt.timeSegments.bands": {
+        label: "一天的班次",
+        helpText: "從一天的開始時間起，按順序列出各個班次。時間寫成 08:00 的形式。"
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "鍵"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "顯示名稱"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "開始"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "結束"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "顏色"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "標出零點",
+        helpText: "班次跨過零點時，在零點畫一條虛線。預設開啟，可以關閉。"
       },
       gallery: {
-        label: "畫廊"
+        label: "畫廊",
+        helpText: "每張卡片顯示什麼，以及卡片的大小。"
+      },
+      "gallery.coverField": {
+        label: "圖片欄位",
+        helpText: "卡片封面取自哪個圖片或附件欄位。"
+      },
+      "gallery.coverFit": {
+        label: "圖片顯示方式",
+        helpText: "填滿封面時，圖片會被裁切。完整顯示時，圖片縮小放在標題旁邊，適合標誌和圖示。",
+        options: {
+          cover: "填滿封面",
+          contain: "完整圖片"
+        }
+      },
+      "gallery.cardSize": {
+        label: "卡片大小",
+        helpText: "卡片最初的大小。大家可以在工具列裡自己調整。",
+        options: {
+          small: "小",
+          medium: "中",
+          large: "大"
+        }
+      },
+      "gallery.titleField": {
+        label: "標題欄位",
+        helpText: "用作卡片標題的欄位。留空則顯示記錄名稱。"
+      },
+      "gallery.visibleFields": {
+        label: "卡片欄位",
+        helpText: "每張卡片在標題下面顯示的欄位。"
       },
       timeline: {
-        label: "時間軸"
+        label: "時間軸",
+        helpText: "哪些欄位決定記錄在時間軸上的位置，以及項目怎麼分組。"
+      },
+      "timeline.startDateField": {
+        label: "開始日期欄位",
+        helpText: "每筆記錄按這個日期排在時間軸上。"
+      },
+      "timeline.endDateField": {
+        label: "結束日期欄位",
+        helpText: "與開始日期不同時，項目會同時顯示兩個日期。"
+      },
+      "timeline.titleField": {
+        label: "標題欄位",
+        helpText: "時間軸項目上的文字。"
+      },
+      "timeline.groupByField": {
+        label: "分組欄位",
+        helpText: "值相同的項目放在一起。留空則按日期分組，例如「今天」和「本週」。"
+      },
+      "timeline.colorField": {
+        label: "顏色欄位",
+        helpText: "每個項目使用這個欄位中所選選項的顏色。"
       },
       chart: {
-        label: "圖表"
+        label: "圖表",
+        helpText: "圖表顯示什麼。需要一個資料集和至少一個度量。"
+      },
+      "chart.chartType": {
+        label: "圖表類型",
+        helpText: "數字用哪種圖表顯示。留空則為柱狀圖。",
+        options: {
+          bar: "柱狀圖",
+          line: "折線圖",
+          pie: "餅圖",
+          area: "面積圖",
+          scatter: "散點圖"
+        }
+      },
+      "chart.dataset": {
+        label: "資料集",
+        helpText: "圖表從哪個資料集讀取數字。"
+      },
+      "chart.dimensions": {
+        label: "維度",
+        helpText: "數字按什麼分組，填寫資料集中的名稱。"
+      },
+      "chart.values": {
+        label: "度量",
+        helpText: "要顯示的數字，填寫資料集中的名稱。"
       },
       userFilters: {
         label: "使用者篩選器",
@@ -1726,10 +2085,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "列顏色",
         helpText: "允許使用者在工具列中設定列著色。布林開關——著色規則本身在檢視級的 `rowColor` 設定中。預設關閉：列著色需顯式開啟。"
       },
-      "userActions.buttons": {
-        label: "按鈕",
-        helpText: "要在工具列中顯示的自訂操作按鈕 ID"
-      },
       addRecord: {
         label: "新增記錄",
         helpText: "新增記錄入口設定"
@@ -1740,7 +2095,12 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "addRecord.position": {
         label: "位置",
-        helpText: "新增記錄按鈕的位置：`top`（工具列，預設）、`bottom`（清單下方）或 `both`"
+        helpText: "新增記錄按鈕的位置：`top`（工具列，預設）、`bottom`（清單下方）或 `both`",
+        options: {
+          top: "工具列中",
+          bottom: "清單下方",
+          both: "兩處都有"
+        }
       },
       showRecordCount: {
         label: "顯示記錄數",

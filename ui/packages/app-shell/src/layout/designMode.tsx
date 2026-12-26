@@ -154,6 +154,13 @@ export interface DesignModeChangeOptions {
    * saved this change is not sent. A key nothing stages is ignored.
    */
   readonly references?: readonly string[];
+  /**
+   * objectstack#45521 — one sentence the bar says while this change is staged,
+   * in place of its general one: what is not saved, and whom it is for.
+   */
+  readonly note?: string;
+  /** What is said once a save has landed this change with everything else staged. */
+  readonly savedNote?: string;
 }
 
 /**
@@ -319,6 +326,8 @@ export interface DesignModeValue {
   readonly available: boolean;
   /** At least one change is staged. */
   readonly dirty: boolean;
+  /** What the staged changes say of themselves on the bar ({@link DesignModeChangeOptions.note}), in staged order. */
+  readonly notes: readonly string[];
   /**
    * The Studio list the mode was entered from, while it is on: the entry's
    * opening named it (objectstack#39375), and the bar draws a × back to it.
@@ -424,6 +433,13 @@ export function useDesignModeController({
   const results = on ? held.results : null;
   const studioReturn = active ? held.studioReturn : null;
   const dirty = changes.size > 0;
+  const notes = React.useMemo(() => {
+    const said = [...changes.values()].flatMap((change) => (change.note ? [change.note] : []));
+    // A change that says nothing of itself is still lost on a reload.
+    return said.length > 0 && said.length < changes.size
+      ? [...said, t('designMode.notKept', { defaultValue: 'Unsaved changes are not kept if the page reloads.' })]
+      : said;
+  }, [changes, t]);
 
   const heldRef = React.useRef(held);
   React.useLayoutEffect(() => {
@@ -556,6 +572,8 @@ export function useDesignModeController({
         return false;
       }
       setHeld((prev) => (prev.changes.size === 0 ? OFF : prev));
+      const saved = [...changes.values()].flatMap((change) => (change.savedNote ? [change.savedNote] : []));
+      if (saved.length > 0) toast.success(saved.join(' '));
       return true;
     } finally {
       savingRef.current = false;
@@ -587,6 +605,7 @@ export function useDesignModeController({
       active,
       available: enabled,
       dirty,
+      notes,
       studioReturn,
       saving,
       enter,
@@ -603,7 +622,7 @@ export function useDesignModeController({
       saveWith,
       holdOut,
     }),
-    [active, enabled, dirty, studioReturn, saving, enter, enterOpening, cancel, save, results, dismissResults, changes, opening, takeOpening, stage, unstage, saveWith, holdOut],
+    [active, enabled, dirty, notes, studioReturn, saving, enter, enterOpening, cancel, save, results, dismissResults, changes, opening, takeOpening, stage, unstage, saveWith, holdOut],
   );
 }
 

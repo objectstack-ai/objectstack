@@ -36,6 +36,12 @@ test('row-action `visible` predicates are CEL-evaluated on the showcase task lis
   // its context menu (right-click), the same items.
   const row = page.locator('tbody tr').filter({ hasText: /\S/ }).first();
   await row.waitFor();
+  // objectstack#45857 — the seeded admin is shown the line about the Showcase
+  // positions nobody holds yet. It is drawn above the list once its reads
+  // answer, often after the rows, and pushes the table down by its height. A
+  // right-click judged on the row before it lands and delivered after opens the
+  // column header's menu instead, so the row is clicked once the line stands.
+  await expect(page.getByTestId('unheld-positions-notice')).toBeVisible();
   await row.locator('td').last().click({ button: 'right' });
 
   // The row menu renders; its items are gated by CEL `visible` predicates.

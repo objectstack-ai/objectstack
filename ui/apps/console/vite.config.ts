@@ -1389,6 +1389,22 @@ export default defineConfig({
             { name: 'i18n-ns-grid-range-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]ja\.ts$/, priority: 84 },
             { name: 'i18n-ns-grid-range-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]ko\.ts$/, priority: 84 },
             //
+            // The `list-fields` namespace: `list.newField.*`, what a list says while an
+            // administrator creates a field on it, fetched by
+            // `packages/i18n/src/namespaces/list-fields/index.ts` when a list that offers
+            // it mounts. Its loader is eager as well.
+            { name: 'i18n-ns-list-fields-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]ko\.ts$/, priority: 84 },
+            //
             // The `settings-pages` namespace (objectstack#43743): the pack groups three single pages
             // read (`linkedAccounts`, `connectorConnections`, `publicFormsSetup`),
             // moved out of the packs for the same reason. Every catalogue is
