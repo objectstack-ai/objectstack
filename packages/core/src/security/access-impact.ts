@@ -304,6 +304,8 @@ interface Folded {
   fields: Record<string, { readable: boolean; editable: boolean }>;
   tabs: Record<string, string>;
   systemPermissions: Set<string>;
+  /** The objects some held set names `allowDeleteOwn` on, by its own entry. */
+  ownDeleteStated: Set<string>;
 }
 
 /**
@@ -318,6 +320,8 @@ function fold(sets: readonly Definition[], source: EffectiveObjectPermissionsSch
     fields: buildEffectiveFieldPermissions(sets as any),
     tabs: foldTabs(sets),
     systemPermissions,
+    ownDeleteStated: new Set(sets.flatMap((s) => (isRecord(s.objects) ? Object.entries(s.objects) : [])
+      .filter(([, entry]) => isRecord(entry) && entry.allowDeleteOwn === true).map(([object]) => object))),
   };
 }
 
@@ -426,6 +430,16 @@ const givesCell = (entry: AnyRecord, cell: string): boolean =>
   entry[cell] === true || (entry.modifyAllRecords === true && MODIFY_ALL_IMPLIES.has(cell))
   || (cell === 'allowDeleteOwn' && entry.allowDelete === true);
 
+/**
+ * [ADR-0148 D2] Whether the person holds `allowDeleteOwn` itself on `object`.
+ * Beside `allowDelete` it still gives something: a record of their own then
+ * goes with its lines, a colleague's included. The folded map cannot say it (a
+ * `modifyAllRecords` on `'*'` states the cell on every object), so the sets are
+ * asked, and the map where the object lets nobody delete.
+ */
+const holdsOwnDelete = (folded: Folded, object: string): boolean =>
+  folded.ownDeleteStated.has(object) && folded.objects[object]?.allowDeleteOwn === true;
+
 function compare(before: Folded, after: Folded, touched: Touched): { lost: AccessImpactDeltaParsed; gained: AccessImpactDeltaParsed } {
   const lost = emptyDelta();
   const gained = emptyDelta();
@@ -440,6 +454,13 @@ function compare(before: Folded, after: Folded, touched: Touched): { lost: Acces
     for (const cell of cells) {
       if (b[cell] === true && !givesCell(a, cell)) l.push(cell);
       if (a[cell] === true && !givesCell(b, cell)) g.push(cell);
+    }
+    // Added to or taken from a person who deletes every record before and
+    // after, the own-record delete is a change `givesCell` cannot see.
+    const held = { before: holdsOwnDelete(before, object), after: holdsOwnDelete(after, object) };
+    if (held.before !== held.after && givesCell(b, 'allowDelete') && givesCell(a, 'allowDelete')) {
+      const side = held.after ? g : l;
+      if (!side.includes('allowDeleteOwn')) side.push('allowDeleteOwn');
     }
     if (l.length) lost.objects.push({ object, cells: l.sort() });
     if (g.length) gained.objects.push({ object, cells: g.sort() });

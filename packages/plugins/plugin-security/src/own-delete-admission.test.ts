@@ -59,6 +59,17 @@ describe('which deletes the key has a say in', () => {
   it('the store is asked through the driver the engine holds, and an engine that names none is left to judge itself', () => {
     const store = deletesByConditionOf({ getDriverForObject: (name: string) => ({ deleteMany: name === 'doc' ? () => 1 : undefined }) });
     expect([store('doc'), store('other'), deletesByConditionOf({})('doc')]).toEqual([true, false, true]);
+    expect(deletesByConditionOf({ getDriverForObject: () => undefined })('doc'), 'an engine that has no driver for it').toBe(false);
+  });
+
+  it('the driver is asked for by the storage name, the one the engine\'s delete routes by', () => {
+    const asked: string[] = [];
+    const store = deletesByConditionOf({
+      getSchema: (name: string) => ({ name: name === 'doc' ? 'crm__doc' : name }),
+      getDriverForObject: (name: string) => { asked.push(name); return { deleteMany: name === 'doc' ? () => 1 : undefined }; },
+    });
+    expect([store('crm__doc'), store('doc'), store('crm_doc')]).toEqual([true, true, false]);
+    expect(asked).toEqual(['doc', 'doc', 'crm_doc']);
   });
 
   it('a holder of the delete grant without the key is asked nothing of the schema', () => {

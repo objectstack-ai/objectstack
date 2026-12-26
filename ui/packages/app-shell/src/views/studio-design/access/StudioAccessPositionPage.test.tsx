@@ -13,13 +13,18 @@
 
 import '@testing-library/jest-dom/vitest';
 import '@objectstack/spec/security';
-// The closure hook loads this lazily; pay that load during collection (check:test-source-alias).
+// The page and its hooks load these lazily; pay that load during collection (check:test-source-alias).
+import '@object-ui/plugin-editor';
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/spec/kernel';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { StudioAccessSetsData } from './useStudioAccessSets.js';
+import type { PositionObjectAccessAnswer } from '../../setup/positions/positionWhat.js';
 
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -60,7 +65,7 @@ const writes = vi.hoisted(() => ({
 }));
 vi.mock('./studioAccessWrites.js', () => writes);
 
-const security = vi.hoisted(() => ({ describePositionObjectAccess: vi.fn() }));
+const security = vi.hoisted(() => ({ describePositionObjectAccess: vi.fn<() => Promise<PositionObjectAccessAnswer>>() }));
 const adapter = vi.hoisted(() => ({ getClient: () => ({ security }) }));
 vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -118,11 +123,13 @@ beforeEach(() => {
         allowCreate: false,
         allowEdit: true,
         allowDelete: false,
+        allowDeleteOwn: false,
         allowExport: false,
         allowTransfer: false,
         readScope: null,
         writeScope: null,
         grantedBy: ['crm_rep'],
+        fields: [],
       },
       {
         object: 'sys_note',
@@ -130,11 +137,13 @@ beforeEach(() => {
         allowCreate: true,
         allowEdit: false,
         allowDelete: false,
+        allowDeleteOwn: false,
         allowExport: false,
         allowTransfer: false,
         readScope: null,
         writeScope: null,
         grantedBy: ['member_default'],
+        fields: [],
       },
     ],
   });

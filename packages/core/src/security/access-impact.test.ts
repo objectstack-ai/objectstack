@@ -730,7 +730,10 @@ describe('computeAccessImpact: a capability the object requires', () => {
   const ADMIN = { name: 'caps_admin', objects: { '*': SUPER }, systemPermissions: [CAP] };
   // Modify All stated on the object itself, and nothing beside it.
   const OWNER = { name: 'caps_owner', objects: { qa_purgeable: { modifyAllRecords: true } }, systemPermissions: [CAP] };
-  const definitions = { permissions: [MEMBER, ADMIN, OWNER], positions: [] };
+  const DELETES = { name: 'caps_deletes', objects: { qa_open: { allowRead: true, allowDelete: true } } };
+  const DELETES_BOTH = { name: 'caps_deletes_both', objects: { qa_open: { allowRead: true, allowDelete: true, allowDeleteOwn: true } } };
+  const OWN_ONLY = { name: 'caps_own_only', objects: { qa_open: { allowRead: true, allowDeleteOwn: true } } };
+  const definitions = { permissions: [MEMBER, ADMIN, OWNER, DELETES, DELETES_BOTH, OWN_ONLY], positions: [] };
 
   async function impact(set: Record<string, any>, after: Record<string, any>) {
     const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
@@ -787,5 +790,22 @@ describe('computeAccessImpact: a capability the object requires', () => {
     } finally {
       definitions.permissions[2] = OWNER;
     }
+  });
+
+  // [ADR-0148 D2] Beside `allowDelete` the key still gives the person their own record's lines.
+  it('the own-record delete added to a person who deletes every record is a gain, and taken from them a loss', async () => {
+    const both = DELETES_BOTH.objects;
+    const own = [{ object: 'qa_open', cells: ['allowDeleteOwn'] }];
+    expect(await impact(DELETES, { ...DELETES, objects: both })).toMatchObject({ changed: true, gained: { objects: own }, lost: { objects: [] } });
+    expect(await impact(DELETES_BOTH, { ...DELETES_BOTH, objects: DELETES.objects })).toMatchObject({ changed: true, gained: { objects: [] }, lost: { objects: own } });
+    // The same for a Modify All holder on `'*'`, whose map states the cell with and without the key.
+    const admin = { ...ADMIN, objects: { ...ADMIN.objects, qa_open: { ...SUPER, allowDeleteOwn: true } } };
+    expect((await impact(ADMIN, admin)).gained.objects).toEqual([{ object: 'qa_open', cells: expect.arrayContaining(['allowDeleteOwn']) }]);
+    expect((await impact(ADMIN, { ...admin, objects: { ...ADMIN.objects, qa_open: SUPER } })).gained.objects.flatMap((o) => o.cells)).not.toContain('allowDeleteOwn');
+  });
+
+  it('a person who held the key alone and now deletes every record loses nothing', async () => {
+    const person = await impact(OWN_ONLY, { ...OWN_ONLY, objects: DELETES.objects });
+    expect(person).toMatchObject({ gained: { objects: [{ object: 'qa_open', cells: ['allowDelete'] }] }, lost: { objects: [] } });
   });
 });
