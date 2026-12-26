@@ -20,9 +20,9 @@
 // scripts/check-generated-ledger.test.ts.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,9 +34,6 @@ import {
   listMetadataTypeSchemaTypes,
   listUnregisteredKindSchemaTypes,
 } from '../../src/kernel/metadata-type-schemas';
-// The published status vocabulary, so the sample builder below moves counts
-// between the same columns the artifact publishes rather than a copied order.
-import { STATUS_COLUMNS } from './readme-table.mts';
 // The bound high-risk coordinates, so the #19062 block can EXCLUDE them when it
 // derives its sample carrier: flipping one of those to `live` would demand an
 // ADR-0054 proof and give the run a second cause.
@@ -323,7 +320,6 @@ describe('check:liveness — evidence pointers (#5623)', () => {
     setProducer(root, 'query', 'limit', 'objectui: packages/core/src/index.ts#nope');
     setEvidence(root, 'query', 'offset', 'objectui: packages/core/src/index.ts');
     setStatus(root, 'query', 'offset', 'dead');
-    moveCount(root, 'query', String(readRow(LEDGERS, 'query', 'offset').status), 'dead');
 
     const { status, output } = runGate(root);
     expect(status, output).toBe(1);
@@ -474,15 +470,12 @@ describe('check:liveness — the evidence-scan population (#13041)', () => {
     // a `live` row — the one leg it exists for went unexercised, silently. The
     // row's shipped `producer` cites only `ui/` paths that resolve (they were
     // objectui-attributed until #25712), so it trips nothing on a `planned` row,
-    // and `moveCount` keeps the copy's
-    // count shard in step with the flip, so the pointer written below is still
-    // the run's only cause — and the rot is the plainest kind, the one the
-    // existence check has caught for `live` entries since #5623.
+    // and the pointer written below is still the run's only cause — and the rot is
+    // the plainest kind, the one the existence check has caught for `live` entries
+    // since #5623.
     const root = path.join(tmp, 'planned-missing-file');
     cpSync(LEDGERS, root, { recursive: true });
-    const shipped = String(readRow(root, 'field', 'useGrouping').status);
     setStatus(root, 'field', 'useGrouping', 'planned');
-    if (shipped !== 'planned') moveCount(root, 'field', shipped, 'planned');
     setEvidence(root, 'field', 'useGrouping', `${ROTTED} (rotted by the self-test)`);
     // The control: the row this run judges IS `planned` in the copy.
     expect(readRow(root, 'field', 'useGrouping').status).toBe('planned');
@@ -505,9 +498,7 @@ describe('check:liveness — the evidence-scan population (#13041)', () => {
     // only cause.
     const root = path.join(tmp, 'experimental-missing-file');
     cpSync(LEDGERS, root, { recursive: true });
-    const shipped = String(readRow(root, 'tool', 'outputSchema').status);
     setStatus(root, 'tool', 'outputSchema', 'experimental');
-    if (shipped !== 'experimental') moveCount(root, 'tool', shipped, 'experimental');
     setEvidence(root, 'tool', 'outputSchema', `${ROTTED} (rotted by the self-test)`);
     // The control: the row this run judges IS `experimental` in the copy.
     expect(readRow(root, 'tool', 'outputSchema').status).toBe('experimental');
@@ -882,6 +873,45 @@ describe('check:liveness — the counts (#7377)', () => {
     expect(output.split('\n').filter((l) => l.startsWith('✗')), output).toHaveLength(1);
   });
 
+  // Two changes that each move one count of ONE type, merged by git with no merge
+  // driver, which is what the merge queue does. A committed per-type number line
+  // was wrong or in conflict after exactly this merge.
+  it('is GREEN on two changes to one type merged by plain git, with both counts moved', () => {
+    const root = withCopy('merged', () => {});
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], {
+        encoding: 'utf8',
+      });
+    // The helper re-serializes the file, so the base is written by it too.
+    setStatus(root, 'object', 'label', 'live');
+    git('init', '-q', '-b', 'base');
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    const flip = (branch: string, prop: string) => {
+      git('checkout', '-q', '-b', branch, 'base');
+      setStatus(root, 'object', prop, 'dead');
+      git('commit', '-qam', branch);
+    };
+    const shipped = (prop: string) => readRow(LEDGERS, 'object', prop).status;
+    expect([shipped('label'), shipped('highlightFields')]).toEqual(['live', 'live']);
+    flip('one', 'label');
+    flip('two', 'highlightFields');
+    git('merge', '-q', '--no-edit', 'one');
+    expect(readRow(root, 'object', 'label').status).toBe('dead');
+    expect(readRow(root, 'object', 'highlightFields').status).toBe('dead');
+
+    const objectLine = (output: string) => {
+      const m = output.match(/^ {2}object +(\d+) classified \((.*)\)/m);
+      expect(m, output).not.toBeNull();
+      const dead = m![2].match(/\bdead (\d+)/);
+      return { classified: Number(m![1]), dead: dead ? Number(dead[1]) : 0 };
+    };
+    const before = objectLine(runGate().output);
+    const { status, output } = runGate(root);
+    expect(status, output).toBe(0);
+    expect(objectLine(output)).toEqual({ classified: before.classified, dead: before.dead + 2 });
+  });
+
   // The control for all of them, and the printed total is the sum of the per-type
   // lines above it.
   it('is green against a verbatim copy, and prints counts that add up', () => {
@@ -954,9 +984,8 @@ describe('check:liveness — the evidence summary line (#5623)', () => {
 // `SPEC_ONLY_SCHEMAS` types have no such backstop: they are governed BY the
 // override and by nothing else, so removing the entry un-governs the surface,
 // and for `manifest` that removal has a green two-step. Dropping `'manifest'`
-// from `GOVERNED` alone does go red — but on the README row and the count
-// artifact, and both of those are repairable by deleting the row and
-// regenerating. Do the three edits together and the gate is green over a
+// from `GOVERNED` alone does go red — but on the README row, and
+// that is repairable by deleting the row. Do the two edits together and the gate is green over a
 // ~24-key authoring surface nothing asks about again — which is precisely the
 // state this type was seeded out of (#10728), and the state in which its
 // `loading` block accumulated ten inert keys, one of them `sandboxing`, before
@@ -988,10 +1017,9 @@ describe('check:liveness — the manifest is inside the governed universe (#1072
 
 // A ledger `status` was free text: any truthy string was classified and counted,
 // then dropped by `foldStateCounts`, which reads four names and nothing else. The
-// gate stayed GREEN over an understated total, because the count artifact computes
-// its `classified` column as the sum of those four columns and the freshness leg
-// compares it against a re-render of the same fold — every reconciliation in the
-// gate comparing that number against itself.
+// gate stayed GREEN over an understated total, because the gate took
+// its total as the sum of those four columns and every reconciliation compared that
+// number against itself.
 //
 // Measured across all 31 ledgers on the commit that switched this on: live 819,
 // planned 10, dead 80, experimental 5 — 914 classified, no fifth value. So the
@@ -1038,7 +1066,7 @@ describe('check:liveness — an unrecognized ledger `status` (#13083)', () => {
   });
 
   // DISPOSITION 2, through the real gate. The walk counted the row; the four
-  // columns did not; the artifact would have published the smaller number. This
+  // columns did not; the total would have been the smaller number. This
   // is the leg that fires even if the vocabulary itself grows — see
   // readme-table.test.ts for that case, which no ledger typo can produce.
   it('FAILS the totals arithmetic, because the fold cannot name that bucket', () => {
@@ -1046,17 +1074,17 @@ describe('check:liveness — an unrecognized ledger `status` (#13083)', () => {
     expect(status, output).toBe(1);
     expect(output).toContain("do not add up to the walk's own count");
     expect(output).toContain('1 in `planed`');
-    expect(output).toContain('is not the repair');
+    expect(output).toContain('Never add the misspelling to STATUS_COLUMNS');
   });
 
   // The two are not one check reported twice: disposition 1 is the only one that
-  // can say WHICH row, and disposition 2 is the only one that reads a number the
-  // artifact actually publishes. A repair that satisfied one and not the other
+  // can say WHICH row, and disposition 2 is the only one that reads the
+  // number the gate prints. A repair that satisfied one and not the other
   // would leave the class open, so the split is pinned rather than assumed.
   it('reports the two failures separately — one names the row, one names the number', () => {
     const { output } = runGate(typodRoot('d1-d2-separate'));
     const rowLine = output.split('\n').find((l) => l.includes('field/useGrouping → "planed"'));
-    const sumLine = output.split('\n').find((l) => l.includes("publishes") && l.includes('the walk counted'));
+    const sumLine = output.split('\n').find((l) => l.includes('add up to') && l.includes('the walk counted'));
     expect(rowLine, output).toBeTruthy();
     expect(sumLine, output).toBeTruthy();
     // The arithmetic is per TYPE — it cannot name the property, which is exactly
@@ -1556,13 +1584,11 @@ describe('check:liveness — a tombstoned key may not be graded `live` (#19062)'
 
   // …and "one value apart" is a claim about bytes, so it is checked as one
   // rather than asserted in prose. Everything outside the carrier's own status
-  // and the arithmetic the count artifact requires must be identical.
+  // must be identical.
   it('builds the red and green samples one value apart, and nothing else', () => {
     const red = sampleWith('apart-live', 'live');
     const green = sampleWith('apart-dead', 'dead');
 
-    // Recursive: the counts are a directory of shards now (#20361), and a
-    // top-level listing would read that directory as a file.
     const differing = (readdirSync(green, { recursive: true }) as string[])
       .filter((f) => statSync(path.join(green, f)).isFile())
       .filter((f) => readFileSync(path.join(green, f), 'utf8') !== readFileSync(path.join(red, f), 'utf8'));

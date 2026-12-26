@@ -288,20 +288,20 @@ describe('check:generated --fix rebuilds what it writes from (#19086)', () => {
 
   it('--fix re-runs each gate it wrote for, and reds when the write did not satisfy it', () => {
     const src: SrcModel = { entries: { root: { own: ['defineStack'], chunks: [] } }, chunks: {} };
-    // `check:liveness` is the live shape: its generator repairs the arithmetic
-    // half only, and the other half is a ledger edit no `gen:` can make.
+    // `check:strictness-ledger` is the live shape: its generator confirms the counts
+    // only, and a missing row in the ledger is an edit no `gen:` can make.
     const w = makeWorld({
       src,
-      failing: new Set(['check:liveness']),
-      unfixable: new Set(['check:liveness']),
+      failing: new Set(['check:strictness-ledger']),
+      unfixable: new Set(['check:strictness-ledger']),
     });
 
     const code = checkGenerated(['--fix'], SCRIPTS, w.io);
 
-    const genAt = w.calls.indexOf('gen:liveness-counts');
+    const genAt = w.calls.indexOf('gen:strictness-ledger');
     expect(genAt).toBeGreaterThan(-1);
     // The gate is asked AGAIN, after the write — the write is not its own witness.
-    expect(w.calls.slice(genAt + 1)).toContain('check:liveness');
+    expect(w.calls.slice(genAt + 1)).toContain('check:strictness-ledger');
     expect(w.out.join('\n')).toContain('a write is not its own witness');
     expect(code).toBe(1);
     rmSync(w.root, { recursive: true, force: true });

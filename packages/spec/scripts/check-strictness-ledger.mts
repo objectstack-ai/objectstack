@@ -94,7 +94,8 @@ const { parsed, model, problems, ledgerText } = loadLedger(REPO, SRC);
 
 if (LIST) {
   for (const t of model.triaged) {
-    console.log(`${t.dir}/ — ${t.sites} sites, ${t.strip} strip`);
+    const posture = Object.entries(t.posture).map(([p, n]) => `${p} ${n}`).join(' · ');
+    console.log(`${t.dir}/ — ${t.sites} sites: ${posture}`);
     for (const f of t.files) console.log(`  ${f.file}  sites=${f.sites} strip=${f.strip}`);
     for (const b of BUCKETS) if (t.buckets[b]) console.log(`  bucket ${b} = ${t.buckets[b]}`);
   }

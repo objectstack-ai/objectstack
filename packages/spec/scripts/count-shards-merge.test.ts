@@ -221,16 +221,25 @@ describe('two changes that each add a schema under one directory, no merge drive
     repo.must('checkout', '-qf', '--detach', second.commit);
     const queued = repo.check(event(repo, 'merge_group', { merge_group: { base_sha: first.commit } }));
     expect(queued.status, queued.output).toBe(0);
-    // One group that lands both is measured from below both.
-    const both = repo.check();
-    expect(both.status, both.output).toBe(0);
+  });
+
+  it('passes on one queue group that lands both, measured from below both', () => {
+    repo.author('a', pairs[0].a);
+    repo.author('b', pairs[0].b);
+    const { commit } = repo.land(repo.land('base', 'a').commit, 'b');
+    repo.must('checkout', '-qf', '--detach', commit);
+    const r = repo.check(event(repo, 'merge_group', { merge_group: { base_sha: repo.must('rev-parse', 'base') } }));
+    expect(r.status, r.output).toBe(0);
   });
 
   // THE LIT CONTROL. A pair that edits one line of one source file is a real
   // conflict, so a clean result above is not a harness that cannot see one.
   it('two edits of the same source line still conflict, on that file and nowhere else', () => {
-    repo.author('a', { [API_IMPORT]: module_('ImportX') });
-    repo.author('b', { [API_IMPORT]: module_('ImportY') });
+    for (const [branch, name] of [['a', 'ImportX'], ['b', 'ImportY']]) {
+      repo.must('checkout', '-qf', '-B', branch, 'base');
+      repo.write(API_IMPORT, module_(name));
+      repo.commit(branch);
+    }
     expect(repo.land('a', 'b').conflicted).toEqual([API_IMPORT]);
   });
 });
