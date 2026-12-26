@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { createClient, type Client, type InStatement, type ResultSet } from '@libsql/client';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RemoteUnitPlaces } from './remote-unit-places.js';
-import { MAX_ASKED_BEHIND, MAX_IN_VAIN, MAX_KEPT_ROWS, SCHEMA_QUESTION, UnitReads } from './remote-unit-reads.js';
+import { MAX_ASKED_BEHIND, MAX_IN_VAIN, MAX_KEPT_ROWS, MAX_ROWS_BEHIND, SCHEMA_QUESTION, UnitReads } from './remote-unit-reads.js';
 import { isUnitStep, RemoteUnit, type ShortTransaction, type ShortTransactionOptions, type ShortTransactionReading } from './remote-unit.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'turso-32500-reads-'));
@@ -259,7 +259,7 @@ describe('[#45880] a read whose answer a write changes', () => {
     expect(answers[1]!.rows.map((row) => ({ ...row }))).toEqual([{ id: 'q' }]);
   });
 
-  it('is left with its write when it was sent along with one', async () => {
+  it('is not asked again when its caller sent it together with a write', async () => {
     await unit.batch(unit.handle, [{ sql: SET, args: [4, 'q'] }, { sql: QUOTE, args: ['q'] }]);
     await run(SET, [5, 'q']);
     expect(sent[sent.length - 1]).toEqual([SET]);
@@ -285,21 +285,56 @@ describe('[#45880] a read whose answer a write changes', () => {
     expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: 0 }]);
   });
 
-  it('is asked again a few times only while nobody wants its answer', async () => {
-    await run(QUOTE, ['q']);
-    for (let n = 0; n < MAX_IN_VAIN; n += 1) await run(SET, [n, 'q']);
-    expect(sent[sent.length - 1]).toEqual([SET, QUOTE]);
-    await run(QUOTE, ['q']);
-    for (let n = 0; n <= MAX_IN_VAIN; n += 1) await run(SET, [n, 'q']);
-    expect(sent.slice(-2)).toEqual([[SET, QUOTE], [SET]]);
-    expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: MAX_IN_VAIN }]);
+  it('inside a part that has just begun: undone and sent once more there, and counted twice', async () => {
+    const parsed = `SELECT json_extract(quote, '$.a') AS a FROM quote_line`;
+    await run(parsed);
+    await unit.handle.transaction(async (part) => {
+      await run(`INSERT INTO quote_line VALUES ('b', 'no json', 2)`, [], part);
+      expect(await rowsOf(run('SELECT id FROM quote_line', [], part))).toEqual([{ id: 'b' }]);
+    });
+    await unit.commit(unit.handle);
+    expect(await rowsOf(db.execute('SELECT id FROM quote_line'))).toEqual([{ id: 'b' }]);
+    expect(readings[0]!.requests).toBe(sent.length);
+    expect(sent).toHaveLength(5);
   });
 
-  it('is one of so many at most, the ones asked last', async () => {
-    for (let n = 0; n <= MAX_ASKED_BEHIND; n += 1) await run(`SELECT ${n} AS n FROM "quote" WHERE "id" = ?`, ['q']);
+  it('changes no place in the error of a refused request', async () => {
+    await run(QUOTE, ['q']);
+    await expect(unit.batch(unit.handle, [{ sql: SET, args: [1, 'q'] }, `INSERT INTO "quote" VALUES ('q', 1)`])).rejects.toMatchObject({ statementIndex: 1 });
+    expect(sent[1]).toHaveLength(3);
+  });
+
+  it('is asked again a few times only while nobody wants its answer', async () => {
+    const write = async (times: number) => {
+      sent.length = 0;
+      for (let n = 0; n < times; n += 1) await run(SET, [n, 'q']);
+      return sent.filter((request) => request.length === 2).length;
+    };
+    await run(QUOTE, ['q']);
+    expect(await write(10)).toBe(MAX_IN_VAIN.untried);
+    expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: 9 }]);
+    await run(QUOTE, ['q']);
+    expect(await write(12)).toBe(MAX_IN_VAIN.wanted);
+    expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: 11 }]);
+  });
+
+  it('is one of so many at most: the ones asked twice, then the ones asked last', async () => {
+    const numbered = (n: number) => `SELECT ${n} AS n FROM "quote" WHERE "id" = ?`;
+    for (const n of [0, 0, 1, 2]) await run(numbered(n), ['q']);
+    for (let n = 3; n <= MAX_ASKED_BEHIND; n += 1) await run(numbered(n), ['q']);
     await run(SET, [1, 'q']);
-    expect(sent[sent.length - 1]).toHaveLength(1 + MAX_ASKED_BEHIND);
-    expect(sent[sent.length - 1]![1]).toContain('SELECT 1 AS n');
+    const [, ...behind] = sent[sent.length - 1]!;
+    expect(behind).toHaveLength(MAX_ASKED_BEHIND);
+    expect(behind).toContain(numbered(0));
+    expect(behind).not.toContain(numbered(1));
+    expect(behind).toContain(numbered(2));
+  });
+
+  it('is left out when the answers together would be large', async () => {
+    await db.batch(Array.from({ length: 150 }, (_, n) => `INSERT INTO quote VALUES ('n${n}', 0)`));
+    for (const column of ['id', 'total', 'id AS a']) await run(`SELECT ${column} FROM "quote" WHERE id LIKE 'n%'`);
+    await run(SET, [1, 'q']);
+    expect(sent[sent.length - 1]).toHaveLength(1 + Math.floor(MAX_ROWS_BEHIND / 150));
   });
 
   it('is sent on its own where a write can reach any table', async () => {

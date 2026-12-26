@@ -44,8 +44,10 @@ export const MAX_KEPT_ROWS = 200;
 export const MAX_KEPT_ANSWERS = 1_000;
 /** How many reads one request asks again behind its writes. */
 export const MAX_ASKED_BEHIND = 24;
-/** A read that was asked again this many times, and whose answer nobody wanted, is not asked again. */
-export const MAX_IN_VAIN = 6;
+/** How many rows their last answers had together, at most. */
+export const MAX_ROWS_BEHIND = 400;
+/** How often a read is asked again while nobody wants its answer: before that has happened once, and since. */
+export const MAX_IN_VAIN = { untried: 3, wanted: 8 };
 
 const NOT_OF_THE_ROWS = /\b(?:random|randomblob|\w*uuid\w*|vector_top_k|changes|total_changes|last_insert_rowid|date|time|datetime|julianday|unixepoch|strftime|timediff)["`\]]?\s*\(|\b(?:current_(?:date|time|timestamp)|dbstat|pragma_\w+)\b/i;
 const COMMENT = /--|\/\*/;
@@ -57,14 +59,16 @@ interface Kept {
   /** The words of its statement, lower-case: every table it reads is among them. */
   readonly words: ReadonlySet<string>;
   readonly result: ResultSet;
-  /** The read itself, and how often it was asked again in vain. A read that was sent along with a write has none: it belongs to that write. */
+  /** The read itself. None when its caller sent it together with a write: it belongs to that write, as the read-back of a row does. */
   readonly again?: ReadBehind;
 }
 
 /** A read to ask again behind a write. */
 export interface ReadBehind {
   readonly statement: InStatement;
-  /** How often it was asked again since somebody last wanted its answer. */
+  /** Somebody has asked it a second time. */
+  wanted: boolean;
+  /** How often it was asked again since then, or since it was first asked. */
   inVain: number;
 }
 
@@ -89,30 +93,39 @@ export class UnitReads {
       if (!kept) return undefined;
       known.push(kept);
     }
-    for (const { again } of known) if (again) again.inVain = 0;
+    for (const { again } of known) if (again) Object.assign(again, { wanted: true, inVain: 0 });
     return known.map(({ result }) => copyOf(result));
   }
 
   /**
    * The reads whose answers the writes among `statements` will make the unit
-   * forget, to be asked in the same request behind them. Of more than
-   * {@link MAX_ASKED_BEHIND}, the ones answered last.
+   * forget, to be asked in the same request behind them. When there are more
+   * than one request takes, the ones somebody has asked twice go first, and
+   * then the ones answered last.
    */
   behind(statements: readonly InStatement[]): ReadBehind[] {
-    const forgotten = new Set(statements.filter((statement) => !isPlainRead(statement)).flatMap((write) => this.changedBy(textOf(write)) ?? []));
-    return [...this.kept]
-      .flatMap(([key, { again }]) => (again && again.inVain < MAX_IN_VAIN && forgotten.has(key) ? [again] : []))
-      .slice(-MAX_ASKED_BEHIND);
+    const written = new Set(statements.filter((statement) => !isPlainRead(statement)).map((write) => this.reach(textOf(write))));
+    const forgotten = new Set([...written].flatMap((table) => (table === undefined ? [] : this.naming(table))));
+    const chosen: ReadBehind[] = [];
+    let rows = 0;
+    for (const { again, result } of [...forgotten].reverse().map((key) => this.kept.get(key)!).sort((a, b) => Number(b.again?.wanted ?? false) - Number(a.again?.wanted ?? false))) {
+      if (!again || again.inVain >= (again.wanted ? MAX_IN_VAIN.wanted : MAX_IN_VAIN.untried)) continue;
+      if (chosen.length === MAX_ASKED_BEHIND || rows + result.rows.length > MAX_ROWS_BEHIND) continue;
+      rows += result.rows.length;
+      chosen.push(again);
+    }
+    // Asked in the order they were answered in, so the order among them stays.
+    return chosen.reverse();
   }
 
   /** Take in what a request did, in the order its statements ran, and the answers to the reads {@link behind} it. */
   took(statements: readonly InStatement[], results: readonly ResultSet[], behind: readonly ReadBehind[] = []): void {
     const readsOnly = statements.every(isPlainRead);
     statements.forEach((statement, at) => {
-      if (isPlainRead(statement)) this.keep(statement, results[at]!, readsOnly ? { statement, inVain: 0 } : undefined);
+      if (isPlainRead(statement)) this.keep(statement, results[at]!, readsOnly ? { statement, wanted: false, inVain: 0 } : undefined);
       else this.wrote(textOf(statement));
     });
-    behind.forEach(({ statement, inVain }, at) => this.keep(statement, results[statements.length + at]!, { statement, inVain: inVain + 1 }));
+    behind.forEach((read, at) => this.keep(read.statement, results[statements.length + at]!, { ...read, inVain: read.inVain + 1 }));
   }
 
   forgetAll(): void {
@@ -142,15 +155,18 @@ export class UnitReads {
 
   private wrote(text: string): void {
     if (!writtenTable(text) && CHANGES_THE_SCHEMA.test(text)) this.writesStayInTheirTable = false;
-    const changed = this.changedBy(text);
-    if (!changed) return this.forgetAll();
-    for (const key of changed) this.kept.delete(key);
+    const table = this.reach(text);
+    if (table === undefined) return this.forgetAll();
+    for (const key of this.naming(table)) this.kept.delete(key);
   }
 
-  /** The answers that a write can change, or `undefined` when it can change any. */
-  private changedBy(text: string): string[] | undefined {
-    const table = writtenTable(text);
-    if (!table || COMMENT.test(text) || !this.writesStayInTheirTable) return undefined;
+  /** The one table a write can change, or `undefined` when it can change any. */
+  private reach(text: string): string | undefined {
+    return COMMENT.test(text) || !this.writesStayInTheirTable ? undefined : writtenTable(text);
+  }
+
+  /** The answers whose statement names `table`. */
+  private naming(table: string): string[] {
     const name = wordsOf(table);
     return [...this.kept].filter(([, { words }]) => name.every((word) => words.has(word))).map(([key]) => key);
   }
