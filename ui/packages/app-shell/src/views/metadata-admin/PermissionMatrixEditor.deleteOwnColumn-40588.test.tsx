@@ -94,7 +94,7 @@ function row(objectName: string) {
 }
 
 const BOX = 'crm_case Delete records they own';
-const COVERED = `${BOX} (Included in Delete)`;
+const COVERED = `${BOX} (Greyed tick: already covered by Delete.)`;
 const OWN = { allowRead: true, allowDeleteOwn: true, allowRestoreOwnDeleted: true };
 
 describe('the "delete their own" column (objectstack#40588)', () => {
@@ -119,7 +119,7 @@ describe('the "delete their own" column (objectstack#40588)', () => {
     const covered = screen.getByLabelText(COVERED);
     expect(covered.getAttribute('data-state')).toBe('checked');
     expect(covered).toBeDisabled();
-    expect(covered.parentElement?.getAttribute('title')).toBe('Included in Delete');
+    expect(covered.parentElement?.getAttribute('title')).toBe('Greyed tick: already covered by Delete.');
     expect((await save(server)).objects.crm_case).toEqual({ ...OWN, allowDelete: true });
   });
 
