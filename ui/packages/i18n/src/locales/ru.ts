@@ -292,6 +292,7 @@ const ru = {
       notLoaded: "Позиции этой записи не загружены.",
       loadFailed: "Не удалось загрузить позиции",
       saveFailed: "Не удалось сохранить позиции",
+      totalNotSaved: "Позиции сохранены, но итог обновить не удалось",
       untouchedNotSaved: "{{count}} пустая строка не сохранена",
       untouchedNotSaved_one: "{{count}} пустая строка не сохранена",
       untouchedNotSaved_few: "{{count}} пустые строки не сохранены",

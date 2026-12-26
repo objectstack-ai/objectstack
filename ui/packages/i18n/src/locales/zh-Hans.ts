@@ -297,6 +297,7 @@ const zh = {
       notLoaded: '此记录的明细行尚未加载。',
       loadFailed: '明细行加载失败',
       saveFailed: '明细行保存失败',
+      totalNotSaved: '明细已保存，但合计未能更新',
       untouchedNotSaved: '{{count}} 行空白明细未保存',
       untouchedNotSaved_one: '{{count}} 行空白明细未保存',
       untouchedNotSaved_other: '{{count}} 行空白明细未保存',

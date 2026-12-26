@@ -297,6 +297,7 @@ const zhHant = {
       notLoaded: '此記錄的明細行尚未載入。',
       loadFailed: '明細行載入失敗',
       saveFailed: '明細行儲存失敗',
+      totalNotSaved: '明細已儲存，但合計未能更新',
       untouchedNotSaved: '{{count}} 行空白明細未儲存',
       untouchedNotSaved_one: '{{count}} 行空白明細未儲存',
       untouchedNotSaved_other: '{{count}} 行空白明細未儲存',
