@@ -1465,8 +1465,11 @@ function emptyCheckArm(field: FilterFieldStorageFacts | undefined) {
  *     array-only, so a member picked for an object value matches nothing.
  *
  * A CREDENTIAL field (`password`, `secret`, see {@link isFilterCredentialType})
- * takes the same two: the server withholds its value and answers any other
- * condition on it with `400 INVALID_FIELD` (objectstack#45129).
+ * takes the same two: the server withholds its value and answers a condition
+ * that compares it with `400 INVALID_FIELD` (objectstack#45129). It accepts the
+ * null checks too, and "is empty" covers them, so they are not offered. The
+ * offer is one for every host, also where nothing refuses a comparison (a
+ * sharing rule's criteria, a flow's guard).
  *
  * Decided from the same two field facts the server's faces read (the
  * engine's `declaredJsonStoredFields`: `STRUCTURED_JSON_TYPES` or

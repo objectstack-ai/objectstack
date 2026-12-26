@@ -2021,7 +2021,9 @@ type RefusedRelatedCondition =
   /** The server does not filter by the related field a condition through these reference fields names, as a formula field. */
   | { reason: 'field_not_filtered'; lookups: readonly string[] }
   /** The server does not check the list's own condition on this field, as on a formula field (objectstack#45129). */
-  | { reason: 'own_condition'; field: string };
+  | { reason: 'own_condition'; field: string }
+  /** The server refused a field the listed object has, and not (only) a condition on it: the general panel, without a retry. */
+  | { reason: 'own_use' };
 
 /** What the refused query asked for, to tell whose refusal it was. */
 interface RefusedListQuery {
@@ -2031,7 +2033,9 @@ interface RefusedListQuery {
   /**
    * What of the query's own a refusal of this field of the listed object may be
    * about: `condition` when the object has the field and the filter alone names
-   * it, `other` for any other use of it, `null` when the query does not use it.
+   * it, `other` for any other use of it, `null` when the query does not order,
+   * group, bound, search or filter by it. A field it only reads is `null`: a
+   * read is refused only for a field the object does not have.
    */
   ownUse: (field: string) => 'condition' | 'other' | null;
 }
@@ -4685,12 +4689,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       objectName: schema.objectName,
       related: () => relatedConditionPaths(sentFilter()).flatMap((path) => parseRelatedColumn(path, objectDef?.fields) ?? []),
       ownUse: (field) => {
-        // Not the columns: one is refused only for a field the object does not
-        // have, and no condition on such a field is sent.
+        // Not the columns, nor what a card or a block shows: one is refused only
+        // for a field the object does not have, and no condition on such a
+        // field is sent.
         const names = [
           ...serverSort.map((item) => item.field),
           ...collectGroupingFieldRefs(groupingConfig),
-          ...viewBindingFieldRefs(...activeViewBindingBlocks(currentView, schema)),
+          kanbanLaneField,
+          ...(calendarWindowed ? [calendarWindowStartField, calendarWindowEndField] : []),
           ...(searchTerm ? [...(searchFieldsSent ?? []), ...(objectDef?.searchableFields ?? [])] : []),
         ];
         if (names.includes(field)) return 'other';
@@ -4707,9 +4713,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     const isSearchRefusal = !related && !!searchTerm && (err as { code?: unknown } | null)?.code === 'INVALID_FIELD';
     setLoadErrorIsSearchRefusal(isSearchRefusal);
     // The search path above keeps its own panel; this read is for every
-    // other `INVALID_FIELD` (objectstack#31893).
-    setLoadErrorRefusedField(isSearchRefusal || related ? null : refusedQueryField(err));
-    setLoadErrorRelated(related);
+    // other `INVALID_FIELD` (objectstack#31893). Its sentence says that the
+    // object does not have the field, so a field the definition holds never
+    // takes it, and the same query would be refused again (objectstack#45129).
+    const refusedField = related ? null : refusedQueryField(err);
+    const ownFieldRefused = !!refusedField && !!objectDef?.fields?.[refusedField];
+    setLoadErrorRefusedField(isSearchRefusal || ownFieldRefused ? null : refusedField);
+    setLoadErrorRelated(ownFieldRefused ? { reason: 'own_use' } : related);
   };
 
   // Fetch data effect — supports schema.data (ViewDataSchema) provider modes
@@ -7912,11 +7922,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // objectstack#43834 — a refused related-record condition says which reference
   // field to narrow, by its label. The filter bar above stays usable. A field
   // that no condition of this list crosses (a deeper hop's), or one the reader
-  // is not offered, is not named: the general panel stands.
+  // is not offered, is not named: the general panel stands. The list's own
+  // field is always named, a hidden one too: the condition is on this list, and
+  // the definition served to this reader holds its label.
   const relatedRefusalCopy = (() => {
+    if (loadErrorRelated?.reason === 'own_use') return null;
     if (loadErrorRelated?.reason === 'own_condition') {
       const refused = loadErrorRelated.field;
-      const field = ownFilterFields.find((f) => f.value === refused)?.label ?? refused;
+      const field = candidateFields.find((f) => f.value === refused)?.label ?? refused;
       return { title: t('list.loadErrorRejectedTitle'), message: t('list.loadErrorConditionRefusedMessage', { field }) };
     }
     if (loadErrorRelated && 'lookups' in loadErrorRelated) {
@@ -9603,7 +9616,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               // a pure function of the object's metadata, the second a grant
               // only an administrator can give), so every retry re-fetches the
               // identical refusal (as it does for a refused related-record
-              // condition, objectstack#43834) — offering the button is the same wrong
+              // condition, objectstack#43834, and for any refused field the
+              // object has, objectstack#45129) — offering the button is the same wrong
               // advice as "check your connection", just spelled as a control.
               // A transient failure (network, 5xx) keeps it.
               <Button
