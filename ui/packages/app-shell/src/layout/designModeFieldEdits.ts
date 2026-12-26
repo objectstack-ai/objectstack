@@ -51,7 +51,7 @@ export function withFieldEdit(def: StoredBody, edit: ObjectFieldEdit): StoredBod
     // Left as a default, it would refuse every record created without the field.
     const gone = (value: unknown) => edit.options?.some((option) => option.withdrawn && option.value === value);
     const kept = [def.defaultValue].flat().filter((value) => !gone(value));
-    next = withKeys(next, { defaultValue: kept.length > 0 && Array.isArray(def.defaultValue) ? kept : kept[0] });
+    if (kept.length < [def.defaultValue].flat().length) next = withKeys(next, { defaultValue: kept.length > 0 ? kept : null });
   }
   if (edit.defaultValue !== undefined) {
     // The default has two spellings, and the option's own mark is the other one.
@@ -132,7 +132,7 @@ export function showTranslatedNames(i18n: ReturnType<typeof useObjectTranslation
 
 /**
  * Writes the names typed over a translation, one item per language, into the
- * package `target` answers. Sent before the object: written twice, a name is
+ * package `target` answers. Sent before the object's publish: written twice, a name is
  * the same, so a save the object's write fails can be sent again whole.
  */
 export async function saveFieldTranslations(

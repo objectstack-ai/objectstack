@@ -31,7 +31,7 @@
  * the server refuses discards the draft this save wrote. A landed publish
  * announces itself (`refreshed`), and the console reads the object again.
  * The publish is pinned, too, to the published row read when the change was
- * first staged (objectstack#39372, {@link readObjectPublishPin}): when another
+ * first staged, or its form opened (objectstack#39372, {@link readObjectPublishPin}): when another
  * admin published the object since, nothing goes live over theirs, and the
  * change fails with that reason and stays staged.
  *
@@ -394,13 +394,14 @@ export async function saveObjectChange(
  * sent with: the object's own row when the server lists its package
  * writable, else its extension in the customization pair the list names
  * (`If-None-Match: *` while no pair is listed: nothing is published there).
- * Read when the object's change is first staged. A read that fails, or a
+ * Read when the object's change is first staged, or before. A read that fails, or a
  * package the list does not name, pins nothing: the write judges those.
  */
 export async function readObjectPublishPin(
   objectName: string,
   packageId: string,
   doors: Pick<ObjectChangeSaveDoors, 'listPackages' | 'client'>,
+  failed: 'unpinned' | 'throws' = 'unpinned',
 ): Promise<DraftPin | null> {
   try {
     const manifests = await doors.listPackages();
@@ -411,7 +412,8 @@ export async function readObjectPublishPin(
     const pair = listedCustomizationPairOf(manifests as ReadonlyMap<string, ListedPackageSummary>, packageId);
     if (!pair) return { ifNoneMatch: '*' };
     return publishedPinAt(pinSchemas, await doors.client.layered(OBJECT_EXTENSION_TYPE, objectName, { packageId: pair }));
-  } catch {
+  } catch (err) {
+    if (failed === 'throws') throw err;
     return null;
   }
 }

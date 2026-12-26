@@ -91,7 +91,7 @@ function EditField({ target, field, close }: { target: NewFieldTarget; field: st
         void (async (): Promise<Read> => {
             try {
                 // Before the field: what somebody else publishes from here on refuses the save.
-                const published = await readObjectPublishPin(objectName, packageId, consoleObjectChangeDoors(client));
+                const published = await readObjectPublishPin(objectName, packageId, consoleObjectChangeDoors(client), 'throws');
                 const home = created
                     ? { own: true, def: created }
                     : await readFieldHome({ objectName, packageId, name: field }, client);

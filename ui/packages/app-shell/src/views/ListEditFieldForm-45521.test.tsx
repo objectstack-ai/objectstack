@@ -37,7 +37,7 @@ vi.mock('../layout/designModeMenuSave', async (importOriginal) => ({
 }));
 vi.mock('../layout/designModeObjectSave', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  readObjectPublishPin: async () => held.pin,
+  readObjectPublishPin: async () => (held.pin === 'failed' ? Promise.reject(new Error('offline')) : held.pin),
 }));
 const client = vi.hoisted(() => ({}));
 vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
@@ -99,7 +99,7 @@ const edits = () => seen.change?.fieldEdits?.edited;
 beforeEach(() => {
   seen.change = undefined;
   close.mockClear();
-  Object.assign(held, { refusal: null, home: RISK, failed: false, language: { locale: 'en', source: true } });
+  Object.assign(held, { refusal: null, home: RISK, pin: null, failed: false, language: { locale: 'en', source: true } });
   held.target = {
     objectName: 'account', packageId: 'app.crm', appSegment: 'crm',
     fields: { risk: { label: 'Risk' }, phone: { label: 'Phone' } },
@@ -236,6 +236,9 @@ describe('objectstack#45521 — what the form refuses, and says', () => {
     held.home = null;
     await refused('list.editField.otherPackage');
     held.failed = true;
+    await refused('list.editField.readFailed');
+    // A version that could not be read is a save nobody else's change would stop.
+    Object.assign(held, { failed: false, home: RISK, pin: 'failed' });
     await refused('list.editField.readFailed');
   });
 });

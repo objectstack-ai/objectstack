@@ -49,6 +49,7 @@ import {
   getRecordDisplayName,
   groupingLevelOf,
   isEmptyValue,
+  isOptionWithdrawn,
   resolveNameField,
   resolveAffordance,
   isDeadlineSettled,
@@ -1746,7 +1747,11 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     // field declares one (`lanesFromOptions`, objectstack#26612). The kind is
     // read off the RAW options by value, so the i18n hop cannot drop it.
     if (schema.groupBy && objectDef?.fields?.[schema.groupBy]?.options) {
-        const declared = objectDef.fields[schema.groupBy].options as Array<any>;
+        // An option removed from the field has a lane while a card is in it, and
+        // none after: the server refuses a card dropped there (objectstack#45521).
+        const lane = schema.groupBy;
+        const declared = (objectDef.fields[lane].options as Array<any>)
+          .filter((opt) => !isOptionWithdrawn(opt) || effectiveData.some((card: any) => card?.[lane] === opt.value));
         const rawOptions = declared.map((opt: any) => ({
             value: opt.value,
             label: opt.label,

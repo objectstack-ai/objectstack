@@ -807,14 +807,16 @@ list, marked "Not saved"; **Save** on the bar writes it, and only what changed.
 | of an app you can edit, or added by a customization | name, description, options and, for simple types, the default | the document that declares the field |
 | of an installed app | name, description and the names of its options | the app's customization (`fieldPatches`); an upgrade keeps it |
 
-- A name typed over a translation is stored for that language alone, and the form names the
-  language. So is one typed for an installed app's field in a language the deployment does not
-  write in. Any other name is the field's own. The description is the same in every language.
+- When the field, or any of its options, has a translation in your language, every name you type
+  is stored for that language alone, and the form names the language. So is a name typed for an
+  installed app's field in a language the deployment does not write in. Otherwise a name is the
+  field's own. The description is the same in every language.
 - Each option says how many records use it. One that is removed stays on the field under a
   `visibleWhen` that is never met: records that hold it keep its value, name and color, nobody
   can pick it, and it is no default. Editing a multiple choice of such a record drops it.
   Adding the option back under its name offers it again, under the condition it had.
-- When somebody else published the object after the form was opened, saving is refused.
+- When somebody else published the object after the form was opened, saving is refused. Names
+  stored for one language alone are not checked so: the later one stands.
 - A new default applies to records created from then on.
 - Header hover shows the field's description.
 

@@ -425,6 +425,7 @@ describe('objectstack#45521 — the fields changed on the object\'s list', () =>
     const gone = { options: [{ value: 'a', visibleWhen: { dialect: 'cel', source: "false && (record.country == 'cn')" } }] };
     expect(edited({ options: [{ value: 'a', visibleWhen: own }] }, true)).toEqual(gone);
     expect(edited(gone, false)).toEqual({ options: [{ value: 'a', visibleWhen: own }] });
+    expect(edited({ options: [{ value: 'a' }], defaultValue: [] }, true)).toHaveProperty('defaultValue', []);
     expect(withFieldEdit({ type: 'text', defaultValue: 'x' }, { shown: 'Note', own: true, defaultValue: null })).toEqual({ type: 'text' });
   });
 

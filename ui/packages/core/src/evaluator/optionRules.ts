@@ -201,7 +201,12 @@ export function isValueStillOffered(
 const conditionSource = (condition: unknown): unknown =>
   condition !== null && typeof condition === 'object' ? (condition as { source?: unknown }).source : condition;
 /** A withdrawn option's condition: `false`, with the one it had kept behind it. */
-const WITHDRAWN = /^\s*false\s*(?:&& \(([\s\S]*)\)\s*)?$/;
+const WITHDRAWN = /^\s*false\s*(?:&& \(([\s\S]*?)\n?\)\s*)?$/;
+/** `condition` with another source: what else was authored of it stays, less the tree parsed from the old one. */
+const withSource = (condition: unknown, source: string): { dialect: 'cel'; source: string } => {
+  const { ast: _parsed, ...authored } = (condition !== null && typeof condition === 'object' ? condition : {}) as Record<string, unknown>;
+  return { ...authored, dialect: 'cel', source };
+};
 
 /**
  * Whether `option` was removed from its field: its condition is `false`, or
@@ -218,13 +223,14 @@ export function isOptionWithdrawn(option: { readonly visibleWhen?: unknown } | n
 export function withdrawnOptionCondition(condition: unknown): { dialect: 'cel'; source: string } {
   const source = conditionSource(condition);
   if (typeof source !== 'string' || !source.trim()) return { dialect: 'cel', source: 'false' };
-  return { dialect: 'cel', source: WITHDRAWN.test(source) ? source : `false && (${source})` };
+  // A comment ends with its line, and would take the bracket with it.
+  return withSource(condition, WITHDRAWN.test(source) ? source : `false && (${source}${source.includes('//') ? '\n' : ''})`);
 }
 
 /** The condition an option {@link isOptionWithdrawn withdrawn} under `condition` had before; `null` when it had none. */
 export function offeredOptionCondition(condition: unknown): { dialect: 'cel'; source: string } | null {
   const own = WITHDRAWN.exec(String(conditionSource(condition)))?.[1];
-  return own ? { dialect: 'cel', source: own } : null;
+  return own ? withSource(condition, own) : null;
 }
 
 /**

@@ -155,6 +155,10 @@ describe('an option an administrator removed (objectstack#45521)', () => {
     expect(resolveVisibleOptions([{ label: 'Z', value: 'z', visibleWhen: kept }], { country: 'cn', a: true })).toEqual([]);
     expect(offeredOptionCondition(kept)).toEqual({ dialect: 'cel', source: own });
     expect(offeredOptionCondition(withdrawnOptionCondition(undefined))).toBeNull();
+    // One that ends in a comment, with what else was authored of it.
+    const noted = { dialect: 'cel', source: "record.country == 'cn' // home", meta: { rationale: 'Home market' } };
+    expect(resolveVisibleOptions([{ label: 'Z', value: 'z', visibleWhen: withdrawnOptionCondition(noted) }], { country: 'cn' })).toEqual([]);
+    expect(offeredOptionCondition(withdrawnOptionCondition(noted))).toEqual(noted);
   });
 
   it('stays the value of a record that holds it, listed or not; one its condition hides does not', () => {

@@ -8,8 +8,9 @@
  *
  * A name typed over a translation, even one that reads as the field does, is
  * that language's alone (objectstack#39470): its readers would otherwise keep
- * seeing the translation. So is one typed for an installed app's field in a
- * language the deployment does not write in. Any other is the field's own.
+ * seeing the translation. One name translated decides it for the field and all
+ * its options. So is one typed for an installed app's field in a language the
+ * deployment does not write in. Any other is the field's own.
  */
 
 import { isOptionWithdrawn } from '@object-ui/core';
