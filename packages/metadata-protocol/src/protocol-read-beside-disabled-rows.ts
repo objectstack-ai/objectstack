@@ -77,8 +77,9 @@ function bodyOf(row: { metadata?: unknown }): unknown {
  * The packages `rows` make a holder of the name: each package a row is bound
  * to, less a customization pair of another holder (its rows are that
  * holder's, #32354) and, among the enabled ones, a row the reads decline.
+ * `pairs`: the customization pairs set aside, which the registry may count.
  */
-function rowHoldersOf(host: DisabledRowsHost, type: string, name: string, rows: readonly ActiveRow[]): { enabled: string[]; disabled: string[] } {
+function rowHoldersOf(host: DisabledRowsHost, type: string, name: string, rows: readonly ActiveRow[]): { enabled: string[]; disabled: string[]; pairs: string[] } {
     const registry: any = host.engine?.registry;
     const off = (id: string): boolean => registry.isPackageDisabled(id) === true;
     const bound = rows.filter(isPackageBoundRow);
@@ -89,6 +90,7 @@ function rowHoldersOf(host: DisabledRowsHost, type: string, name: string, rows: 
     const installed = installedManifestsOfEngine(host.engine);
     const holding = bound.filter((row) => !known.some((id) => id !== row.package_id && pairsOf(id, installed).includes(String(row.package_id))));
     return {
+        pairs: bound.filter((row) => !holding.includes(row)).map((row) => String(row.package_id)),
         enabled: [...new Set(holding.filter((row) => !off(String(row.package_id)) && !host.declinesStoredRow(type, name, row)).map((row) => String(row.package_id)))],
         disabled: [...new Set(holding.filter((row) => off(String(row.package_id))).map((row) => String(row.package_id)))],
     };
@@ -126,7 +128,8 @@ export async function enabledRowHolderBesideDisabled(
         return body !== undefined && actionRowsBindingObjectOf(body, rows.filter(isPackageBoundRow)).length === 0
             && actionKeyHoldersOf(registry, name, body).length === 0;
     })) return undefined;
-    const enabled = new Set([...holders.enabled, ...(isAction ? registry.packageScopedHoldersOf(type, name, null) ?? [] : [])]);
+    const registered: readonly string[] = isAction ? registry.packageScopedHoldersOf(type, name, null) ?? [] : [];
+    const enabled = new Set([...holders.enabled, ...registered.filter((id) => !holders.pairs.includes(id))]);
     return enabled.size === 1 ? [...enabled][0] : undefined;
 }
 
@@ -165,10 +168,12 @@ export async function disabledRowHolderOf(
  * that stores the object beside it is disabled. An object whose registered
  * name is a disabled package's never reaches this, it is refused
  * `404 OBJECT_PACKAGE_DISABLED` first, so the registry holds the object as the
- * environment's, as the list shows it.
+ * environment's, as the list shows it. Nor is an object a package ships in
+ * code the environment's; the name rules refuse that arrangement today, so no
+ * test reaches the check.
  */
 export async function servesEnvironmentObjectBesideDisabledRow(host: DisabledRowsHost, name: string): Promise<boolean> {
-    if (!anyPackageDisabled(host.engine?.registry)) return false;
+    if (!anyPackageDisabled(host.engine?.registry) || shippingPackageIds(host.shippedArtifactsOf('object', name)).size > 0) return false;
     const rows = (await activeRowsAt(host, 'object', name, undefined)).filter((row) => !host.declinesStoredRow('object', name, row));
     const bound = rows.filter(isPackageBoundRow);
     const registry: any = host.engine?.registry;

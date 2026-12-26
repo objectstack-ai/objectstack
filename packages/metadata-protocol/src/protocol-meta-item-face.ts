@@ -1142,7 +1142,8 @@ export async function withheldByDisable(
     // ({@link withheldUnlessHeldByRow}).
     // [#44343] …and so does one beside the stored rows of disabled packages
     // alone, however many ({@link disabledRowHolderOf}). A draft is judged
-    // by its own address.
+    // by its own address, the one a preview answers (`_draft`) included: the
+    // preview shows the draft the strict draft read shows.
     const prereadRows = activeRows !== undefined && activeRows.type === request.type && activeRows.name === request.name
         ? activeRows.rows : undefined;
     const withheldHolder = request.type === 'object' || request.type === 'package'
@@ -1157,7 +1158,9 @@ export async function withheldByDisable(
             ?? (request.packageId || item == null
                 ? undefined
                 : await packagelessRowWithheld(host, request.type, request.name, item, prereadRows)
-                    ?? (request.state === 'draft' ? undefined : await disabledRowHolderOf(host, request, item, prereadRows)));
+                    ?? (request.state === 'draft' || (item as { _draft?: unknown })._draft === true
+                        ? undefined
+                        : await disabledRowHolderOf(host, request, item, prereadRows)));
     if (withheldHolder !== undefined) return { holder: withheldHolder };
     if (request.type === 'package' || (request.type === 'object' && request.state !== 'draft')) return undefined;
     return withheldAction || isItemOfDisabledPackage(host.engine?.registry, item) ? { holder: undefined } : undefined;

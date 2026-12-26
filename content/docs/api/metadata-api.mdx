@@ -336,14 +336,22 @@ requests it covers:
   disabled package does not bring its item back. A row stored under no package
   at such a name is that package's customization and is hidden with it, however
   many disabled packages hold the name, as is a draft stored under no package.
-  Beside a disabled package's stored row, the by-name read answers the item the
-  type's list shows, whichever row was loaded first: the one enabled package's
-  item where one enabled package holds the name. An `object` the environment
-  itself defines, and an `action` of the environment's own on an object no
-  package's action of that name uses, stay the environment's item. Where two or
-  more packages store a row of the name and no enabled one ships it in code, a
-  delete that names no package removes no row stored under no package that this
-  read does not serve.
+  Where a disabled package stores a row of the name, the by-name read does not
+  depend on which row was loaded first in these cases, and answers as the type's
+  list does: one enabled package holds the name too (its item, and its draft on
+  a draft read or a preview), or no enabled package does (no item). An `object`
+  the environment itself defines, and an `action` of the environment's own on an
+  object no package's action of that name uses, stay the environment's item.
+  Where two or more enabled packages store the name, a paired `.custom` package
+  counted, the read can still depend on which row was loaded first.
+
+  A delete that names no package removes no row stored under no package that
+  this read does not serve, where two or more packages store a row of the name
+  and no enabled one ships it in code. To remove such a row, first delete each
+  package's row by naming that package, then send the delete again; enabling the
+  packages is not enough. The environment's own `object` is an exception: the
+  read serves it, but while only disabled packages store the name beside it, a
+  delete that names no package is refused `409 RESOURCE_CONFLICT` too.
 - **Saves and other writes that name no package.** A save, draft save, draft
   discard, per-item publish, rollback or delete is refused `409
   RESOURCE_CONFLICT`, and changes nothing, where it would reach a disabled

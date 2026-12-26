@@ -24,4 +24,4 @@ FROM a delete that names no package TO one of these:
 
 A package that is not installed is not a disabled one: a row left under its id is still removed by a delete that names no package.
 
-Unchanged: a delete whose target is a row bound to no package, of a name no disabled package holds, or an enabled package holds too, except where the changeset `44343-read-beside-disabled-package-rows` refuses it; a delete of an enabled package's row; discarding a draft; uninstalling a package. The description of `packageId` on `DeleteMetaItemRequestSchema` states the rule.
+Unchanged, except for the deletes and draft discards the changeset `44343-read-beside-disabled-package-rows` refuses: a delete whose target is a row bound to no package, of a name no disabled package holds or an enabled package holds too; a delete of an enabled package's row; discarding a draft; uninstalling a package. The description of `packageId` on `DeleteMetaItemRequestSchema` states the rule.

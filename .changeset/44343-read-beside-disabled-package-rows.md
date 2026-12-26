@@ -2,14 +2,14 @@
 '@objectstack/metadata-protocol': patch
 ---
 
-fix(metadata-protocol)!: the by-name read beside a disabled package's stored row answers what the list answers, whichever row was loaded first
+fix(metadata-protocol)!: beside a disabled package's stored row, the by-name read no longer depends on load order where at most one enabled package holds the name
 
 Clause-②: no (narrowing)
 Metadata-protocol: none
 
-<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the answer of by-name reads naming no package, and of the delete that acts on the row they serve, where a disabled package's stored row holds the name, and they have no rewritten form -->
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the answer of by-name reads naming no package, and of the delete and the draft discard that act on what they serve, where a disabled package's stored row holds the name, and they have no rewritten form -->
 
-**BREAKING** for a by-name read that names no package, its `/layers` view and `_env`, and for the delete that names no package, where a disabled package holds the name through a stored row. No switch restores the old behaviour. Lists and saves are unchanged.
+**BREAKING** for a by-name read that names no package, its `/layers` view and `_env`, for the draft read and the preview, and for the delete and the draft discard that name no package, where a disabled package holds the name through a stored row. No switch restores the old behaviour. Lists are unchanged.
 
 The list already left a disabled package's items out. The by-name read could answer something else, depending on which stored row was loaded first:
 
@@ -23,6 +23,12 @@ A delete that names no package follows, and removes nothing where it now answers
 - A row stored under no package that the read no longer serves (the first three cases, except an `action` the enabled package ships in code). It already answered so when that row was not loaded first.
 - The environment's own `object`, loaded first, while two or more disabled packages also store the name and no enabled one does. Beside one disabled package it was refused already.
 
-Enable the package, then send the delete again, or name the package whose row it should remove.
+To remove the row stored under no package, first delete each package's row by naming that package (`?package=`, which works while the package is disabled), then send the delete again. Enabling the packages is not enough: the delete then answers `409` naming them, or removes the package's row where only one package stores the name. To remove one package's row, name that package.
 
-Unchanged: the delete naming no package of an `action` an enabled package ships in code (`403 NOT_OVERRIDABLE`); every read and list while no package is disabled; a read that names its package; a read of a name two or more enabled packages hold; an object whose name belongs to a disabled package (`404 OBJECT_PACKAGE_DISABLED`); and the stored rows, which are served again once their package is enabled.
+Three more requests that name no package follow the read, where one enabled package holds the name through a stored row, or ships the `action` in code, beside a disabled package's stored row:
+
+- **The draft read (`?state=draft`) and the preview (`?preview=draft`)** show the enabled package's draft. FROM the draft stored under no package, no draft for an `action` it ships in code, or `409 RESOURCE_CONFLICT` where the disabled package's paired `.custom` package stores a draft too. With no draft of the enabled package, the `.custom` package's draft is no longer shown: TO `404 NO_DRAFT`, and the published item in the preview. A draft stored under no package is still shown where the enabled package has none, except for an `action` it ships in code (`404 NO_DRAFT`, as `app` and `page` answer).
+- **The draft discard** no longer removes a draft stored under no package while the enabled package has a draft too. FROM removing it, TO `409 RESOURCE_CONFLICT`. Discard the enabled package's draft first by naming that package, then send the discard again.
+- **The save** writes the enabled package's row where a paired `.custom` package of either one stores a row too. FROM `409 RESOURCE_CONFLICT`, TO that save, and no other row changes. A `position` or a `capability` is refused `422 NAMESPACE_CONFLICT` instead, as it is with no `.custom` row.
+
+Unchanged: the delete naming no package of an `action` an enabled package ships in code (`403 NOT_OVERRIDABLE`); every read and list while no package is disabled; a read that names its package; a read of a name two or more enabled packages hold, a paired `.custom` package counted, except as listed above: it can still depend on load order; an object whose name belongs to a disabled package (`404 OBJECT_PACKAGE_DISABLED`); and the stored rows, which are served again once their package is enabled.
