@@ -471,17 +471,26 @@ describe('[#43328] the per-item publish naming no package never promotes a draft
         if (how === 'registered') d.engine.registry.registerItem(type, BODIES[type]('registered'), 'name', ON);
         return d;
     };
-    it.each(['dashboard', 'app'])('%s, registered by an enabled package, a package-unbound draft beside the disabled package\'s own published row and draft: published into no package, and the disabled package\'s two stay', async (type) => {
+    it('dashboard, registered by an enabled package, a package-unbound draft beside the disabled package\'s own published row and draft: published into no package, and the disabled package\'s two stay', async () => {
         const hidden: Seed[] = [['liveOff', 'active', OFF], HIDDEN];
         for (const seeds of [hidden.slice(0, 1), hidden.slice(1), hidden]) {
-            const d = await beside(type, 'registered', [...seeds, own]);
+            const d = await beside('dashboard', 'registered', [...seeds, own]);
             expect((await d.readDraft()).item).toMatchObject({ label: 'mine' });
             await d.publish();
             expect(d.stored()).toEqual(['active:mine@null', ...seeds.map(([label, state]) => `${state}:${label}@${OFF}`)].sort());
         }
-        const enabled = await beside(type, 'registered', [['liveOff', 'active', OFF], own]);
+        const enabled = await beside('dashboard', 'registered', [['liveOff', 'active', OFF], own]);
         enabled.engine.registry.enablePackage(OFF);
         expect(await refused(() => enabled.publish())).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+    });
+
+    it('app, the same: refused as without the disabled package, and nothing promoted', async () => {
+        for (const seeds of [[own], [['liveOff', 'active', OFF], HIDDEN, own]] as Seed[][]) {
+            const d = await beside('app', 'registered', seeds);
+            const before = d.stored();
+            expect(await refused(() => d.publish())).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
+            expect(d.stored()).toEqual(before);
+        }
     });
 
     it.each(['dashboard', 'app', 'page'])('%s shipped by a read-only package: the closed package-less publish answers first, nothing promoted', async (type) => {
