@@ -19,7 +19,12 @@
 //   1. a job J concluded `failure` in the group of pull request N;
 //   2. J concluded `success` in the group N was built on;
 //   3. J concluded `failure`, with the same first error, in a group stacked on N;
-//   4. N is not at the front of the queue, where GitHub removes it itself.
+//   4. N is not at the front of the queue. What happens there is GitHub's.
+//
+// J need not be a required check, nor feed one. When it does, GitHub removes N at
+// the front, and this only does it sooner. When it does not (`Spec property
+// liveness` is one), GitHub never counts that red and would merge N with it: the
+// removal is then a stop GitHub does not make.
 //
 // The queue is read from its branches, `gh-readonly-queue/<base>/pr-N-<sha>`: the
 // sha is the head of the group ahead. A group whose sha is no live group's head is
@@ -32,6 +37,24 @@
 //   - J failed in a live group that does not hold N's change.
 //
 // Either means that J does not follow N, so nobody is removed.
+//
+// ## A failure may change shard
+//
+// `Test Core (3/14)` does not run the same tests in every group: a pull request
+// that adds a test file can move other tests to other shards. The guilty change
+// then fails in one shard, and the next pull request seems to break another. So a
+// sharded job is compared by its first error too, never by its name alone:
+//
+//   - Every other shard of J in the group ahead has passed or failed. Without its
+//     result, nobody knows that the test passed there.
+//   - No job that failed in a live group without N's change failed on N's first
+//     error. Each red there is read, whatever its name. One whose log cannot be
+//     read, and another shard of J ahead that names nothing, also remove nobody.
+//   - J passed in a group stacked on N, but another shard of J failed there on N's
+//     first error: the test moved, so that pass clears nobody. In the same way
+//     another shard of J may be the failure of condition 3.
+//
+// These logs are read only when such a red exists and the rest is already proven.
 //
 // ## The first error is a NAME, never raw log text
 //
@@ -75,7 +98,11 @@ const PER_PAGE = 100;
 /** Mates whose log is read before condition 3 counts as not met. */
 const MAX_MATES = 3;
 const MAX_PAGES = 30;
-/** The share of the token's hourly requests a look leaves to the other workflows, which spend the same allowance. */
+/**
+ * The share of the token's hourly requests a look leaves to the other workflows,
+ * which spend the same allowance: 15,000 for this repository, as the daily run of
+ * `stale.yml` prints it.
+ */
 const REQUESTS_KEPT = 0.25;
 
 // ── The first error ────────────────────────────────────────────────────────
@@ -96,6 +123,7 @@ const TASK_PREFIX = /^@?[\w./-]+(?::|#)[\w:-]+: /;
 const TEST_FAIL = /(?:^|\s)FAIL\s+(?:\S+\s+)??((?:[\w.@-]+\/)*[\w.@-]+\.(?:test|spec)\.[cm]?[jt]sx?(?:\s+>\s.*)?)$/;
 const REASON = /(?:Test|Hook|Teardown) timed out in \d+|(?:^|\s)\w*Error: /;
 const REASON_WINDOW = 12;
+const UNREAD = 'its log could not be read';
 const TS_ERROR = /(?:^|\s|\])((?:[\w.@()[\]-]+\/)*[\w.@-]+\.[cm]?tsx?)(?:\(\d+,\d+\)|:\d+:\d+)(?::| -) error (TS\d+)/;
 const LINT_FILE = /^(\/\S+\.[cm]?[jt]sx?)$/;
 const LINT_ERROR = /^(?:##\[error\])?\s*\d+:\d+\s+error\s+.*?\s(@?[\w-]+(?:\/[\w-]+)*)$/;
@@ -105,8 +133,9 @@ const CHECKOUT_ROOT = /^\/home\/runner\/work\/[^/]+\/[^/]+\//;
 
 /**
  * What first failed in one job, as a name two groups can be compared on:
- * `{ key }`, or `{ why }` when the job proves nothing. `job` is one answer of the
- * jobs API, `log` its text. Pure.
+ * `{ key }`, or `{ why }` when the job proves nothing. A failing test comes with
+ * `also`, the tests that failed after it. `job` is one answer of the jobs API,
+ * `log` its text. Pure.
  */
 export function firstError(job, log) {
   if (job?.conclusion !== 'failure') return { why: `the job concluded ${job?.conclusion ?? 'nothing'}` };
@@ -114,7 +143,7 @@ export function firstError(job, log) {
   if (failed.length === 0) return { why: 'no step of the job failed' };
   if (failed.every((name) => VERDICT_STEP.test(name))) return { why: 'the job only repeats the red of other jobs' };
   if (SETUP_STEP.test(failed[0])) return { why: `the setup step "${failed[0]}" failed` };
-  if (typeof log !== 'string') return { why: 'its log could not be read' };
+  if (typeof log !== 'string') return { why: UNREAD };
 
   const lines = log.split('\n').map((l) => l.replace(/\r/g, '').replace(/^\S+Z /, '').replace(ANSI, '').replace(TASK_PREFIX, ''));
   const machine = lines.find((l) => MACHINE.test(l));
@@ -132,7 +161,8 @@ export function firstError(job, log) {
       const reason = lines.slice(i + 1, i + 1 + REASON_WINDOW).find((l) => REASON.test(l)) ?? '';
       if (TIMED_OUT.test(reason)) return { why: 'the first failing test timed out' };
       // A test run prints whatever its product prints, so a FAIL line outranks an earlier match below.
-      return { key: `test ${test[1].trim()}` };
+      const also = lines.slice(i + 1, end).map((l) => TEST_FAIL.exec(l)).filter(Boolean).map((m) => `test ${m[1].trim()}`);
+      return { key: `test ${test[1].trim()}`, also };
     }
     if (named) continue;
     lintFile = LINT_FILE.exec(line)?.[1].replace(CHECKOUT_ROOT, '') ?? lintFile;
@@ -171,6 +201,9 @@ export function readQueue(refs) {
   return groups.sort((a, b) => a.depth - b.depth || a.pr - b.pr);
 }
 
+/** `Test Core (3/14)` is shard 3 of `Test Core`. */
+const SHARD = /^(.+?) ?\(\d+\/\d+\)$/;
+
 /** The groups that hold `group`'s change, nearest first. Pure. */
 function stackedOn(groups, group) {
   const heads = new Set([group.head]);
@@ -191,6 +224,16 @@ export function decide({ groups, checks, errors = new Map(), scope = new Map() }
   const answer = (over) => ({ remove: null, needs: { errors: [], scope: [] }, rows, ...over });
   const at = (g, job) => checks.get(g?.head)?.get(job);
   const byHead = new Map(groups.map((g) => [g.head, g]));
+  /** The other shards of `job` in one group; none for a job that is not sharded. */
+  const shardsBeside = (g, job) => {
+    const family = SHARD.exec(job)?.[1];
+    return family ? [...(checks.get(g?.head) ?? [])].filter(([name]) => name !== job && SHARD.exec(name)?.[1] === family).map(([name, c]) => ({ name, ...c })) : [];
+  };
+  const isRed = (c) => c?.conclusion === 'failure';
+  /** The red ones among `job` and its other shards in one group. */
+  const redShards = (g, job) => [at(g, job), ...shardsBeside(g, job)].filter(isRed);
+  const names = (id, key) => errors.get(id)?.key === key || Boolean(errors.get(id)?.also?.includes(key));
+  const unread = (reds) => reds.map((c) => c.id).filter((id) => !errors.has(id));
 
   for (const group of groups) {
     const stacked = stackedOn(groups, group);
@@ -198,16 +241,20 @@ export function decide({ groups, checks, errors = new Map(), scope = new Map() }
       if (red.conclusion !== 'failure') continue;
       const row = { pr: group.pr, job, why: '' };
       rows.push(row);
-      if (group.depth === 0) { row.why = 'it is at the front, where GitHub removes it'; continue; }
+      if (group.depth === 0) { row.why = 'it is at the front, which is left to GitHub'; continue; }
       if (groups.some((g) => g !== group && g.pr === group.pr)) { row.why = 'it has two live groups'; continue; }
       const ahead = byHead.get(group.base);
       const before = at(ahead, job);
       if (before?.conclusion !== 'success') { row.why = `the job did not pass in the group ahead (${before?.conclusion ?? 'no answer yet'})`; continue; }
-      const passed = stacked.find((g) => at(g, job)?.conclusion === 'success');
-      if (passed) { row.why = `the job passed in the group of #${passed.pr}, which holds this change too`; continue; }
-      const apart = groups.find((g) => g !== group && !stacked.includes(g) && at(g, job)?.conclusion === 'failure');
+      const unsettled = shardsBeside(ahead, job).find((c) => c.conclusion !== 'success' && !isRed(c));
+      if (unsettled) { row.why = `"${unsettled.name}" did not pass or fail in the group ahead, and it may run the same test (${unsettled.conclusion ?? 'no answer yet'})`; continue; }
+      const passed = stacked.filter((g) => at(g, job)?.conclusion === 'success');
+      const cleared = passed.find((g) => redShards(g, job).length === 0);
+      if (cleared) { row.why = `the job passed in the group of #${cleared.pr}, which holds this change too`; continue; }
+      const others = groups.filter((g) => g !== group && !stacked.includes(g));
+      const apart = others.find((g) => isRed(at(g, job)));
       if (apart) { row.why = `the job also failed in the group of #${apart.pr}, which does not hold this change`; continue; }
-      const mates = stacked.filter((g) => at(g, job)?.conclusion === 'failure').slice(0, MAX_MATES);
+      const mates = stacked.filter((g) => redShards(g, job).length > 0).slice(0, MAX_MATES);
       if (mates.length === 0) { row.why = 'no group stacked on it failed the same job'; continue; }
 
       if (!errors.has(red.id)) return answer({ needs: { errors: [red.id], scope: [] } });
@@ -215,16 +262,33 @@ export function decide({ groups, checks, errors = new Map(), scope = new Map() }
       if (!own?.key) { row.why = own?.why ?? 'its first error could not be read'; continue; }
       let mate = null;
       for (const g of mates) {
-        const other = at(g, job);
-        if (!errors.has(other.id)) return answer({ needs: { errors: [other.id], scope: [] } });
-        if (errors.get(other.id)?.key === own.key) { mate = g; break; }
+        for (const other of redShards(g, job)) {
+          if (!errors.has(other.id)) return answer({ needs: { errors: [other.id], scope: [] } });
+          if (errors.get(other.id)?.key === own.key) { mate = { pr: g.pr, ...other }; break; }
+        }
+        if (mate) break;
       }
       if (!mate) { row.why = `no group stacked on it failed on the same first error (${own.key})`; continue; }
+
+      // The job passed by name there; only the same failure in another shard explains that.
+      const held = unread(passed.flatMap((g) => redShards(g, job)));
+      if (held.length) return answer({ needs: { errors: held, scope: [] } });
+      const healed = passed.find((g) => !redShards(g, job).some((c) => names(c.id, own.key)));
+      if (healed) { row.why = `the job passed in the group of #${healed.pr}, which holds this change too`; continue; }
+
+      const redsApart = others.flatMap((g) => [...(checks.get(g.head) ?? [])].filter(([, c]) => isRed(c)).map(([name, c]) => ({ pr: g.pr, name, ...c })));
+      const asked = unread(redsApart);
+      if (asked.length) return answer({ needs: { errors: asked, scope: [] } });
+      const moved = redsApart.find((c) => names(c.id, own.key));
+      if (moved) { row.why = `"${moved.name}" failed on the same error in the group of #${moved.pr}, which does not hold this change`; continue; }
+      const beside = new Set(shardsBeside(ahead, job).map((c) => c.id));
+      const blank = redsApart.find((c) => errors.get(c.id).why === UNREAD || (beside.has(c.id) && !errors.get(c.id).key));
+      if (blank) { row.why = `"${blank.name}" failed in the group of #${blank.pr}, which does not hold this change, and does not say on what (${errors.get(blank.id).why})`; continue; }
 
       if (!scope.has(group.pr)) return answer({ needs: { errors: [], scope: [group.pr] } });
       if (scope.get(group.pr)) { row.why = scope.get(group.pr); continue; }
       row.why = 'proven';
-      return answer({ remove: { group, job, error: own.key, own: red, ahead: { pr: ahead.pr, ...before }, mate: { pr: mate.pr, ...at(mate, job) } } });
+      return answer({ remove: { group, job, error: own.key, own: red, ahead: { pr: ahead.pr, ...before }, mate } });
     }
   }
   return answer({});
@@ -319,7 +383,7 @@ export async function look({ api, readLog, repo, log = console.log }) {
         const job = await get(counted, `repos/${repo}/actions/jobs/${id}`);
         const early = firstError(job, null);
         // Only a job whose steps leave it open costs its log.
-        errors.set(id, early.why === 'its log could not be read' ? firstError(job, await readLog(repo, id)) : early);
+        errors.set(id, early.why === UNREAD ? firstError(job, await readLog(repo, id)) : early);
       }
       for (const pr of verdict.needs.scope) {
         const got = await readScope(counted, repo, groups.find((g) => g.pr === pr));
@@ -392,10 +456,11 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'condition 2: the job passed in the group ahead': 5,
   'condition 3: a group stacked on N failed on the same first error': 5,
   'condition 4: N is not at the front': 2,
-  'the job passed in a group that holds the change': 2,
-  'the job failed in a group that does not hold the change': 2,
+  'the job passed in a group that holds the change': 3,
+  'the job failed in a group that does not hold the change': 3,
+  'a failure that changed shard': 12,
   'one removal, nearest the front first': 5,
-  'first error: the names': 8,
+  'first error: the names': 9,
   'first error: what proves nothing': 12,
   'the look: scope, requests, readings not taken': 16,
   'the audit comment text': 5,
@@ -403,7 +468,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the workflow file': 9,
   'replays of recorded runs': 12,
 });
-const SELF_TEST_BATTERY_FLOOR = 14;
+const SELF_TEST_BATTERY_FLOOR = 15;
 
 let selfTestReachedVerdict = false;
 
@@ -430,6 +495,24 @@ const removed = (state) => decide(mkQueue(state)).remove?.group.pr ?? null;
 const whyOf = (state, pr) => decide(mkQueue(state)).rows.find((r) => r.pr === pr)?.why ?? '';
 /** The smallest queue in which #2 is proven: every condition case changes one fact of it. */
 const PROVEN = Object.freeze({ prs: [1, 2, 3], jobs: { 2: 'failure', 3: 'failure' } });
+
+/**
+ * Four groups, a job cut into six shards. `reds` is pull → shard → what it says: a
+ * test, a list of tests in the order they failed, `{ why }`, or null for a shard
+ * that still runs. `extra` is pull → what another job, `K`, failed on.
+ */
+function mkShards({ reds, extra = {}, scope = {} }) {
+  const state = mkQueue({ prs: [1, 2, 3, 4], scope });
+  const put = (g, name, id, says) => {
+    state.checks.get(g.head).set(name, { conclusion: says === undefined ? 'success' : says === null ? null : 'failure', id, url: `https://x/${id}` });
+    if (says) state.errors.set(id, says.why ? says : { key: [says].flat()[0], also: [says].flat().slice(1) });
+  };
+  for (const g of state.groups) {
+    for (let i = 1; i <= 6; i += 1) put(g, `Dogfood (${i}/6)`, `${g.pr}/${i}`, reds[g.pr]?.[i]);
+    put(g, 'K', `${g.pr}/K`, extra[g.pr]);
+  }
+  return state;
+}
 
 const failedJob = (step, over = {}) => ({ conclusion: 'failure', steps: [{ name: 'Checkout repository', conclusion: 'success' }, { name: step, conclusion: 'failure' }], ...over });
 const logOf = (...lines) => [...lines, '##[error]Process completed with exit code 1.'].map((l) => `2026-12-25T11:52:00.0000000Z ${l}`).join('\n');
@@ -533,12 +616,37 @@ async function selfTest() {
     const state = { prs: [1, 2, 3, 4], jobs: { 2: 'failure', 3: 'failure' } };
     t(B, 'red, red, then green over the same change: nobody', removed(state) === null);
     t(B, 'and the log says which group passed', whyOf(state, 2).includes('#4'));
+    t(B, 'and no job log is read for it', same(decide({ ...mkQueue(state), errors: new Map() }).needs.errors, []));
   }
   {
     const B = 'the job failed in a group that does not hold the change';
     const state = { prs: [1, 2, 3, 4, 5], jobs: { 1: 'failure', 3: 'failure', 4: 'failure', 5: 'failure' } };
     t(B, 'a red ahead of the change: nobody', removed(state) === null);
     t(B, 'and the log says which group failed', whyOf(state, 3).includes('#1'));
+    t(B, 'also when it failed there on something else', removed({ ...state, errors: { 1: { key: 'test b.test.ts > two' } } }) === null);
+  }
+  {
+    const B = 'a failure that changed shard';
+    const who = (state) => decide(mkShards(state)).remove?.group.pr ?? null;
+    const why = (state, pr) => decide(mkShards(state)).rows.find((r) => r.pr === pr)?.why ?? '';
+    // #2 breaks T in shard 4. #3 adds a test file, so from #3 on T runs in shard 3.
+    const moved = { reds: { 2: { 4: 'T' }, 3: { 3: 'T' }, 4: { 3: 'T' } } };
+    const stays = { 2: { 4: 'T' }, 3: { 4: 'T' }, 4: { 4: 'T' } };
+    const governed = { ...moved, scope: { 2: 'it touches a governed surface' } };
+    t(B, 'the one that broke the test is removed, not the one that moved it', who(moved) === 2);
+    t(B, 'when that one may not be removed, nobody is', who(governed) === null);
+    t(B, 'and the log names the shard the test failed in before', why(governed, 3).includes('Dogfood (4/6)') && why(governed, 3).includes('#2'));
+    t(B, 'the shard ahead still runs: nobody', who({ reds: { ...moved.reds, 2: { 4: null } } }) === null);
+    t(B, 'the test is not the first that failed ahead: nobody', who({ reds: { ...moved.reds, 2: { 4: ['X', 'T'] } } }) === null);
+    t(B, 'the shard that failed ahead names nothing: nobody', who({ reds: { ...moved.reds, 2: { 4: { why: 'a timeout' } } } }) === null);
+    t(B, 'the test failed ahead in a job of another name: nobody', who({ reds: stays, extra: { 1: 'T' } }) === null);
+    t(B, 'another job ahead failed on something else: that holds nothing up', who({ reds: stays, extra: { 1: 'X' } }) === 2);
+    t(B, 'and neither does one that names nothing', who({ reds: stays, extra: { 1: { why: 'a timeout' } } }) === 2);
+    t(B, 'but one whose log could not be read does', who({ reds: stays, extra: { 1: { why: UNREAD } } }) === null);
+    t(B, 'the shard passed behind, and another shard failed there on something else: nobody', who({ reds: { 2: { 4: 'T' }, 3: { 3: 'X' }, 4: { 4: 'T' } } }) === null);
+    const asking = mkShards({ reds: stays, extra: { 1: 'X' } });
+    asking.errors.delete('1/K');
+    t(B, 'the log of a red ahead is asked for before anybody is removed', same(decide(asking).needs.errors, ['1/K']) && decide(asking).remove === null);
   }
   {
     const B = 'one removal, nearest the front first';
@@ -567,6 +675,7 @@ async function selfTest() {
     t(B, 'a check script', key('Check generated', 'ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @objectstack/spec@17.0.0 check:strictness-ledger: `node x.mjs`') === 'check @objectstack/spec check:strictness-ledger');
     t(B, 'the red gate of a lane', key('Lane verdict', '✗ gate step "Doc links" (id doc-links) failed') === 'gate doc-links');
     t(B, 'the first of several tests', key('Run tests', ' FAIL  a.test.ts > one', ' FAIL  b.test.ts > two') === 'test a.test.ts > one');
+    t(B, 'and the tests that failed after it', same(firstError(failedJob('Run tests'), logOf(' FAIL  a.test.ts > one', ' FAIL  b.test.ts > two')).also, ['test b.test.ts > two']));
     t(B, 'a test outranks what a product printed before it', key('Run tests', 'src/b.ts(3,7): error TS2322: printed by the code under test', ' FAIL  a.test.ts > one') === 'test a.test.ts > one');
   }
   {
