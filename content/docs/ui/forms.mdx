@@ -559,7 +559,6 @@ and one create per line, so a line removed before that first save is a draft,
 never a server delete, and stays removable for a caller who may only create.
 An edit form reads the child's `userActions.create.visibleWhen` too, against the
 parent as it stands in the form; a create form has no parent record to read.
-A change to a lookup or multi-value field of the parent counts once it is saved.
 
 An edit `MasterDetailForm` reads each collection's lines in their stored order:
 ascending by the child's sort field (the field its grid stamps with each line's

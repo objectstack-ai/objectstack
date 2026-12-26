@@ -308,11 +308,13 @@ how the default datasource appears in Setup → Datasources:
 ```typescript
 metadataService.registerInMemory?.('datasource', 'default', {
   name: 'default',
-  label: 'Default',
   driver: 'sqlite',
   origin: 'code',
 });
 ```
+
+The item carries a `label` only when the host names its database. Without one,
+the Datasources page names it in the reader's language.
 
 Callers that mutate metadata mid-run want `register`, which persists and
 announces.

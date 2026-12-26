@@ -726,18 +726,39 @@ split a longer one into several steps.
 | `refusals` | Why each refused record was refused, as `{ index, message, code? }`, the first 200. `index` is the item's position in the list |
 | `refusalsTruncated` | `true` when more than 200 were refused, otherwise absent |
 
-**A refused record does not fail the step.** A duplicate, a value that fails
-validation or a hook that refuses the record leaves that record out, and the
-others are created. That holds even when every record is refused, so branch on
-`enrolled.refused > 0` where it matters. This expression names each one:
+**A refused record does not fail the step**, except in the two cases below. A
+duplicate, a value that fails validation or a hook that throws an error with a
+4xx `status` of its own leaves that record out, and the others are created. That
+holds even when every record is refused, so branch on `enrolled.refused > 0`
+where it matters. This expression names each one:
 `enrolled.refusals.map(r, people[r.index].name + ": " + r.message)`. It reads the
 list by position, so assign a computed list to a variable first and give both
 steps that variable.
 
+**The first refusal fails the step** in these two cases:
+
+- **The flow runs inside an open transaction on a store without savepoints**:
+  MongoDB or the in-memory store. A flow that your code starts in
+  `engine.transaction()` does, and so does a `record-before-*` flow when a
+  transaction is open. Such a store can end the whole transaction at a refused
+  write, so the step writes nothing after one. The records created before it
+  belong to the transaction: they stay if it commits.
+- **An `after*` hook refuses a record that stays stored.** With no transaction
+  open, that is so for a hook registered in code with `engine.registerHook()`
+  that does not ask for
+  [`requireTransaction`](/docs/kernel/events#running-in-the-transaction-of-the-write),
+  and for any `after*` hook on an object outside the default datasource.
+
+That refusal is not counted in `refused` and not listed in `refusals`, so a
+branch on `enrolled.refused > 0` never sees it. Add a
+[`fault` edge](#fault-edges--handling-a-failed-node) and read
+`$error.message`, which names the item and the reason.
+
 **The step fails** when the run may not create records of this object at all, when
 `collection` is no list or holds more than 10,000 items, when a value cannot be
 computed (nothing is written in any of these), and on a fault such as a lost
-connection or a hook that breaks. It stops there, and the records created
+connection, a hook that breaks or a hook that throws a plain `new Error('…')`,
+which carries no 4xx `status` of its own. It stops there, and the records created
 before it stay. A [`fault` edge](#fault-edges--handling-a-failed-node) can read
 `outputVariable` to see how far it came: `created` is 0 when nothing was written.
 A `timeoutMs` on the step is the exception. The step then fails while it is still

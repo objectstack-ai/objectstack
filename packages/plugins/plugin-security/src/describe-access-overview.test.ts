@@ -102,7 +102,7 @@ function matches(row: Record<string, unknown>, where: Record<string, any> | unde
   return true;
 }
 
-async function boot(data = tables(), opts: { failOn?: string; extraSets?: PermissionSet[]; extraObjects?: string[]; extraPositions?: Array<{ name: string; label?: string; permissionSets: string[] }>; i18n?: unknown } = {}) {
+async function boot(data = tables(), opts: { failOn?: string; extraSets?: PermissionSet[]; extraObjects?: string[]; extraPositions?: Array<{ name: string; label?: string; permissionSets: string[] }>; i18n?: unknown; approvals?: unknown } = {}) {
   const sets = [...SETS, ...(opts.extraSets ?? [])];
   const objects = [...OBJECTS, ...(opts.extraObjects ?? []).map((name) => ({ name, fields: {} }))];
   const positions = [...POSITIONS, ...(opts.extraPositions ?? [])];
@@ -124,7 +124,7 @@ async function boot(data = tables(), opts: { failOn?: string; extraSets?: Permis
     },
   };
   const metadata: any = { get: async () => null, list: async (type: string) => (type === 'position' ? positions : sets) };
-  const services: Record<string, any> = { manifest: { register: vi.fn() }, objectql: ql, metadata, ...(opts.i18n ? { i18n: opts.i18n } : {}) };
+  const services: Record<string, any> = { manifest: { register: vi.fn() }, objectql: ql, metadata, ...(opts.i18n ? { i18n: opts.i18n } : {}), ...(opts.approvals ? { approvals: opts.approvals } : {}) };
   const ctx: any = {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     registerService: vi.fn(),
@@ -532,5 +532,53 @@ describe('describeObjectAccess — who may do what on one object', () => {
       await expect(svc.describeObjectAccess!('account', caller as any))
         .rejects.toMatchObject({ code: 'PERMISSION_DENIED', statusCode: 403 });
     }
+  });
+});
+
+/**
+ * [#44501] A count covers every assignment row of the organization, so a read
+ * the platform admits for particular rows only (here a pending approver's, of
+ * the one row under review) is no read to count by. A grant on the table is.
+ */
+describe('holder counts are served by a grant on the assignment tables, at every door that counts', () => {
+  const TABLES = ['sys_user_position', 'sys_user_permission_set'] as const;
+  const counts = async (granted: readonly string[]) => {
+    const reader = set('assignment_reader', Object.fromEntries(granted.map((table) => [table, { allowRead: true }])));
+    const approvals = { pendingApproverReadGrants: async () => new Map([['under_review', ['req_1']]]) };
+    const { svc } = await boot(tables(), { extraSets: [reader], extraObjects: [...TABLES], approvals });
+    const caller = {
+      userId: 'u1', tenantId: ORG, positions: ['sales_rep'], permissions: ['crm_sales_user', 'assignment_reader'], systemPermissions: ['studio.access'],
+    } as any;
+    for (const table of TABLES) {
+      expect(await svc.canReadObject!(table, caller), `${table}: the row under review is readable`).toBe(true);
+    }
+    const [grants, usage, overview, access] = [
+      await svc.describePositionGrants!(['sales_rep'], caller),
+      await svc.describePermissionSetUsage!(['crm_sales_user'], caller),
+      await svc.describeAccessOverview!(caller),
+      await svc.describeObjectAccess!('account', caller),
+    ];
+    const served = (values: Array<number | null>) => values.some((value) => value !== null);
+    return {
+      'position list': served(grants.map((g) => g.holderCount)),
+      'permission-set list': served(usage.flatMap((u) => [u.holderCount, u.directHolderCount])),
+      'overview, holders': served(overview.positions.map((p) => p.holderCount)),
+      'overview, exceptions': served(overview.objects.map((o) => o.exceptionHolderCount)),
+      'object access, sets': served(access.permissionSets.flatMap((s) => [s.holderCount, s.directHolderCount])),
+      'object access, positions': served(access.positions.map((p) => p.holderCount)),
+    };
+  };
+  const [BY_POSITION, BY_SET, BY_BOTH] = [
+    ['position list', 'overview, holders', 'object access, positions'], ['overview, exceptions'], ['permission-set list', 'object access, sets'],
+  ];
+
+  it.each([
+    ['no table', [], []],
+    ['the position assignments alone', [TABLES[0]], BY_POSITION],
+    ['the direct grants alone', [TABLES[1]], BY_SET],
+    ['both tables', TABLES, [...BY_POSITION, ...BY_SET, ...BY_BOTH]],
+  ] as const)('a grant on %s', async (_what, granted, expected) => {
+    const answer = await counts(granted);
+    expect(Object.entries(answer).filter(([, isServed]) => isServed).map(([door]) => door).sort()).toEqual([...expected].sort());
   });
 });

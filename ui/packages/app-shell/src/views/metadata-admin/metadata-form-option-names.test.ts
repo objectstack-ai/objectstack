@@ -37,9 +37,9 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import { describe, it, expect } from 'vitest';
 import type { TranslationData } from '@objectstack/spec/system';
-import { UrlNavItemSchema } from '@objectstack/spec/ui';
+import { ChartTypeSchema, UrlNavItemSchema } from '@objectstack/spec/ui';
 import { STUDIO_LANGUAGE_CODES, loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
-import { translateEnumOption } from './i18n.js';
+import { CHART_TYPE_NAME_KEY, translateEnumOption } from './i18n.js';
 import type { FormViewSpec } from './SchemaForm.js';
 import { getPageForm } from './page-schema.js';
 import { getReportForm } from './report-schema.js';
@@ -108,6 +108,14 @@ const ROWS: Array<[type: string, path: string, form: (locale: string) => FormVie
   ['view', 'sort.order', getViewForm, 'sort.order'],
   ['page', 'interfaceConfig.sort.order', getPageForm, 'interfaceConfig.sort.order'],
   ['report', 'order.direction', getReportForm, 'order.direction'],
+  ...([
+    ['page', 'interfaceConfig.addRecord.position', getPageForm],
+    ['report', 'chart.series.yAxis', getReportForm],
+    ['report', 'chart.series.variant', getReportForm],
+    ['report', 'chart.annotations.type', getReportForm],
+    ['report', 'chart.annotations.axis', getReportForm],
+    ['report', 'chart.annotations.style', getReportForm],
+  ] as const).map(([type, path, form]): (typeof ROWS)[number] => [type, path, form, path]),
 ];
 
 describe('#37607 — curated inspectors name a select’s options under zh-CN', () => {
@@ -125,6 +133,12 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
         'view:sort.order',
         'page:interfaceConfig.sort.order',
         'report:order.direction',
+        'page:interfaceConfig.addRecord.position',
+        'report:chart.series.yAxis',
+        'report:chart.series.variant',
+        'report:chart.annotations.type',
+        'report:chart.annotations.axis',
+        'report:chart.annotations.style',
       ].sort(),
     );
     for (const [type, path, options] of rows) {
@@ -198,6 +212,54 @@ describe('#44768 / #44778 — the agent and page rows say what the platform pack
     JSON.stringify([own.page.sections, own.page.fields], (_key, v) => (typeof v === 'string' ? (strings.push(v), v) : v));
     expect(strings.length).toBeGreaterThan(30);
     expect(strings.filter((v) => /Airtable|\bInterface\b|grid|kanban|calendar/i.test(v))).toEqual([]);
+  });
+});
+
+describe('#45707 — the rows of the nested settings read in Chinese, as the platform pack words them', () => {
+  const rows = (fields: readonly unknown[] | undefined, prefix = ''): string[] =>
+    (fields ?? []).flatMap((entry) => {
+      const { field, fields: children } = entry as { field: string; fields?: unknown[] };
+      return [`${prefix}${field}`, ...rows(children, `${prefix}${field}.`)];
+    });
+
+  it.each([
+    ['page', 'interfaceConfig', getPageForm],
+    ['page', 'aria', getPageForm],
+    ['report', 'chart', getReportForm],
+  ] as const)('%s: every row under `%s` is the pack’s row', (type, root, getForm) => {
+    const declared = (getForm('en-US')?.sections ?? []).flatMap((s) => rows(s.fields as unknown[]));
+    const nested = declared.filter((path) => path.startsWith(`${root}.`));
+    expect(nested.length).toBeGreaterThan(2);
+    for (const path of nested) {
+      const pack = (platform as any)[type].fields[path];
+      expect(pack?.label, `${type}.${path} is not in the platform pack`).toBeTruthy();
+      expect((ZH_CN_SPEC_FORMS as any)[type].fields[path], `${type}.${path}`).toEqual(pack);
+    }
+  });
+});
+
+describe('#45707 — a chart type reads its name in every language of the string table', () => {
+  it('names every type the spec declares, and no other', () => {
+    expect(Object.keys(CHART_TYPE_NAME_KEY).sort()).toEqual([...ChartTypeSchema.options].sort());
+  });
+
+  it.each([...STUDIO_LANGUAGE_CODES])('%s: each its own name', async (language) => {
+    const catalogue = await loadStudioCatalogue(language);
+    for (const value of ChartTypeSchema.options) {
+      const name = translateEnumOption('type', value, language, ChartTypeSchema.options);
+      expect(name, `${language} ${value}`).not.toBe(value);
+      expect(name, `${language} ${value}`).toBe(catalogue[CHART_TYPE_NAME_KEY[value] as keyof typeof catalogue]);
+    }
+  });
+
+  it('CONTROL — another value of a `type` field keeps the words it had', () => {
+    expect(translateEnumOption('type', 'autolaunched', 'en-US')).toBe('autolaunched');
+  });
+
+  it('a list that only shares a word with the charts does not read a chart’s name', () => {
+    const annotation = ['line', 'region'];
+    expect(translateEnumOption('type', 'line', 'en-US', annotation)).toBe('line');
+    expect(translateEnumOption('type', 'line', 'zh-CN', annotation)).not.toBe(translateEnumOption('type', 'line', 'zh-CN', ChartTypeSchema.options));
   });
 });
 

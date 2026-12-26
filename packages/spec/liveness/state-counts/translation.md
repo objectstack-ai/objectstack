@@ -12,4 +12,4 @@ committed anywhere: `check:liveness` sums the shards when it reads them.
 
 | Type | live | exp | elsewhere | dead | planned | classified |
 |---|---|---|---|---|---|---|
-| `translation` | 63 | 0 | 0 | 0 | 2 | 65 |
+| `translation` | 64 | 0 | 0 | 0 | 2 | 66 |

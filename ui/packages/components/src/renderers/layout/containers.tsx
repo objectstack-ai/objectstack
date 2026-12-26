@@ -25,6 +25,8 @@ import type { ActionDef, ComponentInput } from '@object-ui/core';
 import { actionRendersAt, detectStatusField, arrangedHeaderActions, placedHeaderActions, resolveDeclaredActionIds } from '@object-ui/types';
 import type { DeclaredActionsRefusal } from '@object-ui/types';
 import { useRecordContext, useAction, useCapabilityGate, usePredicateScope, usePageVariables, useInlineEdit, useRecordActionHold, useActionTextLocalizer, useMetadataItem, reportUnresolvableVisibilityPredicate, resolveInlineAriaProps, buildNodeEvaluationScope } from '@object-ui/react';
+// On a line of its own, so the list above stays out of other cards' way.
+import { useRelatedReader } from '@object-ui/react';
 import { renderChildren, renderNodeSlot, cn } from '../../lib/utils';
 import { LazyIcon } from '../../lib/lazy-icon';
 import { RelatedCountStore, useRelatedCountVersion } from '../../hooks/related-count-store';
@@ -636,6 +638,78 @@ interface Probe {
 }
 
 /**
+ * Count each probe's list for one parent, through the store's `fetch` (the
+ * first number) or its `recount` (a number on screen, asked again).
+ *
+ * objectui#8882 — the badge asks the SAME question of the parent
+ * relationship that the rows do, and that question's spelling depends on
+ * the relationship field's ARITY. The store compiles it through
+ * `composeParentScopeFilter`, the one compiler `RelatedList` uses for the
+ * ROWS, but that seam can only answer from METADATA — so this call site
+ * owes it the child object's field defs. It is the same `DataSource` the
+ * row side reads them from, one layer up.
+ *
+ * Resolved BEFORE any probe rather than gating on a loaded schema: an
+ * adapter without `getObjectSchema`, or one whose fetch rejects, still
+ * probes — the seam then compiles the historical equality wire, which is
+ * byte for byte what this effect sent before this card. What is NOT done
+ * is probing first and correcting later: the store caches the first
+ * answer it gets, and a lenient backend that answers the wrong question
+ * with a number would have that number cached and never re-probed.
+ */
+async function countProbes(
+  probes: readonly Probe[],
+  { ds, recordObject, parentId, count, isCancelled = () => false }: {
+    ds: any;
+    recordObject: string | undefined;
+    parentId: string | undefined;
+    count: (...args: Parameters<typeof RelatedCountStore.fetch>) => Promise<unknown>;
+    isCancelled?: () => boolean;
+  },
+): Promise<void> {
+  const fieldsFor = new Map<string, unknown>();
+  if (typeof ds.getObjectSchema === 'function') {
+    // The attachments probe's `relationshipField` is a synthetic cache
+    // discriminator, not a field on `sys_attachment`, and its wrapper
+    // below replaces `$filter` outright — there is no arity to read.
+    const names = new Set(probes.filter((probe) => !probe.attachments).map((probe) => probe.objectName));
+    await Promise.all(
+      Array.from(names).map(async (name) => {
+        try {
+          fieldsFor.set(name, (await ds.getObjectSchema(name))?.fields);
+        } catch {
+          // Equality it is — the wire this effect has always sent.
+        }
+      }),
+    );
+  }
+  for (const probe of probes) {
+    if (isCancelled()) return;
+    // RelatedCountStore.fetch is internally deduplicated, so concurrent
+    // mounts of multiple tab strips don't generate redundant requests.
+    // The attachments probe overrides the store-built single-key filter
+    // with the two-key `(parent_object, parent_id)` scope; the synthetic
+    // relationshipField keeps the cache key unique, and the store's
+    // `sys_attachment` invalidation (data-change bus) still hits it.
+    const finder = probe.attachments
+      ? (object: string, query: any) =>
+          ds.find(object, {
+            ...query,
+            $filter: { parent_object: recordObject, parent_id: parentId },
+          })
+      : (object: string, query: any) => ds.find(object, query);
+    void count(
+      finder,
+      probe.objectName,
+      probe.relationshipField,
+      parentId,
+      probe.filter,
+      probe.attachments ? undefined : (fieldsFor.get(probe.objectName) as any),
+    ).catch(() => 0);
+  }
+}
+
+/**
  * Walk a tab's children (depth-first) and return true when a
  * `record:attachments` node is present. The Attachments tab
  * (objectstack#4358) derives its badge from a `sys_attachment` count scoped
@@ -1073,71 +1147,9 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
     if (!ds || typeof ds.find !== 'function') return;
     if (probeTargets.size === 0) return;
     let cancelled = false;
-    void (async () => {
-      // objectui#8882 — the badge asks the SAME question of the parent
-      // relationship that the rows do, and that question's spelling depends on
-      // the relationship field's ARITY. The store compiles it through
-      // `composeParentScopeFilter`, the one compiler `RelatedList` uses for the
-      // ROWS, but that seam can only answer from METADATA — so this call site
-      // owes it the child object's field defs. It is the same `DataSource` the
-      // row side reads them from, one layer up.
-      //
-      // Resolved BEFORE any probe rather than gating on a loaded schema: an
-      // adapter without `getObjectSchema`, or one whose fetch rejects, still
-      // probes — the seam then compiles the historical equality wire, which is
-      // byte for byte what this effect sent before this card. What is NOT done
-      // is probing first and correcting later: the store caches the first
-      // answer it gets, and a lenient backend that answers the wrong question
-      // with a number would have that number cached and never re-probed.
-      const fieldsFor = new Map<string, unknown>();
-      if (typeof ds.getObjectSchema === 'function') {
-        const names = new Set<string>();
-        for (const probes of probeTargets.values()) {
-          for (const probe of probes) {
-            // The attachments probe's `relationshipField` is a synthetic cache
-            // discriminator, not a field on `sys_attachment`, and its wrapper
-            // below replaces `$filter` outright — there is no arity to read.
-            if (!probe.attachments) names.add(probe.objectName);
-          }
-        }
-        await Promise.all(
-          Array.from(names).map(async (name) => {
-            try {
-              fieldsFor.set(name, (await ds.getObjectSchema(name))?.fields);
-            } catch {
-              // Equality it is — the wire this effect has always sent.
-            }
-          }),
-        );
-      }
-      if (cancelled) return;
-      for (const probes of probeTargets.values()) {
-        for (const probe of probes) {
-          // RelatedCountStore.fetch is internally deduplicated, so concurrent
-          // mounts of multiple tab strips don't generate redundant requests.
-          // The attachments probe overrides the store-built single-key filter
-          // with the two-key `(parent_object, parent_id)` scope; the synthetic
-          // relationshipField keeps the cache key unique, and the store's
-          // `sys_attachment` invalidation (data-change bus) still hits it.
-          const finder = probe.attachments
-            ? (object: string, query: any) =>
-                ds.find(object, {
-                  ...query,
-                  $filter: { parent_object: recordObject, parent_id: parentId },
-                })
-            : (object: string, query: any) => ds.find(object, query);
-          void RelatedCountStore.fetch(
-            finder,
-            probe.objectName,
-            probe.relationshipField,
-            parentId,
-            probe.filter,
-            probe.attachments ? undefined : (fieldsFor.get(probe.objectName) as any),
-          ).catch(() => 0);
-          if (cancelled) return;
-        }
-      }
-    })();
+    void countProbes(Array.from(probeTargets.values()).flat(), {
+      ds, recordObject, parentId, count: RelatedCountStore.fetch, isCancelled: () => cancelled,
+    });
     return () => {
       cancelled = true;
     };
@@ -1280,6 +1292,27 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
     (selectedValue && itemsWithValue.some((it) => it.value === selectedValue)
       ? selectedValue
       : undefined) ?? itemsWithValue[0]?.value ?? '';
+
+  // objectstack#45464 — after a write nobody can name (the assistant's), the
+  // number on a closed tab is asked again where the record page's one request
+  // did not carry it (a list it cannot name). The open tab's list compares its
+  // own rows and says so when they differ. Over a source without that request
+  // the numbers stay: asking for each would cost every turn a read a tab.
+  useRelatedReader({
+    windows: () => [],
+    readAgain: async () => {
+      if (typeof ds?.find !== 'function' || typeof ds.getRecordPage !== 'function') return [];
+      const due = Array.from(probeTargets).flatMap(([idx, probes]) =>
+        probes.length === 1
+        && shownListsByItem[idx].length <= 1
+        && (probes[0].attachments || itemsWithValue[idx].value !== activeValue)
+        && !RelatedCountStore.isReading(probes[0].objectName, probes[0].relationshipField, parentId, probes[0].filter)
+          ? probes
+          : []);
+      await countProbes(due, { ds, recordObject, parentId, count: RelatedCountStore.recount });
+      return [];
+    },
+  });
 
   // A horizontal strip with more tabs than fit scrolls sideways, and fades at
   // each edge that hides a tab, so the reader can tell the strip goes on.

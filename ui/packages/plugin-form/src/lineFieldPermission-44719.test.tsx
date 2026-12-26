@@ -149,16 +149,15 @@ async function throughRecordPage(perms: any) {
 describe.each([
   { surface: 'the master-detail create form', save: (p: any) => throughForm(p, 'create'), parent: { $ref: 0 } },
   { surface: 'the master-detail edit form', save: (p: any) => throughForm(p, 'edit'), parent: 'o1' },
-  // The panel starts a line on no defaults, so `grade` is empty there.
-  { surface: 'the line items block', save: throughPanel, parent: 'o1', grade: null },
+  { surface: 'the line items block', save: throughPanel, parent: 'o1' },
   { surface: "the record page's line table", save: throughRecordPage, parent: 'o1' },
-])('$surface (objectstack#44719)', ({ save, parent, grade = 'std' }) => {
+])('$surface (objectstack#44719)', ({ save, parent }) => {
   it('a new line does not name the columns the person may not edit', async () => {
     expect(await save(SALES)).toEqual({ item: 'Desk', order: parent });
   });
 
   it('CONTROL: a person who may edit them sends the same line whole', async () => {
-    expect(await save(UNRESTRICTED)).toEqual({ item: 'Desk', discount: null, grade, order: parent });
+    expect(await save(UNRESTRICTED)).toEqual({ item: 'Desk', discount: null, grade: 'std', order: parent });
   });
 });
 

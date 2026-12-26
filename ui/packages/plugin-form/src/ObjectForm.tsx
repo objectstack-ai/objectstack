@@ -53,6 +53,7 @@ import {
 } from './autoLayout';
 import { deriveFieldGroupSections, projectSectionDivider, resolveSectionCollapse, type FormFieldWithGroup } from './fieldGroups';
 import { formSlotGroup, formSlotRow, placeFormSlots, type FormSlotHandoff } from './formSlots';
+import { underLineHeader, type LineHeaderHandoff } from './lineHeader';
 import { FormSectionNav, useFormSectionNav } from './FormSectionNav';
 import { mergeCustomFields } from './customFieldsMerge';
 import { hasSectionGroupReference, resolveSectionGroupReferences } from './sectionGroups';
@@ -1260,9 +1261,12 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // The ONE field-gate step every layout draws through (objectui#10612):
   // field-level security plus the ADR-0092 D4 managed-object lock, which this
   // arm's field generator used to stamp on its own — see `gateFormFields`.
+  // A form that edits one line reads the header it is entered under
+  // (objectstack#45389), handed over by the host of the lines.
+  const lineHeader = (schema as LineHeaderHandoff).lineHeader;
   const gateFields = useCallback(
     (fields: FormField[]): FormField[] =>
-      gateFormFields(fields, {
+      underLineHeader(gateFormFields(fields, {
         perms,
         objectName: schema.objectName,
         mode: schema.mode,
@@ -1271,8 +1275,8 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
         previousValues,
         // What the form opens with stays offered on a create (#27763).
         openingValues: finalDefaultValues,
-      }) as FormField[],
-    [perms, schema.objectName, schema.mode, objectSchema, deniedDescription, previousValues, finalDefaultValues],
+      }) as FormField[], lineHeader),
+    [perms, schema.objectName, schema.mode, objectSchema, deniedDescription, previousValues, finalDefaultValues, lineHeader],
   );
 
   // Handle form submission

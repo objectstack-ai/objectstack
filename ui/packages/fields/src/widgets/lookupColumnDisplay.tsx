@@ -38,6 +38,7 @@
 import React from 'react';
 import { declaresQuantityUnit, formatDate, getRecordDisplayName, withObjectUnitCode } from '@object-ui/core';
 import { RelatedRecordActionsProvider, useRelatedRecordActions } from '@object-ui/react';
+import { pickLocalized } from '@object-ui/i18n';
 import type { LookupColumnDef } from '@object-ui/types';
 import { BooleanValueText } from './booleanValueLabel.js';
 
@@ -82,6 +83,36 @@ export function fieldToLabel(field: string): string {
     .replace(/_/g, ' ')
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replace(/\b\w/g, c => c.toUpperCase());
+}
+
+/** What {@link lookupColumnHeading} reads besides the column: the object and the reader's language. */
+export interface LookupHeadingWords {
+  objectName: string;
+  /** `useSafeFieldLabel().fieldLabel`: the field's translation, else the fallback handed to it. */
+  fieldLabel: (objectName: string, fieldName: string, fallback: string) => string;
+  /** The UI language, for a label declared as a locale map. */
+  language: string | undefined;
+}
+
+/**
+ * What a picker column, or the filter over it, is called. The list's order
+ * (`objectGridGenerateColumns`): the author's own column label, else the
+ * field's translation, else the label the field declares, else its name in
+ * words.
+ *
+ * A column derived from the object's schema carries the declared label as its
+ * own (`deriveLookupColumns`). That is no author's choice, so the translation
+ * still comes before it.
+ */
+export function lookupColumnHeading(
+  column: { field: string; label?: unknown },
+  meta: { label?: unknown } | undefined,
+  { objectName, fieldLabel, language }: LookupHeadingWords,
+): string {
+  const authored = column.label === meta?.label ? '' : pickLocalized(column.label, language);
+  if (authored) return authored;
+  const declared = pickLocalized(meta?.label, language) || fieldToLabel(column.field);
+  return objectName ? fieldLabel(objectName, column.field, declared) : declared;
 }
 
 /**
