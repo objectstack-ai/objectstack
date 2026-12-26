@@ -1296,7 +1296,19 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // objectstack#30035 — the feed's re-read of the streams the open asked, once
   // this record changed after the open: one ask per record and invalidation
   // count, joined by every later run of the feed effect at that count.
-  const feedStreamsReread = useRef<{ feedKey: string; generation: number; payload: Promise<RecordPagePayload | null> } | null>(null);
+  // objectstack#45464 — or the streams that came with the assistant's turn
+  // (`takeTurnStreams` below): `generation` is null while the page is about to
+  // read again, and the next run takes them at its count.
+  const feedStreamsReread = useRef<{
+    feedKey: string;
+    generation: number | null;
+    streams: RecordPageStreamsAsk;
+    payload: Promise<RecordPagePayload | null>;
+  } | null>(null);
+  const [feedTurnNonce, setFeedTurnNonce] = useState(0);
+  // The streams the feed shows, as the turn's request asks them; written below,
+  // where the feed says what it shows.
+  const turnStreamsRef = useRef<RecordPageStreamsAsk | null>(null);
   // objectstack#26589 — the record this viewer just decided an approval on,
   // as `objectName` + `recordId`. A pending approver with no standing access
   // reads the record only while their step waits (objectstack#26180): the
@@ -1392,6 +1404,27 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // objectstack#45359 — when it does not, the related lists that came with it
   // are compared with what the page shows of them (`relatedReaders`).
   const recordPagePlanRef = useRef('');
+  // objectstack#45464 — the comments and activity that came with the turn's
+  // request: the feed takes them where they differ from its last answer.
+  const takeTurnStreams = async (page: RecordPagePayload, streams: RecordPageStreamsAsk, pageRefreshes: boolean) => {
+    const turn = { feedKey: `${objectName}:${pureRecordId}`, streams, payload: Promise.resolve(page) };
+    // The page's refresh runs the feed's read by itself.
+    if (pageRefreshes) {
+      feedStreamsReread.current = { ...turn, generation: null };
+      return;
+    }
+    const generation = recordPageGenerationRef.current;
+    const opened = recordPageRead.current;
+    const held = feedStreamsReread.current?.feedKey === turn.feedKey
+      ? feedStreamsReread.current.payload
+      : opened?.feedKey === turn.feedKey ? opened.parts : null;
+    const last = await held?.catch(() => null);
+    const streamsOf = (answer: RecordPagePayload | null | undefined) =>
+      JSON.stringify([answer?.discussion, answer?.activity, answer?.timeline]);
+    if (streamsOf(last) === streamsOf(page)) return;
+    feedStreamsReread.current = { ...turn, generation };
+    setFeedTurnNonce((n) => n + 1);
+  };
   const { rowEdits, relatedReaders, takeRead: takeRereadRecord } = useRecordPageReread({
     enabled: hasPage && !!pureRecordId && !!objectName && !recordDeleted,
     dataSource,
@@ -1399,6 +1432,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     recordId: pureRecordId,
     expand: pageRecordExpand,
     relatedLists: () => (recordPagePlanRef.current ? JSON.parse(recordPagePlanRef.current).related : null),
+    streams: () => turnStreamsRef.current,
+    takeStreams: (page, streams, pageRefreshes) => { void takeTurnStreams(page, streams, pageRefreshes); },
+    attachments: () => recordPageStreamsRef.current.attachments !== undefined,
     held: pageRecordFor === routeRecordKey ? pageRecord : null,
     refreshPage: notifyViewChanged,
   });
@@ -3615,6 +3651,15 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       : null;
   const [settledFeedKey, setSettledFeedKey] = useState<string | null>(null);
   const feedLoading = feedFetchKey !== null && settledFeedKey !== feedFetchKey;
+  // objectstack#45464 — what the turn's request asks for the feed: the streams
+  // it shows, as the open asked them, else as the feed's own read asks them.
+  turnStreamsRef.current = !feedWanted || !feedPlanReady || feedFetchKey === null ? null : {
+    ...(feedsEnabled ? { discussion: true } : {}),
+    ...(activitiesEnabled && activityFeedWanted
+      ? { activity: recordPageRead.current?.streams.activity ?? RECORD_PAGE_ACTIVITY_ROWS }
+      : {}),
+    ...(recordPageRead.current?.streams.timeline ? { timeline: recordPageRead.current.streams.timeline } : {}),
+  };
 
   // Fetch comments from API.
   //
@@ -3659,13 +3704,24 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // nothing polls. Every run at one invalidation count joins one ask.
     const generation = recordPageGenerationRef.current;
     let fromPage = openedHere;
-    if (openedHere && openedHere.generation !== generation) {
+    // objectstack#45464 — the newest answer is the assistant's turn's, when one
+    // came after the open and nothing has changed since.
+    const held = feedStreamsReread.current?.feedKey === threadId ? feedStreamsReread.current : null;
+    if (held?.generation === null) held.generation = generation;
+    if (openedHere && held?.generation === generation) {
+      fromPage = {
+        ...openedHere,
+        parts: held.payload,
+        discussion: held.streams.discussion === true,
+        activity: held.streams.activity !== undefined,
+        activityRows: held.streams.activity ?? 0,
+        timeline: held.streams.timeline !== undefined,
+      };
+    } else if (openedHere && openedHere.generation !== generation) {
       if (typeof dataSource.getRecordPage === 'function') {
-        const held = feedStreamsReread.current;
-        const payload = held && held.feedKey === threadId && held.generation === generation
-          ? held.payload
-          : dataSource.getRecordPage(objectName, pureRecordId, recordPageStreamsRequestOf(openedHere.streams));
-        feedStreamsReread.current = { feedKey: threadId, generation, payload };
+        const { streams } = openedHere;
+        const payload = dataSource.getRecordPage(objectName, pureRecordId, recordPageStreamsRequestOf(streams));
+        feedStreamsReread.current = { feedKey: threadId, generation, streams, payload };
         fromPage = { ...openedHere, parts: payload };
       } else {
         fromPage = null;
@@ -3804,7 +3860,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // keyed on: a new object every render, its comment read depends on the
     // primitives listed here (`reactionStore` included).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataSource, objectName, pureRecordId, currentUser, feedsEnabled, activitiesEnabled, activityFeedWanted, feedFetchKey, reactionStore, feedWanted, feedPlanReady, feedRetryNonce, recordInvalidationNonce]);
+  }, [dataSource, objectName, pureRecordId, currentUser, feedsEnabled, activitiesEnabled, activityFeedWanted, feedFetchKey, reactionStore, feedWanted, feedPlanReady, feedRetryNonce, recordInvalidationNonce, feedTurnNonce]);
 
   // objectstack#29188 — the load-failure notice's Retry: read this record's
   // FAILED feed reads again, and only those. The feed shows its loading state
