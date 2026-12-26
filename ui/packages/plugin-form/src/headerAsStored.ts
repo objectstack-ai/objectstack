@@ -33,9 +33,9 @@ export interface StoredHeader extends HeldHeader {
 /**
  * The header as a save of the form would store it. A blank the form holds for a
  * field stored as null is that null, and so is one an insert stores as null. A
- * new record's field nobody filled is null too, as an insert stores it; one that
- * declares a default and that the form does not hold is left out, for the server
- * fills it.
+ * new record's field nobody filled is null too, as an insert stores it unless the
+ * server numbers or owns it; one that declares a default and that the form does
+ * not hold is left out, for the server fills it.
  */
 export function headerAsStored({ record, values, objectSchema, isNew }: StoredHeader): Record<string, unknown> {
   const out = { ...record };
