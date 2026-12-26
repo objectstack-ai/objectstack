@@ -360,10 +360,70 @@ indexes: [
 | :--- | :--- | :--- |
 | `isSystem` | `boolean` | System object, protected from deletion (default: `false`) |
 | `managedBy` | `enum` | Lifecycle bucket that sets the default CRUD affordances and write policy — `'platform'` (default), `'config'`, `'system-data'`, `'engine-owned'`, `'append-only'`, `'synced'`, `'better-auth'`. See [Lifecycle bucket](#lifecycle-bucket-managedby) below. |
-| `userActions` | `object` | Per-object override of the CRUD affordances the `managedBy` default implies — `{ create?, edit?, delete?, import?, exportCsv? }`. This is what NARROWS a `system-data` object, opens CSV `import` on one, or opens a verb on an `engine-owned`/`append-only` one. `exportCsv: false` hides the Export entry that downloads the object's data (CSV, XLSX or JSON) on its grids, list views and dataset reports; a Gantt view's PNG / PDF export of its chart is not covered. It refuses no export request, since who may export is the permission set's `allowExport`. `import` decides the Import entry of the object's own list page and of its related lists on a parent record, where the parent is filled in for every row and a `visibleWhen` / `disabledWhen` reads the parent record. See [Lifecycle bucket](#lifecycle-bucket-managedby). |
+| `userActions` | `object` | Per-object override of the CRUD affordances the `managedBy` default implies — `{ create?, edit?, delete?, import?, exportCsv? }`. This is what NARROWS a `system-data` object, opens CSV `import` on one, or opens a verb on an `engine-owned`/`append-only` one. `exportCsv: false` hides the Export entry that downloads the object's data (CSV, XLSX or JSON) on its grids, list views and dataset reports; a Gantt view's PNG / PDF export of its chart is not covered. It refuses no export request, since who may export is the permission set's `allowExport`. A `create` `visibleWhen` reads the parent record wherever a child is created under one: a related list's New and Add, New on its View All page, the Add and Duplicate of a line table, and Duplicate on the child's own record page. A create form that fills in a new parent together with its lines has no parent record yet, so there it is not read. `import` decides the Import entry of the object's own list page and of its related lists on a parent record, where the parent is filled in for every row and a `visibleWhen` / `disabledWhen` reads the parent record. See [Lifecycle bucket](#lifecycle-bucket-managedby). |
 | `sharingModel` | `enum` | Org-Wide Default record visibility. Canonical four only: `'private'`, `'public_read'`, `'public_read_write'`, `'controlled_by_parent'` (detail visibility derived from its master). The legacy aliases (`'read'`, `'read_write'`, `'full'`) were removed from the enum — authoring rejects them. Unset on a custom object resolves to `'private'`. `'private'` needs an owner the platform can read, so it is refused with every `ownership` but `'user'`, unless the object declares an `owner_id` field of its own; never with `'business_unit'` |
-| `ownership` | `enum` | Record-ownership model: `'user'` (default — injects the reassignable `owner_id` lookup, engaging owner-scoped RLS, "My" views and owner reports, plus `owning_business_unit_id`), `'business_unit'` (owned by an org unit rather than a person — injects `owning_business_unit_id` and deliberately **no** `owner_id`; declare it with a `sharingModel` other than `'private'`, see [Sharing rules](/docs/permissions/sharing-rules)), `'org'`, or `'none'` (no per-record owner of either kind — Dataverse-style catalog / junction tables; not with `'private'` either). An external member reads such a record only by a row rule, see [Sharing rules](/docs/permissions/sharing-rules#records-without-an-owner-open-a-catalogue-to-a-portal). Distinct from the package `own`/`extend` contribution kind. |
+| `ownership` | `enum` | Record-ownership model: `'user'` (default — injects the reassignable `owner_id` lookup, engaging owner-scoped RLS, "My" views and owner reports, plus `owning_business_unit_id` and `owning_company_id`), `'business_unit'` (owned by an org unit rather than a person — injects `owning_business_unit_id` and deliberately **no** `owner_id`; declare it with a `sharingModel` other than `'private'`, see [Sharing rules](/docs/permissions/sharing-rules)), `'org'`, or `'none'` (no per-record owner of either kind — Dataverse-style catalog / junction tables; not with `'private'` either). An external member reads such a record only by a row rule, see [Sharing rules](/docs/permissions/sharing-rules#records-without-an-owner-open-a-catalogue-to-a-portal). Distinct from the package `own`/`extend` contribution kind. |
+| `owningCompany` | `object` | Which related records give a new record its company: `{ inheritFrom: ['sales_order', 'contract'] }`. See [The company a record belongs to](#the-company-a-record-belongs-to). |
 | `validations` | `ValidationRule[]` | Object-level validation rules (see [Validation](/docs/data-modeling/validation)) |
+
+### The company a record belongs to
+
+An organization can hold several companies: business units of kind **Company** in
+one tree. On an object whose records have a user owner, the platform writes the
+company a new record belongs to into `owning_company_id` when a person, an API
+caller or an action creates it. The first of these that gives an answer wins:
+
+1. the company the create itself names in `owning_company_id`;
+2. the object's source documents, where it declares `owningCompany`: the first
+   listed lookup that is filled and whose record has a company;
+3. for a `master_detail` detail that declares no list, the company of its master;
+4. the nearest company at or above the primary business unit of the record's owner,
+   or of the person who creates it where the record has no owner;
+5. nothing: the field stays empty.
+
+A top unit that has companies below it stands for the whole group and is never
+the answer. A create that names it, or a unit that is not a company, is refused,
+and so is a seed, a flow or a plugin that stores one, on create or on update.
+Only the companies of the organization the write is made in are asked: a record
+created for another organization gets no company, and naming one there is refused.
+Where the write has no organization at all, only units that have none are asked.
+
+Declare the source documents on an object whose records are made from another
+document, so that an invoice belongs to the company of its order and not to that
+of the person who types it:
+
+```typescript
+export const Invoice = ObjectSchema.create({
+  name: 'invoice',
+  label: 'Invoice',
+  fields: {
+    account: Field.masterDetail('account', { label: 'Account', required: true }),
+    sales_order: Field.lookup('sales_order', { label: 'Sales Order' }),
+    contract: Field.lookup('contract', { label: 'Contract' }),
+  },
+  // The order's company first, then the contract's, else the owner's.
+  owningCompany: { inheritFrom: ['sales_order', 'contract'] },
+});
+```
+
+Each name is a single-value `lookup` of the object. An object that declares the
+list does not ask its master: a customer that the whole group shares keeps the
+company that created it, and its invoices still belong to whoever sells. An
+object extension adds lookups of its own, at a place in the list:
+
+```typescript
+owningCompany: { inheritFrom: [{ field: 'quote', before: 'contract' }] }
+```
+
+The company is read once, at create. Changing the owner, the master or a source
+document later leaves it, and an ordinary edit cannot set it. No permission reads
+it: it opens and closes nothing. On these objects the name `owning_company_id`
+is the platform's, so declaring a field of your own under it is refused, and an
+object extension may never add one.
+
+`owning_business_unit_id` is a different column: the unit that owns the record,
+which may be a department. The platform does not write it, and a system write
+may store any unit there.
 
 ### Lifecycle bucket (`managedBy`)
 

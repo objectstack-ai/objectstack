@@ -40,6 +40,7 @@ import { FullscreenEditor } from '../../custom/fullscreen-editor';
 // the same direction, as `FullscreenEditor` above (objectui#3398 / PR #4193):
 // `fields` depends on `components`, never the reverse.
 import { CharacterCount } from '../../custom/character-count';
+import { textareaEndRoom } from './textareaEndRoom';
 import { cn } from '../../lib/utils';
 import React from 'react';
 import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, unmarkedRefusalLines } from '@object-ui/react';
@@ -52,6 +53,7 @@ import { SuggestedFieldChangesContext, SuggestedFieldsContext } from './suggeste
 import { hasOwn, isEmptyish, valuesEqualForDirty } from './formValueEquality';
 import { pickTargetsOf, useComputedDefaultLedger, useComputedDefaults } from './computedDefaults';
 import { FormSectionNavContext, type FormSectionNavItem, type FormSectionNavSink } from './section-nav-context';
+import { FormLiveValuesContext, type FormLiveValuesSink } from './live-values-context';
 import { useSuggestFrom } from './suggestFrom';
 
 /**
@@ -61,7 +63,7 @@ import { useSuggestFrom } from './suggestFrom';
 function refusalContent(refusal: string | string[]): React.ReactNode {
   if (typeof refusal === 'string') return refusal;
   return (
-    <ul className="list-disc space-y-1 pl-4">
+    <ul className="list-disc space-y-1 ps-4">
       {refusal.map((line, i) => <li key={i}>{line}</li>)}
     </ul>
   );
@@ -338,6 +340,22 @@ function SectionNavReporter({ sink, items }: { sink: FormSectionNavSink; items: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sink, signature]);
   React.useEffect(() => () => sink(null), [sink]);
+  return null;
+}
+
+/**
+ * Hands the form's values to the host's sink (objectstack#45389) when their
+ * content changes. A component of its own, like {@link SectionNavReporter}: the
+ * report is an effect after commit, and a form nobody listens to compares
+ * nothing.
+ */
+function LiveValuesReporter({ sink, values }: { sink: FormLiveValuesSink; values: Record<string, unknown> }) {
+  const signature = JSON.stringify(values);
+  React.useEffect(() => {
+    sink(values);
+    // `signature` stands for `values`, a new object on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sink, signature]);
   return null;
 }
 
@@ -1646,11 +1664,11 @@ function FullscreenTextarea({
     <div className="relative">
       <Textarea
         placeholder={placeholder}
-        // The right padding reserves room for the expand button; with no button
-        // rendered there is nothing to reserve, and the control should look
-        // exactly like the plain read-only textarea the non-fullscreen exit
-        // renders.
-        className={cn(!readOnly && 'pe-10', className)}
+        // The end padding reserves room for the expand button and the counter;
+        // with neither rendered there is nothing to reserve, and the control
+        // should look exactly like the plain read-only textarea the
+        // non-fullscreen exit renders.
+        className={cn((!readOnly || maxLength) && textareaEndRoom(maxLength), className)}
         value={value ?? ''}
         onChange={(e) => safeOnChange(e.target.value)}
         {...rest}
@@ -1828,7 +1846,8 @@ function BuiltinTextarea({
   const control = (
     <Textarea
       placeholder={placeholder}
-      className={className}
+      // A full line stops before the counter; no counter, no room kept.
+      className={cn(maxLength && textareaEndRoom(maxLength), className)}
       {...rest}
       maxLength={maxLength}
       // After the spread so the composed value wins over the raw host one.
@@ -2188,6 +2207,7 @@ ComponentRegistry.register('form',
     // navigation click always acts on the row as it now stands. A ref: nothing
     // renders off it.
     const sectionNavSink = React.useContext(FormSectionNavContext);
+    const liveValuesSink = React.useContext(FormLiveValuesContext);
     const sectionRowsRef = React.useRef<Map<string, { collapsed: boolean; toggle?: () => void }> | undefined>(undefined);
     const sectionRows = (sectionRowsRef.current ??= new Map<string, { collapsed: boolean; toggle?: () => void }>());
     /**
@@ -5047,8 +5067,11 @@ ComponentRegistry.register('form',
 
     return (
       // A form nested inside this one (a sub-form widget) reports into no
-      // sink: the host's navigation belongs to the outermost form.
+      // sink: the host's navigation belongs to the outermost form, and so do
+      // the values the host reads.
+      <FormLiveValuesContext.Provider value={null}>
       <FormSectionNavContext.Provider value={null}>
+      {liveValuesSink && <LiveValuesReporter sink={liveValuesSink} values={watched} />}
       {sectionNavSink && <SectionNavReporter sink={sectionNavSink} items={sectionNavItems} />}
       <Form {...form}>
         <form
@@ -5281,6 +5304,7 @@ ComponentRegistry.register('form',
         </form>
       </Form>
       </FormSectionNavContext.Provider>
+      </FormLiveValuesContext.Provider>
     );
   },
   {

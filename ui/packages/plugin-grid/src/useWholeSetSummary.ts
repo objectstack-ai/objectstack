@@ -105,7 +105,7 @@ import {
 } from '@objectstack/spec/browser-safe';
 import type { AggregationNode, EngineAggregateOptions, FilterCondition } from '@objectstack/spec/data';
 import type { ColumnSummary, ListViewGroupHeaderRow } from '@objectstack/spec/ui';
-import { classifyLoadError, OpenRowEditsContext, subscribeDataChanges, useDataInvalidation, useRereadAsked } from '@object-ui/react';
+import { classifyLoadError, OpenRowEditsContext, subscribeDataChanges, useDataInvalidation, useRelatedReader, useRereadAsked } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { isMeasureAggregate, requiredAggregateGrouping } from './recordCurrencyAggregates';
 
@@ -299,13 +299,21 @@ export function useWholeSetSummary(input: WholeSetSummaryInput): WholeSetSummary
   // listens (a hook without a record id is a list/aggregate reader).
   const invalidationNonce = useDataInvalidation(canAsk ? objectName : undefined);
   // objectstack#44385 — and after a write nobody can name (the assistant's): it
-  // may be of a record past the page, which no row on screen shows. Only in a
-  // list, whose rows are read again too: a record page reads its lists again
-  // only with its record (objectstack#44608), and says so on the bus.
+  // may be of a record past the page, which no row on screen shows. In a
+  // list, on the turn's own signal, as its rows are; on a record page, when the
+  // page asks its parts (objectstack#45464). The figures on screen stay until the
+  // answer lands, so the page is told of no change to compare them for.
   const [serverWrites, setServerWrites] = useState(0);
   const holder = useContext(OpenRowEditsContext);
   const inList = holder !== null && !holder.ofRecordPage;
   useRereadAsked(() => setServerWrites((n) => n + 1), canAsk && inList);
+  useRelatedReader({
+    windows: () => [],
+    readAgain: async () => {
+      if (canAsk) setServerWrites((n) => n + 1);
+      return [];
+    },
+  });
   const [held, setHeld] = useState<Held>(NOTHING_HELD);
   const perms = usePermissions();
 

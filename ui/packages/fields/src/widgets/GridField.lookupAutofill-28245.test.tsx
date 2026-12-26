@@ -346,6 +346,18 @@ describe('a pick does not copy an amount across currencies (objectstack#36249)',
       expect(note.textContent).toContain('EUR');
     });
 
+    it('the note stays with its line when the line moves (objectstack#45503)', async () => {
+      render(<Line currency={{ unit_price: 'EUR' }} />);
+      await pickWidget();
+      await screen.findByTestId('line-items-autofill-withheld-0');
+      fireEvent.click(screen.getByTestId('line-items-add'));
+      fireEvent.dragStart(screen.getByTestId('line-items-drag-1'));
+      fireEvent.drop(screen.getByTestId('line-items-drag-0').closest('tr')!);
+      expect(rowsNow().map((r: { product: unknown }) => r.product)).toEqual([null, 'p1']);
+      expect(screen.getByTestId('line-items-autofill-withheld-1').textContent).toContain('Unit Price was not filled');
+      expect(screen.queryByTestId('line-items-autofill-withheld-0')).toBeNull();
+    });
+
     it('a USD line: the price fills as before, with no note', async () => {
       render(<Line />);
       await pickWidget();

@@ -113,6 +113,7 @@ const ru = {
     reset: "Сбросить",
     confirm: "Подтвердить",
     close: "Закрыть",
+    dismissNamed: 'Закрыть: {{title}}',
     back: "Назад",
     next: "Далее",
     previous: "Назад",
@@ -343,6 +344,23 @@ const ru = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Заполните обязательные поля',
     requiredPromptDescription: 'Это изменение делает поля ниже обязательными. Заполните их, чтобы сохранить его.',
+    capabilitiesLoading: 'Загрузка полномочий…',
+    storedValue: { vector: '[Вектор]', grid: '[Таблица]' },
+    geolocation: {
+      locating: 'Определение местоположения…',
+      useCurrent: 'Использовать текущее местоположение',
+      viewOnMap: 'Показать на карте',
+      latitude: 'Широта',
+      longitude: 'Долгота',
+      accuracy: 'Точность: ±{{meters}} м',
+    },
+    signature: {
+      clear: 'Очистить',
+      none: 'Нет подписи',
+      hint: 'Распишитесь выше',
+      alt: 'Подпись',
+      captured: 'Подпись получена',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: 'Открыть {{name}}',
@@ -359,6 +377,12 @@ const ru = {
       alt: 'QR-код',
       tooLong: 'Это значение слишком длинное для QR-кода.',
       failed: 'Не удалось нарисовать QR-код. Скройте его и покажите снова, чтобы повторить попытку.',
+      placeholder: 'Введите текст для QR-кода',
+      length: 'QR-код содержит {{count}} символа',
+      length_one: 'QR-код содержит {{count}} символ',
+      length_few: 'QR-код содержит {{count}} символа',
+      length_many: 'QR-код содержит {{count}} символов',
+      length_other: 'QR-код содержит {{count}} символа',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -735,6 +759,8 @@ const ru = {
     clearCell: "Очистить",
     pasteNotValue: "Скопированный текст нельзя поместить в эту ячейку.",
     pasteUnavailable: "Браузер не разрешил читать буфер обмена. Выберите ячейку и нажмите Ctrl+V (⌘V), чтобы вставить.",
+    cellHasNoEmpty: 'Эта ячейка может быть только включена или выключена, поэтому пустой она быть не может.',
+    rangeSelected: 'Выбрано строк: {{rows}}, столбцов: {{columns}}',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "Сохранение…",
     cellSaved: "Сохранено",
@@ -850,9 +876,18 @@ const ru = {
     yes: "Да",
     no: "Нет",
     systemFields: "Система",
+    rowHeight: {
+      current: 'Высота строк: {{mode}}',
+      compact: 'Компактная',
+      short: 'Низкая',
+      medium: 'Средняя',
+      tall: 'Высокая',
+      extraTall: 'Очень высокая',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Нет доступа",
+      fieldGone: "{{column}} (поле больше не существует)",
       sortUnsupported: "Сортировка по полю связанной записи пока не поддерживается",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -1001,6 +1036,7 @@ const ru = {
     },
     refresh: "Обновить",
     loading: "Загрузка записей…",
+    notPermitted: 'Недостаточно прав для просмотра списка.',
     // objectui#11445 — a count family: each slot agrees the noun with the
     // number (one 1/21, few 2-4, many 5-20, other a fraction). The base key, a
     // count-invariant form, answers a call made without a count.
@@ -1030,6 +1066,13 @@ const ru = {
     sittingInQueueHint: "Показать только записи, ожидающие в очереди, пока их кто-нибудь возьмёт",
     userFilters: {
       allRecords: "Все записи",
+      noFields: 'Нет полей для фильтра',
+      removeTab: 'Убрать вкладку',
+      removeNamedTab: 'Убрать вкладку {{label}}',
+      addFilterTab: 'Добавить вкладку фильтра',
+      addTabHint: 'Назовите вкладку. Она сохраняет применённые сейчас фильтры и действует только в этом сеансе.',
+      tabName: 'Название вкладки',
+      addTab: 'Добавить вкладку',
     },
     search: "Поиск",
     filter: "Фильтр",
@@ -1373,6 +1416,7 @@ const ru = {
   },
   view: {
     editViewConfig: "Изменить настройки представления",
+    selectView: 'Выбрать представление',
     showViewConfig: "Просмотреть настройки представления",
     rename: "Переименовать",
     duplicateView: "Дублировать представление",
@@ -1445,6 +1489,8 @@ const ru = {
     exportColumnsNotServed: "В экспортированный файл не вошли эти столбцы: {{columns}}. В связанной записи больше нет этих сведений, или сведения такого вида нельзя экспортировать. Скройте или удалите эти столбцы, чтобы сообщение больше не появлялось.",
     exportColumnsNothingToWrite: "В этих столбцах нет данных, которые можно экспортировать: {{columns}}. В связанной записи больше нет этих сведений, или сведения такого вида нельзя экспортировать. Скройте или удалите эти столбцы, оставьте хотя бы один другой и повторите экспорт.",
     exportNoFile: "Файл не экспортирован. {{reasons}}",
+    exportFewerRecords: "В экспортированном файле {{held}} из {{total}} записей. Чтобы экспортировать остальные, отфильтруйте список и повторите экспорт.",
+    exportTooLarge: "Отфильтруйте список или покажите меньше столбцов и повторите экспорт. Файл не создан: он был бы слишком большим.",
     noObject: "Объект не указан: задайте {{property}} или dataSource.object.",
   },
   designer: {
@@ -1756,6 +1802,7 @@ const ru = {
     preview: "Предпросмотр",
     submitComment: "Отправить (Ctrl+Enter)",
     sendComment: "Отправить",
+    sendReply: "Отправить ответ",
     writeComment: "Написать комментарий…",
     subscribedTooltip: "Подписаны — нажмите для отписки",
     unsubscribedTooltip: "Подписаться на уведомления",
@@ -1913,6 +1960,17 @@ const ru = {
     openInNewTab: "Открыть в новой вкладке",
     history: "История",
     historyEmpty: "Истории пока нет",
+    historyPopulated: 'Заполнено {{count}} поля',
+    historyPopulated_one: 'Заполнено {{count}} поле',
+    historyPopulated_few: 'Заполнено {{count}} поля',
+    historyPopulated_many: 'Заполнено {{count}} полей',
+    historyPopulated_other: 'Заполнено {{count}} поля',
+    notPermitted: {
+      details: 'Недостаточно прав для просмотра сведений.',
+      highlights: 'Недостаточно прав для просмотра ключевых полей.',
+      quickActions: 'Недостаточно прав для просмотра быстрых действий.',
+      relatedList: 'Недостаточно прав для просмотра связанного списка.',
+    },
     deleteRowTitle: "Удалить запись",
     // objectstack#35892 — the related tab: a filter that matches nothing, and its bulk delete.
     relatedNoMatches: "Нет записей, соответствующих фильтру",
@@ -2420,7 +2478,7 @@ const ru = {
     },
     objectData: {
       badge: "Данные",
-      description: "Срез данных, заданный URL — не привязан к сохранённому представлению.",
+      description: "Показаны только записи, соответствующие фильтрам ниже.",
       filteredBy: "Фильтр",
       removeFilter: "Убрать фильтр {{field}}",
       saveAsView: "Сохранить как представление",
@@ -3202,6 +3260,7 @@ const ru = {
         outsideMode: "Общие представления изменяются в режиме «{{mode}}». Включите его в меню приложения, чтобы изменить это представление.",
         viewPendingDraft: "В App Studio есть неопубликованные изменения этого представления. Опубликуйте или отмените их там, затем измените его здесь.",
         viewNotWritable: "Это представление входит в пакет только для чтения, поэтому его нельзя изменить здесь. Сохраните список как собственное представление.",
+        viewUnreadable: "Не удалось прочитать представление, поэтому сейчас его нельзя изменить. Обновите страницу и повторите попытку.",
       },
       linkFilterRefused: 'Фильтр из этой ссылки не применён: в нём есть поле, по которому здесь нельзя фильтровать, поэтому список показан по представлению без него.',
       personalizedParts: {
@@ -3280,7 +3339,7 @@ const ru = {
       deleteDefaultViewConfirm: "Удалить представление \"{{name}}\"? Это представление списка по умолчанию. Без него список открывается на \"{{next}}\" у всех, кто не закрепил другое представление. Это действие нельзя отменить.",
       restoreFactory: "Восстановить",
       restoreFactoryTitle: "Восстановить заводскую версию",
-      restoreFactoryConfirm: "Восстановить представление \"{{name}}\" до версии, поставляемой пакетом? Все пользователи этого представления снова увидят заводскую версию, а изменённые здесь название, закрепление и выбор по умолчанию будут удалены.",
+      restoreFactoryConfirm: "Восстановить представление \"{{name}}\" до версии, поставляемой пакетом? Все пользователи этого представления снова увидят заводскую версию, а всё, что изменено здесь, например название, столбцы и фильтр, будет удалено.",
       restoreFactoryDone: "Заводская версия \"{{name}}\" восстановлена",
       bulkDeleteConfirm: "Удалить {{count}} выбранных записей? Это действие нельзя отменить.",
       bulkDeleteConfirm_one: "Удалить {{count}} выбранную запись? Это действие нельзя отменить.",
@@ -3526,6 +3585,7 @@ const ru = {
       socialButton: "Продолжить через {provider}",
       orText: "или продолжите с электронной почтой",
       ssoButton: "Войти через SSO",
+      ssoNoProviderText: 'Для этого почтового домена не настроен провайдер SSO.',
       ssoEmailRequiredText: "Введите рабочий адрес электронной почты, чтобы войти через SSO.",
       ssoOnlyDescription: "Войдите через единый вход вашей организации",
       noSignInMethodText: "Нет доступного способа входа. Обратитесь к администратору.",
@@ -3934,6 +3994,8 @@ const ru = {
     unauthorized: "У вас нет прав для выполнения этого действия.",
     forbidden: "Доступ запрещён.",
     unknown: "Произошла непредвиденная ошибка.",
+    blockFailed: 'Не удалось отобразить компонент',
+    namedBlockFailed: 'Не удалось отобразить компонент «{{type}}»',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4624,7 +4686,7 @@ const ru = {
     requiredError: "{{label}} обязательно",
     placementIncomplete: "Выберите также {{label}}: для должностей нужно бизнес-подразделение. Чтобы пригласить без размещения, оставьте должности пустыми.",
     unresolvedParam: 'Этот параметр невозможно показать: поле, на котором он основан, отсутствует в метаданных объекта, поэтому нужный элемент управления нельзя построить. Попросите администратора исправить определение действия.',
-    carryOverHint: 'Переносится без изменений (только чтение)',
+    carryOverHint: 'Только чтение',
     preflight: {
       heading: 'Перед подтверждением',
       waiting: 'Заполните {{fields}}, чтобы увидеть, что сделает это действие.',
@@ -4759,6 +4821,7 @@ const ru = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'Меню аккаунта',
+    unnamed: 'Пользователь',
     profile: "Профиль",
     connectAiAssistant: "Подключить ИИ-ассистента",
     setup: "Системные настройки",
@@ -5012,6 +5075,7 @@ const ru = {
   shareDialog: {
     title: 'Поделиться: {{label}}',
     thisRecord: 'эта запись',
+    thisConversation: 'этот разговор',
     description: 'Создайте ссылку, по которой любой (или выбранные люди) сможет открыть эту запись. Ссылки можно отозвать в любой момент.',
     whoCanAccess: 'Кто может открыть',
     audienceLinkOnly: 'Все, у кого есть ссылка',
@@ -5063,6 +5127,7 @@ const ru = {
     noMessages: 'В этом диалоге пока нет сообщений.',
     sharedObject: 'Общий доступ: {{object}}',
     redactedFields: 'Некоторые поля скрыты владельцем: {{fields}}',
+    readOnlyShared: 'Только чтение · Опубликовано через ObjectStack',
     linkedRecord: 'Связанная запись',
     linkedUser: 'Связанный пользователь',
   },
@@ -6193,6 +6258,7 @@ const ru = {
   filterBuilder: {
     currency: 'Валюта',
     currencyNeedsAnd: 'Денежная сумма сравнивается в выбранной валюте, только когда должны выполняться все условия (И).',
+    compareWithValue: 'Сравнить со значением',
     and: "И",
     or: "ИЛИ",
     clearAll: "Очистить всё",
@@ -6430,12 +6496,14 @@ const ru = {
   flowRunner: {
     title: 'Ввод',
     submitting: 'Отправка…',
+    noDataSource: 'На этом шаге должна быть форма объекта, но источник данных недоступен.',
     saveAndContinue: 'Сохранить и продолжить',
     nextStep: 'Сохранено — следующий шаг',
     completed: 'Поток «{{flow}}» завершён',
     waiting: 'Поток «{{flow}}» ещё не завершён. Он находится в ожидании и продолжится, когда ожидание закончится.',
     alreadySubmitted: 'Предыдущая отправка выполнена. Поток перешёл к этому шагу.',
     noLongerWaiting: 'Возможно, этот шаг уже обработан. Закройте диалог и проверьте запись, прежде чем повторить попытку.',
+    answerNotUsed: 'Поток продолжился, но введённые здесь данные не использованы.',
     savedRecordHidden: 'Запись сохранена, но у вас нет к ней доступа, поэтому поток не может продолжиться. Обратитесь к администратору.',
     invalidScreenInput: 'Некоторые значения на этом шаге не приняты. Проверьте их и повторите попытку.',
     fieldNotAccepted: '{{field}}: это значение не принимается',

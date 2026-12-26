@@ -44,7 +44,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_id: {
         label: "المستلِم",
-        help: "معرّف المستخدم أو المجموعة أو المنصب الذي يحصل على الوصول"
+        help: "معرّف المستخدم أو المجموعة أو المنصب أو وحدة الأعمال التي تحصل على الوصول"
       },
       access_level: {
         label: "مستوى الوصول",

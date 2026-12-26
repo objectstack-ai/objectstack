@@ -30,6 +30,7 @@ import { RichTextField, RichTextSourceField } from '../RichTextField';
 // The editor sits behind `import()`: load it at module scope so the lazy
 // boundary resolves at once (ui/AGENTS.md, test discipline).
 import './RichTextEditor.js';
+import './MarkdownEditor.js';
 
 afterEach(cleanup);
 
@@ -237,5 +238,33 @@ describe('RichTextField — richtext is edited as formatted text (objectstack#40
     await screen.findByTestId('richtext-editor');
     expect(document.querySelector('[contenteditable="false"]')).not.toBeNull();
     expect(screen.getByTestId('richtext-toolbar-bold')).toBeDisabled();
+  });
+});
+
+describe('the formatted editors keep room for the character counter (objectstack#39768)', () => {
+  // `pe-*` is the end side: the right, and the left in a right-to-left page.
+  async function roomOf(field: Record<string, unknown>) {
+    const { unmount } = render(<RichTextField value="" onChange={() => {}} field={{ name: 'notes', label: 'Notes', ...field } as any} />);
+    await screen.findByTestId('richtext-editor');
+    const classes = document.querySelector('[contenteditable="true"]')!.className.split(/\s+/);
+    unmount();
+    return classes.filter((c) => /^p[erlx]-/.test(c));
+  }
+
+  it.each(['richtext', 'markdown'])('%s: a full line stops before the counter, and with no limit nothing is reserved', async (type) => {
+    expect(await roomOf({ type, maxLength: 500 })).toEqual(['px-3', 'pe-16']);
+    expect(await roomOf({ type, maxLength: 32000 })).toEqual(['px-3', 'pe-24']);
+    expect(await roomOf({ type })).toEqual(['px-3']);
+    // The button stands over the toolbar or the switch row, not over the text.
+    expect(await roomOf({ type, mobile_fullscreen: true })).toEqual(['px-3']);
+  });
+
+  it('the dialog counts in its footer, so its editor reserves nothing', async () => {
+    render(<RichTextField value="" onChange={() => {}} field={{ ...richtext, maxLength: 500, mobile_fullscreen: true } as any} />);
+    await screen.findByTestId('richtext-editor');
+    fireEvent.click(screen.getByTestId('richtext-fullscreen-toggle'));
+    const inDialog = await screen.findByTestId('richtext-fullscreen-input');
+    expect(inDialog.className).toContain('px-3');
+    expect(inDialog.className).not.toMatch(/\bpe-/);
   });
 });

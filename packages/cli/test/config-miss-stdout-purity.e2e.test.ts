@@ -97,7 +97,7 @@ function runCli(argv: string[], cwd: string): Promise<Omit<Run, 'key'>> {
   });
 }
 
-/** `[key, argv]` for every branch of every member — 19 runs across 10 faces. */
+/** `[key, argv]` for every branch of every member — 21 runs across 11 faces. */
 function cases(): [string, string[]][] {
   const out: [string, string[]][] = [];
   for (const [id, member] of Object.entries(CONFIG_MISS_FAMILY)) {
@@ -120,7 +120,7 @@ beforeAll(async () => {
   // branch misses and the explicit branch resolves against a real cwd.
   dir = mkdtempSync(join(tmpdir(), 'os-config-miss-e2e-'));
 
-  // Sequential: nineteen CLI starts at once is the kind of load that makes a
+  // Sequential: twenty-one CLI starts at once is the kind of load that makes a
   // shared box report timeouts instead of verdicts. BOTH faces are driven —
   // the `--json` half is the contract this card repaired, the text half is the
   // one it had to leave untouched, and only driving the second proves it.
@@ -145,19 +145,19 @@ describe('the family this contract has to hold across', () => {
     expect(discoverConfigMissFamily()).toEqual(Object.keys(CONFIG_MISS_FAMILY).sort());
   });
 
-  it('is TEN faces, and names the two a static reading loses', () => {
+  it('is ELEVEN faces, and names the two a static reading loses', () => {
     // The population is load-bearing rather than incidental: the original card
     // reached nine modules by reading imports, and `os build` declares neither
     // the flag nor the import. A discovery that quietly shrank back to nine
     // would still satisfy the reconciliation above if FAMILY shrank with it,
     // so the count and the two interesting members are asserted directly.
-    expect(discoverConfigMissFamily()).toHaveLength(10);
+    expect(discoverConfigMissFamily()).toHaveLength(11);
     expect(discoverConfigMissFamily()).toContain('build');
     expect(discoverConfigMissFamily()).toContain('verify');
   });
 
-  it('drives both branches of the helper — 19 runs, not 10', () => {
-    expect(cases()).toHaveLength(19);
+  it('drives both branches of the helper — 21 runs, not 11', () => {
+    expect(cases()).toHaveLength(21);
   });
 });
 

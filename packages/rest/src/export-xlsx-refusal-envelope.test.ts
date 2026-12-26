@@ -122,8 +122,9 @@ describe('[#27755] export: a successful xlsx export is unchanged', () => {
     function boot(total: number) {
         const all = Array.from({ length: total }, (_, i) => ({ id: String(i + 1), title: `t${i + 1}` }));
         const findData = vi.fn(async (req: any) => {
-            const { offset = 0, limit = all.length } = req.query ?? {};
-            return { object: 'task', records: all.slice(offset, offset + limit) };
+            const { offset = 0, limit = all.length, where } = req.query ?? {};
+            const held = where ? all.filter((r) => where.id.$in.includes(r.id)) : all;
+            return { object: 'task', records: held.slice(offset, offset + limit) };
         });
         const protocol: any = {
             getMetaItems: vi.fn().mockResolvedValue({ items: [TASK] }),
@@ -139,7 +140,7 @@ describe('[#27755] export: a successful xlsx export is unchanged', () => {
 
     it.each([
         ['one page', 3, '', 1],
-        ['several pages (three reads of 50, 50, 20)', 120, '&page=50', 3],
+        ['several pages (50, 50 and 20 records, and the list of ids)', 120, '&page=50', 4],
         ['no rows', 0, '', 1],
     ])('%s', async (_label, total, query, reads) => {
         const { app, findData, all } = boot(total);

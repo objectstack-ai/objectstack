@@ -19,7 +19,6 @@ import type { DriverOptions } from '@objectstack/spec/data';
 import type { DriverQuery, DriverRowHold } from '@objectstack/spec/contracts';
 import type { Knex } from 'knex';
 import { MSSQL_NEUTRAL_ORDER_SQL, mssqlWindow } from '@objectstack/core';
-import { StandardErrorCode } from '@objectstack/spec/api';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
@@ -29,6 +28,7 @@ import { orderAtPresentedInstant, presentedInstantColumns, type InstantOrderKey 
 import { latestPerDirectiveOf, latestPerIdSubquery } from './sql-driver-latest-per.js';
 import { optionOrderDirectiveOf, orderByDeclaredOption } from './sql-driver-option-order.js';
 import type { SequenceSemanticsHost } from './sql-driver-sequence-semantics.js';
+import { lockOutsideTransactionRefusal } from './sql-driver-skip-locked.js';
 
 /**
  * [`DriverOptions.lockRows`] Lock the rows a `find()` returns until its
@@ -57,23 +57,19 @@ import type { SequenceSemanticsHost } from './sql-driver-sequence-semantics.js';
  * answering it as if the rows were locked is the one wrong answer. The engine
  * refuses the same request before it reaches a driver; this is the answer a
  * direct caller gets.
+ *
+ * With `skipLockedRows` the lock is `SKIP LOCKED` on PostgreSQL and MySQL: a
+ * row another transaction holds is left out instead of waited for. Whether the
+ * database can keep that, and what SQLite does in its place, is settled before
+ * this statement is built (`sql-driver-skip-locked.ts`).
  */
 function lockRowsIfAsked(builder: Knex.QueryBuilder, object: string, options?: DriverOptions, forPlan = false): Knex.QueryBuilder {
   if (options?.lockRows !== true || forPlan) return builder;
-  if (!options.transaction) {
-    const err = new Error(
-      `Cannot lock the rows of "${object}" outside a transaction: a row lock is held until the transaction ` +
-        'ends, and this read runs in none. Pass the open transaction with lockRows, or drop lockRows.',
-    ) as Error & { code?: string; status?: number };
-    err.code = StandardErrorCode.enum.PRECONDITION_REQUIRED;
-    err.status = 428;
-    throw err;
-  }
+  if (!options.transaction) throw lockOutsideTransactionRefusal(object);
   const dialect = (builder as { client?: { dialect?: string } }).client?.dialect;
-  if (dialect !== 'postgresql') return builder.forUpdate();
-  const hold = (options as { [ROW_HOLD]?: DriverRowHold })[ROW_HOLD];
-  if (hold === 'keep') return builder.forKeyShare();
-  return hold === 'remove' ? builder.forUpdate() : builder.forNoKeyUpdate();
+  const hold = dialect === 'postgresql' ? (options as { [ROW_HOLD]?: DriverRowHold })[ROW_HOLD] ?? 'change' : 'remove';
+  const locked = hold === 'keep' ? builder.forKeyShare() : hold === 'change' ? builder.forNoKeyUpdate() : builder.forUpdate();
+  return options.skipLockedRows === true && (dialect === 'postgresql' || dialect === 'mysql') ? locked.skipLocked() : locked;
 }
 
 /**

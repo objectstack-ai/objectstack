@@ -43,7 +43,7 @@ import {
   type ServedPosition,
 } from './positionsModel.js';
 import {
-  ADJUST_IO,
+  useAdjustIo,
   AdjustedBadge,
   CompareWithAppDefaultDialog,
   SourceBadge,
@@ -154,6 +154,7 @@ export function PositionPage(): React.ReactElement {
   const impactLabels = usePositionImpactLabels(data);
   const navigate = useNavigate();
   const client = useMetadataClient();
+  const adjustIo = useAdjustIo();
   const sourceOf = usePositionSourceOf();
   const [editing, setEditing] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
@@ -345,7 +346,7 @@ export function PositionPage(): React.ReactElement {
           impactLabels={impactLabels}
           onClose={() => setRestoring(false)}
           onConfirm={async () => {
-            const outcome = await restoreAppDefault(client, ADJUST_IO, {
+            const outcome = await restoreAppDefault(client, adjustIo, {
               position: position.name,
               appPackageId: adjust.appPackageId as string,
               deleteSet:

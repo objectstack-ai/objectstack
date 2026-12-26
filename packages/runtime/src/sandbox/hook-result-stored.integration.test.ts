@@ -5,8 +5,11 @@
  * carried back fails, and its caller is told that the write is stored exactly
  * when it is.
  *
- * The runner reads that off the open transaction (`hook-result-stored.ts`), and
- * the engine decides it by its own rule (`opensAfterAbortUnit`). So each case
+ * The same holds for an answer of the wrong shape that the hooks of an update or
+ * a delete left, which the engine refuses itself (`verb-hook-result-shape.ts`).
+ *
+ * Both read that off the open transaction (`sayStoredWrite`), and the engine
+ * decides it by its own rule (`opensAfterAbortUnit`). So each case
  * below runs the write on a real `ObjectQL` over SQLite and compares what the
  * error says with what the store holds afterwards.
  *
@@ -32,6 +35,8 @@ const OTHER = { name: 'hrs_other', label: 'Other', datasource: 'second', fields:
 const SYS = { context: { isSystem: true } } as const;
 const EVENT: Record<Verb, string> = { insert: 'afterInsert', update: 'afterUpdate', delete: 'afterDelete' };
 const UNCARRIED = `ctx.result = () => 1;`;
+/** A result that is carried back, and that the operation cannot answer with. */
+const WRONG: Record<string, string> = { update: `ctx.result = 'done';`, delete: `ctx.result = { gone: 'yes' };` };
 
 let engine: ObjectQL | undefined;
 afterEach(async () => {
@@ -121,10 +126,32 @@ describe('a change that cannot be carried back says that the write is stored exa
     expect(says(err)).toEqual({ message: stored, userMessage: stored });
   }, 30_000);
 
+  it.each(table.filter((c) => c.verb !== 'insert'))('an answer of the wrong shape, $verb: $name', async ({ verb, stored, policy, beside, object = THING.name, supports, run }) => {
+    const ql = await boot([{ name: 'shape', object, events: [EVENT[verb]], body: { language: 'js', source: WRONG[verb] }, ...policy }, ...(beside?.(verb, object) ?? [])], { supports });
+    const one = (context: Row) => write(ql, verb, object, context);
+    const err = (await (run ? run(ql, one) : one(SYS.context)).then(() => undefined, (e) => e)) as Row;
+    expect(err).toMatchObject({ code: `${verb.toUpperCase()}_HOOK_RESULT_NOT_WRITE_SHAPE`, status: 500 });
+    expect(await isStored(ql, verb, object)).toBe(stored);
+    expect(says(err)).toEqual({ message: stored, userMessage: stored });
+  }, 30_000);
+
   it('a transaction whose caller goes on and commits decides for itself, so nothing is said', async () => {
     const ql = await boot([{ name: 'shape', object: THING.name, events: ['afterInsert'], onError: 'log', body: { language: 'js', source: UNCARRIED } }]);
     let err: Row = {};
     await ql.transaction(async (trx: any) => { await write(ql, 'insert', THING.name, trx).catch((e) => { err = e; }); }, SYS.context);
+    expect(says(err)).toEqual({ message: false, userMessage: false });
+  });
+
+  it.each([['a change that cannot be carried back', UNCARRIED], ['an answer of the wrong shape', WRONG.update]])('an update of a row that went away before its statement stored nothing: %s', async (_what, source) => {
+    const ql = await boot([{ name: 'shape', object: THING.name, events: ['afterUpdate'], onError: 'log', body: { language: 'js', source } }]);
+    const seen: unknown[] = [];
+    // Another writer removes the row after the engine has read it.
+    ql.registerHook('beforeUpdate', async () => { await ql.getDriverForObject(THING.name)!.delete(THING.name, 'r1'); }, { object: THING.name });
+    ql.registerHook('afterUpdate', async (ctx: any) => { seen.push(ctx.result); }, { object: THING.name, priority: 1 });
+    const err = (await write(ql, 'update', THING.name, SYS.context).then(() => undefined, (e) => e)) as Row;
+    expect(seen).toEqual([null]);
+    expect(err).toBeInstanceOf(Error);
+    expect(await ql.find(THING.name, SYS)).toEqual([]);
     expect(says(err)).toEqual({ message: false, userMessage: false });
   });
 
@@ -242,11 +269,34 @@ describe('a stored write is finished before its refusal leaves', () => {
     expect({ ran, names: await names(ql), total: await total(ql) }).toEqual({ ran: expected.ran, names: expected.names, total: expected.total });
   }, 30_000);
 
-  it('where the write can still roll back, the refusal leaves at once and takes everything with it', async () => {
-    for (const { run } of WRITES) {
-      const ql = await team([SHAPE({ onError: 'abort' })]);
+  const byId = WRITES.filter((w) => ['update', 'delete', 'delete, permanent'].includes(w.what));
+  const wrong = (extra: Row = {}): Row => SHAPE({ body: { language: 'js', source: `ctx.result = ctx.event === 'afterDelete' ? { gone: 'yes' } : 'done';` }, ...extra });
+
+  it.each(byId.flatMap((w) => WHERE.map((x) => ({ ...w, ...x }))))('an answer of the wrong shape, $what: $where', async ({ run, hook, supports, ...expected }) => {
+    const ql = await team([wrong({ priority: 200, ...hook })], supports);
+    const err = await refusal(run(ql));
+    expect(err.code).toBe(`${expected.what === 'update' ? 'UPDATE' : 'DELETE'}_HOOK_RESULT_NOT_WRITE_SHAPE`);
+    expect(err.message).toContain(`The ${expected.says}: do not send it again.`);
+    expect(err.userMessage).toMatch(/^The Task was (saved|deleted), /);
+    const after = expected.ran.filter((r) => !r.startsWith('later hook'));
+    expect({ ran: ran.filter((r) => !String(r).startsWith('later hook')), names: await names(ql), total: await total(ql) })
+      .toEqual({ ran: after, names: expected.names, total: expected.total });
+  }, 30_000);
+
+  it('a write by predicate answers its count, whatever a hook leaves on a row', async () => {
+    const ql = await team([wrong()]);
+    expect(await ql.update(TASK.name, { name: 'after', points: 5 }, each)).toBe(2);
+    expect(await ql.delete(TASK.name, each)).toBe(2);
+  });
+
+  it.each(['a change that cannot be carried back', 'an answer of the wrong shape'])('where the write can still roll back, the refusal leaves at once and takes everything with it: %s', async (what) => {
+    const shape = what.startsWith('a change') ? SHAPE : wrong;
+    for (const { run } of shape === SHAPE ? WRITES : byId) {
+      const ql = await team([shape({ onError: 'abort' })]);
       expect(says(await refusal(run(ql)))).toEqual({ message: false, userMessage: false });
-      expect({ ran, names: await names(ql), total: await total(ql) }).toEqual({ ran: ran.filter((r) => r === 'handles, refused'), names: { a: 'before', b: 'before' }, total: 3 });
+      // A wrong shape is seen once every hook has run; nothing else has.
+      const done = shape === SHAPE ? ran : ran.filter((r) => !String(r).startsWith('later hook'));
+      expect({ ran: done, names: await names(ql), total: await total(ql) }).toEqual({ ran: ran.filter((r) => r === 'handles, refused'), names: { a: 'before', b: 'before' }, total: 3 });
       await ql.destroy();
     }
   }, 60_000);
@@ -332,6 +382,18 @@ describe('a stored write is finished before its refusal leaves', () => {
       expect(mapDataError(err as any, THING.name)).toMatchObject({ status: 500, body: { code: 'INTERNAL_ERROR' } });
       expect(err).not.toHaveProperty('userMessage');
       expect({ ran, total: await total(ql) }).toEqual({ ran: WRITES[0].ran, total: 7 });
+    });
+
+    it('an answer of the wrong shape is told to the hook that made the write, and not to the outer caller', async () => {
+      const update = `await ctx.api.object('hrs_task').update({ id: 'a', name: 'after', points: 5 });`;
+      const caught = await team([wrong(), outer({ body: body(`try { ${update} } catch (e) { ctx.result = { ...ctx.result, name: e.code + (/do not send it again/.test(e.message) ? ', told' : ''  ) }; }`) })], NO_UNIT);
+      expect(await create(caught)).toMatchObject({ answered: { id: 'r2', name: 'UPDATE_HOOK_RESULT_NOT_WRITE_SHAPE, told' } });
+      await caught.destroy();
+      const ql = await team([wrong(), outer({ body: body(update) })], NO_UNIT);
+      const err = await create(ql);
+      expect(err.message).toContain('The update of "hrs_task" is stored');
+      expect(err).not.toHaveProperty('userMessage');
+      expect(await names(ql)).toEqual({ a: 'after', b: 'before' });
     });
 
     it('a child whose delete is refused stops the delete of its parent, which is not told that it is done', async () => {

@@ -186,7 +186,7 @@ optional, not a value to compare.
 rest** — CEL has no ordering or arithmetic over `null`, so the condition faults and
 the write fails. `os build` and the publish gate refuse the unguarded form. That
 holds for the columns the platform adds as well: `owner_id`, `created_by`,
-`updated_by`, `owning_business_unit_id`, `queue` and `organization_id` are `null` on
+`updated_by`, `owning_business_unit_id`, `owning_company_id`, `queue` and `organization_id` are `null` on
 a row a system write, a seed or a guest left them empty in, and a `synced` object's
 `_sync_` columns can be `null` too (`_sync_deleted_at` always is, for now), so write
 `record.owner_id != null && record.owner_id > 'a'`. `created_at` and `updated_at`
@@ -395,7 +395,7 @@ Six ordinary operations put a write inside such a unit:
 
 | Operation | What is inside the transaction |
 | :--- | :--- |
-| Any write to an object with an `after*` hook that can abort it: a blocking one whose `onError` is `abort` (the default), or one carrying a `condition`, whatever its `onError` and `async` (a condition that cannot be evaluated aborts the write) | The write and every `after*` hook it dispatches, so that hook's abort rolls the row back. Not opened on an object outside the default datasource, or on a driver with no transactions: there the row stays stored after an abort |
+| Any write to an object with an `after*` hook that can abort it: a blocking one whose `onError` is `abort` (the default), or one carrying a `condition`, whatever its `onError` and `async` (a condition that cannot be evaluated aborts the write) | The write and every `after*` hook it dispatches, so that hook's abort rolls the row back. Not opened on an object outside the default datasource, or on a driver with no transactions: there the row stays stored after an abort. A hook registered in code with `registerHook` opens no unit unless it asks for one (below), so where nothing else opens one its abort leaves the row stored too |
 | Any write to an object with a `before*` hook on the same verb (`beforeInsert` for an insert, `beforeUpdate` for an update, `beforeDelete` for a delete), declared in metadata, whatever its `onError` | The write, its `before*` hooks and every `ctx.api` write they make, so a refusal later in the same write (a declared validation, a later `before*` hook, a driver constraint) rolls those writes back with it. Not opened on an object outside the default datasource, or on a driver with no transactions: there a `before*` hook's writes stay stored after a refusal. A hook registered in code with `registerHook` opens no unit unless it asks for one (next row) |
 | Any write to an object with a hook registered in code on the same verb that asks for it with [`requireTransaction`](/docs/kernel/events#running-in-the-transaction-of-the-write) | The write, all its hooks and every `ctx.api` write they make. Where no transaction can cover the write, it is refused before anything is written |
 | A by-id `delete()` that cascades to dependent records | Each **cascaded child's** `afterDelete`. The parent's own `afterDelete` runs after that unit closes, unless the row above opened one around the whole delete |
@@ -589,6 +589,13 @@ abort the write nor have its writes rolled back with it. Inside a unit of work
   committed, so its `ctx.api` reads see the triggering write. A
   `transaction()` opened inside the unit joins it, so its return is no commit
   ([above](#what-ctxapitransaction-joins-and-where-it-stops)).
+  When a commit releases several of these runs, they start in the order of
+  their writes, one after the other, and other requests are served in between.
+  A run does not wait for the one before it to finish, and a later one can start
+  after the write has answered. A document saved with
+  ten lines can release a run for each line, so give the hook a
+  [`condition`](#the-condition-gate): it then runs only for the writes that
+  concern it.
 - **The unit rolls back:** the hook **never runs**. It does not announce a
   write that did not survive, so an `async` hook is the one to give an effect
   outside the engine. To react to a write that was refused, use a blocking

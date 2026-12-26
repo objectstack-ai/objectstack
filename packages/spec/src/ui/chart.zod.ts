@@ -265,22 +265,22 @@ export const ChartSeriesSchema = lazySchema(() => strictObject(
   },
   {
   /** Field name for values */
-  name: z.string().describe('Field name or series identifier'),
+  name: z.string().describe('Field name or series identifier').meta({ title: 'Name' }),
 
   /** Display label */
-  label: I18nLabelSchema.optional().describe('Series display label'),
+  label: I18nLabelSchema.optional().describe('Series display label').meta({ title: 'Label' }),
   
   /** Series type override (combo charts) */
-  type: ChartTypeSchema.optional().describe('Override chart type for this series'),
+  type: ChartTypeSchema.optional().describe('Override chart type for this series').meta({ title: 'Chart type' }),
   
   /** Specific color */
-  color: z.string().optional().describe('Series color (hex/rgb/token)'),
+  color: z.string().optional().describe('Series color (hex/rgb/token)').meta({ title: 'Color' }),
   
   /** Stacking group */
-  stack: z.string().optional().describe('Stack identifier to group series'),
+  stack: z.string().optional().describe('Stack identifier to group series').meta({ title: 'Stack group' }),
   
   /** Axis binding */
-  yAxis: z.enum(['left', 'right']).default('left').describe('Bind to specific Y-Axis'),
+  yAxis: z.enum(['left', 'right']).default('left').describe('Bind to specific Y-Axis').meta({ title: 'Side of the axis' }),
 
   /**
    * Series role.
@@ -292,13 +292,13 @@ export const ChartSeriesSchema = lazySchema(() => strictObject(
    *   primary series. Pair with `DashboardWidget.compareTo` on data-
    *   bound charts; for hand-authored series, set it directly.
    */
-  variant: z.enum(['primary', 'comparison']).default('primary').optional().describe('Series visual role'),
+  variant: z.enum(['primary', 'comparison']).default('primary').optional().describe('Series visual role').meta({ title: 'Role' }),
 
   /** Override stroke dash pattern (e.g. "4 4" for dashed lines). */
-  dashArray: z.string().optional().describe('SVG stroke-dasharray override'),
+  dashArray: z.string().optional().describe('SVG stroke-dasharray override').meta({ title: 'Dash pattern' }),
 
   /** Override series opacity (0–1). */
-  opacity: z.number().min(0).max(1).optional().describe('Series opacity override'),
+  opacity: z.number().min(0).max(1).optional().describe('Series opacity override').meta({ title: 'Opacity' }),
   },
 ));
 
@@ -328,13 +328,13 @@ export const ChartAnnotationSchema = lazySchema(() => strictObject(
     },
   },
   {
-    type: z.enum(['line', 'region']).default('line'),
-    axis: z.enum(['x', 'y']).default('y'),
-    value: z.union([z.number(), z.string()]).describe('Start value'),
-    endValue: z.union([z.number(), z.string()]).optional().describe('End value for regions'),
-    color: z.string().optional(),
-    label: I18nLabelSchema.optional(),
-    style: z.enum(['solid', 'dashed', 'dotted']).default('dashed'),
+    type: z.enum(['line', 'region']).default('line').meta({ title: 'Kind' }),
+    axis: z.enum(['x', 'y']).default('y').meta({ title: 'Axis' }),
+    value: z.union([z.number(), z.string()]).describe('Start value').meta({ title: 'Value' }),
+    endValue: z.union([z.number(), z.string()]).optional().describe('End value for regions').meta({ title: 'End value' }),
+    color: z.string().optional().meta({ title: 'Color' }),
+    label: I18nLabelSchema.optional().meta({ title: 'Label' }),
+    style: z.enum(['solid', 'dashed', 'dotted']).default('dashed').meta({ title: 'Line style' }),
   },
 ));
 

@@ -12,6 +12,7 @@ import {
   PAGE_SECTION_COUNT_NOT_MULTI_VALUE,
   componentSectionCountRefs,
 } from './validate-page-field-bindings.js';
+import { FILTER_FIELD_COMPARISON_REFUSED } from './filter-field-comparison.js';
 import { indexUnprovisionedAnchors } from './system-fields.js';
 import { validateReferenceIntegrity } from './reference-integrity-suite.js';
 import { explainRule } from './rule-explanations.js';
@@ -737,6 +738,20 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     ['record:reference_rail', { entries: [{ objectName: 'crm_lead', relationshipField: G }] }, 'entries[0].relationshipField'],
   ];
 
+  // [#45477] A rule that compares two fields: the second name is judged like the
+  // first, and a pair the query engine cannot compare is its own finding.
+  it('judges the field a filter rule compares with', () => {
+    const filter = (other: string) => [{ field: 'status', operator: 'not_equals', value: { $field: other } }];
+    const verdicts = (row: Row) => run(row).map((f) => [f.rule, f.severity, f.path]);
+    expect(verdicts(['object-grid', lead({ filter: filter('name') }), ''])).toEqual([]);
+    expect(verdicts(['object-grid', lead({ filter: filter(G) }), '']))
+      .toEqual([[PAGE_FIELD_UNKNOWN, 'error', at('properties.filter[0].value.$field')]]);
+    expect(verdicts(['record:related_list', lead({ filter: [{ or: filter('created_at') }] }), '']))
+      .toEqual([[FILTER_FIELD_COMPARISON_REFUSED, 'error', at('properties.filter[0].or[0].value.$field')]]);
+    expect(verdicts(['object-metric', {}, '', { dataSource: { object: 'crm_lead', filter: filter('created_at') } }]))
+      .toEqual([[FILTER_FIELD_COMPARISON_REFUSED, 'error', at('dataSource.filter[0].value.$field')]]);
+  });
+
   it.each(named(REFUSED))('refuses %s', (_label, row) => {
     const findings = run(row);
     expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([[PAGE_FIELD_UNKNOWN, 'error', at(`properties.${row[2]}`)]]);
@@ -875,6 +890,15 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     ['the page sort, which the sort rule judges', ['object-grid', lead({ sort: [{ field: G, order: 'asc' }] }), '']],
   ])('is silent on %s', (_label, row) => {
     expect(run(row)).toEqual([]);
+  });
+
+  // [#45391] `staticData` is what a block shows only where it reads it.
+  it.each<[string, Row]>([
+    ['a grid', ['object-grid', { data: { provider: 'object', object: 'crm_lead' }, staticData: [{ [G]: 1 }], columns: [G] }, 'columns[0]']],
+    ['a map', ['object-map', { data: { provider: 'object', object: 'crm_lead' }, staticData: [{ [G]: 1 }], filter: RULES }, 'filter[0].field']],
+    ['a timeline, whose inline rows are `items`', ['object-timeline', lead({ staticData: [{ [G]: 1 }], filter: RULES }), 'filter[0].field']],
+  ])('judges %s that carries `staticData` it does not read', (_label, row) => {
+    expect(run(row).map((f) => [f.rule, f.severity, f.path])).toEqual([[PAGE_FIELD_UNKNOWN, 'error', at(`properties.${row[2]}`)]]);
   });
 
   it('is silent on an object that declares no field map, whose columns resolve at runtime', () => {

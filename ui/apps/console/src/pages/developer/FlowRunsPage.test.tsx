@@ -18,7 +18,7 @@ import userEvent from '@testing-library/user-event';
 // Hoisted so the vi.mock factories below can close over them, and so the
 // adapter is a STABLE singleton (a fresh object per render loops the page's
 // fetch effects).
-const { execute, getRun, ADAPTER, authFetch } = vi.hoisted(() => {
+const { execute, getRun, getScreen, resume, ADAPTER, authFetch } = vi.hoisted(() => {
   const flow = {
     name: 'reassign_wizard',
     label: 'Reassign',
@@ -49,11 +49,22 @@ const { execute, getRun, ADAPTER, authFetch } = vi.hoisted(() => {
     completedAt: '2026-11-15T00:00:01.000Z',
     durationMs: 1000,
   }));
+  // The screen the run waits on now, and what continuing it answers.
+  const getScreen = vi.fn(async (): Promise<unknown> => ({
+    runId: 'run_1',
+    flowLabel: 'Reassign',
+    screen: {
+      nodeId: 'collect',
+      title: 'New Assignee',
+      fields: [{ name: 'new_assignee', label: 'New Assignee', type: 'text', required: true }],
+    },
+  }));
+  const resume = vi.fn(async (): Promise<unknown> => ({ success: true, status: 'completed', durationMs: 4 }));
   const ADAPTER = {
     getClient: () => ({
       // The served list item IS the flow definition (objectui#12829).
       meta: { getItems: async (type: string) => (type === 'flow' ? [flow] : []) },
-      automation: { execute, getRun, listRuns: async () => ({ runs: [] }) },
+      automation: { execute, getRun, getScreen, resume, listRuns: async () => ({ runs: [] }) },
     }),
   };
   const authFetch = vi.fn(async () =>
@@ -62,7 +73,7 @@ const { execute, getRun, ADAPTER, authFetch } = vi.hoisted(() => {
       headers: { 'Content-Type': 'application/json' },
     }),
   );
-  return { execute, getRun, ADAPTER, authFetch };
+  return { execute, getRun, getScreen, resume, ADAPTER, authFetch };
 });
 
 vi.mock('@object-ui/app-shell', async (importOriginal) => {
@@ -88,6 +99,8 @@ import { FlowRunsPage } from './FlowRunsPage';
 beforeEach(() => {
   execute.mockClear();
   getRun.mockClear();
+  getScreen.mockClear();
+  resume.mockClear();
   authFetch.mockClear();
 });
 afterEach(cleanup);
@@ -116,7 +129,7 @@ describe('Flow Runs — screen flows are completable from the Test Run panel', (
         '/api/v1/automation/reassign_wizard/runs/run_1/resume',
         expect.objectContaining({
           method: 'POST',
-          body: JSON.stringify({ inputs: { new_assignee: 'ada@example.com' } }),
+          body: JSON.stringify({ inputs: { new_assignee: 'ada@example.com' }, screenNodeId: 'collect' }),
         }),
       ),
     );
@@ -182,5 +195,74 @@ describe('Flow Runs — a screen run completed from the Test Run panel stops rea
     expect(screen.queryByText('Waiting for input')).not.toBeInTheDocument();
     expect(screen.queryByText(/This run is paused at screen/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Continue run/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('Flow Runs — "Continue run" asks the server what the run waits for (objectstack#45784)', () => {
+  /** The paused run, its dialog closed. */
+  async function pausedRun(user: ReturnType<typeof userEvent.setup>) {
+    render(<FlowRunsPage />);
+    await user.click(await screen.findByRole('button', { name: /Run Flow/i }));
+    await screen.findByRole('dialog');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    return screen.findByRole('button', { name: /Continue run/i });
+  }
+  const refusal = (httpStatus: number, details?: Record<string, unknown>) =>
+    Object.assign(new Error('refused by the server'), { httpStatus, details });
+
+  it('continues a run that only needs to be continued with nothing sent, and shows no form', async () => {
+    const user = userEvent.setup();
+    const button = await pausedRun(user);
+    getScreen.mockRejectedValueOnce(refusal(404, { readyToContinue: true }));
+    await user.click(button);
+
+    expect(await screen.findByText(/"status": "completed"/)).toBeInTheDocument();
+    expect(resume.mock.calls).toEqual([['reassign_wizard', 'run_1']]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Continue run/i })).not.toBeInTheDocument();
+  });
+
+  it('opens the next form, where continuing the run leads to one', async () => {
+    const user = userEvent.setup();
+    const button = await pausedRun(user);
+    getScreen.mockRejectedValueOnce(refusal(404, { readyToContinue: true }));
+    resume.mockResolvedValueOnce({
+      success: true, status: 'paused', runId: 'run_1', flowLabel: 'Reassign',
+      screen: { nodeId: 'why', title: 'Reason', fields: [] },
+    });
+    await user.click(button);
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Reason'));
+  });
+
+  it('opens the form the run is at now, not the one it first stopped at', async () => {
+    const user = userEvent.setup();
+    const button = await pausedRun(user);
+    getScreen.mockResolvedValueOnce({ runId: 'run_1', screen: { nodeId: 'why', title: 'Reason', fields: [] } });
+    await user.click(button);
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Reason'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Reassign');
+    expect(resume).not.toHaveBeenCalled();
+  });
+
+  it('shows the run as it stands when it waits on no form', async () => {
+    const user = userEvent.setup();
+    const button = await pausedRun(user);
+    getScreen.mockRejectedValueOnce(refusal(404));
+    await user.click(button);
+    await waitFor(() => expect(getRun).toHaveBeenCalledWith('reassign_wizard', 'run_1'));
+    expect(await screen.findByText(/"status": "completed"/)).toBeInTheDocument();
+    expect(resume).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('says why when the server cannot answer, and keeps the button', async () => {
+    const user = userEvent.setup();
+    const button = await pausedRun(user);
+    getScreen.mockRejectedValueOnce(refusal(503));
+    await user.click(button);
+    expect(await screen.findByText('refused by the server')).toBeInTheDocument();
+    expect(resume).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Continue run/i })).toBeEnabled();
   });
 });

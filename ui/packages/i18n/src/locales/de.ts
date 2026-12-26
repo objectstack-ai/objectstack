@@ -111,6 +111,7 @@ const de = {
     reset: "Zurücksetzen",
     confirm: "Bestätigen",
     close: "Schließen",
+    dismissNamed: '{{title}} ausblenden',
     back: "Zurück",
     next: "Weiter",
     previous: "Zurück",
@@ -334,6 +335,23 @@ const de = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Pflichtfelder ausfüllen',
     requiredPromptDescription: 'Durch diese Änderung werden die folgenden Felder zu Pflichtfeldern. Füllen Sie sie aus, um die Änderung zu speichern.',
+    capabilitiesLoading: 'Fähigkeiten werden geladen…',
+    storedValue: { vector: '[Vektor]', grid: '[Tabelle]' },
+    geolocation: {
+      locating: 'Standort wird ermittelt…',
+      useCurrent: 'Aktuellen Standort verwenden',
+      viewOnMap: 'Auf der Karte anzeigen',
+      latitude: 'Breitengrad',
+      longitude: 'Längengrad',
+      accuracy: 'Genauigkeit: ±{{meters}} m',
+    },
+    signature: {
+      clear: 'Löschen',
+      none: 'Keine Unterschrift',
+      hint: 'Oben unterschreiben',
+      alt: 'Unterschrift',
+      captured: 'Unterschrift erfasst',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: '{{name}} öffnen',
@@ -350,6 +368,10 @@ const de = {
       alt: 'QR-Code',
       tooLong: 'Dieser Wert ist zu lang für einen QR-Code.',
       failed: 'Der QR-Code konnte nicht gezeichnet werden. Blenden Sie ihn aus und wieder ein, um es erneut zu versuchen.',
+      placeholder: 'Text für den QR-Code eingeben',
+      length: 'Der QR-Code enthält {{count}} Zeichen',
+      length_one: 'Der QR-Code enthält {{count}} Zeichen',
+      length_other: 'Der QR-Code enthält {{count}} Zeichen',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -718,6 +740,8 @@ const de = {
     clearCell: "Leeren",
     pasteNotValue: "Der kopierte Text passt nicht in diese Zelle.",
     pasteUnavailable: "Der Browser hat das Lesen der Zwischenablage nicht erlaubt. Wählen Sie die Zelle aus und drücken Sie Strg+V (⌘V), um einzufügen.",
+    cellHasNoEmpty: 'Diese Zelle ist entweder an oder aus und kann nicht leer sein.',
+    rangeSelected: '{{rows}} Zeilen und {{columns}} Spalten ausgewählt',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "Wird gespeichert…",
     cellSaved: "Gespeichert",
@@ -821,9 +845,18 @@ const de = {
     yes: "Ja",
     no: "Nein",
     systemFields: "System",
+    rowHeight: {
+      current: 'Zeilenhöhe: {{mode}}',
+      compact: 'Kompakt',
+      short: 'Niedrig',
+      medium: 'Mittel',
+      tall: 'Hoch',
+      extraTall: 'Sehr hoch',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Kein Zugriff",
+      fieldGone: "{{column}} (Feld existiert nicht mehr)",
       sortUnsupported: "Sortieren nach einem verknüpften Feld wird noch nicht unterstützt",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -970,6 +1003,7 @@ const de = {
     },
     refresh: "Aktualisieren",
     loading: "Datensätze werden geladen…",
+    notPermitted: 'Keine ausreichenden Berechtigungen zum Anzeigen der Liste.',
     recordCount: "{{count}} Datensätze",
     recordCount_one: "{{count}} Datensatz",
     recordCount_other: "{{count}} Datensätze",
@@ -990,6 +1024,13 @@ const de = {
     sittingInQueueHint: "Nur Datensätze anzeigen, die in einer Warteschlange auf Übernahme warten",
     userFilters: {
       allRecords: "Alle Datensätze",
+      noFields: 'Keine Filterfelder',
+      removeTab: 'Tab entfernen',
+      removeNamedTab: 'Tab {{label}} entfernen',
+      addFilterTab: 'Filter-Tab hinzufügen',
+      addTabHint: 'Benennen Sie diesen Tab. Er behält die gerade angewendeten Filter und gilt nur für diese Sitzung.',
+      tabName: 'Name des Tabs',
+      addTab: 'Tab hinzufügen',
     },
     search: "Suche",
     filter: "Filtern",
@@ -1323,6 +1364,7 @@ const de = {
   },
   view: {
     editViewConfig: "Ansichtskonfiguration bearbeiten",
+    selectView: 'Ansicht auswählen',
     showViewConfig: "Ansichtskonfiguration anzeigen",
     rename: "Umbenennen",
     duplicateView: "Ansicht duplizieren",
@@ -1395,6 +1437,8 @@ const de = {
     exportColumnsNotServed: "Die exportierte Datei enthält diese Spalten nicht: {{columns}}. Der verknüpfte Datensatz enthält diese Angabe nicht mehr, oder Angaben dieser Art können nicht exportiert werden. Blenden Sie diese Spalten aus oder entfernen Sie sie, damit diese Meldung nicht mehr erscheint.",
     exportColumnsNothingToWrite: "Diese Spalten enthalten nichts, was exportiert werden kann: {{columns}}. Der verknüpfte Datensatz enthält diese Angabe nicht mehr, oder Angaben dieser Art können nicht exportiert werden. Blenden Sie sie aus oder entfernen Sie sie, zeigen Sie mindestens eine andere Spalte an und exportieren Sie erneut.",
     exportNoFile: "Es wurde keine Datei exportiert. {{reasons}}",
+    exportFewerRecords: "Die exportierte Datei enthält {{held}} von {{total}} Datensätzen. Um die übrigen zu exportieren, filtern Sie die Liste und exportieren Sie erneut.",
+    exportTooLarge: "Filtern Sie die Liste oder zeigen Sie weniger Spalten an, und exportieren Sie erneut. Es wurde keine Datei erstellt, weil sie zu groß wäre.",
     noObject: "Kein Objekt angegeben: Legen Sie {{property}} oder dataSource.object fest.",
   },
   designer: {
@@ -1580,6 +1624,7 @@ const de = {
     preview: "Vorschau",
     submitComment: "Senden (Strg+Enter)",
     sendComment: "Senden",
+    sendReply: "Antwort senden",
     writeComment: "Kommentar schreiben…",
     subscribedTooltip: "Abonniert — Klicken zum Abbestellen",
     unsubscribedTooltip: "Benachrichtigungen abonnieren",
@@ -1804,6 +1849,15 @@ const de = {
     panelToggles: "Bereiche",
     history: "Verlauf",
     historyEmpty: "Noch kein Verlauf",
+    historyPopulated: '{{count}} Felder ausgefüllt',
+    historyPopulated_one: '{{count}} Feld ausgefüllt',
+    historyPopulated_other: '{{count}} Felder ausgefüllt',
+    notPermitted: {
+      details: 'Keine ausreichenden Berechtigungen zum Anzeigen der Details.',
+      highlights: 'Keine ausreichenden Berechtigungen zum Anzeigen der wichtigsten Felder.',
+      quickActions: 'Keine ausreichenden Berechtigungen zum Anzeigen der Schnellaktionen.',
+      relatedList: 'Keine ausreichenden Berechtigungen zum Anzeigen der verknüpften Datensätze.',
+    },
     editRow: "Bearbeiten",
     deleteRow: "Löschen",
     deleteRowConfirmation: "Möchten Sie „{{name}}“ wirklich löschen?",
@@ -2312,7 +2366,7 @@ const de = {
     },
     objectData: {
       badge: "Daten",
-      description: "Über die URL definierter Datenausschnitt — nicht an eine gespeicherte Ansicht gebunden.",
+      description: "Zeigt nur die Datensätze, die den Filtern unten entsprechen.",
       filteredBy: "Gefiltert nach",
       removeFilter: "Filter {{field}} entfernen",
       saveAsView: "Als Ansicht speichern",
@@ -3062,6 +3116,7 @@ const de = {
         outsideMode: "Geteilte Ansichten werden in {{mode}} geändert. Schalten Sie es im App-Menü ein, um diese Ansicht zu ändern.",
         viewPendingDraft: "Diese Ansicht hat unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort und ändern Sie sie dann hier.",
         viewNotWritable: "Diese Ansicht stammt aus einem schreibgeschützten Paket und kann hier nicht geändert werden. Speichern Sie die Liste stattdessen als eigene Ansicht.",
+        viewUnreadable: "Die Ansicht konnte nicht gelesen werden und kann jetzt nicht geändert werden. Laden Sie die Seite neu und versuchen Sie es erneut.",
       },
       linkFilterRefused: 'Der Filter dieses Links wurde nicht angewendet. Er nennt ein Feld, nach dem Sie hier nicht filtern können, daher zeigt die Liste die Ansicht ohne ihn.',
       personalizedParts: {
@@ -3133,7 +3188,7 @@ const de = {
       deleteDefaultViewConfirm: "Möchten Sie die Ansicht „{{name}}“ wirklich löschen? Sie ist die Standardansicht dieser Liste. Ohne sie öffnet die Liste „{{next}}“ für alle, die keine andere Ansicht angeheftet haben. Dies kann nicht rückgängig gemacht werden.",
       restoreFactory: "Wiederherstellen",
       restoreFactoryTitle: "Werksversion wiederherstellen",
-      restoreFactoryConfirm: "Die Ansicht „{{name}}“ auf die Version zurücksetzen, die das Paket mitliefert? Alle, die diese Ansicht verwenden, sehen wieder die Werksversion; der hier geänderte Name, die Anheftung und der Standard werden entfernt.",
+      restoreFactoryConfirm: "Die Ansicht „{{name}}“ auf die Version zurücksetzen, die das Paket mitliefert? Alle, die diese Ansicht verwenden, sehen wieder die Werksversion; alles, was hier geändert wurde, etwa Name, Spalten und Filter, wird entfernt.",
       restoreFactoryDone: "Werksversion von „{{name}}“ wiederhergestellt",
       bulkDeleteConfirm: "{{count}} ausgewählte Datensätze löschen? Dies kann nicht rückgängig gemacht werden.",
       bulkDeleteConfirm_one: "{{count}} ausgewählten Datensatz löschen? Dies kann nicht rückgängig gemacht werden.",
@@ -3375,6 +3430,7 @@ const de = {
       socialButton: "Weiter mit {provider}",
       orText: "oder mit E-Mail fortfahren",
       ssoButton: "Mit SSO anmelden",
+      ssoNoProviderText: 'Für diese E-Mail-Domain ist kein SSO-Anbieter eingerichtet.',
       ssoEmailRequiredText: "Geben Sie Ihre geschäftliche E-Mail-Adresse ein, um sich mit SSO anzumelden.",
       ssoOnlyDescription: "Melden Sie sich über das Single Sign-on Ihrer Organisation an",
       noSignInMethodText: "Es ist keine Anmeldemethode verfügbar. Wenden Sie sich an Ihren Administrator.",
@@ -3783,6 +3839,8 @@ const de = {
     unauthorized: "Sie sind nicht berechtigt, diese Aktion auszuführen.",
     forbidden: "Zugriff verweigert.",
     unknown: "Ein unerwarteter Fehler ist aufgetreten.",
+    blockFailed: 'Komponente konnte nicht angezeigt werden',
+    namedBlockFailed: 'Komponente „{{type}}“ konnte nicht angezeigt werden',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4445,7 +4503,7 @@ const de = {
     requiredError: "{{label}} ist erforderlich",
     placementIncomplete: "Wählen Sie auch {{label}}: Positionen brauchen eine Geschäftseinheit. Für eine Einladung ohne Zuordnung lassen Sie die Positionen leer.",
     unresolvedParam: 'Dieser Parameter kann nicht angezeigt werden: Das zugrunde liegende Feld fehlt in den Objektmetadaten, daher lässt sich das benötigte Steuerelement nicht erzeugen. Bitten Sie eine Administratorin oder einen Administrator, die Aktionsdefinition zu korrigieren.',
-    carryOverHint: 'Unverändert übernommen (schreibgeschützt)',
+    carryOverHint: 'Schreibgeschützt',
     preflight: {
       heading: 'Bevor Sie bestätigen',
       waiting: 'Füllen Sie {{fields}} aus, um zu sehen, was diese Aktion tun wird.',
@@ -4570,6 +4628,7 @@ const de = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'Kontomenü',
+    unnamed: 'Benutzer',
     profile: "Profil",
     connectAiAssistant: "KI-Assistenten verbinden",
     setup: "Systemeinstellungen",
@@ -4811,6 +4870,7 @@ const de = {
   shareDialog: {
     title: '{{label}} teilen',
     thisRecord: 'diesen Datensatz',
+    thisConversation: 'diese Unterhaltung',
     description: 'Erzeugen Sie einen Link, mit dem jeder (oder ausgewählte Personen) diesen Datensatz öffnen kann. Links lassen sich jederzeit widerrufen.',
     whoCanAccess: 'Wer hat Zugriff',
     audienceLinkOnly: 'Jeder mit dem Link',
@@ -4862,6 +4922,7 @@ const de = {
     noMessages: 'Diese Unterhaltung enthält noch keine Nachrichten.',
     sharedObject: 'Geteilt: {{object}}',
     redactedFields: 'Einige Felder hat der Eigentümer ausgeblendet: {{fields}}',
+    readOnlyShared: 'Schreibgeschützt · Geteilt über ObjectStack',
     linkedRecord: 'Verknüpfter Datensatz',
     linkedUser: 'Verknüpfter Benutzer',
   },
@@ -5880,6 +5941,7 @@ const de = {
   filterBuilder: {
     currency: 'Währung',
     currencyNeedsAnd: 'Ein Währungsbetrag wird nur dann in der gewählten Währung verglichen, wenn alle Bedingungen zutreffen müssen (UND).',
+    compareWithValue: 'Mit einem Wert vergleichen',
     and: "UND",
     or: "ODER",
     clearAll: "Alle löschen",
@@ -6099,12 +6161,14 @@ const de = {
   flowRunner: {
     title: 'Eingabe',
     submitting: 'Wird gesendet…',
+    noDataSource: 'Dieser Schritt zeigt ein Objektformular, aber es ist keine Datenquelle verfügbar.',
     saveAndContinue: 'Speichern und fortfahren',
     nextStep: 'Gespeichert — nächster Schritt',
     completed: 'Flow „{{flow}}“ abgeschlossen',
     waiting: 'Flow „{{flow}}“ ist noch nicht abgeschlossen. Er wartet und läuft nach dem Ende der Wartezeit weiter.',
     alreadySubmitted: 'Ihre vorherige Eingabe wurde übernommen. Der Flow ist zu diesem Schritt weitergegangen.',
     noLongerWaiting: 'Dieser Schritt wurde möglicherweise bereits verarbeitet. Schließen Sie diesen Dialog und prüfen Sie den Datensatz, bevor Sie es erneut versuchen.',
+    answerNotUsed: 'Der Flow wurde fortgesetzt, aber Ihre Eingaben in diesem Schritt wurden nicht verwendet.',
     savedRecordHidden: 'Ihr Datensatz wurde gespeichert, aber Sie haben keinen Zugriff darauf. Der Flow kann daher nicht fortgesetzt werden. Wenden Sie sich an Ihren Administrator.',
     invalidScreenInput: 'Einige Werte in diesem Schritt wurden nicht akzeptiert. Prüfen Sie sie und versuchen Sie es erneut.',
     fieldNotAccepted: '{{field}}: Dieser Wert wird nicht akzeptiert',

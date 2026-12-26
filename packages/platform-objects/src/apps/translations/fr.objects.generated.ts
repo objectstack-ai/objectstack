@@ -1292,7 +1292,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Nature",
-        help: "Sert au regroupement et au reporting. Pour une unité de nature « Entreprise », le formulaire contient aussi le profil de l’entreprise : raison sociale, numéro fiscal, adresse, compte bancaire et logo. La nature ne modifie ni la place de l’unité dans l’organisation ni les personnes qu’elle couvre.",
+        help: "Un nouvel enregistrement appartient à une unité de nature « Entreprise », en général la plus proche au-dessus de son propriétaire ; une unité de premier niveau qui a des entreprises sous elle n’est jamais utilisée. Pour une unité de nature « Entreprise », le formulaire contient aussi le profil de l’entreprise : raison sociale, numéro fiscal, adresse, compte bancaire et logo. Les autres natures servent au regroupement et au reporting. La nature ne modifie ni la place de l’unité dans l’organisation ni les personnes qu’elle couvre.",
         options: {
           company: "Entreprise",
           division: "Division",
@@ -3872,11 +3872,30 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Nombre d’échecs"
       },
+      failures_in_a_row: {
+        label: "Échecs consécutifs",
+        help: "Exécutions en échec depuis la dernière réussie. Une exécution avec nouvelles tentatives compte une seule fois."
+      },
+      failing_since: {
+        label: "En échec depuis",
+        help: "Début de la première exécution en échec après la dernière réussie. Vide tant que la tâche fonctionne."
+      },
+      failure_notice_at: {
+        label: "Dernier avis d’échec le",
+        help: "Date à laquelle les administrateurs ont été avertis pour la dernière fois que cette tâche continue d’échouer"
+      },
       created_at: {
         label: "Créé le"
       },
       updated_at: {
         label: "Mis à jour le"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Relancer",
+        confirmText: "Relancer {{ record.name }} maintenant ? Sa dernière exécution, du {{ record.last_run_at | datetime }}, n’a pas fait tout son travail. La tâche s’exécute à la date d’aujourd’hui, pas pour le jour de cette exécution. Un flux qui parcourt les enregistrements par date laisse de côté ceux qu’il a déjà traités. Toute autre tâche repart du début et peut donc répéter ce qu’elle avait fait avant l’échec.",
+        successMessage: "{{ result.job }} a démarré. Sa nouvelle exécution figure dans cette liste."
       }
     }
   },
@@ -3927,6 +3946,22 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Créé le"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Récents",
+        emptyState: {
+          title: "Aucune exécution de tâche",
+          message: "Aucune tâche en arrière-plan n’a encore été exécutée."
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Relancer",
+        confirmText: "Relancer {{ record.job_name }} maintenant ? Son exécution du {{ record.started_at | datetime }} n’a pas fait tout son travail. La tâche s’exécute à la date d’aujourd’hui, pas pour le jour de cette exécution. Un flux qui parcourt les enregistrements par date laisse de côté ceux qu’il a déjà traités. Toute autre tâche repart du début et peut donc répéter ce qu’elle avait fait avant l’échec.",
+        successMessage: "{{ result.job }} a démarré. Sa nouvelle exécution figure dans cette liste."
       }
     }
   },
@@ -4053,6 +4088,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "Erreurs"
+      },
+      document_counts: {
+        label: "Documents et lignes",
+        help: "Renseigné quand une importation de documents avec leurs lignes est terminée : nombre de documents et nombre de lignes. Une importation interrompue peut le laisser vide. Les compteurs ci-dessus sont des lignes du fichier"
       },
       write_mode: {
         label: "Mode d’écriture",
@@ -5328,6 +5367,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Source",
         help: "La source telle que les appelants la nomment : NAMESPACE-NAME pour la source d'un paquet, le nom seul sinon."
+      },
+      source_label: {
+        label: "Nom de la source",
+        help: "Le libellé propre à la source, tel que son auteur l'a écrit. Réécrit chaque fois que la source est enregistrée avec un autre libellé."
       },
       package_id: {
         label: "Paquet",

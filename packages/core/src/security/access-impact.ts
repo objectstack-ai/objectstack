@@ -64,7 +64,7 @@ import type {
   ExplainAdjustment,
 } from '@objectstack/spec/security';
 import type { PermissionSetCellSummary } from '@objectstack/spec/contracts';
-import { isCustomSharingModel } from '@objectstack/spec/data';
+import { controlledByParentMasterOf, isCustomSharingModel } from '@objectstack/spec/data';
 import { installedManifestsOf, pairsOf } from '@objectstack/metadata-core';
 import {
   positionGrantedSets,
@@ -304,6 +304,8 @@ interface Folded {
   fields: Record<string, { readable: boolean; editable: boolean }>;
   tabs: Record<string, string>;
   systemPermissions: Set<string>;
+  /** The objects some held set names `allowDeleteOwn` on, by its own entry. */
+  ownDeleteStated: Set<string>;
 }
 
 /**
@@ -318,6 +320,8 @@ function fold(sets: readonly Definition[], source: EffectiveObjectPermissionsSch
     fields: buildEffectiveFieldPermissions(sets as any),
     tabs: foldTabs(sets),
     systemPermissions,
+    ownDeleteStated: new Set(sets.flatMap((s) => (isRecord(s.objects) ? Object.entries(s.objects) : [])
+      .filter(([, entry]) => isRecord(entry) && entry.allowDeleteOwn === true).map(([object]) => object))),
   };
 }
 
@@ -413,18 +417,51 @@ function takenBy(before: Readonly<Definition>, after: Readonly<Definition>): Tou
 
 /** What `modifyAllRecords` grants on its own (`objectPermissionGrants`, and the read of every record). */
 const MODIFY_ALL_IMPLIES: ReadonlySet<string> = new Set([
-  'viewAllRecords', 'allowRead', 'allowEdit', 'allowDelete', 'allowTransfer', 'allowRestoreOwnDeleted', 'manageRecycleBin',
+  'viewAllRecords', 'allowRead', 'allowEdit', 'allowDelete', 'allowDeleteOwn', 'allowTransfer', 'allowRestoreOwnDeleted', 'manageRecycleBin',
 ]);
 
 /**
- * Whether the entry gives `cell`, stated or through `modifyAllRecords`. A
- * capability the person loses lowers that bit to the plain cells it still
+ * Whether the entry gives `cell`, stated, through `modifyAllRecords`, or (the
+ * own-record delete) through `allowDelete`, which implies it. A capability the
+ * person loses lowers `modifyAllRecords` to the plain cells it still
  * gives, so a cell stated on one side only is no change by itself.
  */
 const givesCell = (entry: AnyRecord, cell: string): boolean =>
-  entry[cell] === true || (entry.modifyAllRecords === true && MODIFY_ALL_IMPLIES.has(cell));
+  entry[cell] === true || (entry.modifyAllRecords === true && MODIFY_ALL_IMPLIES.has(cell))
+  || (cell === 'allowDeleteOwn' && entry.allowDelete === true);
 
-function compare(before: Folded, after: Folded, touched: Touched): { lost: AccessImpactDeltaParsed; gained: AccessImpactDeltaParsed } {
+/**
+ * [ADR-0148 D2] Whether the person holds `allowDeleteOwn` itself on `object`.
+ * Beside `allowDelete` it still gives something: a record of their own then
+ * goes with its lines, a colleague's included. The folded map cannot say it (a
+ * `modifyAllRecords` on `'*'` states the cell on every object), so the sets are
+ * asked, and the map where the object lets nobody delete.
+ */
+const holdsOwnDelete = (folded: Folded, object: string): boolean =>
+  folded.ownDeleteStated.has(object) && folded.objects[object]?.allowDeleteOwn === true;
+
+/**
+ * The objects whose rows are lines of a record of `object`: its
+ * `controlled_by_parent` details, and theirs. The master is picked as the
+ * engine's cascade picks it. The registry is read once.
+ */
+function linesReader(source: EffectiveObjectPermissionsSchemaSource): (object: string) => readonly string[] {
+  let masters: Array<{ line: string; master: unknown }> | undefined;
+  return (object) => {
+    masters ??= ((source.allSchemas?.() ?? []) as readonly any[]).flatMap((schema) => {
+      if ((schema?.sharingModel ?? schema?.security?.sharingModel) !== 'controlled_by_parent') return [];
+      const field = controlledByParentMasterOf(schema.fields)?.field;
+      return field === undefined ? [] : [{ line: String(schema.name), master: schema.fields[field].reference }];
+    });
+    const found = [object];
+    for (const at of found) for (const { line, master } of masters) if (master === at && !found.includes(line)) found.push(line);
+    return found.slice(1);
+  };
+}
+
+function compare(
+  before: Folded, after: Folded, touched: Touched, linesOf: (object: string) => readonly string[],
+): { lost: AccessImpactDeltaParsed; gained: AccessImpactDeltaParsed } {
   const lost = emptyDelta();
   const gained = emptyDelta();
   const objects = new Set([...Object.keys(before.objects), ...Object.keys(after.objects)]);
@@ -438,6 +475,16 @@ function compare(before: Folded, after: Folded, touched: Touched): { lost: Acces
     for (const cell of cells) {
       if (b[cell] === true && !givesCell(a, cell)) l.push(cell);
       if (a[cell] === true && !givesCell(b, cell)) g.push(cell);
+    }
+    // `givesCell` reads `allowDelete` as this cell too, so it cannot see the key
+    // itself come or go beside it. That is a change where the record has lines
+    // the person cannot delete by a grant of their own.
+    const holds = holdsOwnDelete(after, object);
+    if (holds !== holdsOwnDelete(before, object)) {
+      const without = (holds ? before : after).objects;
+      const side = holds ? g : l;
+      if (!side.includes('allowDeleteOwn')
+        && linesOf(object).some((line) => !objectPermissionGrants(without[line] as EffectiveObjectPermission | undefined, 'allowDelete'))) side.push('allowDeleteOwn');
     }
     if (l.length) lost.objects.push({ object, cells: l.sort() });
     if (g.length) gained.objects.push({ object, cells: g.sort() });
@@ -553,6 +600,7 @@ const EFFECT_RANK = { private: 0, read: 1, public: 2 } as const;
 interface Shared {
   readonly plan: AccessImpactPlan;
   readonly source: EffectiveObjectPermissionsSchemaSource;
+  readonly linesOf: (object: string) => readonly string[];
   /** position_extension: the sets the position stops distributing, with their bodies as the person holds them. */
   readonly removed: ReadonlySet<string>;
   /** position_extension: the added sets' bodies, switched-off ones left out. */
@@ -675,7 +723,7 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
 
   const before = fold(held, shared.source);
   const folded = fold(after, shared.source);
-  const { lost, gained } = compare(before, folded, shared.touched);
+  const { lost, gained } = compare(before, folded, shared.touched, shared.linesOf);
   // The row-level rules on the objects the person reads before and after: which start, stop or change.
   const reads = (from: Folded) => (object: string) =>
     objectPermissionGrants((from.objects[object] ?? from.objects['*']) as EffectiveObjectPermission | undefined, 'allowRead');
@@ -796,7 +844,7 @@ export async function computeAccessImpact(input: AccessImpactInput): Promise<Acc
   } else {
     change = { kind: 'sharing_model', target: plan.object, ...(plan.package ? { package: plan.package } : {}) };
   }
-  const shared: Shared = { plan, source, removed, added, positionInForce, touched: touchedBy(changedSets), taken, memo: new Map() };
+  const shared: Shared = { plan, source, linesOf: linesReader(source), removed, added, positionInForce, touched: touchedBy(changedSets), taken, memo: new Map() };
 
   // ── the people ──────────────────────────────────────────────────────────
   if (!tenantId) {

@@ -20,12 +20,19 @@
  * composing it: its `init()` declares a table, and a boot that does not hold its
  * DDL back would create it. A composition `serve` mounts no door on (a runtime
  * host kernel) serves no ledger either: {@link InstalledPackagesProbe.reading}
- * stays `null`, which every face says is NOT covered, never "none".
+ * stays `null`, which every `os migrate` face says is NOT covered, never "none"
+ * (`os audit verify` carries the `null` in its `--json` only).
+ *
+ * `os migrate value-shapes` and `files-to-references` read them too: the
+ * verified run each records vouches for the tables of every installed app, so
+ * neither records one while an app could not be read ({@link verifiedRunRefusal}),
+ * and neither's dry run suggests that `--apply` then ({@link verifiedRunIncomplete}).
  */
 
 import chalk from 'chalk';
 import { resolveStackCollection } from '@objectstack/core';
 import type { InstalledPackageNotRead, InstalledPackagesReading } from '@objectstack/cloud-connection';
+import { customizationBasePackageId } from '@objectstack/spec/kernel';
 import { printInfo, printWarning } from './format.js';
 
 export interface InstalledPackagesProbe {
@@ -313,4 +320,167 @@ export function printInstalledPackages(composition: ReadComposition, missing: st
 export function incompleteAnswer(composition: ReadComposition, found: string): string | null {
   const unread = unreadInstalledPackages(composition);
   return unread === 0 ? null : `${found} in what could be read, but ${unread} installed package(s) could not be read (named above).`;
+}
+
+/** The error a write is refused with while an installed package could not be read. */
+export const INSTALLED_PACKAGES_NOT_READ = 'installed_packages_not_read';
+
+/**
+ * The packages a write is refused over. Not the ones a run that composed no
+ * deployment left unexamined: nothing is wrong with those, no other version of
+ * them would change it, and that run reaches the metadata tables alone.
+ */
+export const refusedOver = (composition: ReadComposition): InstalledPackageNotRead[] =>
+  (installedPackagesOf(composition)?.notRead ?? []).filter((pkg) => pkg.message !== NOTHING_COMPOSED_HERE);
+
+/**
+ * [#44990] Why a write is refused over an incomplete reading, or `null` when
+ * every installed package was read. Only a write that would lose data or place
+ * something for good on the missing answer asks this; every other run goes on
+ * and names the package. `because` completes "…could not be read, so …".
+ * `untouched` is for a caller with something to add to "Nothing was written."
+ */
+export function refusalWhileUnread(composition: ReadComposition, because: string, untouched = 'Nothing was written.'): string | null {
+  const notRead = refusedOver(composition);
+  if (notRead.length === 0) return null;
+  const named = notRead.map((pkg) => (pkg.id === null ? pkg.file : `${pkg.id}${pkg.version ? `@${pkg.version}` : ''}`)).join(', ');
+  return `Refused: ${notRead.length} installed package(s) could not be read (${named}), so ${because} ${untouched} Install a `
+    + 'version of each that this release loads, or uninstall it on the release you are running, then run this again. An install '
+    + 'record that cannot be read is repaired, or removed.';
+}
+
+/**
+ * Why a run may not record a verified scan of every table, or `null`. A data
+ * migration's verified record vouches for the stored values of the whole
+ * deployment, so it is refused while an installed package could not be read
+ * (its tables were not scanned), and while the host config could not be loaded
+ * (`unloadable`, `describeUnloadableHostConfig`): which packages are installed
+ * is not known then. `because` completes "…could not be read, so …".
+ *
+ * `untouched` is the caller's claim about what this run has done to the
+ * database so far, and only the caller knows it: "Nothing was written." holds
+ * for a refusal given before the writing boot, never for one given after that
+ * boot's schema sync. The `unloadable` line carries the same claim, through
+ * `describeUnloadableHostConfig`'s `noDdlExecuted`, which only the first site
+ * passes.
+ */
+export function verifiedRunRefusal(
+  composition: ReadComposition,
+  because: string,
+  unloadable: string | null,
+  untouched: string,
+): { error: string; message: string } | null {
+  if (unloadable !== null) return { error: HOST_CONFIG_UNLOADABLE, message: unloadable };
+  const refused = refusalWhileUnread(composition, because, untouched);
+  return refused === null ? null : { error: INSTALLED_PACKAGES_NOT_READ, message: refused };
+}
+
+/** The error a verified run's `--apply` is refused with while the host config exists and cannot be loaded. */
+export const HOST_CONFIG_UNLOADABLE = 'host_config_unloadable';
+
+/**
+ * Why the answer of a verified run's scan does not cover the whole deployment,
+ * or `null` when it does: the two shapes {@link verifiedRunRefusal} refuses a
+ * full-scope `--apply` over, so a dry run that found nothing wrong never ends
+ * by suggesting that `--apply`. `error` is the code that `--apply` is refused
+ * with (the `incomplete` member of the `--json` documents); `answer` ends the
+ * text face's report that found nothing wrong (`found`, as in
+ * {@link incompleteAnswer}); `refused` says what `--apply` waits for.
+ */
+export function verifiedRunIncomplete(
+  composition: ReadComposition,
+  found: string,
+  unloadable: string | null,
+): { error: string; answer: string; refused: string } | null {
+  if (unloadable !== null) {
+    return {
+      error: HOST_CONFIG_UNLOADABLE,
+      answer: `${found} in what could be read, but the host config ${composition.hostConfigPath} could not be loaded, so `
+        + 'which packages are installed on this deployment is not known.',
+      refused: '--apply is refused until the host config loads.',
+    };
+  }
+  const answer = incompleteAnswer(composition, found);
+  return answer === null
+    ? null
+    : { error: INSTALLED_PACKAGES_NOT_READ, answer, refused: '--apply is refused until each installed package named above can be read.' };
+}
+
+/**
+ * [#44990] Say on each destructive entry of a drift report that `os migrate
+ * apply` refuses it for now, in the place of a driver's own apply limit: the
+ * column may be one the unread package uses, so no line may name the command
+ * that drops it.
+ */
+export function limitDestructiveWhileUnread<D extends { category: string }>(
+  limits: Map<D, string>,
+  drift: readonly D[],
+  composition: ReadComposition,
+): void {
+  if (refusedOver(composition).length === 0) return;
+  for (const entry of drift) {
+    if (entry.category !== 'destructive' || limits.has(entry)) continue;
+    limits.set(entry, '"os migrate apply" refuses destructive changes while an installed package could not be read (named above): '
+      + 'the package may declare what this finding misses.');
+  }
+}
+
+/** The parts of a booted stack this reads. */
+export interface PackageKnowingStack {
+  readonly kernel: { getService(name: string): unknown };
+  readonly driver?: unknown;
+}
+
+/** The package a binding stands for: the base of a customization package, or the package itself. */
+export const bindingOwner = (packageId: string): string => customizationBasePackageId(packageId) ?? packageId;
+
+/** Scopes of a package that somebody else delivers (`READ_ONLY_PACKAGE_SCOPES`, `@objectstack/metadata-protocol`). */
+const DELIVERED_SCOPES: readonly unknown[] = ['system', 'cloud'];
+
+/** The rows of a raw select, in each driver's own answer: a list, `[rows, fields]` or `{ rows }`. */
+function rowsOf(answer: unknown): Array<{ id?: unknown; manifest?: unknown }> {
+  const rows = Array.isArray(answer) ? (Array.isArray(answer[0]) ? answer[0] : answer) : (answer as { rows?: unknown } | null)?.rows;
+  return Array.isArray(rows) ? rows : [];
+}
+
+/**
+ * Those of `ids` that `sys_packages` holds as written on this environment. A
+ * table that is absent or cannot be read names none, so its packages count as
+ * not known: that keeps a row, and never loses one.
+ */
+async function packagesWrittenHere(driver: unknown, ids: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  try {
+    const { getKnex, execute } = (driver ?? {}) as { 
+      getKnex?: () => { raw(sql: string, bindings: readonly string[]): Promise<unknown> };
+      execute?: (sql: string, parameters: readonly string[]) => Promise<unknown>;
+    };
+    const select = `SELECT id, manifest FROM sys_packages WHERE id IN (${ids.map(() => '?').join(', ')})`;
+    const answer = getKnex ? await getKnex.call(driver).raw(select, ids) : await execute?.call(driver, select, ids);
+    for (const { id, manifest } of rowsOf(answer)) {
+      const body = (typeof manifest === 'string' ? JSON.parse(manifest) : manifest) as { scope?: unknown } | null;
+      if (typeof id === 'string' && !DELIVERED_SCOPES.includes(body?.scope)) out.add(id);
+    }
+  } catch { /* as the docblock says */ }
+  return out;
+}
+
+/**
+ * [#44990] The bindings among `packageIds` whose package ({@link bindingOwner})
+ * this boot knows nothing of, asked while an installed package could not be read:
+ * such a row may be that package's, and what the package declares decides what a
+ * migration does with it.
+ *
+ * A package is known when the registry holds it, or when `sys_packages` holds it
+ * as one written on this environment: the `os migrate` boots do not load that
+ * table, and a row of a package made in Studio waits for no installed app. A
+ * customization package is known by its base alone, since its own record says
+ * nothing of whether the base could be read.
+ */
+export async function packagesNotKnownHere(stack: PackageKnowingStack, packageIds: Iterable<string>): Promise<Set<string>> {
+  const registry = (stack.kernel.getService('objectql') as { registry?: { getPackage?: (id: string) => unknown } } | undefined)?.registry;
+  const unregistered = [...new Set(packageIds)].filter((id) => !registry?.getPackage?.(bindingOwner(id)));
+  if (unregistered.length === 0) return new Set();
+  const written = await packagesWrittenHere(stack.driver, [...new Set(unregistered.map(bindingOwner))]);
+  return new Set(unregistered.filter((id) => !written.has(bindingOwner(id))));
 }

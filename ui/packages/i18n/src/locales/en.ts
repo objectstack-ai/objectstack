@@ -127,6 +127,7 @@ const en = {
     reset: 'Reset',
     confirm: 'Confirm',
     close: 'Close',
+    dismissNamed: 'Dismiss {{title}}',
     back: 'Back',
     next: 'Next',
     previous: 'Previous',
@@ -516,6 +517,23 @@ const en = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Complete required fields',
     requiredPromptDescription: 'This change makes the fields below required. Fill them in to save it.',
+    capabilitiesLoading: 'Loading capabilities…',
+    storedValue: { vector: '[Vector]', grid: '[Grid]' },
+    geolocation: {
+      locating: 'Getting location…',
+      useCurrent: 'Use Current Location',
+      viewOnMap: 'View on map',
+      latitude: 'Latitude',
+      longitude: 'Longitude',
+      accuracy: 'Accuracy: ±{{meters}}m',
+    },
+    signature: {
+      clear: 'Clear',
+      none: 'No signature',
+      hint: 'Sign above',
+      alt: 'Signature',
+      captured: 'Signature captured',
+    },
     // objectstack#40331 — the working calendar create form's button under
     // Monday (`WorkCalendarWeekField`), and the hours it fills.
     workCalendarWeek: {
@@ -558,6 +576,10 @@ const en = {
       alt: 'QR code',
       tooLong: 'This value is too long for a QR code.',
       failed: 'The QR code could not be drawn. Hide it and show it again to retry.',
+      placeholder: 'Enter text for QR code',
+      length: 'QR code contains: {{count}} characters',
+      length_one: 'QR code contains: {{count}} character',
+      length_other: 'QR code contains: {{count}} characters',
     },
     relativeDate: {
       overdue: 'Overdue {{count}}d',
@@ -1022,6 +1044,8 @@ const en = {
     clearCell: 'Clear',
     pasteNotValue: 'The copied text can\'t go in this cell.',
     pasteUnavailable: 'The browser didn\'t let the list read the clipboard. Select the cell and press Ctrl+V (⌘V) to paste.',
+    cellHasNoEmpty: 'This cell is either on or off, so it can\'t be left empty.',
+    rangeSelected: 'Selected {{rows}} rows by {{columns}} columns',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: 'Saving…',
     cellSaved: 'Saved',
@@ -1051,6 +1075,7 @@ const en = {
       confirm: 'Change',
       cancel: 'Cancel',
     },
+    // `grid.range.*` is the lazy `grid-range` namespace, `../namespaces/grid-range/`.
     actions: 'Actions',
     edit: 'Edit',
     delete: 'Delete',
@@ -1090,9 +1115,18 @@ const en = {
     yes: 'Yes',
     no: 'No',
     systemFields: 'System',
+    rowHeight: {
+      current: 'Row height: {{mode}}',
+      compact: 'Compact',
+      short: 'Short',
+      medium: 'Medium',
+      tall: 'Tall',
+      extraTall: 'Extra tall',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: 'No access',
+      fieldGone: '{{column}} (field no longer exists)',
       sortUnsupported: 'Sorting by a related field isn\'t supported yet',
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -1242,6 +1276,7 @@ const en = {
   },
   list: {
     loading: 'Loading records…',
+    notPermitted: 'Insufficient permissions to view list.',
     recordCount: '{{count}} records',
     recordCount_one: '{{count}} record',
     recordCount_other: '{{count}} records',
@@ -1264,6 +1299,14 @@ const en = {
     // objectui#13405 — the synthetic trailing tab a `showAllRecords` user-filter bar adds.
     userFilters: {
       allRecords: 'All records',
+      // objectstack#44828 — The tab bar's own words: the empty note, and adding or removing a tab.
+      noFields: 'No filter fields',
+      removeTab: 'Remove tab',
+      removeNamedTab: 'Remove tab {{label}}',
+      addFilterTab: 'Add filter tab',
+      addTabHint: 'Name this tab. It keeps the filters applied right now, and lives in this session only.',
+      tabName: 'Tab name',
+      addTab: 'Add tab',
     },
     search: 'Search',
     filter: 'Filter',
@@ -1668,6 +1711,7 @@ const en = {
   },
   view: {
     editViewConfig: 'Edit view config',
+    selectView: 'Select view',
     showViewConfig: 'View config',
     rename: 'Rename',
     duplicateView: 'Duplicate View',
@@ -1744,6 +1788,8 @@ const en = {
     exportColumnsNothingToWrite: 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can\u2019t be exported. Hide or remove them, show at least one other column, and export again.',
     // Around the sentences above when no file was made. `reasons` is one or more of them.
     exportNoFile: 'No file was exported. {{reasons}}',
+    exportFewerRecords: 'The exported file holds {{held}} of {{total}} records. To export the others, filter the list and export again.',
+    exportTooLarge: 'Filter the list or show fewer columns, then export again. No file was made, because it would be too large.',
     // objectui#11605 — an object-bound block whose node names its object in
     // neither place (no own key, no `dataSource.object`). `{{property}}` is the
     // block's object key (`objectName`), interpolated and never translated; the
@@ -2018,6 +2064,15 @@ const en = {
     panelToggles: 'Panels',
     history: 'History',
     historyEmpty: 'No history yet',
+    historyPopulated: '{{count}} fields populated',
+    historyPopulated_one: '{{count}} field populated',
+    historyPopulated_other: '{{count}} fields populated',
+    notPermitted: {
+      details: 'Insufficient permissions to view details.',
+      highlights: 'Insufficient permissions to view highlights.',
+      quickActions: 'Insufficient permissions to view quick actions.',
+      relatedList: 'Insufficient permissions to view related list.',
+    },
     editRow: 'Edit',
     deleteRow: 'Delete',
     deleteRowConfirmation: 'Are you sure you want to delete "{{name}}"?',
@@ -2160,6 +2215,7 @@ const en = {
     preview: 'Preview',
     submitComment: 'Submit (Ctrl+Enter)',
     sendComment: 'Send',
+    sendReply: 'Send reply',
     writeComment: 'Write a comment…',
     // Subscription
     subscribedTooltip: 'Subscribed — click to unsubscribe',
@@ -3583,7 +3639,7 @@ const en = {
     },
     objectData: {
       badge: 'Data',
-      description: 'URL-defined data slice — not bound to any saved view.',
+      description: 'Shows only the records that match the filters below.',
       filteredBy: 'Filtered by',
       removeFilter: 'Remove filter {{field}}',
       saveAsView: 'Save as view',
@@ -3771,6 +3827,7 @@ const en = {
         outsideMode: 'Shared views are changed in {{mode}}. Turn it on from the app menu to change this view.',
         viewPendingDraft: 'This view has unpublished changes in App Studio. Publish or discard them there, then change it here.',
         viewNotWritable: 'This view comes from a read-only package, so it cannot be changed here. Save the list as your own view instead.',
+        viewUnreadable: 'The view could not be read, so it cannot be changed now. Reload the page and try again.',
       },
       linkFilterRefused: 'This link’s filter was not applied. It names a field you can’t filter on here, so the list shows the view without it.',
       personalizedParts: {
@@ -3827,7 +3884,7 @@ const en = {
       deleteDefaultViewConfirm: 'Are you sure you want to delete the view "{{name}}"? This list opens on it by default. Without it, the list opens on "{{next}}" for everyone who has not pinned another view. This cannot be undone.',
       restoreFactory: 'Restore',
       restoreFactoryTitle: 'Restore factory version',
-      restoreFactoryConfirm: 'Restore the view "{{name}}" to the version its package ships? Everyone who uses this view will see the factory version again, and the name, pin and default changed here are removed.',
+      restoreFactoryConfirm: 'Restore the view "{{name}}" to the version its package ships? Everyone who uses this view will see the factory version again, and everything changed here, such as its name, columns and filter, is removed.',
       restoreFactoryDone: 'Restored the factory version of "{{name}}"',
       bulkDeleteConfirm: 'Delete {{count}} selected records? This cannot be undone.',
       bulkDeleteConfirm_one: 'Delete {{count}} selected record? This cannot be undone.',
@@ -4016,6 +4073,7 @@ const en = {
       // `LoginForm`'s own default for that label, so an English session reads
       // the same with or without the pack.
       ssoButton: 'Sign in with SSO',
+      ssoNoProviderText: 'No SSO provider is configured for this email domain.',
       // Shown before any request when "Sign in with SSO" is pressed with no
       // email: single sign-on routes by the email's domain (objectstack#32087).
       ssoEmailRequiredText: "Enter your work email to sign in with SSO.",
@@ -4580,6 +4638,9 @@ const en = {
     unauthorized: 'You are not authorized to perform this action.',
     forbidden: 'Access denied.',
     unknown: 'An unexpected error occurred.',
+    // objectstack#44828 — What a block that threw while drawing leaves in its place.
+    blockFailed: 'Component failed to render',
+    namedBlockFailed: 'Component "{{type}}" failed to render',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -5548,7 +5609,7 @@ const en = {
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',
-    carryOverHint: 'Carried over unchanged (read-only)',
+    carryOverHint: 'Read-only',
     // The declared preflight read (objectstack#31808): its panel above the
     // params, and the hint on a param it fills.
     preflight: {
@@ -5676,6 +5737,7 @@ const en = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'Account menu',
+    unnamed: 'User',
     profile: 'Profile',
     connectAiAssistant: 'Connect an AI Assistant',
     setup: 'Setup',
@@ -5833,6 +5895,7 @@ const en = {
   shareDialog: {
     title: 'Share {{label}}',
     thisRecord: 'this record',
+    thisConversation: 'this conversation',
     description: 'Generate a link anyone (or selected people) can use to open this record. Links can be revoked at any time.',
     whoCanAccess: 'Who can access',
     audienceLinkOnly: 'Anyone with the link',
@@ -5884,6 +5947,7 @@ const en = {
     noMessages: 'This conversation has no messages yet.',
     sharedObject: 'Shared {{object}}',
     redactedFields: 'Some fields are hidden by the owner: {{fields}}',
+    readOnlyShared: 'Read-only · Shared via ObjectStack',
     linkedRecord: 'Linked record',
     linkedUser: 'Linked user',
   },
@@ -6718,6 +6782,7 @@ const en = {
   filterBuilder: {
     currency: 'Currency',
     currencyNeedsAnd: 'A currency amount is compared within the chosen currency only when every condition must match (AND).',
+    compareWithValue: 'Compare with a value',
     and: 'AND',
     or: 'OR',
     clearAll: 'Clear all',
@@ -7005,6 +7070,7 @@ const en = {
     // Fallback dialog title, used only when the `screen` node declares none.
     title: 'Input',
     submitting: 'Submitting…',
+    noDataSource: 'This step renders an object form but no data source is available.',
     // The submit label of an `object-form` step: it saves a record AND advances
     // the run, so it is not the plain `common.submit`.
     saveAndContinue: 'Save & Continue',
@@ -7021,6 +7087,8 @@ const en = {
     alreadySubmitted: 'Your previous submission went through. The flow has moved on to this step.',
     // ...or the run waits on no screen any more, so Submit is withdrawn.
     noLongerWaiting: 'This step may already have been processed. Close this dialog and check the record before trying again.',
+    // The run was restored and went on with the answers it already had (objectstack#45784).
+    answerNotUsed: 'The flow went on, but what you entered here was not used.',
     // An `object-form` step's record was saved, and the person cannot read it
     // (objectstack#43185): the run stays on this step, and Save is withdrawn.
     savedRecordHidden: "Your record was saved, but you don't have access to it, so this flow can't continue. Contact your administrator.",

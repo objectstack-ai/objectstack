@@ -232,7 +232,9 @@ In place, a value saves on Enter or a click elsewhere; a multi-line text saves
 on Cmd/Ctrl+Enter, since Enter starts a new line. Esc discards the edit and
 writes nothing, and an unchanged value writes nothing. A single select, a date,
 a record or a person opens its panel at once and saves on the pick; a
-multi-select saves when you move on; a check flips and saves on the click.
+multi-select saves when you move on; a check flips and saves on the click. An
+address opens its inputs in a wider layer, with the parts its `requiredParts`
+lists marked; the server is what refuses a save that lacks one.
 
 A `markdown`, `html` or `richtext` value opens a larger editing panel instead
 (`LongContentEditorPanel`): the field's label, a **Write | Preview** toggle and
@@ -276,6 +278,12 @@ the editor and leaves the preview open.
 
 When the assistant's turn is over, the record page reads its record once more
 and, when the record changed, shows what the assistant changed, with no reload.
+When only related records changed, the related lists, the numbers on their tabs,
+the rail's cards and the line grids that show them are refreshed, and nothing
+else on the page is.
+Comments, activity and attachments come with the same read, the numbers of
+closed tabs and the totals under a list are asked for again, and a related list
+that failed to load is tried once more.
 An open edit and typed lines stay: the page waits until they are saved or
 cancelled, and saving a field over such a change asks first.
 

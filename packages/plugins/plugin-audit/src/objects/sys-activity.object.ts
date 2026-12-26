@@ -31,8 +31,9 @@ const IDENTITY_OBJECT_NAMES: readonly string[] = (Object.values(IdentityObjects)
  *    reader (`parent-field-query-guard.ts`), so the cut is by object.
  *
  * Their writes are mirrored like any other object's, and those rows stay
- * stored and readable: the `all` view below lists them, and each one has its
- * compliance row in `sys_audit_log`.
+ * stored and readable: the `all` view below lists them, and each one was
+ * written with a compliance row for `sys_audit_log`, which the database may
+ * have refused.
  *
  * Read from the definitions and the protocol's name constants where this file
  * may import them. The three metadata-store names are spelled out: an object

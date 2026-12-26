@@ -3,8 +3,7 @@
 /**
  * objectstack#29729 — the permission matrix's object columns in zh-CN.
  *
- * Three things, over the real editor in both renderings (Setup's environment
- * scope and the Studio Access pillar):
+ * Three things, over the real editor at Setup's environment scope:
  *
  *  - the column headers spell the action word in zh (创建 … 修改 全部) and keep
  *    the abbreviations in en (C … MA); the legend line that spells the
@@ -69,35 +68,32 @@ vi.mock('./useMetadata', async (importOriginal) => ({
 vi.mock('./AssignedUsersSection', () => ({ AssignedUsersSection: () => null }));
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
+import '@objectstack/metadata-core';
 
 afterEach(() => {
   cleanup();
 });
 
-type Rendering = 'setup' | 'studio';
-
-function mount(language: 'zh' | 'en', rendering: Rendering) {
+function mount(language: 'zh' | 'en') {
   clientImpl = makeClient();
   const i18n = createI18n({ defaultLanguage: language, detectBrowserLanguage: false, resources: { [language]: {} } });
   render(
     <I18nProvider instance={i18n}>
       <MemoryRouter>
-        <PermissionMatrixEditPage
-          type="permission"
-          name="sales_rep"
-          {...(rendering === 'studio'
-            ? { packageId: 'app.a', studio: { tab: 'objects', onTabChange: () => {} } }
-            : {})}
-        />
+        <PermissionMatrixEditPage type="permission" name="sales_rep" />
       </MemoryRouter>
     </I18nProvider>,
   );
 }
 
-const ZH_HEADERS = ['创建', '读取', '编辑', '删除', '导出', '转移', '查看 全部', '修改 全部'];
-const EN_HEADERS = ['C', 'R', 'U', 'D', 'E', 'Tr', 'VA', 'MA'];
+const ZH_HEADERS = ['创建', '读取', '编辑', '删除', '删除 自己的', '导出', '转移', '查看 全部', '修改 全部'];
+const EN_HEADERS = ['C', 'R', 'U', 'D', 'DO', 'E', 'Tr', 'VA', 'MA'];
 
-/** The eight object-action headers, in column order, with their tooltips. */
+/** The nine object-action headers, in column order, with their tooltips. */
 function actionHeaders(): Array<{ text: string; title: string | null }> {
   const pane = screen.getByTestId('perm-matrix-pane');
   return within(pane)
@@ -107,18 +103,16 @@ function actionHeaders(): Array<{ text: string; title: string | null }> {
 }
 
 describe('the matrix column headers in zh, after the lazy catalogue lands (objectstack#29729)', () => {
-  it.each<Rendering>(['setup', 'studio'])(
-    '%s: a matrix mounted before the zh catalogue is resident spells the action words, with zh tooltips and no legend line',
-    async (rendering) => {
-      if (rendering === 'setup') {
-        expect(isStudioCatalogueLoaded('zh'), 'precondition: the zh catalogue is not resident yet').toBe(false);
-      }
-      mount('zh', rendering);
+  it(
+    'a matrix mounted before the zh catalogue is resident spells the action words, with zh tooltips and no legend line',
+    async () => {
+      expect(isStudioCatalogueLoaded('zh'), 'precondition: the zh catalogue is not resident yet').toBe(false);
+      mount('zh');
       await screen.findByText('创建', { selector: 'th span' }, { timeout: 8000 });
       const headers = actionHeaders();
       expect(headers.map((h) => h.text)).toEqual(ZH_HEADERS);
       expect(headers[0].title).toBe('创建');
-      expect(headers[7].title).toBe('修改所有记录（绕过共享规则）');
+      expect(headers[8].title).toBe('修改所有记录（绕过共享规则）');
       // The headers ARE the words: a legend line would only repeat them.
       expect(screen.queryByTestId('perm-column-legend')).toBeNull();
     },
@@ -126,28 +120,28 @@ describe('the matrix column headers in zh, after the lazy catalogue lands (objec
 });
 
 describe('CONTROL — en keeps the abbreviations and their legend line (objectstack#29729)', () => {
-  it.each<Rendering>(['setup', 'studio'])('%s: C … MA, spelled out in the legend line', async (rendering) => {
-    mount('en', rendering);
+  it('C … MA, spelled out in the legend line', async () => {
+    mount('en');
     await screen.findByText('Account');
     const headers = actionHeaders();
     expect(headers.map((h) => h.text)).toEqual(EN_HEADERS);
     expect(headers[0].title).toBe('Create');
     const legend = screen.getByTestId('perm-column-legend');
     expect(legend).toHaveTextContent('VA');
-    expect(legend).toHaveTextContent(rendering === 'setup' ? 'View All Records' : 'View all');
+    expect(legend).toHaveTextContent('View All Records');
   });
 });
 
 describe("Setup's sharing-model chip reads through the catalogue (objectstack#29729)", () => {
   it('zh names the sharing model in Chinese, with no bare OWD', async () => {
-    mount('zh', 'setup');
+    mount('zh');
     const chip = await screen.findByText(/^记录共享模型：/u, undefined, { timeout: 8000 });
     expect(chip.textContent).toBe('记录共享模型：只有负责人能看（默认）');
     expect(chip.textContent).not.toMatch(/OWD/u);
   });
 
   it('CONTROL — en keeps "OWD {value}"', async () => {
-    mount('en', 'setup');
+    mount('en');
     expect(await screen.findByText('OWD Only the owner can see (default)')).toBeInTheDocument();
   });
 });

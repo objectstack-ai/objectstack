@@ -4,6 +4,7 @@ import { Plugin, PluginContext } from './types.js';
 import type { Logger } from '@objectstack/spec/contracts';
 import { parseSignature } from './security/plugin-artifact-signature.js';
 import { pluginArtifactVerdict } from './security/plugin-artifact-verdict.js';
+import { ServiceCreation } from './service-creation.js';
 import { serviceNotRegisteredError } from './service-not-registered.js';
 import { assertPluginContract } from './plugin-contract.js';
 import { SEMVER_2_0_0_VERSION_PATTERN } from '@objectstack/spec/kernel';
@@ -132,6 +133,13 @@ export interface VersionCompatibility {
     message?: string;
 }
 
+/** Services of which callers share one instance: the singletons, or those of one scope. */
+interface SharedServices {
+    instances: Map<string, any>;
+    /** Factories still running. A caller that finds one waits for it. */
+    creating: Map<string, ServiceCreation>;
+}
+
 /**
  * Enhanced Plugin Loader
  * Provides advanced plugin loading capabilities with validation, security, and lifecycle management
@@ -142,8 +150,9 @@ export class PluginLoader {
     private loadedPlugins: Map<string, PluginMetadata> = new Map();
     private serviceFactories: Map<string, ServiceRegistration> = new Map();
     private serviceInstances: Map<string, any> = new Map();
-    private scopedServices: Map<string, Map<string, any>> = new Map();
-    private creating: Set<string> = new Set();
+    /** Singletons whose factory is still running. */
+    private creatingServices: Map<string, ServiceCreation> = new Map();
+    private scopedServices: Map<string, SharedServices> = new Map();
 
     constructor(logger: Logger) {
         this.logger = logger;
@@ -556,55 +565,70 @@ export class PluginLoader {
     }
 
     private async getSingletonService<T>(registration: ServiceRegistration): Promise<T> {
-        let instance = this.serviceInstances.get(registration.name);
-        
-        if (!instance) {
-            // Create instance (would need context)
-            instance = await this.createServiceInstance(registration);
-            this.serviceInstances.set(registration.name, instance);
-            this.logger.debug(`Singleton service created: ${registration.name}`);
-        }
-        
-        return instance as T;
+        return await this.getSharedService<T>(registration, {
+            instances: this.serviceInstances,
+            creating: this.creatingServices,
+        });
     }
 
     private async createTransientService<T>(registration: ServiceRegistration): Promise<T> {
-        const instance = await this.createServiceInstance(registration);
+        const instance = await new ServiceCreation(registration).instance(() => this.runFactory(registration));
         this.logger.debug(`Transient service created: ${registration.name}`);
         return instance as T;
     }
 
     private async getScopedService<T>(registration: ServiceRegistration, scopeId: string): Promise<T> {
-        if (!this.scopedServices.has(scopeId)) {
-            this.scopedServices.set(scopeId, new Map());
+        let scope = this.scopedServices.get(scopeId);
+        if (!scope) {
+            scope = { instances: new Map(), creating: new Map() };
+            this.scopedServices.set(scopeId, scope);
         }
 
-        const scope = this.scopedServices.get(scopeId)!;
-        let instance = scope.get(registration.name);
-
-        if (!instance) {
-            instance = await this.createServiceInstance(registration, scopeId);
-            scope.set(registration.name, instance);
-            this.logger.debug(`Scoped service created: ${registration.name} (scope: ${scopeId})`);
-        }
-
-        return instance as T;
+        return await this.getSharedService<T>(registration, scope, scopeId);
     }
 
-    private async createServiceInstance(registration: ServiceRegistration, scopeId?: string): Promise<any> {
+    /**
+     * The one instance in `services`, created on first use. Callers that arrive
+     * while the factory runs wait for that run, so they get the same instance.
+     */
+    private async getSharedService<T>(
+        registration: ServiceRegistration,
+        services: SharedServices,
+        scopeId?: string,
+    ): Promise<T> {
+        const { name } = registration;
+        const existing = services.instances.get(name);
+        if (existing) {
+            return existing as T;
+        }
+
+        let creation = services.creating.get(name);
+        if (!creation) {
+            creation = new ServiceCreation(registration, scopeId);
+            services.creating.set(name, creation);
+        }
+
+        return await creation.instance(async () => {
+            try {
+                const instance = await this.runFactory(registration, scopeId);
+                services.instances.set(name, instance);
+                this.logger.debug(
+                    scopeId === undefined
+                        ? `Singleton service created: ${name}`
+                        : `Scoped service created: ${name} (scope: ${scopeId})`,
+                );
+                return instance;
+            } finally {
+                services.creating.delete(name);
+            }
+        }) as T;
+    }
+
+    private async runFactory(registration: ServiceRegistration, scopeId?: string): Promise<any> {
         if (!this.context) {
             throw new Error(`[PluginLoader] Context not set - cannot create service '${registration.name}'`);
         }
 
-        if (this.creating.has(registration.name)) {
-            throw new Error(`Circular dependency detected: ${Array.from(this.creating).join(' -> ')} -> ${registration.name}`);
-        }
-
-        this.creating.add(registration.name);
-        try {
-            return await registration.factory(this.context, scopeId);
-        } finally {
-            this.creating.delete(registration.name);
-        }
+        return await registration.factory(this.context, scopeId);
     }
 }

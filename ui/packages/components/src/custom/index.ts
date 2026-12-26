@@ -80,6 +80,7 @@ export {
 export * from './empty-state-link';
 export { MobileDialogContent } from './mobile-dialog-content';
 export * from './dialog-viewport-gutter';
+export { PopoverAnchor } from './popover-anchor';
 export { PAGE_BAR_HEIGHT } from './page-bar-height';
 export { HorizontalOverflowBox, type HorizontalOverflowBoxProps } from './horizontal-overflow';
 export { PINNED_RIGHT_SEAM_SHADOW_CLASSES } from './use-horizontal-overflow';

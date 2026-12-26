@@ -19,6 +19,9 @@ import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { useHistoryActorNames } from '../../item-tools/historyActors.js';
 import { ConfirmWriteDialog, type PersonImpact } from '../positions/ConfirmWriteDialog.js';
 import type { AccessImpactChange, AccessImpactNoticeCode, ImpactLabels } from '../accessOverview/AccessImpactPanel.js';
+import { isAccessWordKey } from '../accessVocabularyWords.js';
+import { joinSentences } from '../positions/PositionPage.js';
+import { joinNames } from '../positions/setupAccessWords.js';
 import { usePermissionSetsCopy, type PermissionSetsC, type PermissionSetsCopyKey } from './permissionSetsCopy.js';
 import {
   adjustedCellsOf,
@@ -57,7 +60,13 @@ export interface AdjustView {
 // ─── Words ─────────────────────────────────────────────────────────────────
 
 /** The object cells the tabs name (the copy's `obj.<cell>`); any other is named by its key. */
-const NAMED_OBJECT_CELLS = new Set(['allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowExport', 'allowTransfer', 'viewAllRecords', 'modifyAllRecords', 'readScope', 'writeScope']);
+const NAMED_OBJECT_CELLS = new Set(['allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowDeleteOwn', 'allowRestoreOwnDeleted', 'allowExport', 'allowTransfer', 'viewAllRecords', 'modifyAllRecords', 'readScope', 'writeScope']);
+
+/** The two cells a sentence names in full: their column headings are too short to stand alone. */
+const FULL_CELL_WORDS: Readonly<Record<string, PermissionSetsCopyKey>> = {
+  allowDeleteOwn: 'obj.deleteOwnRecords',
+  allowRestoreOwnDeleted: 'obj.restoreOwnDeletedRecords',
+};
 
 const SCOPE_CELLS = new Set(['readScope', 'writeScope']);
 
@@ -69,13 +78,18 @@ export function defaultCellValue(kind: AdjustmentCellKind, cell?: string): unkno
   return false;
 }
 
+/** The served word a stored value is named by, else the value as stored. */
+function servedWord(c: PermissionSetsC, key: string, value: string): string {
+  return isAccessWordKey(key) ? c(key) : value;
+}
+
 /** A cell's value in words. */
 export function cellValueWords(c: PermissionSetsC, kind: AdjustmentCellKind, cell: string | undefined, value: unknown): string {
   if (kind === 'tab') {
-    return typeof value === 'string' ? c(`apps.${value}` as PermissionSetsCopyKey) ?? value : c('apps.unset');
+    return typeof value === 'string' ? servedWord(c, `apps.${value}`, value) : c('apps.unset');
   }
   if (cell && SCOPE_CELLS.has(cell)) {
-    return typeof value === 'string' ? c(`scope.${value}` as PermissionSetsCopyKey) ?? value : c('adj.value.default');
+    return typeof value === 'string' ? servedWord(c, `scope.${value}`, value) : c('adj.value.default');
   }
   return value === true ? c('adj.value.on') : c('adj.value.off');
 }
@@ -127,7 +141,7 @@ export function useCellWords(): {
             cell: c(cell === 'editable' ? 'obj.fieldEditable' : 'obj.fieldReadable'),
           });
         }
-        return c('adj.cell.object', { obj: objectLabel(target), cell: cell && NAMED_OBJECT_CELLS.has(cell) ? c(`obj.${cell}` as PermissionSetsCopyKey) : cell ?? '' });
+        return c('adj.cell.object', { obj: objectLabel(target), cell: cell && NAMED_OBJECT_CELLS.has(cell) ? c(FULL_CELL_WORDS[cell] ?? (`obj.${cell}` as PermissionSetsCopyKey)) : cell ?? '' });
       },
       value: (kind, cell, v) => cellValueWords(c, kind, cell, v),
       field: (key) => c('adj.cell.wholeField', fieldParts(key)),
@@ -261,7 +275,7 @@ export function CompareWithAppDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className={`sm:max-w-2xl ${DIALOG_VIEWPORT_GUTTER}`} data-testid="permission-set-compare">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('adj.compare.title', { label })}</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">{c('adj.compare.intro', { app })}</p>
@@ -340,21 +354,21 @@ export function RestoreAllDialog({
   onConfirm: () => Promise<string | null>;
   onClose: () => void;
 }): React.ReactElement {
-  const { c } = usePermissionSetsCopy();
+  const { c, locale } = usePermissionSetsCopy();
   // The people counted are the active organization's (objectstack#43764).
   const oneOrganization = useOneOrganization();
   const words = useCellWords();
   const impactLabels = useImpactLabels();
   const cells = adjustedCellsOf(adjustment);
-  const listed = cells.map((cell) => `「${words.what(cell.kind, cell.target, cell.cell)}」`).join(c('adj.listSep'));
+  const listed = joinNames(cells.map((cell) => c('adj.quoted', { what: words.what(cell.kind, cell.target, cell.cell) })), c('adj.listSep'));
   return (
     <ConfirmWriteDialog
       testId="permission-set-restore-all"
       title={c('adj.restoreAll.title', { label })}
-      body={
-        c('adj.restoreAll.body', { n: cells.length, cells: listed }) +
-        (people === null ? c('adj.restoreAll.peopleNoCount') : c(oneOrganization ? 'adj.restoreAll.people' : 'adj.restoreAll.peopleHere', { people }))
-      }
+      body={joinSentences(locale, [
+        c('adj.restoreAll.body', { count: cells.length, cells: listed }),
+        people === null ? c('adj.restoreAll.peopleNoCount') : c(oneOrganization ? 'adj.restoreAll.people' : 'adj.restoreAll.peopleHere', { count: people }),
+      ])}
       confirm={c('adj.restoreAll.confirm')}
       impactChange={impactChange}
       impactLabels={impactLabels}
@@ -390,9 +404,12 @@ function recordsRead(w: AdjustmentChange): boolean {
 }
 
 /** One line of the save dialog's lists: a cell, what it was and what it becomes. */
-function ChangeLine({ change, widened }: { change: AdjustmentChange; widened: boolean }): React.ReactElement {
+function ChangeLine({ change, after, widened }: { change: AdjustmentChange; after?: AdjustmentChange; widened: boolean }): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const words = useCellWords();
+  // The restore the own-record delete brings: said on its line, right under the line it came with.
+  const withDeleteOwn = change.cell === 'allowRestoreOwnDeleted' && change.to === true
+    && after?.cell === 'allowDeleteOwn' && after.target === change.target && after.to === true;
   return (
     <li
       className={cn(widened && 'font-semibold')}
@@ -400,11 +417,11 @@ function ChangeLine({ change, widened }: { change: AdjustmentChange; widened: bo
       data-widened={widened ? 'true' : undefined}
     >
       {c('adj.save.change', {
-        what: words.what(change.kind, change.target, change.cell),
+        what: `${words.what(change.kind, change.target, change.cell)}${withDeleteOwn ? c('adj.save.withDeleteOwn') : ''}`,
         from: words.value(change.kind, change.cell, change.from),
         to: words.value(change.kind, change.cell, change.to),
       })}
-      {widened && <span className="ms-1.5 [unicode-bidi:isolate] text-destructive">{c('adj.save.widened')}</span>}
+      {widened && <span className="ms-1.5 [unicode-bidi:isolate] whitespace-nowrap text-destructive">{c('adj.save.widened')}</span>}
     </li>
   );
 }
@@ -463,13 +480,14 @@ export function SaveAdjustmentDialog({
   const others = changes.filter((change) => !isWidenedChange(change, check.widened));
   const widens = widened.length > 0;
   const restricts = asks && !widens && lifts.length === 0;
-  const names = usedBy.map((p) => positionLabel(data.positionsByName, p)).join(c('adj.nameSep'));
+  const names = joinNames(usedBy.map((p) => positionLabel(data.positionsByName, p)), c('adj.nameSep'));
+  const positions = c('page.countPositions', { count: usedBy.length });
   const reach =
     usedBy.length === 0
       ? c('adj.save.unused')
       : people === null
-        ? c('adj.save.usedNoCount', { positions: usedBy.length, names })
-        : c(oneOrganization ? 'adj.save.used' : 'adj.save.usedHere', { positions: usedBy.length, names, people });
+        ? c('adj.save.usedNoCount', { positions, names })
+        : c(oneOrganization ? 'adj.save.used' : 'adj.save.usedHere', { positions, names, people: c('page.countPeople', { count: people }) });
   const external = check.holders?.externalMembers?.held ? check.holders.externalMembers.positions : null;
   const delegated = check.holders?.delegatedAdmins.assignable === true;
   // This save turns on the capability whose holder counts as an administrator.
@@ -500,7 +518,7 @@ export function SaveAdjustmentDialog({
         <section className="space-y-1 text-sm" data-testid="permission-set-adjust-widened">
           <h3 className="text-xs font-medium text-muted-foreground">{c('adj.save.widenIntro')}</h3>
           <ul className="space-y-0.5 rounded-md border bg-muted/40 px-3 py-2">
-            {widened.map((change) => <ChangeLine key={cellKey(change.kind, change.target, change.cell)} change={change} widened />)}
+            {widened.map((change, i) => <ChangeLine key={cellKey(change.kind, change.target, change.cell)} change={change} after={widened[i - 1]} widened />)}
           </ul>
         </section>
       )}
@@ -510,18 +528,18 @@ export function SaveAdjustmentDialog({
             {c(widens ? 'adj.save.alsoChanges' : restricts ? 'adj.save.restrictIntro' : 'adj.save.changes')}
           </h3>
           <ul className="space-y-0.5 rounded-md border bg-muted/40 px-3 py-2">
-            {others.map((change) => <ChangeLine key={cellKey(change.kind, change.target, change.cell)} change={change} widened={false} />)}
+            {others.map((change, i) => <ChangeLine key={cellKey(change.kind, change.target, change.cell)} change={change} after={others[i - 1]} widened={false} />)}
           </ul>
         </section>
       )}
       {reads.length > 0 && (
         <p className="text-sm" data-testid="permission-set-adjust-records-read">
-          {c('adj.save.recordsRead', { fields: reads.map((w) => words.field(w.target)).join(c('adj.nameSep')) })}
+          {c('adj.save.recordsRead', { fields: joinNames(reads.map((w) => words.field(w.target)), c('adj.nameSep')) })}
         </p>
       )}
       {lifts.length > 0 && (
         <p className="text-sm" data-testid="permission-set-adjust-lifts">
-          {c('adj.save.lifts', { cells: lifts.map((w) => words.what(w.kind, w.target, w.cell)).join(c('adj.nameSep')) })}
+          {c('adj.save.lifts', { cells: joinNames(lifts.map((w) => words.what(w.kind, w.target, w.cell)), c('adj.nameSep')) })}
         </p>
       )}
       {administrator && <AdministratorCapabilityNotice />}
@@ -531,9 +549,15 @@ export function SaveAdjustmentDialog({
           data-testid="permission-set-adjust-external"
         >
           {c('adj.save.external', {
-            positions: external
-              .map((p) => c(oneOrganization ? 'adj.save.externalPosition' : 'adj.save.externalPositionHere', { position: positionLabel(data.positionsByName, p.position), people: p.people }))
-              .join(c('adj.listSep')),
+            positions: joinNames(
+              external.map((p) =>
+                c(oneOrganization ? 'adj.save.externalPosition' : 'adj.save.externalPositionHere', {
+                  position: positionLabel(data.positionsByName, p.position),
+                  count: p.people,
+                }),
+              ),
+              c('adj.listSep'),
+            ),
           })}
         </p>
       )}
@@ -729,7 +753,7 @@ export function AdjustmentLogTab({
               c('adj.history.noCells', { who: who(event.actor) })
             ) : (
               <>
-                {who(event.actor)}
+                <bdi>{who(event.actor)}</bdi>
                 {c('adj.history.whoSep')}
                 {changes.map((change, i) => (
                   <React.Fragment key={cellKey(change.kind, change.target, change.cell)}>

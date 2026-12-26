@@ -50,6 +50,9 @@
 export { BULK_DATA_EVENT_TYPES, DATA_EVENT_TYPES } from '../api/data-event-types';
 export { isLooseMetadataItem, isPackageLessMetadataItem } from '../api/loose-metadata-item';
 export { DATASET_QUERY_BATCH_MAX_QUERIES } from '../api/dataset-query-batch-limit';
+
+// The most rows one exported file holds, as a value: a list says so when its file holds fewer rows than match (#45725).
+export { EXPORT_MAX_ROWS } from '../api/export-limit';
 export {
   PACKAGE_ADDRESSED_HISTORY_META_TYPES,
   PACKAGE_SLOTTED_METADATA_TYPES,
@@ -313,6 +316,7 @@ export {
   FLOW_SCREEN_FIELD_COPY_KEYS,
   TRANSLATABLE_METADATA_TYPES,
   resolveBundleLocale,
+  resolveFlowApprovalGroupLabel,
   resolveFlowApprovalStepLabel,
   resolveFlowScreenFieldOptions,
   resolveLocaleAmong,
@@ -343,7 +347,9 @@ export {
   VIEW_FILTER_OPERATORS,
   VIEW_FILTER_LIST_VALUE_OPERATORS,
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  VIEW_FILTER_FIELD_COMPARISON_OPERATORS,
   VIEW_FILTER_OPERATOR_ALIASES,
+  isViewFilterFieldReference,
   normalizeFilterOperator,
   type ViewFilterOperator,
 } from '../ui/view-filter-operators';

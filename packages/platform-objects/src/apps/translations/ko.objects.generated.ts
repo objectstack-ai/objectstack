@@ -1292,7 +1292,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "유형",
-        help: "그룹화와 보고에 사용합니다. 유형이 '회사'인 단위는 양식에서 회사 정보(법인명, 세금 번호, 주소, 은행 계좌번호, 로고)도 입력할 수 있습니다. 유형은 조직 내 단위의 위치나 대상 범위를 바꾸지 않습니다.",
+        help: "새 레코드는 유형이 '회사'인 사업부에 속하며, 보통 소유자 위쪽에서 가장 가까운 회사입니다. 아래에 회사가 있는 최상위 사업부는 사용되지 않습니다. 유형이 '회사'인 사업부는 양식에서 회사 정보(법인명, 세금 번호, 주소, 은행 계좌번호, 로고)도 입력할 수 있습니다. 다른 유형은 그룹화와 보고용입니다. 유형은 조직 내 사업부의 위치나 대상 범위를 바꾸지 않습니다.",
         options: {
           company: "회사",
           division: "본부",
@@ -3872,11 +3872,30 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "실패 횟수"
       },
+      failures_in_a_row: {
+        label: "연속 실패 횟수",
+        help: "마지막 성공 이후 실패한 실행 수. 재시도가 있는 실행은 한 번으로 셉니다."
+      },
+      failing_since: {
+        label: "실패 시작 시각",
+        help: "마지막 성공 이후 처음 실패한 실행의 시작 시각. 작업이 정상인 동안에는 비어 있습니다."
+      },
+      failure_notice_at: {
+        label: "마지막 실패 알림 시각",
+        help: "이 작업이 계속 실패한다고 관리자에게 마지막으로 알린 시각"
+      },
       created_at: {
         label: "생성 시각"
       },
       updated_at: {
         label: "수정 시각"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "다시 실행",
+        confirmText: "{{ record.name }}을(를) 지금 다시 실행할까요? 마지막 실행({{ record.last_run_at | datetime }})은 작업을 모두 끝내지 못했습니다. 현재 시점을 기준으로 실행되며, 그날의 작업을 소급하여 처리하지 않습니다. 날짜별로 레코드를 처리하는 플로는 이미 처리한 레코드를 건너뜁니다. 그 밖의 작업은 처음부터 다시 시작하므로, 실패 전에 한 일이 반복될 수 있습니다.",
+        successMessage: "{{ result.job }}을(를) 시작했습니다. 새 실행은 이 목록에 있습니다."
       }
     }
   },
@@ -3927,6 +3946,22 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "생성 시각"
+      }
+    },
+    _views: {
+      recent: {
+        label: "최근",
+        emptyState: {
+          title: "작업 실행 없음",
+          message: "아직 실행된 백그라운드 작업이 없습니다."
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "다시 실행",
+        confirmText: "{{ record.job_name }}을(를) 지금 다시 실행할까요? {{ record.started_at | datetime }}의 실행은 작업을 모두 끝내지 못했습니다. 현재 시점을 기준으로 실행되며, 그날의 작업을 소급하여 처리하지 않습니다. 날짜별로 레코드를 처리하는 플로는 이미 처리한 레코드를 건너뜁니다. 그 밖의 작업은 처음부터 다시 시작하므로, 실패 전에 한 일이 반복될 수 있습니다.",
+        successMessage: "{{ result.job }}을(를) 시작했습니다. 새 실행은 이 목록에 있습니다."
       }
     }
   },
@@ -4053,6 +4088,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "오류"
+      },
+      document_counts: {
+        label: "문서와 명세 행",
+        help: "문서를 명세 행과 함께 가져오는 작업이 끝나면 설정됩니다. 문서 수와 명세 행 수입니다. 중단된 가져오기에서는 비어 있을 수 있습니다. 위의 개수는 파일의 행 수입니다"
       },
       write_mode: {
         label: "쓰기 모드",
@@ -5328,6 +5367,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "소스",
         help: "호출자가 부르는 소스 이름: 패키지의 소스는 NAMESPACE-NAME, 그 밖에는 이름 그대로."
+      },
+      source_label: {
+        label: "소스 이름",
+        help: "작성자가 지정한 소스 자체의 레이블. 소스가 다른 레이블로 등록될 때마다 다시 기록됩니다."
       },
       package_id: {
         label: "패키지",

@@ -144,6 +144,7 @@ import { fieldInlineGridKeysToPlacingGroup } from './entries/19/field-inline-gri
 import { fieldTitleKeysToParent } from './entries/19/field-title-keys-to-parent.js';
 import { fieldRelatedListColumnsToParent } from './entries/19/field-related-list-columns-to-parent.js';
 import { fieldRelatedListPlacementRemoved } from './entries/19/field-related-list-placement-removed.js';
+import { flowErrorStrategyContinueRemoved } from './entries/19/flow-error-strategy-continue-removed.js';
 import { formSharingPasswordDomainsRemoved } from './entries/19/form-sharing-password-domains-removed.js';
 import { formViewModalSizeRemoved } from './entries/19/form-view-modal-size-removed.js';
 import { formViewSubformsRemoved } from './entries/19/form-view-subforms-removed.js';
@@ -401,6 +402,10 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   // `fieldGroups`, which no other entry of this major writes, so the order is
   // for reading.
   { conversion: fieldRelatedListPlacementRemoved, order: 6.5 },
+  // It rewrites a flow's own `errorHandling.strategy`, which no other entry of
+  // this major reads or writes. AFTER `actionTypeAskAiRemoved` (2.5), which
+  // takes every string of a source as a possible action name.
+  { conversion: flowErrorStrategyContinueRemoved, order: 4 },
   // AFTER `viewFormsToFormItems`, as `formViewModalSizeRemoved` is: the move
   // hands each form to `forms[]`, where this delete reads its `sharing` block.
   // It deletes keys no other entry of this major writes, so the tie with
@@ -426,8 +431,8 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   // there, and the action is kept for the author.
   { conversion: pageComponentEventsRemoved, order: 4 },
   { conversion: permissionViewAllFieldsBesideRecordBypass, order: 1 },
-  // It rewrites a `screen` node's `config.fields[].type`, and no other entry of
-  // this major reads or writes a flow, so the order is for reading.
+  // It rewrites a `screen` node's `config.fields[].type`, which no other entry
+  // of this major writes, so the order is for reading.
   { conversion: screenFieldTypeOutsideSetRemoved, order: 2 },
   // ADR-0159 D8: the form tails of a translation bundle follow the forms
   // `viewFormsToFormItems` moves. It touches `translations` only, which no

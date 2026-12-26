@@ -67,6 +67,11 @@ vi.mock('./metadata-admin/useMetadata', () => ({ useMetadataClient: () => ({}) }
 import { ObjectDataPage, TRAIL_NEW_PARENT_READ_TIMEOUT_MS } from './ObjectDataPage';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 import { RECORD_TRAIL_PARAM } from '../urlParams';
+// The page's dynamic imports, paid at collection, never inside a case's clock
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const h = React.createElement;
 
@@ -92,6 +97,16 @@ const OBJECTS = [
       opportunity: { type: 'lookup', reference: 'opportunity', label: 'Opportunity' },
     },
   },
+  ...(['visibleWhen', 'disabledWhen'] as const).map((key) => ({
+    name: `line_${key.toLowerCase()}`,
+    label: 'Line',
+    pluralLabel: 'Lines',
+    managedBy: 'platform',
+    userActions: {
+      create: { [key]: key === 'visibleWhen' ? "!(has(record.stage) && record.stage == 'closed')" : "has(record.stage) && record.stage == 'closed'" },
+    },
+    fields: { id: { type: 'text', label: 'Id' }, opportunity: { type: 'master_detail', reference: 'opportunity', label: 'Opportunity' } },
+  })),
   { name: 'opportunity', label: 'Opportunity', pluralLabel: 'Opportunities', managedBy: 'platform', fields: { name: { type: 'text', label: 'Name' }, account: { type: 'lookup', reference: 'account', label: 'Account' } } },
   { name: 'account', label: 'Account', pluralLabel: 'Accounts', managedBy: 'platform', fields: { name: { type: 'text', label: 'Name' } } },
 ];
@@ -123,13 +138,13 @@ function Mover() {
   return h('button', { 'data-testid': 'move', onClick: () => navigate(`${location.pathname}${location.search}&moved=1`) }, 'move');
 }
 
-function renderAt(objectName: string, dataSource: any) {
+function renderAt(objectName: string, dataSource: any, trail = `&${RECORD_TRAIL_PARAM}=${TRAIL}`) {
   return render(
     h(ExpressionProvider, {
       user: { id: 'u1', name: 'Ada', profile: 'admin' },
       children: h(
         MemoryRouter,
-        { initialEntries: [`/apps/demo/${objectName}/data?filter[opportunity]=O-1&${RECORD_TRAIL_PARAM}=${TRAIL}`] },
+        { initialEntries: [`/apps/demo/${objectName}/data?filter[opportunity]=O-1${trail}`] },
         h(Routes, null, h(Route, {
           path: '/apps/:appName/:objectName/data',
           element: h(React.Fragment, null, h(ObjectDataPage, { dataSource, objects: OBJECTS }), h(Probe), h(Mover)),
@@ -227,5 +242,51 @@ describe('New from a record trail seeds the dependsOn fields (objectstack#37290)
     expect(params().get('form')).toBeNull();
     expect(params().getAll('formLink')).toEqual([]);
     expect(params().get('moved')).toBe('1');
+  });
+});
+
+/**
+ * objectstack#45599 — New here creates a child of the record the list was
+ * opened from, so the child's `userActions.create` conditions read that record,
+ * as the related list's own New does.
+ */
+describe("New from a record trail reads the child's create conditions against the source record (objectstack#45599)", () => {
+  const under = (stage: string) => makeDataSource(async () => ({ id: 'O-1', stage }));
+  const settled = async (ds: any) => {
+    await waitFor(() => expect(ds.findOne).toHaveBeenCalledWith('opportunity', 'O-1'));
+    // The answer itself, then the render it causes.
+    await act(async () => { await ds.findOne.mock.results[0].value.catch(() => undefined); });
+  };
+
+  it('visibleWhen false for the source record: no New', async () => {
+    renderAt('line_visiblewhen', under('closed'));
+    await waitFor(() => expect(screen.getByTestId('probe')).toBeTruthy());
+    await waitFor(() => expect(newButton()).toBeNull());
+  });
+
+  it('visibleWhen true for the source record: New', async () => {
+    const ds = under('open');
+    renderAt('line_visiblewhen', ds);
+    await settled(ds);
+    expect(newButton()).not.toBeNull();
+  });
+
+  it('disabledWhen true for the source record: New is greyed', async () => {
+    renderAt('line_disabledwhen', under('closed'));
+    await waitFor(() => expect(newButton().disabled).toBe(true));
+  });
+
+  it('a refused read of the source record leaves New as a list with no record in scope has it', async () => {
+    const ds = makeDataSource(async () => { throw Object.assign(new Error('forbidden'), { status: 403 }); });
+    renderAt('line_visiblewhen', ds);
+    await settled(ds);
+    expect(newButton()).not.toBeNull();
+  });
+
+  it('CONTROL — a list opened from no record reads none', async () => {
+    const ds = under('closed');
+    renderAt('line_visiblewhen', ds, '');
+    await waitFor(() => expect(newButton()).not.toBeNull());
+    expect(ds.findOne).not.toHaveBeenCalledWith('opportunity', 'O-1');
   });
 });

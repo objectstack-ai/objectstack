@@ -88,6 +88,8 @@ export interface FlowRun {
   trigger?: { type?: string; userId?: string; object?: string };
   steps?: RunStep[];
   error?: RunError;
+  /** `failed`: how many of its steps failed. A completed run may have some; absent on a run nobody counted. */
+  summary?: { failed?: number };
 }
 
 /**
@@ -368,6 +370,21 @@ function flowNodeNames(nodes: readonly unknown[] | undefined, locale?: string): 
   return names;
 }
 
+/**
+ * A completed run says so in green only if every step of it worked. One that
+ * went on past a failed step (`strategy: 'continue_on_error'`, a `fault` edge,
+ * a `try_catch`) is amber and says how many failed.
+ */
+function runMeta(run: FlowRun, locale?: string) {
+  const failed = run.summary?.failed ?? 0;
+  if (run.status !== 'completed' || failed < 1) return statusMeta(run.status, locale);
+  return {
+    icon: AlertCircle,
+    cls: 'text-warning',
+    label: tFormat('engine.flowRuns.status.completedWithFailures', locale, { count: failed }),
+  };
+}
+
 function statusMeta(status: string, locale?: string) {
   const meta = (STATUS_META as Record<string, StatusMeta | undefined>)[status];
   if (meta) return { icon: meta.icon, cls: meta.cls, label: tr(meta.labelKey, locale) };
@@ -421,7 +438,7 @@ function StepRow({ step, depth = 0, locale, names, palette }: { step: RunStep; d
           <AlertTriangle aria-hidden className="h-2.5 w-2.5 shrink-0 text-amber-600 dark:text-amber-400" />
         )}
         {fmtDuration(step.durationMs) && (
-          <span className="ml-auto shrink-0 text-[9px] text-muted-foreground">{fmtDuration(step.durationMs)}</span>
+          <span className="ms-auto shrink-0 text-[9px] text-muted-foreground">{fmtDuration(step.durationMs)}</span>
         )}
         {stepErr && (
           <span className="min-w-0 truncate text-[9px] text-rose-600" title={stepErr}>
@@ -489,7 +506,7 @@ function StepNode({ node, depth, locale, names, palette }: { node: StepTreeNode;
 function RunRow({ run, locale, names, palette }: { run: FlowRun; locale?: string; names: NodeNames; palette: readonly PaletteItem[] }) {
   const displayLocale = useDisplayLocale();
   const [open, setOpen] = React.useState(false);
-  const meta = statusMeta(run.status, locale);
+  const meta = runMeta(run, locale);
   const Icon = meta.icon;
   const steps = Array.isArray(run.steps) ? run.steps : [];
   const runErr = errorText(run.error);
@@ -498,7 +515,7 @@ function RunRow({ run, locale, names, palette }: { run: FlowRun; locale?: string
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-1.5 p-1.5 text-left"
+        className="flex w-full items-center gap-1.5 p-1.5 text-start"
         aria-expanded={open}
       >
         {open ? (
@@ -512,7 +529,7 @@ function RunRow({ run, locale, names, palette }: { run: FlowRun; locale?: string
           {fmtTime(run.startedAt, displayLocale)}
         </span>
         {fmtDuration(run.durationMs) && (
-          <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">{fmtDuration(run.durationMs)}</span>
+          <span className="ms-auto shrink-0 text-[10px] text-muted-foreground">{fmtDuration(run.durationMs)}</span>
         )}
       </button>
       {open && (
@@ -627,7 +644,7 @@ export function FlowRunsPanel({
           onClick={() => setReloadKey((k) => k + 1)}
           title={tr('engine.flowRuns.refresh', locale)}
           aria-label={tr('engine.flowRuns.refresh', locale)}
-          className="ml-auto rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+          className="ms-auto rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
         >
           <RefreshCw className={cn('h-3 w-3', state === 'loading' && 'animate-spin')} />
         </button>

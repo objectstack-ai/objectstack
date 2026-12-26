@@ -2,7 +2,7 @@
 
 /**
  * objectstack#27866 — the permission-set grid stays readable when it is wider
- * than its pane (1440 px desktop, 390 px phone), on both renderings:
+ * than its pane (1440 px desktop, 390 px phone):
  *
  *  - while columns are cut on the right, a fade on the pane's right edge says
  *    so (`MatrixScrollPane`), and it goes once the last column is in view;
@@ -15,10 +15,14 @@
  * the rest pins the classes the browser reads; it is no screenshot.
  */
 
+// The source loads these on demand; loading them here keeps that out of a test's time limit.
+import '@objectstack/spec/kernel';
+import '@objectstack/formula/formula-return';
 import '@testing-library/jest-dom/vitest';
 // The source under test reaches these through dynamic imports: their first load is paid at collection.
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@objectstack/spec/identity';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -42,6 +46,10 @@ vi.mock('./useMetadata', () => ({
 vi.mock('./AssignedUsersSection', () => ({ AssignedUsersSection: () => null }));
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 
 afterEach(cleanup);
 
@@ -77,7 +85,7 @@ function makeClient(): FakeClient {
   };
 }
 
-async function renderPage(studio = false) {
+async function renderPage() {
   clientImpl = makeClient();
   render(
     <MemoryRouter>
@@ -85,17 +93,13 @@ async function renderPage(studio = false) {
         type="permission"
         name="project_editor"
         packageId="app.a"
-        studio={studio ? { tab: 'objects', onTabChange: () => {} } : undefined}
       />
     </MemoryRouter>,
   );
   await screen.findByRole('button', { name: objectButton('a_project') }, { timeout: 5000 });
 }
 
-/**
- * An object row's expand button: its label, then its API name — on the Studio
- * Objects tab the label alone, the API name its tooltip (objectstack#34795).
- */
+/** An object row's expand button: its label, then its API name. */
 const objectButton = (name: string) => new RegExp(`^${name === 'a_project' ? 'Project' : 'Task'}(\\W*${name}\\W*)?$`);
 
 async function expand() {
@@ -113,25 +117,25 @@ function layOut(pane: HTMLElement, box: { scrollLeft: number; scrollWidth: numbe
   });
 }
 
-const PINNED_LEFT = ['sticky', 'left-0', 'bg-background'];
+const PINNED_LEFT = ['sticky', 'start-0', 'bg-background'];
 
 describe('readPaneOverflow (objectstack#27866)', () => {
   it('reads a cut right edge and a scrolled-off left edge', () => {
-    expect(readPaneOverflow({ scrollLeft: 0, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ right: true, left: false });
-    expect(readPaneOverflow({ scrollLeft: 120, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ right: false, left: true });
-    expect(readPaneOverflow({ scrollLeft: 60, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ right: true, left: true });
+    expect(readPaneOverflow({ scrollLeft: 0, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ end: true, start: false });
+    expect(readPaneOverflow({ scrollLeft: 120, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ end: false, start: true });
+    expect(readPaneOverflow({ scrollLeft: 60, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ end: true, start: true });
+    // Right to left the pane counts its scroll down from 0 (objectstack#44676).
+    expect(readPaneOverflow({ scrollLeft: -120, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ end: false, start: true });
+    expect(readPaneOverflow({ scrollLeft: -60, scrollWidth: 1304, clientWidth: 1184 })).toEqual({ end: true, start: true });
     // A grid that fits, and a sub-pixel remainder, cut nothing.
-    expect(readPaneOverflow({ scrollLeft: 0, scrollWidth: 1184, clientWidth: 1184 })).toEqual({ right: false, left: false });
-    expect(readPaneOverflow({ scrollLeft: 0, scrollWidth: 1184.5, clientWidth: 1184 })).toEqual({ right: false, left: false });
+    expect(readPaneOverflow({ scrollLeft: 0, scrollWidth: 1184, clientWidth: 1184 })).toEqual({ end: false, start: false });
+    expect(readPaneOverflow({ scrollLeft: 0, scrollWidth: 1184.5, clientWidth: 1184 })).toEqual({ end: false, start: false });
   });
 });
 
-describe.each([
-  ['the routed Setup page', false],
-  ['the Studio Objects tab', true],
-])('the permission grid on %s (objectstack#27866)', (_where, studio) => {
+describe('the permission grid (objectstack#27866)', () => {
   it('fades the right edge while columns are cut, and not once the last one is in view', async () => {
-    await renderPage(studio);
+    await renderPage();
     const pane = screen.getByTestId('perm-matrix-pane');
     expect(pane).toContainElement(screen.getAllByRole('table')[0]);
 
@@ -150,9 +154,9 @@ describe.each([
   });
 
   it('pins the Object column, header and every row, to the left edge', async () => {
-    await renderPage(studio);
+    await renderPage();
     const header = screen.getByRole('columnheader', { name: t('perm.col.object', 'en') });
-    expect(header).toHaveClass(...(studio ? ['sticky', 'left-0', 'bg-sidebar'] : PINNED_LEFT));
+    expect(header).toHaveClass(...PINNED_LEFT);
     for (const name of ['a_project', 'b_task']) {
       const cell = screen.getByRole('button', { name: objectButton(name) }).closest('td');
       expect(cell).toHaveClass(...PINNED_LEFT);
@@ -162,7 +166,7 @@ describe.each([
   });
 
   it("pins the field header under the matrix's header row once an object is expanded", async () => {
-    await renderPage(studio);
+    await renderPage();
     await expand();
     // The matrix's header row is the h-9 the field header pins beneath.
     const objectHeader = screen.getByRole('columnheader', { name: t('perm.col.object', 'en') });
@@ -178,13 +182,13 @@ describe.each([
     for (const c of cells) expect(c).toHaveClass('sticky', 'top-9', 'bg-background');
     // objectstack#29677 — the name header pins to the top only, like the
     // others: the field panel around it holds it in view sideways.
-    expect(cells[0]).not.toHaveClass('left-0');
+    expect(cells[0]).not.toHaveClass('start-0');
     // CONTROL: field rows are not pinned to the top.
     expect(screen.getByLabelText('a_project.owner readable').closest('td')).not.toHaveClass('top-9');
   });
 
   it('draws the API names of two fields that share a label as their distinguishing text', async () => {
-    await renderPage(studio);
+    await renderPage();
     await expand();
     for (const name of ['owner', 'owner_id']) {
       const cell = screen.getByTestId(`perm-field-name-a_project-${name}`);

@@ -411,7 +411,7 @@ describe('#40399 R5: the activity entry of a restore', () => {
     created_at: '2026-12-12T00:00:00.000Z', ...over,
   });
   const zhLabels: ReaderLabels = {
-    flowLabel: () => undefined, stepLabel: () => undefined, objectLabel: () => undefined, positionLabel: () => undefined, queueLabel: () => undefined,
+    flowLabel: () => undefined, stepLabel: () => undefined, groupLabel: () => undefined, objectLabel: () => undefined, positionLabel: () => undefined, queueLabel: () => undefined,
     sentence: (key, params) => {
       const id = key.slice('messages.'.length) as keyof (typeof approvalMessages)['zh-CN'];
       const pack = approvalMessages['zh-CN'];

@@ -619,6 +619,7 @@ const MEMBER_WRITES: ReadonlyMap<string, { verb: Verb; arity: number }> = new Ma
   ['delete', { verb: 'delete', arity: 2 }],
   ['bulk', { verb: 'batch', arity: 3 }],
   ['bulkUpdate', { verb: 'update', arity: 2 }],
+  ['updateRecords', { verb: 'update', arity: 2 }],
   ['bulkDelete', { verb: 'delete', arity: 2 }],
   ['batchTransaction', { verb: 'batch', arity: 1 }],
 ]);
@@ -723,6 +724,8 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/app-shell/src/utils/previewFormDataSource.ts :: createPreviewFormDataSource > writes > create :: create':
     door('the draft-preview form data source: it forwards the create its form hands it, minus draft-only field names'),
   'packages/app-shell/src/utils/previewFormDataSource.ts :: createPreviewFormDataSource > writes > update :: update':
+    door('the draft-preview form data source: it forwards the update its form hands it, minus draft-only field names'),
+  'packages/app-shell/src/utils/previewFormDataSource.ts :: createPreviewFormDataSource > writes > updateRecords :: update':
     door('the draft-preview form data source: it forwards the update its form hands it, minus draft-only field names'),
   // The attachments panel's upload has no data-source write site: the upload's
   // own completion attaches it (the upload adapter's `attachTo`), so the
@@ -838,6 +841,8 @@ const WRITE_SITES: Record<string, WriteSite> = {
     outOfFamily("the caller's OWN sys_personal_view row (Rename), offered behind perms.can(sys_personal_view, update) in ObjectView; the server keeps the rows owner-scoped and fixes the owner; no record the caller browses is written"),
   'packages/app-shell/src/views/personalViews.ts :: usePersonalViews > update :: update':
     outOfFamily("the caller's OWN sys_personal_view row (保存, the list written back into the open personal view), offered behind the same perms.can(sys_personal_view, update) read as Rename in ObjectView; the server keeps the rows owner-scoped and fixes the owner; no record the caller browses is written"),
+  'packages/app-shell/src/views/personalViews.ts :: changeStoredPersonalView :: update':
+    outOfFamily("the caller's OWN sys_personal_view row (the column of a field created with that view open, written when the bar's 「Save」 runs), staged only behind the same perms.can(sys_personal_view, update) read as Rename in ObjectView; the server keeps the rows owner-scoped and fixes the owner; no record the caller browses is written"),
   // The workbench home's My tasks quick-add (objectstack#39873): the column
   // mounts the form only where the row reads open.
   'packages/app-shell/src/console/workbench/WorkbenchTaskQuickAdd.tsx :: WorkbenchTaskQuickAdd > submit :: create':
@@ -988,6 +993,9 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // to the server's version. One affordance, the grid's `listInlineEdit` row.
   'packages/plugin-grid/src/ObjectGrid.tsx :: ObjectGrid > writeRowGuarded :: update': mapped(['listInlineEdit'], OBJECT_GRID),
   'packages/plugin-grid/src/ObjectGrid.tsx :: ObjectGrid > resolveRowConflict :: update': mapped(['listInlineEdit'], OBJECT_GRID),
+  // A pasted or cleared range (objectstack#45404), in one call or record by record: the cells the row lets the caller edit.
+  'packages/plugin-grid/src/objectGridRangeSave.tsx :: useGridRangeSave > send :: update': mapped(['listInlineEdit'], OBJECT_GRID),
+  'packages/plugin-grid/src/objectGridRangeSave.tsx :: updateOneByOne :: update': mapped(['listInlineEdit'], OBJECT_GRID),
   'packages/plugin-grid/src/hooks/useBulkExecutor.ts :: useBulkExecutor > run > perRow :: delete': mapped(['rowDelete'], OBJECT_GRID),
   'packages/plugin-grid/src/hooks/useBulkExecutor.ts :: useBulkExecutor > run > perRow :: update':
     mapped(['rowEdit'], OBJECT_GRID),

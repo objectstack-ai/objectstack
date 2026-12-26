@@ -726,18 +726,39 @@ split a longer one into several steps.
 | `refusals` | Why each refused record was refused, as `{ index, message, code? }`, the first 200. `index` is the item's position in the list |
 | `refusalsTruncated` | `true` when more than 200 were refused, otherwise absent |
 
-**A refused record does not fail the step.** A duplicate, a value that fails
-validation or a hook that refuses the record leaves that record out, and the
-others are created. That holds even when every record is refused, so branch on
-`enrolled.refused > 0` where it matters. This expression names each one:
+**A refused record does not fail the step**, except in the two cases below. A
+duplicate, a value that fails validation or a hook that throws an error with a
+4xx `status` of its own leaves that record out, and the others are created. That
+holds even when every record is refused, so branch on `enrolled.refused > 0`
+where it matters. This expression names each one:
 `enrolled.refusals.map(r, people[r.index].name + ": " + r.message)`. It reads the
 list by position, so assign a computed list to a variable first and give both
 steps that variable.
 
+**The first refusal fails the step** in these two cases:
+
+- **The flow runs inside an open transaction on a store without savepoints**:
+  MongoDB or the in-memory store. A flow that your code starts in
+  `engine.transaction()` does, and so does a `record-before-*` flow when a
+  transaction is open. Such a store can end the whole transaction at a refused
+  write, so the step writes nothing after one. The records created before it
+  belong to the transaction: they stay if it commits.
+- **An `after*` hook refuses a record that stays stored.** With no transaction
+  open, that is so for a hook registered in code with `engine.registerHook()`
+  that does not ask for
+  [`requireTransaction`](/docs/kernel/events#running-in-the-transaction-of-the-write),
+  and for any `after*` hook on an object outside the default datasource.
+
+That refusal is not counted in `refused` and not listed in `refusals`, so a
+branch on `enrolled.refused > 0` never sees it. Add a
+[`fault` edge](#fault-edges--handling-a-failed-node) and read
+`$error.message`, which names the item and the reason.
+
 **The step fails** when the run may not create records of this object at all, when
 `collection` is no list or holds more than 10,000 items, when a value cannot be
 computed (nothing is written in any of these), and on a fault such as a lost
-connection or a hook that breaks. It stops there, and the records created
+connection, a hook that breaks or a hook that throws a plain `new Error('…')`,
+which carries no 4xx `status` of its own. It stops there, and the records created
 before it stay. A [`fault` edge](#fault-edges--handling-a-failed-node) can read
 `outputVariable` to see how far it came: `created` is 0 when nothing was written.
 A `timeoutMs` on the step is the exception. The step then fails while it is still
@@ -1349,8 +1370,9 @@ as a bare variable name.
 
 #### Per-iteration containment: `loop { try_catch { … } }`
 
-A `loop` body has **no error handling of its own**. The container iterates with a
-bare `await`, so a body node that returns `success: false` (or throws) propagates
+A `loop` body has **no error handling of its own**. Unless the flow goes on after
+a failed step ([`strategy: 'continue_on_error'`](#continue-on-error)), the
+container iterates with a bare `await`, so a body node that returns `success: false` (or throws) propagates
 straight out of the loop and ends the run: every later item is never processed,
 and the work already done is not even reported. Measured on the engine — a 5-item
 sweep whose 3rd item fails touched 3 items, reported `acted: 0`, and finished
@@ -1521,13 +1543,14 @@ continued later through a single entry point:
 
 ```
 POST /api/v1/automation/{flow}/runs/{runId}/resume
-{ "inputs": { … }, "output": { … } }
+{ "inputs": { … }, "screenNodeId": "…", "output": { … } }
 ```
 
 The caller supplies **only what the waiting step asks for**: `inputs` are the
-values of the screen the run shows, `output` is data for any other step, kept
-under that step's own id. See
-[A resume supplies what the step asks for](#a-resume-supplies-what-the-step-asks-for).
+values of the screen the run shows, `screenNodeId` names that screen, and
+`output` is data for any other step, kept under that step's own id. See
+[A resume supplies what the step asks for](#a-resume-supplies-what-the-step-asks-for)
+and [An answer names the screen it is for](#an-answer-names-the-screen-it-is-for).
 
 | Pausing node | Suspends until… | Resumed by |
 | :--- | :--- | :--- |
@@ -1744,6 +1767,51 @@ A run that waits on a flow it called hands the resume down, and the called
 flow's own step is the one that asks. A decision the approvals service makes is
 not a caller's resume: it names the `approve`, `reject` or `revise` edge itself.
 
+### An answer names the screen it is for
+
+One answer can arrive twice: a button pressed again, a retry after the response
+was lost, a second browser tab still on the old step. The first one moves the run
+on. Name the screen you answer, and the second one is refused:
+
+```
+POST /api/v1/automation/{flow}/runs/{runId}/resume
+{ "inputs": { "amount": 120 }, "screenNodeId": "enter_amount" }
+```
+
+`screenNodeId` is the `nodeId` of the `screen` the run was answered with. When the
+run shows another screen, or waits at a step that shows none, the resume answers
+**409** `RESUME_IN_PROGRESS`, nothing is stored, and the run stays where it is.
+Read the pending screen (`GET /api/v1/automation/{flow}/runs/{runId}/screen`)
+before you send anything else. For a run that waits on a flow it called, the
+screen is the called flow's. A batch whose item is still paused answers **409**
+`RESUME_CHILD_PENDING` instead, with or without a screen named, and names the
+item's run: answer that one.
+
+One run is not judged by the screen you name: a parent run whose pause was
+[restored](#a-resume-that-fails-downstream-says-whether-the-run-is-stranded) and
+which still keeps the result of the flow it called. It shows no screen, goes on
+with that result, and says what it did not use in
+[`unusedAnswer`](#an-answer-that-was-not-used-is-named).
+
+**Send it with every answer to a screen.** Without it a resume is taken by
+whichever screen the run shows: a field of the same name gets the first screen's
+value, and a second screen with no fields, such as a confirmation, is confirmed by
+an answer that carries no values. The Console sends it with every step, and the `resume_run` tool asks an
+agent for it. In your own client, pass it to `automation.resume`; the client
+package does not add it by itself. An empty string, `null` or a value that is not
+text answers **400** `VALIDATION_FAILED`. A server older than this key answers
+**400** as well, naming it as unknown, and the run stays parked.
+
+**Give the screens of a flow, and of the flows it calls, different node ids.** The
+answer names a screen by its node id alone, so a late answer is still taken where
+the run next shows a screen with the same id. Studio names the nodes of every flow
+`node_1`, `node_2` and so on: a form in one flow and a form in the flow it calls
+often share an id until you change one, to `enter_amount` for example. Two called
+flows can share one in the same way.
+
+Different ids do not help where the run shows the same screen again: a flow that
+loops back to its form, or the same flow called a second time.
+
 ### A timed wait ends when its time comes
 
 A `wait` step of the timer kind goes on by its own timer. Before its time a
@@ -1783,7 +1851,7 @@ way around what the author declared:
 
 ```
 POST /api/v1/automation/{flow}/runs/{runId}/resume
-{ "inputs": { "kind": "escalate" } }
+{ "inputs": { "kind": "escalate" }, "screenNodeId": "triage" }
 
 400  Invalid screen input: Screen field "escalation_reason" is required
      — declared fields: 'kind', 'escalation_reason'
@@ -2295,7 +2363,10 @@ map's run is refused, **503** `STORE_UNAVAILABLE` or one of the **409** answers,
 nothing changes, and the same resume can be sent again.
 
 v1 is sequential and
-fail-fast (the first item whose subflow fails fails the map). Concurrent fan-out (all items at once) is not
+fail-fast (the first item whose subflow fails fails the map). In a flow that goes
+on after a failed step ([`strategy: 'continue_on_error'`](#continue-on-error)) the
+next item runs instead, and the failed item's entry is the closed marker
+`{ $status: 'failed', $itemRunId: '<the item run id>' }`. Concurrent fan-out (all items at once) is not
 supported yet. Worked example: `showcase_release_signoff` → `showcase_one_task_signoff`.
 
 ### Nested pause — pausing inside a subflow
@@ -2328,7 +2399,10 @@ screen (`GET /api/v1/automation/{flow}/runs/{runId}/screen`) answers the form th
 child is paused at. While the child waits on anything else, such as an approval,
 there is no form to show and the answer is **404**; the parent is still waiting.
 When the child is cancelled, the parent shows the form the call first paused at,
-and a resume of it is checked against that form.
+and a resume of it is checked against that form. A parent that was
+[restored](#a-resume-that-fails-downstream-says-whether-the-run-is-stranded) and
+keeps the child's result shows no form: it
+[only needs to be continued](#an-answer-that-was-not-used-is-named).
 
 **A child that ended with no result gives none.** A child that was cancelled is the
 usual case. The other is rare: the child failed while it was itself being resumed,
@@ -2347,6 +2421,7 @@ let the next condition compare with it: for a child whose output `decision` is
 condition is followed after no result too, so put that condition before any step
 that cannot be undone. A form the call first
 paused at is still checked: its required fields are sent, and are not taken either.
+The answer names them in [`unusedAnswer`](#an-answer-that-was-not-used-is-named).
 
 **Who the parent continues as.** A parent woken by its child keeps the identity it
 paused with, except after a step an OAuth-delegated agent took for a user (an
@@ -2404,10 +2479,33 @@ exit, terminal. The child's own resume genuinely succeeded, so its resumer
 the parent's run id — the `runId` `resumeFailure` names, not the child's. Then
 resume the parent with nothing in the request: the child's result was kept with
 the parent's pause, and the parent goes on with it. Nothing the resume sends
-(`inputs`, `output`, `branchLabel`) is taken in its place, and none of it is judged:
+(`inputs`, `output`, `branchLabel`, `screenNodeId`) is taken in its place, and none of it is judged:
 only a name reserved to the engine is still refused. A batch is repaired the
 same way when a step after the `map` node fails: the last item's output was kept,
-and the batch records it and goes on.
+and the batch records it and goes on. A batch does judge a screen you name: it
+shows none, so a resume with a `screenNodeId` answers **409** `RESUME_IN_PROGRESS`.
+
+#### An answer that was not used is named
+
+A run restored this way has every answer it needs and shows no form. Its screen
+read answers **404** with `details.readyToContinue: true` to a caller the screen
+would be served to. Resume it with an empty body. In the Console, **Continue run**
+on the Flow Runs page does that, and the `resume_run` tool continues such a run too.
+
+A resume that carries values all the same goes on, and its answer names what was
+sent and not used, by name and never by value:
+
+```
+POST /api/v1/automation/{flow}/runs/{runId}/resume
+{ "inputs": { "amount": 150 } }
+
+200  { "success": true, "data": { "success": true, "unusedAnswer": { "variables": ["amount"] } } }
+```
+
+`unusedAnswer` lists the names from `inputs` as `variables`, those from `output` as
+`output`, and a `branchLabel` as sent. The same is said when a run goes on past a
+called run or a batch item that was cancelled. It is absent when the answer was
+used, and when nothing was sent. To give another answer, start the flow again.
 
 A result is kept only of a child that completed. When the platform reads that the
 child completed, the parent goes on only with the result that was kept. If that
@@ -2516,7 +2614,7 @@ run in `listRuns` / `getRun`, and in the log:
 | `acted` | Records **created / updated / deleted**, plus effects dispatched (notifications delivered) |
 | `skipped` | Node executions a **closed gate** prevented — one per loop iteration whose conditional edge evaluated false |
 | `unmeasured` | Executions that reached something the platform **cannot count** — see below |
-| `failed` | Node executions that failed — on a completed run every one of them was contained, caught by a `try_catch` or routed down a `fault` edge, so the run went on; the sum of `nodes[].failures`. The fold **includes what a delegating node rolled up from its child**: a `subflow` child, or a `map` item, that COMPLETED while containing failures reports them on the delegating step, exactly as `acted` already rode up, so a parent whose child lost a row does not read `failed=0`. A child that **failed** rather than contained is the delegating step's own failure, counted once there, and its own `failed` stays on the child's run row. `failed=0` therefore reads "nothing this run caused failed, subflows included". Absent on a run that did not track it, which is not zero |
+| `failed` | Node executions that failed — on a completed run every one of them was contained, caught by a `try_catch`, routed down a `fault` edge or passed over under `strategy: 'continue_on_error'`, so the run went on; the sum of `nodes[].failures`. The fold **includes what a delegating node rolled up from its child**: a `subflow` child, or a `map` item, that COMPLETED while containing failures reports them on the delegating step, exactly as `acted` already rode up, so a parent whose child lost a row does not read `failed=0`. A child that **failed** rather than contained is the delegating step's own failure, counted once there, and its own `failed` stays on the child's run row. `failed=0` therefore reads "nothing this run caused failed, subflows included". Absent on a run that did not track it, which is not zero |
 | `nodes[]` | Per-node terminal status with `runs` / `failures` / `skipped` and its own selected/acted. `status` is judged on the node's **own** executions, so a delegating node that ran fine and rolled a child's contained failures up reads `success` with `failures > 0` — and on such a node `failures` may exceed `runs` |
 | `gates[]` | Which gates closed and how often, most-skipped first |
 
@@ -2881,6 +2979,7 @@ The two recovery mechanisms operate at different scopes and do not compound:
 | :--- | :--- | :--- |
 | `fault` edge | one node | traversal continues from the handler; the run completes |
 | `errorHandling: { strategy: 'retry', maxRetries: n }` | the whole flow | the flow re-runs **from the start**, up to `n` more times |
+| `errorHandling: { strategy: 'continue_on_error' }` | every node with no `fault` edge | traversal continues down the node's ordinary out-edges; the run completes |
 
 A failure a fault edge handled is not a flow failure, so it does **not** consume
 a retry. That matters because flow-level retry replays every node that already
@@ -3099,7 +3198,7 @@ Configure how errors are handled during flow execution:
 
 ```typescript
 errorHandling: {
-  strategy: 'retry',           // 'fail' | 'retry' | 'continue'
+  strategy: 'retry',           // 'fail' | 'retry' | 'continue_on_error'
   maxRetries: 3,
   backoffMs: 5000,
 }
@@ -3120,7 +3219,7 @@ on, and every removed `ETL*` name fails at `tsc`.
 
 | Property | Type | Description |
 | :--- | :--- | :--- |
-| `strategy` | `enum` | `'fail'` (stop) or `'retry'` (re-run the whole flow). `'continue'` parses but the engine branches only on `'retry'`, so it behaves exactly like `'fail'` — use a `fault` edge to keep going past a failed node (default `'fail'`) |
+| `strategy` | `enum` | `'fail'` (stop), `'retry'` (re-run the whole flow) or `'continue_on_error'` (record the failed node and go on, [below](#continue-on-error)) (default `'fail'`) |
 | `maxRetries` | `number` | Retry attempts **after** the initial one, `0`–`10`. Under `strategy: 'retry'` it must be at least `1` and there is no default — see below (default `0`, i.e. no retries, for the strategies that never retry) |
 | `backoffMs` | `number` | Base delay before the first retry (ms); subsequent delays multiply by `backoffMultiplier` (default `1000`) |
 | `backoffMultiplier` | `number` | Exponential backoff multiplier (default `1`) |
@@ -3157,8 +3256,8 @@ A retry re-runs the **whole flow from the start**, so every node that already
 succeeded runs again — records get created again, callouts fire again. That is
 too consequential a number to pick on the author's behalf, and picking `0`
 would make opting into `'retry'` do nothing at all. The knobs above are read
-only under `'retry'`; a fully spelled-out block under `'fail'` or `'continue'`
-is fine and simply ignored.
+only under `'retry'`; a fully spelled-out block under `'fail'` or
+`'continue_on_error'` is fine and simply ignored.
 
 <Callout type="info">
   Before ObjectStack 17 the count depended on how the flow reached the engine:
@@ -3167,6 +3266,71 @@ is fine and simply ignored.
   schema and the engine each carried a default and they disagreed. The
   engine's copy is gone; the schema is the only source, and the case that was
   ambiguous is now rejected instead of guessed.
+</Callout>
+
+### Going on after a failed step [#continue-on-error]
+
+With `strategy: 'continue_on_error'` a node that fails is recorded as failed and
+the run goes on down that node's ordinary out-edges, as if it had succeeded:
+
+```typescript
+errorHandling: { strategy: 'continue_on_error' }
+```
+
+- **Loops and batches.** The other items go on. In a `loop` or `parallel` body
+  the failed item's remaining nodes run too; to skip the rest of one item
+  instead, wrap the body in a `try_catch`. A `map` starts its next item, and the
+  failed item's result is `{ $status: 'failed', $itemRunId }`.
+- **What you handle yourself stays yours.** A `fault` edge on the node is taken
+  first, and a failure inside the `try` region of a `try_catch` goes to its
+  `catch`.
+- **A called flow has its own setting.** A `subflow` that fails is one failed
+  node of its caller. Neither flow takes over the other's strategy.
+- **The run completes.** Its status is `completed`, its `summary.failed` counts
+  the failed nodes, and Studio lists it as "Completed, failed steps: 2". A screen
+  flow still shows its `successMessage`, unless that text names a value a failed
+  node owed: then it is left out, and the screen shows its own sentence. The
+  `message` of an `end` that refuses is left out too: the run is still refused, and
+  the user sees no reason. Name a value that no failed node owes.
+
+**What later nodes read.** `$error` and `{{ <nodeId>.error }}` say what failed.
+The variable the failed node should have set (its `outputVariable`, an
+`assignment`'s target) is unset, also one with a declared `defaultValue`: the
+default is what the variable holds before any node ran, not an answer. In a loop
+it therefore never holds the previous item's record. A node whose formula or text
+needs that value fails too, and is recorded: an email that names an invoice
+which was not created is not sent with a blank. A `decision` that needs it ends
+the run, so "over 10,000 needs approval" never pays on a default of 0.
+
+**What still ends the run:**
+
+- a `decision`, or a condition on an edge, that cannot be evaluated. The default
+  branch means that every condition was false, not that nobody knows
+- an `approval`, a `screen`, a `wait` or another node that waits for an answer
+  and could not open. With no answer, the approve and the reject path would both
+  run
+- a node with a `label` on one of its out-edges, whatever its type. A label says
+  that the node picks the way, and a failed node picked none. If the label is only
+  a caption, remove it, or draw a `fault` edge
+- a guard refusal, an `end` that refuses, and a node type no installed plugin
+  provides
+- a failure in a flow that runs inside a database transaction
+  (`record-before-*`). PostgreSQL accepts no further statement there
+
+<Callout type="warn">
+  **Not covered yet:** a called flow, or a `map` item, that **paused** and fails
+  after it was resumed. It fails the runs above it whatever their strategy.
+</Callout>
+
+<Callout type="warn">
+  **`strategy: 'continue'` is refused in new metadata.** It was accepted and never
+  read, so such a flow stopped at the failed node. A stored flow that says it
+  keeps stopping: open the flow's settings in Studio and choose, or write
+  `'continue_on_error'` in the source. Studio asks until you choose: saving another
+  change keeps the old word stored. `os migrate meta --stored --apply` writes
+  `'fail'` and names each flow, so choose for those from its report. A duplicated
+  package holds `'fail'` in its copy too. Before you choose to go on, read the nodes after a possible failure. They have never run in
+  that case.
 </Callout>
 
 ### A durable pause ends the retry-governed segment [#retry-pause-boundary]
@@ -3435,7 +3599,7 @@ and is read as `vars["current_user"]` / `vars["vars"]`.
    and `os validate` judges it too; a start guard holds at every edge and branch — spell
    it `record.budget != null`, which both doors accept, and `has()` is no guard.
    The columns the platform adds count too: `owner_id`, `created_by`,
-   `updated_by`, `owning_business_unit_id`, `queue` and `organization_id` are
+   `updated_by`, `owning_business_unit_id`, `owning_company_id`, `queue` and `organization_id` are
    `null` on a row a system write, a seed or a guest left them empty in, and a
    `synced` object's `_sync_` columns can be `null` too, so they need the same
    guard; `created_at` and `updated_at` are stamped on every
@@ -3517,8 +3681,8 @@ curl -b cookies.txt -X POST \
 | `POST /api/v1/automation/:name/trigger` | Start a flow (canonical) |
 | `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5**: this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
 | `GET /api/v1/automation/:name/runs/:runId` | One run's detail (404 `Execution not found`). Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
-| `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }`, each [only where the step asks for it](#a-resume-supplies-what-the-step-asks-for) |
-| `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run. `404` when there is none, for a run the caller is not served as well: one of an organization they are no member of, or one their read access does not reach |
+| `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }`, each [only where the step asks for it](#a-resume-supplies-what-the-step-asks-for), and `screenNodeId`, [the screen the answer is for](#an-answer-names-the-screen-it-is-for) |
+| `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run. `404` when there is none, with `details.readyToContinue: true` when the run [only needs to be continued](#an-answer-that-was-not-used-is-named), and `404` for a run the caller is not served as well: one of an organization they are no member of, or one their read access does not reach |
 | `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 | `POST /api/v1/automation/:name/runs/:runId/restore-suspension` | Re-arm a run stranded by a failed resume — and, for a nested run, every ancestor whose pause that strand's cascade consumed, deepest first, from whichever member you name. Same gate as `cancel`; body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 

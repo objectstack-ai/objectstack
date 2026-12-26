@@ -108,7 +108,7 @@ name: Half-State Patrol
 #         - uses: actions/checkout@v7
 #         - uses: actions/setup-node@v7
 #           with:
-#             node-version: '22'
+#             node-version: '24'
 #         - uses: objectstack-ai/objectstack/.github/actions/half-state-patrol@<sha>
 #           with:
 #             github-token: ${{ secrets.GITHUB_TOKEN }}

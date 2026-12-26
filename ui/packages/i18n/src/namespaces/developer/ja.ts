@@ -83,6 +83,7 @@ const ja = {
         runFlow: 'フローを実行',
         failed: '失敗',
         waitingForInput: '入力待ち',
+        completedWithFailures: '完了（失敗したステップ: {{failed}}）',
         result: '結果',
         pausedAtScreen: 'この実行は画面 {{node}} で一時停止しています。',
         continueRun: '実行を続行',

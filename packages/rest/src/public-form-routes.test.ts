@@ -777,6 +777,7 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
 
     async function submitServed(
       acceptLanguage: string | undefined, body: Record<string, unknown>, query: Record<string, string> = {},
+      served: any = i18n,
     ) {
       const createData = vi.fn().mockResolvedValue({ object: 'ticket', id: 'rec_1', record: {} });
       const protocol: any = {
@@ -795,7 +796,7 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
         undefined, undefined, undefined, undefined, undefined,
         undefined, undefined, undefined, undefined, undefined,
         // i18nServiceProvider — the 14th constructor argument.
-        async () => i18n as any,
+        async () => served,
       );
       rest.registerRoutes();
       const submit = rest.getRoutes().find((r) => r.method === 'POST' && r.path.endsWith('/forms/:slug/submit'))!;
@@ -828,6 +829,56 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
       const admitted = await submitServed(header, { subject: 'Hola' });
       expect(admitted.res.statusCode, JSON.stringify(admitted.res.body)).toBe(201);
       expect(admitted.createData.mock.calls[0][0].context).toMatchObject({ locale: 'es' });
+    });
+
+    describe('and its getLocales() throws (#39768)', () => {
+      const localesDown = () => ({ ...i18n, getLocales: () => { throw new Error('locale store down'); } });
+      /** What `run` made the door warn, at the shipped log level. */
+      async function warnedBy(run: () => Promise<void>) {
+        vi.stubEnv('OS_REST_LOG', 'info');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+          await run();
+          return warn.mock.calls.filter((call) => String(call[0]).includes('could not read the i18n service\'s locales'));
+        } finally {
+          warn.mockRestore();
+          vi.unstubAllEnvs();
+        }
+      }
+
+      it('the refusals are served in the requested tag, and the fault is warned about once, with nothing of the request', async () => {
+        const service = localesDown();
+        const warned = await warnedBy(async () => {
+          for (let i = 0; i < 3; i += 1) {
+            const { res, createData } = await submitServed('es', refusing, {}, service);
+            expect(res.statusCode, JSON.stringify(res.body)).toBe(400);
+            expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+            expect(messagesOf(res.body)).toEqual({ ...expected('es'), subject: fill(OVERRIDE_ES) });
+            expect(createData).not.toHaveBeenCalled();
+          }
+          // A submission the door admits asks the same question.
+          const admitted = await submitServed('es', { subject: 'Hola' }, {}, service);
+          expect(admitted.res.statusCode, JSON.stringify(admitted.res.body)).toBe(201);
+        });
+        expect(warned).toHaveLength(1);
+        expect(warned[0][1]).toMatchObject({ message: 'locale store down' });
+        const line = warned[0].map(String).join(' ');
+        for (const typed of ['critical', 'file_receipt_1', 'Hola']) expect(line).not.toContain(typed);
+        expect(line).not.toMatch(/\bes\b/);
+      });
+
+      it('a second failing service is warned about too', async () => {
+        const warned = await warnedBy(async () => {
+          await submitServed('es', refusing, {}, localesDown());
+          await submitServed('es', refusing, {}, localesDown());
+        });
+        expect(warned).toHaveLength(2);
+      });
+
+      it('CONTROL: a service that answers is not warned about', async () => {
+        const warned = await warnedBy(async () => { await submitServed('es', refusing); });
+        expect(warned).toEqual([]);
+      });
     });
 
     it('CONTROL: a well-formed ?locale= tag with a singleton subtag keeps its language, and the write\'s context keeps the tag', async () => {

@@ -14212,8 +14212,8 @@ export function changedLineLines(size, base = null) {
     `${reading} ⛔ OVER — this PR lands as a Tier H surface does: an authorized APPROVED review (GOVERNED_APPROVERS, on ANY` +
       ' commit) and then the owning seat, or a HUMAN MERGE (maintainer rulings 2026-09-18 and 2026-09-27; no exemption for' +
       ' generated files, regen artefacts, docs builds or reverts). The governed terminal: no seat enqueues it or arms' +
-      ' auto-merge before that, and its seat flips it ready only once ACCEPT and a same-head contract review PASS are on' +
-      ' record, so that `Test Core` and `Test UI` run — ACCEPT on the card, `pm:awaiting-merge` on the PR, the final 维护者速读,' +
+      ' auto-merge before that. Where `Test Core` and `Test UI` are carried, its seat flips it ready only once ACCEPT and a' +
+      ' same-head contract review PASS are on record, so that both run; in any other repository it waits as a draft. ACCEPT on the card, `pm:awaiting-merge` on the PR, the final 维护者速读,' +
       ' review requested from GOVERNED_APPROVERS. The landing pre-check `check-governed-merges.mjs --pr <n>` reads the' +
       ' PR\'s own number.',
   ];

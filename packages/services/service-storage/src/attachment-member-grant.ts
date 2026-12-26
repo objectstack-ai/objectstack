@@ -60,7 +60,7 @@ export const ATTACHMENT_MEMBER_PERMISSION_SET = Object.freeze({
   name: 'storage_attachment_member',
   label: 'Attachments: read and attach (every member)',
   description:
-    'Read and create on sys_attachment for every member, contributed by the storage service beside the attachment ' +
+    'Read and create on attachments for every member, contributed by the storage service beside the attachment ' +
     'row gates. A member attaches a file to a record they can edit and sees the files of a record they can read.',
   objects: Object.freeze({
     sys_attachment: Object.freeze({ allowRead: true, allowCreate: true }),

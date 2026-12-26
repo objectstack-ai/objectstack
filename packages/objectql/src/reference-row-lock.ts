@@ -59,7 +59,8 @@ import type { DriverOptions, QueryAST } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IDataDriver } from '@objectstack/core';
 import { keepsFlowWriteReferenceCheck } from '@objectstack/core';
-import { storedReferencesCallerReads } from './engine-referential-integrity.js';
+import { beginUnit } from './begin-unit.js';
+import { storedReferencesCallerReads, suppliedOwningCompanyKeptOnCreate } from './engine-referential-integrity.js';
 import type { StoredReferenceRows } from './engine-referential-integrity.js';
 import { deleteWalkTargetOf, statesDeleteSemantics } from './engine-top-level.js';
 import { isFederatedObject } from './federated-object.js';
@@ -246,7 +247,8 @@ export function creatingWithReferencesHeld(w: ReferencingWrite): IDataDriver {
  * nothing.
  */
 function namedReferences(w: ReferencingWrite): Named[] {
-  const judged = !w.context?.isSystem || keepsFlowWriteReferenceCheck(w.context);
+  const system = Boolean(w.context?.isSystem);
+  const judged = !system || keepsFlowWriteReferenceCheck(w.context);
   const parents = isOpen(w.driverOptions) ? w.rollsUpInto : undefined;
   if (!judged && !parents) return [];
   const fields = (w.schema as { fields?: Record<string, { type?: unknown; readonly?: unknown; label?: string } | undefined> } | undefined)?.fields;
@@ -264,8 +266,12 @@ function namedReferences(w: ReferencingWrite): Named[] {
   for (const [field, def] of Object.entries(fields)) {
     if (!def || !statesDeleteSemantics(def)) continue;
     add('change', 0, field, def, parents?.[field]);
-    if (!judged || def.readonly === true) continue;
+    if (!judged) continue;
     w.rows.forEach(({ data, supplied }, row) => {
+      // [ADR-0117] The company a caller names on a create is the readonly link the check judges.
+      if (def.readonly === true && !suppliedOwningCompanyKeptOnCreate(
+        w.schema, field, (data ?? {}) as Row, supplied as Row | null | undefined, system, w.target !== undefined,
+      )) return;
       if (valuesOf((supplied as Row | null | undefined)?.[field]).length > 0) add('keep', row, field, def, (data as Row | null | undefined)?.[field]);
     });
   }
@@ -387,7 +393,7 @@ async function inTransaction<T>(
   if (isOpen(driverOptions)) return work(driverOptions);
   // As in `predicate-write-rows.ts`: only the driver's own statements run in
   // it, so there is no engine work to enrol.
-  const transaction = await driver.beginTransaction();
+  const transaction = await beginUnit(driver);
   let answer: T;
   try {
     answer = await work({ ...driverOptions, transaction } as DriverOptions & { transaction: unknown });

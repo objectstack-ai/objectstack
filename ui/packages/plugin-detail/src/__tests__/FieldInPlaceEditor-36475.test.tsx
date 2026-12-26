@@ -42,6 +42,7 @@ const objectSchema = {
     },
     vip: { type: 'boolean', label: 'VIP' },
     renewal: { type: 'date', label: 'Renewal' },
+    site: { type: 'address', label: 'Site', required: true, requiredParts: ['street', 'city'] },
   },
 };
 
@@ -54,6 +55,7 @@ const section = {
     { name: 'industry', label: 'Industry' },
     { name: 'vip', label: 'VIP' },
     { name: 'renewal', label: 'Renewal' },
+    { name: 'site', label: 'Site' },
   ],
 } as unknown as DetailViewSection;
 
@@ -65,6 +67,7 @@ const record = {
   industry: 'retail',
   vip: false,
   renewal: '2026-11-20',
+  site: { street: '1 Harbour Road', city: 'Lisbon' },
   updated_at: '2026-11-22T00:00:00.000Z',
 };
 
@@ -357,6 +360,16 @@ describe('the editor is as wide as the value only where it takes the value’s p
     expect(inputFace(editor)).toBeNull();
     expect(classesOf(editor)).not.toContain(ANCHOR_WIDE);
     expect(classesOf(editor)).toEqual(expect.arrayContaining(['w-max', 'min-w-48']));
+  });
+
+  it('an address has room for its two-column inputs, and marks the parts it must have', async () => {
+    setup();
+    fireEvent.click(screen.getByText(/1 Harbour Road/));
+    await waitFor(() => expect(editorOf('site')).not.toBeNull());
+    const editor = editorOf('site')!;
+    expect(classesOf(editor)).toContain('min-w-[min(28rem,var(--radix-popper-available-width))]');
+    expect(classesOf(editor)).not.toContain('min-w-48');
+    expect(editor.querySelectorAll('[data-required-marker]')).toHaveLength(2);
   });
 });
 

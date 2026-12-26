@@ -40,7 +40,7 @@
  *     escape hatch passes through no canonicaliser at all, so `$exists`
  *     reaches the serializer verbatim. `ObjectMetricWidget` is that widget —
  *     it gives `DrillDownDrawer` its `resolvedFilter`, which the drawer's
- *     `OpenInListButton` hands to `openRecordList` unchanged.
+ *     navigate arm hands to `openRecordList` unchanged.
  *
  * ⇒ reading only `$null` would have closed the composed route and left the
  * uncomposed one degrading exactly as before, for an author who picked "is not

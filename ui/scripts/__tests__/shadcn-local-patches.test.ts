@@ -476,6 +476,34 @@ describe('shadcn local patches — application to fresh upstream (objectstack#55
   });
 
   /**
+   * Sheets open from the reader's side (objectstack#45420). A left-to-right
+   * document draws what upstream draws, and right to left the slide is mirrored.
+   */
+  it('sheet declares the reading-side patches', () => {
+    const family = LOCAL_PATCHES.sheet.filter((p: { issue: string }) => p.issue === 'objectstack#45420') as Array<{
+      id: string;
+      find: string;
+      replace: string;
+    }>;
+    expect(family.map((p) => p.id)).toEqual(['sheet-reading-side-left', 'sheet-reading-side-right']);
+    const physical = (classes: string) =>
+      classes
+        .replace(/ rtl:\S+/g, '')
+        .replace(/\bstart-0/g, 'left-0')
+        .replace(/\bend-0/g, 'right-0')
+        .replace(/\bborder-e\b/g, 'border-r')
+        .replace(/\bborder-s\b/g, 'border-l');
+    const slides = (classes: string) => classes.match(/(?<![\w:-])data-\[state=\w+\]:slide-\S+/g);
+    for (const p of family) {
+      expect(physical(p.replace), p.id).toBe(p.find);
+      const mirrored = (p.replace.match(/rtl:\S+/g) ?? []).map((c) => c.slice('rtl:'.length));
+      expect(mirrored, p.id).toEqual(
+        slides(p.find)!.map((c) => (c.endsWith('left') ? c.replace(/left$/, 'right') : c.replace(/right$/, 'left'))),
+      );
+    }
+  });
+
+  /**
    * The eighth family: the provider's own cookie name (objectstack#36899), so
    * Studio's left menu keeps its collapse state apart from the app sidebar's.
    * The four halves are listed because any one alone leaves the read and the
@@ -547,13 +575,18 @@ describe('shadcn local patches — application to fresh upstream (objectstack#55
    * `localeTag` input that lets a caller name its own tag (objectui#10747).
    * Every patch is listed because the import alone compiles and changes
    * nothing, and neither the input nor the default compiles without the others.
+   * The last four give a side its logical name (objectstack#44676).
    */
-  it('calendar declares the display-locale patches', () => {
+  it('calendar declares the display-locale and reading-side patches', () => {
     const ids = LOCAL_PATCHES.calendar.map((p: { id: string }) => p.id);
     expect(ids).toEqual([
       'calendar-display-locale-import',
       'calendar-locale-tag-input',
       'calendar-display-locale-default',
+      'calendar-reading-side-caption-control',
+      'calendar-reading-side-week-ends',
+      'calendar-reading-side-range-start',
+      'calendar-reading-side-range-end',
     ]);
   });
 

@@ -59,6 +59,7 @@ import { assertUnitCodes, isUnitCodeRefusal, organizationUnitRowsOf, readOrganiz
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
 import { isHomeAmountRefusal } from './home-amount-projection.js';
 import { treeParentGuard } from './tree-parent-cycle.js';
+import { judgeNamedOwningCompany } from './owning-company-stamp.js';
 import { isBaseQuantityRefusal, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, StaleUnitFactorError, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
 import { referencesCheckedBeforeRules } from './engine-referential-integrity.js';
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from './engine-update-dispatch.js';
@@ -355,7 +356,7 @@ export async function validate(
       // (`insertStaticReadonlySubject`, the write's own view).
       for (let i = 0; i < rows.length; i++) {
         if (wallRefusalOf(i)) continue;
-        const readonlySubject = insertStaticReadonlySubject(schemaForValidation, wallJudgesOrganizationOf(i));
+        const readonlySubject = insertStaticReadonlySubject(schemaForValidation, wallJudgesOrganizationOf(i), options?.context);
         if (!readonlySubject) continue;
         const pass = await this.staticReadonlyCreateStrip(
           object, readonlySubject, rows[i]!, rawRows[i] ?? {}, options?.context,
@@ -794,6 +795,13 @@ export async function validate(
       const checkReferences = async (): Promise<void> => {
         if (mode === 'insert' && mayWrite) {
           await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
+          // [ADR-0117] The company the row names, judged as the write judges it.
+          // Named limit: the company the write would derive for a row that names
+          // none is not worked out here, so a rule that reads it sees it empty.
+          await judgeNamedOwningCompany(
+            { getObject: (name) => this._registry.getObject(name), find: (o, q) => this.find(o, q as never) },
+            schemaForValidation, row, options?.context, messages,
+          );
         }
         if (treeRow) await treeParents?.judge(row, [treeRow]);
       };

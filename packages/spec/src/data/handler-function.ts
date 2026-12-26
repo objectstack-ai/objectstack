@@ -10,10 +10,10 @@
  *   defineHook({ …, handler: keepStock, capabilities: ['api.read'], timeoutMs: 5000 });
  *
  * `os build` bundles the function with its imports into the slot's `body`
- * (`language`, `source`, `capabilities`, and `timeoutMs` for a hook or an
- * action) and drops `handler` and `capabilities`. A function never reaches an
- * artifact or a stored definition: JSON has no function, and both keys are gone
- * by then.
+ * (`language`, `source`, `capabilities`, `memoryMb`, and `timeoutMs` for a hook
+ * or an action) and drops `handler`, `capabilities` and `memoryMb`. A function
+ * never reaches an artifact or a stored definition: JSON has no function, and
+ * the three keys are gone by then.
  *
  * The mark of the form is one rule for the three slots: a function in
  * `handler` TOGETHER WITH `capabilities`. A definition says it on its own, so
@@ -24,7 +24,7 @@
 
 import { z } from 'zod';
 
-import { HookBodyCapability } from './hook-body.zod';
+import { HookBodyCapability, ScriptBodySchema } from './hook-body.zod';
 
 /** The largest time limit a sandboxed body may state: `ScriptBodySchema.timeoutMs`. */
 const BODY_TIMEOUT_MAX_MS = 30_000;
@@ -45,10 +45,15 @@ export function handlerFunction(message: string) {
  */
 export const openHandlerFunction = z.any() as unknown as z.ZodType<HandlerFunction, HandlerFunction>;
 
-/** The answer to `memoryMb` on a definition: the form has no memory limit to set, and dropping one silently would lose it. */
-export const MEMORY_LIMIT_ONLY_IN_BODY =
-  '`memoryMb` is a key of `body` only. The script of a `handler` function runs with the default limit of 32 MB. One '
-  + 'that needs more memory takes a hand-written `body`, with `memoryMb` in it.';
+/**
+ * The memory limit of a {@link handlerFunction}'s script, on the three slots
+ * (#45611): `ScriptBodySchema.memoryMb` itself, so the range and the words that
+ * refuse a value outside it are the body's own. The build moves it there.
+ */
+export const handlerScriptMemoryMb = ScriptBodySchema.shape.memoryMb.describe(
+  'Memory limit of the function in `handler`, in megabytes (1 to 256; 32 when absent); the build moves it into '
+  + '`body.memoryMb`. Refused without a `handler` function that has `capabilities` beside it: a hand-written `body` '
+  + 'states its own.');
 
 /** An action's two lists are easy to take for each other: `requiredPermissions` holds capabilities of the caller. */
 const WHO_MAY_RUN = '`capabilities` says what the script may use. Who may run the action is `requiredPermissions`.';
@@ -67,16 +72,17 @@ interface HandlerSlots {
   body?: unknown;
   capabilities?: readonly string[];
   timeoutMs?: number;
+  memoryMb?: number;
 }
 
-/** `capabilities` (and an action's `timeoutMs`) with no function to bundle: where the value goes instead. */
-function strayBesideHandler(key: 'capabilities' | 'timeoutMs', slot: Slot, def: HandlerSlots): string {
+/** `capabilities`, `memoryMb` (and an action's `timeoutMs`) with no function to bundle: where the value goes instead. */
+function strayBesideHandler(key: 'capabilities' | 'timeoutMs' | 'memoryMb', slot: Slot, def: HandlerSlots): string {
   const head = `\`${key}\` stands beside a \`handler\` that is an exported function, and this ${slot} has none. `;
   const gate = slot === 'action' && key === 'capabilities' ? ` ${WHO_MAY_RUN}` : '';
   if (def.body !== undefined) return `${head}Its script is in \`body\`: write \`body.${key}\`.${gate}`;
   if (typeof def.handler === 'string') {
     return `${head}A function called by name runs in the server process, not in the sandbox, so there is nothing `
-      + `to grant. Remove \`${key}\`, or give \`handler\` the function itself.`;
+      + `to ${key === 'capabilities' ? 'grant' : 'limit'}. Remove \`${key}\`, or give \`handler\` the function itself.`;
   }
   return `${head}Give \`handler\` a function that a file in \`logic/\` exports, or remove \`${key}\`.${gate}`;
 }
@@ -106,11 +112,21 @@ export function refuseHandlerFunctionContradictions(slot: Slot) {
       // A hook's and a job's own `timeoutMs` limits every run form; an action's
       // exists for this form only.
       if (slot === 'action' && def.timeoutMs !== undefined) refuse(['timeoutMs'], strayBesideHandler('timeoutMs', slot, def));
+      if (def.memoryMb !== undefined) refuse(['memoryMb'], strayBesideHandler('memoryMb', slot, def));
       return;
     }
 
     if (def.capabilities === undefined) {
-      if (slot === 'hook') return;
+      if (slot === 'hook') {
+        // Lowered from its text into a body that takes no limit from here.
+        if (def.memoryMb !== undefined) {
+          refuse(['memoryMb'],
+            '`memoryMb` limits the script that `os build` bundles from a `handler` function, and `capabilities` beside '
+            + 'the function is what asks for that. Add `capabilities` (`[]` when the script uses nothing), or remove '
+            + '`memoryMb`.');
+        }
+        return;
+      }
       refuse(['capabilities'],
         `${slot === 'action' ? 'An' : 'A'} ${slot} whose \`handler\` is a function states what its script may use: add \`capabilities\`, for example `
         + '`capabilities: [\'api.read\']`, or `capabilities: []` when it uses nothing.');

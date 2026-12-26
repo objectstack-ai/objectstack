@@ -97,3 +97,6 @@ export type { AuditProofBundleVerifyOptions } from './bundle.js';
 // D3 amended (seat ruling 6885005594): the audit seal lock an `os migrate audit-* --apply` run holds for its whole run.
 export { AUDIT_SEAL_LOCK_NAME, AUDIT_SEAL_LOCK_WAIT_MS, AUDIT_SEAL_PG_LOCK_KEY, holdAuditSealLock } from './seal-lock.js';
 export type { AuditSealLockEngine, AuditSealLockFinish, AuditSealLockHold, AuditSealLockHoldOptions } from './seal-lock.js';
+// D7: the one redaction amendment writer, for an `os migrate` command that rewrites an app's own sealed rows.
+export { RedactionAmender } from './amendment-writer.js';
+export type { AuditRedactionSeal, RedactionDecision, SealedRowReader } from './amendment-writer.js';

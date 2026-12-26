@@ -44,6 +44,7 @@
 import { FILE_REFERENCE_TYPES, numericColumnFor } from '@objectstack/spec/data';
 import { GLOBAL_TENANT, canonicalIndexKey, hashShadowColumnFor, hashShadowDigestSql, parseHashShadowKeyParts } from './schema-drift.js';
 import type { HashShadowKeyPart } from './schema-drift.js';
+import { keyTooLongMessage, mysqlKeyByteLimit, type KeyColumnWidth } from './mysql-key-length.js';
 import type { Knex } from 'knex';
 import {
   AUDIT_TIMESTAMP_COLUMNS, JSON_COLUMN_TYPES, MEDIA_ID_VARCHAR_CHARS, MYSQL_DATETIME_PRECISION, declaresColumnNotNull,
@@ -131,16 +132,42 @@ export class ColumnCreationFacet {
   }
 
   /** The body of `SqlDriver#explainUnkeyableTextColumn`; the method's docblock there is its contract. */
-  static async explainUnkeyableTextColumn(this: Pick<ColumnCreationHost, 'declaredFieldsFor' | 'keyableTextLength' | 'knex'>, tableName: string, indexName: string, columns: string[], cause: unknown): Promise<string | null> {
+  static async explainUnkeyableTextColumn(this: Pick<ColumnCreationHost, 'declaredFieldsFor' | 'keyableTextLength' | 'knex' | 'schemaBytesPerChar' | 'varcharColumnChars'>, tableName: string, indexName: string, columns: string[], cause: unknown): Promise<string | null> {
     const code = (cause as { code?: string } | undefined)?.code;
     if (code !== 'ER_BLOB_KEY_WITHOUT_LENGTH' && code !== 'ER_TOO_LONG_KEY') return null;
+    const declaredFields = this.declaredFieldsFor(tableName);
+    let info: Record<string, { type?: string; maxLength?: number | string | null }> | undefined;
     let offenders: string[] = [];
     try {
-      const info: Record<string, { type?: string }> = await this.knex(tableName).columnInfo();
+      info = await this.knex(tableName).columnInfo();
       offenders = columns.filter((c) => /text|blob/i.test(String(info?.[c]?.type ?? '')));
     } catch {
       // Introspection is a nicety here; the advice below holds without it.
     }
+
+    // [#43192] The key is too long: a SUM over its columns, and no column of it
+    // is missing a length. A TEXT column in the key is the other refusal, below.
+    if (code === 'ER_TOO_LONG_KEY' && offenders.length === 0) {
+      const bytesPerChar = (await this.schemaBytesPerChar())?.bytesPerChar ?? SqlDriver.ASSUMED_BYTES_PER_CHAR;
+      const widths = columns.map((name): KeyColumnWidth => {
+        const physical = info?.[name];
+        if (/char/i.test(String(physical?.type ?? '')) && Number(physical?.maxLength) > 0) {
+          return { name, chars: Number(physical?.maxLength) };
+        }
+        if (physical?.type) return { name, chars: null, type: physical.type };
+        // The table could not be read: the width a create gives the column.
+        const field = name === 'id' ? { type: 'string' } : declaredFields?.[name];
+        return { name, chars: field ? this.varcharColumnChars(field, { unique: false }) : null };
+      });
+      return keyTooLongMessage({
+        table: tableName,
+        index: indexName,
+        columns: widths,
+        limitBytes: mysqlKeyByteLimit(cause, SqlDriver.MAX_KEYABLE_VARCHAR_CHARS * SqlDriver.ASSUMED_BYTES_PER_CHAR),
+        bytesPerChar,
+      });
+    }
+
     const named =
       offenders.length > 0
         ? `Column(s) ${offenders.map((c) => `"${c}"`).join(', ')} are stored as TEXT`
@@ -155,20 +182,15 @@ export class ColumnCreationFacet {
     // production, which reads as the release they just deployed being broken.
     //
     // The discriminator is per COLUMN and needs BOTH halves, which is why it is
-    // computed here rather than inferred from the error code: a bounded
-    // declaration alone does not imply a stale column, because `ER_TOO_LONG_KEY`
-    // can refuse a COMPOSITE whose parts are each individually keyable (see
-    // {@link MAX_KEYABLE_VARCHAR_CHARS} — the bound is per KEY, not per column).
-    // So the branch fires only where the physical column is TEXT *and*
-    // {@link keyableTextLength} says a fresh create would have emitted
-    // `varchar(n)` for it. When `columnInfo()` fails, `offenders` is empty and
+    // computed here rather than inferred from the error code. So the branch fires
+    // only where the physical column is TEXT *and* {@link keyableTextLength} says
+    // a fresh create would have emitted `varchar(n)` for it. When `columnInfo()` fails, `offenders` is empty and
     // this map stays empty, so the CREATE-path message stands — the honest
     // reading, since without introspection the two causes are indistinguishable.
     //
     // `declaredFieldsFor` returns `undefined` for a table this driver does not
     // own the column set of, and misses a SHARD table (registered under the base
     // name). Both degrade to the message below rather than guessing.
-    const declaredFields = this.declaredFieldsFor(tableName);
     const staleBounds = new Map<string, number>();
     for (const c of offenders) {
       const field = declaredFields?.[c];
@@ -215,10 +237,35 @@ export class ColumnCreationFacet {
       );
     }
 
+    // [#43192] A bound no key can hold leaves the column TEXT as well, and there
+    // a `maxLength` IS declared: say which column has which cause, with the numbers.
+    const maxChars = SqlDriver.MAX_KEYABLE_VARCHAR_CHARS;
+    const boundOf = (c: string) => Number(declaredFields?.[c]?.maxLength);
+    const tooWide = offenders.filter((c) => boundOf(c) > maxChars);
+    if (tooWide.length > 0) {
+      const bytes = SqlDriver.ASSUMED_BYTES_PER_CHAR;
+      const unbounded = offenders.filter((c) => !tooWide.includes(c));
+      return (
+        `[sql-driver] cannot create index '${indexName}' on "${tableName}" — the key is too long. Column(s) ` +
+        `${tooWide.map((c) => `"${c}" (declares \`maxLength: ${boundOf(c)}\`, ${boundOf(c) * bytes} bytes)`).join(', ')} ` +
+        `are wider than ${maxChars} characters, and MySQL allows ${maxChars * bytes} bytes for one key, over all ` +
+        `of its columns together, at ${bytes} bytes a character. So the column is stored as TEXT, which MySQL ` +
+        `does not key. Lower \`maxLength\` to what the key can hold, or take the column out of the index.` +
+        (unbounded.length > 0
+          ? ` Column(s) ${unbounded.map((c) => `"${c}"`).join(', ')} in the same key declare no \`maxLength\` and need one.`
+          : '') +
+        ` The table exists but this index does NOT, so any uniqueness it declared is currently unenforced. A ` +
+        `prefix index is deliberately not substituted: on a UNIQUE index it constrains the prefix rather than ` +
+        `the value, and rejects two different values that share one.`
+      );
+    }
+
+    // Both causes only where the declaration or the column could not be read.
+    const causeKnown = offenders.length > 0 && offenders.every((c) => declaredFields?.[c] !== undefined);
     return (
       `[sql-driver] cannot create index '${indexName}' on "${tableName}" — MySQL refuses a TEXT/BLOB ` +
-      `column in a key without a key length. ${named} because the field declares no \`maxLength\` (or one ` +
-      `wider than ${SqlDriver.MAX_KEYABLE_VARCHAR_CHARS} characters, the most a utf8mb4 key part can hold). ` +
+      `column in a key without a key length. ${named} because the field declares no \`maxLength\`` +
+      `${causeKnown ? '' : ` (or one wider than ${maxChars} characters, the most a utf8mb4 key part can hold)`}. ` +
       `Declare \`maxLength\` on the field(s) so the column is emitted as varchar(n) and can be keyed. ` +
       `The table exists but this index does NOT, so any uniqueness it declared is currently ` +
       `unenforced. A prefix index is deliberately not substituted: on a UNIQUE index it constrains the ` +

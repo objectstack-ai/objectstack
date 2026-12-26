@@ -19,13 +19,14 @@
  */
 
 import { createHash } from 'node:crypto';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { pullConnectorSource, type ConnectorPullDeps } from './connector-pull.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 import { testLeases } from './sync-lease.testkit.js';
 import { ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT } from './sync-run-ledger.js';
+import { SyncPurger } from './sync-purge.js';
 import { SysSyncRun } from './sys-sync-run.object.js';
 
 type Rec = Record<string, any>;
@@ -110,7 +111,12 @@ afterEach(async () => {
     delete process.env.OS_DATA_MAX_PAGE_SIZE;
 });
 
-async function rig(cell: Cell, mapping: Rec) {
+/** The source's deleted flag: the column's own type, and the field drafted over it. */
+const NUMBER_FLAG = { column: 'integer', type: 'number' };
+const BIT_FLAG = { column: 'bit(1)', type: 'boolean' };
+
+async function rig(cell: Cell, mapping: Rec, flag = NUMBER_FLAG) {
+    const source = { ...SOURCE, fields: { ...SOURCE.fields, gone: { ...SOURCE.fields.gone, type: flag.type } } };
     const main = await driverOn(cell, 'target');
     const erp = await driverOn(cell, 'source');
     opened.push(main, erp);
@@ -126,13 +132,13 @@ async function rig(cell: Cell, mapping: Rec) {
         sql.replace(/\b[A-Z][A-Z_]+\b/g, (name) => `${cell.q}${name}${cell.q}`),
         args.map((a) => (cell.id === 'mysql' && typeof a === 'string' && /^\d{4}-.*Z$/.test(a) ? a.replace('T', ' ').replace('Z', '+00:00') : a)),
     );
-    await remote(`create table ERP_ORDERS (ORDER_NO varchar(40) primary key, UPDATED_AT ${cell.time}, AMOUNT integer, GONE integer, ORG varchar(40))`);
-    for (const object of [TARGET, SOURCE, SysSyncRun]) ql.registry.registerObject(object);
+    await remote(`create table ERP_ORDERS (ORDER_NO varchar(40) primary key, UPDATED_AT ${cell.time}, AMOUNT integer, GONE ${flag.column}, ORG varchar(40))`);
+    for (const object of [TARGET, source, SysSyncRun]) ql.registry.registerObject(object);
     await ql.syncSchemas();
     await installDefaultOrganization(ql);
 
-    const state = { mapping, answers: [] as Rec[][], asked: [] as Rec[] };
-    const items = () => ({ mapping: { orders: state.mapping, orders_again: { ...state.mapping, name: 'orders_again' } }, object: { order_copy: TARGET, erp_order: SOURCE }, datasource: { erp: def } }) as Rec;
+    const state = { mapping, answers: [] as Array<Rec[] | Promise<Rec[]>>, asked: [] as Rec[] };
+    const items = () => ({ mapping: { orders: state.mapping, orders_again: { ...state.mapping, name: 'orders_again' } }, object: { order_copy: TARGET, erp_order: source }, datasource: { erp: def } }) as Rec;
     const deps: ConnectorPullDeps = {
         protocol: {
             async getMetaItem({ type, name }) {
@@ -148,7 +154,7 @@ async function rig(cell: Cell, mapping: Rec) {
         },
         registry: {
             resolveConnectorAction: (connector: string, action: string) => (connector === 'crm' && action === 'list'
-                ? async (input: Rec) => { state.asked.push(input); return { ok: true, status: 200, body: state.answers.shift() ?? [] }; } : undefined),
+                ? async (input: Rec) => { state.asked.push(input); return { ok: true, status: 200, body: await (state.answers.shift() ?? []) }; } : undefined),
             getConnectorOrigin: () => 'declarative',
             getConnectorDegradedReason: () => undefined,
             getConnectorDescriptors: () => [{ name: 'crm', actions: [{ key: 'list' }] }],
@@ -159,8 +165,18 @@ async function rig(cell: Cell, mapping: Rec) {
         runs: new ObjectStoreSyncRunLedger(ql),
         leases: testLeases(),
     };
+    const purger = new SyncPurger(() => ({ engine: ql, logger: deps.logger, mappingByPackage: () => undefined, leases: deps.leases! }));
     return {
         ql, state, remote,
+        /** Purge the rows of one of the environment's mappings, to its end. */
+        purge: async (mapping: string) => {
+            const { runId } = await purger.start({ object: 'order_copy', mapping, package: '_env', organizationId: DEFAULT_ORGANIZATION_ID });
+            return vi.waitFor(async () => {
+                const row = (await ql.find(SYNC_RUN_OBJECT, { where: { id: runId }, context: SYS }))[0] as Rec;
+                expect(row.status).toBe('completed');
+                return row;
+            }, { timeout: 10_000 });
+        },
         put: (no: string, ms: number, amount = 1, gone: number | null = 0) =>
             remote('insert into ERP_ORDERS values (?, ?, ?, ?, ?)', [no, at(ms), amount, gone, DEFAULT_ORGANIZATION_ID]),
         pull: (mapping = 'orders') => pullConnectorSource(deps, { mapping, context: SYS }),
@@ -197,6 +213,20 @@ function declareCell(cell: Cell): void {
             expect((await h.copies()).A).toEqual({ amount: 5, at: at(4), marked: false });
             const run = await h.lastRun();
             expect([run.status, run.drift, run.marked_deleted_count, run.cleared_deleted_count]).toEqual(['completed', 'judged', 0, 1]);
+        });
+
+        // [#45794] The clients answer a bit as a Buffer or as the text '0', and both are truthy.
+        it('datasource: a bit(1) deletedField drafted as boolean marks the deleted row alone, and clears it', async () => {
+            const h = await rig(cell, DATASOURCE(), BIT_FLAG);
+            await h.put('A', 1, 1, 0);
+            await h.put('B', 2, 1, 1);
+            await h.put('C', 3, 1, null);
+            const first = await h.pull();
+            expect(first.source === 'datasource' && first.deletes).toMatchObject({ marked: 1 });
+            expect(await h.copies()).toMatchObject({ A: { marked: false }, B: { marked: true }, C: { marked: false } });
+            await h.remote(`update ERP_ORDERS set GONE = ${cell.id === 'sqlite' ? '0' : "b'0'"}, UPDATED_AT = ? where ORDER_NO = ?`, [at(4), 'B']);
+            await h.pull();
+            expect(await h.copies()).toMatchObject({ A: { marked: false }, B: { marked: false }, C: { marked: false } });
         });
 
         it('datasource: a row finer than a millisecond is read once, kept at its millisecond, and not lost to the position', async () => {
@@ -273,6 +303,47 @@ function declareCell(cell: Cell): void {
             expect(refused).toEqual(other === 'orders' ? ['pull_running'] : []);
             expect(ended.reduce((n, e) => n + (e.status === 'fulfilled' ? e.value.summary.created : 0), 0)).toBe(49);
             expect(await h.ql.count('order_copy', { context: SYS })).toBe(49);
+        });
+
+        it.each([
+            ['incremental', DATASOURCE(), 1], ['full', DATASOURCE({ full: true, deletedField: undefined }), 3],
+        ])('two mappings fill one object, %s: after the rows of one are purged, the next pull of the other writes them all again', async (_what, mapping, readNext) => {
+            const h = await rig(cell, mapping);
+            for (const [no, ms] of [['A', 1], ['B', 2], ['C', 3]] as const) await h.put(no, ms);
+            await h.pull();
+            await h.pull('orders_again');
+            const before = await h.copies();
+            expect(Object.keys(before)).toEqual(['A', 'B', 'C']);
+            expect((await h.purge('orders_again')).purged_count).toBe(3);
+            expect(await h.copies()).toEqual({});
+            const next = await h.pull();
+            expect([next.summary.created, next.summary.updated]).toEqual([3, 0]);
+            expect(await h.copies()).toEqual(before);
+            // Once: the pull after it reads from the position again.
+            const again = await h.pull();
+            expect(again.pulled).toBe(readNext);
+        });
+
+        it('connector: a pull that was reading while another mapping\'s rows were purged does not hold the position it reached', async () => {
+            const [a, b, c] = [1, 2, 3].map((ms) => ({ no: `K${ms}`, amount: 1, updated_at: at(ms) }));
+            const h = await rig(cell, CONNECTOR({ watermark: { field: 'updated_at', param: 'since' }, deletePolicy: 'ignore' }));
+            h.state.answers = [[a, b], [a, b]];
+            await h.pull();
+            await h.pull('orders_again');
+            let answer!: (rows: Rec[]) => void;
+            h.state.answers = [new Promise((resolve) => { answer = resolve; }), [a, b, c], [c]];
+            const reading = h.pull();
+            await vi.waitFor(() => expect(h.state.asked.length).toBe(3));
+            expect((await h.purge('orders_again')).purged_count).toBe(2);
+            // A record changed since: the pull has a position to commit.
+            answer([b, c]);
+            await reading;
+            expect(Object.keys(await h.copies())).toEqual(['K2', 'K3']);
+            await h.pull();
+            expect(Object.keys(await h.copies())).toEqual(['K1', 'K2', 'K3']);
+            await h.pull();
+            // The one that was reading, the one after it from the start, and the next from the position again.
+            expect(h.state.asked.slice(2).map((input) => input.query?.since)).toEqual([at(2), undefined, at(3)]);
         });
 
         it('a re-read stretch: both sources start below the position to the millisecond, and leave it where it is', async () => {

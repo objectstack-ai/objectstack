@@ -18,7 +18,7 @@
  *  - **Completeness.** Once a composite declares children the panel renders
  *    exactly those, so a key added to the schema block later would silently
  *    drop out of the panel. Each declared list is held EQUAL to the schema's
- *    live keys — every property except the `retiredKey()` tombstones, which a
+ *    live keys, less the ones `LEFT_OUT` names — every property except the `retiredKey()` tombstones, which a
  *    form must never offer (the schema-derived list used to render
  *    `navigation.view` and `sharing.type` as editable rows).
  *  - **One English string.** A declared `helpText` replaces the schema
@@ -59,8 +59,21 @@ function liveKeys(props: Record<string, Node>): string[] {
     .map(([k]) => k);
 }
 
+/**
+ * Live keys a composite leaves out on purpose, because nothing reads them on a
+ * list. Each has its reason in the `omit` entries of
+ * `metadata-form-zod-reconciliation.test.ts`.
+ */
+const LEFT_OUT: Record<string, readonly string[]> = {
+  userActions: ['buttons'],
+  timeline: ['scale'],
+};
+
 /** The composites this card spelled out, plus the one spelled out before it. */
 const COMPOSITES = ['selection', 'pagination', 'userFilters', 'appearance', 'userActions', 'addRecord', 'navigation', 'sharing'] as const;
+
+/** The layout blocks, one per view type that has settings of its own. */
+const LAYOUTS = ['kanban', 'calendar', 'gantt', 'gallery', 'timeline', 'chart'] as const;
 
 describe('#30267 — view form composites declare their children', () => {
   it('reads a real schema (control: the derivation is not empty)', () => {
@@ -74,7 +87,8 @@ describe('#30267 — view form composites declare their children', () => {
       expect(f.type).toBe('composite');
       const declared = (f.fields ?? []).map((c) => c.field);
       expect(declared.length, `${name} declares no children`).toBeGreaterThan(0);
-      expect([...declared].sort()).toEqual(liveKeys(LIST.properties[name].properties).sort());
+      const offered = liveKeys(LIST.properties[name].properties).filter((k) => !LEFT_OUT[name]?.includes(k));
+      expect([...declared].sort()).toEqual(offered.sort());
     });
 
     it(`${name}: each declared hint is the schema description it replaces`, () => {
@@ -83,6 +97,37 @@ describe('#30267 — view form composites declare their children', () => {
       for (const child of f.fields ?? []) {
         expect(child.helpText, `${name}.${child.field}`).toBe(props[child.field!]?.description);
       }
+    });
+  }
+
+  // #45707 — the six layouts are spelled out too, with words for someone who
+  // builds an app without code. Their schema texts are for developers, so the
+  // hints are NOT held equal to them; every row has a name and a hint instead.
+  for (const name of LAYOUTS) {
+    it(`${name}: declares every live key, each with a name and a hint of its own`, () => {
+      const f = formField(name);
+      expect(f.type).toBe('composite');
+      expect(f.helpText).toBeTruthy();
+      const check = (rows: FormField[], node: Node, path: string) => {
+        // `kanban.summary` is a union, one arm per kind of figure.
+        const properties: Record<string, Node> = node.properties ?? Object.assign({}, ...(node.anyOf ?? node.oneOf).map((arm: Node) => arm.properties));
+        const offered = liveKeys(properties).filter((k) => !LEFT_OUT[path]?.includes(k));
+        expect(rows.map((r) => r.field).sort(), path).toEqual(offered.sort());
+        for (const row of rows) {
+          const at = `${path}.${row.field}`;
+          const prop = properties[row.field!] as Node;
+          expect(row.label, at).toBeTruthy();
+          expect(row.helpText, at).toBeTruthy();
+          expect(row.helpText, at).not.toBe(prop.description);
+          if (row.type === 'composite') check(row.fields ?? [], prop, at);
+          if (row.type === 'repeater') {
+            const items = prop.items.properties as Record<string, Node>;
+            expect((row.fields ?? []).map((r) => r.field).sort(), at).toEqual(liveKeys(items).sort());
+            for (const cell of row.fields ?? []) expect(cell.label, `${at}.${cell.field}`).toBe(items[cell.field!]?.title);
+          }
+        }
+      };
+      check(f.fields ?? [], LIST.properties[name], name);
     });
   }
 

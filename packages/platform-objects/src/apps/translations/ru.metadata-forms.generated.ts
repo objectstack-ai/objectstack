@@ -81,20 +81,20 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Вкладки страницы записи после обзора, по порядку. Каждый элемент — имя дочернего объекта (например, task), object.field, если у этого дочернего объекта больше одной связи с этим объектом, встроенная вкладка (sys_attachment, sys_approval_request, sys_activity) или элемент с собственным заголовком и столбцами, заданными в настройках объекта в App Studio. Как только что-либо перечислено, связанный список, который не назван ни одним элементом, не показывает вкладку — в том числе список, добавленный другим пакетом, — пока этот объект его не назовёт; вложения показываются, только если они перечислены. Пусто: все списки показываются в порядке по умолчанию. Имя, не соответствующее ни одной связи, указывающей на этот объект, отклоняется при сохранении объекта."
       },
       pinOverview: {
-        label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        label: "Закреплять обзор",
+        helpText: "Закреплять ли на широкой странице записи на компьютере обзор (собственные поля записи) в левой колонке рядом с другими вкладками. Не задано: обзор закрепляется как раньше, если страница достаточно широкая и есть другие вкладки; нетронутый переключатель ничего не записывает, поэтому он выглядит выключенным, а страница всё равно закрепляет обзор. Если выключить: полная страница на компьютере не закрепляет его ни при какой ширине, обзор становится первой вкладкой, открытой по умолчанию, а его поля располагаются по ширине в колонки, не более трёх, даже если в обзоре есть связанная таблица. Боковой просмотр и телефон в обоих случаях выглядят одинаково."
       },
       fieldTabs: {
-        label: "Field Tabs",
-        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+        label: "Вкладки полей",
+        helpText: "Группы полей, которые показываются вкладками стандартной страницы записи: сразу после обзора, в этом порядке, перед связанными списками. Каждая вкладка перечисляет свои группы по порядку; в обзоре остаются группы, не названные ни одной вкладкой, и поля без группы. Название и значок вкладка берёт у первой группы. Форма ввода, страницы печати и созданные вручную страницы не меняются. Группа, в которой размещён связанный список, показывает его таблицу во вкладке, а не в обзоре; в формах она остаётся на месте группы. Группа, названная дважды или не объявленная в «Группах полей», отклоняется."
       },
       "fieldTabs.key": {
         label: "Ключ",
-        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+        helpText: "Машинный ключ в snake_case, уникальный среди вкладок полей этого объекта; он же адрес вкладки на странице записи (fields:ключ)."
       },
       "fieldTabs.groups": {
         label: "Группы",
-        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+        helpText: "Ключи групп полей, которые показывает эта вкладка, по порядку (не менее одного). Группа, заполненная связанным списком, показывает его таблицу здесь."
       },
       searchableFields: {
         label: "Поля поиска",
@@ -453,29 +453,36 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Включение и отключение системных функций"
       },
       "enable.trackHistory": {
-        label: "Отслеживать историю"
+        label: "Отслеживать историю",
+        helpText: "Показывать изменения полей записи на её временной шкале."
       },
       "enable.fieldHistory": {
         label: "Значения изменений поля",
         helpText: "Старые → новые значения изменённых полей в ленте активности записи. По умолчанию включено. Выключено — значения не показываются во всём объекте, что бы ни было задано у поля."
       },
       "enable.searchable": {
-        label: "Доступно для поиска"
+        label: "Доступно для поиска",
+        helpText: "Включать записи этого объекта в глобальный поиск."
       },
       "enable.apiEnabled": {
-        label: "API включён"
+        label: "API включён",
+        helpText: "Отдавать записи этого объекта через API. Если выключить, перестанут работать и страницы, которые читают их через API."
       },
       "enable.files": {
-        label: "Файлы"
+        label: "Файлы",
+        helpText: "Показывать на записях панель вложений. Если выключить, прикрепить к ним файл нельзя."
       },
       "enable.feeds": {
-        label: "Ленты"
+        label: "Ленты",
+        helpText: "Разрешить пользователям комментировать записи. Если выключить, новые комментарии отклоняются."
       },
       "enable.activities": {
-        label: "Активности"
+        label: "Активности",
+        helpText: "Хранить временную шкалу: когда запись создана, изменена или удалена."
       },
       "enable.clone": {
-        label: "Клонирование"
+        label: "Клонирование",
+        helpText: "Разрешить пользователям делать копию записи."
       },
       "enable.approvalsVisibleToReaders": {
         label: "Согласования видны читателям",
@@ -546,6 +553,14 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           org: "Организация",
           none: "Нет — без владельца записи, ни одной из привязок"
         }
+      },
+      owningCompany: {
+        label: "Источник компании",
+        helpText: "Какие связанные записи дают новой записи её компанию, например { \"inheritFrom\": [\"sales_order\", \"contract\"] }: эти поля поиска объекта проверяются по порядку, и берётся первое заполненное, у записи которого есть компания; иначе берётся компания владельца. Если не задано, подчинённая запись получает компанию главной записи, а любая другая — компанию владельца. Читается один раз, при создании записи."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Поля поиска",
+        helpText: "Имена полей поиска этого объекта в порядке проверки. Первое заполненное, у записи которого есть компания, передаёт её новой записи."
       },
       sharingModel: {
         label: "Модель общего доступа",
@@ -662,19 +677,43 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       actionLayout: {
         label: "Расположение действий",
-        helpText: "Порядок действий этого объекта и какие из них показаны кнопками, по области: pinned (не более 3 кнопок, по порядку) и more (порядок меню «Ещё»; действие, не названное ни там, ни там, идёт следом в порядке по умолчанию). Не задано: каждая поверхность выбирает кнопки по порядку действий, как раньше."
+        helpText: "Какие действия этого объекта показаны кнопками и в каком порядке идут все действия. Если пусто, каждое место выбирает кнопки по обычному порядку действий."
       },
       "actionLayout.list": {
         label: "Список",
-        helpText: "Панель инструментов страницы списка, в виде {\"pinned\": [...], \"more\": [...]}: имена действий на панели списка; $import / $export только в pinned. Не более 3 закреплённых. Без закрепления страница по-прежнему показывает своё меню импорта / экспорта. os validate отклоняет имя, которое не является действием этого объекта или не размещено на панели списка; такое имя ничего не показывает."
+        helpText: "Панель инструментов страницы списка. Укажите API-имена действий, размещённых на ней; другие имена ничего не показывают. $import и $export означают импорт и экспорт и могут быть только кнопками. Без них страница показывает для них собственное меню."
+      },
+      "actionLayout.list.pinned": {
+        label: "Кнопки",
+        helpText: "Имена действий, показанных кнопками, в этом порядке, не более 3. Пустой список переносит все действия в «Ещё»."
+      },
+      "actionLayout.list.more": {
+        label: "Меню «Ещё»",
+        helpText: "Имена действий в начале меню «Ещё», в этом порядке. Остальные идут следом в обычном порядке."
       },
       "actionLayout.record": {
         label: "Запись",
-        helpText: "Заголовок записи (страница записи, боковой просмотр, нижняя панель на телефоне), в виде {\"pinned\": [...], \"more\": [...]}: имена действий в заголовке записи или его меню «Ещё». Не более 3 закреплённых. os validate отклоняет имя, которое не является действием этого объекта или не размещено на странице записи; такое имя ничего не показывает."
+        helpText: "Верх записи: на её странице, в боковом просмотре и на панели телефона. Укажите API-имена действий, размещённых на странице записи; другие имена ничего не показывают."
+      },
+      "actionLayout.record.pinned": {
+        label: "Кнопки",
+        helpText: "Имена действий, показанных кнопками, в этом порядке, не более 3. Пустой список переносит все действия в «Ещё»."
+      },
+      "actionLayout.record.more": {
+        label: "Меню «Ещё»",
+        helpText: "Имена действий в начале меню «Ещё», в этом порядке. Остальные идут следом в обычном порядке."
       },
       "actionLayout.selection": {
-        label: "Selection",
-        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+        label: "Выбранное",
+        helpText: "Панель, которая появляется, когда в таблице выбраны две строки или больше. Укажите API-имена действий, размещённых там; другие имена ничего не показывают. Если это задано, массовые действия представления стоят первыми в меню «Ещё»."
+      },
+      "actionLayout.selection.pinned": {
+        label: "Кнопки",
+        helpText: "Имена действий, показанных кнопками, в этом порядке, не более 3. Пустой список переносит все действия в «Ещё»."
+      },
+      "actionLayout.selection.more": {
+        label: "Меню «Ещё»",
+        helpText: "Имена действий в начале меню «Ещё», в этом порядке. Остальные идут следом в обычном порядке."
       },
       editMode: {
         label: "Режим редактирования",
@@ -1193,10 +1232,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Идентификатор snake_case (не меняется после создания)"
       },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "Имя, под которым виден этот хук."
       },
       description: {
-        label: "Описание"
+        label: "Описание",
+        helpText: "Что делает хук и зачем, для тех, кто его поддерживает."
       },
       object: {
         label: "Объект",
@@ -1284,6 +1325,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       onError: {
         label: "При ошибке",
+        helpText: "Что происходит при ошибке хука. «Прервать» отклоняет операцию и показывает ошибку; «Записать в журнал» фиксирует ошибку и продолжает работу.",
         options: {
           abort: "Прервать",
           log: "Записать в журнал"
@@ -1433,10 +1475,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, уникально в пределах среды"
       },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "Название, под которым показано это представление."
       },
       description: {
-        label: "Описание"
+        label: "Описание",
+        helpText: "Предложение о том, что показывает это представление."
       },
       type: {
         label: "Тип",
@@ -1444,7 +1488,23 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       data: {
         label: "Данные",
-        helpText: "Источник данных — например, {\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "Откуда представление берёт строки."
+      },
+      "data.provider": {
+        label: "Источник",
+        helpText: "Читать записи объекта или показывать постоянный список строк.",
+        options: {
+          object: "Объект",
+          value: "Постоянный список"
+        }
+      },
+      "data.object": {
+        label: "Объект",
+        helpText: "Объект, записи которого показывает представление."
+      },
+      "data.items": {
+        label: "Строки",
+        helpText: "Строки постоянного списка."
       },
       columns: {
         label: "Столбцы",
@@ -1588,22 +1648,363 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Доступные варианты размера страницы"
       },
       kanban: {
-        label: "Канбан"
+        label: "Канбан",
+        helpText: "Как рисуются доска и её карточки."
+      },
+      "kanban.groupByField": {
+        label: "Столбцы по",
+        helpText: "На доске по одному столбцу на каждый вариант этого поля, обычно статуса."
+      },
+      "kanban.lanes": {
+        label: "Видимые столбцы",
+        helpText: "Какие столбцы рисовать, в этом порядке. Указывайте сохранённое значение варианта, а не его название. Если пусто, столбец есть у каждого варианта. Записи с любым другим значением стоят в «Без категории»."
+      },
+      "kanban.columns": {
+        label: "Поля карточки",
+        helpText: "Поля, которые каждая карточка показывает под заголовком."
+      },
+      "kanban.titleField": {
+        label: "Поле заголовка",
+        helpText: "Поле, которое служит заголовком карточки. Если пусто, это название записи."
+      },
+      "kanban.summarizeField": {
+        label: "Сумма столбца",
+        helpText: "Числовое поле. Вверху каждого столбца показана его сумма. Не показывается, если ниже задан итог по столбцу."
+      },
+      "kanban.summary": {
+        label: "Итог по столбцу",
+        helpText: "Число внизу каждого столбца, например количество или среднее."
+      },
+      "kanban.summary.type": {
+        label: "Показатель",
+        helpText: "Что означает это число.",
+        options: {
+          none: "Нет",
+          count: "Количество",
+          sum: "Сумма",
+          avg: "Среднее",
+          min: "Минимум",
+          max: "Максимум"
+        }
+      },
+      "kanban.summary.field": {
+        label: "Поле",
+        helpText: "Поле, по которому считается число. Оно нужно для суммы, среднего, минимума и максимума."
+      },
+      "kanban.showFieldLabels": {
+        label: "Показывать названия полей",
+        helpText: "Писать название каждого поля рядом с его значением. Включено, пока вы не выключите."
+      },
+      "kanban.hideEmptyFields": {
+        label: "Скрывать пустые поля",
+        helpText: "Не показывать поле без значения. Включено, пока вы не выключите."
+      },
+      "kanban.cardFooter": {
+        label: "Счётчики на карточке",
+        helpText: "Счётчики внизу каждой карточки; каждый виден, когда он больше нуля."
+      },
+      "kanban.cardFooter.comments": {
+        label: "Открытые комментарии",
+        helpText: "Сколько веток комментариев записи ещё не решено."
+      },
+      "kanban.cardFooter.attachments": {
+        label: "Вложения",
+        helpText: "Сколько файлов приложено к записи. Объект должен разрешать вложения."
       },
       calendar: {
-        label: "Календарь"
+        label: "Календарь",
+        helpText: "Какие поля размещают запись в календаре и как она там выглядит."
+      },
+      "calendar.startDateField": {
+        label: "Поле даты начала",
+        helpText: "Календарь ставит каждую запись на эту дату."
+      },
+      "calendar.endDateField": {
+        label: "Поле даты окончания",
+        helpText: "Последний день записи, которая длится несколько дней. Если пусто, запись занимает один день."
+      },
+      "calendar.titleField": {
+        label: "Поле заголовка",
+        helpText: "Текст события. Если пусто, это название записи."
+      },
+      "calendar.colorField": {
+        label: "Поле цвета",
+        helpText: "Каждый элемент получает цвет варианта, выбранного в этом поле."
+      },
+      "calendar.allDayField": {
+        label: "Поле «весь день»",
+        helpText: "Поле «да/нет». Событие со значением «Да» стоит вверху дня, без времени."
+      },
+      "calendar.initialDate": {
+        label: "Открывается на",
+        helpText: "Если пусто, календарь открывается на сегодняшнем дне. Напишите first_record для самой ранней записи, next_record для следующей начиная с сегодня или слово даты, например {next_month_start}."
       },
       gantt: {
-        label: "Гант"
+        label: "Гант",
+        helpText: "Какие поля образуют полосу и что можно делать на диаграмме."
+      },
+      "gantt.startDateField": {
+        label: "Поле даты начала",
+        helpText: "Каждая полоса начинается с этой даты."
+      },
+      "gantt.endDateField": {
+        label: "Поле даты окончания",
+        helpText: "Каждая полоса заканчивается этой датой."
+      },
+      "gantt.titleField": {
+        label: "Поле заголовка",
+        helpText: "Название задачи в списке задач и на её полосе."
+      },
+      "gantt.progressField": {
+        label: "Поле выполнения",
+        helpText: "Процент от 0 до 100. Полоса заполнена на столько."
+      },
+      "gantt.dependenciesField": {
+        label: "Поле предшественников",
+        helpText: "Поле, в котором перечислены задачи, которых ждёт эта. Диаграмма рисует линию между ними."
+      },
+      "gantt.colorField": {
+        label: "Поле цвета",
+        helpText: "Каждая полоса получает цвет варианта, выбранного в этом поле."
+      },
+      "gantt.parentField": {
+        label: "Родительское поле",
+        helpText: "Поле, которое указывает родительскую задачу. Список задач тогда показан деревом."
+      },
+      "gantt.typeField": {
+        label: "Поле типа строки",
+        helpText: "Поле со значением task, summary, milestone или group. Оно определяет, как рисуется строка."
+      },
+      "gantt.baselineStartField": {
+        label: "Поле планового начала",
+        helpText: "Когда задача должна была начаться. Если есть обе плановые даты, план рисуется рядом с полосой."
+      },
+      "gantt.baselineEndField": {
+        label: "Поле планового окончания",
+        helpText: "Когда задача должна была закончиться."
+      },
+      "gantt.groupByField": {
+        label: "Поле группировки",
+        helpText: "Задачи с одинаковым значением этого поля стоят вместе под одним заголовком."
+      },
+      "gantt.resourceView": {
+        label: "Показывать загрузку",
+        helpText: "Вместо полос задач показывать, сколько работы у каждого человека или ресурса. Нужно поле ресурса."
+      },
+      "gantt.assigneeField": {
+        label: "Поле ресурса",
+        helpText: "Человек или ресурс, которому задача засчитывается в загрузке."
+      },
+      "gantt.effortField": {
+        label: "Поле трудозатрат",
+        helpText: "Числовое поле: сколько задача весит в загрузке. Если пусто, каждая задача считается за 1."
+      },
+      "gantt.capacity": {
+        label: "Предел загрузки",
+        helpText: "Сколько может взять один человек или ресурс. Всё сверх этого отмечается. Если пусто, это 1."
+      },
+      "gantt.tooltipFields": {
+        label: "Поля подсказки",
+        helpText: "Поля, которые видны при наведении на полосу, в этом порядке. Запишите их имена списком, например [\"status\", \"owner\"]."
+      },
+      "gantt.quickFilters": {
+        label: "Быстрые фильтры",
+        helpText: "Меню фильтров над диаграммой, по одному на строку. Если не заполнять варианты, будут предложены варианты самого поля."
+      },
+      "gantt.quickFilters.field": {
+        label: "Поле"
+      },
+      "gantt.quickFilters.label": {
+        label: "Подпись"
+      },
+      "gantt.quickFilters.options": {
+        label: "Варианты"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "Подстраивать под отобранные задачи",
+        helpText: "После фильтрации подогнать даты под оставшиеся задачи. Включено, пока вы не выключите."
+      },
+      "gantt.viewMode": {
+        label: "Единица времени",
+        helpText: "Что означает один столбец при открытии диаграммы.",
+        options: {
+          day: "День",
+          week: "Неделя",
+          month: "Месяц",
+          quarter: "Квартал",
+          year: "Год"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "Поле цвета контура",
+        helpText: "Поле, в котором хранится цвет, например red или #ff0000. Полоса получает контур этого цвета, например для просроченной задачи."
+      },
+      "gantt.lockField": {
+        label: "Поле блокировки",
+        helpText: "Поле «да/нет». Полосу со значением «Да» можно открыть, но нельзя переместить, изменить по длине или связать."
+      },
+      "gantt.objectField": {
+        label: "Поле объекта строки",
+        helpText: "Для диаграммы, где смешаны записи нескольких объектов: поле с API-именем объекта, которому принадлежит строка. Тогда при открытии строки открывается эта запись."
+      },
+      "gantt.summaryExtent": {
+        label: "Длина родительской полосы",
+        helpText: "Откуда полоса родительской задачи берёт даты. Если пусто, из подзадач. Родительская задача без собственных дат всегда берёт их из подзадач.",
+        options: {
+          children: "Из подзадач",
+          self: "Из собственных дат"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "Свёрнуто с уровня",
+        helpText: "Задачи этого уровня и ниже сначала свёрнуты. Верхний уровень равен 0. Если пусто, сначала всё развёрнуто."
+      },
+      "gantt.dependencyTypes": {
+        label: "Виды связей",
+        helpText: "Разрешить выбирать вид связи, например «начало к началу». По умолчанию включено. Выключите, если поле предшественников хранит только порядок задач."
+      },
+      "gantt.timeZone": {
+        label: "Часовой пояс",
+        helpText: "Часовой пояс диаграммы, например Asia/Shanghai. Если пусто, он такой же, как на других страницах."
+      },
+      "gantt.exportFileName": {
+        label: "Имя файла экспорта",
+        helpText: "С чего начинается имя экспортированного файла PNG или PDF. После него добавляется время."
+      },
+      "gantt.interactions": {
+        label: "Что можно менять",
+        helpText: "Что может делать на диаграмме человек, которому разрешено изменять записи. Всё включено, пока вы не выключите."
+      },
+      "gantt.interactions.move": {
+        label: "Перемещение полос",
+        helpText: "Перетаскивать полосу на другие даты."
+      },
+      "gantt.interactions.resize": {
+        label: "Изменение длины",
+        helpText: "Перетаскивать начало или конец полосы."
+      },
+      "gantt.interactions.progress": {
+        label: "Изменение выполнения",
+        helpText: "Перетаскивать отметку выполнения на полосе."
+      },
+      "gantt.interactions.link": {
+        label: "Связывание задач",
+        helpText: "Добавлять и удалять линии между задачами."
+      },
+      "gantt.timeSegments": {
+        label: "Смены",
+        helpText: "Делить каждый день на смены. Используется, когда единица времени — «День»."
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "День начинается в",
+        helpText: "Когда начинается первая смена, например 08:00. Если пусто, день начинается в полночь."
+      },
+      "gantt.timeSegments.bands": {
+        label: "Смены дня",
+        helpText: "Смены по порядку, с начала дня. Пишите время в виде 08:00."
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "Ключ"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "Подпись"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "Начало"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "Конец"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "Цвет"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "Отмечать полночь",
+        helpText: "Рисовать пунктир в полночь в смене, которая через неё переходит. Включено, пока вы не выключите."
       },
       gallery: {
-        label: "Галерея"
+        label: "Галерея",
+        helpText: "Что показывает каждая карточка и какого она размера."
+      },
+      "gallery.coverField": {
+        label: "Поле изображения",
+        helpText: "Поле изображения или вложения, из которого берётся обложка карточки."
+      },
+      "gallery.coverFit": {
+        label: "Вписывание изображения",
+        helpText: "Заполненная обложка обрезает изображение. Целое изображение рисуется маленьким рядом с заголовком, это подходит для логотипов и значков.",
+        options: {
+          cover: "Заполнить обложку",
+          contain: "Изображение целиком"
+        }
+      },
+      "gallery.cardSize": {
+        label: "Размер карточки",
+        helpText: "Какого размера карточки сначала. Каждый может изменить это для себя на панели инструментов.",
+        options: {
+          small: "Маленький",
+          medium: "Средний",
+          large: "Большой"
+        }
+      },
+      "gallery.titleField": {
+        label: "Поле заголовка",
+        helpText: "Поле, которое служит заголовком карточки. Если пусто, это название записи."
+      },
+      "gallery.visibleFields": {
+        label: "Поля карточки",
+        helpText: "Поля, которые каждая карточка показывает под заголовком."
       },
       timeline: {
-        label: "Хронология"
+        label: "Хронология",
+        helpText: "Какие поля размещают запись на временной шкале и как группируются элементы."
+      },
+      "timeline.startDateField": {
+        label: "Поле даты начала",
+        helpText: "Каждая запись стоит на временной шкале по этой дате."
+      },
+      "timeline.endDateField": {
+        label: "Поле даты окончания",
+        helpText: "Если она отличается от даты начала, элемент показывает обе даты."
+      },
+      "timeline.titleField": {
+        label: "Поле заголовка",
+        helpText: "Текст элемента."
+      },
+      "timeline.groupByField": {
+        label: "Поле группировки",
+        helpText: "Элементы с одинаковым значением стоят вместе. Если пусто, они группируются по дате, например «Сегодня» и «Эта неделя»."
+      },
+      "timeline.colorField": {
+        label: "Поле цвета",
+        helpText: "Каждый элемент получает цвет варианта, выбранного в этом поле."
       },
       chart: {
-        label: "Диаграмма"
+        label: "Диаграмма",
+        helpText: "Что рисует диаграмма. Нужны набор данных и хотя бы одна мера."
+      },
+      "chart.chartType": {
+        label: "Тип диаграммы",
+        helpText: "Как рисуются числа. Если пусто, это столбчатая диаграмма.",
+        options: {
+          bar: "Столбчатая",
+          line: "Линейная",
+          pie: "Круговая",
+          area: "С областями",
+          scatter: "Точечная"
+        }
+      },
+      "chart.dataset": {
+        label: "Набор данных",
+        helpText: "Набор данных, из которого диаграмма читает числа."
+      },
+      "chart.dimensions": {
+        label: "Измерения",
+        helpText: "По чему группируются числа; указывайте имена из набора данных."
+      },
+      "chart.values": {
+        label: "Меры",
+        helpText: "Какие числа рисовать; указывайте имена из набора данных."
       },
       userFilters: {
         label: "Пользовательские фильтры",
@@ -1692,10 +2093,6 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Цвет строк",
         helpText: "Разрешить пользователям настраивать окраску строк с панели инструментов. Логический переключатель — сами правила цвета находятся в блоке `rowColor` уровня представления. Выключено по умолчанию: окраска строк включается явно."
       },
-      "userActions.buttons": {
-        label: "Кнопки",
-        helpText: "ID пользовательских кнопок действий для панели инструментов"
-      },
       addRecord: {
         label: "Добавление записи",
         helpText: "Настройка точки входа для добавления записи"
@@ -1706,7 +2103,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "addRecord.position": {
         label: "Положение",
-        helpText: "Положение кнопки добавления записи: `top` (панель инструментов, по умолчанию), `bottom` (под списком) или `both`"
+        helpText: "Положение кнопки добавления записи: `top` (панель инструментов, по умолчанию), `bottom` (под списком) или `both`",
+        options: {
+          top: "На панели инструментов",
+          bottom: "Под списком",
+          both: "В обоих местах"
+        }
       },
       showRecordCount: {
         label: "Показывать число записей",
@@ -1745,8 +2147,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Пользователь, заблокировавший настройку представления"
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+        label: "Требуемые разрешения",
+        helpText: "Кто видит это представление: возможности, которые должны быть у человека, причём все перечисленные. Возможности дают наборы разрешений, а должность передаёт возможности своих наборов. Оставьте пустым, и представление увидят все, кто видит список. Чтобы показать его нескольким группам, выберите одну возможность и дайте её набору разрешений каждой группы. Правило соблюдает сервер: остальные не найдут представление в списке и получат отказ при прямом открытии. Это относится и к вам: укажите возможность, которой у вас нет, или ошибитесь в имени, и вы тоже перестанете видеть представление в списке."
       },
       object: {
         label: "Объект"
@@ -1892,6 +2294,14 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Внешний вид",
         helpText: "Разрешённые визуализации (таблица / канбан / календарь / …) и видимость описания"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "Показывать описание",
+        helpText: "Показывать описание над списком."
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "Разрешённые визуализации",
+        helpText: "В каких видах можно смотреть этот список. Если выбран только один, страница остаётся в нём."
+      },
       "interfaceConfig.userFilters": {
         label: "Пользовательские фильтры",
         helpText: "Панель фильтров для пользователей: Нет (без панели) / Вкладки (именованные наборы) / Раскрывающийся список (по полям). «Нет» удаляет настройку."
@@ -1900,19 +2310,82 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Действия пользователя",
         helpText: "Переключатели панели инструментов (поиск, сортировка, фильтр, высота строки)"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "Сортировка",
+        helpText: "Разрешить пользователям сортировать записи"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "Поиск",
+        helpText: "Разрешить пользователям искать записи"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "Фильтр",
+        helpText: "Разрешить пользователям фильтровать записи"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "Высота строки",
+        helpText: "Разрешить пользователям менять высоту строк."
+      },
+      "interfaceConfig.userActions.group": {
+        label: "Группа",
+        helpText: "Разрешить пользователям менять группировку списка."
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "Редактирование в строке",
+        helpText: "Разрешить тем, кто может изменять запись, править её прямо в списке."
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "Скрытие полей",
+        helpText: "Разрешить каждому скрывать и показывать столбцы для себя."
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "Цвет строк",
+        helpText: "Разрешить пользователям окрашивать строки с панели инструментов."
+      },
       "interfaceConfig.addRecord": {
         label: "Добавление записи",
         helpText: "Точка входа для добавления записи"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "Включено"
+        label: "Включено",
+        helpText: "Показывать кнопку добавления записи."
       },
       "interfaceConfig.addRecord.position": {
-        label: "Положение"
+        label: "Положение",
+        helpText: "Где находится кнопка добавления записи.",
+        options: {
+          top: "На панели инструментов",
+          bottom: "Под списком",
+          both: "В обоих местах"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "Пустое состояние",
         helpText: "Что показывает страница, когда в её списке нет строк: заголовок, сообщение, значок и одна ссылка. Заданное здесь, оно заменяет пустое состояние исходного представления."
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "Заголовок",
+        helpText: "Заголовок, который виден, когда в списке нет строк."
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "Сообщение",
+        helpText: "Строка текста под заголовком, например что делать дальше."
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "Значок",
+        helpText: "Значок над заголовком. Если пусто, показывается стандартный."
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "Ссылка",
+        helpText: "Одна ссылка под сообщением, например на страницу с инструкцией."
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "Текст ссылки",
+        helpText: "Слова, на которые нажимают."
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "Адрес",
+        helpText: "Страница или веб-адрес, который открывает ссылка."
       },
       "interfaceConfig.buttons": {
         label: "Кнопки",
@@ -1946,6 +2419,18 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       aria: {
         label: "ARIA",
         helpText: "Атрибуты доступности (метки ARIA, роли)"
+      },
+      "aria.ariaLabel": {
+        label: "Имя для программ чтения с экрана",
+        helpText: "Как программа чтения с экрана называет эту страницу."
+      },
+      "aria.ariaDescribedBy": {
+        label: "Чем описана",
+        helpText: "ID элемента страницы, текст которого описывает её подробнее."
+      },
+      "aria.role": {
+        label: "Роль",
+        helpText: "Чем программа чтения с экрана считает эту страницу, например main или region. Если не уверены, оставьте пустым."
       }
     }
   },
@@ -1969,8 +2454,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Фильтры по умолчанию и глобальные фильтры, применяемые ко всем виджетам."
       },
       access: {
-        label: "Access",
-        description: "Who can see this dashboard."
+        label: "Доступ",
+        description: "Кто может видеть этот дашборд."
       },
       advanced: {
         label: "Дополнительно",
@@ -1987,7 +2472,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Заголовок дашборда, который видят пользователи."
       },
       description: {
-        label: "Описание"
+        label: "Описание",
+        helpText: "Одно предложение о том, что показывает эта панель; выводится под её заголовком."
       },
       columns: {
         label: "Столбцы",
@@ -2100,12 +2586,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Период, с которым открывается дашборд, и могут ли пользователи выбирать свои даты."
       },
       "dateRange.field": {
-        label: "Date Field",
-        helpText: "The date field the period filters on. Leave it empty to use the creation date."
+        label: "Поле даты",
+        helpText: "Поле даты, по которому фильтрует период. Оставьте пустым, чтобы использовать дату создания."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the dashboard opens with.",
+        label: "Период по умолчанию",
+        helpText: "Период, с которым открывается дашборд.",
         options: {
           today: "Сегодня",
           yesterday: "Вчера",
@@ -2127,8 +2613,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let viewers pick their own start and end dates."
+        label: "Разрешить свой период",
+        helpText: "Позволяет зрителям самим выбирать даты начала и конца."
       },
       globalFilters: {
         label: "Глобальные фильтры",
@@ -2170,8 +2656,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Виджеты, к которым применяется фильтр (по ID виджета), когда область — «виджет»."
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
+        label: "Требуемые разрешения",
+        helpText: "Кто видит этот дашборд: возможности, которые должны быть у человека, причём все перечисленные. Возможности дают наборы разрешений, а должность передаёт возможности своих наборов. Оставьте пустым, и дашборд увидят все. Чтобы показать его нескольким группам, выберите одну возможность и дайте её набору разрешений каждой группы. Правило соблюдает сервер: остальные не найдут дашборд в списке и получат отказ при прямом открытии. Это относится и к вам: укажите возможность, которой у вас нет, или ошибитесь в имени, и вы тоже не сможете открыть этот дашборд."
       }
     }
   },
@@ -2567,6 +3053,22 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Брендинг",
         helpText: "Основной/дополнительный цвета, логотип, тема"
       },
+      "branding.primaryColor": {
+        label: "Основной цвет",
+        helpText: "Главный цвет страницы, пока открыто это приложение, в шестнадцатеричном коде, например #1D4ED8."
+      },
+      "branding.accentColor": {
+        label: "Акцентный цвет",
+        helpText: "Цвет фона выделенных элементов, пока открыто это приложение, в шестнадцатеричном коде."
+      },
+      "branding.logo": {
+        label: "Логотип",
+        helpText: "Веб-адрес логотипа. Используйте квадратное изображение не меньше 64 пикселей, по возможности SVG."
+      },
+      "branding.favicon": {
+        label: "Значок вкладки браузера",
+        helpText: "Веб-адрес значка на вкладке браузера, пока открыто это приложение."
+      },
       requiredPermissions: {
         label: "Требуемые разрешения",
         helpText: "Разрешения, необходимые для доступа к этому приложению"
@@ -2937,11 +3439,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Уникальный идентификатор в snake_case"
       },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "Имя, под которым виден этот отчёт."
       },
       description: {
         label: "Описание",
-        helpText: "One sentence on what this report shows, displayed under its name."
+        helpText: "Одно предложение о том, что показывает отчёт; выводится под его именем."
       },
       type: {
         label: "Тип",
@@ -3032,17 +3535,155 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Диаграмма",
         helpText: "Настройка диаграммы (тип, легенда, цвета)"
       },
+      "chart.type": {
+        label: "Тип диаграммы",
+        helpText: "Как рисуется диаграмма. Диаграмме нужны этот выбор, горизонтальная и вертикальная оси."
+      },
+      "chart.title": {
+        label: "Заголовок",
+        helpText: "Заголовок над диаграммой."
+      },
+      "chart.subtitle": {
+        label: "Подзаголовок",
+        helpText: "Строка поменьше под заголовком."
+      },
+      "chart.description": {
+        label: "Описание для программ чтения с экрана",
+        helpText: "Что показывает диаграмма; это читает вслух программа чтения с экрана."
+      },
+      "chart.xAxis": {
+        label: "Горизонтальная ось (группа)",
+        helpText: "Имя измерения источника данных, по которому сгруппирована диаграмма."
+      },
+      "chart.yAxis": {
+        label: "Вертикальная ось (показатель)",
+        helpText: "Имя меры источника данных, которую показывает диаграмма."
+      },
+      "chart.series": {
+        label: "Ряды",
+        helpText: "Меняет вид отдельных рядов. Каждая строка называет меру или одно значение разбивки ниже."
+      },
+      "chart.series.name": {
+        label: "Имя"
+      },
+      "chart.series.label": {
+        label: "Подпись"
+      },
+      "chart.series.type": {
+        label: "Тип диаграммы",
+        helpText: "Рисует этот ряд столбцами, линией или областью. Любой другой тип ничего не меняет."
+      },
+      "chart.series.color": {
+        label: "Цвет"
+      },
+      "chart.series.stack": {
+        label: "Группа накопления"
+      },
+      "chart.series.yAxis": {
+        label: "Сторона оси",
+        options: {
+          left: "Слева",
+          right: "Справа"
+        }
+      },
+      "chart.series.variant": {
+        label: "Роль",
+        options: {
+          primary: "Основной",
+          comparison: "Сравнение"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "Рисунок штрихов"
+      },
+      "chart.series.opacity": {
+        label: "Непрозрачность"
+      },
+      "chart.colors": {
+        label: "Цвета",
+        helpText: "Цвета диаграммы в том порядке, в каком они используются."
+      },
+      "chart.height": {
+        label: "Высота (px)",
+        helpText: "Фиксированная высота в пикселях. Если пусто, высота 280."
+      },
+      "chart.showLegend": {
+        label: "Показывать легенду",
+        helpText: "Показывать, что означает каждый цвет."
+      },
+      "chart.showDataLabels": {
+        label: "Показывать значения",
+        helpText: "Писать числа на диаграмме."
+      },
+      "chart.annotations": {
+        label: "Опорные линии и полосы",
+        helpText: "Линии или полосы поверх диаграммы, например целевое значение."
+      },
+      "chart.annotations.type": {
+        label: "Вид",
+        options: {
+          line: "Линия",
+          region: "Полоса"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "Ось",
+        options: {
+          x: "Горизонтальная",
+          y: "Вертикальная"
+        }
+      },
+      "chart.annotations.value": {
+        label: "Значение"
+      },
+      "chart.annotations.endValue": {
+        label: "Конечное значение"
+      },
+      "chart.annotations.color": {
+        label: "Цвет"
+      },
+      "chart.annotations.label": {
+        label: "Подпись"
+      },
+      "chart.annotations.style": {
+        label: "Стиль линии",
+        options: {
+          solid: "Сплошная",
+          dashed: "Штриховая",
+          dotted: "Точечная"
+        }
+      },
+      "chart.interaction": {
+        label: "Взаимодействие",
+        helpText: "Что пользователи могут делать на диаграмме."
+      },
+      "chart.interaction.tooltips": {
+        label: "Подробности при наведении",
+        helpText: "Показывать числа под указателем."
+      },
+      "chart.interaction.brush": {
+        label: "Выбор диапазона",
+        helpText: "Показывать под диаграммой ползунок, который увеличивает её часть."
+      },
+      "chart.seriesBy": {
+        label: "Разбить по",
+        helpText: "Имя второго измерения; диаграмма рисует по одному ряду для каждого его значения. Оно должно отличаться от горизонтальной оси. Круговая, кольцевая, воронка, древовидная карта и диаграмма Санкей его не принимают."
+      },
+      "chart.showEmptyGroups": {
+        label: "Показывать пустые группы",
+        helpText: "Показывать и те варианты горизонтальной оси, у которых нет записей. Работает на столбчатых, горизонтальных столбчатых, линейных, лепестковых и комбинированных диаграммах и диаграммах с областями."
+      },
       dateRange: {
         label: "Диапазон дат",
         helpText: "Период по умолчанию и переключатель произвольного диапазона. Измерение должно быть измерением даты набора данных; оставьте пустым, если такое измерение в наборе ровно одно."
       },
       "dateRange.dimension": {
-        label: "Date Field",
-        helpText: "The date grouping of the data source the period applies to. Leave it empty when the data source has only one."
+        label: "Поле даты",
+        helpText: "Группировка источника данных по дате, к которой применяется период. Оставьте пустым, если в источнике данных она одна."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the report opens with.",
+        label: "Период по умолчанию",
+        helpText: "Период, с которым открывается отчёт.",
         options: {
           today: "Сегодня",
           yesterday: "Вчера",
@@ -3064,24 +3705,24 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let people pick their own start and end dates."
+        label: "Разрешить свой период",
+        helpText: "Позволяет людям самим выбирать даты начала и конца."
       },
       exportOptions: {
         label: "Параметры экспорта",
         helpText: "Форматы скачивания (csv, xlsx) и имя файла. Кто может скачивать, определяет разрешение на экспорт объекта набора данных."
       },
       "exportOptions.formats": {
-        label: "Formats",
-        helpText: "The download formats offered. Left unset, both csv and xlsx are offered; an empty list turns downloads off."
+        label: "Форматы",
+        helpText: "Предлагаемые форматы скачивания. Не задано: csv и xlsx; пустой список отключает скачивание."
       },
       "exportOptions.includeHeaders": {
-        label: "Include Headers",
-        helpText: "Put the column names in the first row of the downloaded file."
+        label: "Включать заголовки",
+        helpText: "Записывать имена столбцов в первую строку скачанного файла."
       },
       "exportOptions.fileNamePrefix": {
-        label: "File Name",
-        helpText: "The start of the downloaded file’s name, used instead of the report name."
+        label: "Имя файла",
+        helpText: "Начало имени скачанного файла. Если оставить пустым, файл называется по метке отчёта, а если метки нет — по его имени."
       }
     }
   },
@@ -3354,7 +3995,36 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Обработка ошибок",
-        helpText: "Что делать при сбое узла (fail, retry, continue)"
+        helpText: "Что делать при сбое узла (fail, retry, continue_on_error)"
+      },
+      "errorHandling.strategy": {
+        label: "Если шаг не удался",
+        helpText: "«Остановить» завершает запуск с ошибкой. «Повторить» запускает весь поток заново с первого шага; сбой после ожидания, согласования или экрана не повторяется. «Продолжить» помечает шаг как неудавшийся и переходит к следующему; если не удалось условие, согласование, экран или ожидание, запуск всё равно завершается.",
+        options: {
+          fail: "Остановить",
+          retry: "Повторить",
+          continue_on_error: "Продолжить"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "Число повторов",
+        helpText: "Сколько раз повторять, от 1 до 10. Заполните, если поток повторяется."
+      },
+      "errorHandling.backoffMs": {
+        label: "Первая пауза (мс)",
+        helpText: "Пауза перед первым повтором в миллисекундах."
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "Множитель паузы",
+        helpText: "Каждая следующая пауза равна предыдущей, умноженной на это число. При 1 все паузы одинаковы."
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "Самая долгая пауза (мс)",
+        helpText: "Пауза между двумя повторами не превышает этого значения в миллисекундах."
+      },
+      "errorHandling.jitter": {
+        label: "Менять паузу",
+        helpText: "Сокращает каждое ожидание на случайную величину, чтобы запуски, упавшие вместе, не повторялись все в один момент."
       },
       successMessage: {
         label: "Сообщение об успехе",
@@ -3537,15 +4207,24 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "Перевод",
+    sections: {
+      basics: {
+        label: "Основное",
+        description: "Как называется этот перевод и на каком он языке. Тексты для перевода добавляются после сохранения."
+      }
+    },
     fields: {
-      name: {
-        label: "Имя"
-      },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "Имя в списках, например «Приложение продаж, японский»."
+      },
+      name: {
+        label: "Имя",
+        helpText: "Уникальный идентификатор в snake_case, например sales_ja_jp. После создания его нельзя изменить."
       },
       locale: {
-        label: "Язык"
+        label: "Язык",
+        helpText: "Код языка перевода, например zh-CN или ja-JP."
       }
     }
   },
@@ -3570,7 +4249,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Переменные",
-        description: "Объявленные переменные. Показываются как подсказки в App Studio и проверяются sendTemplate(), если обязательны."
+        description: "Значения, которые нужны этому шаблону. Пока нет обязательного значения, отправка отклоняется."
       },
       delivery_overrides: {
         label: "Переопределения доставки",
@@ -3586,31 +4265,69 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case с точками (например, auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "Имя в списках."
       },
       locale: {
         label: "Язык",
         helpText: "Тег BCP-47 — например, en-US, zh-CN"
       },
       description: {
-        label: "Описание"
+        label: "Описание",
+        helpText: "Для чего это письмо. Получатели этого не видят."
       },
       subject: {
-        label: "Тема"
+        label: "Тема",
+        helpText: "Одна строка. Напишите {{user.name}} там, где должно быть значение, или {{amount | currency:EUR}}, чтобы задать формат."
       },
       bodyHtml: {
-        label: "Текст в HTML"
+        label: "Текст в HTML",
+        helpText: "Напишите {{user.name}} там, где должно быть значение, или {{amount | currency:EUR}}, чтобы задать формат."
       },
       bodyText: {
-        label: "Обычный текст"
+        label: "Обычный текст",
+        helpText: "Для почтовых программ, которые не показывают HTML. Пусто: создаётся из поля «Текст в HTML»."
       },
       variables: {
         label: "Переменные",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Одна строка на каждое значение в фигурных скобках, например {{user.name}}."
+      },
+      "variables.name": {
+        label: "Имя",
+        helpText: "Так же, как в фигурных скобках, например user.name."
+      },
+      "variables.type": {
+        label: "Тип",
+        helpText: "Вид значения. Пусто: текст.",
+        options: {
+          string: "Текст",
+          number: "Число",
+          boolean: "Да или нет",
+          date: "Дата",
+          url: "Веб-адрес",
+          user: "Пользователь",
+          record: "Запись"
+        }
+      },
+      "variables.required": {
+        label: "Обязательно",
+        helpText: "Отклонять отправку, пока этого значения нет."
+      },
+      "variables.description": {
+        label: "Описание",
+        helpText: "Заметка для тех, кто редактирует этот шаблон."
       },
       fromOverride: {
         label: "Переопределение отправителя",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Отправляет это письмо с другого адреса. Пусто: обычный отправитель."
+      },
+      "fromOverride.name": {
+        label: "Имя отправителя",
+        helpText: "Имя, которое показывается рядом с адресом."
+      },
+      "fromOverride.address": {
+        label: "Адрес почты",
+        helpText: "Адрес, с которого отправляется письмо."
       },
       replyTo: {
         label: "Адрес для ответа",
@@ -3618,7 +4335,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Активен",
-        helpText: "Если флажок снят, sendTemplate() возвращает TEMPLATE_INACTIVE."
+        helpText: "Если выключено, отправка по этому шаблону отклоняется."
       }
     }
   },
@@ -3746,7 +4463,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Страницы в этом порядке",
-        helpText: "Имена страниц в порядке показа. Если список заполнен, имена выше не используются."
+        helpText: "Имена страниц в порядке показа. Если список заполнен, имена выше не используются. Если его очистить, они используются снова."
       },
       "groups.order": {
         label: "Порядок",
@@ -3809,7 +4526,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       objects: {
         label: "Объекты",
-        helpText: "{ \"account\": { allowRead: true, allowEdit: true, ... } }"
+        helpText: "Создание, чтение, изменение и удаление по объектам, например { \"account\": { allowRead: true, allowEdit: true, ... } }"
       },
       fields: {
         label: "Поля",
@@ -3836,13 +4553,15 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "Имя",
-        helpText: "snake_case"
+        helpText: "Уникальный идентификатор в snake_case, например sales_manager."
       },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "Имя, которое видят люди, например «Менеджер по продажам»."
       },
       description: {
-        label: "Описание"
+        label: "Описание",
+        helpText: "Для чего нужна эта должность."
       },
       permissionSets: {
         label: "Наборы разрешений",
@@ -3850,7 +4569,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "Делегируемая",
-        helpText: "Обладатели могут сами делегировать эту должность на ограниченное время и с указанием причины. По умолчанию false — делегирование доступно только администраторам."
+        helpText: "Обладатели могут сами делегировать эту должность на ограниченное время и с указанием причины. Если выключено, это могут только администраторы."
       }
     }
   },
@@ -3971,8 +4690,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Персона агента (например, \"Специалист поддержки клиентов\")"
       },
       description: {
-        label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        label: "Описание",
+        helpText: "Что делает этот агент: для администраторов, которые его выбирают, проверяют или отключают"
       },
       avatar: {
         label: "Аватар",
@@ -3991,17 +4710,94 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Модель",
         helpText: "Настройка модели ИИ (имя модели, температура и т. д.)"
       },
+      "model.model": {
+        label: "Модель",
+        helpText: "Модель ИИ, которую использует этот агент. Если пусто, берётся модель этой среды по умолчанию."
+      },
+      "model.temperature": {
+        label: "Температура",
+        helpText: "Насколько разнообразны ответы, от 0 до 2. Чем ниже, тем стабильнее, чем выше, тем свободнее. Если пусто, 0,7."
+      },
+      "model.maxTokens": {
+        label: "Самый длинный ответ (токены)",
+        helpText: "Самый длинный ответ, который может написать модель, в токенах."
+      },
+      "model.topP": {
+        label: "Значение Top P",
+        helpText: "Другой способ задать разнообразие ответов: больше 0 и не больше 1. Задавайте либо его, либо температуру; некоторые модели не принимают ни то, ни другое."
+      },
       planning: {
         label: "Планирование",
         helpText: "Настройка автономного рассуждения: предохранитель от бесконечного цикла, считаемый в вызовах модели (один вызов модели плюс его пакет инструментов), после которого агент останавливается (1–1000, по умолчанию 10)."
+      },
+      "planning.maxIterations": {
+        label: "Предел шагов",
+        helpText: "Сколько раз один запуск может вызвать модель, прежде чем остановится, от 1 до 1000. Если пусто, 10."
       },
       memory: {
         label: "Память",
         helpText: "Долговременная память: сжатые заметки по каждому пользователю, извлекаемые перед каждым разговором и записываемые рефлексией каждые reflectionInterval выполненных взаимодействий. При включённой долговременной памяти maxEntries и reflectionInterval обязательны. Применяется облачной средой выполнения ИИ."
       },
+      "memory.longTerm": {
+        label: "Долговременная память",
+        helpText: "Заметки, которые хранятся для каждого человека и вспоминаются в начале разговора."
+      },
+      "memory.longTerm.enabled": {
+        label: "Включено",
+        helpText: "Хранить заметки от одного разговора до другого. Если включено, заполните два числа ниже."
+      },
+      "memory.longTerm.maxEntries": {
+        label: "Сколько хранить заметок",
+        helpText: "Сколько заметок хранится для каждого человека. Первыми удаляются самые старые."
+      },
+      "memory.reflectionInterval": {
+        label: "Ответов между заметками",
+        helpText: "Новая заметка пишется каждый раз, когда агент дал столько ответов. Если долговременная память выключена, оставьте пустым."
+      },
       structuredOutput: {
         label: "Структурированный вывод",
         helpText: "Контракт вывода для итогового ответа агента: формат JSON, JSON Schema, по которой он проверяется, повторы, резервный формат и шаги преобразования. Применяется облачной средой выполнения ИИ."
+      },
+      "structuredOutput.format": {
+        label: "Формат",
+        helpText: "Каким должен быть итоговый ответ. Заполните, если задаёте здесь что-то ещё.",
+        options: {
+          json_object: "Объект JSON",
+          json_schema: "JSON по схеме"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "Схема JSON",
+        helpText: "Структура, которую должен иметь ответ, в формате JSON Schema."
+      },
+      "structuredOutput.strict": {
+        label: "Строго",
+        helpText: "Ответ должен точно соответствовать схеме."
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "Повторять, если проверка не пройдена",
+        helpText: "Снова спрашивать модель, когда её ответ не проходит проверку."
+      },
+      "structuredOutput.maxRetries": {
+        label: "Число повторов",
+        helpText: "Сколько раз снова спрашивать модель. Если пусто, 3."
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "Запасной формат",
+        helpText: "Когда повторы исчерпаны, последний ответ проверяется по этому формату.",
+        options: {
+          json_object: "Объект JSON",
+          json_schema: "JSON по схеме"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "Обработка ответа",
+        helpText: "Что делается с ответом до его использования.",
+        options: {
+          trim: "Убрать пробелы по краям",
+          parse_json: "Прочитать как JSON",
+          validate: "Проверить по схеме"
+        }
       },
       skills: {
         label: "Навыки",
@@ -4056,8 +4852,17 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Меры защиты",
         helpText: "Правила безопасности и политики содержимого"
       },
-      "model.model": {
-        label: "Модель"
+      "guardrails.maxTokensPerInvocation": {
+        label: "Предел токенов",
+        helpText: "Сколько токенов может потратить один ход. По достижении предела ход останавливается."
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "Предел времени (секунды)",
+        helpText: "Сколько может длиться один ход, в секундах."
+      },
+      "guardrails.blockedTopics": {
+        label: "Запрещённые инструменты и действия",
+        helpText: "Что агенту нельзя использовать. Введите точное имя инструмента, категорию инструментов или action_ и вид действия."
       }
     }
   },
@@ -4195,42 +5000,42 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "Пакет контекста ИИ",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The pack's identity and the object whose records it reads."
+        label: "Основное",
+        description: "Сведения о пакете и объект, записи которого он читает."
       },
       material: {
-        label: "Material",
-        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+        label: "Содержание",
+        description: "Что из записи передаётся модели. Каждый список выбора предлагает поля корневого объекта или объекта связанного списка."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+        label: "Имя",
+        helpText: "Уникальный идентификатор (snake_case). По нему на пакет ссылаются ключ context навыка и инструмент get_record_context."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+        label: "Метка",
+        helpText: "Отображаемое имя, оно же заголовок ответа инструмента. У пакета нет описания: напишите его назначение здесь."
       },
       object: {
-        label: "Root object",
-        helpText: "The root object: the pack reads one record of it."
+        label: "Корневой объект",
+        helpText: "Корневой объект: пакет читает одну его запись."
       },
       fields: {
-        label: "Fields",
-        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+        label: "Поля",
+        helpText: "Поля корневого объекта, которые передаются модели, по порядку (не более 30). Для поля поиска в ответе даётся имя записи, на которую оно указывает."
       },
       related: {
-        label: "Related lists",
-        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+        label: "Связанные списки",
+        helpText: "Дочерние списки, указывающие на запись, глубиной в один уровень (не более 3). Для каждого списка задаются дочерний объект, ссылочное поле, указывающее на корень, и столбцы, читаемые в каждой строке (не более 10); без столбцов читается только имя строки."
       },
       body: {
-        label: "Body",
-        helpText: "The one long-text field read as the record's body."
+        label: "Основной текст",
+        helpText: "Одно поле длинного текста, которое читается как основной текст записи."
       },
       "body.field": {
-        label: "Body field",
-        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+        label: "Поле основного текста",
+        helpText: "Поле длинного текста корневого объекта (textarea, markdown, html, richtext). О любом другом поле сообщается при сохранении пакета, и тогда основного текста в пакете нет."
       }
     }
   },
@@ -4238,69 +5043,69 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "Источник знаний",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The source's identity, whether agents may search it, and the store that holds its index."
+        label: "Основное",
+        description: "Сведения об источнике, могут ли агенты искать в нём, и хранилище с его индексом."
       },
       records: {
-        label: "Records",
-        description: "Which records of which object are indexed, and which of their fields. Each field picker offers the fields of the object chosen here."
+        label: "Записи",
+        description: "Какие записи какого объекта индексируются и какие их поля. Каждый список выбора предлагает поля выбранного здесь объекта."
       },
       refresh: {
-        label: "Refresh",
-        description: "How the index follows the records."
+        label: "Обновление",
+        description: "Как индекс следует за записями."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). search_knowledge lists the source by it, and its sourceIds argument names the source by it."
+        label: "Имя",
+        helpText: "Уникальный идентификатор (snake_case). Под ним search_knowledge перечисляет источник, и его же указывает аргумент sourceIds."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, shown in the sources list of a search_knowledge answer."
+        label: "Метка",
+        helpText: "Отображаемое имя в списке источников ответа search_knowledge."
       },
       description: {
-        label: "Description",
-        helpText: "What the source holds, shown beside its name in the sources list of a search_knowledge answer."
+        label: "Описание",
+        helpText: "Что содержит источник; показывается рядом с именем в списке источников ответа search_knowledge."
       },
       aiExposed: {
-        label: "Searchable by AI agents",
-        helpText: "Whether search_knowledge may search this source for AI agents. On by default."
+        label: "Доступен для поиска ИИ-агентам",
+        helpText: "Может ли search_knowledge искать в этом источнике для ИИ-агентов. По умолчанию включено."
       },
       adapter: {
-        label: "Store",
-        helpText: "The store that holds the index, by its adapter id (pgvector, turso, memory). Leave it blank for the deployment's store: pgvector on PostgreSQL, turso otherwise, else the only store mounted. A store this deployment does not mount is refused at save. The memory store keeps nothing across a restart, so every boot builds its index again and sends the whole source to the embedding provider."
+        label: "Хранилище",
+        helpText: "Хранилище индекса по идентификатору адаптера (pgvector, turso, memory). Оставьте пустым, чтобы использовать хранилище развёртывания: pgvector на PostgreSQL, иначе turso, иначе единственное подключённое. Хранилище, не подключённое в этом развёртывании, отклоняется при сохранении. Хранилище memory ничего не сохраняет после перезапуска: при каждом запуске индекс строится заново, и весь источник снова отправляется поставщику эмбеддингов."
       },
       source: {
-        label: "Source",
-        helpText: "What the source indexes: the records of one object."
+        label: "Источник",
+        helpText: "Что индексирует источник: записи одного объекта."
       },
       "source.kind": {
-        label: "Kind",
-        helpText: "What the source indexes. A source indexes the records of one object.",
+        label: "Вид",
+        helpText: "Что индексирует источник. Один источник индексирует записи одного объекта.",
         options: {
           object: "Записи объекта"
         }
       },
       "source.object": {
-        label: "Object",
-        helpText: "The object whose records are indexed. Each matching record becomes one document."
+        label: "Объект",
+        helpText: "Объект, записи которого индексируются. Каждая подходящая запись становится одним документом."
       },
       "source.content": {
-        label: "Content fields",
-        helpText: "The fields whose text is indexed, in order. Each field is named: there is no wildcard. Embedding is egress, and a build costs money: the first build reads every record the filter matches and sends the text of each listed field to your embedding provider, which bills for it, and that text is kept in an index outside the record store. A rebuild after you change the embedding model or the split sends all of it again. A field added to the object later is not indexed until you add it here. Credential and internal fields are never indexed, even when listed."
+        label: "Поля содержимого",
+        helpText: "Поля, текст которых индексируется, по порядку. Каждое поле указывается по имени: подстановочных знаков нет. Эмбеддинг отправляет данные наружу, а построение индекса стоит денег: первое построение читает каждую запись, подходящую под фильтр, и отправляет текст каждого указанного поля вашему поставщику эмбеддингов, который берёт за это плату, и этот текст хранится в индексе вне хранилища записей. Перестроение после смены модели эмбеддингов или разбиения отправляет всё заново. Поле, добавленное в объект позже, не индексируется, пока вы не добавите его сюда. Поля с учётными данными и внутренние поля не индексируются никогда, даже если указаны."
       },
       "source.metadataFields": {
-        label: "Filter fields",
-        helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+        label: "Поля фильтра",
+        helpText: "Поля, которые хранятся рядом с каждым фрагментом, чтобы поиск мог фильтровать по ним (например, статус или ответственный). Каждое должно быть полем, по которому вам разрешён запрос."
       },
       "source.documentBy": {
-        label: "Document unit",
-        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+        label: "Единица документа",
+        helpText: "Необязательно. Поле, связывающее каждую запись с родительской, частью которой она является (пункт с его политикой): поле поиска или master-detail с одним значением, которое есть и в «Полях фильтра». Тогда поиск по записям даёт один результат на родителя, а не на каждую запись; запись без родителя — отдельный результат. Эта настройка ничего не перестраивает, а добавление поля в «Поля фильтра» перестраивает."
       },
       "source.affinity": {
-        label: "Order for the asker",
-        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        label: "Порядок для спрашивающего",
+        helpText: "Необязательно. Записи, которые поднимают в ответе результаты, связанные со спрашивающим. Например, [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] ставит сначала его собственное подразделение, затем вышестоящие, затем остальные, а [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] позволяет его результату обойти до 3 других (от 1 до 20). Каждое поле должно быть в «Полях фильтра» и указывать на пользователей (caller user) или бизнес-подразделения (caller business_unit); nearest может быть только один. Ничего не отбрасывается и не оценивается иначе, и эта настройка ничего не перестраивает."
       },
       "source.retrieval": {
         label: "Поиск",
@@ -4316,28 +5121,28 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.expand": {
-        label: "Bring with a hit",
-        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+        label: "Добавлять к результату",
+        helpText: "Что результат приносит с собой, чтобы ответ не обрывался посреди фрагмента. Оставьте пустым, чтобы не добавлять ничего. Эта настройка ничего не перестраивает."
       },
       "source.expand.window": {
-        label: "Neighbouring passages",
-        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+        label: "Соседние фрагменты",
+        helpText: "Необязательно. Сколько фрагментов с каждой стороны от найденного, в том же документе, результат приносит с собой (от 1 до 9). Они не входят в число результатов, и фрагмент, который уже есть в ответе, не добавляется дважды. Недоступно при разбиении «Целиком», где документ — один фрагмент."
       },
       "source.expand.follow": {
-        label: "Related records",
-        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
+        label: "Связанные записи",
+        helpText: "Необязательно. Поля поиска или master-detail, которые есть и в «Полях фильтра»: результат приносит запись, на которую указывает каждое из них, — её объект, идентификатор и отображаемое имя, прочитанные с правами спрашивающего. Запись, которую ему нельзя читать, не добавляется. Поле поиска с несколькими значениями приносит первые 10 записей. Только на один шаг."
       },
       "source.where": {
-        label: "Records to index",
-        helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
+        label: "Какие записи индексировать",
+        helpText: "Фильтр ObjectQL по объекту, например {\"status\": {\"$ne\": \"done\"}}. Индексируются только подходящие записи. Пусто: все записи."
       },
       "source.split": {
-        label: "Passages",
-        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+        label: "Фрагменты",
+        helpText: "Как каждый документ делится на фрагменты. Оставьте всю группу пустой для рекурсивного разбиения с размером блока со страницы настроек (800 символов, если его не меняли). Чтобы задать длину фрагмента, выберите и способ: длина без способа отклоняется при сохранении."
       },
       "source.split.strategy": {
-        label: "Strategy",
-        helpText: "Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.",
+        label: "Способ",
+        helpText: "Целиком: один фрагмент на документ. Рекурсивно: разрезать по пустым строкам, затем по переводам строк, затем по концам предложений. Markdown: один фрагмент на заголовок вместе с путём заголовков.",
         options: {
           whole: "Документ целиком",
           recursive: "Рекурсивно",
@@ -4345,20 +5150,20 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.split.maxChars": {
-        label: "Longest passage",
-        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+        label: "Самый длинный фрагмент",
+        helpText: "В символах. Требует способа. Важнее размера блока со страницы настроек; предел ввода модели эмбеддингов может его уменьшить. Не действует при разбиении «Целиком»."
       },
       "source.split.minChars": {
-        label: "Shortest passage",
-        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        label: "Самый короткий фрагмент",
+        helpText: "В символах. Требует способа. Соседние куски короче этого объединяются до этой длины (по умолчанию 200). Только для рекурсивного разбиения и Markdown; в Markdown раздел, который помещается, становится одним фрагментом, поэтому объединяются только куски раздела, который не помещается."
       },
       refresh: {
-        label: "Refresh",
-        helpText: "How the index is kept in step with the records."
+        label: "Обновление",
+        helpText: "Как индекс поддерживается в соответствии с записями."
       },
       "refresh.onRecordChange": {
-        label: "Sync on record changes",
-        helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+        label: "Синхронизировать при изменении записей",
+        helpText: "Поддерживать индекс, когда записи создаются, меняются и удаляются (по умолчанию включено). Выключено: индекс ведёт внешний индексатор, а платформа его не синхронизирует и не строит."
       }
     }
   },
@@ -4479,7 +5284,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "Имя секрета",
-        helpText: "Имя, под которым сохранён токен, ключ или пароль, но не сам секрет. Значение задаётся в настройках, в разделе «Учётные данные коннекторов», или в переменной окружения с этим именем."
+        helpText: "Имя, под которым сохранён токен, ключ или пароль, но не сам секрет. Значение задаётся в приложении «Настройка», в разделе «Учётные данные коннекторов», или в переменной окружения с этим именем."
       },
       "auth.vendorPublicKeyRef": {
         label: "Имя открытого ключа Alipay",

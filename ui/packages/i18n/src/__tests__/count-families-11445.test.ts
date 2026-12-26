@@ -123,6 +123,11 @@ const COUNT_NEUTRAL = {
     'grid.bulk.resultNotConfirmed',
     'grid.bulk.resultRefused',
     'grid.bulk.resultPaused',
+    // objectstack#45404 — "Records changed: 3. Cells left as they were: 2.", the number after a label.
+    'grid.range.changedSome',
+    'grid.range.reasonCells',
+    'grid.range.reasonRecords',
+    'grid.range.undoneSome',
     'calendar.moreEvents',
     'calendar.unscheduled',
     'view.moreViews',
