@@ -104,6 +104,7 @@ wrong — three more responses that looked exactly like successful ones:
 | `?expand=owner_id` | expands the reference |
 | `?expand=no_such_rel` | `400 INVALID_FIELD` — no such field |
 | `?expand=title` | `400 INVALID_FIELD` — real field, but it holds no reference |
+| `expand: {"owner_id": {"object": "sys_user", "fields": ["no_such_field"]}}`, in the body of `POST /data/:object/query` | `400 INVALID_FIELD` naming `expand.owner_id.fields` — unknown or dotted; a field the caller may not read is left out |
 
 Why each one matters, since none of them changes which rows match:
 

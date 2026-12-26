@@ -147,7 +147,8 @@ list read this also covers an unreserved query parameter — `GET /data/:object`
 reads those as field filters, so one naming no field could only match zero
 records and is rejected rather than answered with an empty page — plus every
 other read axis that names a field: `select`, `expand` (a real field that holds
-no reference gets its own message), `searchFields` (a real field outside the
+no reference gets its own message, and an entry's own `fields` is judged on the
+related object), `searchFields` (a real field outside the
 searchable set gets its own message, and so does a value with the wrong shape —
 an array entry that is not a string, or a value that is itself neither a
 comma-separated string nor an array of field names), `groupBy`, and
