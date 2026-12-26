@@ -6,10 +6,14 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { ExpressionEvaluator, columnIdentity, hasDeclaredPredicate, type RestOfPage } from '@object-ui/core';
 import { FIELD_GROUP_SYSTEM_FIELDS } from '@objectstack/spec/browser-safe';
 import { deriveFieldGroupDetailEntries, type FieldGroupDetailEntry, type ObjectDefLike } from './buildDefaultPageSchema';
 
-/** What the other sections of a `record:details` block draw, as its author wrote them. */
+/**
+ * What the other sections of the page's `record:details` blocks draw on the same
+ * record, as their author wrote them.
+ */
 export interface ClaimedByOtherSections {
   /** The group keys other sections name with `{ group }`, a group hidden on this record included. */
   groups: ReadonlySet<string>;
@@ -18,10 +22,66 @@ export interface ClaimedByOtherSections {
 }
 
 /**
+ * The claims in front of a `{ group: '*' }` section: `others`, the sections
+ * beside it in its own block, and what the page's other `record:details` blocks
+ * name (objectstack#45872, `withRestOfPage` in `@object-ui/core`).
+ */
+export function claimedByOthers(others: readonly any[], onPage: RestOfPage | undefined, def: ObjectDefLike | undefined): ClaimedByOtherSections {
+  const highlights = onPage?.highlightFields ? (def as { highlightFields?: unknown } | undefined)?.highlightFields : undefined;
+  return {
+    groups: new Set<string>([
+      ...others.map((s) => s?.group).filter((g) => typeof g === 'string'),
+      ...(onPage?.groups ?? []),
+    ]),
+    fields: new Set<string>([
+      ...others
+        .flatMap((s) => (typeof s?.group !== 'string' && Array.isArray(s?.fields) ? s.fields : []))
+        .map((entry) => columnIdentity(entry))
+        .filter((n): n is string => !!n),
+      ...(onPage?.fields ?? []),
+      ...(Array.isArray(highlights) ? highlights.filter((n): n is string => typeof n === 'string') : []),
+    ]),
+  };
+}
+
+/**
+ * Does a block before this one on the page draw the rest already, for this
+ * reader and on this record? Two blocks may hold `'*'`; the first in page order
+ * (the order in which the metadata lists them, regions included) that is not
+ * hidden draws it, in a closed tab too. A block whose `visibleWhen`, or a
+ * container's, is false draws nothing, so it leaves the rest to the next. A
+ * condition that cannot be evaluated hides its block (`SchemaRenderer`), and is
+ * reported there.
+ *
+ * The limit: `scope` is the later block's. A condition that needs what only its
+ * own place gives (`data` of a container with an API binding, a tab's own row
+ * fields, the page's `record` before a block bound to another record) cannot be
+ * evaluated here, so it reads as not met and both blocks draw the rest. Where
+ * the later block stands inside a `data` of its own, that one is read, and
+ * neither may draw it.
+ */
+export function restDrawnEarlier(
+  onPage: RestOfPage | undefined,
+  hasCapabilities: (required: string[]) => boolean,
+  scope: () => Record<string, unknown>,
+): boolean {
+  if (!onPage || onPage.earlier.length === 0) return false;
+  const evaluator = new ExpressionEvaluator(scope());
+  const holds = (condition: unknown): boolean => {
+    let faulted = false;
+    const verdict = evaluator.evaluateCondition(condition as never, { onFault: () => { faulted = true; } });
+    return faulted ? !hasDeclaredPredicate(condition) : verdict;
+  };
+  return onPage.earlier.some(
+    ({ conditions, requiredPermissions }) => hasCapabilities([...requiredPermissions]) && conditions.every(holds),
+  );
+}
+
+/**
  * What the `record:details` section `{ group: '*' }` stands for
  * (objectstack#43131, `@objectstack/spec`'s `SECTION_GROUPS_REMAINDER`): every
  * declared field group no other section names, in declared order and without
- * the fields another section lists, then the fields in no group. A group left
+ * the fields another section lists (of this block or of another block of the page), then the fields in no group. A group left
  * with no field is not returned.
  *
  * The groups are {@link deriveFieldGroupDetailEntries}'s, the derivation behind

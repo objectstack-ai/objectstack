@@ -2020,6 +2020,7 @@ const en = {
     showEmptySections: 'Expand',
     hideEmptySections: 'Collapse',
     owner: 'Owner',
+    linkExisting: 'Link existing',
     relatedCardMenu: 'More for {{title}}',
     relatedCardEnlarge: 'Enlarge',
     relatedCardAllColumns: 'All columns',

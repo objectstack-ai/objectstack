@@ -84,6 +84,8 @@ export const SysJob = ObjectSchema.create({
         'Unique job identifier (snake_case), unique across the whole installation — ' +
         'the job catalogue is a property of the deployment, not of an organization',
       group: 'Identity',
+      // Drawn as `sys_job_run.job_name` is (#45905).
+      widget: 'job-ref',
     }),
 
     schedule_type: Field.select(['cron', 'interval', 'once'], {

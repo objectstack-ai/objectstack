@@ -1806,6 +1806,7 @@ const de = {
     showEmptySections: "Aufklappen",
     hideEmptySections: "Zuklappen",
     owner: "Inhaber",
+    linkExisting: "Vorhandene verknüpfen",
     relatedCardMenu: "Mehr für {{title}}",
     relatedCardEnlarge: "Vergrößern",
     relatedCardAllColumns: "Alle Spalten",

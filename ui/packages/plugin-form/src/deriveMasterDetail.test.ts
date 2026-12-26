@@ -613,6 +613,16 @@ describe('people, multi-select, tags, check and rating columns take their extras
     }
   });
 
+  it('a lookup column carries `multiple` only from a field that holds several records (objectstack#45957)', () => {
+    const child = { name: 'task_line', fields: { product: { type: 'lookup', reference: 'product' }, products: { type: 'lookup', reference: 'product', multiple: true } } };
+    for (const cols of [deriveColumns(child, { booleanLabel }), hydrateColumns([{ name: 'product' }, { name: 'products' }] as any, child, { booleanLabel })]) {
+      expect(cols[0]).not.toHaveProperty('multiple');
+      expect(cols[1]).toMatchObject({ type: 'lookup', reference: 'product', multiple: true });
+    }
+    // The column's own word is kept.
+    expect(hydrateColumns([{ name: 'products', multiple: false }] as any, child, { booleanLabel })[0].multiple).toBe(false);
+  });
+
   it('multi-select and checkboxes columns carry their options; a tags column carries none, even from a field that declares some', () => {
     for (const byName of [derived(), hydrated(['colors', 'sizes', 'labels', 'topics'])]) {
       expect(byName.colors).toMatchObject({ type: 'multiselect', options: [{ label: 'Red', value: 'red' }, { label: 'green', value: 'green' }] });

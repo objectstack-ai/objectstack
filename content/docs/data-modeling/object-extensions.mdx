@@ -170,9 +170,23 @@ the end of the tabs.
 **On a record page its author laid out**, the fields you add show only where that page asks
 for them. A section that names a group, `{ group: 'basic' }`, shows a field you placed in that
 group. A section `{ group: '*' }`, written once and alone in a `record:details` block, asks
-for the rest: every group no other section of the block names, each under its own heading,
+for the rest: every group no other section names, each under its own heading,
 then the fields in no group. So a group of yours shows under its own heading, and a field you
-did not place comes last. Sections that only list fields by name show those fields and no others.
+did not place comes last. The sections of every `record:details` block on the page that shows
+the same record count, wherever the block stands (above a list, in a tab, in a card), so on a
+page with fields above and below a list your field shows once, in the group you placed it in.
+What a block names or would draw stays its own, also where a condition hides that block or
+group and where the block's `hideFields` drops the field: no other block draws it instead. A
+block bound to another record with `dataSource` does not count. If several blocks ask for the
+rest, the first one in page order (the order in which the page's metadata lists the blocks,
+regions included) draws it, even when it stands in a tab nobody has opened; a
+block that a condition hides, or whose `requiredPermissions` the reader lacks, leaves it to the
+next one. The `visibleWhen` in front of an earlier such block, its own or a container's, is read
+where the later block stands, so write it with what both places have: `current_user`, `page`, and
+`record` on blocks of the page's record. One that needs what only its own place gives (`data` of a
+container with an API binding, a tab's own row fields, or the page's `record` before a block bound
+to another record) reads as not met there, and both blocks draw the rest; if the later block stands
+inside a `data` of its own, that one is read, and neither may draw it. Sections that only list fields by name show those fields and no others.
 
 **You place only what you bring.** A field of the target or of another package (also one
 you redeclare to relabel it), a group key the target already declares, or a list (or a

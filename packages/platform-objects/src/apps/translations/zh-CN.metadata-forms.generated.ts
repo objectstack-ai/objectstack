@@ -685,7 +685,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.list.pinned": {
         label: "按钮",
-        helpText: "显示为按钮的动作名称，按此顺序排列，最多 3 个。空列表会把所有动作移到“更多”中。"
+        helpText: "显示为按钮的动作名称，按此顺序排列，最多 3 个。这里和“更多”都留空时，按动作原来的顺序选出按钮；这里留空而“更多”里填了名称时，所有动作都在“更多”里。"
       },
       "actionLayout.list.more": {
         label: "“更多”菜单",
@@ -697,7 +697,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.record.pinned": {
         label: "按钮",
-        helpText: "显示为按钮的动作名称，按此顺序排列，最多 3 个。空列表会把所有动作移到“更多”中。"
+        helpText: "显示为按钮的动作名称，按此顺序排列，最多 3 个。这里和“更多”都留空时，按动作原来的顺序选出按钮；这里留空而“更多”里填了名称时，所有动作都在“更多”里。"
       },
       "actionLayout.record.more": {
         label: "“更多”菜单",
@@ -709,7 +709,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.selection.pinned": {
         label: "按钮",
-        helpText: "显示为按钮的动作名称，按此顺序排列，最多 3 个。空列表会把所有动作移到“更多”中。"
+        helpText: "显示为按钮的动作名称，按此顺序排列，最多 3 个。这里和“更多”都留空时，按动作原来的顺序选出按钮；这里留空而“更多”里填了名称时，所有动作都在“更多”里。"
       },
       "actionLayout.selection.more": {
         label: "“更多”菜单",
