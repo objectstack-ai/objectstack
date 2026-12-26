@@ -9,7 +9,7 @@ import { describe, it, expect, expectTypeOf, vi } from 'vitest';
 import type { OperationContext } from '@objectstack/objectql';
 import type { PermissionSet } from '@objectstack/spec/security';
 import { PermissionEvaluator } from './permission-evaluator.js';
-import { ownDeleteAdmissionFor, ownDeleteQuestionOf, type OwnDeleteAdmission, type OwnDeleteQuestionInput } from './own-delete-admission.js';
+import { deletesByConditionOf, ownDeleteAdmissionFor, ownDeleteQuestionOf, type OwnDeleteAdmission, type OwnDeleteQuestionInput } from './own-delete-admission.js';
 
 const evaluator = new PermissionEvaluator();
 const set = (objects: Record<string, Record<string, boolean>>) => [{ name: 'qa', label: 'qa', objects } as unknown as PermissionSet];
@@ -25,7 +25,7 @@ const schemas: Record<string, unknown> = {
 };
 const ask = (over: Partial<OwnDeleteQuestionInput> = {}) => ownDeleteQuestionOf(evaluator, {
   operation: 'delete', object: 'doc', id: 'd1', multi: false, cascadeIssued: false, isPrivate: false,
-  schemaOf: (name) => schemas[name], caller: { userId: 'u1', permissionSets: KEY }, ...over,
+  schemaOf: (name) => schemas[name], deletesByCondition: () => true, caller: { userId: 'u1', permissionSets: KEY }, ...over,
 });
 const denied = () => new Error('denied');
 const answer = async (question: ReturnType<typeof ask>, owner: unknown) => ownDeleteAdmissionFor(question!, async () => owner, denied);
@@ -49,10 +49,16 @@ describe('which deletes the key has a say in', () => {
     ['no owner column', { object: 'bare', caller: { userId: 'u1', permissionSets: set({ bare: { allowRead: true, allowDeleteOwn: true } }) } }],
     ['a platform object', { object: 'sys_doc', caller: { userId: 'u1', permissionSets: set({ sys_doc: { allowRead: true, allowDeleteOwn: true } }) } }],
     ['a composition without the bin', { schemaOf: (name) => (name === 'sys_recycle_bin' ? undefined : schemas[name]) }],
+    ['a store that deletes by id alone', { deletesByCondition: deletesByConditionOf({ getDriverForObject: () => ({}) }) }],
     ['an agent for a person with neither', { delegator: { userId: 'u1', permissionSets: READ } }],
     ['a person with the key, an agent with neither', { caller: { userId: 'u1', permissionSets: READ }, delegator: { userId: 'u1', permissionSets: KEY } }],
   ])('not %s', (_title, over) => {
     expect(ask(over)).toBeNull();
+  });
+
+  it('the store is asked through the driver the engine holds, and an engine that names none is left to judge itself', () => {
+    const store = deletesByConditionOf({ getDriverForObject: (name: string) => ({ deleteMany: name === 'doc' ? () => 1 : undefined }) });
+    expect([store('doc'), store('other'), deletesByConditionOf({})('doc')]).toEqual([true, false, true]);
   });
 
   it('a holder of the delete grant without the key is asked nothing of the schema', () => {

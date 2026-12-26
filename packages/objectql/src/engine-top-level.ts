@@ -4370,16 +4370,18 @@ export interface OperationContext {
    * engine trusts the field: ⛔ no other middleware may write it.
    *
    * The engine reads it three ways (`own-delete-set-judge.ts`): the record's
-   * own lines go with it, judged whole before the first row is removed; the
-   * record is removed only while `ownerId` still owns it; and where the key is
-   * the delete's `onlyBasis`, the delete is refused with `denied()` if the
+   * own lines go with it, judged whole before the first row is removed; and
+   * where the key is the delete's `onlyBasis`, the record is removed only while
+   * `ownerId` still owns it, and the delete is refused with `denied()` if the
    * recycle bin does not keep the record or the driver cannot delete by a
    * condition (`deleteMany`).
    *
-   * A record given to somebody else DURING the delete stays, and so do its
-   * lines, except on a store that neither holds the row nor rolls back, or in a
-   * cascade across two datasources: there the lines removed before the last
-   * statement are gone, as after any failure in the middle of a cascade.
+   * A record given to somebody else DURING such a delete stays, and so do its
+   * lines wherever the delete is one unit of work. Where it is not (a store that
+   * neither holds the row nor rolls back; the record, or an object that refers
+   * to it, on another datasource than the default), the lines removed before
+   * the last statement are gone, as after any failure in the middle of a
+   * cascade.
    */
   ownDeleteAdmission?: OwnDeleteAdmission;
   /**

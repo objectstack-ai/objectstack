@@ -29,6 +29,9 @@
  *  - A record the recycle bin keeps. The key comes with the way back
  *    (`allowRestoreOwnDeleted`), so a platform object, which the bin does not
  *    take, and a composition that registers no bin stay with `allowDelete`.
+ *  - A store that deletes by a condition: the owner is named in the statement
+ *    that removes the row. A driver without `deleteMany`, which is every driver
+ *    plugin on an external datasource, stays with `allowDelete`.
  *  - A record with an owner of its own. A `controlled_by_parent` detail is
  *    owned by whoever owns its master, and goes with it; an object without an
  *    `owner_id` column, or whose column the store does not hold, has nobody to
@@ -73,10 +76,23 @@ export interface OwnDeleteKeyInput {
   readonly object: string;
   /** The registered schema of an object, `undefined` where there is none. */
   readonly schemaOf: (object: string) => unknown;
+  /** Can the store of an object delete by a condition ({@link deletesByConditionOf})? */
+  readonly deletesByCondition: (object: string) => boolean;
   readonly isPrivate: boolean;
   readonly caller: OwnDeleteSide;
   /** Present on a delegated operation only. */
   readonly delegator?: OwnDeleteSide;
+}
+
+/**
+ * {@link OwnDeleteKeyInput.deletesByCondition}, read off the driver the engine
+ * holds for the object. An engine that names no driver is not judged here: it
+ * refuses such a delete itself, before it removes a row.
+ */
+export function deletesByConditionOf(ql: unknown): (object: string) => boolean {
+  const engine = ql as { getDriverForObject?(object: string): { deleteMany?: unknown } | undefined } | undefined;
+  return (object) => typeof engine?.getDriverForObject !== 'function'
+    || typeof engine.getDriverForObject(object)?.deleteMany === 'function';
 }
 
 /** What {@link ownDeleteQuestionOf} reads, all of it already resolved by the middleware. */
@@ -148,7 +164,7 @@ export function ownDeleteKeyOf(
   const sides = delegator ? [caller, delegator] : [caller];
   if (!sides.every((s) => s.grant || s.key)) return null;
   if (hasPlatformObjectPrefix(object) || !input.schemaOf(RECYCLE_BIN_OBJECT)) return null;
-  if (!recordsHaveAnOwner(input.schemaOf(object))) return null;
+  if (!recordsHaveAnOwner(input.schemaOf(object)) || !input.deletesByCondition(object)) return null;
   return { object, caller, delegator, onlyBasis: !sides.every((s) => s.grant) };
 }
 

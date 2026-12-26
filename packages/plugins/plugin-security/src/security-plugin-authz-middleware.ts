@@ -170,7 +170,7 @@ import {
   stampEmptyOwner,
   writesOwner,
 } from './owner-anchor-stamp.js';
-import { ownDeleteAdmissionFor, ownDeleteQuestionOf } from './own-delete-admission.js';
+import { deletesByConditionOf, ownDeleteAdmissionFor, ownDeleteQuestionOf } from './own-delete-admission.js';
 import { declaresAllRecords, externalGrantHolder, externalGrantPatch } from './external-owd-grant-stamp.js';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
 import {
@@ -1480,6 +1480,7 @@ export function registerAuthzMiddleware(
       multi: opCtx.options?.multi === true,
       cascadeIssued: opCtx.cascadeDelete !== undefined,
       schemaOf: (name) => (typeof ql?.getSchema === 'function' ? ql.getSchema(name) : undefined),
+      deletesByCondition: deletesByConditionOf(ql),
       isPrivate: secMeta.isPrivate,
       caller: { userId: opCtx.context?.userId, permissionSets },
       ...(delegatorSets ? { delegator: { userId: delegatorContext?.userId, permissionSets: delegatorSets } } : {}),

@@ -62,6 +62,7 @@ import type {
   TenancyPosture,
 } from '@objectstack/spec/security';
 import type { PermissionEvaluator, FieldVoteSources } from './permission-evaluator.js';
+import { deletesByConditionOf } from './own-delete-admission.js';
 import { attributeOwnDelete, explainedOwnDeleteOf, OWN_DELETE_KEY_SENTENCE, type ExplainedOwnDelete } from './explain-own-delete.js';
 import { superuserBypassBitForOperation } from './permission-evaluator.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
@@ -3593,6 +3594,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
     ? explainedOwnDeleteOf(deps.evaluator, {
       object,
       schemaOf: (name) => (typeof deps.ql?.getSchema === 'function' ? deps.ql.getSchema(name) : undefined),
+      deletesByCondition: deletesByConditionOf(deps.ql),
       isPrivate: secMeta.isPrivate,
       caller: { userId: context?.userId, permissionSets: sets },
       ...(delegatorSets ? { delegator: { userId: delegatorContextForRls?.userId, permissionSets: delegatorSets } } : {}),
