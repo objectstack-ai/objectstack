@@ -554,6 +554,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           none: "无 — 无逐条记录所有者，两个锚点都没有"
         }
       },
+      owningCompany: {
+        label: "归属公司来源",
+        helpText: "新记录的公司取自哪些相关记录，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：按顺序查看本对象的这些查找字段，取第一个已填写且其记录有公司的；都没有时取负责人的公司。不设置时，明细取主记录的公司，其他记录取负责人的公司。只在创建记录时读取一次。"
+      },
+      "owningCompany.inheritFrom": {
+        label: "查找字段",
+        helpText: "本对象的查找字段名，按查看的先后顺序排列。第一个已填写且其记录有公司的，就作为新记录的公司来源。"
+      },
       sharingModel: {
         label: "共享模型",
         helpText: "面向内部用户的组织级默认记录可见性（OWD）。自定义对象若不声明，运行时按 private 处理（ADR-0090 D1）。",
@@ -3987,15 +3995,15 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       errorHandling: {
         label: "错误处理",
-        helpText: "节点失败时的处理方式（fail / retry / continue）"
+        helpText: "节点失败时的处理方式（fail / retry / continue_on_error）"
       },
       "errorHandling.strategy": {
         label: "步骤失败时",
-        helpText: "“停止”会结束这次运行并报错；“继续”目前和“停止”效果相同。“重试”会从第一步重新运行整个流程；等待、审批或屏幕之后的失败不会重试。",
+        helpText: "“停止”会结束这次运行并报错。“重试”会从第一步重新运行整个流程；等待、审批或屏幕之后的失败不会重试。“继续”会把这一步记为失败，然后运行下一步；但如果失败的是判断、审批、屏幕或等待步骤，运行仍会结束。",
         options: {
           fail: "停止",
           retry: "重试",
-          continue: "继续"
+          continue_on_error: "继续"
         }
       },
       "errorHandling.maxRetries": {

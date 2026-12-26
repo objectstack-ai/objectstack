@@ -1121,6 +1121,7 @@ export class FlowCatalogModule {
     ): string | undefined {
         // The body lives in ./node-text-rendering.ts (#25222).
         const host: ThisParameterType<typeof renderRefusalMessage> = {
+            logger: this.logger,
             renderFlowTextSlot: (...a) => this.renderFlowTextSlot(...a),
         };
         return renderRefusalMessage.call(host, flowName, nodeId, authored, variables, context);

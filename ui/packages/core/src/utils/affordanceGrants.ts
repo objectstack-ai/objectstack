@@ -95,6 +95,13 @@
  */
 
 import {
+  hasPlatformObjectPrefix,
+  objectPermissionGrants,
+  platformProvisionsStorage,
+  SystemFieldName,
+} from '@objectstack/spec/browser-safe';
+import type { EffectiveObjectPermission } from '@objectstack/spec/security';
+import {
   resolveEffectiveCrudAffordances,
   type CrudAffordances,
   type RowCrudPredicates,
@@ -311,6 +318,8 @@ export interface AffordanceGrantPrincipal {
   can(object: string, grant: AffordanceGrant): boolean;
   /** The server's effective API operation set for an object; `undefined` leaves the policy as it is. */
   getObjectApiOperations?(object: string): readonly string[] | undefined;
+  /** The served effective object permissions (`/me/permissions` `objects`); `undefined` with no provider. */
+  readonly effectiveObjects?: Readonly<Record<string, unknown>>;
 }
 
 /** The principal surface {@link resolveFieldAffordance} reads. */
@@ -428,12 +437,124 @@ export function ownsOwnRowDoorRow(
   userId: string | null | undefined,
 ): boolean {
   const door = objectName ? OWN_ROW_DELETE_DOORS[objectName] : undefined;
-  if (!door || !row || !userId) return false;
-  const value = row[door.ownerField];
+  return !!door && ownerIs(row, door.ownerField, userId);
+}
+
+/** Whether `row`'s owner column names `userId`: the stored id, or the expanded user (`{ id }`). */
+function ownerIs(
+  row: Record<string, unknown> | null | undefined,
+  ownerField: string,
+  userId: string | null | undefined,
+): boolean {
+  if (!row || !userId) return false;
+  const value = row[ownerField];
   const owner = value !== null && typeof value === 'object'
     ? (value as { id?: unknown; _id?: unknown }).id ?? (value as { _id?: unknown })._id
     : value;
   return (typeof owner === 'string' || typeof owner === 'number') && String(owner) === userId;
+}
+
+/** The Delete of a caller who may delete only the records they own. */
+export interface OwnRowDelete {
+  /**
+   * The write it runs. `door`: the object's owner's delete door
+   * ({@link OWN_ROW_DELETE_DOORS}), whose own rule decides it, so the record's
+   * explain verdict, which answers the data door, is not asked. `data`: the
+   * data door, as any Delete, on the `allowDeleteOwn` grant (ADR-0148 D2); the
+   * record's explain verdict answers for this caller and is still asked.
+   */
+  readonly through: 'door' | 'data';
+  /** The surface's Delete, on the rows {@link owns} admits: always allowed, with the object's own row predicates. */
+  readonly verdict: AffordanceVerdict;
+  /** Whether the caller owns `row`: only such a row offers the Delete. */
+  owns(row: Record<string, unknown> | null | undefined): boolean;
+}
+
+/**
+ * The Delete `affordance`'s surface offers a caller on the rows they own, or
+ * `null` where it offers none: the caller holds the object's `delete` grant
+ * (the generic Delete stands, on every row), or has no say in their own rows
+ * either. Two things give that say:
+ *
+ *  - the object's owner's delete door ({@link resolveOwnRowDelete});
+ *  - the `allowDeleteOwn` grant (ADR-0148 D2), read as the server reads it
+ *    (`own-delete-admission.ts` in `@objectstack/plugin-security`): stated on
+ *    the object's own entry, never on `'*'`; not on a platform object, which
+ *    the recycle bin does not take; not on a detail its master controls, which
+ *    is owned with its master; and only where records carry an `owner_id`. The
+ *    object's policy and API operations still close it, as they close the
+ *    generic Delete. What this cannot see (a store that cannot delete by a
+ *    condition) the record's explain verdict answers.
+ *
+ * `relatedRowDelete` has no door of its own: a related list deletes through
+ * the data door.
+ */
+export function ownRowDeleteOf(
+  affordance: OwnRowDeleteAffordance | 'relatedRowDelete',
+  source: AffordanceSource & { userId?: string | null },
+): OwnRowDelete | null {
+  const { objectSchema, objectName, perms, userId } = source;
+  if (affordance !== 'relatedRowDelete' && resolveOwnRowDelete(affordance, source)) {
+    return { through: 'door', verdict: { allowed: true }, owns: (row) => ownsOwnRowDoorRow(objectName, row, userId) };
+  }
+  if (!deletesOwnRowsOnly(source) || !recordsHaveAnOwner(objectSchema)) return null;
+  const generic = affordance === 'relatedRowDelete' ? affordance : GENERIC_DELETE[affordance];
+  const verdict = resolveAffordance(generic, {
+    objectSchema,
+    objectName,
+    // The grant half is the key, asked above; the policy and the operations are the generic Delete's.
+    perms: { can: () => true, getObjectApiOperations: (object) => perms?.getObjectApiOperations?.(object) },
+  });
+  return verdict.allowed
+    ? { through: 'data', verdict, owns: (row) => ownerIs(row, SystemFieldName.OWNER_ID, userId) }
+    : null;
+}
+
+/**
+ * Whether the caller's whole say in deleting `objectName`'s records is
+ * `allowDeleteOwn`: no `delete` grant, and the key stated on the object. The
+ * object's definition is not read, so a surface whose definition is still
+ * loading can already hold a Delete it was handed to the caller's own rows.
+ */
+export function deletesOwnRowsOnly(
+  { objectName, perms, userId }: Pick<AffordanceSource, 'objectName' | 'perms'> & { userId?: string | null },
+): boolean {
+  if (!objectName || !perms || !userId || hasPlatformObjectPrefix(objectName)) return false;
+  if (perms.can(objectName, 'delete')) return false;
+  const entry = perms.effectiveObjects?.[objectName.toLowerCase()] ?? perms.effectiveObjects?.[objectName];
+  return objectPermissionGrants(entry as EffectiveObjectPermission | undefined, 'allowDeleteOwn');
+}
+
+/**
+ * The field a list has to fetch to tell the caller's own rows
+ * ({@link deletesOwnRowsOnly}), whether or not a column shows it. `undefined`
+ * where the caller's Delete does not turn on it, and where the platform does
+ * not know the column is stored: an external table holds an owner only when
+ * its `columnMap` names one, and a query for a column it lacks fails the list.
+ */
+export function ownRowDeleteField(
+  source: Pick<AffordanceSource, 'objectSchema' | 'objectName' | 'perms'> & { userId?: string | null },
+): string | undefined {
+  const { objectSchema } = source;
+  if (!deletesOwnRowsOnly(source) || !recordsHaveAnOwner(objectSchema)) return undefined;
+  if (platformProvisionsStorage(objectSchema)) return SystemFieldName.OWNER_ID;
+  const columnMap = (objectSchema as { external?: { columnMap?: unknown } }).external?.columnMap;
+  return columnMap !== null && typeof columnMap === 'object' && Object.values(columnMap).includes(SystemFieldName.OWNER_ID)
+    ? SystemFieldName.OWNER_ID
+    : undefined;
+}
+
+/** Whether the object's records carry an owner of their own: not a detail its master controls, and with an `owner_id` field. */
+function recordsHaveAnOwner(objectSchema: SchemaLike | null | undefined): boolean {
+  if (!objectSchema) return false;
+  const { fields, sharingModel, security } = objectSchema as {
+    fields?: unknown;
+    sharingModel?: unknown;
+    security?: { sharingModel?: unknown };
+  };
+  if ((sharingModel ?? security?.sharingModel) === 'controlled_by_parent') return false;
+  if (Array.isArray(fields)) return fields.some((field) => field?.name === SystemFieldName.OWNER_ID);
+  return fields !== null && typeof fields === 'object' && Object.prototype.hasOwnProperty.call(fields, SystemFieldName.OWNER_ID);
 }
 
 /**

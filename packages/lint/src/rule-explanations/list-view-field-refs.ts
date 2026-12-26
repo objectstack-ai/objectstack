@@ -99,8 +99,13 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'fails those views, but both read the name as a flat key of each fetched row, walking no path, so every ' +
       'card lands in one empty group, and the grid of the same grouping could not walk it either. A name with ' +
       'an empty head (`.name`) names no field and is refused alike.',
-    'Some positions warn. Sort: the server refuses a dotted `sort[].field` (`assertSortFieldsExist`, ' +
-      '`400 INVALID_SORT`) on every load of the list. Row colour: the grid reads `rowColor.field` as a flat key ' +
+    'Sort: the server orders by the object\'s own columns, so it refuses a dotted name in `sort` whatever its head ' +
+      '(`assertSortFieldsExist`, `400 INVALID_SORT`). A page block then shows an error in place of its records. A list ' +
+      'view leaves the entry out of its request, so the rows come in another order while the toolbar still names the ' +
+      'sort. Judged on every list view and, under this same id, on every ' +
+      'stored page sort: a block\'s `sort` or `dataSource.sort`, a related list\'s `parentDataSource.sort`, a list ' +
+      'page\'s `interfaceConfig.sort` and an app page\'s `record.sort`.',
+    'Some positions warn. Row colour: the grid reads `rowColor.field` as a flat key ' +
       'of the row, walking no path, so a dotted name colours no row. Name a field of the bound object itself.',
     'Only a grid draws a field of a related record. Every other layout but a gantt reads the name as a flat key of the row, ' +
       'so it warns at `kanban.columns`, `gallery.visibleFields` and `tree.fields`, where the card or the cell shows ' +
@@ -110,7 +115,7 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'as a grid: its `type` is another kind and `appearance.allowedVisualizations` does not list `grid`. Show the ' +
       'field in a grid view, offer a grid in `appearance.allowedVisualizations`, or name the whole lookup.',
     'The ways out: at a column, show the whole lookup column instead; at a filter position, ' +
-      'filter on a column of the bound object itself, or use the served form above; at a grouping level whose head is a single-valued ' +
+      'filter on a column of the bound object itself, or use the served form above; at a sort, sort by a field of the bound object; at a grouping level whose head is a single-valued ' +
       'relation, group by that relation itself, one group per related record. At any of them, denormalise ' +
       'the value onto the bound object — a stored field, written when the source changes — and name that.',
     'Not judged, because each is read client-side out of the fetched row, where a dotted path ' +

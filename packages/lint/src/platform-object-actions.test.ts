@@ -1,15 +1,17 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// Holds PLATFORM_OBJECT_ACTIONS equal to what the platform packages declare.
+// Holds PLATFORM_OBJECT_ACTIONS and PLATFORM_OBJECT_LIST_VIEWS equal to what the
+// platform packages declare.
 //
-// It reads the `actions` of every `ObjectSchema.create({ … })` in the platform
-// packages' `*.object.ts` files, as TypeScript syntax and never by importing
-// one of them. A shape it cannot read is a failure and never a shorter
-// answer: a declared name it missed would make the row-table rule warn about a
-// correct one.
+// It reads the `actions` and the `listViews` of every `ObjectSchema.create({ … })`
+// in the platform packages' `*.object.ts` files, as TypeScript syntax and never
+// by importing one of them. A shape it cannot read is a failure and never a
+// shorter answer: a declared name it missed would make the row-table rule warn
+// about a correct action, and the navigation rule refuse a correct view.
 //
-// If this fails: you added, renamed or removed an action of a platform object.
-// Bring ./platform-object-actions.ts in line with it.
+// If this fails: you added, renamed or removed an action or a list view of a
+// platform object. Bring ./platform-object-actions.ts or
+// ./platform-object-list-views.ts in line with it.
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -18,6 +20,7 @@ import { PLATFORM_OBJECTS_BY_PACKAGE } from '@objectstack/spec/system';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { PLATFORM_OBJECT_ACTIONS, platformObjectActions } from './platform-object-actions.js';
+import { PLATFORM_OBJECT_LIST_VIEWS, platformObjectListViews } from './platform-object-list-views.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '../../..');
@@ -62,8 +65,8 @@ function unreadable(node: ts.Node, what: string): never {
   const file = node.getSourceFile();
   const { line } = file.getLineAndCharacterOfPosition(node.getStart());
   throw new Error(
-    `${relative(REPO_ROOT, file.fileName)}:${line + 1}: ${what}. This test cannot tell which actions the `
-      + 'object declares; write it in a shape the test reads, or teach the test this one.',
+    `${relative(REPO_ROOT, file.fileName)}:${line + 1}: ${what}. This test cannot tell which actions or `
+      + 'list views the object declares; write it in a shape the test reads, or teach the test this one.',
   );
 }
 
@@ -113,26 +116,51 @@ function builtActionName(call: ts.CallExpression): string {
   return unreadable(call, `an action built by \`${builder}\`, which returns no plain object literal this test can find`);
 }
 
-/** Each object a file declares, with the names of its actions. */
-function declaredActions(file: ts.SourceFile): Map<string, string[]> {
+/** The names of the actions an object literal declares. */
+function actionsOf(literal: ts.ObjectLiteralExpression): string[] {
+  const actions = member(literal, 'actions');
+  if (!actions) return [];
+  if (!ts.isPropertyAssignment(actions) || !ts.isArrayLiteralExpression(actions.initializer)) {
+    return unreadable(actions, '`actions` that is no plain array');
+  }
+  return actions.initializer.elements.map((element) => {
+    if (ts.isObjectLiteralExpression(element)) return nameOf(element);
+    if (ts.isCallExpression(element)) return builtActionName(element);
+    return unreadable(element, 'an action that is neither a literal nor a builder call');
+  });
+}
+
+/**
+ * The keys of the `listViews` an object literal declares: a list view is served
+ * as `OBJECT.KEY`. A default `list` would be served under a name of its own, and
+ * no platform object declares one, so one is refused until this test reads it.
+ */
+function listViewsOf(literal: ts.ObjectLiteralExpression): string[] {
+  const list = member(literal, 'list');
+  if (list) unreadable(list, 'a default `list`');
+  const listViews = member(literal, 'listViews');
+  if (!listViews) return [];
+  if (!ts.isPropertyAssignment(listViews) || !ts.isObjectLiteralExpression(listViews.initializer)) {
+    return unreadable(listViews, '`listViews` that is no plain object');
+  }
+  return listViews.initializer.properties.map((view) => {
+    if (ts.isPropertyAssignment(view) && (ts.isIdentifier(view.name) || ts.isStringLiteral(view.name))) return view.name.text;
+    return unreadable(view, 'a list view with no literal key');
+  });
+}
+
+/** Each object a file declares, with the names `namesOf` reads out of its definition. */
+function declaredNames(
+  file: ts.SourceFile,
+  namesOf: (definition: ts.ObjectLiteralExpression) => string[],
+): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && node.expression.getText() === 'ObjectSchema.create') {
       const [definition] = node.arguments;
       if (!definition || !ts.isObjectLiteralExpression(definition)) unreadable(node, 'an object that is no plain literal');
       const literal = definition as ts.ObjectLiteralExpression;
-      const actions = member(literal, 'actions');
-      if (!actions) {
-        out.set(nameOf(literal), []);
-      } else if (ts.isPropertyAssignment(actions) && ts.isArrayLiteralExpression(actions.initializer)) {
-        out.set(nameOf(literal), actions.initializer.elements.map((element) => {
-          if (ts.isObjectLiteralExpression(element)) return nameOf(element);
-          if (ts.isCallExpression(element)) return builtActionName(element);
-          return unreadable(element, 'an action that is neither a literal nor a builder call');
-        }));
-      } else {
-        unreadable(actions, '`actions` that is no plain array');
-      }
+      out.set(nameOf(literal), namesOf(literal));
     }
     ts.forEachChild(node, visit);
   };
@@ -140,21 +168,25 @@ function declaredActions(file: ts.SourceFile): Map<string, string[]> {
   return out;
 }
 
+const PLATFORM_FILES = PLATFORM_ROOTS.flatMap((root) => objectFiles(root)).map((file) => parse(file));
+
+/** What every platform object declares, by object name. */
+const declaredByPlatform = (namesOf: (definition: ts.ObjectLiteralExpression) => string[]): Map<string, string[]> =>
+  new Map(PLATFORM_FILES.flatMap((file) => [...declaredNames(file, namesOf)]));
+
+/** The entries that declare at least one name, sorted: the shape of both lists. */
+const listed = (declared: ReadonlyMap<string, readonly string[]>): Record<string, string[]> =>
+  Object.fromEntries([...declared].filter(([, names]) => names.length > 0).map(([object, names]) => [object, [...names].sort()]));
+
 describe('PLATFORM_OBJECT_ACTIONS — conformance with what the platform packages declare', () => {
-  const declared = new Map<string, string[]>();
-  for (const file of PLATFORM_ROOTS.flatMap((root) => objectFiles(root))) {
-    for (const [object, actions] of declaredActions(parse(file))) declared.set(object, actions);
-  }
+  const declared = declaredByPlatform(actionsOf);
 
   it('reads every platform object, so an object with no entry in the list declares no action', () => {
     expect([...declared.keys()].sort()).toEqual([...PLATFORM_OBJECTS].sort());
   });
 
   it('lists exactly the actions each object declares', () => {
-    const withActions = [...declared].filter(([, actions]) => actions.length > 0);
-    expect(PLATFORM_OBJECT_ACTIONS).toEqual(
-      Object.fromEntries(withActions.map(([object, actions]) => [object, [...actions].sort()])),
-    );
+    expect(PLATFORM_OBJECT_ACTIONS).toEqual(listed(declared));
   });
 
   it('reads an action a function builds, not only a literal one', () => {
@@ -162,7 +194,7 @@ describe('PLATFORM_OBJECT_ACTIONS — conformance with what the platform package
   });
 
   it('refuses a shape it cannot read instead of passing over it', () => {
-    const read = (body: string) => declaredActions(parse(join(HERE, 'x.object.ts'), `ObjectSchema.create(${body})`));
+    const read = (body: string) => declaredNames(parse(join(HERE, 'x.object.ts'), `ObjectSchema.create(${body})`), actionsOf);
     expect(read(`{ name: 'sys_a', actions: [{ name: 'go' }] }`).get('sys_a')).toEqual(['go']);
     for (const body of [
       'definition',
@@ -172,7 +204,7 @@ describe('PLATFORM_OBJECT_ACTIONS — conformance with what the platform package
       `{ name: 'sys_a', actions: [{ name: GO }] }`,
       `{ name: 'sys_a', actions: [build()] }`,
     ]) {
-      expect(() => read(body), body).toThrow('cannot tell which actions');
+      expect(() => read(body), body).toThrow('cannot tell which actions or list views');
     }
   });
 });
@@ -185,6 +217,42 @@ describe('platformObjectActions', () => {
     // The cloud runtime's object, another package's, and a member every object inherits.
     for (const unknown of ['sys_environment', 'hr_person', 'toString']) {
       expect(platformObjectActions(unknown), unknown).toBeUndefined();
+    }
+  });
+});
+
+describe('PLATFORM_OBJECT_LIST_VIEWS — conformance with what the platform packages declare', () => {
+  const declared = declaredByPlatform(listViewsOf);
+
+  it('lists exactly the list views each object declares', () => {
+    // The first describe holds the objects read here to the platform's own list.
+    expect(PLATFORM_OBJECT_LIST_VIEWS).toEqual(listed(declared));
+  });
+
+  it('refuses a shape it cannot read instead of passing over it', () => {
+    const read = (body: string) => declaredNames(parse(join(HERE, 'x.object.ts'), `ObjectSchema.create(${body})`), listViewsOf);
+    expect(read(`{ name: 'sys_a', listViews: { mine: {}, 'all': shared } }`).get('sys_a')).toEqual(['mine', 'all']);
+    for (const body of [
+      `{ name: 'sys_a', ...shared }`,
+      `{ name: 'sys_a', list: { type: 'grid' } }`,
+      `{ name: 'sys_a', listViews: SHARED }`,
+      `{ name: 'sys_a', listViews: { ...SHARED } }`,
+      `{ name: 'sys_a', listViews: { [MINE]: {} } }`,
+      `{ name: 'sys_a', listViews: { mine } }`,
+    ]) {
+      expect(() => read(body), body).toThrow('cannot tell which actions or list views');
+    }
+  });
+});
+
+describe('platformObjectListViews', () => {
+  it('answers with the list views, with none, or with nothing known', () => {
+    expect(platformObjectListViews('sys_approval_request')).toContain('my_pending');
+    // A platform object of this repository that declares no list view.
+    expect(platformObjectListViews('sys_job')).toEqual([]);
+    // The cloud runtime's object, another package's, and a member every object inherits.
+    for (const unknown of ['sys_environment', 'hr_person', 'toString']) {
+      expect(platformObjectListViews(unknown), unknown).toBeUndefined();
     }
   });
 });

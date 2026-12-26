@@ -83,6 +83,7 @@ const en = {
         runFlow: 'Run Flow',
         failed: 'Failed',
         waitingForInput: 'Waiting for input',
+        completedWithFailures: 'completed, failed steps: {{failed}}',
         result: 'Result',
         pausedAtScreen: 'This run is paused at screen {{node}}.',
         continueRun: 'Continue run',

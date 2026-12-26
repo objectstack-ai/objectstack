@@ -37,6 +37,7 @@ import { postureEnforcesWall } from '@objectstack/spec/security';
 import { provisionSearchCompanion } from './search-companion.js';
 import { provisionSyncProvenanceIndex, syncProvenanceColumnAdditions } from './sync-provenance-index.js';
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
+import { provisionOwningCompanyColumn } from './owning-company-declaration.js';
 import { ObjectStackManifest, InstalledPackage, type InstalledPackageSource, customizationBasePackageId, type NamespaceObjectNameClash } from '@objectstack/spec/kernel';
 import { applyProtection } from '@objectstack/spec/shared';
 // [ADR-0130 D1] The ONE derivation of the key a package is installed under
@@ -555,11 +556,11 @@ export function applySystemFields(
   //
   // The `sys_*` / `managedBy` ineligibility and the per-tier table
   //
-  //   ownership        owner_id   owning_business_unit_id
-  //   undefined/user      ✅              ✅
-  //   business_unit       ❌              ✅
-  //   org                 ❌              ❌
-  //   none                ❌              ❌
+  //   ownership        owner_id   owning_business_unit_id   owning_company_id
+  //   undefined/user      ✅              ✅                      ✅
+  //   business_unit       ❌              ✅                      ❌
+  //   org                 ❌              ❌                      ❌
+  //   none                ❌              ❌                      ❌
   //
   // all live in `resolveInjectedSystemColumns` now, so the author-time linter
   // reaches the same verdict instead of guessing (#5378).
@@ -693,9 +694,9 @@ export function applySystemFields(
   // D6) ships with the enterprise scope resolver. An index on a column nothing
   // writes and nothing filters is dead weight — the same reasoning that gates
   // `organization_id`'s index on `multiTenant`.
-  if (wantOwningBusinessUnit && !schema.fields?.[OWNING_BUSINESS_UNIT_FIELD]) {
-    additions[OWNING_BUSINESS_UNIT_FIELD] = { ...OWNING_BUSINESS_UNIT_FIELD_DEF };
-  }
+  if (wantOwningBusinessUnit && !schema.fields?.[OWNING_BUSINESS_UNIT_FIELD]) additions[OWNING_BUSINESS_UNIT_FIELD] = { ...OWNING_BUSINESS_UNIT_FIELD_DEF };
+  // [ADR-0117] The company a record belongs to rides with the owner anchor.
+  if (plan.owningCompany) provisionOwningCompanyColumn(schema, additions, overrides);
 
   // [ADR-0142 D3] The ownership-queue column: the queue machine name a record
   // with no owner SITS IN, and an owned record's home queue. Text, not a lookup

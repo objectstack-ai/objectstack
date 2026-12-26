@@ -5235,6 +5235,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowRuns.try': 'Try',
   'engine.flowRuns.catch': 'Catch',
   'engine.flowRuns.status.completed': 'Completed',
+  'engine.flowRuns.status.completedWithFailures': 'Completed, failed steps: {count}',
   'engine.flowRuns.status.failed': 'Failed',
   'engine.flowRuns.status.paused': 'Paused',
   'engine.flowRuns.status.running': 'Running',
@@ -6262,6 +6263,11 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.reason.upstream': 'The service answered with an error, so the sync stopped. What was copied stays.',
   'engine.studio.sync.reason.timeEmpty': 'A record has no change time, so the sync stopped. Read all records each time instead.',
   'engine.studio.sync.reason.paging': 'The service did not move on to the next page, so the sync stopped. A developer can check how this sync pages.',
+  // objectstack#45767 — a flow saved with the former "Continue", which never took effect.
+  'engine.inspector.flow.formerContinue.notice':
+    'This flow is set to continue after a failed step, but that setting never took effect: the flow has been stopping there, and still does. Choose what it should do. If it continues, the steps after a failed one run, and they may change records or send messages.',
+  'engine.inspector.flow.formerContinue.goOn': 'Continue after a failed step',
+  'engine.inspector.flow.formerContinue.stop': 'Keep stopping',
   'engine.inspector.flow.runAs.user': 'User',
   'engine.inspector.flow.runAs.userHelp':
     'Steps run with the rights of the person who started the flow. After an approval they run with the rights of the approver, so a step that changes the record fails if the approver may only read it. If no person started the flow, for example on a schedule, steps that read or change records are refused.',

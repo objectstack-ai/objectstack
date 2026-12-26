@@ -59,7 +59,7 @@ describe('packageAddedFields (ADR-0092 D2 Amendment)', () => {
 
   it('leaves out the platform column names, which no owner declares on these tables', () => {
     const platform = [
-      'id', 'organization_id', 'tenant_id', 'owner_id', 'owning_business_unit_id', 'user_id', 'queue',
+      'id', 'organization_id', 'tenant_id', 'owner_id', 'owning_business_unit_id', 'owning_company_id', 'user_id', 'queue',
       'created_at', 'created_by', 'updated_at', 'updated_by', 'is_deleted', 'deleted_at',
     ];
     const fields = Object.fromEntries(platform.map((name) => [name, text(name)]));

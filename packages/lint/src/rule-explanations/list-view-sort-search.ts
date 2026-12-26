@@ -52,8 +52,8 @@ export const SORT_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       'load of the view answers `400 INVALID_SORT`, and the cause is an authoring typo made long ' +
       'before. `ListViewSchema.sort` types the name as a bare string, so the parse cannot see it.',
     'The name is judged on its HEAD segment, as the ingress gate judges it, so the two agree about ' +
-      'which names are unknown; a dotted name with a known head passes here and is refused at request ' +
-      'time, because `sort` reaches only the object\'s own columns.',
+      'which names are unknown; a dotted name with a known head is `list-view-field-dotted`, ' +
+      'because `sort` reaches only the object\'s own columns.',
     'Walked: an object\'s built-in `listViews`, a `defineView` aggregate\'s `list` and `listViews`, a ' +
       'flattened list overlay (a `views[]` entry with `viewKind: \'list\'`, the shape ' +
       '`PUT /api/v1/meta/view` carries) and a ViewItem record\'s `config`. A report\'s ordering, a ' +

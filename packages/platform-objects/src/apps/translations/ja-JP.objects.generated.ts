@@ -1292,7 +1292,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "種別",
-        help: "分類とレポートに使います。種別が「会社」のユニットでは、フォームに会社情報（正式名称、税務番号、登記住所、銀行口座番号、ロゴ）も入力できます。種別を変えても、組織内でのユニットの位置や対象となるメンバーは変わりません。",
+        help: "新しいレコードは種別が「会社」のユニットに属します。通常は所有者の上位で最も近い会社です。配下に会社を持つ最上位のユニットは使われません。種別が「会社」のユニットでは、フォームに会社情報（正式名称、税務番号、登記住所、銀行口座番号、ロゴ）も入力できます。その他の種別は分類とレポートのためのものです。種別によって、組織内でのユニットの位置や対象範囲は変わりません。",
         options: {
           company: "会社",
           division: "事業部",
@@ -3890,6 +3890,13 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "更新日時"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "再実行",
+        confirmText: "{{ record.name }} を今すぐ再実行しますか？前回の実行（{{ record.last_run_at | datetime }}）では、処理がすべては完了していません。再実行は現在の日時で行われ、その日の分をさかのぼって処理するものではありません。日付でレコードを順に処理するフローは、処理済みのレコードを飛ばします。それ以外のジョブは最初からやり直すため、失敗前に行った処理が重複することがあります。",
+        successMessage: "{{ result.job }} を開始しました。新しい実行はこの一覧にあります。"
+      }
     }
   },
   sys_job_run: {
@@ -3948,6 +3955,13 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           title: "ジョブの実行はありません",
           message: "まだジョブは実行されていません。"
         }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "再実行",
+        confirmText: "{{ record.job_name }} を今すぐ再実行しますか？{{ record.started_at | datetime }} の実行では、処理がすべては完了していません。再実行は現在の日時で行われ、その日の分をさかのぼって処理するものではありません。日付でレコードを順に処理するフローは、処理済みのレコードを飛ばします。それ以外のジョブは最初からやり直すため、失敗前に行った処理が重複することがあります。",
+        successMessage: "{{ result.job }} を開始しました。新しい実行はこの一覧にあります。"
       }
     }
   },

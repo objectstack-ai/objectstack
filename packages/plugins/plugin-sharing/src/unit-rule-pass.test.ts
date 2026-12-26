@@ -411,15 +411,6 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     expect(await t.rowsOf()).toHaveLength(3);
   });
 
-  const keepAnAuditTrail = async () => {
-    const text = (name: string) => ({ name, type: 'text', label: name });
-    t.one.ql.registerObject({
-      name: 'sys_audit_log', label: 'Audit', isSystem: true, systemFields: { tenant: false },
-      fields: Object.fromEntries(['action', 'user_id', 'actor', 'object_name', 'tenant_id', 'metadata'].map((name) => [name, text(name)])),
-    } as never);
-    await t.one.ql.syncObjectSchema('sys_audit_log');
-  };
-
   it('a pass that finds the rule changed writes nothing and leaves it owed', async () => {
     await boot();
     await t.unit(1);
@@ -439,7 +430,7 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.deals(300);
     await t.rule();
     await t.evaluate();
-    await keepAnAuditTrail();
+    await t.keepAnAuditTrail();
     await t.one.ql.delete('sys_sharing_rule', { where: { id: RULE }, context: { isSystem: true, userId: 'u_admin', positions: [], permissions: [] } } as never);
     const entries = await t.read('sys_audit_log');
     expect(entries).toHaveLength(1);
@@ -455,7 +446,7 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.deals(3);
     await t.rule({ access_level: 'edit' });
     await t.evaluate();
-    await keepAnAuditTrail();
+    await t.keepAnAuditTrail();
     const save = (data: Record<string, unknown>) => t.one.ql.update('sys_sharing_rule', { id: RULE, ...data }, { context: SYSTEM } as never);
     await save({ access_level: 'read' });
     const entries = await t.read('sys_audit_log');
@@ -480,7 +471,7 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.unit(1);
     const [record] = await t.deals(1);
     await t.rule();
-    await keepAnAuditTrail();
+    await t.keepAnAuditTrail();
     const people = Array.from({ length: 1500 }, (_, i) => ({
       id: `shr_p${i}`, grant_key: `p${i}`, object_name: DEAL, record_id: record, recipient_type: 'user', recipient_id: `u_${i}`,
       access_level: 'read', source: 'rule', source_id: RULE, organization_id: ORG,
@@ -592,7 +583,7 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.deals(3);
     await t.rule();
     await t.evaluate();
-    await keepAnAuditTrail();
+    await t.keepAnAuditTrail();
     const driver = t.one.driver as any;
     const real = driver.deleteMany.bind(driver);
     driver.deleteMany = async (object: string, ...rest: any[]) => {
@@ -630,7 +621,7 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.unit(1);
     const ids = await t.deals(3);
     await t.evaluate(t.one, DECLARED);
-    await keepAnAuditTrail();
+    await t.keepAnAuditTrail();
     const seen = await statements(() => t.one.ql.insert('sys_metadata_activation',
       { id: 'act_1', metadata_type: 'sharing_rule', name: DECLARED, active: false }, { context: SYSTEM } as never));
     expect(seen[0]).toBe(`deleteMany ${JSON.stringify({ source: 'rule', source_id: DECLARED })}`);

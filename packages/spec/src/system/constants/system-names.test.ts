@@ -146,6 +146,7 @@ describe('SystemFieldName', () => {
       // belongs in THIS list, not in the reserved half — that reclassification
       // is what the constant's JSDoc flip records.
       'owning_business_unit_id',
+      'owning_company_id',
     ]) {
       expect(names, injected).toContain(injected);
     }

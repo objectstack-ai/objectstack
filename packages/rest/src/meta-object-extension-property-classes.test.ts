@@ -154,7 +154,7 @@ function fieldNamesOf(item: unknown): string[] {
  */
 const PLATFORM_COLUMNS: readonly string[] = [
     'id', 'created_at', 'created_by', 'updated_at', 'updated_by',
-    'organization_id', 'owner_id', 'owning_business_unit_id', 'queue',
+    'organization_id', 'owner_id', 'owning_business_unit_id', 'owning_company_id', 'queue',
 ];
 
 function declaredFieldsOf(item: unknown): string[] {

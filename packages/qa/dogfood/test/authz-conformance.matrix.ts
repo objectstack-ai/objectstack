@@ -10,7 +10,7 @@
 // file exists and that the row ↔ proof pairing is MUTUAL (#7976 below), AND
 // ratchets completeness at ROUTE-FAMILY AND DISPATCHER-DOMAIN granularity over
 // the two route ledgers, plus a curated table of named gates and transport
-// tripwires (`discover()`: 25 probes over 20 named source files) — a new REST
+// tripwires (`discover()`: 26 probes over 21 named source files) — a new REST
 // route FAMILY or dispatcher DOMAIN is UNCLASSIFIED, a deleted named guard is
 // STALE, and either breaks CI.
 //
@@ -25,7 +25,7 @@
 // dispatcher domain files.
 //
 // The population comes from `packages/rest/src/rest-route-ledger.ts` (20
-// families) and `packages/runtime/src/route-ledger.ts` (30
+// families) and `packages/runtime/src/route-ledger.ts` (31
 // domains) because those two are enumerated from a RUNNING server and guarded
 // in both directions by their own conformance tests — so a new family or
 // domain cannot be silently absent from them, and therefore cannot be silently
@@ -76,11 +76,11 @@
 // The ledgers supply the POPULATION; the classification stays a reviewed row
 // here.
 //
-// Of the 49 ledger keys, 25 are classified by rows below (re-derived when the
+// Of the 51 ledger keys, 27 are classified by rows below (re-derived when the
 // `/ui` and `/data` domains arrived classified under ADR-0138 D2's second
 // slice, after the `forms` family and the `/notifications`, `/keys` and
 // `/share-links` domains did under its first, the `/personal-views` and
-// `/attachments` domains did, #36506, the `/print` domain did, #36840, the `/comments` domain did, #36469, the `/webhooks/redeliver` domain did, #22755, `/approvals/act` did, #22576, `/webhooks/test` did, #40711, `/work` did, #40893, and `/i18n` left the baseline,
+// `/attachments` domains did, #36506, the `/print` domain did, #36840, the `/comments` domain did, #36469, the `/webhooks/redeliver` domain did, #22755, `/approvals/act` did, #22576, `/webhooks/test` did, #40711, `/work` did, #40893, `/calendar-feeds` did, #39920, `/jobs/run-again` did, #45722, and `/i18n` left the baseline,
 // #22432); the other 24 are enumerated one by one,
 // dated, and pinned SHRINK-ONLY in `authz-ledger-population.baseline.ts`,
 // whose MAX note dates every step down from the 34 of 40 it held on the
@@ -89,7 +89,7 @@
 // 2026-08-31 those surfaces minted no key at all, so nothing about them was
 // visible in either direction.
 //
-// Each of the 25 probes DECLARES its instrument kind
+// Each of the 26 probes DECLARES its instrument kind
 // (ROUTE_ENUMERATION / GATE_PIN / TRIPWIRE — see the companion test), and a
 // non-tripwire probe that mints ZERO keys fails as a DEAD PROBE. That closes a
 // blind-spot mechanism neither UNCLASSIFIED nor STALE can reach: both are
@@ -424,6 +424,12 @@ export const AUTHZ_CONFORMANCE: AuthzPrimitive[] = [
     covers: ['dispatcher-domain:route-ledger.ts:/webhooks/redeliver'],
     note: 'The DISPATCHER domain only: on a self-hosted kernel the same path is served from the raw Hono app and never reaches the dispatcher, which is why the route-ledger row is pinned unobservable on the showcase boot. Unit- and wire-proven, not dogfood-proven: plugin-webhooks webhook-redeliver-member.test.ts drives the member on a real kernel, messaging service and outbox (every refusal the contract declares, the tenant scope, the veto, byte parity with the mount); runtime domains/webhooks-redeliver.test.ts pins the domain on the real HttpDispatcher (the request forwarded unread, POST alone claimed, 501 for an absent slot or member, the slot read per request, a signed-in non-member and a gated session stopped before the member while a member of the environment and an anonymous caller reach it); http-conformance hono-webhooks-redeliver.conformance.test.ts drives the real plugin through createHonoApp and the self-hosted mount, where a replay lands in the outbox and every refusal, anonymous first, answers the same bytes at both doors.' },
 
+  // #45722 — the door behind the "Run Again" button on a failed background job.
+  { id: 'jobs-run-again-session', summary: 'Run-a-failed-job-again door (`POST /jobs/run-again`, the Setup button on a job run and on a job) — a signed-in session holding `manage_platform_settings`; anonymous denied', state: 'enforced',
+    enforcement: 'runtime/domains/jobs.ts handleJobsRunAgainRequest — shouldDenyAnonymous as the handler\'s FIRST statement (401 UNAUTHENTICATED), then only `context.admission?.credential === \'session\'` with no `onBehalfOf` and no agent principal, then the `manage_platform_settings` capability sys_job and sys_job_run require: every other caller answers 403 PERMISSION_DENIED ahead of the body read and of the job service lookup, so nothing tells it whether a job exists or whether the service can run one again',
+    proof: 'run-failed-job-again-45722.dogfood.test.ts',
+    covers: ['jobs:domains/jobs.ts:anonymous-gate', 'dispatcher-domain:route-ledger.ts:/jobs/run-again'],
+    note: 'A job is the deployment\'s and carries no organization, so the capability is the whole rule: organization_admin does not hold it. Each refusal, and that the job service is never asked, is unit-proven in runtime/domains/jobs-run-again-45722.test.ts; the cited proof drives the door on a booted stack as an administrator, a member and an anonymous caller.' },
   // #40711 — the `/webhooks/test` dispatcher domain, the test-send door beside
   // redeliver on the same slot. Same class as `webhook-redeliver-session` and
   // the same admission body (the member shares it with redeliver); not

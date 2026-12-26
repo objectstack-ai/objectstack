@@ -554,6 +554,14 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
           none: "無 — 無逐筆記錄擁有者，兩個錨點都沒有"
         }
       },
+      owningCompany: {
+        label: "歸屬公司來源",
+        helpText: "新記錄的公司取自哪些相關記錄，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：依序查看本物件的這些查找欄位，取第一個已填寫且其記錄有公司的；都沒有時取負責人的公司。不設定時，明細取主記錄的公司，其他記錄取負責人的公司。只在建立記錄時讀取一次。"
+      },
+      "owningCompany.inheritFrom": {
+        label: "查找欄位",
+        helpText: "本物件的查找欄位名，依查看的先後順序排列。第一個已填寫且其記錄有公司的，就作為新記錄的公司來源。"
+      },
       sharingModel: {
         label: "共用模型",
         helpText: "面向內部使用者的組織級預設記錄可見性（OWD）。自訂物件若不宣告，執行時依 private 處理（ADR-0090 D1）。",
@@ -3987,15 +3995,15 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       errorHandling: {
         label: "錯誤處理",
-        helpText: "節點失敗時的處理方式（fail / retry / continue）"
+        helpText: "節點失敗時的處理方式（fail / retry / continue_on_error）"
       },
       "errorHandling.strategy": {
         label: "步驟失敗時",
-        helpText: "「停止」會結束這次執行並報錯；「繼續」目前和「停止」效果相同。「重試」會從第一步重新執行整個流程；等待、審批或螢幕之後的失敗不會重試。",
+        helpText: "「停止」會結束這次執行並報錯。「重試」會從第一步重新執行整個流程；等待、審批或螢幕之後的失敗不會重試。「繼續」會把這一步記為失敗，然後執行下一步；但如果失敗的是判斷、審批、螢幕或等待步驟，執行仍會結束。",
         options: {
           fail: "停止",
           retry: "重試",
-          continue: "繼續"
+          continue_on_error: "繼續"
         }
       },
       "errorHandling.maxRetries": {
