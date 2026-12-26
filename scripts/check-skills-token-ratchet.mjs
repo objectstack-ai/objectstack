@@ -3829,7 +3829,36 @@ export const CEILINGS = new Map([
   //   ceil(($(wc -c < skills/objectstack-ask/SKILL.md) - 27) / 4) == ceil(8158 / 4)
   // = 2040 (+167), the measured remainder only. Pinned AT the measurement, zero
   // headroom; no other row moves.
-  ['skills/objectstack-ask/SKILL.md', 2040],
+  // 2040 -> 2153, the card that gives metric queries the stored-value rule
+  // and names the `notAnOption` note of `query_dataset`, `query_records` and
+  // `aggregate_records`, together with one row of a scenario-round list: an
+  // answer taken from another place. Step 3 gains one bullet (the rule for
+  // both steps, and the note); step 4 says that a `sys_` object which
+  // records another thing answers for no app record, sends a field the question names and the object
+  // does not list to step 5, names `aggregate_records` beside the two reads
+  // that carry `withheldFields`, and forbids another field in its place;
+  // step 5 says the missing thing may be hidden. Raise path the standing
+  // ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B).
+  // PAID DOWN FIRST: step 4 said the stored-value rule for object queries
+  // only ("Read its fields before you filter: a field with `options` is
+  // filtered by the option's `value`, never its label.", -114 bytes with
+  // its leading space and line wrap); it
+  // keeps one home, the step 3 bullet, which both steps read. The missing
+  // field is sent to step 5 instead of being taught a second time. No other
+  // restatement is left outside step 2, which this card does not touch.
+  // Re-measured on the same PR before it landed, after its review asked that
+  // the missing-field sentence judge a field by what it records, not by its
+  // label: a fallback sums a field whose label is not the user's word. Net
+  // Re-measured once more after its contract review (record 8077374485): tasks
+  // and notes are answered from `sys_task`/`sys_note` unless the app lists a
+  // task or note object of its own, since an app built by the book names
+  // those two instead of declaring its own; and no other field is put "in
+  // their place", the condition the hidden-field sentence had dropped. Net
+  // +452: 8180 -> 8632 bytes, less the 20-byte stamp line:
+  //   ceil(($(wc -c < skills/objectstack-ask/SKILL.md) - 20) / 4) == ceil(8612 / 4)
+  // = 2153 (+113), the measured remainder only. Pinned AT the measurement, zero
+  // headroom; no other row moves.
+  ['skills/objectstack-ask/SKILL.md', 2153],
 
   // ── the objectstack-mcp-build skill joins the catalog — ruling #34691 S3 = A ──
   // (decision record: comment 6943107981 on #34691, "one copy of the shape
