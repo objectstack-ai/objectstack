@@ -1153,7 +1153,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             listDraft.patch({ hiddenFields: kept.length > 0 || (activeView as any)?.hiddenFields?.length ? kept : undefined });
         },
     });
-    const storableView = viewWithoutStaged(activeView, newField.stagedFields?.added, baseView);
+    const storableView = viewWithoutStaged(activeView, newField.stagedFields?.added, baseView, listDraft.draft.kanban?.groupByField);
     // objectstack#35955 — Reset and Update view while the list holds a draft,
     // at the end of the condition row (the phone draws the same slot).
     // 「Save to this view」 writes one of the reader's own views, the design
@@ -1247,14 +1247,25 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         // the type's own field list is filled as the create card fills it),
         // and its row colour is laid over the body; objectstack#36370 — so are
         // a board's changed settings.
+        const { kanban } = boardToStore();
+        let type: string = listDraft.draft.viewType ?? String((storableView as any).type ?? 'grid');
+        // objectstack#45521 — the copy's block lists the card fields, so it names
+        // the lane field too: the one the board draws when neither the view nor
+        // the draft does. Without one, a board picked on a field not saved yet
+        // is the layout stored.
+        const block = type === 'kanban' ? { ...kanbanDraftToSave(storableView, objectDef, {}), ...kanban } : kanban;
+        if (type === 'kanban' && !block?.groupByField && !(storableView as any).kanban?.groupByField
+            && newField.stagedFields?.added?.[String(listDraft.draft.kanban?.groupByField)]) {
+            type = String((storableView as any).type ?? 'grid');
+        }
         const saveAsDisplay = {
             ...(listDraft.draft.rowColor !== undefined ? { rowColor: listDraft.draft.rowColor } : {}),
-            ...boardToStore(),
+            ...(block && Object.keys(block).length > 0 ? { kanban: block } : {}),
         };
         const built = buildInPlaceViewConfig(
             objectDef.name,
             storableView,
-            { type: listDraft.draft.viewType ?? String((storableView as any).type ?? 'grid') },
+            { type },
             listStateWithoutStaged({
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView.id),

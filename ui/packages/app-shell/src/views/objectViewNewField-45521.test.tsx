@@ -179,6 +179,15 @@ describe('objectstack#45521 — where the new column goes', () => {
       type: 'kanban', kanban: { groupByField: 'grade' }, columns: ['name', 'grade'], sort: [{ field: 'name', order: 'asc' }],
       grouping: { fields: [{ field: 'grade' }] }, rowColor: { field: 'grade' }, filter: [['upgrade', '=', 1]],
     }, { grade: {} }, stored)).toStrictEqual({ ...stored, sort: [{ field: 'name', order: 'asc' }], filter: [['upgrade', '=', 1]] });
+    // The layout goes back in whatever order the body has the two, and stands when another lane field was picked since.
+    const board = { kanban: { groupByField: 'grade', lanes: ['a'], columns: ['name'] }, type: 'kanban' };
+    expect(viewWithoutStaged(board, { grade: {} }, { type: 'grid' })).toStrictEqual({ type: 'grid' });
+    expect(viewWithoutStaged(board, { grade: {} }, { type: 'grid' }, 'grade')).toStrictEqual({ type: 'grid' });
+    expect(viewWithoutStaged(board, { grade: {} }, { type: 'grid' }, 'status')).toEqual({ type: 'kanban', kanban: { groupByField: 'status', columns: ['name'] } });
+    // An any-of group that names the field goes whole.
+    const anyOf = (field: string) => ({ or: [{ field, operator: 'equals', value: true }, { field, operator: 'equals', value: false }] });
+    expect(viewWithoutStaged({ filter: [anyOf('grade'), anyOf('active')] }, { grade: {} })).toEqual({ filter: [anyOf('active')] });
+    expect(viewWithoutStaged({ filter: [anyOf('grade')] }, { grade: {} })).toEqual({});
     // Beside it, everything else the reader changed stays; a value or a direction is no field, whatever it is spelled like.
     const rest = {
       sort: [{ field: 'name', order: 'asc' }], filter: [{ field: 'status', operator: 'equals', value: 'order' }],

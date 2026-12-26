@@ -1357,7 +1357,7 @@ function GridFieldBody({
       if (!src) return;
       const { id: _i, _id: _i2, recordId: _i3, ...copy } = src as any;
       const next = [...rows];
-      const left = { ...cellsNotCopied(copy, fieldAccess, newRowValues), ...removedChoicesNotCopied(copy, allColumns) };
+      const left = { ...removedChoicesNotCopied(copy, allColumns), ...cellsNotCopied(copy, fieldAccess, newRowValues) };
       // A copy is a line the user made, so it is not an untouched one.
       const line = touched({ ...copy, ...left });
       next.splice(rowIdx + 1, 0, Object.keys(left).length > 0 ? computeRow([...allColumns, ...(offGridColumns ?? [])], line, tenantCurrency, columnCurrencies, fieldAccess) : line);

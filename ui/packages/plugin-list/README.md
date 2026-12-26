@@ -918,7 +918,7 @@ without it nothing is offered, and a phone's list never offers it.
 
 Beside it, `fieldEditing` ends the menu of a column's header with an entry that edits the
 column's field: `label` and `note` for the entry, `offers(field)` for the columns it is on,
-`onStart()` asked when it is pressed (`false` opens nothing), and `renderForm({ field, close })`,
+`onStart()` asked when it is pressed (`false` opens nothing), `closeLabel` for its close button, and `renderForm({ field, close })`,
 the host's form, opened under the header. A phone's list never offers it.
 
 ## Sorting (and why relational columns are not offered)

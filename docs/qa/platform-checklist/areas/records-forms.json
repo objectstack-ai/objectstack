@@ -8556,7 +8556,7 @@
         ]
       },
       "steps": [
-        "as the admin open a shared grid view of showcase_project, press the header of the created field; read the menu, then press 右移 and 左移",
+        "as the admin open a shared grid view of showcase_project, press the header of the created field; read the menu, then press 左移 and 右移 (it stands last, where the menu has no 右移)",
         "press 编辑字段; rename the field and one option, remove an option that records use and one that none uses, set a default; press 确定",
         "read the header, the cells, the bar and the network log; press 保存; read the body of the PUT and the cells again",
         "double-click a cell that holds the removed option; open that record's edit form, change another field and save",

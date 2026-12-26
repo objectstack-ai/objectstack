@@ -76,10 +76,14 @@ export function viewWithColumn(view: ViewBody, name: string): ViewBody {
 /** Whether `name` is a field of `staged`, those created and not saved yet. */
 const isStagedIn = (staged: object) => (name: unknown) => typeof name === 'string' && Object.prototype.hasOwnProperty.call(staged, name);
 
-/** Whether the condition `node` names such a field, a group through any of its own. */
-const conditionNames = (node: unknown, isStaged: (name: unknown) => boolean): boolean => (Array.isArray(node)
-    ? isStaged(node[0]) || ((node[0] === 'and' || node[0] === 'or') && node.slice(1).some((each) => conditionNames(each, isStaged)))
-    : isStaged(columnName(node)));
+/** Whether the condition `node` names such a field, a group (`['or', …]`, or `{ or }` as a view stores it) through any of its own. */
+const conditionNames = (node: unknown, isStaged: (name: unknown) => boolean): boolean => {
+    if (!Array.isArray(node)) {
+        const { and, or } = (node ?? {}) as { and?: unknown; or?: unknown };
+        return isStaged(columnName(node)) || [and, or].some((group) => Array.isArray(group) && group.some((each) => conditionNames(each, isStaged)));
+    }
+    return isStaged(node[0]) || ((node[0] === 'and' || node[0] === 'or') && node.slice(1).some((each) => conditionNames(each, isStaged)));
+};
 
 /**
  * A setting without what names such a field, `undefined` when nothing is left
@@ -113,18 +117,27 @@ function settingWithoutStaged(value: unknown, key: string, isStaged: (name: unkn
  * created and not saved yet. A view of the reader's own is saved apart from
  * the design mode, and a cancelled field must leave nothing in it. A shared
  * view changed under the mode can name one anywhere: where nothing else is
- * left of a part it is `stored`'s again, a layout with its block.
+ * left of a part it is `stored`'s again, a layout with its block. `lane` is
+ * the lane field the reader has picked since: a board stands on it, not on the
+ * field that is not saved.
  */
-export function viewWithoutStaged<T extends ViewBody | undefined>(view: T, staged: ObjectNewFieldsPart['added'] | undefined, stored: ViewBody = {}): T {
-    if (!view || !staged) return view;
+export function viewWithoutStaged<T extends ViewBody | undefined>(
+    given: T, staged: ObjectNewFieldsPart['added'] | undefined, stored: ViewBody = {}, lane?: unknown,
+): T {
+    if (!given || !staged) return given;
+    const isStaged = isStagedIn(staged);
+    const view: ViewBody = typeof lane === 'string' && !isStaged(lane) && isStaged(given.kanban?.groupByField)
+        ? { ...given, kanban: { ...given.kanban, groupByField: lane, lanes: undefined } }
+        : given;
     const out: ViewBody = { ...view };
     const put = (key: string, value: unknown) => {
         if (value === undefined) delete out[key];
         else out[key] = value;
     };
     for (const [key, value] of Object.entries(view)) {
-        if (value === undefined || value === stored[key]) continue;
-        const kept = settingWithoutStaged(value, key, isStagedIn(staged));
+        // The type goes back with its block below, wherever the body has the two.
+        if (value === undefined || value === stored[key] || key === 'type') continue;
+        const kept = settingWithoutStaged(value, key, isStaged);
         put(key, key === 'columns' ? kept ?? [] : kept ?? stored[key]);
         if (kept === undefined && key === view.type) put('type', stored.type);
     }

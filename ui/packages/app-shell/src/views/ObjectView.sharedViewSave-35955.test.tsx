@@ -183,7 +183,7 @@ const PACKAGES = [
   { id: CUSTOM_PACKAGE, name: 'Showcase (custom)', writable: true, namespace: 'showcase' },
 ];
 
-function mount(viewId: string, { designMode = true } = {}) {
+function mount(viewId: string, { designMode = true, shared = SHARED as object, object = {} as object | undefined } = {}) {
   const Shell = designMode ? DesignModeOn : React.Fragment;
   const dataSource = {
     find: vi.fn(async () => ({ data: [], total: 0 })),
@@ -192,7 +192,7 @@ function mount(viewId: string, { designMode = true } = {}) {
     update: vi.fn(async () => ({})),
     delete: vi.fn(async () => ({})),
     getObjectSchema: vi.fn(async () => ({ name: OBJECT, fields: {} })),
-    listViews: vi.fn(async () => [SHARED, SHIPPED]),
+    listViews: vi.fn(async () => [shared, SHIPPED]),
     updateView: vi.fn(async () => ({})),
   };
   const utils = render(
@@ -213,6 +213,7 @@ function mount(viewId: string, { designMode = true } = {}) {
                     amount: { type: 'number', label: 'Amount' },
                     status: { type: 'select', label: 'Status' },
                   },
+                  ...object,
                 }]}
                 onEdit={() => {}}
               />
@@ -551,21 +552,31 @@ describe('objectstack#36194 + objectstack#36195 — a shared view\'s save carrie
 });
 
 describe('objectstack#45521 — a copy of a shared view staged on a field that is not saved', () => {
-  it('is the layout stored, not a board without a lane, and keeps the sort beside it', async () => {
-    const { dataSource } = mount(SHARED.name);
+  const boardByStatus = { type: 'kanban', kanban: { groupByField: 'status', columns: SHARED.columns } };
+  const noLane = { fields: { name: { type: 'text', label: 'Name' }, amount: { type: 'number', label: 'Amount' } } };
+  it.each<[string, { view?: object; object?: object; staged?: object; then?: object }, object]>([
+    ['is the layout stored, not a board without a lane', { staged: { groupByField: 'stage' }, then: { lanes: ['one'] } }, { type: 'grid', kanban: SHARED.kanban }],
+    ['is the board on the saved lane field picked since', { staged: { groupByField: 'stage' }, then: { groupByField: 'status', lanes: null } }, boardByStatus],
+    ['is the board stored, without the lanes of the field that is not saved',
+      { view: { type: 'kanban' }, staged: { groupByField: 'stage' }, then: { lanes: ['one'] } }, boardByStatus],
+    ['names the lane the board draws, picked on that field and not staged', { view: { kanban: undefined }, then: { groupByField: 'stage' } }, boardByStatus],
+    ['names the lane the board draws, picked with no lane field', { view: { kanban: undefined } }, boardByStatus],
+    ['is the layout stored where the board has no other lane', { view: { kanban: undefined }, object: noLane, then: { groupByField: 'stage' } }, { type: 'grid', kanban: undefined }],
+  ])('%s, and keeps the sort beside it', async (_case, { view, object, staged, then }, expected) => {
+    const { dataSource } = mount(SHARED.name, { shared: { ...SHARED, ...view }, object });
     await waitFor(() => expect(listProps.current).not.toBeNull());
     act(() => shell.mode.stage(objectChangeKey(OBJECT), {
       label: 'Task', commit: vi.fn(), value: { objectName: OBJECT, packageId: CUSTOM_PACKAGE, newFields: { added: { stage: { type: 'select', label: 'Stage' } } } },
     }));
     await act(async () => {
       listProps.current?.onViewChange?.('kanban');
-      listProps.current?.onKanbanChange?.({ groupByField: 'stage', lanes: undefined });
+      if (staged) listProps.current?.onKanbanChange?.(staged);
       listProps.current?.onPersonalizationChange?.(['layout']);
     });
     await waitFor(() => expect(listProps.current?.onSaveView).toBeTypeOf('function'));
-    await pressSave();
+    if (staged) await pressSave();
     await sortByAmount();
-    await act(async () => listProps.current?.onKanbanChange?.({ lanes: ['one'] }));
+    if (then) await act(async () => listProps.current?.onKanbanChange?.(then));
     dataSource.create.mockResolvedValue({ id: 'p1' });
     render(<>{listProps.current?.conditionRowEnd}</>);
     fireEvent.pointerDown(screen.getByTestId('list-draft-save'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
@@ -573,7 +584,6 @@ describe('objectstack#45521 — a copy of a shared view staged on a field that i
     fireEvent.click(await screen.findByTestId('personal-view-name-submit'));
     await waitFor(() => expect(dataSource.create).toHaveBeenCalled());
     const { config } = (dataSource.create.mock.calls[0] as any[])[1];
-    expect(config).toMatchObject({ type: 'grid', sort: [{ field: 'amount', order: 'desc' }] });
-    expect(config.kanban).toEqual(SHARED.kanban);
+    expect({ type: config.type, kanban: config.kanban, sort: config.sort }).toEqual({ ...expected, sort: [{ field: 'amount', order: 'desc' }] });
   });
 });

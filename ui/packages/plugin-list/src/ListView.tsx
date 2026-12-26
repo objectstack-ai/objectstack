@@ -8372,27 +8372,29 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // record) has its lanes from the data, and the panel lists none. One removed
   // from the field is left out, unless the view lists it: hiding a lane would
   // write it as chosen.
-  const boardLaneOptions: Array<{ value: string; label: string }> = (() => {
+  const boardLaneOptions: Array<{ value: string; label: string; removed: boolean }> = (() => {
     const listed: unknown[] = Array.isArray(kanbanBlock?.lanes) ? kanbanBlock!.lanes : [];
     const raw = Array.isArray(boardLaneDef?.options) ? (boardLaneDef!.options as unknown[]) : [];
     const translated = schema.objectName && boardLaneField ? translateOptions(schema.objectName, boardLaneField, raw as any[]) : raw;
     return (translated as Array<{ value?: unknown; label?: unknown; visibleWhen?: unknown } | string>).flatMap((option) => {
       const value = typeof option === 'string' ? option : option?.value;
-      if (typeof value !== 'string' || value === '' || (typeof option === 'object' && isOptionWithdrawn(option) && !listed.includes(value))) return [];
+      const removed = typeof option === 'object' && isOptionWithdrawn(option);
+      if (typeof value !== 'string' || value === '' || (removed && !listed.includes(value))) return [];
       const label = typeof option === 'object' && typeof option?.label === 'string' && option.label ? option.label : value;
-      return [{ value, label }];
+      return [{ value, label, removed }];
     });
   })();
   const boardShownLanes: string[] = Array.isArray(kanbanBlock?.lanes) && kanbanBlock!.lanes.length > 0
     ? (kanbanBlock!.lanes as unknown[]).filter((v): v is string => typeof v === 'string')
     : boardLaneOptions.map((o) => o.value);
   // `lanes` is written only while it differs from every option in its own
-  // order: the view with no `lanes` draws exactly that.
+  // order: the view with no `lanes` draws exactly that, but for the lane of a
+  // removed option, which it has only while a card is in it.
   const writeShownLanes = writeKanban
     ? (lanes: string[]) => {
         if (lanes.length === 0) return;
         const all = boardLaneOptions.map((o) => o.value);
-        writeKanban({ lanes: lanes.length === all.length && lanes.every((v, i) => v === all[i]) ? undefined : lanes });
+        writeKanban({ lanes: lanes.length === all.length && !boardLaneOptions.some((o) => o.removed) && lanes.every((v, i) => v === all[i]) ? undefined : lanes });
       }
     : undefined;
   const boardCardFields: string[] = Array.isArray(kanbanBlock?.columns) && kanbanBlock!.columns.length > 0
