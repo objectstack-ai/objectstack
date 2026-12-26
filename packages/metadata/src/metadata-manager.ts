@@ -87,6 +87,7 @@ import type {
 } from '@objectstack/metadata-core';
 import { EndpointMatcher } from './endpoint-matcher.js';
 import { endpointPackageRegistryFor } from './package-endpoints.js';
+import { packageUninstallNoticesOf, packageWithdrawals } from './package-uninstall-withdrawal.js';
 import {
   PACKAGE_SLOTTED_STORE_TYPES,
   isPackageCaller,
@@ -809,6 +810,12 @@ export class MetadataManager implements IMetadataService {
   // name, except for a type stored per `(package, name)` (ADR-0150 D4,
   // `package-slotted-store.ts`), whose key also names the package.
   private registry = new Map<string, Map<string, unknown>>();
+  /**
+   * [#45730] The unsubscribe of the package registry's uninstall notice this
+   * manager follows ({@link followPackageUninstalls}); `undefined` until a
+   * registry offering it was found.
+   */
+  private packageUninstallUnsubscribe: (() => void) | undefined;
 
   /**
    * [#34206, ADR-0156 D2] This manager's change counter, moved by every path
@@ -1502,7 +1509,79 @@ export class MetadataManager implements IMetadataService {
     typeStore.set(key, data);
     recordStoreWrite(typeStore, key);
     this.changeRevision++;
+    // [#45730] An item of a package is withdrawn when the package is uninstalled.
+    if (indexedItemPackageId(data) !== undefined) this.followPackageUninstalls();
     return existed;
+  }
+
+  /**
+   * [#45730] Subscribe, once, to the uninstall notice of the package registry
+   * handed to this manager, so an uninstall withdraws the package's items
+   * ({@link withdrawUninstalledPackage}); `package-uninstall-withdrawal.ts` is
+   * the contract. A registry not up yet is asked again at the next write of a
+   * package's item.
+   */
+  private followPackageUninstalls(): void {
+    if (this.packageUninstallUnsubscribe !== undefined) return;
+    const notices = packageUninstallNoticesOf(endpointPackageRegistryFor(this));
+    if (notices === undefined) return;
+    this.packageUninstallUnsubscribe = notices.onPackageUninstalled((packageId) => this.withdrawUninstalledPackage(packageId));
+  }
+
+  /**
+   * [#45730] Drop every in-memory item of `packageId`, of every type, by the
+   * membership {@link unregisterPackageWithReport} judges, the environment's
+   * own rows the boot pass stamped with the package excepted. ⛔ No loader is
+   * asked to delete, and no peer is told: see `package-uninstall-withdrawal.ts`.
+   * Each item withdrawn is announced to this node's watchers as `deleted`.
+   */
+  /**
+   * [#45730] A node-local store refused {@link withdrawUninstalledPackage}'s
+   * removal: the uninstalled package's item is still served from it. Said at
+   * `warn`, per item: an in-memory copy, nothing persisted is at stake, and a
+   * restart, which does not load the uninstalled package's item, clears it.
+   */
+  private reportWithdrawalFailure(loader: string, type: string, name: string, packageId: string, error: unknown): void {
+    this.logger.warn(
+      `[Metadata] The uninstall of '${packageId}' left its ${type} '${name}' in the in-memory store '${loader}', which still serves it `
+        + 'until a restart. Restart the server to stop serving it.',
+      { error: error instanceof Error ? error.message : String(error) },
+    );
+  }
+
+  private withdrawUninstalledPackage(packageId: string): void {
+    const withdrawals = packageWithdrawals(this.registry, (type, key, data) => {
+      const slotted = PACKAGE_SLOTTED_STORE_TYPES.has(type);
+      if (!slotted && this.isStampedEnvironmentRow(data, packageId)) return false;
+      return isPackageMember(data, packageId) || (slotted && slotPackageOf(key) === packageId);
+    }, storedNameOf);
+    for (const { type, name, keys } of withdrawals) {
+      // The node-local copies first (the artifact door's `memory:` store,
+      // which `register` saved the item into), as `unregisterAt` orders it:
+      // left there, the copy keeps answering every read once the registry's
+      // entry is gone. ⛔ Never a `datasource:` loader. The memory store's
+      // delete does its work before it returns, so the copy is gone inside
+      // the registry verb too; a rejection is reported, never thrown into it.
+      const scope = PACKAGE_SLOTTED_STORE_TYPES.has(type) ? { packageId } : undefined;
+      for (const loader of this.loaders.values()) {
+        if (!isNodeLocalRemovalTarget(loader)) continue;
+        try {
+          void Promise.resolve(loader.delete!(type, name, scope)).catch((error) => this.reportWithdrawalFailure(loader.contract.name, type, name, packageId, error));
+        } catch (error) {
+          this.reportWithdrawalFailure(loader.contract.name, type, name, packageId, error);
+        }
+      }
+      this.deleteRegistryEntries(type, name, keys);
+      this.invalidateListCache(type);
+      this.notifyWatchersLocal(type, {
+        type: 'deleted',
+        metadataType: type,
+        name,
+        path: '',
+        data: undefined,
+        timestamp: new Date().toISOString(),
+      });
+    }
   }
 
   /** Drop every in-memory entry of `(type, name)` — or only `keys`, when given. */
@@ -4631,6 +4710,8 @@ export class MetadataManager implements IMetadataService {
     await this.stopRepositoryWatch().catch(() => undefined);
     this.listCache.clear();
     this.endpointMatcher.invalidate();
+    this.packageUninstallUnsubscribe?.();
+    this.packageUninstallUnsubscribe = undefined;
   }
 
   private async startRepositoryWatch(): Promise<void> {
