@@ -1094,6 +1094,39 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
   ),
 
   /**
+   * [#45520] Who tells the submitter how the approval ended: the platform (the
+   * default) or this flow, for both outcomes or for one of them. A flow whose
+   * own `notify` step tells the submitter sets it, so that one decision does
+   * not reach them twice (`approval.approved` / `approval.rejected` beside the
+   * flow's own notice).
+   *
+   * - **The outcomes are set apart** because a flow often tells the submitter
+   *   only one of them: `flow_on_approve` and `flow_on_reject` are named for
+   *   the step's `approve` and `reject` out-edges, and the platform keeps
+   *   telling the other outcome.
+   * - **The step whose decision ended the approval counts**, since its edge is
+   *   the one that leads to the flow's `notify` step. A step that is left on
+   *   the default costs a second notice, never silence.
+   * - **Read from the request's opening snapshot**, as every setting of the
+   *   step is, so it belongs to the flow version the waiting run goes on in.
+   * - **Nothing checks that the flow sends something.** The platform's notice
+   *   is off for the outcome this names, also when the flow's own notice fails
+   *   or is never reached.
+   * - **Not {@link ApprovalEscalation.notifySubmitter}**, which is about a
+   *   missed deadline and also covers the escalation's own automatic decision.
+   *
+   * Read by `plugin-approvals` (`ApprovalNotifier.notifyDecisionOutcome`).
+   */
+  outcomeNotice: z.enum(['platform', 'flow', 'flow_on_approve', 'flow_on_reject']).default('platform').describe(
+    'Who tells the person who submitted the request how it ended. By default the platform tells them, in their '
+    + 'inbox and by e-mail. Choose the flow when it sends its own notice, for both outcomes or only when the request '
+    + 'is approved or rejected, so that they are not told twice; the platform then sends nothing for that outcome '
+    + 'and does not check that the flow really sends something. It is read on the step whose decision ends the '
+    + "approval. 'platform' (default) sends the platform's notice; 'flow' leaves both outcomes to the flow; "
+    + "'flow_on_approve' leaves only an approval to it, 'flow_on_reject' only a rejection",
+  ),
+
+  /**
    * Field on the business object to mirror the request status onto
    * (`pending`/`approved`/`rejected`/`recalled`). Should be readonly on the
    * object. Omitted ⇒ status is exposed only via `sys_approval_request`.
