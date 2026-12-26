@@ -565,8 +565,9 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 );
                 const stored: StoredSaveRecord[] = [];
                 // Which creates in a row one insert may store (`batch-create-runs.ts`):
-                // asked here, before the save opens its transaction.
-                let rowsTogether = typeof p.createRowsData === 'function' && typeof ql.rowsSavedTogether === 'function'
+                // asked here, before the save opens its transaction. The engine sees a
+                // rule read the total only while it puts the roll-ups off, below.
+                let rowsTogether = typeof p.createRowsData === 'function' && typeof ql.rowsSavedTogether === 'function' && typeof ql.deferSummaryRecompute === 'function'
                     ? rowsTogetherOf(ops, (object, beside) => ql.rowsSavedTogether!(object, beside))
                     : undefined;
                 let storedTogether = false;
