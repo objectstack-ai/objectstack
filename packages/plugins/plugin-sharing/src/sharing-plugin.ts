@@ -1204,7 +1204,10 @@ export class SharingServicePlugin implements Plugin {
       // service below is registered beside it.
       const mw = buildSharingMiddleware(this.service, ctx.logger as any, pluginMessageTranslator(ctx), () => new CallerUnits(engine as SharingEngine, ctx.logger as any));
       if (typeof engine.registerMiddleware === 'function') {
-        engine.registerMiddleware(mw, { object: '*' });
+        // [ADR-0148 D2] `judgesDelete`: it refuses a delete before `next()` and
+        // only reads on the way there, so the engine may ask it about a
+        // cascade's rows before the first of them goes.
+        engine.registerMiddleware(mw, { object: '*', judgesDelete: true });
         // [#27175] The by-id write gate now meets every by-id write, so a
         // reader asking `admitsByIdWrite` is asking a gate that is enforced.
         this.service.byIdWriteGateInstalled = true;

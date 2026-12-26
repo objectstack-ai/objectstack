@@ -62,6 +62,8 @@ import type {
   TenancyPosture,
 } from '@objectstack/spec/security';
 import type { PermissionEvaluator, FieldVoteSources } from './permission-evaluator.js';
+import { deletesByConditionOf } from './own-delete-admission.js';
+import { attributeOwnDelete, explainedOwnDeleteOf, OWN_DELETE_KEY_SENTENCE, type ExplainedOwnDelete } from './explain-own-delete.js';
 import { superuserBypassBitForOperation } from './permission-evaluator.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import { rowRuleSetNames, rowRuleSetsApply, type RowRuleCollector } from './explain-row-rule-sets.js';
@@ -3288,6 +3290,10 @@ interface ObjectPass {
   delegatedUnitScope: Record<string, unknown> | null;
   /** [#39485] The pending approver's read's confinement, when the object grant admitted the read through it. */
   pendingApproverScope: Record<string, unknown> | null;
+  /** [ADR-0148 D2] The grant to delete one's own record, where no other grant admits the delete. */
+  ownDelete: ExplainedOwnDelete | null;
+  /** `allowed`, had the object grant admitted the operation. */
+  allowedPastGrant: boolean;
 }
 
 async function explainOnce(deps: ExplainEngineDeps, input: ExplainInput, asker: ExplainAsker | undefined): Promise<ExplainDecision> {
@@ -3295,7 +3301,7 @@ async function explainOnce(deps: ExplainEngineDeps, input: ExplainInput, asker: 
   // Object-level (no recordId) is left BYTE-IDENTICAL: no tenant_isolation
   // layer, no kernelTier, no posture, no per-layer/decision `record`.
   const recordPart = input.recordId ? await explainRecordOnPass(deps, pass, input.recordId, asker) : undefined;
-  return decisionOf(pass, recordPart);
+  return decisionOf(recordPart?.admittedByOwnDelete ? { ...pass, allowed: pass.allowedPastGrant } : pass, recordPart);
 }
 
 /** [#29112] The object-level pass of {@link explainOnce}: the nine layers, and the facts the record pass reads. */
@@ -3606,6 +3612,20 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   const pendingApproverScope = pendingApprover?.scope ?? null;
   const crudAllowed = (agentCrud || delegatedUnitScope !== null || pendingApproverScope !== null)
     && delegatorCrud && !delegatorRefused && !postureUnresolved;
+  // [ADR-0148 D2] What `allowDeleteOwn` adds to a delete no grant admits: one
+  // owned record at a time. The object's answer stays the grant's own, and
+  // names the key; whether it admits a record is that record's answer
+  // ({@link explainRecordOnPass}).
+  const ownDelete = engineOp === 'delete' && !(agentCrud && delegatorCrud) && !postureUnresolved && !delegatorRefused
+    ? explainedOwnDeleteOf(deps.evaluator, {
+      object,
+      schemaOf: (name) => (typeof deps.ql?.getSchema === 'function' ? deps.ql.getSchema(name) : undefined),
+      deletesByCondition: deletesByConditionOf(deps.ql),
+      isPrivate: secMeta.isPrivate,
+      caller: { userId: context?.userId, permissionSets: sets },
+      ...(delegatorSets ? { delegator: { userId: delegatorContextForRls?.userId, permissionSets: delegatorSets } } : {}),
+    }, setContributor)
+    : null;
   const setsGranting = (op: string): string[] => sets
     .filter((s) => deps.evaluator.checkObjectPermission(op, object, [s], { isPrivate: secMeta.isPrivate }))
     .map((s: any) => String(s.name ?? '?'));
@@ -3648,7 +3668,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
             `grant by [${transferHalves.grant.join(', ')}]`
           : `${operation} on '${object}' is granted by [${granting.join(', ')}]`) +
           (delegatorSets ? ' AND by the delegator (D10 intersection).' : '.')
-      : postureUnresolved
+      : (postureUnresolved
         // [#10401] One wording, shared with the middleware's own throw, so
         // explanation and enforcement cannot drift into telling a reader two
         // different things about one refusal. See `unresolved-posture.ts`.
@@ -3666,7 +3686,8 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
                   ? `No resolved permission set grants edit on '${object}'. A transfer is an update of the record's ` +
                     `owner, so it needs edit beside the transfer grant: the transfer grant alone transfers no record.`
                   : `No resolved permission set grants ${operation} on '${object}'` +
-                  (secMeta.isPrivate ? " (object is 'private' posture — non-superuser '*' wildcards are excluded, ADR-0066 D2)." : '.'),
+                  (secMeta.isPrivate ? " (object is 'private' posture — non-superuser '*' wildcards are excluded, ADR-0066 D2)." : '.')) +
+        (ownDelete ? ` ${OWN_DELETE_KEY_SENTENCE}` : ''),
     contributors: [
       ...granting.map((n) => {
         const adjustment = provenance ? objectCellAdjustment(provenance, n, object, operation) : undefined;
@@ -4009,12 +4030,15 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
     contributors: rowRuleSets.map((n) => ({ kind: 'permission_set' as const, name: n, via: viaOf(n) })),
   });
 
-  const allowed = !capsDeny && crudAllowed && !denyAll && !delegatorMissing;
+  // [ADR-0148 D2] What stands in the way beside the object grant: the record
+  // pass answers `allowed` again for a record the key admits.
+  const allowedPastGrant = !capsDeny && !denyAll && !delegatorMissing;
+  const allowed = allowedPastGrant && crudAllowed;
 
   return {
     object, operation, context, dataOp, rlsOp, layers, sets, setNames, positions, owd, capsDeny, crudAllowed,
     vamaEffective, vamaSets, declaredColumns, scope, delegatorSets, delegatorContextForRls, readFilter, allowed,
-    delegatedUnitScope, pendingApproverScope,
+    delegatedUnitScope, pendingApproverScope, ownDelete, allowedPastGrant,
   };
 }
 
@@ -4028,9 +4052,9 @@ async function explainRecordOnPass(
   pass: ObjectPass,
   recordId: string,
   asker: ExplainAsker | undefined,
-): Promise<{ record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture }> {
+): Promise<{ record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture; admittedByOwnDelete: boolean }> {
   const {
-    object, operation, context, dataOp, rlsOp, layers, sets, owd, capsDeny, crudAllowed, vamaEffective, vamaSets,
+    object, operation, context, dataOp, rlsOp, layers, sets, owd, capsDeny, vamaEffective, vamaSets,
     declaredColumns, scope, delegatorSets, delegatorContextForRls, delegatedUnitScope, pendingApproverScope,
   } = pass;
   let recordVerdict: NonNullable<ExplainDecision['record']>;
@@ -4063,6 +4087,13 @@ async function explainRecordOnPass(
     : askerIsPrincipal
       ? readQuestion !== undefined && (await readQuestion(object, recordId, context))
       : await asker!.cannotRead(object, recordId);
+  // [ADR-0148 D2] The delete of a record the principal owns, where the key is
+  // what admits it. Asked only past the asker's read: whose record it is, is
+  // nothing an asker who cannot read it may learn, so they get the object's
+  // answer, as they do for an id no row carries.
+  const admittedByOwnDelete = pass.ownDelete !== null && !askerCannotRead
+    && await attributeOwnDelete(pass.ownDelete, layers, recordId, deps.fetchRecord);
+  const crudAllowed = pass.crudAllowed || admittedByOwnDelete;
   // [#21771] Ruling A on the write doors: a row the principal cannot READ is
   // a row that does not exist, so an update or delete of it answers what a
   // nonexistent id answers, wherever enforcement reaches that question: past
@@ -4138,7 +4169,7 @@ async function explainRecordOnPass(
     attributeTheRefusedRead(layers, readDecider);
     recordVerdict = { recordId, visible: false, ...(readDecider ? { decidedBy: readDecider } : {}) };
   }
-  return { record: recordVerdict, posture: out.posture };
+  return { record: recordVerdict, posture: out.posture, admittedByOwnDelete };
 }
 
 /** [#29112] The decision {@link explainOnce} answers: the object-level pass, with its record part when one was asked. */

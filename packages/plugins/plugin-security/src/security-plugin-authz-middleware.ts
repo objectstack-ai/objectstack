@@ -162,11 +162,13 @@ import { assertEngineOwnedWriteAllowed, fieldsBesideReferentialWrite, isBareRefe
 import {
   hasEmptyOwner,
   isActionBodyElevation,
+  OWNER_FIELD,
   ownerIsStampable,
   stampActionBodyInsertOwners,
   stampEmptyOwner,
   writesOwner,
 } from './owner-anchor-stamp.js';
+import { deletesByConditionOf, ownDeleteAdmissionFor, ownDeleteQuestionOf } from './own-delete-admission.js';
 import { declaresAllRecords, externalGrantHolder, externalGrantPatch } from './external-owd-grant-stamp.js';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
 import {
@@ -1462,8 +1464,32 @@ export function registerAuthzMiddleware(
     // to the details directly under those records.
     let delegatedUnitScope: Record<string, unknown> | null = null;
     let pendingApproverScope: Record<string, unknown> | null = null;
+    // [ADR-0148 D2] And two of a delete's, both of which leave the grant's own
+    // answer as it is:
+    //
+    //  - `ownDelete`: `allowDeleteOwn` may admit this one record, if the person
+    //    owns it. Asked here from memory; step 2.65 reads the owner and settles
+    //    it, before anything else about the row is judged.
+    //  - `ownLine`: the engine's cascade is deleting a line of a record that key
+    //    admitted (`OperationContext.cascadeDelete`). It stands in for this one
+    //    check, for the principal the key admitted; every later step judges the
+    //    line as it judges any other.
+    const ownDelete = ownDeleteQuestionOf(this.permissionEvaluator, {
+      operation: opCtx.operation,
+      object: opCtx.object,
+      id: opCtx.operation === 'delete' ? this.extractSingleId(opCtx) : null,
+      multi: opCtx.options?.multi === true,
+      cascadeIssued: opCtx.cascadeDelete !== undefined,
+      schemaOf: (name) => (typeof ql?.getSchema === 'function' ? ql.getSchema(name) : undefined),
+      deletesByCondition: deletesByConditionOf(ql),
+      isPrivate: secMeta.isPrivate,
+      caller: { userId: opCtx.context?.userId, permissionSets },
+      ...(delegatorSets ? { delegator: { userId: delegatorContext?.userId, permissionSets: delegatorSets } } : {}),
+    });
+    const ownLine = opCtx.operation === 'delete' ? opCtx.cascadeDelete?.line : undefined;
+    let objectGrantDenied: (() => PermissionDeniedError) | undefined;
     if (!engineReferentialWrite) {
-      const allowed = this.permissionEvaluator.checkObjectPermission(
+      const allowed = ownDelete !== null || ownLine?.caller === true || this.permissionEvaluator.checkObjectPermission(
         opCtx.operation,
         opCtx.object,
         permissionSets,
@@ -1479,7 +1505,7 @@ export function registerAuthzMiddleware(
         }
       }
 
-      if (!allowed && !delegatedUnitScope && !pendingApproverScope) {
+      objectGrantDenied = (): PermissionDeniedError => {
         // [#7414] TWO messages, two audiences — the split #7307 made for
         // `DELETE_RESTRICTED`, reached from the authorization side and through
         // the SAME catalog.
@@ -1524,16 +1550,17 @@ export function registerAuthzMiddleware(
           positions,
           userId: opCtx.context?.userId ?? 'unknown',
         });
-        throw new PermissionDeniedError(
+        return new PermissionDeniedError(
           userFacingDenialMessage(ctx, 'permission_denied', denialLocalesOf(opCtx.context)),
           { operation: opCtx.operation, object: opCtx.object, positions, permissionSets: explicitPermissionSets },
           developerMessage,
         );
-      }
+      };
+      if (!allowed && !delegatedUnitScope && !pendingApproverScope) throw objectGrantDenied();
 
       // [ADR-0090 D10] The delegator must independently grant the same op — an
       // agent may never act beyond the reach of the user it stands in for.
-      if (delegatorSets && !this.permissionEvaluator.checkObjectPermission(
+      if (delegatorSets && ownDelete === null && ownLine?.delegator !== true && !this.permissionEvaluator.checkObjectPermission(
         opCtx.operation,
         opCtx.object,
         delegatorSets,
@@ -1664,6 +1691,36 @@ export function registerAuthzMiddleware(
         developerMessage,
       );
     };
+
+    // 2.65. [ADR-0148 D2] The delete step 2 let through on `allowDeleteOwn`:
+    // settled against the record's stored owner, read as the platform and where
+    // the write runs. Somebody else's record is the row-level refusal, and one
+    // the caller's own read does not return the read door's answer, as step 2.7
+    // gives both to every other delete by id.
+    if (ownDelete && objectGrantDenied) {
+      const transaction = opCtx.context?.transaction;
+      const answer = await ownDeleteAdmissionFor(
+        ownDelete,
+        async (id) => (await this.ql.findOne(opCtx.object, {
+          where: { id },
+          fields: ['id', OWNER_FIELD],
+          context: { isSystem: true, ...(transaction !== undefined ? { transaction } : {}) },
+        }))?.[OWNER_FIELD],
+        objectGrantDenied,
+      );
+      if (answer.outcome === 'notOwner') {
+        const addressedId = this.addressedByIdWriteId(opCtx, nestedInOperation, engineReferentialWrite);
+        if (addressedId !== undefined) {
+          const asked = await readUnlessRefused(() => this.getCallerPreImage(opCtx, addressedId));
+          if (asked.refused && declaredHttpStatus(asked.error) === 403) throw asked.error;
+          if (!asked.refused && asked.value == null) {
+            throw recordNotFoundError(opCtx.object, addressedId as string | number, opCtx.context);
+          }
+        }
+        throw recordAccessDenied(ownDelete.id);
+      }
+      if (answer.admission) opCtx.ownDeleteAdmission = answer.admission;
+    }
 
     // 2.7a. The engine's own referential write is asked nothing about the
     // caller's reach (see `engineReferentialWrite` above), but the organization
@@ -3541,7 +3598,10 @@ export function registerAuthzMiddleware(
     // branch above reads too — one masker for both.
     this.maskOperationResult(opCtx, permissionSets, secMeta, delegatorSets, await hopWithheld());
   };
-  ql.registerMiddleware(authzMiddleware);
+  // [ADR-0148 D2] `judgesDelete`: a delete this handler refuses, it refuses
+  // before `next()`, and on the way there it only reads. So the engine may ask
+  // it about a cascade's rows before the first of them goes.
+  ql.registerMiddleware(authzMiddleware, { judgesDelete: true });
   return authzMiddleware;
 }
 

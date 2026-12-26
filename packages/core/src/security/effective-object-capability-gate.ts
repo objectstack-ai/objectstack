@@ -43,6 +43,7 @@ const CLASS_OF_GRANT: Readonly<Record<ObjectPermissionVerbTarget, CapabilityClas
   allowTransfer: 'update',
   allowRestoreOwnDeleted: 'update',
   allowDelete: 'delete',
+  allowDeleteOwn: 'delete',
   manageRecycleBin: 'read',
 };
 const GRANTS = Object.keys(CLASS_OF_GRANT) as ObjectPermissionVerbTarget[];

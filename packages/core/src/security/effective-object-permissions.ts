@@ -189,7 +189,8 @@ function foldSuperUserWildcardGrants(
     if (!named || !wild || typeof wild !== 'object') continue;
     // The file's one reading of "is this a super-user wildcard?", asked of the set.
     if (!wildcardGrantsSuperRead(named)) continue;
-    const bits = GRANT_BITS.filter((bit) => objectPermissionGrants(wild as EffectiveObjectPermission, bit));
+    const spread = withoutOwnDelete(wild) as EffectiveObjectPermission;
+    const bits = GRANT_BITS.filter((bit) => objectPermissionGrants(spread, bit));
     superWildcards.push({ named, bits });
   }
   if (superWildcards.length === 0) return;
@@ -298,7 +299,10 @@ export function clampManagedObjectWrites(
     // #7692 widened it to the object form — a bare `ua.create !== true`
     // would clamp away a legitimate `{ enabled: true, visibleWhen: … }`.
     if (!isWriteOptedIn(ua.create)) acc.allowCreate = false;
-    if (!del) acc.allowDelete = false;
+    if (!del) {
+      acc.allowDelete = false;
+      if (acc.allowDeleteOwn === true) acc.allowDeleteOwn = false;
+    }
     if (!edit) acc.allowTransfer = false;
     lowerModifyAllRecords(acc, { allowEdit: edit, allowDelete: del, allowTransfer: edit });
   }
@@ -367,13 +371,30 @@ function isPrivatePosture(schema: ObjectAccessPostureLike | null | undefined): b
  * the server reads for `restore` / `purge`. A super-user wildcard therefore
  * carries both onto every object the map holds (Q5 = A: `modifyAllRecords`
  * implies both), so the map the Console reads answers what the server grants.
+ *
+ * `allowDeleteOwn` (ADR-0090 D5, note of 2026-12-24) is one of them, and no
+ * verb resolves to it: the entry states it beside `allowDelete`, which it
+ * never answers.
  */
 const GRANT_BITS = [
-  'allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowTransfer', 'allowExport',
+  'allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowDeleteOwn', 'allowTransfer', 'allowExport',
   'allowRestoreOwnDeleted', 'manageRecycleBin',
 ] as const;
 type GrantBit = (typeof GRANT_BITS)[number];
 const GRANT_BIT_SET: ReadonlySet<string> = new Set(GRANT_BITS);
+
+/**
+ * A set's `'*'` entry as the map reads it: without `allowDeleteOwn`
+ * (ADR-0090 D5, note of 2026-12-24). The schema refuses the key there, and the
+ * evaluator grants nothing by one a stored entry still carries, so the map
+ * must not spread it onto objects either. What `allowDelete` or
+ * `modifyAllRecords` on the same entry implies is untouched.
+ */
+function withoutOwnDelete(wild: Record<string, unknown>): Record<string, unknown> {
+  if (!Object.prototype.hasOwnProperty.call(wild, 'allowDeleteOwn')) return wild;
+  const { allowDeleteOwn: _dropped, ...rest } = wild;
+  return rest;
+}
 
 /** Does the entry grant any verb on its own? (`objectPermissionGrants` over every verb target.) */
 function grantsAnyVerb(entry: Record<string, unknown>): boolean {
@@ -428,8 +449,9 @@ function materializePlainWildcardCoverage(
     const wild = named?.['*'] as Record<string, unknown> | null | undefined;
     if (!named || !wild || typeof wild !== 'object') continue;
     if (wild.viewAllRecords === true || wild.modifyAllRecords === true) continue;
-    if (!GRANT_BITS.some((bit) => wild[bit] === true)) continue;
-    plainWildcards.push({ named, wild });
+    const spread = withoutOwnDelete(wild);
+    if (!GRANT_BITS.some((bit) => spread[bit] === true)) continue;
+    plainWildcards.push({ named, wild: spread });
   }
   if (plainWildcards.length === 0) return;
   for (const schema of allSchemas) {
@@ -672,6 +694,7 @@ function clampExternalReadOnlyWrites(objects: Record<string, any>, forbidden: Re
     acc.allowCreate = false;
     acc.allowEdit = false;
     acc.allowDelete = false;
+    if (acc.allowDeleteOwn === true) acc.allowDeleteOwn = false;
     acc.allowTransfer = false;
     lowerModifyAllRecords(acc, { allowEdit: false, allowDelete: false, allowTransfer: false });
   }
@@ -896,7 +919,8 @@ export function buildEffectiveObjectPermissions(
     if (!ps?.objects) continue;
     for (const [obj, perm] of Object.entries(ps.objects)) {
       const acc = objects[obj] ?? {};
-      for (const [k, v] of Object.entries(perm as any)) {
+      const entry = obj === '*' && perm ? withoutOwnDelete(perm as Record<string, unknown>) : perm;
+      for (const [k, v] of Object.entries(entry as any)) {
         if (v === true) acc[k] = true;
         else if (acc[k] === undefined) acc[k] = v;
       }

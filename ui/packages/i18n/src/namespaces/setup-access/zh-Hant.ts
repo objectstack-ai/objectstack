@@ -695,7 +695,7 @@ const zhHant = {
           baseline: "全體成員的「{{set}}」", derived: "身份自帶的「{{set}}」",
         },
         cell: {
-          allowRead: "檢視", allowCreate: "新建", allowEdit: "編輯", allowDelete: "刪除", allowExport: "匯出",
+          allowRead: "檢視", allowCreate: "新建", allowEdit: "編輯", allowDelete: "刪除", allowDeleteOwn: "刪除自己負責的", allowExport: "匯出",
           allowTransfer: "轉移負責人", allowRestoreOwnDeleted: "恢復自己刪除的", manageRecycleBin: "管理回收站裡的",
           viewAllRecords: "檢視全部", modifyAllRecords: "修改全部", viewAllFields: "檢視全部欄位的", other: "使用其他權限操作",
         },
@@ -911,7 +911,7 @@ const zhHant = {
       bit: {
         system: "系統功能", viewModifyAll: "「{{obj}}」的檢視全部或修改全部", viewAllFields: "「{{obj}}」的全部欄位",
         deleteTransfer: "「{{obj}}」的刪除、管理回收站或轉移", export: "「{{obj}}」的匯出", guestWildcard: "全部物件的權限",
-        guestEdit: "「{{obj}}」的編輯",
+        guestEdit: "「{{obj}}」的編輯", guestDeleteOwn: "「{{obj}}」裡刪除自己負責的記錄",
       },
       adj: {
         adjust: "調整", done: "結束調整", intro: "在 {{app}} 預設之上調整了 {{n}} 項", header: "已調整 {{count}} 處",

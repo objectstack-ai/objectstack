@@ -698,7 +698,7 @@ const de = {
           baseline: "„{{set}}“ als Grundberechtigung aller Mitglieder", derived: "„{{set}}“ aufgrund des Status der Person",
         },
         cell: {
-          allowRead: "ansehen", allowCreate: "erstellen", allowEdit: "bearbeiten", allowDelete: "löschen", allowExport: "exportieren",
+          allowRead: "ansehen", allowCreate: "erstellen", allowEdit: "bearbeiten", allowDelete: "löschen", allowDeleteOwn: "eigene löschen", allowExport: "exportieren",
           allowTransfer: "Eigentümer ändern", allowRestoreOwnDeleted: "selbst Gelöschtes wiederherstellen", manageRecycleBin: "Papierkorb verwalten",
           viewAllRecords: "alle Datensätze ansehen", modifyAllRecords: "alle Datensätze bearbeiten", viewAllFields: "alle Felder ansehen", other: "weitere Berechtigungen nutzen",
         },
@@ -930,7 +930,7 @@ const de = {
         viewAllFields: "alle Felder von „{{obj}}“",
         deleteTransfer: "Löschen, Papierkorb verwalten oder Übertragen bei „{{obj}}“",
         export: "Exportieren bei „{{obj}}“", guestWildcard: "Zugriff auf alle Objekte",
-        guestEdit: "Bearbeiten bei „{{obj}}“",
+        guestEdit: "Bearbeiten bei „{{obj}}“", guestDeleteOwn: "Löschen eigener Datensätze bei „{{obj}}“",
       },
       adj: {
         adjust: "Anpassen", done: "Anpassung beenden",
