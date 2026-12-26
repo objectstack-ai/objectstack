@@ -267,7 +267,10 @@ export type JobRunAgainResult =
     | {
         readonly started: false;
         readonly reason: JobRunAgainRefusal;
-        /** The job's name, where it is known. */
+        /**
+         * The job's name, once the service found the job or the named run. Absent
+         * otherwise: the caller's own text is not repeated here.
+         */
         readonly job?: string;
         /** For `newer_run`: the job's newest finished run. */
         readonly newestRun?: { readonly id: string; readonly startedAt: string };

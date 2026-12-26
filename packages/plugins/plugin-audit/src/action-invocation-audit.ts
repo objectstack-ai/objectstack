@@ -22,8 +22,10 @@
  * `POST /actions/:object/:action` door and the `/mcp` bridge's `run_action` /
  * `resume_run` tools — on every branch (script, api, flow, declarative update),
  * once each call has cleared the door's admission gates and reached its
- * branch, whether the branch then succeeds or refuses. They resolve this
- * writer through the `audit` service slot (beside `recordAuthEvent`) and
+ * branch, whether the branch then succeeds or refuses. The run-again door
+ * (`POST /jobs/run-again`, #45722) calls it too: one row per press that the job
+ * service answered. That row names no surface, a word for the action doors, and
+ * is told by its `run_again`. The doors resolve this writer through the `audit` service slot (beside `recordAuthEvent`) and
  * hand over an EVENT, never a row: the row shape is this package's, for the
  * reason `auth-event-audit.ts` gives ("a second package hand-assembling
  * ledger rows would be a second de-facto definition of that shape").
@@ -123,8 +125,9 @@ export interface ActionInvocationAuditEvent {
   runId?: string;
   /**
    * `run_again` only (#45722): the job a person asked to run again, on a refusal
-   * too, and the job run that started. The job run is not {@link runId}: that
-   * one is a flow run.
+   * too, and the job run that started. Set only for a job that the job service
+   * found, never with the text of a request that names none. The job run is not
+   * {@link runId}: that one is a flow run.
    */
   job?: { name: string; runId?: string };
   /** `api` branch only: the action's declared `target` (the outer row of a forward). */

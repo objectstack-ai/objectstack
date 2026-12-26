@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { buildActionInvocationAuditRow, type ActionInvocationAuditEvent } from './action-invocation-audit.js';
 
 const PRESS: ActionInvocationAuditEvent = {
-  context: { userId: 'usr_1', surface: 'rest' },
+  context: { userId: 'usr_1' },
   actionName: 'run_again',
   objectName: 'sys_job_run',
   recordId: 'run_1',
@@ -23,13 +23,13 @@ const metadata = (event: ActionInvocationAuditEvent) =>
 describe('the audit row of a press on Run Again (#45722)', () => {
   it('names the job and the run it started, under keys of their own', () => {
     expect(metadata({ ...PRESS, job: { name: 'nightly', runId: 'run_2' } })).toEqual({
-      surface: 'rest', action_name: 'run_again', branch: 'api', outcome: 'succeeded', job_name: 'nightly', job_run_id: 'run_2',
+      surface: null, action_name: 'run_again', branch: 'api', outcome: 'succeeded', job_name: 'nightly', job_run_id: 'run_2',
     });
   });
 
   it('names the job when nothing was started', () => {
     expect(metadata({ ...PRESS, outcome: 'failed', status: 409, job: { name: 'nightly' } })).toEqual({
-      surface: 'rest', action_name: 'run_again', branch: 'api', outcome: 'failed', status: 409, job_name: 'nightly',
+      surface: null, action_name: 'run_again', branch: 'api', outcome: 'failed', status: 409, job_name: 'nightly',
     });
   });
 

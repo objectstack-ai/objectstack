@@ -11,8 +11,10 @@
  * (`invokeBusinessAction`) and `resume_run` (`resumeActionRun`) — call
  * {@link recordActionInvocation} once per call that cleared the door's
  * admission gates and reached its branch (script, api, flow, declarative
- * update), whatever the branch then answered. A call a gate refused ahead of
- * that (not found, the `sys_*` / `ai.exposed` / ADR-0066 D4 / ADR-0126
+ * update), whatever the branch then answered. The run-again door
+ * (`domains/jobs.ts`, `POST /jobs/run-again`, #45722) calls it as well, once
+ * per press that the job service answered, and names no surface. A call a gate
+ * refused ahead of that (not found, the `sys_*` / `ai.exposed` / ADR-0066 D4 / ADR-0126
  * activation gates, the param contract, the confirmation gate) writes no row:
  * nothing ran.
  *
@@ -102,7 +104,7 @@ export interface ActionInvocationAuditEvent {
     status?: number;
     errorCode?: string;
     runId?: string;
-    /** Set by the run-again door only (`domains/jobs.ts`): the job, and the job run that started. */
+    /** Set by the run-again door only (`domains/jobs.ts`): the job the job service found, and the job run that started. */
     job?: { name: string; runId?: string };
     /** `api` branch only: the action's declared `target` — see {@link actionInvocationTarget}. */
     target?: string;

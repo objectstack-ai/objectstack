@@ -15,7 +15,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import { IntervalJobAdapter } from './interval-job-adapter.js';
 import { runWithPolicy } from './run-with-policy.js';
-import { runJobAgain, type StartedRun } from './run-again.js';
+import { abandonReplay, runJobAgain, type StartedRun } from './run-again.js';
 import type { RunHoldAnswer } from './scheduled-fire.js';
 
 const JOB_TABLE = 'sys_job';
@@ -573,7 +573,7 @@ export class DbJobAdapter implements IJobService {
     // same tick, so the claim names the wrapper that call will run.
     const registration = this.innerRegistration(name);
     if (!registration) {
-      decision?.abandon?.();
+      abandonReplay(name, decision, this.logger);
       throw new Error(`Job "${name}" not found`);
     }
     const claim: ReplayClaim = { wrapper: registration.handler, taken: false };

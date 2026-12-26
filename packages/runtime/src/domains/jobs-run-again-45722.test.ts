@@ -69,11 +69,13 @@ describe('POST /jobs/run-again (#45722)', () => {
         expect(runAgain.mock.calls).toEqual([[{ runId: 'run_1' }]]);
         expect(audit).toHaveBeenCalledTimes(1);
         expect(audit.mock.calls[0]![0]).toMatchObject({
-            context: { userId: 'u_admin', surface: 'rest' },
+            context: { userId: 'u_admin' },
             actionName: 'run_again', objectName: 'sys_job_run', recordId: 'run_1', job: { name: 'nightly', runId: 'run_2' }, outcome: 'succeeded',
         });
         // `runId` is the paused flow run of a `resume_run`, never a job's run.
         expect(audit.mock.calls[0]![0]).not.toHaveProperty('runId');
+        // `surface` names an action door, and this is none.
+        expect(audit.mock.calls[0]![0].context.surface).toBeUndefined();
         await press({ job: 'nightly' });
         expect(runAgain.mock.calls[1]).toEqual([{ job: 'nightly' }]);
         expect(audit.mock.calls[1]![0]).toMatchObject({ objectName: 'sys_job', outcome: 'succeeded' });
@@ -84,11 +86,17 @@ describe('POST /jobs/run-again (#45722)', () => {
         await press();
         expect(audit.mock.calls[0]![0]).toMatchObject({ outcome: 'failed', status: 409, job: { name: 'nightly' } });
         expect(audit.mock.calls[0]![0].job).toEqual({ name: 'nightly' });
-        // Named by the caller only: no job of that name, and no such run.
-        const unknown = rig({ started: false, reason: 'not_found' });
-        await unknown.press({ job: 'nobody' });
-        await unknown.press();
-        expect(unknown.audit.mock.calls.map(([event]) => event.job)).toEqual([{ name: 'nobody' }, undefined]);
+    });
+
+    it('writes nothing of the request into the audit row when no such job or run was found', async () => {
+        const { press, audit } = rig({ started: false, reason: 'not_found' });
+        const text = 'x'.repeat(5000);
+        await press({ job: text });
+        await press({ run: text });
+        expect(audit.mock.calls.map(([event]) => [event.objectName, event.outcome, event.recordId, event.job])).toEqual([
+            ['sys_job', 'failed', undefined, undefined], ['sys_job_run', 'failed', undefined, undefined],
+        ]);
+        expect(JSON.stringify(audit.mock.calls)).not.toContain(text);
     });
 
     it.each([

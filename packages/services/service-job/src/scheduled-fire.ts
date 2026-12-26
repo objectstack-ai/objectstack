@@ -75,14 +75,15 @@ export async function drainScheduledFires(
 export function drainExpiredMessage(adapter: string, names: readonly string[], boundMs: number): string {
   const jobs = names.map((n) => `"${n}"`).join(', ');
   return (
-    `${adapter}: shutdown stopped waiting for the scheduled run of ${jobs} after ${boundMs} ms; ` +
+    `${adapter}: shutdown stopped waiting for the run of ${jobs} after ${boundMs} ms; ` +
     'it is still executing and will run on without its kernel, so whatever it writes after this may fail.'
   );
 }
 
 /**
  * The one line a skipped tick leaves (#31811): which job, and which run of it
- * is still in flight, or since when the job is held (#45722). Shared by both timer adapters so the two spell it alike.
+ * is still in flight, or since when the job is held (#45722). Shared by both
+ * timer adapters so the two spell it alike.
  */
 export function skippedTickMessage(adapter: string, name: string, running: ScheduledFire): string {
   const seconds = Math.max(0, Math.round((Date.now() - new Date(running.startedAt).getTime()) / 1000));

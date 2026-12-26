@@ -202,6 +202,14 @@ describe('runAgain (#45722)', () => {
     await settle();
   });
 
+  it('names a job only when it found one: the text of the request is not answered as a job', async () => {
+    const t = await failedJob();
+    expect(await t.adapter.runAgain({ job: 'nobody' })).toEqual({ started: false, reason: 'not_found' });
+    t.engine.down.add('find sys_job');
+    expect(await t.adapter.runAgain({ job: JOB })).toEqual({ started: false, reason: 'unavailable' });
+    expect(await t.adapter.runAgain({ runId: t.runs()[0]!.id })).toEqual({ started: false, reason: 'unavailable', job: JOB });
+  });
+
   it.each([
     ['not_found', { job: 'nobody' }, () => {}],
     ['not_found', { runId: 'nobody' }, () => {}],
@@ -306,6 +314,37 @@ describe('runAgain (#45722)', () => {
         expect(t.abandon).toHaveBeenCalledTimes(1);
         expect(t.store.held.size).toBe(0);
       }
+    });
+
+    it('a guard that throws while it takes back is logged, and the job is free', async () => {
+      const t = await guarded();
+      const warn = vi.spyOn((t.adapter as any).logger, 'warn');
+      t.abandon.mockImplementation(() => { throw new Error('guard broken'); });
+      t.engine.down.add('insert sys_job_run');
+      expect(await t.adapter.runAgain({ job: JOB })).toEqual({ started: false, reason: 'unavailable', job: JOB });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('failed to take back'), expect.objectContaining({ message: 'guard broken' }));
+      expect(t.store.held.size).toBe(0);
+      t.engine.down.clear();
+      const run = t.tick();
+      await settle();
+      t.work.end();
+      await run;
+      expect(t.work.contexts.map((c) => c.trigger)).toEqual(['schedule', 'schedule']);
+
+      // Gone while the guard answers: the press and a replay() keep their own answer.
+      t.job().last_status = 'failed';
+      t.adapter.setReplayGuard(JOB, async () => {
+        await t.adapter.cancel(JOB);
+        return { allow: true, abandon: t.abandon };
+      });
+      await expect(t.adapter.replay(JOB)).rejects.toThrow('not found');
+      await t.adapter.schedule(JOB, { type: 'interval', intervalMs: 9e6 }, t.work.handler);
+      t.adapter.setReplayGuard(JOB, async () => {
+        await t.adapter.cancel(JOB);
+        return { allow: true, abandon: t.abandon };
+      });
+      expect(await t.adapter.runAgain({ job: JOB })).toMatchObject({ started: false, reason: 'not_loaded' });
+      expect(t.store.held.size).toBe(0);
     });
 
     it('and is left to the run that starts, however that run ends', async () => {

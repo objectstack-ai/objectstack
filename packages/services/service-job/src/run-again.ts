@@ -15,7 +15,10 @@
  * so nothing keeps it apart from this one.
  *
  * The same question is read once before the hold too. A tick that finds the job
- * held is skipped, so a press that is going to be refused must not hold it.
+ * held is skipped, so a press that is going to be refused should not hold it.
+ * Three still do, for as long as they take to be answered: the job's state
+ * changed between the two readings, the flow's window is on record as delivered
+ * (its guard is asked last, below), or the database fails under the hold.
  *
  * ## A press that starts nothing leaves nothing behind
  *
@@ -42,6 +45,16 @@ export interface StartedRun {
   readonly onRecord: Promise<string | undefined>;
   /** Resolves when the run has ended, however it ended. */
   readonly ended: Promise<void>;
+}
+
+/** Take back what a job's replay guard prepared for a run that did not start. A throw is logged: the caller has more to undo. */
+export function abandonReplay(name: string, prepared: ReplayGuardDecision | undefined, logger?: JobLoggerLike): void {
+  if (prepared?.allow !== true) return;
+  try {
+    prepared.abandon?.();
+  } catch (err) {
+    logger?.warn(`DbJobAdapter: the replay guard of job "${name}" failed to take back a run that did not start`, err);
+  }
 }
 
 /** What `DbJobAdapter` lends to {@link runJobAgain}. */
@@ -75,9 +88,10 @@ const isActive = (job: Row): boolean => job.active === true || job.active === 1;
 export async function runJobAgain(parts: RunAgainParts, target: JobRunAgainTarget): Promise<JobRunAgainResult> {
   const first: FindFirst = async (object, where, orderBy) =>
     (await parts.engine.find(object, { where, limit: 1, ...(orderBy ? { orderBy } : {}), context: SYSTEM_CTX }))?.[0];
-  let job = 'job' in target ? target.job : undefined;
+  /** The job's name, once a row vouches for it: the caller's own text is never answered as a job. */
+  let job: string | undefined;
   const unavailable = (err: unknown): JobRunAgainResult => {
-    parts.logger?.warn(`DbJobAdapter: job ${job ? `"${job}"` : 'of a run'} was not run again, nothing was started`, err);
+    parts.logger?.warn(`DbJobAdapter: job ${job ? `"${job}"` : 'or run'} was not run again, nothing was started`, err);
     return refused('unavailable', job ? { job } : {});
   };
 
@@ -88,16 +102,17 @@ export async function runJobAgain(parts: RunAgainParts, target: JobRunAgainTarge
       if (!run) return refused('not_found');
       job = String(run.job_name);
     }
-    const row = await first(JOB_TABLE, { name: job });
-    if (!row) return refused('not_found', { job });
+    const row = await first(JOB_TABLE, { name: 'job' in target ? target.job : job });
+    if (!row) return refused('not_found', job ? { job } : {});
+    job = String(row.name);
     if (!isActive(row)) return refused('inactive', { job });
-    if (!parts.isLoaded(String(job))) return refused('not_loaded', { job });
-    const refusal = await nothingToRepair(first, String(job), runId);
+    if (!parts.isLoaded(job)) return refused('not_loaded', { job });
+    const refusal = await nothingToRepair(first, job, runId);
     if (refusal) return refusal;
   } catch (err) {
     return unavailable(err);
   }
-  const name = job as string;
+  const name = job;
 
   const hold = await parts.hold(name);
   if (hold === undefined) return refused('unsupported', { job });
@@ -106,7 +121,7 @@ export async function runJobAgain(parts: RunAgainParts, target: JobRunAgainTarge
   let run: StartedRun | undefined;
   let prepared: ReplayGuardDecision | undefined;
   const nothingStarted = async (answer: JobRunAgainResult): Promise<JobRunAgainResult> => {
-    if (prepared?.allow) prepared.abandon?.();
+    abandonReplay(name, prepared, parts.logger);
     await hold.release();
     return answer;
   };

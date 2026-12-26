@@ -36,7 +36,7 @@ import type { IJobService, JobRunAgainRefusal, JobRunAgainResult, JobRunAgainTar
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import { INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
 import { API_FORWARD_MARK_HEADER } from '../action-execution.js';
-import { actionInvocationForwardedFrom, recordActionInvocation, withActionSurface } from '../action-invocation-audit.js';
+import { actionInvocationForwardedFrom, recordActionInvocation } from '../action-invocation-audit.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import type { HttpDispatcherResult, HttpProtocolContext } from '../http-dispatcher.js';
@@ -143,14 +143,17 @@ export async function handleJobsRunAgainRequest(
         : refusalOf(result.reason) ?? { status: 409, code: 'RESOURCE_CONFLICT', message: `The job service started nothing (${result.reason}).` };
 
     // The run's own row says `replay`, not who asked for it; this one does. It
-    // names the job as well: the run history is cleaned up long before the audit log.
-    const job = result.job ?? ('job' in target ? target.job : undefined);
+    // names the job as well: the run history is cleaned up long before the audit
+    // log. Job and run are written only when the service found them: text that
+    // the request alone vouches for stays out of the ledger.
+    const { job } = result;
     await recordActionInvocation(deps, context, context.environmentId, {
-        context: withActionSurface(ec, 'rest'),
+        // No `surface`: that vocabulary names the action doors, and this is not one.
+        context: ec,
         actionName: ACTION_NAME,
         objectName: 'job' in target ? 'sys_job' : 'sys_job_run',
         // A `sys_job` record id is not in the request; the outer row of a press has it.
-        ...('runId' in target ? { recordId: target.runId } : {}),
+        ...(job && 'runId' in target ? { recordId: target.runId } : {}),
         branch: 'api',
         outcome: result.started ? 'succeeded' : 'failed',
         ...(job ? { job: { name: job, ...(result.started && result.runId ? { runId: result.runId } : {}) } } : {}),
