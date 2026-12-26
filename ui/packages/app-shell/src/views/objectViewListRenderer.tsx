@@ -476,7 +476,7 @@ export function useObjectViewListRenderer({
             const chartPage = (chartFace: ReactNode) => (
                 <div className="h-full flex flex-col min-w-0">
                     {hasPhoneTitle && (
-                        <div className="border-b px-2 py-1.5 sm:h-10 sm:pl-2.5 sm:pr-2 sm:py-0 flex items-center justify-between gap-2 min-w-0 bg-background">
+                        <div className="border-b px-2 py-1.5 sm:h-10 sm:ps-2.5 sm:pe-2 sm:py-0 flex items-center justify-between gap-2 min-w-0 bg-background">
                             <ViewBarLead store={leadStore} />
                             {/* objectstack#35878 — the page's acts end this bar too. */}
                             {hasViewBarTrailing && <ViewBarTrailing store={trailStore} tools={null} state={NO_LIST_TOOLS} />}

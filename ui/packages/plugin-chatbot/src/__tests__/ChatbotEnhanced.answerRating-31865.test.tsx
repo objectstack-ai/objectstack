@@ -119,9 +119,9 @@ describe('assignTurnIds (objectstack#31865)', () => {
         ['row-3', null],
       ]),
     );
-    // A live answer after a restored user message was sent under that
-    // message's id: what `withTurnId` reads off the store.
-    expect(out.map((m) => m.turnId)).toEqual(['turn-9', 'turn-9', null, 'row-1']);
+    // A live answer after a restored user message was sent under the turn that
+    // message was stored under: what `withTurnId` names (objectstack#44342).
+    expect(out.map((m) => m.turnId)).toEqual(['turn-9', 'turn-9', null, 'turn-9']);
   });
 
   it('an answer with no user message above it has no turn', () => {

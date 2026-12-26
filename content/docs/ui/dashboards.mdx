@@ -305,9 +305,8 @@ the base object and joined objects.
 ObjectUI currently renders dataset-backed metric, chart,
 table/list, pivot, funnel, and gauge-style widgets with type-aware cells,
 field/option labels, date bucketing, and numeric/currency formatting.
-`table` and `pivot` widgets are also **drill-through** (see
-[Drill-down](#drill-down) below); the dataset preserves raw group keys so the
-generated filter navigates to the exact underlying records.
+A click on a number, a table row or a chart mark opens the exact records behind
+it (see [Drill-down](#drill-down) below).
 
 ### Chart Types
 
@@ -331,55 +330,41 @@ Additional types: `horizontal-bar`, `column`, `donut`, `sankey`, `solid-gauge`,
 
 ### Drill-down
 
-`table` and `pivot` widgets are **drill-through**: clicking an aggregated row
-(table) or cell (pivot) opens a side drawer listing the **underlying records**
-behind that group. Because the dataset preserves each grouped row's raw group
-keys, the drawer's filter matches the exact records — no label-to-id guessing.
+A click on a number opens the **records behind it**. This is automatic: a widget
+has no key for it.
 
-The drilled record list is itself **drill-to-record**: click any row in the
-drawer to open that single record's detail. This completes the
-**group → records → record** chain (e.g. *Revenue by Region* → the orders in
-the *West* bucket → one order).
+| Widget | What to click |
+| :--- | :--- |
+| `metric`, `kpi`, `gauge`, `solid-gauge`, `bullet` | The tile |
+| `table` | A row, or one measure's cell when the measures of the row count different records |
+| `pivot` | A cell |
+| Charts, except `radar` | A bar, a point, a slice or a flow |
 
-The drawer also offers an **"Open in list →"** escape hatch — escalate the peek
-to the object's full list page (sort / bulk-select / export / shareable URL),
-scoped by the same drill filter. In-place drawer is the default (keep context);
-the escape hatch is there when you need the full surface. Not every drill gets
-the link today: a drill on a dimension whose `field` is a relationship path,
-such as `region` in the `sales` dataset above (`account.region`), stays in the
-drawer, because the list page's URL filter has no spelling for a condition on a
-related record. **Reports drill
-identically**: a `summary` / `matrix` report opens the same in-place drawer on
-row/cell click, so dashboard and report drill behave the same.
+A number without one list of records behind it is not clickable. That is a
+derived measure, such as a ratio, and a measure where its own filter or the
+dataset's names a field of a related record (`account.region`).
 
-```typescript
-// A drill-through table widget. No drill configuration is required — it is
-// automatic whenever the dataset exposes the base object and the widget groups
-// by at least one dimension.
-{
-  id: 'orders_by_region',
-  title: 'Orders by Region',
-  type: 'table',
-  dataset: 'sales',
-  dimensions: ['region'],
-  values: ['revenue', 'deal_count'],
-  layout: { x: 0, y: 0, w: 6, h: 4 },
-}
-```
+The records open in a dialog over the dashboard, on a phone in a side panel. It
+holds the standard list:
 
-Drill-through is automatic — there is no per-widget drill configuration in the
-dataset form. `metric` and `chart` widgets render the aggregate only and are not
-click-drillable; expose the detail through a `table`/`pivot` widget instead.
+- It opens with the record's name and the object's `highlightFields`, six columns
+  at most, as a related list does. Without `highlightFields` the object's first
+  fields are taken. A grouped or counted field is always shown.
+- The conditions of the number, such as the clicked group and the filters of the
+  widget and the dashboard, are filter chips above the list. A reader can change
+  or remove a condition on a field of the record, sort, and add columns. Nothing
+  of this is saved.
+- That a counted field has a value is part of counting. It filters the list and
+  is not shown.
+- A record's name opens its page. There ↑ and ↓ step through the records of the
+  list, and going back returns to the dashboard.
+- The button beside the close button makes the dialog fill the window and brings
+  it back. On a phone the panel fills the screen already.
 
-> **Renderer note.** Object/record-backed list and table surfaces (and the
-> ObjectUI renderer's `options.drillDown` block) support a richer drill model —
-> a `mode: 'filter' | 'record'` discriminator, a `target` of `'drawer'` /
-> `'dialog'` / `'navigate'` (the last opens the list page directly), a column
-> whitelist, and chart-segment drill for the `scatter` / `treemap` / `sankey`
-> families. Those knobs live in the renderer; dataset-bound dashboards drill
-> through the semantic layer as described above (and get the "Open in list →"
-> escape hatch from the host app, e.g. the console, except today on a
-> relationship-path dimension, as noted above).
+A `summary` or `matrix` report opens the same dialog.
+
+> Page blocks such as `object-chart` and `object-metric` take a `drillDown`
+> setting of their own. See [Plugin blocks](/docs/ui/components/plugins).
 
 ### Aggregation Functions
 

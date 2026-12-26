@@ -112,12 +112,12 @@ describe('[#26572] the default RestServerConfig on a booted showcase: crud, batc
     for (const [path, body] of probes) expectMounted(await call(admin, 'POST', path, body), control, `POST ${path}`);
   });
 
-  it('batch acceptance[4]: 201 records against the default cap answer 400 BATCH_TOO_LARGE (max 200) and create nothing', async () => {
+  it('batch acceptance[4]: 502 records against the default cap answer 400 BATCH_TOO_LARGE (max 501) and create nothing', async () => {
     const marker = 'cap-26572-';
-    const records = Array.from({ length: 201 }, (_, i) => ({ title: `${marker}${i}` }));
+    const records = Array.from({ length: 502 }, (_, i) => ({ title: `${marker}${i}` }));
     const res = await call(admin, 'POST', '/data/showcase_private_note/createMany', records);
     expect(res.status, res.text).toBe(400);
-    expect(res.json).toMatchObject({ code: 'BATCH_TOO_LARGE', count: 201, max: 200 });
+    expect(res.json).toMatchObject({ code: 'BATCH_TOO_LARGE', count: 502, max: 501 });
 
     const filter = encodeURIComponent(JSON.stringify({ title: { $startsWith: marker } }));
     const left = await call(admin, 'GET', `/data/showcase_private_note?$filter=${filter}`);
@@ -129,6 +129,29 @@ describe('[#26572] the default RestServerConfig on a booted showcase: crud, batc
     expect(one.status, one.text).toBe(201);
     expect((await call(admin, 'GET', `/data/showcase_private_note?$filter=${filter}`)).json.records).toHaveLength(1);
   });
+
+  it('[#45419] a record and 500 others are stored by one POST /batch, and one more is refused whole', async () => {
+    const marker = 'cap-45419-';
+    const creates = (n: number) => Array.from({ length: n }, (_, i) => ({
+      object: 'showcase_private_note', action: 'create', data: { title: `${marker}${i}` },
+    }));
+    const count = async () => {
+      const filter = encodeURIComponent(JSON.stringify({ title: { $startsWith: marker } }));
+      const res = await call(admin, 'GET', `/data/showcase_private_note?$filter=${filter}&$top=1000`);
+      expect(res.status, res.text).toBe(200);
+      return res.json.records.length;
+    };
+
+    const over = await call(admin, 'POST', '/batch', { operations: creates(502) });
+    expect(over.status, over.text).toBe(400);
+    expect(over.json).toMatchObject({ code: 'BATCH_TOO_LARGE', count: 502, max: 501 });
+    expect(await count()).toBe(0);
+
+    const full = await call(admin, 'POST', '/batch', { operations: creates(501) });
+    expect(full.status, full.text.slice(0, 500)).toBe(200);
+    expect(full.json.results).toHaveLength(501);
+    expect(await count()).toBe(501);
+  }, 60_000);
 
   it('metadata acceptance[0]: every default-prefix metadata mount answers, none with the routing-404 control', async () => {
     const control = await routingControl(stack, admin, 'GET');

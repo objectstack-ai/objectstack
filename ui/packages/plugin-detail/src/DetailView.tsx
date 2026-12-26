@@ -1599,7 +1599,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       <Badge
                         key={fieldName}
                         variant="secondary"
-                        className="text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15 gap-1.5 pl-2 pr-2"
+                        className="text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15 gap-1.5 ps-2 pe-2"
                         aria-label={`${chipLabel}: ${display}`}
                         data-summary-chip={fieldName}
                       >
@@ -1608,7 +1608,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                           aria-hidden
                         >
                           <span
-                            className="absolute inset-y-0 left-0 rounded-full bg-primary"
+                            className="absolute inset-y-0 start-0 rounded-full bg-primary"
                             style={{ width: `${percentValue}%` }}
                           />
                         </span>
@@ -1684,7 +1684,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           <div className="flex flex-wrap items-center gap-1.5 shrink-0 w-full sm:w-auto">
             {/* Prev/Next Record Navigation */}
             {schema.recordNavigation && (
-              <div className="flex items-center gap-1 mr-2">
+              <div className="flex items-center gap-1 me-2">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -2042,7 +2042,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           {saveError && (
             <div
               role="alert"
-              className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-2 py-1 max-w-md text-right"
+              className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-2 py-1 max-w-md text-end"
             >
               {saveError}
             </div>

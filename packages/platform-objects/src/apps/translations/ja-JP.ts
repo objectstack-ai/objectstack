@@ -128,6 +128,8 @@ export const jaJP: TranslationData = {
         nav_search_terms: { label: '検索用語' },
         nav_settings_lifecycle: { label: 'データ保持', keywords: ['データライフサイクル'] },
         nav_recycle_bin: { label: 'ごみ箱' },
+        nav_job_runs: { label: 'ジョブ実行' },
+        nav_settings_failing_jobs: { label: 'ジョブ失敗の通知' },
         nav_public_forms: { label: '公開フォーム' },
         nav_notification_preferences: { label: '通知設定' },
         nav_notification_templates: { label: '通知テンプレート' },

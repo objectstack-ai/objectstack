@@ -209,13 +209,13 @@ describe('deleteFieldFilterParams', () => {
 });
 
 describe('groupFilterChips', () => {
-  it('collapses a date range into a single from → to chip', () => {
+  it('collapses a date range into a single from – to chip', () => {
     expect(
       groupFilterChips([
         ['close_date', '>=', '2026-04-01'],
         ['close_date', '<', '2026-07-01'],
       ]),
-    ).toEqual([{ field: 'close_date', text: '2026-04-01 → 2026-07-01' }]);
+    ).toEqual([{ field: 'close_date', text: '2026-04-01 – 2026-07-01' }]);
   });
 
   it('renders an equality chip and preserves field order', () => {
@@ -227,7 +227,7 @@ describe('groupFilterChips', () => {
       ]),
     ).toEqual([
       { field: 'stage', text: '= qualification' },
-      { field: 'close_date', text: '2026-04-01 → 2026-07-01' },
+      { field: 'close_date', text: '2026-04-01 – 2026-07-01' },
     ]);
   });
 });
@@ -325,7 +325,7 @@ describe('the is-null operator: `filter[<field>][null]=true`', () => {
         ['close_date', '>=', '2026-04-01'],
         ['close_date', '<', '2026-07-01'],
       ]),
-    ).toEqual([{ field: 'close_date', text: '2026-04-01 → 2026-07-01' }]);
+    ).toEqual([{ field: 'close_date', text: '2026-04-01 – 2026-07-01' }]);
   });
 
   it('removing the chip clears the flag param', () => {

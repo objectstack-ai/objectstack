@@ -20,6 +20,7 @@ import {
   SelectValue,
   resolveIcon,
 } from '@object-ui/components';
+import { useSafeTranslate } from '@object-ui/i18n';
 import { cva } from 'class-variance-authority';
 import { SchemaRenderer, toRenderableSchema } from '@object-ui/react';
 import type { ViewSwitcherSchema, ViewType } from '@object-ui/types';
@@ -235,6 +236,7 @@ export const ViewSwitcher: React.FC<ViewSwitcherProps> = ({
   createViewLabel = 'Create view',
   ...props
 }) => {
+  const tt = useSafeTranslate();
   const storageKey = React.useMemo(() => {
     if (schema.storageKey) return schema.storageKey;
     const idPart = schema.id ? `-${schema.id}` : '';
@@ -333,7 +335,7 @@ export const ViewSwitcher: React.FC<ViewSwitcherProps> = ({
       {variant === 'dropdown' && (
         <Select value={currentViewValue} onValueChange={(value) => handleViewChange(value as ViewType)}>
           <SelectTrigger className={cn('w-full', isVertical ? 'h-10' : 'h-9')}>
-            <SelectValue placeholder="Select view" />
+            <SelectValue placeholder={tt('view.selectView', 'Select view')} />
           </SelectTrigger>
           <SelectContent>
             {schema.views.map((view, index) => (

@@ -16,7 +16,7 @@ import { AgentChainSchema } from '../kernel/execution-context.zod';
 // conversion chain) has no business in this schema's import graph.
 import { STORED_METADATA_BODY_PRESCRIPTION, isStoredMetadataBodyObject } from '../kernel/stored-metadata-body-objects';
 import { HookBodyCapability, HookBodySchema } from './hook-body.zod';
-import { handlerFunction, MEMORY_LIMIT_ONLY_IN_BODY, refuseHandlerFunctionContradictions } from './handler-function';
+import { handlerFunction, handlerScriptMemoryMb, refuseHandlerFunctionContradictions } from './handler-function';
 // [#25653] The save-time half of the identity-assignment refusal — the set, the
 // body-source reading and the refusal text, shared with `ActionSchema`. An
 // import-free leaf, so this schema's import graph is unchanged.
@@ -530,7 +530,6 @@ export const HookSchema = lazySchema(() => strictObject(
       runas: 'runAs',
     },
     guidance: {
-      memoryMb: MEMORY_LIMIT_ONLY_IN_BODY,
       enabled:
         '`enabled` is not a hook key — a hook has no on/off switch. Gate it with `condition` '
         + '(the hook is skipped when the predicate is false), or remove the hook.',
@@ -638,6 +637,13 @@ export const HookSchema = lazySchema(() => strictObject(
    * so a script that uses nothing says `[]`. Refused without a function.
    */
   capabilities: z.array(HookBodyCapability).optional().describe('What the function in `handler` may use, the same tokens as `body.capabilities` (`[]` when it uses nothing). Required for a function to be bundled into `body`; refused beside `body` or a handler name. The build refuses a capability the code uses and this list does not name.'),
+
+  /**
+   * The memory limit of the bundled script of a {@link handler} function, for
+   * one that needs more than the default 32 MB: the build moves it into
+   * `body.memoryMb`. Refused without a function that has {@link capabilities}.
+   */
+  memoryMb: handlerScriptMemoryMb,
 
   /**
    * Hook Body (L1 expression or L2 sandboxed JS).
@@ -1949,7 +1955,8 @@ export const HookContextSchema = lazySchema(() => z.object({
    * second channel: the engine binds it from the write's options at every
    * `insert` / `update` dispatch (`before*` and `after*`, one record or each
    * row of a batch), and a call hands the message to that listener, which
-   * `metadata-protocol`'s `createData` / `updateData` answer as `notice`.
+   * `metadata-protocol`'s `createData` / `updateData` answer as `notice`, and
+   * the cross-object `POST {basePath}/batch` as its operation's in `notices`.
    *
    * It is the one spelling every hook face can reach. An in-process handler
    * calls it like the cast `ctx.input.options` listener; a sandboxed `body`
@@ -1963,8 +1970,9 @@ export const HookContextSchema = lazySchema(() => z.object({
    * - One message per write, the listener's rule: a later call replaces an
    *   earlier one, so the last call before the write answers wins.
    * - Present on every `insert` / `update` dispatch, whether or not anyone
-   *   listens: a write no person is waiting on (a batch, a seed, an import, a
-   *   flow node's write) passes no listener, and then the call sets nothing.
+   *   listens: a write no person is waiting on (a seed, an import, a flow
+   *   node's write), and a per-object bulk write, passes no listener, and then
+   *   the call sets nothing.
    *   Absent on `find` and `delete` dispatches, whose answers carry no notice.
    * - A refused write answers its error, never a notice, even if a `before*`
    *   hook set one first. A nested write a hook or a flow makes inside this one

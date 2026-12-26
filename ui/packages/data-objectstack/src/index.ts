@@ -3103,9 +3103,9 @@ function sameWireValue(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Read a single-record write answer's `warnings` — the advisory validation-rule
- * hits the spec declares on `CreateDataResponseSchema` /
- * `UpdateDataResponseSchema` (objectui#12107).
+ * Read a write answer's `warnings` — the advisory validation-rule hits the spec
+ * declares on `CreateDataResponseSchema` / `UpdateDataResponseSchema`
+ * (objectui#12107), and on a cross-object batch's answer.
  *
  * Each entry is PARSED through the spec's `ValidateDataIssueSchema`, never
  * asserted into it: an entry the schema refuses is not shown, because what the
@@ -3134,8 +3134,9 @@ async function readWriteWarnings(result: unknown): Promise<ValidateDataIssue[]> 
 }
 
 /**
- * Read a single-record write answer's `notice` — the message a hook set for
- * the requester (objectstack-ai/objectstack#28000). The spec declares it a
+ * Read a write answer's `notice` — the message a hook set for the requester
+ * (objectstack-ai/objectstack#28000), off a single-record answer or off one
+ * entry of a cross-object batch's `notices`. The spec declares it a
  * non-empty string; anything else, the key's absence included, answers
  * `undefined`, so an answer from a runtime that predates it adds nothing.
  */
@@ -4868,6 +4869,66 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
+   * The same batch answer's `notices` (objectstack-ai/objectstack#45421) and
+   * `warnings` (objectstack-ai/objectstack#45523): what a hook on an operation's
+   * write told the person who saves, and the advisory validation-rule hits of
+   * its record, each tagged with the `index` of its operation. They become the
+   * event a single write's do, naming its record (a create's from the echo), so
+   * the save surface that claims its write shows them on that write's one toast.
+   *
+   * A hook or a rule on the lines of a document runs for every line saved, so a
+   * sentence several records of one object share is said once, and the warnings
+   * of one object's records go out on one event, the first record's.
+   */
+  private async notifyBatchFeedback(operations: BatchTransactionOperation[], payload: unknown): Promise<void> {
+    const { notices, warnings, results } = (payload ?? {}) as { notices?: unknown; warnings?: unknown; results?: unknown };
+    const events = new Map<number, WriteWarningEvent>();
+    const eventAt = (index: number, op: BatchTransactionOperation): WriteWarningEvent => {
+      const known = events.get(index);
+      if (known) return known;
+      const echo = Array.isArray(results)
+        ? (results[index] as { id?: string; _id?: string } | null | undefined)
+        : undefined;
+      const id = op.id ?? echo?.id ?? echo?._id;
+      const event: WriteWarningEvent = {
+        operation: (op.action ?? 'create') === 'create' ? 'create' : 'update',
+        resource: op.object,
+        ...(id !== undefined && id !== null ? { id } : {}),
+        droppedFields: [],
+      };
+      events.set(index, event);
+      return event;
+    };
+    const indexed = (entry: unknown): { index: number; op: BatchTransactionOperation; kind: string } | undefined => {
+      const index = (entry as { index?: unknown } | null)?.index;
+      const op = typeof index === 'number' ? operations[index] : undefined;
+      return op && { index: index as number, op, kind: JSON.stringify([op.action ?? 'create', op.object]) };
+    };
+
+    const said = new Set<string>();
+    for (const entry of Array.isArray(notices) ? notices : []) {
+      const at = indexed(entry);
+      const notice = readWriteNotice(entry);
+      if (!at || notice === undefined || said.has(at.kind + notice)) continue;
+      said.add(at.kind + notice);
+      eventAt(at.index, at.op).notice = notice;
+    }
+
+    const warned = new Map<string, WriteWarningEvent>();
+    for (const entry of Array.isArray(warnings) ? warnings : []) {
+      const at = indexed(entry);
+      const [warning] = at ? await readWriteWarnings({ warnings: [entry] }) : [];
+      if (!at || !warning) continue;
+      const event = warned.get(at.kind) ?? eventAt(at.index, at.op);
+      warned.set(at.kind, event);
+      if (event.warnings?.some((w) => w.message === warning.message)) continue;
+      event.warnings = [...(event.warnings ?? []), warning];
+    }
+
+    for (const [, event] of [...events].sort(([a], [b]) => a - b)) this.emitWriteWarning(event);
+  }
+
+  /**
    * Subscribe to write-warning events (a create/update dropped caller-supplied
    * fields — objectstack-ai/objectstack#3431 / objectstack-ai/objectstack#3455). Returns an unsubscribe function. The app shell uses
    * this to toast the user; the write itself already succeeded.
@@ -5609,6 +5670,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       payload.results = await this.readStored(operations, payload.results);
     }
     this.emitBatchMutations(operations, payload?.results);
+    // Before the save answers: its surface takes the feedback right after.
+    await this.notifyBatchFeedback(operations, payload);
     this.notifyBatchDroppedFields(operations, payload);
     return payload;
   }
@@ -8421,6 +8484,13 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
      */
     drillRanges?: Array<Record<string, DatasetDrillRange>>;
     /**
+     * The same ranges for the row's `<measure>__compare` numbers
+     * (objectstack#45463): what the shifted window counted. A drill on one
+     * lists by these in place of `drillRanges` and of the widget's own date
+     * windows; a row with none offers no drill.
+     */
+    compareDrillRanges?: Array<Record<string, DatasetDrillRange>>;
+    /**
      * The per-MEASURE drill scope (objectstack-ai/objectstack#30526): measure
      * NAME → the list filter that selects the records that measure aggregates
      * (the dataset's own `filter` AND the measure's own `filter` AND the
@@ -8491,6 +8561,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // away, the whole drill entry point disappeared, and a mixed grouping
     // drilled to a superset (every bucket, not the clicked one).
     const drillRanges = Array.isArray((data as any)?.drillRanges) ? (data as any).drillRanges : undefined;
+    // objectstack#45463 — the same ranges for the `<measure>__compare` numbers.
+    const compareDrillRanges = Array.isArray((data as any)?.compareDrillRanges) ? (data as any).compareDrillRanges : undefined;
     // objectstack-ai/objectstack#30526 — the measure drill scope. Hand-picked
     // like every key above, so it is named here or it never reaches a drill:
     // the fourth key of this family, after objectui#3613, #3752 and #3813.
@@ -8499,7 +8571,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       ? (rawScopes as NonNullable<AnalyticsResult['drillScopes']>)
       : undefined;
     const totals = Array.isArray((data as any)?.totals) ? (data as any).totals : undefined;
-    return { rows, fields, object, dimensionFields, drillRawRows, drillRawTotals, drillRanges, drillScopes, totals };
+    return { rows, fields, object, dimensionFields, drillRawRows, drillRawTotals, drillRanges, compareDrillRanges, drillScopes, totals };
   }
 
   /**

@@ -325,6 +325,10 @@ The object is extended, never replaced:
   `ObjectExtensionSchema` with `extend`), drafted, published and exported like any item.
   Studio's **Add field** on a read-only base object writes exactly that, creating the
   pair on first use. A kernel object is not such a base object: [below](#kernel-objects).
+  A save that removes a field the live extension declares, or changes its type, is refused
+  `409 DESTRUCTIVE_CHANGE`, drafts included, until it is sent again with `force` (`?force=true`).
+  Installing an exported pair does not ask: its answer names each such field in `replacedFields`,
+  and the stored values stay in the table.
 - **An object takes no `overrides` declaration.** Declaring one on an object is refused,
   naming the extension as the route.
 - **The pair may arrange the whole record page.** Its extension, and no other package's,

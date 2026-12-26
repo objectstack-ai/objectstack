@@ -178,6 +178,7 @@ import { validateObjectActionLayout } from './validate-object-action-layout.js';
 import { validateActionObjectBinding } from './validate-action-object-binding.js';
 import { validateActionVisibleOnlyGuard } from './validate-action-visible-only-guard.js';
 import { validateActionDeleteConfirmation } from './validate-action-delete-confirmation.js';
+import { validateClearedReferenceRuleReads } from './validate-cleared-reference-rule-reads.js';
 import { validateFlowNodeExecutors } from './validate-flow-node-executors.js';
 import { validateFlowNotifyChannels } from './validate-flow-notify-channels.js';
 import { validateFlowVariableNames } from './validate-flow-variable-names.js';
@@ -4137,6 +4138,20 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['action', 'object'],
     run: (stack) => validateActionDeleteConfirmation(stack),
+  },
+  // A reference a delete clears, on an object with a validation rule that reads
+  // through a reference: the engine gives the rule no related record on that
+  // clear and refuses the delete. ADVISORY: every other write works, and an app
+  // may never delete the referenced records.
+  {
+    name: 'validateClearedReferenceRuleReads',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-cleared-reference-rule-reads.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: RUNTIME_OBJECT_ADVISORY_VOLUME,
+    run: (stack) => validateClearedReferenceRuleReads(stack),
   },
 ];
 

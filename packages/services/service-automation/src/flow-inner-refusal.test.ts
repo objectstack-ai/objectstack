@@ -31,6 +31,9 @@
  *     parent's run id or the child's (the leg a `map` item takes); (#27876) a
  *     `try_catch` whose catch region fails carries the refusal the catch
  *     region met, never the try region's it handled;
+ *     (#44709) a sandboxed hook that crashed carries the hook-fault mark over
+ *     the same exits and containers, and one that threw a sentence of its own
+ *     is a refusal with that sentence, whether it declared a status or not;
  *  4. ⛔ `error` is byte-identical to the composition it always had — the
  *     diagnostic channel does not move.
  *
@@ -52,6 +55,7 @@ import { registerTryCatchNode } from './builtin/try-catch-node.js';
 import { DuplicateRecordError, ValidationError } from '@objectstack/objectql';
 import { PermissionDeniedError } from '@objectstack/plugin-security';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
+import { carriesHookFault } from '@objectstack/types';
 import {
     assertEngineDeleteDispatch,
     assertEngineFindOnePredicate,
@@ -824,5 +828,110 @@ describe('#27743 — a `map` item or `subflow` child that pauses and fails on re
         expect(result.success).toBe(false);
         expect('innerRefusal' in result).toBe(false);
         expect('userMessage' in result).toBe(false);
+    });
+});
+
+describe('#44709 — a sandboxed hook: a crash is marked, a sentence of its own is a refusal', () => {
+    /** What the sandbox runner throws for a body whose own throw reads `inner`. */
+    const sandboxed = (inner: string, declared: Record<string, unknown> = {}) => Object.assign(
+        new Error(`hook 'guard' threw: ${inner}`), { name: 'SandboxError', innerMessage: inner, ...declared },
+    );
+    const crash = () => sandboxed("ReferenceError: 'hookprise' is not defined");
+    /** The runner's own fault: it leaves `innerMessage` out. */
+    const stopped = () => Object.assign(new Error("hook 'guard' exceeded its time limit"), { name: 'SandboxError' });
+
+    /** `mk` inside `frame`, between start and end. */
+    const framed = (frame: any): any => ({
+        name: 'framed', label: 'Framed', type: 'autolaunched',
+        nodes: [{ id: 'start', type: 'start', label: 'Start' }, frame, { id: 'end', type: 'end', label: 'End' }],
+        edges: [{ id: 'e1', source: 'start', target: frame.id }, { id: 'e2', source: frame.id, target: 'end' }],
+    });
+    const region = { nodes: [createFlow().nodes[1]], edges: [] };
+    const guard = (config: Record<string, unknown>) => framed({
+        id: 'guard', type: 'try_catch', label: 'Guard', config: { try: region, ...config },
+    });
+
+    function engineWith(data: any): AutomationEngine {
+        const engine = new AutomationEngine(makeLogger());
+        const ctx = ctxWith(data);
+        registerCrudNodes(engine, ctx);
+        registerSubflowNode(engine, ctx);
+        registerTryCatchNode(engine, ctx);
+        engine.registerNodeExecutor({ type: 'handled', async execute() { return { success: true }; } } as NodeExecutor);
+        engine.registerFlow('convert', createFlow());
+        return engine;
+    }
+
+    it.each([
+        ['a crash', crash],
+        ['a crash that declared a status and a userMessage', () => Object.assign(crash(), { status: 409, userMessage: HOOK_USER_TEXT })],
+        ['a hook the sandbox stopped', stopped],
+    ])('%s is marked, carries no refusal, and the run keeps the whole text', async (_label, make) => {
+        const result = await engineWith(refusingData(make())).execute('convert', { userId: 'u1' });
+
+        expect(result.status).toBe('failed');
+        expect(carriesHookFault(result)).toBe(true);
+        expect('innerRefusal' in result).toBe(false);
+        expect('userMessage' in result).toBe(false);
+        expect(result.error).toBe(`Node 'mk' failed: create_record(crm_account) failed: ${make().message}`);
+    });
+
+    it.each([
+        ['an exhausted retry', { ...createFlow('framed'), errorHandling: { strategy: 'retry', maxRetries: 1, backoffMs: 0 } }],
+        ['a subflow', framed({ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'convert' } })],
+        ['a try with no catch', guard({})],
+    ])('the mark crosses %s', async (_label, flow) => {
+        const engine = engineWith(refusingData(crash()));
+        engine.registerFlow('framed', flow);
+
+        const result = await engine.execute('framed', { userId: 'u1' });
+
+        expect(result.status).toBe('failed');
+        expect(carriesHookFault(result)).toBe(true);
+    });
+
+    it('a catch region that handles the crash: the run succeeds and carries no mark', async () => {
+        const engine = engineWith(refusingData(crash()));
+        engine.registerFlow('framed', guard({ catch: { nodes: [{ id: 'note', type: 'handled', label: 'Note' }], edges: [] } }));
+
+        const result = await engine.execute('framed', { userId: 'u1' });
+
+        expect(result.success).toBe(true);
+        expect(carriesHookFault(result)).toBe(false);
+    });
+
+    it.each([
+        ['the flow', { ...createFlow('framed'), errorHandling: { strategy: 'retry', maxRetries: 1, backoffMs: 0 } }],
+        ['a try region', guard({ retry: { maxRetries: 1, backoffMs: 0 } })],
+    ])('a retry of %s that gets through: the run succeeds and carries no mark', async (_label, flow) => {
+        let calls = 0;
+        const data = refusingData(undefined);
+        data.insert = async () => {
+            calls += 1;
+            if (calls === 1) throw crash();
+            return { id: 'a1' };
+        };
+        const engine = engineWith(data);
+        engine.registerFlow('framed', flow);
+
+        const result = await engine.execute('framed', { userId: 'u1' });
+
+        expect(calls).toBe(2);
+        expect(result.success).toBe(true);
+        expect(carriesHookFault(result)).toBe(false);
+    });
+
+    it.each([
+        ['declares nothing', {}, 'HOOK_ABORTED'],
+        ['declares a status', { status: 409 }, 'HOOK_ABORTED'],
+        ['declares a status and a code', { status: 409, code: 'RESOURCE_CONFLICT' }, 'RESOURCE_CONFLICT'],
+    ])('a hook that refuses in its own words and %s: the refusal is that sentence alone', async (_label, declared, code) => {
+        const sentence = 'The note is closed for this month.';
+        const err = sandboxed(sentence, declared);
+        const result = await engineWith(refusingData(err)).execute('convert', { userId: 'u1' });
+
+        expect(result.innerRefusal).toEqual({ code, message: sentence });
+        expect(carriesHookFault(result)).toBe(false);
+        expect(result.error).toBe(`Node 'mk' failed: create_record(crm_account) failed: ${err.message}`);
     });
 });

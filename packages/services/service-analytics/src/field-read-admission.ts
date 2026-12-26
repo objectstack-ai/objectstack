@@ -335,6 +335,59 @@ export async function assertNamedFieldsReadable(
 }
 
 /**
+ * Whether an answer may tell this caller something of a field's DEFINITION: its
+ * label, or its options. `path` is the field as a filter's key spells it, a
+ * dotted relationship path included.
+ */
+export type MayTellOfField = (path: string) => Promise<boolean>;
+
+/**
+ * [#45413] The check a pass asks before it writes something of a field's
+ * definition into an answer, over the readers {@link assertNamedFieldsReadable}
+ * asks. A pass asks it for each field it is about to name.
+ *
+ * `columnsOf` answers the fields a path reads, each on the object that declares
+ * it: every relationship field on the way, then the column. `null` is a path
+ * that names no field. A path is told only when EVERY wired reader names every
+ * one of them. An object a reader has no answer for (`undefined`), and a reader
+ * that throws, tell nothing: silence costs a line beside the figures. With no
+ * reader wired there is no field-level security, and every field is told.
+ *
+ * Each reader is asked once per object, however many fields a pass asks about.
+ */
+export function mayTellOfField(
+  columnsOf: (path: string) => readonly NamedField[] | null,
+  readers: readonly (ReadableFieldsProvider | undefined)[],
+  context: ExecutionContext | undefined,
+  logger?: AdmissionLogger,
+): MayTellOfField {
+  const wired = readers.filter((reader): reader is ReadableFieldsProvider => reader !== undefined);
+  const answers = new Map<string, Promise<readonly ReadonlySet<string>[]>>();
+  const ask = async (object: string): Promise<readonly ReadonlySet<string>[]> => {
+    try {
+      return (await Promise.all(wired.map((reader) => reader(object, context)))).map((names) => new Set(names ?? []));
+    } catch (e) {
+      logger?.warn(
+        `[Analytics] the fields of "${object}" this caller may read could not be resolved, so the answer ` +
+          `says nothing about their definitions (fail-closed): ${String((e as Error)?.message ?? e)}`,
+      );
+      return [new Set()];
+    }
+  };
+  return async (path) => {
+    if (wired.length === 0) return true;
+    const columns = columnsOf(path);
+    if (!columns?.length) return false;
+    for (const { object, field } of columns) {
+      let answer = answers.get(object);
+      if (!answer) answers.set(object, (answer = ask(object)));
+      if (!(await answer).every((names) => names.has(field))) return false;
+    }
+    return true;
+  };
+}
+
+/**
  * [#21156] Refuse a CALLER-NAMED member that is neither a declared member of
  * the cube nor a column reference — in EVERY tier, ahead of the field-level
  * read gate and before any strategy compiles it.

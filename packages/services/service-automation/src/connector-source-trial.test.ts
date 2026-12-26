@@ -92,7 +92,7 @@ describe('what is sent', () => {
         expect(s.contexts[0].automation).toEqual({ tenantId: 'org_a' });
     });
 
-    it('is at most two calls, whatever the source answers', async () => {
+    it('is two calls for a cursor, whatever the source answers', async () => {
         const s = source((_q, n) => ok({ rows: range(n * 10, n * 10 + 9), next_cursor: `c${n}` }));
         expect((await s.run()).calls).toBe(2);
         expect(s.sent).toHaveLength(2);
@@ -258,17 +258,17 @@ describe('whether every page can be read', () => {
         ['Airtable\'s `offset`', slices(250, 100, (q) => Number(String(q.offset ?? 'r/0').slice(2)), (rows, next) => ({ records: rows, ...(next === undefined ? {} : { offset: `r/${next}` }) })),
             { state: 'proven', style: 'cursor', param: 'offset', nextPath: 'body.offset' }, 2],
         ['a page number, with a "more" flag', slices(250, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows, next) => ({ rows, page: 1, has_more: next !== undefined })),
-            { state: 'proven', style: 'page', param: 'page', nextPath: 'body.has_more' }, 2],
-        ['a page number nothing in the answer names', slices(250, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows) => rows), { state: 'proven', style: 'page', param: 'page' }, 2],
+            { state: 'proven', style: 'page', param: 'page', nextPath: 'body.has_more' }, 3],
+        ['a page number nothing in the answer names', slices(250, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows) => rows), { state: 'proven', style: 'page', param: 'page' }, 3],
         ['a link that holds the page number', slices(250, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows, next) => ({ count: 250, next: next === undefined ? null : 'https://x.test/orders?page=2', results: rows })),
-            { state: 'proven', style: 'page', param: 'page', nextPath: 'body.next' }, 2],
+            { state: 'proven', style: 'page', param: 'page', nextPath: 'body.next' }, 3],
         ['SAP\'s OData V2, whose link holds only a token', slices(2300, 100, (q) => Number(q.$skip ?? 0), (rows, next) => ({ d: { results: rows, ...(next === undefined ? {} : { __next: 'https://sap.test/A_Customer?$skiptoken=9f' }) } })),
-            { state: 'proven', style: 'offset', param: '$skip', nextPath: 'body.d.__next' }, 2],
+            { state: 'proven', style: 'offset', param: '$skip', nextPath: 'body.d.__next' }, 3],
         ['Salesforce, whose next page is a link and nothing else', () => ok({ totalSize: 4500, done: false, nextRecordsUrl: '/services/data/v60.0/query/01gD-2000', records: range(1, 50) }),
             { state: 'marker_is_link', nextPath: 'body.nextRecordsUrl' }, 1],
         ['pages counted from 0', () => ok({ content: range(1, 20), number: 0, totalPages: 9, totalElements: 180 }), { state: 'zero_based' }, 1],
         ['a source that ignores the parameter', () => ok(range(1, 100)), { state: 'repeated', style: 'page', param: 'page' }, 2],
-        ['an empty second page', (_q, n) => ok(n === 1 ? range(1, 7) : []), { state: 'complete', style: 'page', param: 'page' }, 2],
+        ['an empty second page', slices(7, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows) => rows), { state: 'complete', style: 'page', param: 'page' }, 3],
         ['a source that says it is everything', () => ok({ rows: range(1, 7), has_more: false }), { state: 'complete', style: 'page', param: 'page', nextPath: 'body.has_more' }, 1],
         ['a total no larger than the page', () => ok({ rows: range(1, 7), total: 7 }), { state: 'complete', style: 'page', param: 'page' }, 1],
         ['a cursor the source always names, then an empty page', (q) => ok({ rows: q.cursor === undefined ? range(1, 7) : [], next_cursor: q.cursor === undefined ? 'c1' : null }),
@@ -313,7 +313,7 @@ describe('whether every page can be read', () => {
     it.each([
         ['with nothing there', { rows: range(1, 50), total: 80 }, 'marker_missing', 1],
         ['with an empty value there', { rows: range(1, 50), total: 80, nxt: null }, 'marker_missing', 1],
-        ['with an empty value there and nothing to say that there is more', { rows: range(1, 50), nxt: null }, 'complete', 1],
+        ['with an empty value there and nothing to say that there is more', { rows: range(1, 50), nxt: null }, 'complete', 2],
     ])('a declared marker %s', async (_what, body, state, calls) => {
         const report = await source(() => ok(body)).run({ paging: { style: 'page', param: 'page', nextPath: 'body.nxt' } });
         expect(report).toMatchObject({ calls, paging: { state } });
@@ -324,6 +324,75 @@ describe('whether every page can be read', () => {
         // Page 1 is the source's second: page 2 is empty, and the first 50 records were never seen.
         expect((await s.run({ paging: { style: 'page', param: 'page' } })).paging.state).toBe('second_page_empty');
         expect(s.sent.map((i) => i.query)).toEqual([{ page: 1 }, { page: 2 }]);
+    });
+
+    describe('from its first record on', () => {
+        /** `total` records, `size` a page, counted from `base` where the parameter names one, and from the start where it does not. */
+        const paged = (total: number, size: number, base = 0) => slices(total, size, (q) => (Number(q.page ?? base) - base) * size, (rows) => rows);
+        const PAGE = { style: 'page', param: 'page' } as const;
+
+        it.each<[string, (q: Rec, n: number) => Answer, Rec]>([
+            ['three pages, whose last answers `page=2`', paged(250, 100), { state: 'zero_based' }],
+            ['two pages, whose second answers `page=1`', paged(150, 100), { state: 'zero_based' }],
+            ['one page, so that `page=1` is empty', paged(50, 100), { state: 'zero_based' }],
+            ['page 1 fails', (q) => (q.page === 1 ? ok({}, 500) : paged(250, 100)(q)), { state: 'second_page_failed', sourceStatus: 500 }],
+            ['page 1 is no list', (q) => (q.page === 1 ? ok({ error: 'x' }) : paged(250, 100)(q)), { state: 'second_page_failed' }],
+        ])('a guessed page is not proven: %s', async (_what, answer, paging) => {
+            const s = source(answer);
+            const report = await s.run();
+            expect(report).toMatchObject({ outcome: 'records', calls: 3 });
+            expect(report.paging).toEqual({ ...PAGE, ...paging });
+            expect(s.sent.map((i) => i.query)).toEqual([undefined, { page: 2 }, { page: 1 }]);
+        });
+
+        it.each<[string, (q: Rec, n: number) => Answer, Rec]>([
+            ['three pages', paged(250, 100), { state: 'zero_based' }],
+            ['two pages', paged(150, 100), { state: 'zero_based' }],
+            ['two pages, whose answers say whether there is more', slices(150, 100, (q) => Number(q.page ?? 0) * 100, (rows, next) => ({ rows, more: next !== undefined })), { state: 'zero_based', nextPath: 'body.more' }],
+            ['everything when no page is named', (q) => (q.page === undefined ? ok(range(1, 250)) : paged(250, 100)(q)), { state: 'zero_based' }],
+        ])('nor is one that the request declares: %s', async (_what, answer, { nextPath, state }) => {
+            const s = source(answer);
+            expect((await s.run({ paging: { ...PAGE, ...(nextPath ? { nextPath } : {}) } })).paging).toEqual({ ...PAGE, state, ...(nextPath ? { nextPath } : {}) });
+            expect(s.sent[s.sent.length - 1].query).toBeUndefined();
+        });
+
+        it.each<[string, (q: Rec, n: number) => Answer, 'proven' | 'complete']>([
+            ['counted from 1', paged(250, 100, 1), 'proven'],
+            ['everything when no page is named', (q) => (q.page === undefined ? ok(range(1, 250)) : paged(250, 100, 1)(q)), 'proven'],
+            ['a page is always asked for', (q) => (q.page === undefined ? ok({}, 400) : paged(250, 100, 1)(q)), 'proven'],
+            ['nothing when no page is named', (q) => (q.page === undefined ? ok([]) : paged(50, 100, 1)(q)), 'complete'],
+            ['one record a page', paged(3, 1, 1), 'proven'],
+        ])('a declared page is taken where nothing speaks against it: %s', async (_what, answer, state) => {
+            expect((await source(answer).run({ paging: PAGE })).paging).toEqual({ ...PAGE, state });
+        });
+
+        it('a list that says it is everything stands, with its marker, once page 1 was seen to be it', async () => {
+            const paging = { ...PAGE, nextPath: 'body.has_more' };
+            const s = source(slices(7, 100, (q) => (Number(q.page ?? 1) - 1) * 100, (rows, next) => ({ rows, has_more: next !== undefined })));
+            expect(await s.run({ paging })).toMatchObject({ calls: 2, paging: { ...paging, state: 'complete' } });
+        });
+
+        it.each([[1, 'proven'], [0, 'zero_based']] as const)('records with no field to tell them by are compared whole: counted from %i', async (base, state) => {
+            const lines = range(0, 249, (n) => ({ a: n % 2, b: n }) as Rec).map(({ a, b }) => ({ a, b: Math.floor(b / 2) }));
+            const s = source((q) => { const from = (Number(q.page ?? base) - base) * 100; return ok(lines.slice(from, from + 100)); });
+            const report = await s.run();
+            expect(report).toMatchObject({ keys: [], paging: { ...PAGE, state } });
+        });
+
+        it.each([[40, 'proven'], [60, 'zero_based']] as const)('records added while it is tested move the others along: %i of 100', async (added, state) => {
+            const s = source((q, n) => {
+                const now = [...(n < 3 ? [] : range(1001, 1000 + added)), ...range(1, 250)];
+                const from = (Number(q.page ?? 1) - 1) * 100;
+                return ok(now.slice(from, from + 100));
+            });
+            expect((await s.run()).paging.state).toBe(state);
+        });
+
+        it('a guessed offset is not proven by a source that holds nothing at 0', async () => {
+            const s = source((q) => ok({ startIndex: 1, rows: range(1, 250).slice(Number(q.startIndex ?? 1) - 1, Number(q.startIndex ?? 1) + 99) }));
+            expect(await s.run()).toMatchObject({ calls: 3, paging: { state: 'unknown', style: 'offset', param: 'startIndex' } });
+            expect(s.sent.map((i) => i.query)).toEqual([undefined, { startIndex: 100 }, { startIndex: 0 }]);
+        });
     });
 
     it('a page number that the operation declares as text cannot be sent, and is no fault', async () => {

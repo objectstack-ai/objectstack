@@ -96,6 +96,7 @@ import type { ActionParamDef } from '@object-ui/core';
 // The ONE action-param resolver, shared with app-shell's single-record dialog
 // (objectui#12105). ⛔ Never re-implement any of its field lookup here.
 import {
+  borrowedFieldSettings,
   resolveActionParams,
   type RawActionParam,
   type ResolveActionParamsContext,
@@ -160,6 +161,9 @@ export function unresolvedFieldOf(param: BulkActionParam): string | undefined {
  * catch-all holds them and `bulkParamToField` spreads the rest onto the
  * widget's field. Dropping them let the selection bar's picker offer a record
  * the field's `lookupFilters` hides from the row menu's picker.
+ * The field's own settings (`max`, `scale`, `currencyConfig`, …) ride the same
+ * way, by the resolver's one list (`borrowedFieldSettings`): without `max` a
+ * percent field's 13 is stored as 0.13 (objectstack#45510).
  * `idField` / `titleFormat` are still not carried: the resolver reads them off
  * undeclared snake keys only, and no bulk reader has asked for them.
  *
@@ -191,6 +195,7 @@ function toBulkParam(resolved: ActionParamDef): BulkActionParam | null {
     ...(resolved.allowCreate !== undefined && { allowCreate: resolved.allowCreate }),
     ...(resolved.accept !== undefined && { accept: resolved.accept }),
     ...(resolved.maxSize !== undefined && { maxSize: resolved.maxSize }),
+    ...borrowedFieldSettings(resolved),
     ...(resolved.unresolvedField !== undefined && { [UNRESOLVED_FIELD_KEY]: resolved.unresolvedField }),
   };
 }

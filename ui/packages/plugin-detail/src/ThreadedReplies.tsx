@@ -106,7 +106,7 @@ export const ThreadedReplies: React.FC<ThreadedRepliesProps> = ({
   if (replies.length === 0 && !showReplyInput) return null;
 
   return (
-    <div className={cn('ml-10 mt-1', className)}>
+    <div className={cn('ms-10 mt-1', className)}>
       {/* Toggle */}
       {replies.length > 0 && (
         <button
@@ -128,7 +128,7 @@ export const ThreadedReplies: React.FC<ThreadedRepliesProps> = ({
 
       {/* Replies list */}
       {expanded && (
-        <div className="space-y-2 border-l-2 border-border pl-3">
+        <div className="space-y-2 border-s-2 border-border ps-3">
           {replies.map((reply) => (
             <div key={reply.id} className="flex gap-2">
               <CommentAuthorAvatar name={reply.actor} avatarUrl={reply.actorAvatarUrl} />
@@ -176,7 +176,7 @@ export const ThreadedReplies: React.FC<ThreadedRepliesProps> = ({
             className="h-6 w-6 shrink-0"
             onClick={handleSubmitReply}
             disabled={!replyText.trim() || isSubmitting}
-            aria-label="Send reply"
+            aria-label={t('detail.sendReply')}
           >
             <Send className="h-3 w-3" />
           </Button>

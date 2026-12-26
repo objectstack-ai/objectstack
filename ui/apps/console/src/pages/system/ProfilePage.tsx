@@ -197,13 +197,13 @@ export function ProfilePage() {
         <CardContent className="pt-6">
           <div className="flex items-center gap-4">
             <Avatar className="h-16 w-16">
-              <AvatarImage src={user.image ?? undefined} alt={user.name ?? 'User'} />
+              <AvatarImage src={user.image ?? undefined} alt={user.name ?? t('user.unnamed', { defaultValue: 'User' })} />
               <AvatarFallback className="text-lg bg-primary text-primary-foreground">
                 {getUserInitials(user)}
               </AvatarFallback>
             </Avatar>
             <div className="min-w-0 flex-1">
-              <p className="text-lg font-semibold truncate">{user.name ?? 'User'}</p>
+              <p className="text-lg font-semibold truncate">{user.name ?? t('user.unnamed', { defaultValue: 'User' })}</p>
               <p className="text-sm text-muted-foreground truncate">{user.email}</p>
               {accessLabel !== null && (
                 <Badge variant="secondary" className="mt-1" data-testid="profile-access-badge">
