@@ -294,8 +294,9 @@ describe('ListView non-grid bulk Delete through the owner door (objectstack#4099
   it('draws Delete for the member, acts on their own tasks only, and reports the other one skipped', async () => {
     const { onBulkAction } = renderAs('sys_task', member({ sys_task: GRANTS }));
     await waitFor(() => expect(screen.getByTestId('bulk-action-delete')).toBeInTheDocument());
-    expect(await screen.findByTestId('bulk-not-owned-notice')).toHaveTextContent('1');
-    expect(screen.queryByTestId('bulk-skipped-notice')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('bulk-skipped-notice')).toHaveTextContent('1');
+    // A task's owner is its creator: one assigned to the reader is theirs to do.
+    expect(screen.queryByTestId('bulk-not-owned-notice')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('bulk-action-delete'));
     expect(dispatchedIds(onBulkAction, 'delete')).toEqual(['t1', 't2']);
   });

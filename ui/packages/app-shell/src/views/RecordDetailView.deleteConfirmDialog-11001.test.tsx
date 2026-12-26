@@ -81,7 +81,7 @@ vi.mock('./MetadataInspector', () => ({
 import { toast } from 'sonner';
 import { I18nProvider, interpolateNames } from '@object-ui/i18n';
 import '@objectstack/formula/eval-permissions';
-import { MetadataCtx, useMutationInvalidationBridge } from '@object-ui/react';
+import { MetadataCtx, subscribeDataChanges, useMutationInvalidationBridge } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 
@@ -606,7 +606,12 @@ describe('record page Delete on a task the member owns goes through the owner do
         o?.onRecycleBinEntry?.('rb1');
         return true;
       });
-      dataSource.restoreRecycleBinEntry = vi.fn(async () => ({}));
+      const changes: unknown[] = [];
+      let stop = () => {};
+      dataSource.restoreRecycleBinEntry = vi.fn(async () => {
+        stop = subscribeDataChanges((change) => changes.push(change));
+        return {};
+      });
       await page('u1', dataSource);
       expect(await overflowItems()).toContain(EN.detail.delete);
       const dialog = await confirmDelete();
@@ -619,6 +624,10 @@ describe('record page Delete on a task the member owns goes through the owner do
       options.action.onClick();
       await waitFor(() => expect(dataSource.restoreRecycleBinEntry).toHaveBeenCalledTimes(1));
       expect(dataSource.restoreRecycleBinEntry.mock.calls[0]).toContain('rb1');
+      // The verdicts asked while the record was gone are dropped, so the page
+      // comes back with its Edit and Delete.
+      await waitFor(() => expect(changes).toContainEqual({ objectName: OBJECT_NAME, recordId: RECORD_ID }));
+      stop();
     });
 
     it('a record someone else owns, or nobody does, offers no Delete', async () => {

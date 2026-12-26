@@ -20,6 +20,8 @@ A permission set that grants `allowDeleteOwn` and not `allowDelete` let its hold
 - **A list and a related list** offer it in the menu of the person's own rows. The list asks the server for the owner of each row even where no column shows it.
 - **The bulk Delete** acts on the person's own records among the selected ones, and says before it runs how many are not theirs and will be skipped. It is not offered over "select all matching".
 
-Nothing changes for a person with `allowDelete`. No Delete comes from this grant on a detail object that its master controls, or on an object whose records have no `owner_id`.
+Two repairs that also reach a person with `allowDelete`: Undo on a record page brings the page back with its Edit and Delete, where both stayed away until a reload; and the dialog of a bulk Delete that skips records is titled and run by "Delete" in the reader's language, not by the English word and "Run".
 
-For developers: `@object-ui/core` exports `ownRowDeleteOf`, `deletesOwnRowsOnly` and `ownRowDeleteField`, the one answer all of these read. `data-table` reads a host-supplied `isRowDeletable(row)`, which can only take the row Delete away; authored metadata that sets it is refused. The sentence is the new key `grid.bulk.skippedNotOwned`, in all eleven languages; the bulk bar of tasks and notes says it too.
+Which records offer Delete does not change for a person with `allowDelete`. No Delete comes from this grant on a detail object that its master controls, or on an object whose records have no `owner_id`.
+
+For developers: `@object-ui/core` exports `ownRowDeleteOf`, `deletesOwnRowsOnly` and `ownRowDeleteField`, the one answer all of these read. `data-table` reads a host-supplied `isRowDeletable(row)`, which can only take the row Delete away. It is a function and so has no form in metadata: a `data-table` node that authors `isRowDeletable` is now refused by that name, where the key was ignored before. The sentence is the new key `grid.bulk.skippedNotOwned`, in all eleven languages.

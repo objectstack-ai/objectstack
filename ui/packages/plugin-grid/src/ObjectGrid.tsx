@@ -107,7 +107,7 @@ import { useStagedActionLayout } from './stagedActionLayout';
 import { resolveBulkActions, resolvePromotedBulkParams, selectionBarActions } from './resolveBulkActions';
 import { useUndeclaredActionNamesWarning } from './undeclaredActionNames';
 import { disabledReadsRecord, partitionBulkRows } from './bulkEligibility';
-import { RowActionMenu, formatActionLabel } from './components/RowActionMenu';
+import { RowActionMenu } from './components/RowActionMenu';
 import { BulkActionBar, FloatingSelectionBarAnchor } from './components/SelectionBar';
 import { RowContextMenuItems, SelectionContextMenuItems } from './components/RowContextMenu';
 import { BulkActionDialog } from './components/BulkActionDialog';
@@ -3158,7 +3158,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
    */
   const builtInDeleteDef = (): BulkActionDef => ({
     name: 'delete',
-    label: resolveActionLabel(schema.objectName, 'delete', formatActionLabel('delete')),
+    // The word on the bar's button and on the button that runs it.
+    label: t('grid.delete', { defaultValue: 'Delete' }),
+    confirmLabel: t('grid.delete', { defaultValue: 'Delete' }),
     operation: 'delete',
     variant: 'danger',
   });

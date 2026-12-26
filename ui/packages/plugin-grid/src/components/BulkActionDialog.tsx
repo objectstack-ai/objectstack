@@ -453,7 +453,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
           if (popperOpenAtPointerDown.current) e.preventDefault();
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="text-start">
           <DialogTitle className="flex items-center gap-2">
             {step === 'running' && <Loader2 className="h-4 w-4 animate-spin" />}
             {title}

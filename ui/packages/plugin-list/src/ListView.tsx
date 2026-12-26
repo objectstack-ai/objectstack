@@ -3905,7 +3905,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       fields: objectDef?.fields,
       label: 'delete',
     });
-    return { ...partition, notOwned: selected.length - own.length };
+    const others = selected.length - own.length;
+    // A task's owner is who made it, and its assignee is a field of its own, so
+    // through the owner's door "not owned by you" would deny a task assigned to
+    // the reader: there the row counts as not eligible, as it did before.
+    return ownBulkDelete?.through === 'door'
+      ? { ...partition, skipped: partition.skipped + others, notOwned: 0 }
+      : { ...partition, notOwned: others };
   }, [deleteVisibleWhen, selectedRows, predicateScope, objectDef, ownBulkDelete]);
 
   /**

@@ -5068,7 +5068,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
               },
               deleteTarget,
               entryId,
-              () => navigate(recordUrl),
+              () => {
+                // The server's word on this record was asked again while the
+                // record was gone, and is held as a refusal: ask afresh, or the
+                // page comes back without its Edit and Delete.
+                notifyDataChanged({ objectName: objectName!, recordId: pureRecordId! });
+                navigate(recordUrl);
+              },
             );
             navigate(`${baseAppUrl}/${objectName}`, { replace: true });
           } catch (err: any) {
