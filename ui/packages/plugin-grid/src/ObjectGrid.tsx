@@ -3445,9 +3445,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // The refusal's producer-marked `userMessage` rides on the rejection,
       // so the result reports the ONE outcome for the selection in the words
       // the handler wrote for the user (objectstack#34173). `message` stays
-      // the whole text.
-      const error = new Error(res?.error || `Action ${def.name} failed`);
-      throw res?.userMessage ? Object.assign(error, { userMessage: res.userMessage }) : error;
+      // the whole text. `recordNotFound` rides with it: the executor then asks
+      // which selected records are gone (objectstack#45728).
+      throw Object.assign(new Error(res?.error || `Action ${def.name} failed`), {
+        ...(res?.userMessage ? { userMessage: res.userMessage } : {}),
+        ...(res?.recordNotFound ? { recordNotFound: true as const } : {}),
+      });
     }
     if (res.successReport) reportSuccess(res.successReport);
     // The handler's own return value, one level below the action envelope:

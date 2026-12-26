@@ -463,6 +463,15 @@ describe('createServerActionHandler — userMessage relay (objectstack#34173)', 
       expect('userMessage' in res).toBe(false);
     }
   });
+
+  // objectstack#45728 — the code itself, for the one refusal a host asks about.
+  it('says a record was not found on RECORD_NOT_FOUND, and on no other code', async () => {
+    const answer = async (code: string) => createServerActionHandler({ fetch: refusing({ code }) })(
+      { type: 'script', name: 'mass_update_stage' } as ActionDef);
+
+    expect(await answer('RECORD_NOT_FOUND')).toEqual({ success: false, error: 'plan_b is closed_won', recordNotFound: true });
+    expect('recordNotFound' in await answer('RESOURCE_NOT_FOUND')).toBe(false);
+  });
 });
 
 /**

@@ -614,7 +614,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
              rows it wrote before it stopped, so the panel reports no per-row
              count ("Succeeded 0 / N" would be false after a partial move) and
              no per-row list — it says the action did not complete, and shows
-             the rejection's message once. */
+             the rejection's message once. When some of several selected records
+             are gone, how many stands in its place (objectstack#45728): the
+             message then speaks of one record and does not say which. */
           <div className="space-y-3 text-sm" data-testid="bulk-aggregate-rejection">
             <div className="flex items-start gap-2">
               <AlertTriangle className="h-5 w-5 shrink-0 text-amber-500" />
@@ -628,7 +630,13 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
               className="rounded border bg-destructive/5 p-2 text-xs break-words"
               data-testid="bulk-aggregate-rejection-message"
             >
-              {result.aggregateRejection.message}
+              {result.aggregateRejection.missing && result.total > 1
+                ? t('grid.bulk.selectedMissing', {
+                  count: result.aggregateRejection.missing,
+                  total: result.total,
+                  defaultValue: `${result.aggregateRejection.missing} of the ${result.total} selected records no longer exist, or you do not have access to them.`,
+                })
+                : result.aggregateRejection.message}
             </p>
           </div>
         )}
