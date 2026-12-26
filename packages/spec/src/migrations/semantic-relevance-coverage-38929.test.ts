@@ -148,6 +148,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a read after a restart of stored rows beside installed packages',
   },
+  '19:imported-columns-keep-their-declared-digits': {
+    class: 'deployment',
+    why: 'the digits an external table\'s columns declare, stored when a person imports the table, and the values written to it',
+  },
   '19:knowledge-chunk-metadata-retired': { class: 'code', why: 'an adapter\'s chunk literals' },
   '19:knowledge-search-uncoded-adapter-throw-refused': {
     class: 'code',
