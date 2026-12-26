@@ -58,6 +58,7 @@ import { gridNumberStored, gridNumberText, gridNumberTyped, withoutResidue } fro
 import { GridObjectValue, objectPaperText, objectTypeOf } from './GridObjectValue.js';
 import { PAPER_FRAME_ATTRIBUTE, paperSheet, staysWhole } from './gridPaper.js';
 import { usePaperFace } from './paperFace.js';
+import { LineKeys, lineIdOf } from './lineKeys.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { useAdornmentInset } from '../adornmentInset.js';
 // The grid's pure half: the column type, the computed-cell evaluator, the
@@ -821,11 +822,6 @@ interface CellNotes {
 const cellNotesOf = (row: Row): CellNotes => (row as { [CELL_NOTES]?: CellNotes })[CELL_NOTES] ?? {};
 const withCellNotes = (patch: Row, notes: CellNotes): Row => Object.assign(patch, { [CELL_NOTES]: notes });
 
-/** The id of a line the server already stores (`id`, `_id` or `recordId`), else `undefined`. */
-function lineIdOf(row: Row): unknown {
-  return [row.id, row._id, row.recordId].find((v) => v != null && v !== '');
-}
-
 /** A line the server already stores carries its id. */
 function rowHasId(row: Row): boolean {
   return lineIdOf(row) !== undefined;
@@ -1019,29 +1015,20 @@ function GridFieldBody({
   // (objectui#11070 round 8).
   const allowReorder = cfg.allowReorder !== false && !readonly && !disabled;
 
-  /**
-   * Which line each row object is, for a value that arrives after the lines
-   * have changed (`setLateCellValue`). A stored line is known by its id. A line
-   * not saved yet has nothing in it that says which one it is, so the grid
-   * keeps that here, by row object, and writes nothing into the row.
-   */
-  const lineKeys = useRef(new WeakMap<Row, object>());
-  /** The line the entry line of an empty grid becomes with its first value. */
-  const entryLineKey = useRef<object>({});
+  /** The lines as last drawn. */
+  const rowsRef = useRef(rows);
+  /** Which line each row object is: each is drawn by it, and a late value finds its line by it (`setLateCellValue`). */
+  const [lineKeys] = React.useState(() => new LineKeys());
+  lineKeys.follow(rowsRef.current, rows);
 
   /** Hand the next rows out; `renumber: false` is a cell edit, which moves no row. */
   const emit = useCallback(
     (next: Row[], renumber = true) => {
       onChange?.(sortField && renumber
-        ? next.map((r, i) => {
-          const numbered = { ...r, [sortField]: i };
-          const line = lineKeys.current.get(r);
-          if (line) lineKeys.current.set(numbered, line);
-          return numbered;
-        })
+        ? next.map((r, i) => lineKeys.carry(r, { ...r, [sortField]: i }))
         : next);
     },
-    [onChange, sortField],
+    [onChange, sortField, lineKeys],
   );
 
   const blankRow = useCallback((): Row => {
@@ -1064,14 +1051,13 @@ function GridFieldBody({
       if (isGhost) {
         if (maxRows != null && rows.length >= maxRows) return;
         const line = computeRow(workedOutColumns, { ...blankRow(), ...patch }, tenantCurrency, columnCurrencies, fieldAccess);
-        lineKeys.current.set(line, entryLineKey.current);
-        entryLineKey.current = {};
+        lineKeys.set(line, lineKeys.entry);
         emit([...rows, line]);
         return;
       }
-      emit(rows.map((r, i) => (i === rowIdx ? computeRow(workedOutColumns, { ...touched(r), ...patch }, tenantCurrency, columnCurrencies, fieldAccess) : r)), false);
+      emit(rows.map((r, i) => (i === rowIdx ? lineKeys.carry(r, computeRow(workedOutColumns, { ...touched(r), ...patch }, tenantCurrency, columnCurrencies, fieldAccess)) : r)), false);
     },
-    [rows, workedOutColumns, maxRows, blankRow, emit, tenantCurrency, columnCurrencies, fieldAccess],
+    [rows, workedOutColumns, maxRows, blankRow, emit, tenantCurrency, columnCurrencies, fieldAccess, lineKeys],
   );
 
   const applyCell = useCallback(
@@ -1110,11 +1096,12 @@ function GridFieldBody({
   // The values the last pick on each line did not copy, because the picked
   // amount is in another currency than the cell (objectstack#36249): said
   // under the line while that pick still stands and the cell still holds
-  // what it held at the pick.
-  const [withheldFills, setWithheldFills] = React.useState<ReadonlyMap<number, WithheldPick>>(() => new Map());
+  // what it held at the pick. By line key, so the note stays with its line.
+  const [withheldFills, setWithheldFills] = React.useState<ReadonlyMap<string, WithheldPick>>(() => new Map());
   const applyLookupSelection = useCallback(
     (rowIdx: number, col: GridColumn, option: any, picked?: LookupPick) => {
       const line = rows[rowIdx] ?? blankRow();
+      const lineKey = lineKeys.keyOf(line) ?? lineKeys.entry;
       // A cell the host filled with a computed default is nobody's input.
       const hostFilled = hostFilledCells(line);
       const row: Row = { ...line, ...Object.fromEntries(Object.keys(hostFilled).map((name) => [name, null])) };
@@ -1136,15 +1123,15 @@ function GridFieldBody({
       withCellNotes(patch, { ...notes, picks: { ...notes.picks, [col.name]: { id: patch[col.name], filled: fillsAfterPick(filled, row, written) } } });
       setWithheldFills((prev) => {
         const said = withheld.length + copied.length > 0;
-        if (!said && !prev.has(rowIdx)) return prev;
+        if (!said && !prev.has(lineKey)) return prev;
         const next = new Map(prev);
-        if (!said) next.delete(rowIdx);
-        else next.set(rowIdx, { lookup: col.name, picked: patch[col.name], items: withheld, copied });
+        if (!said) next.delete(lineKey);
+        else next.set(lineKey, { lookup: col.name, picked: patch[col.name], items: withheld, copied });
         return next;
       });
       applyPatch(rowIdx, patch);
     },
-    [columns, rows, blankRow, newRowValues, lookupAutofill, applyPatch, columnCurrencies, tenantCurrency, columnFields, fieldAccess],
+    [columns, rows, blankRow, newRowValues, lookupAutofill, applyPatch, columnCurrencies, tenantCurrency, columnFields, fieldAccess, lineKeys],
   );
 
   /** Set a cell to an already-typed value (lookup ids, etc.) without coercion. */
@@ -1192,6 +1179,24 @@ function GridFieldBody({
       if (first instanceof HTMLInputElement) first.select();
     }
   }, [rows.length, focusCell]);
+
+  /**
+   * A removed line takes its Remove button with it, and the focus that stood
+   * there: it goes to the button of the line now in that place (else the last
+   * line's), or to Add when none can be removed, so the keyboard keeps its
+   * place in the grid (objectstack#45503).
+   */
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const removedWithFocus = useRef<number | null>(null);
+  const removeButton = (rowIdx: number) =>
+    gridRef.current?.querySelector<HTMLButtonElement>(`[data-remove-line="${rowIdx}"]`);
+  React.useLayoutEffect(() => {
+    const removed = removedWithFocus.current;
+    removedWithFocus.current = null;
+    if (removed === null || document.activeElement !== document.body) return;
+    const button = removeButton(Math.min(removed, rows.length - 1));
+    (button && !button.disabled ? button : addButtonRef.current)?.focus();
+  }, [rows.length]);
 
   /** The Esc snapshot of the cell being visited; see the Esc block below. */
   const cellVisit = useRef<{ key: string; rowIdx: number; row: Row; count: number } | null>(null);
@@ -1245,20 +1250,8 @@ function GridFieldBody({
    * snapshot as a second guard, for a host that replaces the lines itself.
    * (`cellVisit` is declared above `addRow`, which ends the visit too.)
    */
-  const rowsRef = useRef(rows);
   const emitRef = useRef(emit);
   React.useLayoutEffect(() => {
-    // A line not saved yet that is a new row object where another one stood is
-    // that line edited, by this grid or by the host (its computed defaults).
-    // Lines the grid moved or removed are the same objects (`emit` carries a
-    // renumbered one over), so any other new row object is a new line.
-    const before = rowsRef.current;
-    rows.forEach((row, i) => {
-      if (rowHasId(row) || lineKeys.current.has(row)) return;
-      const stood = before.length === rows.length ? before[i] : undefined;
-      const edited = stood && !rowHasId(stood) && !rows.includes(stood) ? lineKeys.current.get(stood) : undefined;
-      lineKeys.current.set(row, edited ?? {});
-    });
     rowsRef.current = rows;
     emitRef.current = emit;
   });
@@ -1308,17 +1301,16 @@ function GridFieldBody({
    *
    * `added` holds new files for a cell that takes several. They join the files
    * the line holds now, and `value` is not read: the cell made it from what it
-   * was drawn with last, which is another line once a line above was removed
-   * (objectstack#45500).
+   * was drawn with last (objectstack#45500).
    */
   const setLateCellValue = (line: Row, isGhost: boolean, columnName: string, value: any, added?: string[]) => {
     const id = lineIdOf(line);
-    const key = lineKeys.current.get(line);
+    const key = lineKeys.keyOf(line);
     let rowIdx = id !== undefined
       ? rows.findIndex((r) => lineIdOf(r) === id)
-      : rows.findIndex((r) => key !== undefined && lineKeys.current.get(r) === key);
+      : rows.findIndex((r) => key !== undefined && lineKeys.keyOf(r) === key);
     // The entry line is no row until a value makes it one.
-    if (rowIdx < 0 && isGhost && key === entryLineKey.current) rowIdx = rows.length;
+    if (rowIdx < 0 && isGhost && key === lineKeys.entry) rowIdx = rows.length;
     if (rowIdx < 0) return;
     if (added) value = withUploadedFiles(rows[rowIdx]?.[columnName], added);
     // Esc takes back what the person did in the cell they are in, and this
@@ -1336,6 +1328,7 @@ function GridFieldBody({
     (rowIdx: number) => {
       if (rows.length <= minRows) return;
       cellVisit.current = null;
+      if (removeButton(rowIdx) === document.activeElement) removedWithFocus.current = rowIdx;
       emit(rows.filter((_, i) => i !== rowIdx));
     },
     [rows, minRows, emit],
@@ -1489,6 +1482,8 @@ function GridFieldBody({
     </Popover>
   ) : null;
 
+  const drawnKeys = lineKeys.drawn(rows);
+
   // ── Read-only / view rendering ────────────────────────────────────────────
   if (readonly) {
     const cellText = (c: GridColumn, value: any) => displayText(c, value, displayLocale, currencyOf(c));
@@ -1553,7 +1548,7 @@ function GridFieldBody({
               </tr>
             ) : (
               rows.map((row, rowIdx) => (
-                <tr key={rowIdx}>
+                <tr key={drawnKeys[rowIdx]}>
                   <td className="px-2 py-2 text-right text-muted-foreground tabular-nums">{rowIdx + 1}</td>
                   {columns.map((c) => (
                     <td
@@ -1611,7 +1606,7 @@ function GridFieldBody({
   const hostFailedEmpty = !!error && rows.length === 0;
   const hasGhost = !isList && allowAdd && hostFailedEmpty && (maxRows == null || maxRows > 0);
   const entryLine = hasGhost ? blankRow() : null;
-  if (entryLine) lineKeys.current.set(entryLine, entryLineKey.current);
+  if (entryLine) lineKeys.set(entryLine, lineKeys.entry);
   const displayRows: Row[] = entryLine ? [...rows, entryLine] : rows;
   // objectstack#41552 — the one-line hint under the grid, while any line is
   // still drawn muted as untouched.
@@ -1725,11 +1720,11 @@ function GridFieldBody({
             ) : (
               displayRows.map((row, rowIdx) => (
                 <GridLine
-                  key={rowIdx}
+                  key={drawnKeys[rowIdx] ?? lineKeys.entry}
                   row={row}
                   rowIdx={rowIdx}
                   isGhost={hasGhost && rowIdx === rows.length}
-                  withheldPick={withheldFills.get(rowIdx)}
+                  withheldPick={withheldFills.get(lineKeys.keyOf(row) ?? '')}
                   face={face}
                 />
               ))
@@ -1749,6 +1744,7 @@ function GridFieldBody({
 
       {allowAdd && (
         <Button
+          ref={addButtonRef}
           type="button"
           variant="outline"
           size="sm"
@@ -2372,6 +2368,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
                 className={cn('h-8 w-8 text-muted-foreground hover:text-destructive', PHONE_TOUCH_SQUARE)}
                 aria-label={removeRowLabel}
                 data-testid={`line-items-remove-${rowIdx}`}
+                data-remove-line={rowIdx}
                 onClick={() => act.removeRow(rowIdx)}
                 disabled={disabled || !canRemove}
               >
