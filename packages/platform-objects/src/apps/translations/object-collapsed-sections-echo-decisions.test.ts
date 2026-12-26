@@ -981,10 +981,14 @@ describe('#19403 round 8 — the population, DERIVED from the form and a shape',
     // help text (`capabilities` reads 13 → 20), and the three `actionLayout`
     // scopes name their two lists, a label and a help text each (`advanced`
     // reads 118 → 130). All translated leaves authored in every locale.
-    expect(PANEL_LEAVES.length).toBe(150);
+    // 154 since #44081 (ADR-0117) gave `advanced` the lookups a new record
+    // takes its company from (`owningCompany` and its `inheritFrom` row) — a
+    // label and a help text each, four leaves, all translated leaves authored
+    // in every locale by that card. `advanced` reads 130 → 134.
+    expect(PANEL_LEAVES.length).toBe(154);
     expect(PANEL_LEAVES.every((l) => l.prop === 'label' || l.prop === 'helpText')).toBe(true);
     expect(PANEL_LEAVES.filter((l) => l.section === 'capabilities').length).toBe(20);
-    expect(PANEL_LEAVES.filter((l) => l.section === 'advanced').length).toBe(130);
+    expect(PANEL_LEAVES.filter((l) => l.section === 'advanced').length).toBe(134);
   });
 
   it('⭐ DARK, OUTWARD — the open sections are excluded, and `fields.placeholder` is the one that proves it', () => {

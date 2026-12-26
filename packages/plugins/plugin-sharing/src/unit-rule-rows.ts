@@ -52,6 +52,7 @@ import {
   inTransaction, SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS, UnitRulePass, unitRuleDriver,
   type UnitRuleEngine, type UnitRulePassAnswer, type UnitRulePassPort, type UnitRuleRead,
 } from './unit-rule-pass.js';
+import { UnitRuleRecordWrite } from './unit-rule-record-write.js';
 import { unitGrantsCount } from './unit-share-arms.js';
 
 const RULE_TABLE = 'sys_sharing_rule';
@@ -70,6 +71,8 @@ export interface UnitRuleHost {
   shouldStop(): boolean;
   /** The rule read afresh: its rows in the scopes of `rules`, one switched off or gone left out or inactive. */
   now(rules: readonly SharingRuleRow[]): Promise<readonly SharingRuleRow[]>;
+  /** The rules on `object` that name a unit, off ones included, as they are now. Rejects when they cannot be read. */
+  rulesOn(object: string): Promise<readonly SharingRuleRow[]>;
   isDeclared(rule: SharingRuleRow): boolean;
   isDeploymentWide(rule: SharingRuleRow): boolean;
   /** The version of the rule a place is kept for, told apart from one kept for person rows. */
@@ -91,7 +94,16 @@ export interface UnitRuleHost {
 interface Actor { readonly userId?: string }
 
 export class UnitRuleRows {
-  constructor(private readonly host: UnitRuleHost) {}
+  /** What the write of one record does to these rows. */
+  readonly records: UnitRuleRecordWrite;
+
+  constructor(private readonly host: UnitRuleHost) {
+    this.records = new UnitRuleRecordWrite({
+      ...host,
+      readsFor: (rules) => this.readsFor(rules),
+      serves: (object) => host.objectRefusal(object) === null && this.refusalOf(object) === null,
+    });
+  }
 
   /**
    * Is what `rule` gives stored as rows that name its unit? Also where its object
@@ -210,6 +222,23 @@ export class UnitRuleRows {
       const removed = await driver.deleteMany(SHARE_TABLE, query(rowsOf(id)), inTransaction(context));
       const why = !after ? 'deleted' : after.active ? 'changed' : 'switched off';
       await this.audit(after ?? before ?? { id, name: id }, { removed }, why, actor);
+    }, SYSTEM_CTX, { require: true });
+  }
+
+  /**
+   * An update touched more records of `object` than are judged one by one: every row
+   * `rules` have on it goes, and each rule's whole pass puts back what it still gives.
+   * By one statement for each rule, for the reason a rule write has one.
+   */
+  async withdrawFrom(object: string, rules: readonly SharingRuleRow[]): Promise<void> {
+    const { engine } = this.host;
+    await engine.transaction(async (context) => {
+      const driver = unitRuleDriver(engine, SHARE_TABLE);
+      for (const [id, rule] of new Map(rules.map((row) => [row.id, row]))) {
+        const query = { object: SHARE_TABLE, where: { ...rowsOf(id), object_name: object } } as never;
+        const removed = await driver.deleteMany(SHARE_TABLE, query, inTransaction(context));
+        await this.audit(rule, { removed }, 'withdrawn for a recompute');
+      }
     }, SYSTEM_CTX, { require: true });
   }
 

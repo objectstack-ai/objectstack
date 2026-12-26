@@ -4745,6 +4745,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.flowRuns.try': '尝试',
   'engine.flowRuns.catch': '捕获',
   'engine.flowRuns.status.completed': '已完成',
+  'engine.flowRuns.status.completedWithFailures': '已完成，有 {count} 步失败',
   'engine.flowRuns.status.failed': '失败',
   'engine.flowRuns.status.paused': '已暂停',
   'engine.flowRuns.status.running': '运行中',
@@ -5730,6 +5731,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.reason.upstream': '对方系统返回了错误，同步已停止。已复制的记录会保留。',
   'engine.studio.sync.reason.timeEmpty': '有一条记录没有修改时间，同步已停止。请改为每次读取全部记录。',
   'engine.studio.sync.reason.paging': '对方没有给出下一页的记录，同步已停止。请让开发人员检查这个同步的翻页方式。',
+  'engine.inspector.flow.formerContinue.notice':
+    '这个流程设置了“步骤失败后继续”，但这项设置以前没有生效：步骤失败时流程一直是停下的，现在仍然如此。请选择以后怎么做。如果选择继续，失败步骤后面的步骤会照常运行，可能会修改记录或发送消息。',
+  'engine.inspector.flow.formerContinue.goOn': '步骤失败后继续',
+  'engine.inspector.flow.formerContinue.stop': '仍然停下',
   'engine.inspector.flow.runAs.user': '用户',
   'engine.inspector.flow.runAs.userHelp':
     '各步骤按发起流程的人的权限执行。审批之后，接下来的步骤按审批人的权限执行：如果审批人只能查看这条记录，修改记录的步骤就会失败。如果流程不是由人发起的，例如按计划运行，读取或修改记录的步骤会被拒绝。',

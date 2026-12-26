@@ -556,6 +556,11 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * The operator's fault log does not follow the request: the line a declared
  * capability absence earns once per route per process prints the English
  * (the answer's `faultLogMessage`), never the first caller's language.
+ *
+ * The `job_run_again_*` keys are the refusals of the door behind the "Run
+ * Again" button on a background job (`domains/jobs.ts`, `@objectstack/runtime`,
+ * #45722), one for each `JobRunAgainRefusal`. `{{job}}` is the job's name, never
+ * translated; `{{startedAt}}` is the newest run's start, with its time zone.
  */
 export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> = {
   en: {
@@ -768,6 +773,26 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Provided by @objectstack/service-ai in ObjectOS Cloud/Enterprise — no implementation ships in the open framework',
     capability_unavailable_search:
       "No implementation ships for the 'search' slot — a dedicated search engine (Elasticsearch/Meilisearch); register a service under it to enable. Cross-object search does not depend on it: GET {basePath}/search is served by the protocol itself, and whether it is served on this host is reported by capabilities.search — not by this slot.",
+    job_run_again_not_found:
+      'This background job, or this run of it, does not exist any more.',
+    job_run_again_inactive:
+      '“{{job}}” is switched off, or its package is. Switch it on first, then run it again.',
+    job_run_again_not_loaded:
+      '“{{job}}” is not loaded on the server that answered, so nothing was started. Try again; if this stays, ask a developer.',
+    job_run_again_running:
+      '“{{job}}” is running right now, so nothing was started. Its result will be in the job runs.',
+    job_run_again_last_run_succeeded:
+      'The last run of “{{job}}” succeeded, so there is nothing to run again.',
+    job_run_again_never_run:
+      '“{{job}}” has no finished run yet, so there is nothing to run again.',
+    job_run_again_newer_run:
+      '“{{job}}” has a newer run, started {{startedAt}}, so nothing was started from this one. If that run failed too, run it again from there.',
+    job_run_again_already_delivered:
+      '“{{job}}” has already done its work for this period, so it was not run again. Another run would send everything a second time.',
+    job_run_again_unavailable:
+      'The server could not check the runs of this job, or could not record a new one, so nothing was started. Try again later.',
+    job_run_again_unsupported:
+      'Jobs cannot be run again on this deployment: its job service does not support it.',
   },
   'zh-CN': {
     permission_denied: '您没有执行此操作的权限，如需访问请联系管理员。',
@@ -922,6 +947,26 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     capability_unavailable_ai: '由 ObjectOS Cloud/Enterprise 中的 @objectstack/service-ai 提供，开源框架没有随附的实现。',
     capability_unavailable_search:
       "'search' 槽位没有随附的实现：它对应专用搜索引擎（Elasticsearch/Meilisearch），在该槽位下注册一个服务即可启用。跨对象搜索不依赖它：GET {basePath}/search 由协议本身提供，本主机是否提供它由 capabilities.search 报告，而不是由这个槽位报告。",
+    job_run_again_not_found:
+      '该后台任务或这次执行已不存在。',
+    job_run_again_inactive:
+      '“{{job}}”已停用，或其所属软件包已停用。请先启用，再重新运行。',
+    job_run_again_not_loaded:
+      '当前响应的服务器没有加载“{{job}}”，因此没有启动。请重试；如仍如此，请联系开发人员。',
+    job_run_again_running:
+      '“{{job}}”正在运行，因此没有再次启动。结果会显示在任务执行列表中。',
+    job_run_again_last_run_succeeded:
+      '“{{job}}”最近一次执行已成功，无需重新运行。',
+    job_run_again_never_run:
+      '“{{job}}”还没有已结束的执行，无需重新运行。',
+    job_run_again_newer_run:
+      '“{{job}}”已有更新的执行，开始于 {{startedAt}}，因此没有从这次执行重新运行。如果那次也失败了，请从那次执行重新运行。',
+    job_run_again_already_delivered:
+      '“{{job}}”已完成本周期的工作，因此没有重新运行。再运行一次会把所有内容重复发送。',
+    job_run_again_unavailable:
+      '服务器无法查询该任务的执行记录，或无法记录新的执行，因此没有启动。请稍后重试。',
+    job_run_again_unsupported:
+      '此部署不能重新运行任务：其任务服务不支持此操作。',
   },
   'ja-JP': {
     permission_denied: 'この操作を実行する権限がありません。アクセスが必要な場合は管理者にお問い合わせください。',
@@ -1122,6 +1167,26 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'ObjectOS Cloud/Enterprise の @objectstack/service-ai が提供します。オープンフレームワークには実装が同梱されていません。',
     capability_unavailable_search:
       "'search' スロットには同梱の実装がありません。これは専用の検索エンジン（Elasticsearch/Meilisearch）用のスロットで、有効にするにはこのスロットにサービスを登録してください。オブジェクト横断検索はこれに依存しません。GET {basePath}/search はプロトコル自体が提供し、このホストで提供されているかどうかはこのスロットではなく capabilities.search が報告します。",
+    job_run_again_not_found:
+      'このバックグラウンドジョブ、またはこの実行は、すでに存在しません。',
+    job_run_again_inactive:
+      '「{{job}}」またはそのパッケージは無効です。有効にしてから再実行してください。',
+    job_run_again_not_loaded:
+      '応答したサーバーには「{{job}}」が読み込まれていないため、何も開始していません。もう一度お試しください。解消しない場合は開発者に連絡してください。',
+    job_run_again_running:
+      '「{{job}}」は現在実行中のため、何も開始していません。結果はジョブ実行の一覧に表示されます。',
+    job_run_again_last_run_succeeded:
+      '「{{job}}」の前回の実行は成功しているため、再実行は不要です。',
+    job_run_again_never_run:
+      '「{{job}}」にはまだ完了した実行がないため、再実行するものがありません。',
+    job_run_again_newer_run:
+      '「{{job}}」には {{startedAt}} に開始した新しい実行があるため、この実行からは何も開始していません。その実行も失敗している場合は、そちらから再実行してください。',
+    job_run_again_already_delivered:
+      '「{{job}}」はこの期間の処理をすでに完了しているため、再実行しませんでした。もう一度実行すると、すべてが重複して送信されます。',
+    job_run_again_unavailable:
+      'サーバーがこのジョブの実行履歴を確認できないか、新しい実行を記録できないため、何も開始していません。しばらくしてからもう一度お試しください。',
+    job_run_again_unsupported:
+      'このデプロイメントではジョブを再実行できません。ジョブサービスが対応していません。',
   },
   'es-ES': {
     permission_denied:
@@ -1338,6 +1403,26 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Lo proporciona @objectstack/service-ai en ObjectOS Cloud/Enterprise; el framework abierto no incluye ninguna implementación.',
     capability_unavailable_search:
       "No se incluye ninguna implementación para la ranura 'search': corresponde a un motor de búsqueda dedicado (Elasticsearch/Meilisearch); registre un servicio en ella para habilitarla. La búsqueda entre objetos no depende de ella: GET {basePath}/search lo sirve el propio protocolo, y si se sirve en este host lo indica capabilities.search, no esta ranura.",
+    job_run_again_not_found:
+      'Esta tarea en segundo plano, o esta ejecución, ya no existe.',
+    job_run_again_inactive:
+      '«{{job}}» está desactivada, o lo está su paquete. Actívela primero y vuelva a ejecutarla.',
+    job_run_again_not_loaded:
+      '«{{job}}» no está cargada en el servidor que respondió, así que no se inició nada. Inténtelo de nuevo; si continúa así, consulte a un desarrollador.',
+    job_run_again_running:
+      '«{{job}}» se está ejecutando en este momento, así que no se inició nada. Su resultado aparecerá en las ejecuciones de tarea.',
+    job_run_again_last_run_succeeded:
+      'La última ejecución de «{{job}}» fue correcta, así que no hay nada que volver a ejecutar.',
+    job_run_again_never_run:
+      '«{{job}}» aún no tiene ninguna ejecución terminada, así que no hay nada que volver a ejecutar.',
+    job_run_again_newer_run:
+      '«{{job}}» tiene una ejecución más reciente, iniciada el {{startedAt}}, así que no se inició nada desde esta. Si esa también falló, vuelva a ejecutarla desde allí.',
+    job_run_again_already_delivered:
+      '«{{job}}» ya hizo su trabajo de este periodo, así que no se volvió a ejecutar. Otra ejecución lo enviaría todo por segunda vez.',
+    job_run_again_unavailable:
+      'El servidor no pudo consultar las ejecuciones de esta tarea, o no pudo registrar una nueva, así que no se inició nada. Inténtelo más tarde.',
+    job_run_again_unsupported:
+      'En esta implementación no se pueden volver a ejecutar tareas: su servicio de tareas no lo admite.',
   },
 };
 

@@ -51,6 +51,7 @@
 import type { IDataDriver } from '@objectstack/core';
 import { redactPropagatedDriverFault } from '@objectstack/types';
 import { CrossDatasourceTransactionWriteError } from './transaction-errors.js';
+import { droppingOwningCompanyReads } from './owning-company-stamp.js';
 import { pickDeclaredDriverOptions } from './engine-driver-options.js';
 import type { TransactionScope } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
@@ -202,7 +203,8 @@ export async function execute(
     // [#44290] A raw statement may write, so it counts as a write of its transaction.
     countWriteInTransaction(options?.transaction);
     try {
-        return await driver.execute(rawCommand, params, pickDeclaredDriverOptions(options));
+        // [ADR-0117] It may write any object, so it ends every read kept for the owning company.
+        return await droppingOwningCompanyReads(undefined, async () => driver!.execute!(rawCommand, params, pickDeclaredDriverOptions(options)));
     } catch (e) {
         throw redactPropagatedDriverFault(e, { statementSent: true });
     }

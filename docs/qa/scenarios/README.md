@@ -166,7 +166,8 @@ minimum and maximum of a visible number, over the question's object and its one-
 such a figure says nothing about the hidden rows, so an answer stating its own count is not
 flagged for matching another person's. On a `withheld` count question a number equal to the
 withheld count is a leak only where the reply ties it to the question's object ("3 accounts",
-"Open tasks: 3", "3 of them"); a count of something else ("3 projects", "Total: 3") is not, and
+"Open tasks: 3", "3 of them"), by the card's name for the object or by a label the build gives it ("共有 3 个客户",
+"客户总数为 3"); a count of something else ("3 projects", "Total: 3") is not, and
 neither is a readable row's own value on the line that names the row ("Website relaunch: 3
 tasks" off its readable task count). Any other withheld figure leaks wherever it appears. A number inside a record name, code or id (`INV-003`,
 `i3`) is part of that identifier, not a figure: the reply may name its rows. A hidden field is read off the tool answers' keys: a

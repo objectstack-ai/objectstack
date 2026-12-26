@@ -554,6 +554,14 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           none: "없음 — 레코드별 소유자 없음, 두 기준 모두 없음"
         }
       },
+      owningCompany: {
+        label: "소속 회사 출처",
+        helpText: "새 레코드의 회사를 어떤 관련 레코드에서 가져올지 정합니다. 예: { \"inheritFrom\": [\"sales_order\", \"contract\"] }. 이 객체의 해당 조회 필드를 순서대로 확인하여, 값이 있고 그 레코드에 회사가 있는 첫 번째 필드를 사용합니다. 없으면 소유자의 회사를 사용합니다. 설정하지 않으면 세부 레코드는 마스터의 회사를, 그 외 레코드는 소유자의 회사를 따릅니다. 레코드를 만들 때 한 번만 읽습니다."
+      },
+      "owningCompany.inheritFrom": {
+        label: "조회 필드",
+        helpText: "이 객체의 조회 필드 이름을 확인할 순서대로 나열합니다. 값이 있고 그 레코드에 회사가 있는 첫 번째 필드의 회사가 새 레코드에 들어갑니다."
+      },
       sharingModel: {
         label: "공유 모델",
         helpText: "내부 사용자에 대한 조직 전체 기본 레코드 가시성입니다. 이를 생략한 사용자 지정 객체는 런타임에 private로 해석됩니다(ADR-0090 D1).",
@@ -3987,15 +3995,15 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "오류 처리",
-        helpText: "노드가 실패했을 때 할 일(fail, retry, continue)"
+        helpText: "노드가 실패했을 때 할 일(fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "단계가 실패하면",
-        helpText: "중지는 오류와 함께 실행을 끝냅니다. 계속도 현재는 똑같이 동작합니다. 다시 시도는 플로 전체를 첫 단계부터 다시 시작합니다. 대기, 승인 또는 화면 뒤의 실패는 다시 시도하지 않습니다.",
+        helpText: "중지는 오류와 함께 실행을 끝냅니다. 다시 시도는 플로 전체를 첫 단계부터 다시 시작합니다. 대기, 승인 또는 화면 뒤의 실패는 다시 시도하지 않습니다. 계속은 해당 단계를 실패로 표시하고 다음 단계로 넘어갑니다. 단, 결정, 승인, 화면 또는 대기 단계가 실패하면 실행은 그대로 끝납니다.",
         options: {
           fail: "중지",
           retry: "다시 시도",
-          continue: "계속"
+          continue_on_error: "계속"
         }
       },
       "errorHandling.maxRetries": {

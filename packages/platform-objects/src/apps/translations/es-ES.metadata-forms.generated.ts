@@ -554,6 +554,14 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           none: "Ninguno — sin propietario por registro, ninguno de los dos anclajes"
         }
       },
+      owningCompany: {
+        label: "Origen de la empresa",
+        helpText: "Qué registros relacionados dan su empresa a un registro nuevo, p. ej. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estos campos de búsqueda del objeto se consultan en orden y responde el primero que está relleno y cuyo registro tiene empresa; si no, se toma la empresa del propietario. Sin definir, un detalle toma la empresa de su registro maestro y cualquier otro registro la de su propietario. Se lee una sola vez, al crear el registro."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Campos de búsqueda",
+        helpText: "Nombres de los campos de búsqueda de este objeto, en el orden en que se consultan. El primero que está relleno y cuyo registro tiene empresa se la da al registro nuevo."
+      },
       sharingModel: {
         label: "Modelo de uso compartido",
         helpText: "Visibilidad predeterminada de la organización (OWD) para usuarios internos. Un objeto personalizado que lo omita se resuelve como private en tiempo de ejecución (ADR-0090 D1).",
@@ -3987,15 +3995,15 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       errorHandling: {
         label: "Manejo de errores",
-        helpText: "Qué hacer cuando falla un nodo (fail, retry, continue)"
+        helpText: "Qué hacer cuando falla un nodo (fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "Cuando falla un paso",
-        helpText: "Detener termina la ejecución con un error, y Continuar hace hoy lo mismo. Reintentar vuelve a empezar todo el flujo desde el primer paso; un fallo posterior a una espera, una aprobación o una pantalla no se reintenta.",
+        helpText: "Detener termina la ejecución con un error. Reintentar vuelve a empezar todo el flujo desde el primer paso; un fallo posterior a una espera, una aprobación o una pantalla no se reintenta. Continuar marca el paso como fallido y sigue con el siguiente; si falla una decisión, una aprobación, una pantalla o una espera, la ejecución termina igualmente.",
         options: {
           fail: "Detener",
           retry: "Reintentar",
-          continue: "Continuar"
+          continue_on_error: "Continuar"
         }
       },
       "errorHandling.maxRetries": {

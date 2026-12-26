@@ -554,6 +554,14 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           none: "None — no per-record owner, neither anchor"
         }
       },
+      owningCompany: {
+        label: "Owning Company",
+        helpText: "Which related records give a new record its company, e.g. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. Read once, when the record is created."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Lookup fields",
+        helpText: "Names of the lookup fields of this object, in the order they are asked. The first one that is filled and whose record has a company gives it to the new record."
+      },
       sharingModel: {
         label: "Sharing Model",
         helpText: "Org-Wide Default record visibility for internal users. A custom object that omits it resolves to private at runtime (ADR-0090 D1).",
@@ -3987,15 +3995,15 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Error Handling",
-        helpText: "What to do when a node fails (fail, retry, continue)"
+        helpText: "What to do when a node fails (fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "When a step fails",
-        helpText: "Stop ends the run with an error, and Continue does the same today. Try again starts the whole flow over from its first step; a failure after a wait, an approval or a screen is not tried again.",
+        helpText: "Stop ends the run with an error. Try again starts the whole flow over from its first step; a failure after a wait, an approval or a screen is not tried again. Continue marks the step as failed and goes on with the next one; a decision, an approval, a screen or a wait that fails still ends the run.",
         options: {
           fail: "Stop",
           retry: "Try again",
-          continue: "Continue"
+          continue_on_error: "Continue"
         }
       },
       "errorHandling.maxRetries": {

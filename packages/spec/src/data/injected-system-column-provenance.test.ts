@@ -21,6 +21,7 @@ import {
   TENANT_SCOPE_FIELD_DEF,
   OWNER_FIELD_DEF,
   OWNING_BUSINESS_UNIT_FIELD_DEF,
+  OWNING_COMPANY_FIELD_DEF,
   externalColumnMapTargets,
   injectedSystemColumnDefs,
   isInjectedColumnDefinition,
@@ -41,8 +42,8 @@ const SEVEN_ANCHORS = [
   'owning_business_unit_id',
 ] as const;
 
-/** Every injected anchor today: #7865's seven plus the ownership `queue` (ADR-0142 D3). */
-const INJECTED_ANCHORS = [...SEVEN_ANCHORS, 'queue'] as const;
+/** Every injected anchor today: #7865's seven, the owning company, and the ownership `queue` (ADR-0142 D3). */
+const INJECTED_ANCHORS = [...SEVEN_ANCHORS, 'owning_company_id', 'queue'] as const;
 
 const external = () => ({
   name: 'showcase_ext_customer',
@@ -120,6 +121,7 @@ describe('provenance derivation at its spec home — where the author-time linte
     expect(defs.organization_id).toEqual(TENANT_SCOPE_FIELD_DEF);
     expect(defs.owner_id).toEqual(OWNER_FIELD_DEF);
     expect(defs.owning_business_unit_id).toEqual(OWNING_BUSINESS_UNIT_FIELD_DEF);
+    expect(defs.owning_company_id).toEqual(OWNING_COMPANY_FIELD_DEF);
     expect(defs.created_at).toEqual(AUDIT_FIELD_DEFS.created_at);
     // `id` is the driver's column — never in the defs, never in the marker.
     expect(defs.id).toBeUndefined();

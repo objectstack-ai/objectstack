@@ -138,6 +138,17 @@ export function appAutomationElevationOf(context: unknown): AppAutomationElevati
 }
 
 /**
+ * Is `context` an action body's elevation: `isSystem` with the `'action'` mark
+ * and no flow run? The flow run wins over a mark, as the identity-write
+ * refusal's source reading has it. The one system write that stands for a
+ * person's own create, so the platform stamps its record's owner and company
+ * (ADR-0117) as it stamps the person's.
+ */
+export function isActionBodyElevation(context: { isSystem?: unknown; flowRunId?: unknown } | null | undefined): boolean {
+  return !!context?.isSystem && !context.flowRunId && appAutomationElevationOf(context) === 'action';
+}
+
+/**
  * `context` without the mark and the owner: the same object when it carries
  * neither, else a fresh copy with every other own enumerable property. For the platform's own rows (see
  * the module header); ⛔ never for a write the automation itself makes.
