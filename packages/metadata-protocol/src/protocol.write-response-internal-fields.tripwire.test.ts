@@ -45,6 +45,7 @@
 // enumeration is shown to pick it up, and the scan is shown to catch its leak.
 
 import { describe, it, expect } from 'vitest';
+import '@objectstack/lint'; // The source loads it inside a function: paid here, outside a case's clock.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import {

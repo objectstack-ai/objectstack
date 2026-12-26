@@ -236,7 +236,10 @@ both pass; a unique index refuses the second one either way.
 
 **A refusal refuses the whole insert.** Throw as in any hook. A document saved
 with its lines (`POST /batch`) is then not stored at all, even when each line
-would have passed by itself. An import, or a flow step that creates a list,
+would have passed by itself. To say which line was refused, the platform rolls
+the save back and runs it again line by line, so your hook may run again, with
+one record at a time. What it wrote through `ctx.api` in the first run is rolled
+back; an entry it appended with `ctx.activity` is not. An import, or a flow step that creates a list,
 tries the records again one by one after a refusal, as it does for every hook:
 each is then a batch of one, so only a check that reads the stored records too
 finds the duplicate there.

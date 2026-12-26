@@ -71,7 +71,7 @@ import { applyDroppedFieldsHeader, handleRouteError, type RouteErrorOptions } fr
  * (`toRowApiError`, `@objectstack/metadata-protocol`).
  */
 const PACKAGE_SCOPED_CANDIDATES: RouteErrorOptions = { packageScopedCandidates: true };
-import { createRunLength } from './batch-create-runs.js';
+import { createRunLength, rowsTogetherOf } from './batch-create-runs.js';
 import { lockVersionedRows, lockableVersionedRows } from './batch-version-lock.js';
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import {
@@ -564,9 +564,10 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     context,
                 );
                 const stored: StoredSaveRecord[] = [];
-                // Which creates in a row one insert may store (`batch-create-runs.ts`).
+                // Which creates in a row one insert may store (`batch-create-runs.ts`):
+                // asked here, before the save opens its transaction.
                 let rowsTogether = typeof p.createRowsData === 'function' && typeof ql.rowsSavedTogether === 'function'
-                    ? (object: string) => ql.rowsSavedTogether!(object)
+                    ? rowsTogetherOf(ops, (object, beside) => ql.rowsSavedTogether!(object, beside))
                     : undefined;
                 let storedTogether = false;
                 let refusedInside = false;
@@ -630,8 +631,8 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                         failedOperation = { index, object: op.object };
                         const run = createRunLength(ops, index, rowsTogether);
                         if (run > 1) {
-                            const records = ops.slice(index, index + run).map((each) => resolveRefs(each.data, out));
                             storedTogether = true;
+                            const records = ops.slice(index, index + run).map((each) => resolveRefs(each.data, out));
                             const created = await p.createRowsData!({
                                 object: op.object, records, context: trxCtx, onBatchHookRefusal: () => { batchHookRefused = true; },
                             });

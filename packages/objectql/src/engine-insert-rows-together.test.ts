@@ -74,9 +74,32 @@ describe('rowsSavedTogether', () => {
     expect(withHook(engineOf(), { body: body('api.write') }, 'beforeUpdate')).toEqual(['doc']);
   });
 
-  it('so does every app hook that runs in the save after a row is stored', () => {
+  it('so does every app hook that runs after a row is stored, an async one too', () => {
     expect(withHook(engineOf(), { body: body('log') }, 'afterInsert')).toBeUndefined();
-    expect(withHook(engineOf(), { body: body('api.write'), async: true }, 'afterInsert')).toEqual(['doc']);
+    expect(withHook(engineOf(), { body: body('api.write'), async: true }, 'afterInsert')).toBeUndefined();
+  });
+
+  it('a hook of the save whose second run would be seen keeps them one by one', () => {
+    const beside = (hook: Record<string, unknown> | undefined, event = 'beforeInsert', action: 'create' | 'update' = 'create') => {
+      const engine = engineOf();
+      engine.registerHook(event, async () => {}, { object: 'doc', ...(hook ? { meta: { name: 'h', object: 'doc', events: [event], ...hook } } : {}) } as any);
+      return engine.rowsSavedTogether('line', [{ object: 'doc', action }]);
+    };
+    expect(beside({ handler: 'inProcess' })).toBeUndefined();
+    expect(beside({ body: body('log', 'email.send') }, 'afterInsert')).toBeUndefined();
+    expect(beside(undefined)).toBeUndefined();
+    expect(withHook(engineOf(), { body: body('email.send') })).toBeUndefined();
+    // What it did is rolled back, or it runs once: after the commit, or not in this save.
+    expect(beside({ body: body('log', 'api.write', 'crypto.uuid') })).toEqual(['doc']);
+    expect(beside({ body: body('email.send'), async: true }, 'afterInsert')).toEqual(['doc']);
+    expect(beside({ body: body('email.send') }, 'beforeInsert', 'update')).toEqual(['doc']);
+    expect(beside(undefined, 'afterInsert')).toEqual(['doc']);
+  });
+
+  it('inside an open transaction the caller could not take a refused save back', async () => {
+    const engine = engineOf();
+    (engine as any).txStore.run({ transaction: {} }, () => { expect(engine.rowsSavedTogether('line')).toBeUndefined(); });
+    expect(engine.rowsSavedTogether('line')).toEqual(['doc']);
   });
 
   it('one such hook is enough', () => {
@@ -107,6 +130,7 @@ describe('rowsSavedTogether: a hook with `batch: true`', () => {
   it('keeps nothing one by one, on either event; another hook of the app still does', () => {
     expect(withHook(engineOf(), batch)).toEqual(['doc']);
     expect(withHook(engineOf(), batch, 'afterInsert')).toEqual(['doc']);
+    expect(withHook(engineOf(), { batch: true })).toEqual(['doc']); // in process
     const engine = engineOf();
     withHook(engine, batch);
     expect(withHook(engine, { body: body('api.read') })).toBeUndefined();
@@ -139,7 +163,7 @@ describe('insert: listenersOfRow', () => {
     const all: unknown[] = [];
     await engineOf(locked).insert('line', [{ product: 'a', amount: 1 }, { product: 'b' }, { product: 'c', amount: 3 }], {
       onFieldsDropped: (drop) => all.push(drop),
-      listenersOfRow: (index) => ({ onFieldsDropped: (drop) => heard.push([index, drop.fields]) }),
+      listenersOfRow: (index: number) => ({ onFieldsDropped: (drop) => heard.push([index, drop.fields]) }),
     });
     expect(heard).toEqual([[0, ['amount']], [2, ['amount']]]);
     expect(all).toEqual([]);
@@ -150,7 +174,7 @@ describe('insert: listenersOfRow', () => {
     engine.registerHook('afterInsert', async (ctx: any) => { ctx.input.options.onNotice?.({ message: ctx.result.product }); }, { object: 'line' } as any);
     const heard: unknown[] = [];
     await engine.insert('line', [{ product: 'a' }, { product: 'b' }], {
-      listenersOfRow: (index) => ({ onNotice: (notice: any) => heard.push([index, notice.message]) }),
+      listenersOfRow: (index: number) => ({ onNotice: (notice: any) => heard.push([index, notice.message]) }),
     } as any);
     expect(heard).toEqual([[0, 'a'], [1, 'b']]);
   });

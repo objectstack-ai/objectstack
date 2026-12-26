@@ -102,7 +102,8 @@ const line = (code: string, amount: number, more: Record<string, unknown> = {}) 
 
 /** An answer without what two runs of one save never share: ids and times. */
 const comparable = (value: unknown): unknown => JSON.parse(JSON.stringify(value, (key, v) =>
-  (['id', 'order', 'parent_line', 'created_at', 'updated_at', 'timestamp', 'requestId'].includes(key) ? undefined : v)));
+  (['id', 'order', 'parent_line', 'created_at', 'updated_at', 'timestamp', 'requestId'].includes(key) ? undefined
+    : typeof v === 'string' ? v.replace(/(?<=^|")(?=.*[a-z])[\w-]{16}(?="|$)/g, 'an id') : v)));
 
 /** Run `scenario` both ways: one answer. Returns the one of the shipped route. */
 async function sameEitherWay<T>(scenario: (r: Rig) => Promise<T>, objects?: unknown[]): Promise<T> {
@@ -172,19 +173,27 @@ describe('[#32500] POST /batch: a refused save says what it says one by one', ()
     await sameSave([header(), lost, lost], []);
   });
 
+  it('a line that names an operation the save does not hold', async () => {
+    for (const $ref of [-1, 'x']) {
+      // Refused before the first insert, so the first run stores no line.
+      const { body } = await sameSave([header(), line('a', 1), line('b', 1, { parent_line: { $ref } })], [1]);
+      expect([body.code, body.failedOperation.index]).toEqual(['BATCH_UNRESOLVED_REF', 2]);
+    }
+  });
+
   it('a value two lines of the save share', async () => {
     const body = await refused([header(), line('a', 1), line('b', 1), line('a', 1)], 3);
     expect(body.code).toBe('UNIQUE_VIOLATION');
   });
 
   it('a hook of the app', async () => {
-    const refuseB: Handler = (ctx) => { if (ctx.input.data.code === 'b') throw Object.assign(new Error('Not b'), { code: 'NOT_B', status: 422 }); };
+    const refuseB: Handler = (ctx) => { if (ctx.input.data.code.startsWith('b')) throw Object.assign(new Error('Not b'), { code: 'NOT_B', status: 422 }); };
     await refused([header(), line('a', 1), line('b', 1), line('c', 1)], 2, (r) => appHook(r, 'beforeInsert', refuseB, CANNOT_LOOK));
   });
 
   it('the first of two refused lines, whichever check refuses it', async () => {
     const hook = (r: Rig) => appHook(r, 'beforeInsert', (ctx) => {
-      if (ctx.input.data.code === 'c') throw Object.assign(new Error('Not c'), { code: 'NOT_C', status: 422 });
+      if (ctx.input.data.code.startsWith('c')) throw Object.assign(new Error('Not c'), { code: 'NOT_C', status: 422 });
     }, CANNOT_LOOK);
     const body = await refused([header(), line('a', 1), line('b', -1), line('c', 1)], 2, hook);
     expect(body.code).toBe('VALIDATION_FAILED');
@@ -235,9 +244,58 @@ describe('[#32500] POST /batch: what keeps the lines one by one', () => {
     expect(await sameEitherWay(revisions)).toEqual({ status: 200, inserts: [1, 1, 1], revision: 3 });
   });
 
-  it('but not a hook that cannot look, one that starts after the commit, nor the platform\'s hooks on every object', async () => {
+  it('a hook that starts after the commit: the header\'s own hooks still run for each row', async () => {
+    const totals = async (r: Rig) => {
+      const seen: unknown[] = [];
+      appHook(r, 'beforeUpdate', (ctx) => { seen.push(ctx.input.data.total); }, CANNOT_LOOK, 't_order');
+      appHook(r, 'afterInsert', () => {}, { async: true });
+      const { status, inserts } = await r.batch(three);
+      return { status, inserts, seen };
+    };
+    expect(await sameEitherWay(totals)).toEqual({ status: 200, inserts: [1, 1, 1], seen: [1, 2, 3] });
+  });
+
+  // What the caller may read depends on the total the lines move, so the second
+  // line decides about the third. Seen only while the lines are stored.
+  const narrowReads = (where: Record<string, unknown>) => (r: Rig) => r.engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
+    if (op.object === 't_order' && op.ast && !op.context?.isSystem) op.ast.where = op.ast.where ? { $and: [op.ast.where, where] } : where;
+    await next();
+  });
+
+  it('a permission on the header that names the total', async () => {
+    const { status, body, rows } = await sameSave(three, [3, 1, 1, 1], narrowReads({ total: { $lt: 2 } }));
+    expect([status, body.failedOperation.index, rows.length]).toEqual([400, 3, 0]);
+    await sameSave(three, [3, 1, 1, 1], narrowReads({ total: { $lt: 9 } }));
+    await sameSave(three, [3], narrowReads({ name: { $ne: 'closed' } }));
+  });
+
+  it('and once it has, the next save of the object goes one by one at once', async () => {
+    const r = await rig('together');
+    narrowReads({ total: { $lt: 9 } })(r);
+    expect((await r.batch(three)).inserts).toEqual([3, 1, 1, 1]);
+    expect((await r.batch([header('p'), line('d', 1), line('e', 1)])).inserts).toEqual([1, 1]);
+  });
+
+  it('a save inside a transaction its caller opened: a refusal could not be taken back first', async () => {
+    const kept = async (r: Rig) => {
+      const { status, inserts } = await r.engine.transaction(() => r.batch([header(), line('a', 1), line('b', -1)]));
+      return { status, inserts, orders: await r.engine.count('t_order', {}, SYSTEM) };
+    };
+    expect(await sameEitherWay(kept)).toEqual({ status: 400, inserts: [1, 1], orders: 1 });
+  });
+
+  it('a hook of the header that nothing takes back runs once', async () => {
+    const calls = async (r: Rig) => {
+      let called = 0;
+      appHook(r, 'beforeInsert', () => { called += 1; }, {}, 't_order');
+      const { status, inserts } = await r.batch([header(), line('a', 1), line('b', -1)]);
+      return { status, inserts, called };
+    };
+    expect(await sameEitherWay(calls)).toEqual({ status: 400, inserts: [1, 1], called: 1 });
+  });
+
+  it('but not a hook that cannot look, nor the platform\'s hooks on every object', async () => {
     await sameSave(three, [3], (r) => appHook(r, 'beforeInsert', (ctx) => { ctx.input.data.no = 7; }, { body: { language: 'expression', source: '1' } }));
-    await sameSave(three, [3], (r) => appHook(r, 'afterInsert', () => {}, { async: true }));
     await sameSave(three, [3], (r) => r.engine.registerHook('beforeInsert', () => {}));
   });
 
@@ -354,6 +412,14 @@ describe('[#46004] POST /batch: a hook with `batch: true`', () => {
       bind(r, { handler: slow, timeoutMs: 30 });
       const { status, inserts } = await r.batch(three);
       expect([status, inserts]).toEqual([200, [3, 1, 1, 1]]);
+    });
+
+    it('nor is a read that the total decides, which only shows that the lines go one by one', async () => {
+      const r = await rig('together');
+      const found: number[] = [];
+      bind(r, { handler: async (ctx) => { found.push((await ctx.api.object('t_order').find({ where: { total: { $gt: 0 } } })).length); } });
+      const { status, inserts } = await r.batch(three);
+      expect([status, inserts, found]).toEqual([200, [3, 1, 1, 1], [0, 1, 1]]);
     });
 
     it('nor is the refusal of another hook of the save', async () => {

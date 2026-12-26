@@ -941,9 +941,14 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * The answer is about a save that is stored whole or not at all. One of the
      * rows can be refused for a reason that names no row, so a caller rolls a
      * refused save back and runs it again one by one: that says which row, and
-     * the hooks run a second time.
+     * the hooks run a second time. `beside` names what else the save writes, so
+     * that a hook whose second run would be seen (it sends mail, or runs in
+     * process) keeps the rows one by one.
+     *
+     * Ask before the save opens its transaction. Inside an open one the answer
+     * is `undefined`: the caller could not take a refused save back by itself.
      *
      * OPTIONAL: an engine without it stores them one by one.
      */
-    rowsSavedTogether?(object: string): readonly string[] | undefined;
+    rowsSavedTogether?(object: string, beside?: readonly { object: string; action: 'create' | 'update' | 'delete' }[]): readonly string[] | undefined;
 }
