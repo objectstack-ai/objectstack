@@ -46,6 +46,10 @@ describe('fileTypeKind (objectstack#46000)', () => {
     ['application/vnd.ms-powerpoint', 'presentation'],
     ['application/x-zip-compressed', 'archive'],
     ['application/json', 'text'],
+    ['application/ld+json', 'text'],
+    ['application/atom+xml; charset=utf-8', 'text'],
+    ['image/svg+xml', 'image'],
+    ['model/x3d+xml', 'other'],
     ['IMAGE/JPEG', 'image'],
   ] as const)('the type alone: %s is %s', (type, kind) => {
     expect(fileTypeKind(type)).toBe(kind);

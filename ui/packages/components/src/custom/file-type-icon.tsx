@@ -114,7 +114,9 @@ const KIND_BY_EXTENSION: ReadonlyMap<string, FileTypeKind> = new Map(
 export function fileTypeKind(mimeType?: string | null, name?: string | null): FileTypeKind {
   const type = (mimeType ?? '').split(';')[0]!.trim().toLowerCase();
   if (!UNSPECIFIC_TYPES.has(type)) {
-    return TYPE_PREFIXES.find(([prefix]) => type.startsWith(prefix))?.[1] ?? 'other';
+    const listed = TYPE_PREFIXES.find(([prefix]) => type.startsWith(prefix))?.[1];
+    // `application/ld+json`, `application/atom+xml`: text by their suffix.
+    return listed ?? (/^application\/.+\+(json|xml)$/.test(type) ? 'text' : 'other');
   }
   const ext = /\.([^.]+)$/.exec((name ?? '').trim())?.[1]?.toLowerCase();
   return (ext && KIND_BY_EXTENSION.get(ext)) || 'other';

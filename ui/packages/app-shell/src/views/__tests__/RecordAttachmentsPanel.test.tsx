@@ -1428,8 +1428,10 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
     fireEvent.drop(panel, { dataTransfer: { types: ['Files'], files: [fileOf('quote.pdf')] } });
 
     const row = await waitFor(() => uploadRow('quote.pdf'));
-    // The row already says what kind of file it is (objectstack#46000).
+    // The row already says what kind of file it is; the bar, not a spinner,
+    // says that it is moving (objectstack#46000).
     expect(row.querySelector('svg')).toHaveAttribute('data-file-kind', 'pdf');
+    expect(row.querySelector('.animate-spin')).toBeNull();
     // Before the adapter reports anything the bar is indeterminate: no made-up percentage.
     expect(row.querySelector('[data-upload-percent]')).toBeNull();
     const button = screen.getByRole('button', { name: 'Uploading 1 file' });
@@ -1500,6 +1502,8 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
       return row;
     });
     expect(within(failed).getByRole('alert')).toHaveTextContent('This file is over the size limit.');
+    // A failed row keeps its alert mark, not the file's type (objectstack#46000).
+    expect(failed.querySelector('svg')).toHaveClass('lucide-circle-alert');
     expect(within(failed).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(within(failed).getByRole('button', { name: 'Remove' })).toBeInTheDocument();
     // The failed file does not count as uploading; the other one carries on.

@@ -6,7 +6,7 @@
 
 feat(ui): attachments and file fields show an icon for the type of each file
 
-Clause-②: yes (widening: `@object-ui/components` exports `FileTypeIcon`, `fileTypeKind` and their types)
+Clause-②: yes (widening: `@object-ui/components` exports `FileTypeIcon`, `fileTypeKind`, `FileTypeIconProps` and `FileTypeKind`)
 Metadata-protocol: none
 
 In the Attachments tab, Word, PowerPoint and PDF files shared one grey icon, and a file field drew a blank page for every file that was not an image. A reader had to read each extension.
