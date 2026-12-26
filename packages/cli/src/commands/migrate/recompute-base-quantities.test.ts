@@ -48,6 +48,8 @@ vi.mock('@objectstack/objectql', async (importOriginal) => {
 });
 
 const CLI_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+/** What the boot composed: no host config, and no install door to read installed apps through. */
+const NO_COMPOSITION = { plugins: [], hostConfigPath: null, hostConfigLoaded: false, hostConfigError: null, notes: [] };
 /** oclif builds its whole command table on the first `run()` in a process. */
 const RUN_TIMEOUT = 60_000;
 
@@ -87,6 +89,7 @@ beforeEach(() => {
   vi.mocked(probeMigrationTarget).mockReset().mockResolvedValue({ status: 'free' } as any);
   vi.mocked(bootSchemaStack).mockReset().mockResolvedValue({
     kernel: { getService: () => engine }, dbLabel: 'test database', shutdown: vi.fn(async () => {}),
+    composition: NO_COMPOSITION, flushSchemaDdl: vi.fn(async () => []),
   } as any);
   vi.mocked(buildDataMigrationPlugins).mockClear();
   vi.mocked(recomputeBaseQuantities).mockReset().mockResolvedValue(report());
@@ -122,13 +125,14 @@ describe('os migrate recompute-base-quantities', () => {
     expect(json()).toMatchObject({ apply: false, report: { changed: 1, written: 0 } });
   }, RUN_TIMEOUT);
 
-  it('--apply writes on the plain boot, and only with --yes', async () => {
+  it('--apply writes on a boot that holds its DDL back and flushes it first, and only with --yes', async () => {
     expect(await run('--json', '--apply', '--object', 'stock_line')).toBe(1);
     expect(json()).toMatchObject({ error: 'confirmation_required' });
     expect(vi.mocked(bootSchemaStack)).not.toHaveBeenCalled();
     expect(await run('--apply', '--yes', '--object', 'stock_line')).toBe(0);
     expect(handed()).toMatchObject({ apply: true });
-    expect(vi.mocked(bootSchemaStack).mock.calls[0]![0]).not.toHaveProperty('deferSchemaDdl');
+    expect(vi.mocked(bootSchemaStack).mock.calls[0]![0]).toMatchObject({ deferSchemaDdl: true, composeInstalledPackages: true });
+    expect(vi.mocked(bootSchemaStack).mock.calls[0]![0]).not.toHaveProperty('readOnlyProbe');
   }, RUN_TIMEOUT);
 
   it('exits 1 while a row is skipped or not looked at, on a dry run and on an apply', async () => {

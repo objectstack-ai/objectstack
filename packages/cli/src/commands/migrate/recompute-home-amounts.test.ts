@@ -62,6 +62,8 @@ vi.mock('@objectstack/objectql', async (importOriginal) => {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
+/** What the boot composed: no host config, and no install door to read installed apps through. */
+const NO_COMPOSITION = { plugins: [], hostConfigPath: null, hostConfigLoaded: false, hostConfigError: null, notes: [] };
 /** oclif builds its whole command table on the first `run()` in a process. */
 const RUN_TIMEOUT = 60_000;
 
@@ -105,6 +107,8 @@ beforeEach(() => {
     kernel: { getService: () => engine },
     dbLabel: 'test database',
     shutdown: vi.fn(async () => {}),
+    composition: NO_COMPOSITION,
+    flushSchemaDdl: vi.fn(async () => []),
   } as any);
   vi.mocked(buildDataMigrationPlugins).mockClear();
   vi.mocked(recomputeHomeAmounts).mockReset();
@@ -156,10 +160,11 @@ describe('os migrate recompute-home-amounts', () => {
     expect(vi.mocked(recomputeHomeAmounts).mock.calls[1]![2]).toHaveProperty('organizationId', undefined);
   }, RUN_TIMEOUT);
 
-  it('--apply --yes writes, on the plain boot', async () => {
+  it('--apply --yes writes, on a boot that holds its DDL back and flushes it first', async () => {
     await MigrateRecomputeHomeAmounts.run(['--json', '--apply', '--yes', '--object', 'invoice'], { root: CLI_ROOT });
     expect(vi.mocked(recomputeHomeAmounts).mock.calls[0]![2]).toMatchObject({ apply: true });
-    expect(vi.mocked(bootSchemaStack).mock.calls[0]![0]).not.toHaveProperty('deferSchemaDdl');
+    expect(vi.mocked(bootSchemaStack).mock.calls[0]![0]).toMatchObject({ deferSchemaDdl: true, composeInstalledPackages: true });
+    expect(vi.mocked(bootSchemaStack).mock.calls[0]![0]).not.toHaveProperty('readOnlyProbe');
   }, RUN_TIMEOUT);
 
   it('a malformed --since is refused VALIDATION_FAILED / 400 before the probe, the prompt and the boot', async () => {

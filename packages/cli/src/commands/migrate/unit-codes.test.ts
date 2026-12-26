@@ -73,6 +73,8 @@ vi.mock('@objectstack/objectql', async (importOriginal) => {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
+/** What the boot composed: no host config, and no install door to read installed apps through. */
+const NO_COMPOSITION = { plugins: [], hostConfigPath: null, hostConfigLoaded: false, hostConfigError: null, notes: [] };
 /** oclif builds its whole command table on the first `run()` in a process. */
 const RUN_TIMEOUT = 60_000;
 const DIR = mkdtempSync(join(tmpdir(), 'os-unit-codes-'));
@@ -118,6 +120,8 @@ beforeEach(() => {
     kernel: { getService: () => engine },
     dbLabel: 'test database',
     shutdown: vi.fn(async () => {}),
+    composition: NO_COMPOSITION,
+    flushSchemaDdl: vi.fn(async () => []),
   } as any);
   vi.mocked(backfillUnitCodes).mockReset();
   vi.mocked(backfillUnitCodes).mockResolvedValue(REPORT as any);
