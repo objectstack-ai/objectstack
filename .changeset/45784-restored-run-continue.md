@@ -18,8 +18,9 @@ When a flow calls another flow with a form, and a step after that call fails, an
 - **Screen read.** `GET /api/v1/automation/:name/runs/:runId/screen` shows no form for such a run. It answers `404` with `details.readyToContinue: true`: resume the run with an empty body. A caller who may not see the run's form gets the plain `404`, as for any run without one.
 - **Resume.** It goes on with the answers kept, as before. When the request carried values, the answer lists the names of those that were not used in `unusedAnswer` (`variables`, `output`, `branchLabel`). The same is said when a run goes on past a called flow or a batch item that was cancelled. `unusedAnswer` is absent in every other case.
 - **Console.** The form dialog says when what was entered was not used. "Continue run" on the Flow Runs page asks the server what the run waits for now: it opens that form, or continues the run when nothing is asked.
-- **MCP `resume_run`** continues such a run instead of refusing it, under the same access checks as before.
-- **In process.** `IAutomationService.getSuspendedScreen` answers `null` for such a run, and the new optional `isSuspendedRunReadyToContinue(runId)` tells it from a run that waits on something else.
+- **MCP `resume_run`** continues a restored batch too, under the same access checks as before. It used to refuse one with `409`.
+- **An approval given on the called flow's form is refused once the run is restored.** When a person approved an agent's `resume_run` on that form and the run was restored before the approval arrived, the approval is answered `409` and the run stays where it is. Before, the run went on and the approved values were lost. Ask for the approval again. This is the rule already made for a resume that names a screen the run is not paused at (ruling 8060383904).
+- **In process.** `IAutomationService.getSuspendedScreen` answers `null` for such a run, and the new optional `isSuspendedRunReadyToContinue(runId)` tells it from a run that waits on something else. The check a door hands along with a resume (`RESUME_SUPPLIED_ADMISSION`) is now asked when the resume carries no value too; it then gets empty `variables` and `output`.
 
 A run that waits for a real answer, restored or not, shows its form and takes the answer as before.
 

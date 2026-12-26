@@ -1329,13 +1329,15 @@ export interface ResumeSignal {
      */
     [RESUME_AUTHORITY_SERVICE]?: true;
     /**
-     * Set by a door that serves a caller: may this caller supply these values?
-     * The engine asks it of the step the resume takes, once the step itself
-     * takes the {@link variables} and before the pause is consumed, and only
-     * when there are any, or any {@link output}. It refuses by throwing: the error reaches the door
+     * Set by a door that serves a caller: may this caller answer the step with
+     * these values? The engine asks it of the step the resume takes, once the
+     * step itself takes the {@link variables} and before the pause is consumed,
+     * also when the signal carries no value. It refuses by throwing: the error reaches the door
      * as thrown, nothing is applied and the run stays suspended. A run that
      * waits for a run it called is asked nothing; the called run is, at its
-     * own step.
+     * own step. Nor is a run that only needs to be continued
+     * ({@link IAutomationService.isSuspendedRunReadyToContinue}): no step of it
+     * takes the signal.
      */
     [RESUME_SUPPLIED_ADMISSION]?: (step: ResumeSuppliedStep) => Promise<void>;
     /**

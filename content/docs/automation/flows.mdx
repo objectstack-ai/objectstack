@@ -2474,7 +2474,7 @@ sent and not used, by name and never by value:
 POST /api/v1/automation/{flow}/runs/{runId}/resume
 { "inputs": { "amount": 150 } }
 
-200  { "success": true, "unusedAnswer": { "variables": ["amount"] } }
+200  { "success": true, "data": { "success": true, "unusedAnswer": { "variables": ["amount"] } } }
 ```
 
 `unusedAnswer` lists the names from `inputs` as `variables`, those from `output` as

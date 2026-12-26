@@ -27,7 +27,8 @@ import {
     type BuiltinMembershipRole,
     type MembershipReachEntry,
 } from '@objectstack/spec/identity';
-import type { AIActionConfirmation, IExternalDatasourceService, ScreenSpec } from '@objectstack/spec/contracts';
+import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
+import type { AIActionConfirmation, IExternalDatasourceService, ResumeSuppliedStep, ScreenSpec } from '@objectstack/spec/contracts';
 import {
     FEDERATION_READ_CAPABILITY,
     FEDERATION_WRITE_CAPABILITY,
@@ -2912,12 +2913,12 @@ export async function resumeActionRun(
         if (regated instanceof Error) throw regated;
         // [#34515] The person answered for the screen the run was parked on
         // then: a run that moved on meanwhile is refused at step 5.
-        boundScreenNodeId = screen ? screenNodeIdOf(screen) : NO_SCREEN;
+        boundScreenNodeId = screen ? screenNodeIdOf(screen) : noScreenOf(runId);
     } else if (handOff) {
         // [#34515] The hand-off names the screen the values were given for,
         // so the host can bind its approval to it (`dispatchActionResume`).
         const { screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData, values, answeredScreenNodeId });
-        const screenNodeId = screen ? screenNodeIdOf(screen) : NO_SCREEN;
+        const screenNodeId = screen ? screenNodeIdOf(screen) : noScreenOf(runId);
         const answer = await actionExec.handOffActionConfirmation(deps, context, envId, {
             actionName: typeof action?.name === 'string' && action.name ? action.name : String(flowName),
             ...(actionExec.isObjectLessActionKey(objectName) ? {} : { objectName }),
@@ -3092,7 +3093,7 @@ async function continueAdmittedRun(
     },
 ): Promise<any> {
     const { action, objectName, recordId, driver, envId, ec, callData } = admitted;
-    await refuseUnresumableAdmittedRun(deps, automation, runId, { ...admitted, values });
+    const { screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { ...admitted, values });
 
     // ── 6. resume, answered through the table the REST door uses ─────────────
     const signal: { variables?: Record<string, unknown>; screenNodeId?: string } = {};
@@ -3100,15 +3101,29 @@ async function continueAdmittedRun(
     // Named for the engine too, which asks it of the pause the resume takes: the
     // run can move on between the check above and here.
     const screenNodeId = admitted.boundScreenNodeId ?? admitted.answeredScreenNodeId;
-    // {@link NO_SCREEN} is this door's own word, and no screen to the engine.
-    if (screenNodeId !== undefined && screenNodeId !== NO_SCREEN) signal.screenNodeId = screenNodeId;
-    // The record ids in `values` are judged as the REST door judges them.
-    const result = await automation.resume(runId, withSuppliedRecordAdmission(signal, {
-        automation,
-        registry: async () => automationAddressRegistryOf(await deps.getObjectQL(admitted.context, envId).catch(() => undefined)),
-        executionContext: ec,
-        readRecord: (object, id) => callData('get', { object, id }, driver, envId, ec),
-    }));
+    // {@link noScreenOf} is this door's own word, and no screen to the engine.
+    if (screenNodeId !== undefined && screenNodeId !== noScreenOf(runId)) signal.screenNodeId = screenNodeId;
+    const result = await automation.resume(runId, screen
+        // The record ids in `values` are judged as the REST door judges them.
+        ? withSuppliedRecordAdmission(signal, {
+            automation,
+            registry: async () => automationAddressRegistryOf(await deps.getObjectQL(admitted.context, envId).catch(() => undefined)),
+            executionContext: ec,
+            readRecord: (object, id) => callData('get', { object, id }, driver, envId, ec),
+        })
+        // The run only needed to be continued, and no step of such a run takes
+        // the signal. A step that does was reached since the check above.
+        : {
+            ...signal,
+            [RESUME_SUPPLIED_ADMISSION]: async (step: ResumeSuppliedStep) => {
+                throw resumeDoorError(
+                    deps,
+                    `Run '${runId}' has moved on: it only needed to be continued, and is now paused at step '${step.nodeId}'. `
+                        + 'Nothing was resumed and the run stays where it is; ask again.',
+                    409,
+                );
+            },
+        });
     const refusal = await classifyResumeResult(deps, automation, runId, result);
     if (refusal) throw resumeDoorError(deps, refusal.message, refusal.status, refusal.details, refusal.extra);
     return { ok: true, action: action.name, objectName, ...(recordId ? { recordId } : {}), result: result ?? null };
@@ -3163,11 +3178,15 @@ async function refuseUnresumableAdmittedRun(
     if (!screen) {
         // Nothing is asked of a run that only needs to be continued, so no
         // value is read. An approval given for a screen is not one for this.
-        if ((boundScreenNodeId ?? NO_SCREEN) === NO_SCREEN && await isRunReadyToContinue(automation, runId)) return { subject, screen: null };
+        const ready = await isRunReadyToContinue(automation, runId);
+        if (ready && (boundScreenNodeId ?? noScreenOf(runId)) === noScreenOf(runId)) return { subject, screen: null };
         throw resumeDoorError(
             deps,
-            `Run '${runId}' is paused, but not on a screen. resume_run submits the values of a screen; it does `
-                + 'not continue a run that is waiting on anything else.',
+            ready
+                ? `Run '${runId}' has moved on: this approval was given for screen '${boundScreenNodeId}', and the run now `
+                    + 'shows none and only needs to be continued. Nothing was resumed and the run stays where it is; ask again.'
+                : `Run '${runId}' is paused, but not on a screen. resume_run submits the values of a screen; it does `
+                    + 'not continue a run that is waiting on anything else.',
             409,
         );
     }
@@ -3179,7 +3198,7 @@ async function refuseUnresumableAdmittedRun(
             deps,
             (boundScreenNodeId !== undefined
                 ? `Run '${runId}' has moved on: this approval was given `
-                    + (given === NO_SCREEN ? 'to continue it while it showed no screen' : `for screen '${given}'`)
+                    + (given === noScreenOf(runId) ? 'to continue it while it showed no screen' : `for screen '${given}'`)
                 : `Run '${runId}' is not at screen '${given}', which these values are for`)
                 + ', and the run is now paused on '
                 + `${screenNodeIdOf(screen) !== undefined ? `screen '${screenNodeIdOf(screen)}'` : 'another screen'}. `
@@ -3206,9 +3225,10 @@ async function refuseUnresumableAdmittedRun(
  * What an approval is bound to, in place of a screen's node id, when it is
  * given for a run that shows no screen and only needs to be continued: a run
  * that has reached a screen since is refused, as one on another screen is. A
- * host passes it back with the approval like any other id.
+ * host passes it back with the approval like any other id. It carries the run's
+ * id, which is made when the run starts, so no node of a flow bears it.
  */
-const NO_SCREEN = '(no screen)';
+const noScreenOf = (runId: string): string => `(no screen of run ${runId})`;
 
 /** [#34515] A screen's node id (`ScreenSpec.nodeId`), when the engine named one. */
 function screenNodeIdOf(screen: ScreenSpec | null | undefined): string | undefined {

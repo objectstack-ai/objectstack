@@ -791,7 +791,8 @@ export interface ActionConfirmationHandOff {
          * screen (a wizard the person advanced in the app, or a second
          * approval of the same call) is refused, and nothing resumes. For a
          * run that shows no screen and only needs to be continued it is a
-         * fixed text that names none, and binds the approval the same way.
+         * text that names none, made from the run's id, and binds the approval
+         * the same way: a run that has reached a screen since is refused.
          */
         screenNodeId?: string;
     };

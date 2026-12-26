@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 
 import { registerMapNode } from './builtin/map-node.js';
 import { registerScreenNodes } from './builtin/screen-nodes.js';
@@ -35,6 +36,8 @@ const logger = { info() {}, warn() {}, error() {}, debug() {}, child() { return 
 const node = (id: string, type: string, config?: object) => ({ id, type, label: id, ...(config ? { config } : {}) });
 const form = (id: string, name: string) =>
     node(id, 'screen', { title: id, fields: [{ name, label: name, type: 'text', required: true }] });
+/** A form with no fields: a text and a button, so an empty answer is a complete one. */
+const confirmation = (id: string) => node(id, 'screen', { title: id, description: 'Please confirm.' });
 const flow = (name: string, nodes: Array<{ id: string }>, variables: object[] = []) => {
     const all = [node('start', 'start'), ...nodes, node('end', 'end')];
     return {
@@ -52,6 +55,13 @@ const FLOWS = [
     flow('batch', [
         node('each', 'map', { collection: { dialect: 'cel', source: '[1, 2]' }, flowName: 'wizard' }),
         node('after', 'mark'),
+    ]),
+    flow('caller_then_confirm', [
+        node('call', 'subflow', { flowName: 'wizard' }), node('between', 'mark'), confirmation('confirm'), node('after', 'mark'),
+    ]),
+    flow('batch_then_confirm', [
+        node('each', 'map', { collection: { dialect: 'cel', source: '[1]' }, flowName: 'wizard' }),
+        node('between', 'mark'), confirmation('confirm'), node('after', 'mark'),
     ]),
     flow('own_form', [form('employee', 'reason'), node('after', 'mark')]),
 ];
@@ -194,6 +204,23 @@ describe.each(['memory', 'database'] as const)('a restored run, on an engine tha
         const done = await engine.resume(runId, { variables: { one: 'changed' } });
         expect(done).toMatchObject({ success: true, unusedAnswer: { variables: ['one'] } });
         expect(ran).toMatchObject([{ step: 'after', one: undefined }]);
+    });
+
+    it.each(['caller_then_confirm', 'batch_then_confirm'])('of %s is not judged by the door that continues it; the form it reaches is', async (name) => {
+        const runId = await start(engine, name);
+        const answered = name === 'batch_then_confirm' ? (await held(engine, runId)).correlation!.slice('map:'.length) : runId;
+        await engine.resume(answered, { variables: { one: '1' } });
+        failNext = true;
+        await engine.resume(answered, { variables: { two: '2' } });
+        await engine.restoreConsumedSuspension(runId);
+        expect(await engine.isSuspendedRunReadyToContinue(runId)).toBe(true);
+
+        // What a door hands along that was told the run needs no answer.
+        const go = { [RESUME_SUPPLIED_ADMISSION]: async ({ nodeId }: { nodeId: string }) => { throw new Error(`reached ${nodeId}`); } };
+        expect(await engine.resume(runId, go)).toMatchObject({ success: true, status: 'paused' });
+        await expect(engine.resume(runId, go)).rejects.toThrow('reached confirm');
+        expect(await shown(engine, runId)).toBe('confirm');
+        expect(ran.map(({ step }) => step)).toEqual(['between']);
     });
 
     it('that waits at its own form, shows it and takes the answer', async () => {
