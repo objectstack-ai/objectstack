@@ -117,7 +117,15 @@ export interface RulePassRow {
   readonly finishedAt: number | null;
 }
 
-interface StoredRow extends RulePassRow {
+/** The same row, for a reader that asks whether anybody runs the pass (`unit-row-upgrade.ts`). */
+export interface StandingRulePass extends RulePassRow {
+  /** A pass has begun since the rule came to be owed one: it runs, or was cut short. */
+  readonly begun: boolean;
+  /** Changes whenever a pass begins, is called for, or comes further. */
+  readonly place: string;
+}
+
+interface StoredRow extends StandingRulePass {
   readonly id: string;
   readonly pass: string;
   readonly version: string | null;
@@ -131,13 +139,17 @@ function readRow(row: Record<string, unknown>): StoredRow {
   const finished = row.finished_at === null || row.finished_at === undefined ? Number.NaN
     : new Date(row.finished_at as string | number | Date).getTime();
   const changed = Number(row.records_changed ?? 0);
+  const version = text(row.version);
+  const settledThrough = text(row.settled_through);
   return {
     id: String(row.id),
     rule: String(row.rule),
     owed: row.owed === true || row.owed === 1 || row.owed === '1',
     pass: String(row.pass ?? ''),
-    version: text(row.version),
-    settledThrough: text(row.settled_through),
+    version,
+    settledThrough,
+    begun: version !== null,
+    place: `${String(row.pass ?? '')} ${settledThrough ?? ''}`,
     recordsChanged: Number.isFinite(changed) ? changed : 0,
     finishedAt: Number.isFinite(finished) ? finished : null,
   };
@@ -236,8 +248,8 @@ export class RulePassProgress {
     }
   }
 
-  /** Every rule's row, for the boot. */
-  async rows(): Promise<Map<string, RulePassRow>> {
+  /** Every rule's row. */
+  async rows(): Promise<Map<string, StandingRulePass>> {
     return new Map((await this.read({})).map((row) => [row.rule, row]));
   }
 
@@ -256,12 +268,15 @@ export class RulePassProgress {
   /**
    * Make sure `rule` has a row, for a pass that is ordered by the lock on it
    * (`unit-rule-rows.ts`). `owed` for a row put back under a running pass: that pass
-   * no longer holds it, so it could not say that it failed. The next boot runs the
-   * rule once more. ⛔ Throws when it cannot: that pass must not run without the row.
+   * no longer holds it, so it could not say that it failed, and the rule is run once
+   * more. ⛔ Also when another server put the row back first, owing nothing: `pass`
+   * is left alone, so whoever holds the row keeps it.
+   * ⛔ Throws when it cannot: that pass must not run without the row.
    */
   async require(rule: string, owed = false): Promise<void> {
-    if ((await this.read({ rule })).length > 0) return;
-    await this.add({ rule, owed, pass: randomUUID(), records_changed: 0 });
+    const [row] = await this.read({ rule });
+    if (!row && (await this.add({ rule, owed, pass: randomUUID(), records_changed: 0 })) > 0) return;
+    if (owed && !row?.owed) await this.write({ rule, owed: false }, { owed: true });
   }
 
   /**

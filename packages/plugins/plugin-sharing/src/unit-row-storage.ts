@@ -15,9 +15,19 @@
  * wrote unit rows beside one that did not would have its rows removed by the
  * other. `unit-row-storage.test.ts` holds the source to that.
  *
- * TODAY THE ANSWER IS `person rows` EVERYWHERE: {@link PROVED_DIALECTS} is empty.
- * The boot says it, and asks {@link storesUnitRows} how the rule passes store
- * their rows (`unit-rule-rows.ts`).
+ * ## Which databases answer `unit rows`
+ *
+ * PostgreSQL, and SQLite in a local file or in this process: `driver-sql` on
+ * better-sqlite3, `driver-sqlite-wasm` (one connection), and `driver-turso` in its
+ * `local` mode. A driver that answers to a proved dialect and does not keep the
+ * order says so itself, by `supports.skipLockedRows`: node-sqlite3, and
+ * `driver-turso` with an embedded replica or on a remote database. They stay on
+ * person rows, and so does MySQL, whose dialect name also covers MariaDB, TiDB and
+ * versions without the lock request a pass makes.
+ *
+ * The start decides before the first rule hook is bound, says the answer in one
+ * line, and asks {@link storesUnitRows} how the rule passes store their rows
+ * (`unit-rule-rows.ts`). `unit-row-upgrade.ts` moves the rows stored the other way.
  */
 
 import { driverEvaluatesFixedReadLeaf } from '@objectstack/objectql';
@@ -34,18 +44,19 @@ const SHARE_TABLE = TABLES[0];
 
 /**
  * The dialects on which all three pairs of ADR-0170 D5 are proved by forced
- * interleavings. A dialect joins with the pull request that turns it on.
+ * interleavings (`unit-rule-pass-order.test.ts`). A dialect joins with the pull
+ * request that turns it on.
  */
-const PROVED_DIALECTS: ReadonlySet<string> = new Set<string>();
+const PROVED_DIALECTS: ReadonlySet<string> = new Set(['sqlite', 'postgres']);
 
 /**
  * The dialects on which a read under a row lock is known to see what was
  * committed before it (ADR-0170 D5, pair 3), measured for #44851. SQLite has one
- * writer. PostgreSQL gives it at read committed and MySQL's own default level
- * does not; until the engine asks for a level itself (#44872) neither is known
- * here, because an operator may have raised PostgreSQL's.
+ * writer. PostgreSQL and MySQL give it at read committed, the level the engine
+ * asks for in every transaction these writers open (`begin-unit.ts` of
+ * `@objectstack/objectql`), whatever default the server was given.
  */
-const CURRENT_LOCKED_READS: ReadonlySet<string> = new Set(['sqlite']);
+const CURRENT_LOCKED_READS: ReadonlySet<string> = new Set(['sqlite', 'postgres', 'mysql']);
 
 /** What the decision rests on. Each is `false` where it is not known. */
 export interface UnitRowFacts {

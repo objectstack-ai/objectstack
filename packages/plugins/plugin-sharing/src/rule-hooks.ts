@@ -582,10 +582,16 @@ export function bindRuleCriteriaGuard(
  * System writes pass, as with the declared-name guard: `defineRule` makes the
  * same check itself for its non-system callers, and the remaining system
  * writers are the platform's own machinery.
+ *
+ * [ADR-0170 D3] `rules` adds the refusal of a rule for a business unit on an object
+ * whose storage cannot match a person to one, its pass's own verdict again. It is
+ * judged on the object and the kind of recipient the write leaves, and only when
+ * the write changes one of the two.
  */
 export function bindRuleObjectEnforcementGuard(
   engine: MinimalEngine,
   sharing: Pick<SharingService, 'sharingRuleObjectRefusal'>,
+  rules?: Pick<SharingRuleService, 'unitRuleRefusal'>,
 ): void {
   if (typeof engine.registerHook !== 'function') return;
   if (typeof engine.unregisterHooksByPackage === 'function') {
@@ -595,14 +601,18 @@ export function bindRuleObjectEnforcementGuard(
     if ((ctx?.session as any)?.isSystem) return;
     const data = ctx?.input?.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    const previous = !insert && ctx?.previous && typeof ctx.previous === 'object'
+      ? ctx.previous as Record<string, unknown>
+      : undefined;
     const object = data.object_name;
-    if (typeof object !== 'string' || object.length === 0) return;
-    if (!insert) {
-      const previous = ctx?.previous as Record<string, unknown> | undefined;
-      if (previous && typeof previous === 'object' && previous.object_name === object) return;
+    if (typeof object === 'string' && object.length > 0 && previous?.object_name !== object) {
+      const refusal = sharing.sharingRuleObjectRefusal(object);
+      if (refusal) throw new SharingRuleObjectNotEnforcedError(object, refusal);
     }
-    const refusal = sharing.sharingRuleObjectRefusal(object);
-    if (refusal) throw new SharingRuleObjectNotEnforcedError(object, refusal);
+    const left = { object_name: String(object ?? previous?.object_name ?? ''), recipient_type: data.recipient_type ?? previous?.recipient_type };
+    if (left.object_name === '' || (previous?.object_name === left.object_name && previous.recipient_type === left.recipient_type)) return;
+    const refusal = rules?.unitRuleRefusal(left);
+    if (refusal) throw new SharingRuleObjectNotEnforcedError(left.object_name, refusal);
   };
   const opts = { object: 'sys_sharing_rule', packageId: RULE_OBJECT_ENFORCEMENT_GUARD_PACKAGE, priority: 100 };
   engine.registerHook('beforeInsert', guard(true), opts);
