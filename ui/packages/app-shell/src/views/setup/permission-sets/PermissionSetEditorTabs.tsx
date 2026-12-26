@@ -141,6 +141,9 @@ function useObjectFields(object: string): Array<{ name: string; label: string; h
 
 // ─── Object permissions ────────────────────────────────────────────────────
 
+/** `text` with a place to break after `lead`, where it starts with it: Chinese words carry no space of their own. */
+const breakAfter = (lead: string, text: string) => (text.startsWith(lead) ? <>{lead}<wbr />{text.slice(lead.length)}</> : text);
+
 const FLAG_KEY: Record<ObjectFlag, PermissionSetsCopyKey> = {
   allowRead: 'obj.allowRead',
   allowCreate: 'obj.allowCreate',
@@ -477,10 +480,10 @@ export function ObjectPermissionsTab({
             <TableHeader>
               <TableRow>
                 {/* A host's row shortcuts stand beside the name, on its line. */}
-                <TableHead className={tools ? 'min-w-[11rem]' : 'min-w-[8rem]'}>{c('obj.object')}</TableHead>
+                <TableHead className={tools ? 'min-w-[10.5rem]' : 'min-w-[8rem]'}>{c('obj.object')}</TableHead>
                 {columns.map((f) => (
                   <TableHead key={f} className="whitespace-nowrap text-center" title={f === 'allowDeleteOwn' ? c('obj.deleteOwnTip') : undefined}>
-                    {c(FLAG_KEY[f])}
+                    {f === 'allowDeleteOwn' ? breakAfter(c(FLAG_KEY.allowDelete), c(FLAG_KEY[f])) : c(FLAG_KEY[f])}
                   </TableHead>
                 ))}
                 <TableHead className="whitespace-nowrap">{c('obj.readScope')}</TableHead>
@@ -586,7 +589,8 @@ export function ObjectPermissionsTab({
                             data-testid="permission-set-fields-toggle"
                           >
                             {expanded ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
-                            {restricted > 0 ? c('obj.fieldsRestricted', { count: restricted }) : c('obj.fieldsAll')}
+                            {/* The number stays with its noun: a line does not end after it. */}
+                            {restricted > 0 ? c('obj.fieldsRestricted', { count: restricted }).replace(/(\d) /, '$1\u00a0') : c('obj.fieldsAll')}
                           </button>
                         )}
                       </TableCell>
