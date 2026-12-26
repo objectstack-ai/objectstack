@@ -216,10 +216,11 @@ export class UnitRuleRecordWrite {
     const add = new Map<string | null, Array<{ row: Row; result: SharingRuleReconcilePassResult }>>();
     let failed: unknown;
     for (const [id, served] of byRule) {
-      const rule = served.find((row) => row.active) ?? served[0]!;
+      const active = served.filter((row) => row.active);
+      const rule = active[0] ?? served[0]!;
       let owed: string | null | undefined;
       try {
-        owed = rule.active ? await this.owedTo(recordId, object, served.filter((row) => row.active)) : undefined;
+        owed = await this.owedTo(recordId, object, active);
       } catch (error) {
         if (isLockConflict(error)) throw error;
         // This rule's rows stand as they are; the record's other rules are still settled.
@@ -252,7 +253,7 @@ export class UnitRuleRecordWrite {
     return { results, by, wrote: added > 0 || fix.length > 0, ...(failed === undefined ? {} : { failed }) };
   }
 
-  /** The organization of the row `rules`, one rule, owe the record; `undefined` when they owe it none. */
+  /** The organization of the row `rules`, one rule where it is on, owe the record; `undefined` when they owe it none. */
   private async owedTo(recordId: string, object: string, rules: readonly SharingRuleRow[]): Promise<string | null | undefined> {
     for (const read of await this.host.readsFor(rules)) {
       let record: Row | undefined;

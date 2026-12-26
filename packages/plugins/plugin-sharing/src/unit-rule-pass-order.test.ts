@@ -419,9 +419,9 @@ for (const database of DATABASES) {
         await t.rule();
         await t.evaluate();
         // Held between the commit of the write and the read that locks the record.
-        const heldFor = async (ms: number, id: string) => {
+        const heldFor = async (ms: number, id: string, change: Record<string, unknown> = { owner_id: 'u_holds' }) => {
           let holder!: Awaited<ReturnType<typeof hold>>;
-          t.one.atRecordLock('before', async () => { holder = await hold([id], { owner_id: 'u_holds' }); });
+          t.one.atRecordLock('before', async () => { holder = await hold([id], change); });
           const saved = watched(t.one.ql.update(DEAL, { id, stage: 'open' }, { context: SYSTEM } as never));
           await Promise.race([pause(ms), saved.done]);
           await holder.release();
@@ -430,6 +430,10 @@ for (const database of DATABASES) {
         await heldFor(300, 'c00000');
         expect(await recordsOf()).toContain('c00000');
         expect(await owed()).toBe(false);
+
+        // The holder takes it out of the condition again, and saw no row of it to remove.
+        await heldFor(300, 'c00002', { stage: 'closed' });
+        expect(await recordsOf()).not.toContain('c00002');
 
         await heldFor(10_000, 'c00001');
         expect(t.one.log.filter((line) => line.level === 'error').map((line) => line.message)).toEqual([expect.stringContaining('could not be settled')]);

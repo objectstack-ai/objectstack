@@ -174,6 +174,15 @@ export async function bootUnitDatabase(database: Database, options: UnitDatabase
       const rows = await read('sys_record_share', { source: 'rule', source_id: rule });
       return rows.sort((a, b) => (String(a.record_id) < String(b.record_id) ? -1 : 1));
     },
+    /** Give the first server the table of the audit trail, which a deployment may leave out. */
+    async keepAnAuditTrail(): Promise<void> {
+      const text = (name: string) => ({ name, type: 'text', label: name });
+      one.ql.registerObject({
+        name: 'sys_audit_log', label: 'Audit', isSystem: true, systemFields: { tenant: false },
+        fields: Object.fromEntries(['action', 'user_id', 'actor', 'object_name', 'tenant_id', 'metadata'].map((name) => [name, text(name)])),
+      } as never);
+      await one.ql.syncObjectSchema('sys_audit_log');
+    },
     evaluate: (server: Server = one, rule = RULE) => server.rules.evaluateRule(rule, SYSTEM),
     /**
      * A write another transaction may refuse to share the file with: on SQLite it is

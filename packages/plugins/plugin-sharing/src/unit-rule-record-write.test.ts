@@ -10,7 +10,7 @@
  * `unit-rule-pass-order.test.ts`.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runInSavepoint } from '@objectstack/objectql';
 import { DEAL, ORG, ORG_B, SYSTEM } from './__tests__/rule-pass.testkit.js';
 import {
@@ -165,6 +165,46 @@ for (const database of DATABASES) {
         expect(complaints()).toEqual([]);
       }, 60_000);
 
+      it('a rule that came to name a person before the commit loses the row that names the unit, and keeps the person’s', async () => {
+        await boot();
+        await t.rule();
+        await inTransaction(async () => {
+          await insert(deal('d1'));
+          const open = { transaction: (t.one.ql as any).txStore.getStore().transaction };
+          await t.one.driver.update('sys_sharing_rule', RULE, { recipient_type: 'user', recipient_id: 'u_x' }, open as never);
+          await t.one.driver.create(SHARE, {
+            id: 'shr_person', grant_key: 'person', object_name: DEAL, record_id: 'd1', recipient_type: 'user', recipient_id: 'u_x',
+            access_level: 'read', source: 'rule', source_id: RULE, organization_id: ORG,
+          } as never, open as never);
+        });
+        expect((await t.rowsOf()).map((row) => row.recipient_id)).toEqual(['u_x']);
+      }, 60_000);
+
+      it('an update whose rows are right reads the rules twice, and the record is judged once', async () => {
+        await boot();
+        await t.rule();
+        await insert(deal('d1'));
+        t.one.reads.length = 0;
+        await inTransaction(() => save({ id: 'd1', owner_id: 'u_next' }));
+        expect(t.one.reads.filter((read) => read === 'find sys_sharing_rule')).toHaveLength(2);
+      }, 60_000);
+
+      // SQLite has one connection, which that transaction holds: a write in it waits for its rules in vain, whoever a rule names.
+      it.skipIf(database.id === 'sqlite')('a transaction this engine did not open leaves the rule owed', async () => {
+        await boot();
+        await t.rule();
+        await t.evaluate();
+        const { driver, ql } = t.one;
+        const transaction = await driver.beginTransaction();
+        await ql.insert(DEAL, deal('d1') as never, { context: { ...SYSTEM, transaction } } as never);
+        await driver.commit(transaction);
+        expect(await t.rowsOf()).toEqual([]);
+        expect(t.one.log.filter((line) => line.level === 'error').map((line) => line.meta)).toEqual([
+          expect.stringContaining('a transaction this engine did not open'),
+        ]);
+        expect((await t.read('sys_sharing_rule_pass', { rule: RULE }))[0]!.owed).toBeTruthy();
+      }, 60_000);
+
       it('a list insert of 200 sends no SAVEPOINT, and reads the rules once more for all of them', async () => {
         await boot();
         await t.rule();
@@ -192,14 +232,16 @@ for (const database of DATABASES) {
         await t.rule();
         const ids = await t.deals(1100);
         await t.evaluate();
+        await t.keepAnAuditTrail();
         const statement = () => t.one.ql.update(DEAL, { owner_id: 'u_next' }, { where: { stage: 'open' }, multi: true, context: SYSTEM } as never);
-        t.one.reads.length = 0;
         if (open) await inTransaction(statement);
         else await statement();
-        // Taken by a condition: the rows are not read one by one before they go.
-        expect(t.one.log.filter((line) => /could not|failed/.test(line.message))).toEqual([]);
         await t.one.drained();
         expect(await recordsOf()).toEqual(ids);
+        expect((await t.read('sys_audit_log')).map((entry) => JSON.parse(entry.metadata))).toEqual([
+          { event: 'sharing_rule.rows_removed', rule: RULE, name: 'open_deals', reason: 'withdrawn for a recompute', removed: 1100 },
+        ]);
+        expect(complaints()).toEqual([]);
       }, 120_000);
     });
 
@@ -224,6 +266,35 @@ for (const database of DATABASES) {
         expect(await owed()).toBe(true);
         await t.evaluate();
         expect(await recordsOf()).toEqual(['d1']);
+      }, 60_000);
+
+      it('a record the database says is taken is asked for again', async () => {
+        await boot();
+        await t.rule();
+        const driver = t.one.driver as unknown as { find: (object: string, query: unknown, options?: any) => Promise<unknown[]> };
+        const find = driver.find.bind(t.one.driver);
+        let refusals = 2;
+        driver.find = async (object, query, options) => {
+          if (options?.skipLockedRows && refusals > 0) { refusals -= 1; throw Object.assign(new Error('taken'), { code: 'LOCK_CONFLICT' }); }
+          return find(object, query, options);
+        };
+        await insert(deal('d1'));
+        expect(refusals).toBe(0);
+        expect(await recordsOf()).toEqual(['d1']);
+        expect(complaints()).toEqual([]);
+      }, 60_000);
+
+      it('an object whose storage cannot match people to units gets no row', async () => {
+        await boot();
+        await t.rule();
+        const { supports } = t.one.driver as unknown as { supports: { fixedReadLeaves: string[] } };
+        const spy = vi.spyOn(t.one.driver, 'supports', 'get').mockReturnValue({
+          ...supports, fixedReadLeaves: supports.fixedReadLeaves.filter((leaf) => leaf !== 'UnitSharedRecordIds'),
+        } as never);
+        await insert(deal('d1'));
+        spy.mockRestore();
+        expect(await t.rowsOf()).toEqual([]);
+        expect(complaints()).toEqual([]);
       }, 60_000);
 
       it('one rule that cannot be judged keeps its rows, and the record’s other rules are settled', async () => {
@@ -312,9 +383,12 @@ for (const database of DATABASES) {
         expect(before).toHaveLength(4);
         for (const [what, event] of EVENTS) {
           sentStatements();
+          t.one.reads.length = 0;
           await event();
           await t.one.drained();
           expect(writesTo(SHARE), what).toEqual([]);
+          // No pass ran either: one reads the records.
+          expect(t.one.reads.filter((read) => read.includes(DEAL)), what).toEqual([]);
         }
         expect(await unitRows()).toEqual(before);
         expect((await t.read('sys_sharing_rule_pass')).filter((row) => row.owed)).toEqual([]);
@@ -325,7 +399,9 @@ for (const database of DATABASES) {
         const before = await unitRows();
         await t.one.driver.update('sys_business_unit_member', `${UNIT}_m2`, { effective_to: at(-1) });
         sentStatements();
+        const passes = vi.spyOn(t.one.rules, 'reconcileRuleForUser');
         expect(await passedDates()).toMatchObject({ completed: true, rows: 1, failed: 0, grantsRevoked: 0 });
+        expect(passes).not.toHaveBeenCalled();
         expect(writesTo(SHARE)).toEqual([]);
         await t.one.driver.deleteMany('sys_business_unit_member', { object: 'sys_business_unit_member', where: { business_unit_id: UNIT } } as never);
         sentStatements();
