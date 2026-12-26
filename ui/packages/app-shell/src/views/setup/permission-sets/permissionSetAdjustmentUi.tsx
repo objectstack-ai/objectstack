@@ -60,7 +60,7 @@ export interface AdjustView {
 // ─── Words ─────────────────────────────────────────────────────────────────
 
 /** The object cells the tabs name (the copy's `obj.<cell>`); any other is named by its key. */
-const NAMED_OBJECT_CELLS = new Set(['allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowExport', 'allowTransfer', 'viewAllRecords', 'modifyAllRecords', 'readScope', 'writeScope']);
+const NAMED_OBJECT_CELLS = new Set(['allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowDeleteOwn', 'allowRestoreOwnDeleted', 'allowExport', 'allowTransfer', 'viewAllRecords', 'modifyAllRecords', 'readScope', 'writeScope']);
 
 const SCOPE_CELLS = new Set(['readScope', 'writeScope']);
 

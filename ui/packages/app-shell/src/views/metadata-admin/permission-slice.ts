@@ -28,6 +28,12 @@ export interface ObjectPerm {
   allowRead?: boolean;
   allowEdit?: boolean;
   allowDelete?: boolean;
+  /**
+   * Delete a record the person owns, by its id (objectstack#40588). A cell of
+   * its own, drawn from {@link ownDeleteCellOf} and written by
+   * {@link setOwnDelete} with {@link allowRestoreOwnDeleted}, its pair.
+   */
+  allowDeleteOwn?: boolean;
   /** Bulk export of the object's records — an opt-in grant no bulk button sets. */
   allowExport?: boolean;
   allowTransfer?: boolean;
@@ -55,6 +61,11 @@ export interface ObjectPerm {
   // (objectstack#12840) and refuses every other value with the tombstone's
   // prescription, and sources are rewritten by `os migrate meta` (conversion
   // `permission-allow-restore-purge-removed`).
+  /**
+   * Restore what the person deleted themselves (ADR-0148 D5). No column: it is
+   * granted with {@link allowDeleteOwn} and withdrawn with it.
+   */
+  allowRestoreOwnDeleted?: boolean;
   viewAllRecords?: boolean;
   modifyAllRecords?: boolean;
   /**
@@ -70,6 +81,41 @@ export interface ObjectPerm {
 
 /** The boolean columns of a row — every {@link ObjectPerm} key but the two scopes. */
 export type ObjectPermFlag = Exclude<keyof ObjectPerm, 'readScope' | 'writeScope'>;
+
+/**
+ * What the "delete their own" cell of an object row draws (objectstack#40588),
+ * for the Studio matrix and Setup's table alike:
+ *
+ *  - `implied`: the row deletes every record it reaches (`allowDelete`, or
+ *    `modifyAllRecords`), which covers the person's own. The cell is drawn
+ *    ticked and takes no click; what is stored under it is kept.
+ *  - `granted` / `none`: the key itself.
+ *
+ * The all-objects entry has no such cell: the spec refuses the key on `'*'`,
+ * and one stored there grants nothing.
+ */
+export type OwnDeleteCell = 'implied' | 'granted' | 'none';
+
+/** The bits {@link ownDeleteCellOf} reads and {@link setOwnDelete} writes. */
+type OwnDeleteRow = Pick<ObjectPerm, 'allowDelete' | 'modifyAllRecords' | 'allowDeleteOwn' | 'allowRestoreOwnDeleted'>;
+
+export function ownDeleteCellOf(row: OwnDeleteRow, fromWildcard = false): OwnDeleteCell {
+  if (row.allowDelete === true || row.modifyAllRecords === true) return 'implied';
+  return row.allowDeleteOwn === true && !fromWildcard ? 'granted' : 'none';
+}
+
+/**
+ * Give or withdraw the delete of one's own records on `row` (a copy the caller
+ * owns). The way back comes and goes with it: the maintainer's ruling pairs the
+ * two (「认所有者，配套恢复」, ADR-0148 D2), and without the pair the person
+ * could delete a record and not undo it. A row that still deletes every record
+ * keeps its restore, which then belongs to that grant as well.
+ */
+export function setOwnDelete(row: OwnDeleteRow, on: boolean): void {
+  row.allowDeleteOwn = on;
+  if (on) row.allowRestoreOwnDeleted = true;
+  else if (row.allowRestoreOwnDeleted && ownDeleteCellOf(row) !== 'implied') row.allowRestoreOwnDeleted = false;
+}
 
 /**
  * The `objects` key whose entry a permission set applies to an object it has

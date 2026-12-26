@@ -47,6 +47,7 @@ import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import type { PositionSource } from '../positions/positionsModel.js';
 import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog.js';
+import { ownDeleteCellOf } from '../../metadata-admin/permission-slice.js';
 import { InspectorComboField } from '../../metadata-admin/inspectors/InspectorComboField.js';
 import { usePermissionSetsCopy, type PermissionSetsC, type PermissionSetsCopyKey } from './permissionSetsCopy.js';
 import {
@@ -81,6 +82,7 @@ import {
 } from './permissionSetsModel.js';
 import { useObjectLabels, useObjectRows } from './permissionSetsUi.js';
 import {
+  cellKey,
   appCarriesField,
   appNamesTab,
   appSetsScope,
@@ -144,6 +146,7 @@ const FLAG_KEY: Record<ObjectFlag, PermissionSetsCopyKey> = {
   allowCreate: 'obj.allowCreate',
   allowEdit: 'obj.allowEdit',
   allowDelete: 'obj.allowDelete',
+  allowDeleteOwn: 'obj.allowDeleteOwn',
   allowExport: 'obj.allowExport',
   allowTransfer: 'obj.allowTransfer',
   viewAllRecords: 'obj.viewAllRecords',
@@ -440,7 +443,12 @@ export function ObjectPermissionsTab({
     groupObject ??
     ((name: string): ObjectPickGroup => (platform.has(name) ? { rank: 1, label: c('obj.groupPlatform') } : { rank: 0, label: '' }));
   const flag = (object: string, f: ObjectFlag, on: boolean) => onChange?.(withObjectFlag(definition, object, f, on));
-  const restore = (object: string, cell: string) => app && onChange?.(withCellRestored(definition, app, 'object', object, cell));
+  // "Delete their own" goes back with its restore, as the two are given together (`setOwnDelete`).
+  const restore = (object: string, cell: string) => {
+    if (!app) return;
+    const next = withCellRestored(definition, app, 'object', object, cell);
+    onChange?.(cell === 'allowDeleteOwn' ? withCellRestored(next, app, 'object', object, 'allowRestoreOwnDeleted') : next);
+  };
   const scopeSelect = (object: string, key: 'readScope' | 'writeScope', value: unknown, testId: string) => (
     <MarkedCell adjust={adjust} kind="object" target={object} cell={key} onRestore={() => restore(object, key)}>
       <ScopeSelect
@@ -469,7 +477,7 @@ export function ObjectPermissionsTab({
               <TableRow>
                 <TableHead className="min-w-[8rem]">{c('obj.object')}</TableHead>
                 {columns.map((f) => (
-                  <TableHead key={f} className="whitespace-nowrap text-center">
+                  <TableHead key={f} className="whitespace-nowrap text-center" title={f === 'allowDeleteOwn' ? c('obj.deleteOwnTip') : undefined}>
                     {c(FLAG_KEY[f])}
                   </TableHead>
                 ))}
@@ -504,6 +512,31 @@ export function ObjectPermissionsTab({
                     </MarkedCell>
                   </TableCell>
                 );
+                // What Delete covers already is drawn ticked and closed; the stored key under it is kept.
+                const own = ownDeleteCellOf(grant);
+                const ownWord = c(FLAG_KEY.allowDeleteOwn);
+                const ownHint = own === 'implied' ? c('obj.deleteOwnImplied', { delete: c(FLAG_KEY.allowDelete) }) : c('obj.deleteOwnTip');
+                const ownDeleteCell = (
+                  <TableCell key="allowDeleteOwn" className="text-center">
+                    {object === '*' ? (
+                      <span className="text-muted-foreground" data-testid="permission-set-delete-own-none">—</span>
+                    ) : (
+                      <MarkedCell adjust={adjust} kind="object" target={object} cell="allowDeleteOwn" onRestore={() => restore(object, 'allowDeleteOwn')}>
+                        <span className="inline-flex" title={own !== 'implied' && adjust?.marks.has(cellKey('object', object, 'allowDeleteOwn')) ? undefined : ownHint}>
+                          <Checkbox
+                            checked={own !== 'none'}
+                            disabled={ro || own === 'implied'}
+                            aria-label={own === 'implied' ? `${label(object)} ${ownWord} (${ownHint})` : `${label(object)} ${ownWord}`}
+                            onCheckedChange={(v) => flag(object, 'allowDeleteOwn', v === true)}
+                            data-implied={own === 'implied' || undefined}
+                            className={cn(own === 'implied' && 'data-[state=checked]:border-muted-foreground/60 data-[state=checked]:bg-muted-foreground/40 data-[state=checked]:text-foreground')}
+                            data-testid="permission-set-flag-allowDeleteOwn"
+                          />
+                        </span>
+                      </MarkedCell>
+                    )}
+                  </TableCell>
+                );
                 return (
                   <React.Fragment key={object}>
                     <TableRow data-object={object} data-testid="permission-set-object-row">
@@ -521,7 +554,7 @@ export function ObjectPermissionsTab({
                           />
                         )}
                       </TableCell>
-                      {columns.map(cell)}
+                      {columns.map((f) => (f === 'allowDeleteOwn' ? ownDeleteCell : cell(f)))}
                       <TableCell>
                         {grant.viewAllRecords ? (
                           <span className="text-muted-foreground">{c('obj.all')}</span>

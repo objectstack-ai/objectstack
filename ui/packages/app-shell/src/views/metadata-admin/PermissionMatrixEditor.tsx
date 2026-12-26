@@ -141,6 +141,8 @@ import {
   objectRuleSeed,
   objectRowGrantsAny,
   OBJECT_WILDCARD_KEY,
+  ownDeleteCellOf,
+  setOwnDelete,
   type FieldBulkAction,
   type ObjectAccessDefault,
   type ObjectRuleCell,
@@ -492,6 +494,9 @@ function getObjectActions(
     { key: 'allowRead', short: translate('perm.col.read', locale), tip: translate('perm.action.read', locale) },
     { key: 'allowEdit', short: translate('perm.col.edit', locale), tip: translate('perm.action.edit', locale) },
     { key: 'allowDelete', short: translate('perm.col.delete', locale), tip: translate('perm.action.delete', locale) },
+    // objectstack#40588 — Delete covers it, so the row shortcuts that give
+    // Delete leave its key as it is; `R` and `None` withdraw it.
+    { key: 'allowDeleteOwn', short: translate('perm.col.deleteOwn', locale), tip: translate('perm.action.deleteOwn', locale) },
     {
       key: 'allowExport',
       short: translate('perm.col.export', locale),
@@ -515,6 +520,7 @@ const LEGEND_KEYS: Partial<Record<keyof ObjectPerm, string>> = {
   allowRead: 'engine.studio.access.legend.read',
   allowEdit: 'engine.studio.access.legend.edit',
   allowDelete: 'engine.studio.access.legend.delete',
+  allowDeleteOwn: 'engine.studio.access.legend.deleteOwn',
   allowExport: 'engine.studio.access.legend.export',
   allowTransfer: 'engine.studio.access.legend.transfer',
   viewAllRecords: 'engine.studio.access.legend.viewAll',
@@ -1414,7 +1420,9 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       // All, Modify All) clears Edit and Delete once no bit that reads is left.
       // While one still is, the entry stays valid as it is (and clearing
       // Delete beside Modify All would author the refused #25575 pair).
-      if ((action === 'allowEdit' || action === 'allowDelete') && value) {
+      // Deleting one's own records is bounded by read too, and brings its restore.
+      if (action === 'allowDeleteOwn') setOwnDelete(nextObj, value);
+      if ((action === 'allowEdit' || action === 'allowDelete' || action === 'allowDeleteOwn') && value) {
         nextObj.allowRead = true;
         keepAsOwnGrant(nextObj, 'allowRead');
       }
@@ -1422,6 +1430,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       if (unticksARead && !nextObj.allowRead && !nextObj.viewAllRecords && !nextObj.modifyAllRecords) {
         if (nextObj.allowEdit) nextObj.allowEdit = false;
         if (nextObj.allowDelete) nextObj.allowDelete = false;
+        if (nextObj.allowDeleteOwn) setOwnDelete(nextObj, false);
       }
       if (action === 'modifyAllRecords' && value) {
         nextObj.allowEdit = true;
@@ -1493,8 +1502,9 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       // objectstack#27010 — "the current row" is the row as drawn, so on a
       // row drawing the `'*'` entry the merge starts from that entry.
       const next: ObjectPerm = objectEditSeed(prev, objectName);
-      const bulkKeys = OBJECT_ACTIONS.filter((a) => !a.optIn).map((a) => a.key);
+      const bulkKeys = OBJECT_ACTIONS.filter((a) => !a.optIn && a.key !== 'allowDeleteOwn').map((a) => a.key);
       for (const key of bulkKeys) delete next[key];
+      if (action === 'read' && next.allowDeleteOwn) setOwnDelete(next, false);
       const grants: ObjectPermFlag[] =
         action === 'all'
           ? bulkKeys
@@ -2662,8 +2672,9 @@ function PermissionTable({
     // The min-width is deliberately unchanged by the two columns objectui#6595
     // retired: it is a floor, so the grid simply has more room to breathe.
     // objectstack#26187 adds the two scope pickers (~2 × 9rem) to the floor,
-    // objectstack#26885 the Export column (one more w-14).
-    <table className="w-full min-w-[1304px] text-sm">
+    // objectstack#26885 the Export column and objectstack#40588 "delete their
+    // own" (one more w-14 each).
+    <table className="w-full min-w-[1360px] text-sm">
       <thead className="sticky top-0 bg-background border-b z-10">
         <tr className="h-9">
           <th className={cn(STICKY_OBJECT_CELL, 'text-start px-4 py-2 font-medium w-36 sm:w-72 z-[1]')}>{t('perm.col.object')}</th>
@@ -2671,7 +2682,7 @@ function PermissionTable({
             <th
               key={a.key as string}
               className="px-2 py-2 font-medium text-center w-14"
-              title={a.tip}
+              title={a.key === 'allowDeleteOwn' ? t('perm.object.deleteOwn.tip') : a.tip}
             >
               <span className="break-keep">{a.short}</span>
             </th>
@@ -2764,19 +2775,23 @@ function PermissionTable({
                     {tFormat('perm.owd.chip', locale, { value: o.owd ? owdLabel(t, o.owd) : t('perm.owd.defaultPrivate') })}
                   </Badge>
                 </td>
-                {objectActions.map((a) => (
-                  <td key={a.key as string} className="text-center px-2 py-1.5">
-                    <ObjectRuleBox
-                      objectName={o.name}
-                      action={a}
-                      checked={!!perm[a.key]}
-                      source={cell.source}
-                      writable={writable}
-                      t={t}
-                      onObjectPerm={onObjectPerm}
-                    />
-                  </td>
-                ))}
+                {objectActions.map((a) => {
+                  const own = a.key === 'allowDeleteOwn' ? ownDeleteCellOf(perm, cell.inherited) : null;
+                  return (
+                    <td key={a.key as string} className="text-center px-2 py-1.5">
+                      <ObjectRuleBox
+                        objectName={o.name}
+                        action={a}
+                        checked={own === null ? !!perm[a.key] : own !== 'none'}
+                        implied={own === 'implied'}
+                        source={cell.source}
+                        writable={writable}
+                        t={t}
+                        onObjectPerm={onObjectPerm}
+                      />
+                    </td>
+                  );
+                })}
                 {SCOPE_AXES.map((s) => (
                   <td key={s.axis} className="px-2 py-1.5">
                     <ScopePicker
@@ -2881,11 +2896,16 @@ const INHERITED_BOX_CLASS =
  * `'*'` entry wears the inherited look (`data-object-rule="inherited"`) and says
  * so in its tooltip; a click writes an entry for the object that starts from
  * the drawn bits (`objectRuleSeed`).
+ *
+ * objectstack#40588 — an `implied` box is one another box of the row already
+ * grants ("delete their own" under Delete): ticked, grey, closed to a click,
+ * and it names the reason on hover and in its label.
  */
 function ObjectRuleBox({
   objectName,
   action,
   checked,
+  implied = false,
   source,
   writable,
   t,
@@ -2895,6 +2915,7 @@ function ObjectRuleBox({
   objectName: string;
   action: { key: ObjectPermFlag; tip: string };
   checked: boolean;
+  implied?: boolean;
   source: ObjectRuleCell['source'];
   writable: boolean;
   t: (key: string) => string;
@@ -2902,26 +2923,35 @@ function ObjectRuleBox({
   className?: string;
 }) {
   const inherited = source === 'wildcard';
-  return (
+  const box = (
     <PermissionLockReasonControl>
       {(describedBy) => (
         <Checkbox
           checked={checked}
-          disabled={!writable}
+          disabled={!writable || implied}
           onCheckedChange={(v) => onObjectPerm(objectName, action.key, !!v)}
-          aria-label={`${objectName} ${action.tip}`}
+          aria-label={implied ? `${objectName} ${action.tip} (${t('perm.object.deleteOwn.implied')})` : `${objectName} ${action.tip}`}
           aria-describedby={describedBy}
           title={inherited ? t('perm.object.inherited.tip') : undefined}
           data-object-rule={source}
+          data-implied={implied || undefined}
           className={cn(
             'disabled:pointer-events-none',
             className,
+            implied && 'data-[state=checked]:border-muted-foreground/60 data-[state=checked]:bg-muted-foreground/40 data-[state=checked]:text-foreground',
             // A caller's own class may pin a checked border; the inherited one replaces it.
             inherited && [INHERITED_BOX_CLASS, 'data-[state=checked]:border-muted-foreground/60'],
           )}
         />
       )}
     </PermissionLockReasonControl>
+  );
+  if (action.key !== 'allowDeleteOwn') return box;
+  // The hint sits on a wrapper: a closed box takes no pointer.
+  return (
+    <span className="inline-flex" title={t(implied ? 'perm.object.deleteOwn.implied' : 'perm.object.deleteOwn.tip')}>
+      {box}
+    </span>
   );
 }
 
