@@ -1292,9 +1292,12 @@ export interface DataSource<T = any> {
    *   import fills the relationship field, objectstack#42538). The server takes
    *   a named list as sent, so it carries only columns an import can write.
    *   Left out, the server's own column rule decides.
+   * @param options.mappingName - The saved mapping a file filled from this
+   *   template is imported with: its columns are the mapping's. Not beside
+   *   `fields`, which the server refuses.
    * @returns Promise resolving to the template file as a Blob.
    */
-  downloadImportTemplate?(resource: string, options?: { fields?: readonly string[] }): Promise<Blob>;
+  downloadImportTemplate?(resource: string, options?: { fields?: readonly string[]; mappingName?: string }): Promise<Blob>;
 
   /**
    * Initiate an **asynchronous** import job — the large-file counterpart to
@@ -1471,6 +1474,10 @@ export interface ImportRecordsResult {
   created: number;
   updated: number;
   skipped: number;
+  /** What became of the documents, on an import whose mapping brings them with their lines. The counts above then count lines. */
+  documents?: ImportJobProgress['documents'];
+  /** What became of their lines. There whenever `documents` is. */
+  lines?: ImportJobProgress['lines'];
   results: ImportRowResult[];
 }
 
@@ -1515,6 +1522,9 @@ export interface ImportJobProgressInfo {
   updated: number;
   skipped: number;
   errors: number;
+  /** What became of the documents and of their lines ({@link ImportRecordsResult.documents}), once the import ran to its end or was cancelled. */
+  documents?: ImportJobProgress['documents'];
+  lines?: ImportJobProgress['lines'];
   /** 0–100 completion. */
   percentComplete: number;
   /** Whether this job can still be logically rolled back (see {@link DataSource.undoImportJob}). */

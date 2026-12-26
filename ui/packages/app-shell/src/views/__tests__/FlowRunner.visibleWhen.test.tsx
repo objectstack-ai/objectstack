@@ -207,6 +207,6 @@ describe('screen field visibleWhen names the day in the served zone (objectstack
     await user.type(screen.getByRole('textbox'), 'x');
     await user.click(screen.getByRole('button', { name: 'Submit' }));
     await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(String(authFetch.mock.calls[0][1]?.body))).toEqual({ inputs: { [name]: 'x' } });
+    expect(JSON.parse(String(authFetch.mock.calls[0][1]?.body))).toEqual({ inputs: { [name]: 'x' }, screenNodeId: 'ask' });
   });
 });

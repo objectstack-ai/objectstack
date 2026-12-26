@@ -552,9 +552,10 @@ The capabilities TursoDriver declares are its `supports` getter, and it
 declares only the flags the engine acts on: everything `SqlDriver` declares,
 plus `batchSchemaSync: true`. Remote mode also declares
 `transactionsUnsupported: true`, `aggregationFilter: false`, `lockRows: false`
-and no native date bucketing (`queryDateGranularity: {}`). It declares nothing about the SQLite features in
-the table below. That table records what each mode was measured to do; the
-engine does not read it.
+and no native date bucketing (`queryDateGranularity: {}`). Remote and
+embedded-replica mode declare `skipLockedRows: false`. It declares nothing about
+the SQLite features in the table below. That table records what each mode was
+measured to do; the engine does not read it.
 
 | Feature | Local and embedded replica | Remote |
 |:---|:---:|:---:|

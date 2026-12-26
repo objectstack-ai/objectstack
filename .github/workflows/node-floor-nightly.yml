@@ -1,0 +1,147 @@
+name: Node 22 Floor
+
+# The Test Core suites on Node 22, once a night on `main`.
+#
+# Every other job runs the `.nvmrc` Node. The packages promise more than that:
+# the root `engines.node` accepts Node 22, so a published package that calls
+# something only a newer Node has breaks for people CI never stands in for.
+# This is the one leg that runs the oldest Node `engines` accepts.
+#
+# `scripts/check-node-version.mjs` holds the pin below equal to the major of
+# `engines.node`, and refuses a tree where `engines` still accepts an older
+# major than `.nvmrc` and this file is gone. The day `engines` drops Node 22,
+# delete this file, its row in `scheduled-full-run-card.yml` and its cadence in
+# `scripts/ci/scheduled-full-run.mjs`.
+#
+# ## What it does not do
+#
+#   - It is not a required context: it runs on no pull request but one editing
+#     this file, so a ruleset naming it would block every other one.
+#   - It files nothing itself. `scheduled-full-run-card.yml` watches it by name
+#     and files or refreshes one card when a scheduled run is red.
+#   - It restores no Turbo cache and saves none. Turbo hashes `.nvmrc`, not the
+#     running Node, so a `test` result cached by a job on the `.nvmrc` Node would
+#     replay here as a pass nobody measured on this one.
+#   - It does not use `.github/actions/setup-workspace`: that action reads
+#     `.nvmrc`, and the install has to run on the Node under test too.
+
+on:
+  schedule:
+    # Off the hour, and away from the working-day hours that fill the runner pool.
+    - cron: '52 18 * * *'
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - '.github/workflows/node-floor-nightly.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-floor-nightly-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test Core on Node 22 (${{ matrix.shard }}/6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      # The card should carry every red, not the first shard's.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Some suites read this repository's history; the checkout has one commit.
+      - name: Fetch this commit's history
+        timeout-minutes: 20
+        run: bash scripts/ci/fetch-history.sh
+
+      - name: Setup Node.js (the oldest major engines accepts)
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # `schedule` whatever started this run: that event selects every package,
+      # and an affected-only set would leave the floor unmeasured.
+      - name: Compute this shard's package set
+        env:
+          OS_SHARD_EVENT_NAME: schedule
+        run: |
+          bash scripts/ci/select-shard-packages.sh
+          node scripts/partition-test-shards.mjs "$RUNNER_TEMP/turbo-ls.json" \
+            --shard ${{ matrix.shard }}/6 --exclude @objectstack/dogfood \
+            > "$RUNNER_TEMP/shard-packages.txt"
+          echo 'Items on this shard (a package name, or a package plus a k/n file-level slice):'
+          cat "$RUNNER_TEMP/shard-packages.txt"
+
+      # The same leg loop as ci.yml's "Run this shard's tests": whole packages
+      # first, then each file-level slice. A red leg does not stop the next one.
+      - name: Run this shard's tests on Node 22
+        env:
+          OS_TEST_TIERS: queue
+          NODE_OPTIONS: --report-on-signal --report-signal=SIGUSR2 --report-directory=${{ runner.temp }}/stall-reports
+        run: |
+          if [ ! -s "$RUNNER_TEMP/shard-packages.txt" ]; then
+            echo "::error::No packages on this shard: the whole workspace was selected, so an empty shard is a broken partition."
+            exit 1
+          fi
+          echo "Running on Node $(node --version)"
+          export VITEST_MAX_WORKERS="$(node scripts/vitest-worker-cap.mjs)"
+          mkdir -p "$RUNNER_TEMP/stall-reports"
+
+          FILTERS=""
+          SLICES=""
+          while read -r PKG SLICE; do
+            [ -n "$PKG" ] || continue
+            if [ -n "$SLICE" ]; then
+              SLICES="$SLICES $PKG=$SLICE"
+            else
+              FILTERS="$FILTERS --filter=$PKG"
+            fi
+          done < "$RUNNER_TEMP/shard-packages.txt"
+
+          STATUS=0
+          : > "$RUNNER_TEMP/node-floor.log"
+          for LEG in __whole__ $SLICES; do
+            if [ "$LEG" = __whole__ ]; then
+              [ -n "$FILTERS" ] || continue
+              LOG="$RUNNER_TEMP/node-floor-packages.log"
+              set -- pnpm turbo run test test:repo $FILTERS --concurrency=4 --continue=dependencies-successful --log-order=stream
+            else
+              PKG="${LEG%%=*}"
+              SLICE="${LEG#*=}"
+              LOG="$RUNNER_TEMP/node-floor-slice-$(printf '%s' "$PKG" | tr -c 'A-Za-z0-9' '-').log"
+              TASKS=test
+              if [ "${SLICE%%/*}" = 1 ]; then TASKS='test test:repo'; fi
+              set -- env "OS_TEST_SHARD=$SLICE" pnpm turbo run $TASKS "--filter=$PKG" --concurrency=4 --continue=dependencies-successful --log-order=stream
+            fi
+            node scripts/run-with-stall-guard.mjs --log "$LOG" --stall-minutes 10 \
+              --report-dir "$RUNNER_TEMP/stall-reports" -- "$@" || STATUS=1
+            if [ -f "$LOG" ]; then cat "$LOG" >> "$RUNNER_TEMP/node-floor.log"; fi
+          done
+          exit "$STATUS"
+
+      # Was every test vitest counted run, and did every scheduled package
+      # report at all: the two questions ci.yml asks of its own shards.
+      - name: Test completeness guard
+        if: always()
+        run: |
+          if [ ! -s "$RUNNER_TEMP/node-floor.log" ]; then
+            echo "No test log: the test step did not get far enough to produce one."
+            exit 0
+          fi
+          node scripts/check-test-completeness.mjs "$RUNNER_TEMP/node-floor.log" \
+            --scheduled "$RUNNER_TEMP/shard-packages.txt" \
+            --package-list "$RUNNER_TEMP/turbo-ls.json"

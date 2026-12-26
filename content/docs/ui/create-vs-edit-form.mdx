@@ -143,7 +143,7 @@ A copy is a new record, so the create form decides what may be carried:
 
 Child records and attachments stay with the source record. A `readonlyWhen` lock does not hold a value back, because a create is not judged by it: a closed record copies with its content, in its first state.
 
-Duplicate shows where New does, to a person who may create records of the object. To take it away, set `enable: { clone: false }` on the object, which also turns off the [clone endpoint](/docs/api/data-api). That endpoint is a separate, immediate copy: it stores the new record in one call and carries unique and state fields as they are unless the caller overrides them.
+Duplicate shows where New does, to a person who may create records of the object. A `userActions.create` `visibleWhen` or `disabledWhen` reads the parent record the copy goes under, so a line of a closed order offers no Duplicate when the condition closes New there. The parent is the record the `master_detail` field points at. An object without one is judged by the records its form's single-value lookups point at: one of them has to allow it and none may refuse it, and a record that lacks the field the condition reads has no say. To take Duplicate away, set `enable: { clone: false }` on the object, which also turns off the [clone endpoint](/docs/api/data-api). That endpoint is a separate, immediate copy: it stores the new record in one call and carries unique and state fields as they are unless the caller overrides them.
 
 ## Anti-patterns
 

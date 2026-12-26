@@ -1374,6 +1374,21 @@ export default defineConfig({
             { name: 'i18n-ns-grid-import-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]ja\.ts$/, priority: 84 },
             { name: 'i18n-ns-grid-import-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]ko\.ts$/, priority: 84 },
             //
+            // The `grid-range` namespace: `grid.range.*`, what a list says of a paste
+            // or a clear, fetched by `packages/i18n/src/namespaces/grid-range/index.ts`
+            // once a list's cells can be selected. Its loader is eager as well.
+            { name: 'i18n-ns-grid-range-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]ko\.ts$/, priority: 84 },
+            //
             // The `settings-pages` namespace (objectstack#43743): the pack groups three single pages
             // read (`linkedAccounts`, `connectorConnections`, `publicFormsSetup`),
             // moved out of the packs for the same reason. Every catalogue is
@@ -1433,6 +1448,24 @@ export default defineConfig({
             { name: 'i18n-ns-chart-notes-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]de\.ts$/, priority: 84 },
             { name: 'i18n-ns-chart-notes-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]ja\.ts$/, priority: 84 },
             { name: 'i18n-ns-chart-notes-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]ko\.ts$/, priority: 84 },
+            //
+            // The `block-words` namespace (objectstack#44828): what the assistant,
+            // the create and edit app pages and the embeddable form say, one group
+            // per catalogue, `import()`ed by
+            // `packages/i18n/src/namespaces/block-words/index.ts` when one of them is
+            // on the page. The loader module gets a group for the reason above.
+            { name: 'i18n-ns-block-words', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]index\.ts$/, priority: 84, includeDependenciesRecursively: false },
+            { name: 'i18n-ns-block-words-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]ko\.ts$/, priority: 84 },
             //
             // ⛔ `i18n-runtime` takes `includeDependenciesRecursively: false`
             // for the reason `data-adapter` below does (objectui#9345, read out

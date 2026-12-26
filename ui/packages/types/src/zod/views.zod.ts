@@ -121,6 +121,11 @@ export const DetailViewSectionSchema = z.looseObject({
     .boolean()
     .optional()
     .describe('Hide an all-empty section entirely while the reader hides empty fields (showing them draws it); `false` keeps it — read-only as its heading plus one fold row, edit mode as every row'),
+  // Mirrors `DetailViewSection.imageSize` (objectstack#45681).
+  imageSize: z
+    .enum(['small', 'large'])
+    .optional()
+    .describe('How large the pictures of image and signature fields are drawn: `small` (default) a thumbnail, at most three and "+N"; `large` every picture, whole, two in a row'),
   // Closed vocabulary — the six design-system tint tokens
   // `@object-ui/plugin-detail`'s `HEADER_COLOR_CLASSES` resolves, and the six
   // `@objectstack/spec` declares on its strict `record:details` section schema

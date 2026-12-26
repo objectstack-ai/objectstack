@@ -874,6 +874,7 @@
     "normalizeSupportedLocales": "src/system/i18n-resolver.ts#normalizeSupportedLocales (function)",
     "objectFieldLabelKey": "src/system/i18n-resolver.ts#objectFieldLabelKey (function)",
     "objectLabelKey": "src/system/i18n-resolver.ts#objectLabelKey (function)",
+    "objectTranslateOptions": "src/system/item-translate-options.ts#objectTranslateOptions (function)",
     "objectValidationMessageKey": "src/system/i18n-resolver.ts#objectValidationMessageKey (function)",
     "operationMessageTranslationKey": "src/system/operation-message.ts#operationMessageTranslationKey (function)",
     "organizationOwnershipShapeGenerationOf": "src/system/migration.zod.ts#organizationOwnershipShapeGenerationOf (function)",
@@ -897,6 +898,7 @@
     "resolveDocAudienceReader": "src/system/book.zod.ts#resolveDocAudienceReader (function)",
     "resolveDocAudiences": "src/system/book.zod.ts#resolveDocAudiences (function)",
     "resolveDocLocale": "src/system/doc.zod.ts#resolveDocLocale (function)",
+    "resolveFlowApprovalGroupLabel": "src/system/i18n-resolver.ts#resolveFlowApprovalGroupLabel (function)",
     "resolveFlowApprovalStepLabel": "src/system/i18n-resolver.ts#resolveFlowApprovalStepLabel (function)",
     "resolveFlowScreenFieldOptions": "src/system/i18n-resolver.ts#resolveFlowScreenFieldOptions (function)",
     "resolveFlowScreenTitle": "src/system/i18n-resolver.ts#resolveFlowScreenTitle (function)",
@@ -946,6 +948,7 @@
     "translateQueue": "src/system/i18n-resolver.ts#translateQueue (function)",
     "translateReport": "src/system/i18n-resolver.ts#translateReport (function)",
     "translateView": "src/system/i18n-resolver.ts#translateView (function)",
+    "translationForm": "src/system/translation.metadata-form.ts#translationForm (const)",
     "validationMessageTranslationKey": "src/system/validation-message.ts#validationMessageTranslationKey (function)",
     "walkAddressedPageComponents": "src/system/i18n-resolver.ts#walkAddressedPageComponents (function)"
   }

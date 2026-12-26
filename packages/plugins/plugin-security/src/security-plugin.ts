@@ -27,8 +27,10 @@ import {
   askedByAWrite,
   controlledByParentReadFilter,
   pendingApproverReadAdmission,
+  pendingApproverUngrantedRead,
   type ControlledByParentReadHost,
   type PendingApproverReadAdmission,
+  type PendingApproverUngrantedReadHost,
 } from './pending-approver-read-admission.js';
 import {
   INVITATION_PLACEMENT_SERVICE,
@@ -2485,7 +2487,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readResolveKernelService = () => this.resolveKernelService;
       const readTenancyPosture = () => this.tenancyPosture;
-      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
+      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
         addressedByIdWriteId: (...a) => this.addressedByIdWriteId(...a),
         addressedPredicateWrite: (...a) => this.addressedPredicateWrite(...a),
         assertControlledByParentWrite: (...a) => this.assertControlledByParentWrite(...a),
@@ -2514,6 +2516,7 @@ export class SecurityPlugin implements Plugin {
         get logger() { return readLogger(); },
         maskOperationResult: (...a) => this.maskOperationResult(...a),
         ownershipQueues: (...a) => this.ownershipQueues(...a),
+        pendingApproverUngrantedRead: (...a) => this.pendingApproverUngrantedRead(...a),
         get permissionEvaluator() { return readPermissionEvaluator(); },
         get ql() { return readQl(); },
         raiseWriteWallRefusal: (...a) => this.raiseWriteWallRefusal(...a),
@@ -2773,7 +2776,7 @@ export class SecurityPlugin implements Plugin {
     const readResolveKernelService = () => this.resolveKernelService;
     const readTenancyPosture = () => this.tenancyPosture;
     const readLogger = () => this.logger;
-    const host: Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
+    const host: Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
       baselinePermissionSets: this.baselinePermissionSets,
       canReadObject: (...a) => this.canReadObject(...a),
       checkControlledByParentWrite: (...a) => this.checkControlledByParentWrite(...a),
@@ -2788,6 +2791,7 @@ export class SecurityPlugin implements Plugin {
       get logger() { return readLogger(); },
       get permissionEvaluator() { return readPermissionEvaluator(); },
       get ql() { return readQl(); },
+      pendingApproverUngrantedRead: (...a) => this.pendingApproverUngrantedRead(...a),
       readRowById: (...a) => this.readRowById(...a),
       resolveHopWithheldFields: (...a) => this.resolveHopWithheldFields(...a),
       get resolveKernelService() { return readResolveKernelService(); },
@@ -3313,14 +3317,14 @@ export class SecurityPlugin implements Plugin {
     const readDelegatedAdminGate = () => this.delegatedAdminGate;
     const readLogger = () => this.logger;
     const readPermissionEvaluator = () => this.permissionEvaluator;
-    const host: Pick<ReadFilterHost, 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'> = {
+    const host: Pick<ReadFilterHost, 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'> = {
       computeDelegatedReadFilter: (...a) => this.computeDelegatedReadFilter(...a),
       computeRlsFilter: (...a) => this.computeRlsFilter(...a),
       controlledByParentReadFilter: (...a) => this.controlledByParentReadFilter(...a),
       get delegatedAdminGate() { return readDelegatedAdminGate(); },
       getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
       get logger() { return readLogger(); },
-      pendingApproverReadAdmission: (...a) => this.pendingApproverReadAdmission(...a),
+      pendingApproverUngrantedRead: (...a) => this.pendingApproverUngrantedRead(...a),
       get permissionEvaluator() { return readPermissionEvaluator(); },
       resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
       resolveSharingReadFilter: (...a) => this.resolveSharingReadFilter(...a),
@@ -3812,7 +3816,7 @@ export class SecurityPlugin implements Plugin {
    *      {@link getReadFilter} confining it to them, as every row-restricted
    *      read does. [#39485] And the second, of the same shape: the pending
    *      approver reads the records a pending step waits on them for
-   *      ({@link pendingApproverReadAdmission}), confined the same way;
+   *      ({@link pendingApproverUngrantedRead}), confined the same way;
    *   6. ADR-0090 D10 — the delegator must independently hold the same grant;
    *      a dangling delegator denies.
    *
@@ -3826,25 +3830,26 @@ export class SecurityPlugin implements Plugin {
    *
    * ⛔ Object-level ONLY. `true` never means "unrestricted" — the row scope is
    * still {@link getReadFilter}'s and it is still mandatory. Nothing here may be
-   * used to widen.
+   * used to widen. A caller that applies no row scope asks `byGrant`: the two
+   * admissions beside the grant at arm 5 then answer nothing.
    */
-  canReadObject(object: string, context?: any): Promise<boolean> {
+  canReadObject(object: string, context?: any, question?: { readonly byGrant?: boolean }): Promise<boolean> {
     // [#25223 cut 9] The body moved to `security-plugin-object-admission.ts` (see `ObjectAdmissionHost`).
     const readDelegatedAdminGate = () => this.delegatedAdminGate;
     const readLogger = () => this.logger;
     const readQl = () => this.ql;
     const readTenancyPosture = () => this.tenancyPosture;
-    const host: Pick<ObjectAdmissionHost, 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'pendingApproverReadAdmission' | 'ql' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+    const host: Pick<ObjectAdmissionHost, 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'pendingApproverUngrantedRead' | 'ql' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
       get delegatedAdminGate() { return readDelegatedAdminGate(); },
       get logger() { return readLogger(); },
       objectReadAdmission: (...a) => this.objectReadAdmission(...a),
-      pendingApproverReadAdmission: (...a) => this.pendingApproverReadAdmission(...a),
+      pendingApproverUngrantedRead: (...a) => this.pendingApproverUngrantedRead(...a),
       get ql() { return readQl(); },
       resolveDelegatorForContext: (...a) => this.resolveDelegatorForContext(...a),
       resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
       get tenancyPosture() { return readTenancyPosture(); },
     };
-    return canReadObject.call(host, object, context);
+    return canReadObject.call(host, object, context, question);
   }
 
   /**
@@ -3885,12 +3890,11 @@ export class SecurityPlugin implements Plugin {
    * "unrestricted". A throw propagates; each asker fails closed on it.
    */
   /**
-   * [#39485 · ruling 7402324742] The pending approver's read admission beside
-   * the object grant: the one judgment (`pending-approver-read-admission.ts`,
+   * [#39485 · ruling 7402324742] The records of `object` a pending approval
+   * step waits on the caller for: the one judgment (`pending-approver-read-admission.ts`,
    * where every condition is), asked of the `approvals` service this plugin
-   * resolves late, as it resolves `sharing`. The read door, {@link canReadObject},
-   * {@link getReadFilter} and `security/explain` all ask it, so they agree.
-   * Null admits nothing. Asked for an operation no set grants, and by
+   * resolves late, as it resolves `sharing`. Null admits nothing. Asked by
+   * {@link pendingApproverUngrantedRead} for an operation no set grants, and by
    * {@link controlledByParentReadFilter} whatever they grant.
    */
   private pendingApproverReadAdmission(
@@ -3900,6 +3904,27 @@ export class SecurityPlugin implements Plugin {
     delegatorSets: PermissionSet[] | null,
   ): Promise<PendingApproverReadAdmission | null> {
     return pendingApproverReadAdmission(this.resolveKernelService, object, operation, context, delegatorSets);
+  }
+
+  /**
+   * [#44501 · ruling 8067048813] The pending approver's read of an object no set
+   * grants: {@link pendingApproverReadAdmission}'s records, and the details
+   * directly under such a record. The read door, {@link canReadObject},
+   * {@link getReadFilter} and `security/explain` all ask this, so they agree.
+   * The rule and its bounds are in `pending-approver-read-admission.ts`.
+   */
+  private pendingApproverUngrantedRead(
+    object: string,
+    operation: string,
+    context: any,
+    delegatorSets: PermissionSet[] | null,
+  ): Promise<PendingApproverReadAdmission | null> {
+    const host: PendingApproverUngrantedReadHost = {
+      declaresControlledByParent: (...a) => this.declaresControlledByParent(...a),
+      pendingApproverReadAdmission: (...a) => this.pendingApproverReadAdmission(...a),
+      resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
+    };
+    return pendingApproverUngrantedRead.call(host, object, operation, context, delegatorSets);
   }
 
   /**
@@ -3921,6 +3946,8 @@ export class SecurityPlugin implements Plugin {
     const host: ControlledByParentReadHost = {
       canReadObject: (...a) => this.canReadObject(...a),
       computeControlledByParentFilter: (...a) => this.computeControlledByParentFilter(...a),
+      declaresControlledByParent: (...a) => this.declaresControlledByParent(...a),
+      getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
       getReadFilter: (...a) => this.getReadFilter(...a),
       pendingApproverReadAdmission: (...a) => this.pendingApproverReadAdmission(...a),
       get permissionEvaluator() { return readPermissionEvaluator(); },
@@ -4462,7 +4489,8 @@ export class SecurityPlugin implements Plugin {
    * The count discloses who holds what in the organization, so it is served only
    * to a caller who may read the assignment rows themselves
    * ({@link canReadObject} on `sys_user_position`, the read the position page's
-   * holder list makes); anyone else is told `null`, never `0`.
+   * holder list makes, asked `byGrant` because a count applies no row scope);
+   * anyone else is told `null`, never `0`.
    *
    * A read that fails throws: the caller serves no description, never an
    * invented one.
@@ -4474,7 +4502,7 @@ export class SecurityPlugin implements Plugin {
     const names = positions.filter((n): n is string => typeof n === 'string' && n !== '');
     const { inForce, addresses, disabledPositions } = await readPositionGrantsInForce(this.ql, names);
     const tenantId = typeof context?.tenantId === 'string' && context.tenantId !== '' ? context.tenantId : undefined;
-    const holders = tenantId && await this.canReadObject('sys_user_position', context)
+    const holders = tenantId && await this.canReadObject('sys_user_position', context, { byGrant: true })
       ? await countPositionHolders(this.ql, tenantId, names)
       : new Map<string, number>();
     const summaries: PositionGrantSummary[] = [];
@@ -4523,8 +4551,8 @@ export class SecurityPlugin implements Plugin {
    * rules (the sets a position grants in force, who holds a position, which
    * direct grants apply) — ⛔ never a second copy. The people counts disclose
    * who holds what in the organization, so they are served only to a caller
-   * who may read both kinds of assignment row ({@link canReadObject} on
-   * `sys_user_position` and `sys_user_permission_set`); anyone else is told
+   * who may read both kinds of assignment row by a grant ({@link canReadObject}
+   * on `sys_user_position` and `sys_user_permission_set`); anyone else is told
    * `null`, never `0`. The positions are the catalog's, served to every caller
    * who may read the list.
    *
@@ -4538,8 +4566,8 @@ export class SecurityPlugin implements Plugin {
     const names = permissionSets.filter((n): n is string => typeof n === 'string' && n !== '');
     const tenantId = typeof context?.tenantId === 'string' && context.tenantId !== '' ? context.tenantId : undefined;
     const mayCount = tenantId !== undefined
-      && await this.canReadObject('sys_user_position', context)
-      && await this.canReadObject('sys_user_permission_set', context);
+      && await this.canReadObject('sys_user_position', context, { byGrant: true })
+      && await this.canReadObject('sys_user_permission_set', context, { byGrant: true });
     // [#42697] One `Server-Timing` member per step, as the access overview records its own.
     const reach = await measureServerTiming(
       'usage-reach',
@@ -6832,7 +6860,8 @@ export class SecurityPlugin implements Plugin {
    * computed from, on the referenced record too. A computed field reading
    * `record.ref.leaf` is withheld when `leaf` is a field the object `ref`
    * points at declares and the caller is not served WHOLE there — it may not
-   * read that object at all ({@link canReadObject}), may not read the field,
+   * read that object by a grant ({@link canReadObject}, asked `byGrant`: the
+   * value was computed from whatever row it names), may not read the field,
    * or is served it masked — judged by that object's own query
    * query-guard map (readable minus masked, that object's computed fields
    * folded in turn), or not determinable there (fail
@@ -6863,7 +6892,7 @@ export class SecurityPlugin implements Plugin {
         readHopTarget: async (object: string, ctx: unknown): Promise<HopTarget | null> => {
           const [declared, admitted, mask] = await Promise.all([
             this.getObjectFieldNames(this.metadata, object, this.ql),
-            this.canReadObject(object, ctx),
+            this.canReadObject(object, ctx, { byGrant: true }),
             this.resolveProjectionFieldMask(object, ctx, { fallbackOnEmptySets: options.fallbackOnEmptySets }),
           ]);
           if (!declared) return null;

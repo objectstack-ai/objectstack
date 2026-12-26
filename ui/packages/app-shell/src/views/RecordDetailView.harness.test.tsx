@@ -4290,14 +4290,17 @@ describe('RecordDetailView.recordEditState-35599', () => {
       expect(keys[1]).not.toBe(keys[0]);
     });
 
-    it('CONTROL — a server that does not store one save per key: the failure in its own words, and Save stays Save', async () => {
+    it('CONTROL — a server that does not store one save per key: nothing is asked again, and Save stays Save', async () => {
       const view = renderPage(objectsWith());
       answers(view, async () => { throw new TypeError('Failed to fetch'); });
       await enterEditState(view);
       addLine(view, 'Crate');
       await press('Save');
-      await until(() => expect(line()?.textContent).toBe('Failed to fetch'));
-      expect(line()!.className).toContain('text-destructive');
+      // Never the browser's own "Failed to fetch" (objectstack#42846).
+      await until(() => expect(line()?.textContent).toBe(
+        'The connection was lost, so it is not known whether this was saved. Check the list before you try again.',
+      ));
+      expect(line()!.className).not.toContain('text-destructive');
       expect(headerButton('Save')).not.toBeNull();
       expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
     });
@@ -6531,7 +6534,7 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
     type: 'record:related_list',
     properties: { objectName, relationshipField: 'account', columns: ['name', 'email'], ...more },
   });
-  const page = {
+  const pageWith = (closedList = list(DEAL)) => ({
     name: 'account_45359_page', type: 'record', object: ACCOUNT, kind: 'full', template: 'default', isDefault: true,
     regions: [{
       name: 'main', width: 'full',
@@ -6544,12 +6547,12 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
           type: 'page:tabs',
           properties: { items: [
             { value: 'notes', label: 'Notes', children: [] },
-            { value: 'deals', label: 'Deals', children: [list(DEAL)] },
+            { value: 'deals', label: 'Deals', children: [closedList] },
           ] },
         },
       ],
     }],
-  };
+  });
 
   function source({ pageRequest = true } = {}) {
     const row = (id: string, name: string): Row => ({ id, name, email: `${id}@example.com`, account: 'A-1' });
@@ -6561,6 +6564,7 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
       [LINE]: [row('l1', 'Anvil')],
     };
     const asked: string[] = [];
+    const down = new Set<string>();
     const answer = (object: string, top?: number, skip = 0) => {
       const rows = tables[object] ?? [];
       return { rows: rows.slice(skip, top === undefined ? undefined : skip + top).map((r) => ({ ...r })), total: rows.length };
@@ -6568,6 +6572,7 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
     const dataSource = {
       find: vi.fn(async (object: string, params?: { $top?: number; $skip?: number; $select?: string[] }) => {
         asked.push(object);
+        if (down.has(object)) throw Object.assign(new Error('Server error'), { status: 500 });
         const { rows, total } = answer(object, params?.$top, params?.$skip);
         const kept = params?.$select;
         return { data: kept ? rows.map((r) => Object.fromEntries(kept.map((k) => [k, r[k]]))) : rows, total };
@@ -6581,6 +6586,7 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
           return {
             record: { ...account },
             related: (request.related ?? []).map((r) => {
+              if (down.has(r.object)) return { object: r.object, error: { status: 500, code: 'INTERNAL', message: 'Server error' } };
               const { rows, total } = answer(r.object, r.top);
               return { object: r.object, records: rows, total };
             }),
@@ -6588,11 +6594,11 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
         }),
       } : {}),
     };
-    return { dataSource, tables, account, asked, row };
+    return { dataSource, tables, account, asked, down, row };
   }
   type Source = ReturnType<typeof source>;
 
-  async function open(s: Source) {
+  async function mount(s: Source, page = pageWith()) {
     const metadata = {
       objects, pages: [page], loading: false, error: null,
       refresh: async () => {}, invalidate: () => {},
@@ -6615,6 +6621,9 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
         </MetadataCtx.Provider>
       </I18nProvider>,
     );
+  }
+  async function open(s: Source, page?: ReturnType<typeof pageWith>) {
+    await mount(s, page);
     await screen.findByText('Ada', undefined, { timeout: 5000 });
     await screen.findByText('Kick-off');
     await waitFor(() => expect(lineNames()).toEqual(['Anvil']));
@@ -6720,6 +6729,40 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
     await turnOver();
     expect(await screen.findByText('Grace')).toBeInTheDocument();
     expect(await screen.findByText('Review done')).toBeInTheDocument();
+  });
+
+  it('the badge of a closed list the page request cannot name is counted again, and no other list is (objectstack#45464)', async () => {
+    const s = source();
+    await open(s, pageWith(list(DEAL, { filter: [{ field: 'owner', operator: 'equals', value: '{current_user_id}' }] })));
+    s.tables[DEAL].push(s.row('d2', 'Expansion'));
+    await turnOver();
+    await waitFor(() => expect(dealBadge()).toBe('Deals2'));
+    expect(s.asked.slice().sort()).toEqual([DEAL, LINE, 'page'].sort());
+    s.asked.length = 0;
+    await quietTurnOver();
+    expect(dealBadge()).toBe('Deals2');
+    expect(s.asked.slice().sort()).toEqual([DEAL, LINE, 'page'].sort());
+  });
+
+  it.each([
+    ['a related list', CONTACT, () => screen.findByText('Ada')],
+    ['a reference rail', VISIT, () => screen.findByText('Kick-off')],
+    ['a line grid', LINE, () => waitFor(() => expect(lineNames()).toEqual(['Anvil']))],
+  ])('%s that failed to load is tried again, and the other parts are not (objectstack#45464)', async (_, object, shown) => {
+    const s = source();
+    s.down.add(object);
+    await mount(s);
+    await waitFor(() => expect(s.asked).toContain(object === LINE ? LINE : 'page'));
+    if (object !== CONTACT) await screen.findByText('Ada', undefined, { timeout: 5000 });
+    if (object !== VISIT) await screen.findByText('Kick-off', undefined, { timeout: 5000 });
+    await quietTurnOver();
+    await expect(shown()).rejects.toThrow();
+    s.down.clear();
+    s.asked.length = 0;
+    await turnOver();
+    await shown();
+    // The record is read with a list that differs (objectui#12244), and the line grid asks for itself.
+    expect(s.asked.filter((name) => ![object, 'page', LINE, ACCOUNT].includes(name))).toEqual([]);
   });
 
   it('keeps what it shows when the request fails', async () => {
@@ -7239,19 +7282,27 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
     return { answer, release: () => act(async () => { release(); await answer; }) };
   }
 
-  function mount({ request = null as Record<string, unknown> | null, requestDef = Promise.resolve(REQUEST_DEF) as Promise<unknown>, ownPage = null as Record<string, unknown> | null } = {}) {
+  function mount({ request = null as Record<string, unknown> | null, requestDef = Promise.resolve(REQUEST_DEF) as Promise<unknown>, ownPage = null as Record<string, unknown> | null, more = [] as unknown[], requestAfterRun = null as Record<string, unknown> | null } = {}) {
     const record = held({ id: REC, name: 'Order one', status: 'open' });
     const verdict = held({ allowed: true, record: { visible: true } });
-    const approvals = held(request);
+    let pending = request;
+    const approvals = held(null);
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes(`/actions/${OBJECT}/`)) {
+        pending = requestAfterRun;
+        return json({ success: true });
+      }
       if (url.includes('/security/explain')) return json(await verdict.answer);
       if (url.includes(`/approvals/requests/${REQUEST}/actions`)) return json({ data: [] });
-      if (url.includes(`/approvals/requests/${REQUEST}`)) return json(await approvals.answer);
+      if (url.includes(`/approvals/requests/${REQUEST}`)) {
+        await approvals.answer;
+        return json(pending);
+      }
       if (url.includes('/approvals/requests')) {
-        const row = await approvals.answer;
-        return json({ data: row ? [row] : [] });
+        await approvals.answer;
+        return json({ data: pending ? [pending] : [] });
       }
       return json({ allowed: true, data: [] });
     }));
@@ -7262,7 +7313,7 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
       update: vi.fn(async () => ({})),
       delete: vi.fn(async () => ({})),
     };
-    const objects = [objectDef];
+    const objects = [{ ...objectDef, actions: [...objectDef.actions, ...more] }];
     const metadata = {
       apps: [], objects, pages: [], loading: false, error: null,
       refresh: async () => {}, invalidate: () => {},
@@ -7281,11 +7332,16 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
       <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
         <AdapterCtx.Provider value={dataSource as never}>
           <MemoryRouter initialEntries={[`/apps/a/${OBJECT}/record/${REC}`]}>
+            <BrowserBack />
             <Metadata>
               <MePermissionsProvider initialPermissions={ME}>
                 <Routes>
                   <Route
                     path="/apps/:appName/:objectName/record/:recordId"
+                    element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
+                  />
+                  <Route
+                    path="/apps/:appName/:objectName/record/:recordId/page/:pageName"
                     element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
                   />
                 </Routes>
@@ -7295,7 +7351,12 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
         </AdapterCtx.Provider>
       </I18nProvider>,
     );
-    return { record, verdict, approvals, pages: pages! };
+    return { record, verdict, approvals, pages: pages!, dataSource };
+  }
+
+  function BrowserBack() {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Browser back</button>;
   }
 
   const width = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, value });
@@ -7394,5 +7455,80 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
     expect(items()).toEqual(expect.arrayContaining(['Refresh', 'Delete']));
     expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
     await escapeReturnsToMore();
+  });
+
+  /**
+   * An entry chosen from that menu ends it (objectstack#45785): while the entry
+   * runs, its menu stays with the row busy, and the header drawn after it
+   * starts closed, whatever the entry led to.
+   */
+  describe('an entry chosen from the menu, objectstack#45785', () => {
+    const PRINT_PAGE = {
+      name: 'order_print', label: 'Order print', type: 'record', object: OBJECT, kind: 'full', isDefault: false, print: { paperSize: 'A4' },
+      regions: [{ name: 'main', components: [{ type: 'text', properties: { content: 'Printed order' } }] }],
+    };
+    const PRINT = entry('print_order', 'Print Order', { target: `/apps/a/${OBJECT}/record/${REC}/page/order_print` });
+    const NEXT = entry('next_order', 'Next order', { target: `/apps/a/${OBJECT}/record/SO-2` });
+    const SUBMIT = entry('submit_order', 'Submit', { type: 'api', method: 'POST', target: '/api/v1/orders/submit', refreshAfter: true });
+
+    async function atRest(options: Parameters<typeof mount>[0]) {
+      const page = mount(options);
+      await page.pages?.release();
+      await page.record.release();
+      await page.verdict.release();
+      await page.approvals.release();
+      return page;
+    }
+    async function choose(label: string, by: 'mouse' | 'keyboard' = 'mouse') {
+      await openMenu();
+      const item = await within(screen.getByRole('menu')).findByRole('menuitem', { name: label });
+      if (by === 'mouse') fireEvent.click(item);
+      else {
+        item.focus();
+        fireEvent.keyDown(item, { key: 'Enter' });
+      }
+    }
+
+    it.each([
+      ['desktop, by mouse', 1280, 'mouse'],
+      ['desktop, by keyboard', 1280, 'keyboard'],
+      ['a phone, by mouse', 390, 'mouse'],
+      ['a phone, by keyboard', 390, 'keyboard'],
+    ] as const)('on %s: it opens a page of the record, and no menu stands over that page', async (_where, w, by) => {
+      width(w);
+      await atRest({ ownPage: PRINT_PAGE, more: [PRINT] });
+      expect(screen.queryByText('Printed order')).toBeNull();
+      await choose('Print Order', by);
+      expect(await screen.findByText('Printed order')).toBeTruthy();
+      expect(screen.queryByRole('menu')).toBeNull();
+      // The page is back in reach, and its own `⋯` opens as before.
+      await openMenu();
+      await escapeReturnsToMore();
+    });
+
+    it.each([['desktop', 1280], ['a phone', 390]])('on %s: it opens another record, and no menu stands there, nor on the way back', async (_where, w) => {
+      width(w);
+      const page = await atRest({ more: [NEXT] });
+      await choose('Next order');
+      await waitFor(() => expect(page.dataSource.findOne.mock.calls.some((call: unknown[]) => call[1] === 'SO-2')).toBe(true));
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      fireEvent.click(await screen.findByRole('button', { name: 'Browser back' }));
+      await more();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it.each([
+      ['an approver, whose levers take the row', { can_act: true }],
+      ['a reader, whose row stays', { can_act: false }],
+    ])('it reloads the record, now waiting for an approval: for %s no menu stands over it', async (_who, viewer) => {
+      width(1280);
+      await atRest({ more: [SUBMIT], requestAfterRun: requestRow(viewer) });
+      await choose('Submit');
+      await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toBeTruthy());
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      await openMenu();
+      expect(items()).toContain('Submit');
+      await escapeReturnsToMore();
+    });
   });
 });

@@ -580,12 +580,12 @@ export type MetadataEndpointsConfigParsed = z.infer<typeof MetadataEndpointsConf
  * construction, and none of them is authorable from a CLI-started deployment —
  * `os serve` passes only the two `api.*` keys named in the file header and the
  * dev plugin passes nothing. The cap `maxBatchSize` and the four bulk-door
- * switches are therefore whatever their defaults say (cap 200, all doors on)
+ * switches are therefore whatever their defaults say (cap 501, all doors on)
  * unless a host constructs the config itself.
  * 
  * @example
  * {
- *   "maxBatchSize": 200,
+ *   "maxBatchSize": 501,
  *   "enableBatchEndpoint": true,
  *   "enableCreateMany": true,
  *   "enableUpdateMany": true,
@@ -594,9 +594,11 @@ export type MetadataEndpointsConfigParsed = z.infer<typeof MetadataEndpointsConf
  */
 export const BatchEndpointsConfigSchema = lazySchema(() => z.object({
   /**
-   * Maximum batch size
+   * Maximum batch size. The default is one record and 500 lines: a console line
+   * table loads 500 lines, and all of them are saved in one batch with their
+   * record.
    */
-  maxBatchSize: z.number().int().min(1).max(1000).default(200)
+  maxBatchSize: z.number().int().min(1).max(1000).default(501)
     .describe('Maximum records per batch operation. An atomic batch in a short transaction takes at most 50'),
   
   /**
@@ -757,7 +759,7 @@ export type RouteGenerationConfigParsed = z.infer<typeof RouteGenerationConfigSc
  *     "enableCache": true
  *   },
  *   "batch": {
- *     "maxBatchSize": 200
+ *     "maxBatchSize": 501
  *   }
  * }
  *

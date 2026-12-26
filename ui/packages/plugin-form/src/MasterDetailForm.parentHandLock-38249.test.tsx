@@ -213,7 +213,12 @@ describe("MasterDetailForm: a new line reads the child's create.visibleWhen (obj
     const { container } = mount(ds, DERIVED, 'edit', ['ref', 'status', 'approved_on']);
     await lineLoaded(ds);
     await waitFor(() => expect(offered().add).toBe(shownFirst));
-    if (!shownFirst) fireEvent.change(container.querySelector('[name="approved_on"]')!, { target: { value: '' } });
+    if (!shownFirst) {
+      // The date's text is a draft until the person leaves the control.
+      const date = container.querySelector('[name="approved_on"]')!;
+      fireEvent.change(date, { target: { value: '' } });
+      fireEvent.blur(date);
+    }
     fireEvent.change(screen.getByDisplayValue('SO-1'), { target: { value: 'SO-1 b' } });
     await waitFor(() => expect(screen.getByDisplayValue('SO-1 b')).toBeTruthy());
     // The header's edit reaches the lines in a transition, so give it one commit to land.

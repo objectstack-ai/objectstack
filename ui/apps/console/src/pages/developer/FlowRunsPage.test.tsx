@@ -116,7 +116,7 @@ describe('Flow Runs — screen flows are completable from the Test Run panel', (
         '/api/v1/automation/reassign_wizard/runs/run_1/resume',
         expect.objectContaining({
           method: 'POST',
-          body: JSON.stringify({ inputs: { new_assignee: 'ada@example.com' } }),
+          body: JSON.stringify({ inputs: { new_assignee: 'ada@example.com' }, screenNodeId: 'collect' }),
         }),
       ),
     );

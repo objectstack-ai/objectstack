@@ -214,6 +214,10 @@ export type {
 // words. A consumer calls this; it does not re-derive the check.
 export { viewContainerNameRefusal } from './view-container-name-refusal.js';
 export type { ViewContainerNameRefusal } from './view-container-name-refusal.js';
+// What the boot loop logs for a `views:` container that binds to no object, in
+// the words `os validate`, `os build` and `os lint` say it to the author.
+export { unboundViewContainer } from './view-container-unbound.js';
+export type { UnboundViewContainer } from './view-container-unbound.js';
 // [ADR-0150 D2, child N] Inside one namespace, a `(type, name)` of the twelve
 // uncovered bucket 2/3 types has one package holder. Exported because
 // `os validate` is the second door that asks it — of an artifact's packages, in
@@ -780,6 +784,7 @@ export type {
     HomeAmountRecomputeReport,
     HomeAmountRecomputeChange,
     HomeAmountRecomputeSkip,
+    HomeAmountRecomputeFollower,
     HomeAmountSkipReason,
     HomeAmountRecomputeOrganization,
     HomeAmountRecomputeFailure,

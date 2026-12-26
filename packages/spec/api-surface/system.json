@@ -914,6 +914,7 @@
     "normalizeSupportedLocales (function)",
     "objectFieldLabelKey (function)",
     "objectLabelKey (function)",
+    "objectTranslateOptions (function)",
     "objectValidationMessageKey (function)",
     "operationMessageTranslationKey (function)",
     "organizationOwnershipShapeGenerationOf (function)",
@@ -937,6 +938,7 @@
     "resolveDocAudienceReader (function)",
     "resolveDocAudiences (function)",
     "resolveDocLocale (function)",
+    "resolveFlowApprovalGroupLabel (function)",
     "resolveFlowApprovalStepLabel (function)",
     "resolveFlowScreenFieldOptions (function)",
     "resolveFlowScreenTitle (function)",
@@ -986,6 +988,7 @@
     "translateQueue (function)",
     "translateReport (function)",
     "translateView (function)",
+    "translationForm (const)",
     "validationMessageTranslationKey (function)",
     "walkAddressedPageComponents (function)"
   ]

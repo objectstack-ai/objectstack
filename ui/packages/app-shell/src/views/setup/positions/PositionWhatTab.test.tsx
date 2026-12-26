@@ -86,12 +86,12 @@ function answer(over: Partial<PositionObjectAccessAnswer> = {}): PositionObjectA
     objects: [
       {
         object: 'crm_account',
-        allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: false, allowTransfer: false,
+        allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowDeleteOwn: false, allowExport: false, allowTransfer: false,
         readScope: 'unit', writeScope: 'own', grantedBy: ['crm_sales_user'], fields: [],
       },
       {
         object: 'crm_opportunity',
-        allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false, allowExport: true, allowTransfer: false,
+        allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false, allowDeleteOwn: false, allowExport: true, allowTransfer: false,
         readScope: null, writeScope: null, grantedBy: ['crm_sales_user'],
         fields: [
           { field: 'cost', read: 'hidden', editable: false },

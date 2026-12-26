@@ -18,18 +18,6 @@
   "from": "console"
  },
  {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
-  "text": "finance",
-  "from": "console"
- },
- {
-  "page": "/apps/setup/sys_approval_request/record/<id>",
-  "rule": "english",
-  "text": "manager",
-  "from": "console"
- },
- {
   "page": "/apps/showcase_app/showcase_account/record/<id>?related=timeline",
   "rule": "english",
   "text": "Accounts (Success Overlay)",

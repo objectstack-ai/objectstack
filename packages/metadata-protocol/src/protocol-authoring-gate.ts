@@ -76,6 +76,7 @@ import type { StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
 import { bootTenancyPostureOf } from './external-object-scope-gaps.js';
 import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
+import { accessInForce } from './adjusted-access-definitions.js';
 import { heldNameCreateRefusal, type HeldNameHost } from './protocol-held-name.js';
 import { permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
 import { positionAdjustmentDoorRefusal } from './protocol-position-adjustment-judge.js';
@@ -819,6 +820,15 @@ export async function judgeRuntimeAuthoringRules(
         // The positions an approval names, on the two writes that read them.
         singular === 'flow' || singular === 'permission' ? listCollection('position', 'positions') : undefined,
     ]);
+    // What an administrator changed in Setup on an installed app's sets and
+    // positions, joined to the lists above for the one rule that asks what a
+    // person may write (`flow-decider-write-ungranted`). No store read: the
+    // registry holds the changes, as it does for the run. A flow write is
+    // judged by the joined sets alone, since no other rule of that door reads
+    // sets. A set write keeps `permissions` as listed for its other rules.
+    const inForce = servedPositions !== undefined
+        ? await accessInForce(registry, { permissions, positions: servedPositions }, singular === 'permission' ? evt.name : undefined)
+        : undefined;
     // [ADR-0150 D3] With the agent's package and the registry its closure is
     // read from, the rules judge each skill name by the rule the run resolves
     // it with — not only whether some skill carries it.
@@ -1006,7 +1016,8 @@ export async function judgeRuntimeAuthoringRules(
         // [#42179] The fold comes in two readings, which differ only in a field
         // the disabled package REDECLARES, and the verdict below asks both.
         objects: judgedObjects,
-        permissions,
+        permissions: singular === 'flow' && inForce !== undefined ? inForce.permissions : permissions,
+        ...(singular === 'permission' && inForce !== undefined ? { permissionsInForce: inForce.permissions } : {}),
         books,
         datasets,
         ...(flows !== undefined ? { flows } : {}),
@@ -1016,7 +1027,7 @@ export async function judgeRuntimeAuthoringRules(
         ...(pending !== undefined ? { pending } : {}),
         // [#38649] With them the translation rule judges the `apps` family.
         ...(servedApps !== undefined ? { servedApps } : {}),
-        ...(servedPositions !== undefined ? { servedPositions } : {}),
+        ...(inForce !== undefined ? { servedPositions: inForce.positions } : {}),
         ...(packageScope !== undefined ? { packageScope } : {}),
         orgWallEnforced: this.orgWallEnforced(),
         // [#21476] The posture IN FORCE, for the public-form intake

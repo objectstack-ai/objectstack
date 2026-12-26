@@ -195,8 +195,9 @@ export const STUDIO_ITEM_TYPES: readonly StudioItemTypeRow[] = Object.freeze([
     qualifiers: [],
     spellings: ['component'],
     onMetadataAddress: '/studio/<package>/metadata/permission/<name>',
-    // objectstack#36905 — moved (`accessPillarRedirect.ts`).
-    redirectsTo: '/studio/<package>/metadata/permission/<name>?package=<package>',
+    // objectstack#36905 — moved (`accessPillarRedirect.ts`), to the Access
+    // group's page since objectstack#45242, as the metadata address does.
+    redirectsTo: '/studio/<package>/access-sets?set=<name>',
   },
   {
     // The Access pillar's organization-wide defaults overview. Not a metadata

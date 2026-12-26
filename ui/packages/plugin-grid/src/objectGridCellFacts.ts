@@ -102,6 +102,15 @@ export function cellReadOnlyKind(inputs: CellReadOnlyInputs): CellReadOnlyKind |
   return null;
 }
 
+/**
+ * Whether a reason holds for the column on every record: a paste then names
+ * the column once. `readonly` is also what a rule over one record's values
+ * answers, so there the field's own declaration decides.
+ */
+export function readOnlyOnEveryRecord(kind: CellReadOnlyKind | null, fieldDef: CellReadOnlyInputs['fieldDef']): boolean {
+  return kind === 'noFieldPermission' || (kind !== null && kind === fieldInlineReadOnlyKind(fieldDef));
+}
+
 /** Field types a typed key writes into: the text replaces the value. */
 const TYPED_FIELD_TYPES: ReadonlySet<string> = new Set([
   'text', 'textarea', 'email', 'url', 'phone', 'number', 'currency', 'percent',

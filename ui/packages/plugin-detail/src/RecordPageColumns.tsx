@@ -651,10 +651,12 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     const target = relatedCountTargetOf(fieldTabTableNode(tab));
     if (target) countTargets.push(target);
   }
+  const openListsRef = React.useRef<readonly RelatedCardId[]>([]);
   const counts = useRelatedCounts(countTargets, {
     parentId: ctx?.recordId,
     dataSource: ctx?.dataSource,
     fieldsOf: relatedFieldsOf,
+    isOpen: (id) => openListsRef.current.includes(id),
   });
   const countOf = (id: RelatedCardId): number | null => {
     const state = counts.stateOf(id);
@@ -785,6 +787,10 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
       : undefined;
   const impliedTab = pinned && !requested ? otherTabs[0].id : undefined;
   const openTab = requested ?? impliedTab;
+  // The related lists the open tab draws, for the counts above.
+  React.useEffect(() => {
+    openListsRef.current = openTab ? fieldTabs.find((tab) => tab.id === openTab)?.tables ?? [openTab] : [];
+  });
 
   // Esc leaves a tab for 「详情」; pinned, the details are on screen already.
   const closeFace = pinned ? undefined : onCloseEnlargedRelated;

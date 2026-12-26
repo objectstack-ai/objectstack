@@ -52,6 +52,7 @@ import { SuggestedFieldChangesContext, SuggestedFieldsContext } from './suggeste
 import { hasOwn, isEmptyish, valuesEqualForDirty } from './formValueEquality';
 import { pickTargetsOf, useComputedDefaultLedger, useComputedDefaults } from './computedDefaults';
 import { FormSectionNavContext, type FormSectionNavItem, type FormSectionNavSink } from './section-nav-context';
+import { FormLiveValuesContext, type FormLiveValuesSink } from './live-values-context';
 import { useSuggestFrom } from './suggestFrom';
 
 /**
@@ -338,6 +339,22 @@ function SectionNavReporter({ sink, items }: { sink: FormSectionNavSink; items: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sink, signature]);
   React.useEffect(() => () => sink(null), [sink]);
+  return null;
+}
+
+/**
+ * Hands the form's values to the host's sink (objectstack#45389) when their
+ * content changes. A component of its own, like {@link SectionNavReporter}: the
+ * report is an effect after commit, and a form nobody listens to compares
+ * nothing.
+ */
+function LiveValuesReporter({ sink, values }: { sink: FormLiveValuesSink; values: Record<string, unknown> }) {
+  const signature = JSON.stringify(values);
+  React.useEffect(() => {
+    sink(values);
+    // `signature` stands for `values`, a new object on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sink, signature]);
   return null;
 }
 
@@ -2188,6 +2205,7 @@ ComponentRegistry.register('form',
     // navigation click always acts on the row as it now stands. A ref: nothing
     // renders off it.
     const sectionNavSink = React.useContext(FormSectionNavContext);
+    const liveValuesSink = React.useContext(FormLiveValuesContext);
     const sectionRowsRef = React.useRef<Map<string, { collapsed: boolean; toggle?: () => void }> | undefined>(undefined);
     const sectionRows = (sectionRowsRef.current ??= new Map<string, { collapsed: boolean; toggle?: () => void }>());
     /**
@@ -5047,8 +5065,11 @@ ComponentRegistry.register('form',
 
     return (
       // A form nested inside this one (a sub-form widget) reports into no
-      // sink: the host's navigation belongs to the outermost form.
+      // sink: the host's navigation belongs to the outermost form, and so do
+      // the values the host reads.
+      <FormLiveValuesContext.Provider value={null}>
       <FormSectionNavContext.Provider value={null}>
+      {liveValuesSink && <LiveValuesReporter sink={liveValuesSink} values={watched} />}
       {sectionNavSink && <SectionNavReporter sink={sectionNavSink} items={sectionNavItems} />}
       <Form {...form}>
         <form
@@ -5281,6 +5302,7 @@ ComponentRegistry.register('form',
         </form>
       </Form>
       </FormSectionNavContext.Provider>
+      </FormLiveValuesContext.Provider>
     );
   },
   {

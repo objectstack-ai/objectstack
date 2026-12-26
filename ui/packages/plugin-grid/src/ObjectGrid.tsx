@@ -51,8 +51,8 @@ import { groupingLevelLabel, groupingLevelOf } from './objectGridGroupingText';
 import { stateMachineNextValues } from './inline-edit-options';
 import { isStateMachineField, stateLabelOf, type StateChangeConfirm } from './objectGridStateConfirm';
 import { useCellRequiredPrompt } from './objectGridRequiredPrompt';
-import { cellReadOnlyKind, readOnlyReasonText, inlineTyping, inlineEditorPlacement, clearRefusalText, cellValueRefusal } from './objectGridCellFacts';
-import { cellTextReader, cellTextWriter, pastesFromText } from './objectGridCellText';
+import { cellReadOnlyKind, readOnlyOnEveryRecord, readOnlyReasonText, inlineTyping, inlineEditorPlacement, clearRefusalText, cellValueRefusal } from './objectGridCellFacts';
+import { cellTextReader, cellTextTakes, cellTextWriter, pastesFromText } from './objectGridCellText';
 import {
   Badge, Button, NavigationOverlay, EmptyValue,
   legacyRecordDrawerWidthKey, recordOverlayWidthStorageKey,
@@ -66,6 +66,7 @@ import {
   GridCellSelectionProvider,
   GridHeaderMenuProvider,
   type GridCellSelection,
+  type GridRangeWrite,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -76,7 +77,7 @@ import {
   AlertDialogTitle,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, statedActionRecord, type AffordanceVerdict } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, fieldStaticallyReadOnlyByHand, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, statedActionRecord, type AffordanceVerdict } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -112,17 +113,19 @@ import { BulkActionDialog } from './components/BulkActionDialog';
 import type { AggregateSuccessReport, BulkRecordVerdict, BulkResult } from './hooks/useBulkExecutor';
 import type { BulkActionDef } from '@object-ui/types';
 import { type ObjectGridColumnDraft, normalizeColumns } from './objectGridColumns';
-import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns } from './relatedColumns';
+import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns, type RelatedColumnResolver } from './relatedColumns';
 import { rowRecordId } from './objectGridLinkCell';
 import { recordIsGone } from './objectGridRecordGone';
 import { pruneSelectionToRows } from './objectGridSelection';
-import { useGridTranslation } from './objectGridTranslations';
+import { useGridRangeTranslation, useGridTranslation } from './objectGridTranslations';
 import { inlineEditRuleRefusals, inlineRuleRefusalError } from './objectGridInlineRules';
 import { DEFAULT_DISPLAY_PAGE_SIZE, DEFAULT_SELECTION_TYPE, type RowHeightMode, resolvePageSize, resolveRowHeightMode } from './objectGridDefaults';
 import { type RowConflictChoice, type WrittenRowVersion, rowVersionOf, rowVersionToSend, writtenAfter } from './objectGridRowVersion';
 import { type RowPatch, mergeSavedRow, rowsAsSaved } from './objectGridRowPatch';
 import { usableGroupingFields } from './useGroupedData';
-import { type CellSaveUndo, createCellUndoStack, isCellUndoKey, undoKeyCellOf } from './objectGridCellUndo';
+import { type CellSaveUndo, createCellUndoStack, isCellUndoKey, isRangeSaveUndo, undoKeyCellOf } from './objectGridCellUndo';
+import { cellTokenReader, cellTokenWriter } from './objectGridCellToken';
+import { useGridRangeSave } from './objectGridRangeSave';
 import { type ObjectGridExternalPaginationProps, type ObjectGridFooterSummary, type ObjectGridRowGroup } from './objectGridProps';
 import { FooterSummaryReport } from './objectGridFooterSummaryReport';
 import { useObjectGridDiagnostics } from './objectGridDiagnostics';
@@ -1118,6 +1121,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // language → 'en' (objectui#4272). Read unconditionally at component level.
   const displayLocale = useDisplayLocale();
   const { t, language: uiLanguage } = useGridTranslation();
+  const { t: tRange } = useGridRangeTranslation();
   const { fieldLabel: resolveFieldLabel, fieldOptionLabel: resolveFieldOptionLabel, translateOptions, actionLabel: resolveActionLabel } = useSafeFieldLabel();
   const localizeActionTexts = useActionTextLocalizer();
   // The session's object metadata (objectui#12105) — what a promoted bulk
@@ -1695,11 +1699,16 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // what this render holds through `latestCellHooks`.
   const gridEditable = schema.editable ?? false;
   const isRecordGone = (row: any) => recordIsGone(dataSource, objectName, rowRecordId(row));
-  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone });
+  // objectstack#45404 — bound where the helpers a range write needs are in scope.
+  const rangeSave = useGridRangeSave();
+  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone, saveRange: rangeSave.saveRange });
   React.useLayoutEffect(() => {
-    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone };
+    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone, saveRange: rangeSave.saveRange };
   });
+  // `relatedColumn`, resolved further down, for what a cell answers when asked.
+  const relatedColumnRef = React.useRef<RelatedColumnResolver>(() => null);
   const opensReferencedRecords = !!openReferencedRecord;
+  const savesRanges = !onRowSave && !!dataSource && !!objectName;
   // The host's predicate scope for the cell gate's lock predicates, as the
   // edit dialog binds it (objectstack#36806).
   const cellLockScope = usePredicateScope();
@@ -1743,7 +1752,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             ? latestCellHooks.current.translateOptions(objectName, columnKey, fieldDef.options)
             : null;
           const fromText = cellTextReader(fieldDef, options);
-          const toText = cellTextWriter(fieldDef, options, perms);
+          // A related column is copied as its own field's cell reads.
+          const toText = cellTextWriter(fieldDef ?? relatedColumnRef.current(columnKey)?.def, options, perms);
+          const toToken = cellTokenWriter(fieldDef);
+          const fromToken = cellTokenReader(fieldDef);
+          const takes = cellTextTakes(fieldDef);
           const type = fieldDef?.type;
           return {
             readOnlyReason: kind ? readOnlyReasonText(kind, t) : null,
@@ -1754,6 +1767,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             ...(type === 'rating' ? { stars: ratingScaleOf(fieldDef) } : {}),
             ...(fromText ? { fromText } : {}),
             ...(toText ? { toText } : {}),
+            ...(toToken ? { toToken } : {}),
+            ...(fromToken ? { fromToken } : {}),
+            ...(takes ? { textRefusal: tRange(takes) } : {}),
+            ...(readOnlyOnEveryRecord(kind, fieldDef) ? { readOnlyColumn: true } : {}),
             // objectstack#36023 — a picker opens under the cell; a required
             // field refuses Backspace; a commit is judged by the form's rules.
             ...(inlineEditorPlacement(type) ? { editor: inlineEditorPlacement(type) } : {}),
@@ -1777,6 +1794,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           const { requiredPrompt: prompt, askStateMove: askMove } = latestCellHooks.current;
           return prompt.ask(row, columnKey, value, () => askMove(row, columnKey, value), startedOn);
         },
+        // objectstack#45404 — a block pasted into the list, or a range cleared.
+        ...(savesRanges ? { saveRange: (write: GridRangeWrite) => latestCellHooks.current.saveRange(write, objectName) } : {}),
         // objectstack#45197 — a refused edit the table keeps goes with its record.
         isRecordGone: (row) => latestCellHooks.current.isRecordGone(row),
         // objectstack#36015 — a lookup cell's chip opens its record in place.
@@ -1791,20 +1810,23 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           : {}),
       }
     : null), [
-    hostCellSelection, opensReferencedRecords, objectFields, objectSchema, objectName, perms,
-    gridEditable, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, leaveHeldRows, cellLockScope,
+    hostCellSelection, opensReferencedRecords, savesRanges, objectFields, objectSchema, objectName, perms,
+    gridEditable, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, tRange, leaveHeldRows, cellLockScope,
   ]);
+  /** A state-machine field's value as the reader sees it. */
+  function stateValueLabel(columnKey: string, value: unknown): string {
+    return stateLabelOf(
+      objectFields?.[columnKey]?.options,
+      value,
+      (code, fallback) => (objectName ? resolveFieldOptionLabel(objectName, columnKey, code, fallback) : fallback),
+      t('grid.empty'),
+    );
+  }
   // objectstack#35685 — the state-machine confirm, the grid's next question
   // when the required-fields prompt has nothing to ask.
   function askStateMove(row: any, columnKey: string, value: unknown): Promise<boolean> | null {
     if (!isStateMachineField(objectSchema, columnKey)) return null;
-    const options = objectFields?.[columnKey]?.options;
-    const labelOf = (v: unknown) => stateLabelOf(
-      options,
-      v,
-      (code, fallback) => (objectName ? resolveFieldOptionLabel(objectName, columnKey, code, fallback) : fallback),
-      t('grid.empty'),
-    );
+    const labelOf = (v: unknown) => stateValueLabel(columnKey, v);
     const declared = objectFields?.[columnKey]?.label;
     const fallback = typeof declared === 'string' && declared.length > 0 ? declared : columnKey;
     const recordId = resolveRecordId(row);
@@ -1934,6 +1956,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const { relatedColumn, targets: relatedTargets, lookups: shownRelatedLookups } = useRelatedColumns({
     dataSource, objectName, fields: objectFields, columns: normalizeColumns(schemaColumns) ?? schemaFields,
   });
+  React.useLayoutEffect(() => { relatedColumnRef.current = relatedColumn; }, [relatedColumn]);
 
   const { invalidationNonce } = useObjectGridRowLoad({
     schema, dataSource, objectName, dataConfig, hasInlineData, perms, refreshKey,
@@ -3570,6 +3593,33 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     return refusals.length > 0 ? inlineRuleRefusalError(refusals) : null;
   };
 
+  /** The lookups of `changes` that point the row at another record whose fields the list draws. */
+  const repointedBy = (changes: Record<string, unknown>): string[] =>
+    Object.keys(changes).filter((field) => shownRelatedLookups.has(field));
+  /**
+   * Keep the list from reading again for this grid's own write of a record,
+   * until released. A write that points the row at another record answers with
+   * that record's id alone, so the columns reading its fields need the row read
+   * again: the list is not kept from that one.
+   */
+  const holdOwnWrite = (id: string, changes: Record<string, unknown>): (() => void) =>
+    (repointedBy(changes).length > 0 ? () => {} : ownWrites.hold(objectName!, id));
+  /** Draw a record as its landed write left it: `shown` over `row`, then what the write answered. */
+  const drawSavedRow = (id: string, changes: Record<string, unknown>, row: any, shown: Record<string, unknown>, answer: unknown): void => {
+    // The ref is the patches' one source and moves with the write, not after
+    // the render: an undo pressed once this row is drawn, before React's
+    // effects ran, reads this patch and not the one it replaced.
+    const prev = rowPatchesRef.current;
+    const next = new Map(prev);
+    const held = prev.get(id);
+    const saved = mergeSavedRow(row, shown, answer);
+    awaitRelatedRecords(saved, repointedBy(changes), row);
+    next.set(id, { base: held && held.row === row ? held.base : row, row: saved });
+    rowPatchesRef.current = next;
+    setRowPatches(next);
+    noteSavedPlace(id, Object.keys(changes));
+  };
+
   /**
    * objectstack#35685 — one select-first write of `changes` on `row`, drawn
    * in place: the list holding the grid lets the write's own bus change go by
@@ -3591,11 +3641,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     guard?: string,
     startedOn: any = row,
   ): Promise<{ outcome: 'saved'; result: unknown } | { outcome: 'reloaded' }> => {
-    // A write that points the row at another record answers with that record's
-    // id alone, so the columns reading its fields need the row read again: the
-    // list is not kept from this write.
-    const repointed = Object.keys(changes).filter((field) => shownRelatedLookups.has(field));
-    const releaseOwnWrite = repointed.length > 0 ? () => {} : ownWrites.hold(objectName!, id);
+    const releaseOwnWrite = holdOwnWrite(id, changes);
     try {
       let answer: unknown;
       try {
@@ -3606,18 +3652,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         if (resolved.outcome === 'reloaded') return resolved;
         answer = resolved.result;
       }
-      // The ref is the patches' one source and moves with the write, not after
-      // the render: an undo pressed once this row is drawn, before React's
-      // effects ran, reads this patch and not the one it replaced.
-      const prev = rowPatchesRef.current;
-      const next = new Map(prev);
-      const held = prev.get(id);
-      const saved = mergeSavedRow(row, shown, answer);
-      awaitRelatedRecords(saved, repointed, row);
-      next.set(id, { base: held && held.row === row ? held.base : row, row: saved });
-      rowPatchesRef.current = next;
-      setRowPatches(next);
-      noteSavedPlace(id, Object.keys(changes));
+      drawSavedRow(id, changes, row, shown, answer);
       return { outcome: 'saved', result: answer };
     } finally {
       releaseOwnWrite();
@@ -3695,6 +3730,30 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     }
   };
 
+  // objectstack#45404 — a block pasted into the list, or a range cleared
+  // (`./objectGridRangeSave`). A host that saves the rows itself has its own
+  // way to write one, and none to write many: its list selects and copies.
+  rangeSave.bind({
+    objectName,
+    objectSchema,
+    objectFields,
+    dataSource,
+    toast,
+    labelOf: (field) => relatedColumn(field)?.label ?? fieldLabelOf(field),
+    showsField: (column) => !!objectFields?.[column] || relatedColumn(column) !== null,
+    stateLabel: stateValueLabel,
+    fillable: (name, def) => !fieldStaticallyReadOnlyByHand(def)
+      && (!objectName || resolveFieldAffordance('listInlineEdit', perms, objectName, name)),
+    recordIdOf: resolveRecordId,
+    versionToSend: (id, readVersion) => rowVersionToSend(writtenVersionsRef.current.get(id), readVersion),
+    writtenVersion: (id) => writtenVersionsRef.current.get(id)?.version,
+    rememberWrite: rememberRowWrite,
+    holdOwnWrite,
+    drawSaved: drawSavedRow,
+    currentRowOf: (id) => currentRowOf(id, undefined),
+    undoStack: cellUndoRef.current,
+  });
+
   /** Ctrl+Z (Cmd+Z) on one of this grid's cells: the newest save goes back. */
   const handleUndoKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!hostCellSelection || e.defaultPrevented || !isCellUndoKey(e)) return;
@@ -3705,7 +3764,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // the browser's are not reached.
     e.preventDefault();
     e.stopPropagation();
-    void undoCellSave(entry, undefined);
+    if (isRangeSaveUndo(entry)) void rangeSave.undoRange(entry);
+    else void undoCellSave(entry, undefined);
   };
 
   const defaultRowSave = async (
@@ -5904,6 +5964,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       )}
       {rowConflictDialog}
       {stateChangeDialog}
+      {hostCellSelection && rangeSave.renderDialog()}
       {requiredPrompt.renderDialog()}
     </div>
     {bulkDialog}

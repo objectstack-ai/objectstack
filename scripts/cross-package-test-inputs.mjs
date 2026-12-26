@@ -1637,6 +1637,7 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'skills/objectstack-automation/SKILL.md',
       'packages/types/src/data-error-classification.ts',
       'packages/core/src/utils/import-runner.ts',
+      'packages/core/src/utils/import-documents.ts',
       'examples/app-crm/src/objects/index.ts',
       'examples/app-crm/src/forms/lead.form.ts',
       'content/**',

@@ -14,6 +14,8 @@ import { BUILTIN_SYSTEM_FIELD_LABEL_LOCALES, JobSchema, translateObject } from '
 
 import {
   canSync,
+  deletedChoices,
+  deletedColumnOf,
   PLATFORM_LABELS,
   draftColumns,
   proposeSource,
@@ -188,6 +190,63 @@ describe('what the wizard proposes', () => {
   it('no deletion flag from a text column: its \'0\' would mark the record deleted', () => {
     const flag = (type: string) => proposeSource(columnsOf({ code: { type: 'text' }, del_flag: { type } }), ['code']).deletedColumn;
     expect(['text', 'boolean', 'number', 'datetime'].map(flag)).toEqual([null, 'del_flag', 'del_flag', 'del_flag']);
+  });
+
+  it('offers as the deletion flag what could tell a deleted record, and never a column every record fills', () => {
+    const p = proposeSource(ORDERS, ['order_no']);
+    expect(deletedChoices(p).map((c) => c.column)).toEqual(['amount', 'created_on', 'is_deleted']);
+    expect(deletedChoices({ ...p, changeColumn: 'created_on' }).map((c) => c.column)).toEqual(['amount', 'updated_at', 'is_deleted']);
+    expect(deletedChoices({ ...p, full: true, steadyColumn: 'created_on' }).map((c) => c.column)).toEqual(['amount', 'updated_at', 'is_deleted']);
+    // Taken for the reads later, a flag is one no more.
+    expect(deletedColumnOf(p)).toBe('is_deleted');
+    expect(deletedColumnOf({ ...p, deletedColumn: 'created_on' })).toBe('created_on');
+    expect(deletedColumnOf({ ...p, deletedColumn: 'created_on', changeColumn: 'created_on' })).toBeNull();
+  });
+
+  describe('a source whose columns are named in Chinese', () => {
+    /** Columns as the server drafts them: a romanised field name, and the source's own name beside it. */
+    const han = (...cols: [remote: string, column: string, type: string][]) => columnsOf(
+      Object.fromEntries(cols.map(([, column, type]) => [column, { type, ...(type === 'number' ? { scale: 0 } : {}) }])),
+      Object.fromEntries(cols.map(([remote, column]) => [remote, column])),
+    );
+    const KEY: [string, string, string] = ['编号', 'bian_hao', 'number'];
+    const CREATED: [string, string, string] = ['创建时间', 'chuang_jian_shi_jian', 'datetime'];
+    const proposed = (...cols: [string, string, string][]) => {
+      const p = proposeSource(han(KEY, CREATED, ...cols), ['bian_hao']);
+      return [p.changeColumn, p.deletedColumn];
+    };
+
+    it('takes the change column and the deletion flag by the source\'s own names', () => {
+      expect(proposed(['更新时间', 'geng_xin_shi_jian', 'datetime'], ['是否删除', 'shi_fou_shan_chu', 'boolean']))
+        .toEqual(['geng_xin_shi_jian', 'shi_fou_shan_chu']);
+    });
+
+    it.each(['修改时间', '最后修改时间', '最后更新时间', '更新日期', '更新時間'])('knows %s as the change column', (name) => {
+      expect(proposed([name, 'x', 'datetime'])).toEqual(['x', null]);
+    });
+
+    it.each(['删除标记', '删除标志', '已删除', '刪除標記'])('knows %s as the deletion flag', (name) => {
+      expect(proposed([name, 'x', 'number'])).toEqual([null, 'x']);
+    });
+
+    it('knows 删除时间 as the deletion flag, and never as the change column', () => {
+      expect(proposed(['删除时间', 'x', 'datetime'])).toEqual([null, 'x']);
+    });
+
+    it('takes neither from a creation date or a person\'s name', () => {
+      expect(proposed(['更新人', 'geng_xin_ren', 'text'], ['删除人', 'shan_chu_ren', 'text'])).toEqual([null, null]);
+    });
+
+    it('no deletion flag from a text column, and no change column from one', () => {
+      expect(proposed(['更新时间', 'x', 'text'], ['是否删除', 'y', 'text'])).toEqual([null, null]);
+    });
+
+    it('an English name wins where a table has both, wherever it stands', () => {
+      expect(proposed(
+        ['更新时间', 'geng_xin_shi_jian', 'datetime'], ['是否删除', 'shi_fou_shan_chu', 'boolean'],
+        ['gmt_modified', 'gmt_modified', 'datetime'], ['is_removed', 'is_removed', 'boolean'],
+      )).toEqual(['gmt_modified', 'is_removed']);
+    });
   });
 
   it('no key from a number that declares more digits than a sync copies exactly', () => {

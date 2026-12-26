@@ -313,6 +313,7 @@ export {
   FLOW_SCREEN_FIELD_COPY_KEYS,
   TRANSLATABLE_METADATA_TYPES,
   resolveBundleLocale,
+  resolveFlowApprovalGroupLabel,
   resolveFlowApprovalStepLabel,
   resolveFlowScreenFieldOptions,
   resolveLocaleAmong,

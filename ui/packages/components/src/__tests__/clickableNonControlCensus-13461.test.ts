@@ -243,6 +243,8 @@ const NOT_CONTROLS: Array<[file: string, key: string, reason: string]> = [
   ['packages/plugin-gantt/src/GanttView.tsx', 'div · stopPropagation', DRAG],
   ['packages/plugin-gantt/src/GanttView.tsx', 'div · stopPropagation', DRAG],
   ['packages/plugin-gantt/src/GanttView.tsx', 'div · stopPropagation', DRAG],
+  // The large pictures of a details section: a click on a picture opens it and does not reach the row.
+  ['packages/plugin-detail/src/LargeImages.tsx', 'div · keepPictureClicks', GUARD],
   ['packages/plugin-grid/src/components/RowActionMenu.tsx', 'div · stopPropagation', GUARD],
   // The row-hover overlay cluster (objectstack#40009), the same wrapper as RowActionMenu's: it keeps a click on its
   // menu trigger or its padding from opening the row's record.

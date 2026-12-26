@@ -327,6 +327,31 @@ describe('ObjectStackProtocolImplementation - currency_field_repointed', () => {
         expect(err?.code).not.toBe('DESTRUCTIVE_CHANGE');
     });
 
+    describe('home_amount_rate_source_changed: the record an amount takes its rate from', () => {
+        const FROM = { ...HOME, rateFrom: 'reverses.amount' };
+
+        it.each([
+            ['removed', HOME, /no longer takes its exchange rate from 'reverses\.amount'.*the rate of its own document date/],
+            ['re-pointed', { ...HOME, rateFrom: 'corrects.amount' }, /from 'corrects\.amount' instead of 'reverses\.amount'/],
+        ])('refuses a save that has it %s, naming the recompute and reading no row; force lifts it', async (_what, next, message) => {
+            register('line_from', 'currency_code', { homeAmount: FROM });
+            const err = await refusal(savePointer('line_from', 'currency_code', { homeAmount: next }));
+            expect(findingsOf(err)).toEqual(['home_amount_rate_source_changed']);
+            expect(err.issues[0].message).toMatch(message);
+            expect(err.issues[0].message).toContain('`os migrate recompute-home-amounts --object line_from --field amount`');
+            expectNoRowRead('line_from');
+            const forced = await refusal(savePointer('line_from', 'currency_code', { homeAmount: next }, { force: true }));
+            expect(forced?.code).not.toBe('DESTRUCTIVE_CHANGE');
+        });
+
+        it('does not fire when it is kept, first declared, or dropped with the whole homeAmount', async () => {
+            register('line_from', 'currency_code', { homeAmount: FROM });
+            expect(findingsOf(await refusal(savePointer('line_from', 'currency_code', { homeAmount: FROM })))).toEqual([]);
+            expect(findingsOf(await refusal(savePointer('line_from', 'currency_code')))).toEqual([]);
+            expect(findingsOf(await refusal(savePointer('line_home', 'currency_code', { homeAmount: FROM })))).toEqual([]);
+        });
+    });
+
     it('does not fire on an identical pointer, sibling or path', async () => {
         for (const [object, pointer] of [['line_sibling', 'currency_code'], ['line_path', 'order.currency_code']] as const) {
             expect(findingsOf(await refusal(savePointer(object, pointer))), object).toEqual([]);

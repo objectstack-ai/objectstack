@@ -114,12 +114,15 @@
 import { describe, it, expect } from 'vitest';
 import { z } from 'zod';
 
+import { resolveMetadataFormLabels } from './i18n-resolver';
 import { METADATA_FORM_REGISTRY } from './metadata-form-registry';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 import { getMetadataTypeSchema } from '../kernel/metadata-type-schemas';
+import { OverrideDeclarationFields } from '../kernel/override-declaration.zod';
 import { ProtectionSchema } from '../shared/protection.zod';
 import { retiredKey } from '../shared/retired-key';
 import { FormSelectOptionSchema } from '../ui/view.zod';
+import { TranslationDataSchema } from './translation.zod';
 
 // ────────────────────────────────────────────────────────────────────────────
 // Coordinates — what a ledger `path` may say, including the one the dotted
@@ -209,6 +212,27 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     path: 'interfaceConfig',
     key: 'sourceView',
     why: '@deprecated legacy named-view inheritance, honored at runtime as a fallback but deliberately not offered to new authors — a page defines columns/sort/filterBy directly (ADR-0047 revised)',
+  },
+  {
+    kind: 'omit',
+    type: 'page',
+    path: 'interfaceConfig.userActions',
+    key: 'refresh',
+    why: 'a list page does not hand it to its toolbar (`InterfaceListPage` relays eight switches, not this one), so a row would be a switch that does nothing; the view form offers it, where the toolbar reads it',
+  },
+  {
+    kind: 'omit',
+    type: 'page',
+    path: 'interfaceConfig.userActions',
+    key: 'addRecordForm',
+    why: 'a list page does not hand it to its toolbar, so a row would be a switch that does nothing; how a page adds a record is `interfaceConfig.addRecord`',
+  },
+  {
+    kind: 'omit',
+    type: 'page',
+    path: 'interfaceConfig.userActions',
+    key: 'buttons',
+    why: 'a list page does not hand it to its toolbar, so a row would do nothing; the buttons of a page are `interfaceConfig.buttons`, which has its own row',
   },
   // #30267 — `view.metadata-form.ts` now spells out `userFilters`' children. This walk
   // resolves the block through the view union to the page-shaped
@@ -898,6 +922,12 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'overrides',
     why: 'declared, not enforced yet — liveness verdict `planned`: the override declaration (ADR-0146 D2) parses, is stored and travels through export, but no door admits or serves it until the write gate and the effective read land. Studio writes it when it saves a customization into `<base>.custom`; a hand-filled control is not how it is authored',
   })),
+  {
+    kind: 'subset',
+    type: 'translation',
+    path: ROOT_PATH,
+    why: "the form holds the item's `name`, `label` and `locale`; its text groups are edited on the same Studio page, in the translation table or the JSON view below it, or in the Source tab of an item page that has neither (ruling record 8066577365, for this type only). The describe block `the translation form offers every key that is not a text group` holds the row to that",
+  },
   {
     kind: 'omit',
     type: 'connector',
@@ -1740,6 +1770,27 @@ describe('the ledger has a root coordinate, and the overlay is not surface', () 
   });
 });
 
+// The root `subset` row for `translation` excuses every key its form leaves
+// out, so this holds what it was ruled to excuse (record 8066577365): the text
+// groups. The groups are read off `TranslationDataSchema`, the bundle entry
+// that is nothing but those groups today, so a new group needs no edit here, and
+// a key added to the item alone is red until the form offers it. A key of another
+// kind added to that shared shape would pass as a group: this cannot tell them
+// apart.
+describe('the translation form offers every key that is not a text group', () => {
+  it('its other root keys are the three rows, the protection envelope and the override declaration', () => {
+    const textGroups = new Set(keysOf(TranslationDataSchema));
+    expect(textGroups.size).toBeGreaterThan(0);
+    const rest = keysOf(getMetadataTypeSchema('translation'))!.filter((key) => !textGroups.has(key));
+    expect(rest).toEqual([
+      'name', 'label', 'locale',
+      ...Object.keys(MetadataProtectionFields),
+      ...Object.keys(OverrideDeclarationFields),
+    ].sort());
+    expect(topLevelFields(METADATA_FORM_REGISTRY.translation).sort()).toEqual(['label', 'locale', 'name']);
+  });
+});
+
 // ────────────────────────────────────────────────────────────────────────────
 // The three ruled root reasons (ruling record 5861442317, #19332).
 //
@@ -1961,7 +2012,104 @@ describe('the three ruled root reasons admit only the keys ruled into them', () 
 // registry would pass it. Studio then draws the type from its JSON Schema,
 // whose texts are English in every locale (#44830).
 describe('a type drawn from its declared form keeps it (#44830)', () => {
-  it.each(['book', 'connector', 'doc', 'job'])('`%s` has a declared form', (type) => {
+  it.each(['book', 'connector', 'doc', 'job', 'translation'])('`%s` has a declared form', (type) => {
     expect(METADATA_FORM_REGISTRY).toHaveProperty(type);
+  });
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// Whose words a row shows (#45707)
+// ────────────────────────────────────────────────────────────────────────────
+
+/** Is the value a list or a map? Studio draws those as a table or a code box. */
+function holdsMany(schema: unknown): boolean {
+  const s = schema as any;
+  const d = s?.def ?? s?._def;
+  if (d?.type === 'array' || d?.type === 'record') return true;
+  if (d?.type === 'lazy') return holdsMany(d.getter());
+  if (d?.type === 'pipe') return holdsMany(d.in);
+  return d?.innerType ? holdsMany(d.innerType) : false;
+}
+
+/**
+ * The rows Studio draws from the schema's own text, by dotted path: a row with
+ * no `helpText` shows the `.describe()` of its key, and an object row with no
+ * `fields` builds its sub-rows from the schema, names and help both. Those
+ * texts are written for developers and are English in every language, because
+ * the catalogs hold only what a form declares.
+ *
+ * Rows inside a repeater or a record editor are not read: Studio shows no
+ * schema text there. Neither is an object row with a registered widget of its
+ * own, which draws itself; `json` over an object is a nested form, not a widget.
+ */
+function rowsInSchemaWords(form: any, root: unknown): string[] {
+  const out: string[] = [];
+  const walk = (entries: any[], parent: unknown, prefix: string) => {
+    for (const entry of entries) {
+      const path = `${prefix}${entry.field}`;
+      const node = subSchemaOf(parent, entry.field);
+      if (!entry.helpText) out.push(`${path}: no help`);
+      if (entry.type === 'repeater' || entry.type === 'record') continue;
+      const u = unwrap(node);
+      const drawsObject = entry.type === 'composite'
+        || (!entry.type && !holdsMany(node) && (!entry.widget || entry.widget === 'json') && (u?.def ?? u?._def)?.type === 'object');
+      if (entry.fields?.length) walk(entry.fields, node, `${path}.`);
+      else if (drawsObject && authorableKeysOf(node)?.length) out.push(`${path}: sub-rows from the schema`);
+    }
+  };
+  for (const section of form.sections ?? []) walk(section.fields ?? [], root, '');
+  return out;
+}
+
+/**
+ * The rows still in schema words, by type. The list only shrinks: a row that
+ * gets its words is deleted here, and a new one is given words instead.
+ */
+const STILL_IN_SCHEMA_WORDS: Readonly<Record<string, readonly string[]>> = {
+  action: ['ai: sub-rows from the schema'],
+  permission: ['adminScope: sub-rows from the schema'],
+  // The view form follows in its own change of #45707.
+  view: [
+    'label: no help',
+    'description: no help',
+    ...['kanban', 'calendar', 'gantt', 'gallery', 'timeline', 'chart'].flatMap((layout) => [
+      `${layout}: no help`,
+      `${layout}: sub-rows from the schema`,
+    ]),
+  ],
+};
+
+describe("a form row shows the form's words, never the schema's (#45707)", () => {
+  it.each(TYPES)('`%s`', (type) => {
+    const found = rowsInSchemaWords(METADATA_FORM_REGISTRY[type], getMetadataTypeSchema(type as any));
+    expect(found).toEqual(STILL_IN_SCHEMA_WORDS[type] ?? []);
+  });
+
+  // A form that names no sub-rows gets them from the catalog's leftover keys, and
+  // `agent.model` had one left, `model.model`: Studio offered the model alone.
+  it('the served agent form offers all four model settings in every language', () => {
+    const bundle = { 'zh-CN': { metadataForms: { agent: { label: 'AI 智能体', fields: { 'model.model': { label: '模型' } } } } } };
+    const served = resolveMetadataFormLabels(METADATA_FORM_REGISTRY.agent as any, 'agent', bundle as any, { locale: 'zh-CN' });
+    const model = served.sections.flatMap((s: any) => s.fields).find((f: any) => f.field === 'model');
+    expect(model.fields.map((f: any) => f.field)).toEqual(['model', 'temperature', 'maxTokens', 'topP']);
+    expect(model.fields[0].label).toBe('模型');
+  });
+
+  it('positive control: a row with no help and an object row with no sub-rows are both named', () => {
+    const root = z.object({
+      title: z.string().optional().describe('For developers'),
+      look: z.object({ color: z.string() }).optional(),
+      rows: z.array(z.object({ name: z.string() })).optional(),
+    });
+    const form = {
+      sections: [{
+        fields: [
+          { field: 'title' },
+          { field: 'look', type: 'composite', helpText: 'How it looks.' },
+          { field: 'rows', type: 'repeater', helpText: 'The rows.', fields: [{ field: 'name', label: 'Name' }] },
+        ],
+      }],
+    };
+    expect(rowsInSchemaWords(form, root)).toEqual(['title: no help', 'look: sub-rows from the schema']);
   });
 });

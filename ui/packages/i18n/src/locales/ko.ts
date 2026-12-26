@@ -740,6 +740,8 @@ const ko = {
     clearCell: "지우기",
     pasteNotValue: "복사한 텍스트는 이 셀에 넣을 수 없습니다.",
     pasteUnavailable: "브라우저가 클립보드 읽기를 허용하지 않았습니다. 셀을 선택하고 Ctrl+V(⌘V)를 눌러 붙여넣으세요.",
+    cellHasNoEmpty: '이 셀은 켜짐 또는 꺼짐만 가능하므로 비울 수 없습니다.',
+    rangeSelected: '{{rows}}행 {{columns}}열을 선택했습니다',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "저장 중…",
     cellSaved: "저장됨",
@@ -3112,6 +3114,7 @@ const ko = {
         outsideMode: "공유 보기는 {{mode}}에서 변경합니다. 앱 메뉴에서 켠 뒤 이 보기를 변경하세요.",
         viewPendingDraft: "이 보기에는 App Studio에 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 뒤 여기에서 변경하세요.",
         viewNotWritable: "이 보기는 읽기 전용 패키지에서 제공되므로 여기에서 변경할 수 없습니다. 대신 목록을 내 보기로 저장하세요.",
+        viewUnreadable: "보기의 정의를 읽을 수 없어 지금은 변경할 수 없습니다. 페이지를 새로 고친 후 다시 시도하세요.",
       },
       linkFilterRefused: '이 링크의 필터가 적용되지 않았습니다. 여기서 필터링할 수 없는 필드가 포함되어 있어 뷰를 그대로 표시합니다.',
       personalizedParts: {
@@ -3183,7 +3186,7 @@ const ko = {
       deleteDefaultViewConfirm: "\"{{name}}\" 보기를 삭제하시겠습니까? 이 목록의 기본 보기입니다. 삭제하면 다른 보기를 고정하지 않은 모든 사용자에게 목록이 \"{{next}}\" 보기로 열립니다. 이 작업은 취소할 수 없습니다.",
       restoreFactory: "복원",
       restoreFactoryTitle: "기본 제공 버전으로 복원",
-      restoreFactoryConfirm: "\"{{name}}\" 보기를 패키지에 포함된 버전으로 복원하시겠습니까? 이 보기를 사용하는 모든 사용자가 다시 기본 제공 버전을 보게 되며, 여기에서 변경한 이름, 고정 및 기본값이 제거됩니다.",
+      restoreFactoryConfirm: "\"{{name}}\" 보기를 패키지에 포함된 버전으로 복원하시겠습니까? 이 보기를 사용하는 모든 사용자가 다시 기본 제공 버전을 보게 되며, 이름, 열, 필터 등 여기에서 변경한 내용이 모두 제거됩니다.",
       restoreFactoryDone: "\"{{name}}\"의 기본 제공 버전을 복원했습니다",
       bulkDeleteConfirm: "선택한 {{count}}개 레코드를 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.",
       bulkDeleteConfirm_one: "선택한 {{count}}개 레코드를 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.",

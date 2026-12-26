@@ -528,7 +528,8 @@ describe('[#33712] resume_run: a client that can be elicited is asked in place f
 
         expect(answer).toMatchObject({ ok: true, action: GATED_FLOW.name, objectName: OBJECT });
         expect(h.automation.resume).toHaveBeenCalledTimes(1);
-        expect(h.automation.resume.mock.calls[0]).toEqual([runId, { variables: { reason: 'done' }, ...RECORD_CHECK }]);
+        // Bound to the screen the person was asked about, for the engine too.
+        expect(h.automation.resume.mock.calls[0]).toEqual([runId, { variables: { reason: 'done' }, screenNodeId: SCREEN.nodeId, ...RECORD_CHECK }]);
         expect(service.submit).not.toHaveBeenCalled();
         expect(elicitConfirmation.mock.calls[0][0]).toMatchObject({ actionName: GATED_FLOW.name, objectName: OBJECT, recordId: 'lead_1' });
     });
@@ -826,6 +827,24 @@ describe('[#34515] a resume approval is bound to the screen it was given on', ()
 
         expect({ code: refused.code, status: refused.status }).toEqual({ code: 'RESOURCE_CONFLICT', status: 409 });
         expect(h.automation.resume).toHaveBeenCalledTimes(1); // the app's, not the agent's
+        expect(await screenOf(h, runId)).toBe(SCREEN_2.nodeId);
+    });
+
+    it('a call whose own values are for a screen the run has left is refused 409 before anyone is asked', async () => {
+        const service = makeConfirmationService();
+        const h = makeHarness({ service, screens: WIZARD });
+        const runId = await pausedWizard(h);
+        await h.automation.resume(runId, { variables: { reason: 'typed in the app' } });
+        h.automation.resume.mockClear();
+        const elicitConfirmation = makeElicitor('accept');
+        const late = { values: { reason: 'agent' }, screenNodeId: SCREEN.nodeId };
+
+        for (const door of [undefined, { elicitConfirmation }]) {
+            expect(await refusalOf(h.bridgeAs(PERSON).resumeRun(runId, late, door))).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+        }
+        expect(service.submit).not.toHaveBeenCalled();
+        expect(elicitConfirmation).not.toHaveBeenCalled();
+        expect(h.automation.resume).not.toHaveBeenCalled();
         expect(await screenOf(h, runId)).toBe(SCREEN_2.nodeId);
     });
 

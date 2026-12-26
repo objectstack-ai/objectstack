@@ -306,7 +306,7 @@
       "title": "Record-grained access explain shows per-layer attribution and a verdict",
       "since": "v16",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -323,7 +323,7 @@
       },
       "steps": [
         "boot showcase with the console; as admin create the probe: a member-owned showcase_private_note; grant a second member showcase_auditor",
-        "in the console's access explain panel — a permission set's page in Studio (/_console/studio/PKG/metadata/permission/SET, e.g. showcase_contributor in com.example.showcase, opened from the package's Permission Set list) → the header's 'Explain access' action (data-testid access-explain) (objectui packages/app-shell/src/views/metadata-admin/AccessExplainPanel.tsx) — pick user = the auditor, object = showcase_private_note, record = the probe; screenshot the layered result",
+        "in the console's access explain panel — a permission set's page in Studio (/_console/studio/PKG/access-sets?set=SET, e.g. showcase_contributor in com.example.showcase, opened from Access → Permission sets) → 'Explain access' in the page's ⋯ menu (data-testid studio-access-more, then studio-access-explain) (objectui packages/app-shell/src/views/metadata-admin/AccessExplainPanel.tsx) — pick user = the auditor, object = showcase_private_note, record = the probe; screenshot the layered result",
         "call the API twin: POST /api/v1/security/explain (client security.explain; GET variant also mounted — rest-route-ledger security-explain family) with the same user/object/record; capture the JSON",
         "as the auditor (real session): GET /api/v1/data/showcase_private_note/<probe id> — the impersonated-read cross-check",
         "repeat panel + API explain for the PLAIN member (no auditor set) on the same record",
@@ -407,7 +407,8 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the Access pillar is gone; 'Explain access' is on a permission set's page header. Measured on the showcase at 54f3450e: the button (access-explain) is drawn on /studio/com.example.showcase/metadata/permission/showcase_contributor. The panel's layered result was not re-driven. No clause changed.",
           "ref": "#40018"
-        }
+        },
+        { "revision": 6, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. steps[1] opens the panel from the Access page's ⋯ menu." }
       ]
     },
     {
@@ -2420,7 +2421,7 @@
       "title": "Editing the permission matrix and publishing flips an affected persona's live API access; revoke flips it back; assign/unassign moves access",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -2438,9 +2439,9 @@
       "steps": [
         "boot showcase with the console; admin session; provision member M granted a writable set S that WITHHOLDS a verb on an object (e.g. delete:false on showcase_task); as M create the showcase_task rows the DELETE probes below use — M's OWN rows, never seeded ids: a set silent on writeScope is owner-only (packages/plugins/plugin-security/src/permission-evaluator.ts getEffectiveScope), so a seeded task owned by someone else stays refused after the verb flips ON and confounds the verb with ownership",
         "baseline: as M, DELETE /api/v1/data/showcase_task/<one of M's own ids> — must be refused 403 (the withheld verb)",
-        "in the console Permission Matrix editor for S (Setup's metadata-admin door: /apps/setup/metadata/permission/S redirects to /_console/studio/~all/metadata/permission/S, which mounts the editor with no packageId and saves on an explicit Save), flip delete ON for showcase_task and Save. That Save is a plain PUT that lands state:'active' at once, not a draft: only a package-scoped editor (a package's Studio page for the set, /_console/studio/PKG/metadata/permission/S, packageId set) saves with mode 'draft', and its Save publishes that draft in the same stroke (ui/packages/app-shell/src/views/metadata-admin/PermissionMatrixEditor.tsx, the saveVersioned call; QA run #27441). Capture PUT /api/v1/meta/permission/S, then POST /api/v1/meta/permission/S/publish, which answers 404 code NO_DRAFT after that active save, per acceptance[1]; a run that edits through the package door instead captures that Save's draft PUT and its own publish, both 2xx, and is left with no pending draft to publish",
+        "in the console Permission Matrix editor for S (/apps/setup/metadata/permission/S redirects to /_console/studio/~all/metadata/permission/S, which opens this editor for a set no package holds and says above it that a save there takes effect at once), flip delete ON for showcase_task and Save. That Save is a plain PUT that lands state:'active' at once, not a draft. A set a package holds opens on that package's Access page instead (/_console/studio/PKG/access-sets?set=S), whose Save as draft writes a draft and publishes nothing. Capture PUT /api/v1/meta/permission/S, then POST /api/v1/meta/permission/S/publish, which answers 404 code NO_DRAFT after that active save, per acceptance[1]; a run whose S a package holds captures the draft PUT, and its publish of the draft answers 2xx",
         "as M: DELETE /api/v1/data/showcase_task/<another of M's own ids> — must now be 2xx (access flipped)",
-        "flip delete back OFF in the matrix and Save (active at once, as in steps[2]; publish only a package-door draft); as M: DELETE again — must be refused 403",
+        "flip delete back OFF in the matrix and Save (active at once, as in steps[2]; publish a package's draft); as M: DELETE again — must be refused 403",
         "field-level half: flip an FLS bit (a showcase_project field editable:false→true) in the lower matrix and Save (as in steps[2]); as M PATCH that field — the write flips accordingly",
         "assign/unassign: grant M a SECOND permission set (insert sys_user_permission_set) — M gains its verbs; remove the row — the access retracts",
         "re-open the editor for S and read the checkbox state for the flipped verb"
@@ -2544,7 +2545,8 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the package-scoped door this step names was 'Studio's Access pillar'; it is a package's Studio page for the set. Measured on the showcase at 54f3450e: that page's Save sends PUT /api/v1/meta/permission/S?mode=draft&package=PKG&surface=studio and then POST /api/v1/meta/permission/S/publish?package=PKG. The cross-package leg the step drives was not re-driven. No clause changed.",
           "ref": "#40018"
-        }
+        },
+        { "revision": 9, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a create or a save there is a draft that takes effect when the package is published. steps[2] and steps[4] say which editor opens for which set, and that a package's save waits for its publish." }
       ]
     },
     {

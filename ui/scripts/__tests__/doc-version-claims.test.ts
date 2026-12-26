@@ -1074,7 +1074,7 @@ const KNOWN_CLAIMS: KnownClaim[] = [
   // --- content/docs ------------------------------------------------------------
   {
     file: '../content/docs/frontend/building-crud-app.mdx',
-    claim: 'Node 22.x',
+    claim: 'Node 24.x',
     kind: 'anchored',
     workflowVersionKey: 'node-version',
     why: "Anchored on the node-version declarations in .github/workflows and .github/actions - literal, or read from .nvmrc through node-version-file (objectstack#26421) - and ASSERTED against them by the workflow-version assertion below, which re-reads them on every run and demands this page state their major (objectui#6400). Written by objectui#6307, which replaced an invented consumer floor (`**Node.js** 20+`) on this page. The sentence around it states what CI EXERCISES, not what a reader's project requires - no manifest in this tree declares a consumer engines.node, so a floor here would be a number nobody measured. The declaration count this reason used to quote left it in objectui#6400: it had already drifted, and a count no run re-takes is what that card is about.",
@@ -1127,7 +1127,7 @@ const KNOWN_CLAIMS: KnownClaim[] = [
   },
   {
     file: '../content/docs/frontend/quick-start.mdx',
-    claim: 'Node 22.x',
+    claim: 'Node 24.x',
     kind: 'anchored',
     workflowVersionKey: 'node-version',
     why: 'Same anchor, same assertion and same objectui#6307 rewrite as the building-crud-app.md entry above: the node-version declarations in .github/workflows and .github/actions, literal or through .nvmrc, are re-read and compared on every run (objectui#6400, objectstack#26421). This page carried the same invented floor in two bullets, `**Node.js** 20+` and `**pnpm** 9+`, and both were invisible to this scan until SEP admitted emphasis markers.',
@@ -1726,6 +1726,13 @@ const ANCHOR_ROOT = path.resolve(rootWorkflowsDir, '..', '..');
  */
 const ANCHOR_YAML_DIRS = { workflows: '.github/workflows', actions: '.github/actions' } as const;
 
+/**
+ * The one workflow left out of the anchor: it runs the oldest Node `engines` accepts, once
+ * a night, and a page that says what these packages are tested on means the version every
+ * other job runs. `scripts/check-node-version.mjs` allows no second file like it.
+ */
+const FLOOR_LEG = 'node-floor-nightly.yml';
+
 /** How failure text names those two directories, relative to the objectui tree like WORKFLOWS_DIR. */
 const ANCHOR_DIRS_LABEL = `${WORKFLOWS_DIR} and ${path.relative(
   repoRoot,
@@ -1834,9 +1841,9 @@ function actionFilesUnder(dir: string, prefix = ''): string[] {
  */
 function anchorYamlFiles(root: string): string[] {
   return [
-    ...yamlFilesIn(path.join(root, ANCHOR_YAML_DIRS.workflows)).map(
-      (name) => `${ANCHOR_YAML_DIRS.workflows}/${name}`,
-    ),
+    ...yamlFilesIn(path.join(root, ANCHOR_YAML_DIRS.workflows))
+      .filter((name) => name !== FLOOR_LEG)
+      .map((name) => `${ANCHOR_YAML_DIRS.workflows}/${name}`),
     ...actionFilesUnder(path.join(root, ANCHOR_YAML_DIRS.actions)).map(
       (name) => `${ANCHOR_YAML_DIRS.actions}/${name}`,
     ),
