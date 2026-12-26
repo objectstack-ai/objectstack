@@ -1750,7 +1750,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         // One removed from the field has a lane while a card is in it (objectstack#45521).
         const lane = schema.groupBy;
         const declared = (objectDef.fields[lane].options as Array<any>)
-          .filter((opt) => !isOptionWithdrawn(opt) || effectiveData.some((card: any) => card?.[lane] === opt.value));
+          .filter((opt) => !isOptionWithdrawn(opt) || effectiveData.some((card: any) => String(card?.[lane]).toLowerCase() === String(opt.value).toLowerCase()));
         const rawOptions = declared.map((opt: any) => ({
             value: opt.value,
             label: opt.label,
@@ -2667,17 +2667,23 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
   // in `@object-ui/core`), so a warning-only, inactive or insert-only machine
   // closes nothing, and neither does an undeclared from-state. The
   // "Uncategorized" lane is the mover's own business (it writes nothing for a
-  // drop INTO it), so the gate leaves it open. The server still refuses an
-  // invalid move and `handleCardMove`'s rollback stays.
+  // drop INTO it), so the gate leaves it open. The lane of an option removed
+  // from the field takes no card (objectstack#45521). The server still refuses
+  // an invalid move and `handleCardMove`'s rollback stays.
+  const laneRemoved = React.useCallback((laneId: string): boolean => {
+    const options: unknown = schema.groupBy ? objectDef?.fields?.[schema.groupBy]?.options : undefined;
+    return Array.isArray(options) && options.some((option) => String(option?.value) === laneId && isOptionWithdrawn(option));
+  }, [schema.groupBy, objectDef]);
   const canDropCard = React.useMemo(() => {
     const groupBy = schema.groupBy;
     if (!groupBy || !objectDef) return undefined;
     return (fromColumnId: string, toColumnId: string): boolean => {
       if (toColumnId === KANBAN_UNCOLUMNED_ID) return true;
+      if (fromColumnId !== toColumnId && laneRemoved(String(toColumnId))) return false;
       const reachable = stateMachineNextValues(objectDef, groupBy, fromColumnId);
       return reachable === null || reachable.has(String(toColumnId));
     };
-  }, [schema.groupBy, objectDef]);
+  }, [schema.groupBy, objectDef, laneRemoved]);
 
   // Why a lane the gate closed is closed (#27099): the `message` of each rule
   // that refuses the move, the sentence the server's refusal of the same move
@@ -2805,7 +2811,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
 
   // objectstack#36370 — the host's lane menu, with the lanes that take its
   // hide and create actions: every lane but `Uncategorized`, which holds the
-  // records whose value names no lane.
+  // records whose value names no lane, and one of an option removed since.
   const laneMenuCollapseKey = laneMenu?.collapseKey;
   const laneMenuHide = laneMenu?.onHideLane;
   const laneMenuCreate = laneMenu?.onCreateInLane;
@@ -2815,11 +2821,11 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
           collapseKey: laneMenuCollapseKey,
           onHideLane: laneMenuHide,
           onCreateInLane: laneMenuCreate,
-          laneTakesActions: (laneId: string) => laneId !== KANBAN_UNCOLUMNED_ID,
+          laneTakesActions: (laneId: string) => laneId !== KANBAN_UNCOLUMNED_ID && !laneRemoved(laneId),
         }
       : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the request's parts, not its identity
-    [!!laneMenu, laneMenuCollapseKey, laneMenuHide, laneMenuCreate],
+    [!!laneMenu, laneMenuCollapseKey, laneMenuHide, laneMenuCreate, laneRemoved],
   );
 
   // Error branch renders only after every hook above has run, so hook order
