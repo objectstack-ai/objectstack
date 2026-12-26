@@ -14,7 +14,6 @@ import { createMemoryI18n } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { ObjectQL, bindHooksToEngine } from '@objectstack/objectql';
-import { SysRecycleBin } from '@objectstack/platform-objects/system';
 import { RestServer } from '@objectstack/rest';
 import { HookSchema } from '@objectstack/spec/data';
 import { hookBodyRunnerFactory } from './sandbox/body-runner.js';
@@ -46,13 +45,15 @@ export type Send = (method: string, path: string, body?: unknown, locale?: strin
 export type Serve = (register: (server: unknown) => void) => Promise<{ send: Send; close: () => Promise<unknown> | unknown }>;
 
 export interface AppOptions {
+  /** The recycle bin's own object, `SysRecycleBin`; a test's import, not one of this package. */
+  recycleBin: { name: string };
   /** Objects stored on a second datasource. */
   side?: string[];
   /** The Chinese texts of the app's hooks. */
   zhHooks?: Row;
 }
 
-export async function bootApp(serve: Serve, config: Config, opts: AppOptions = {}) {
+export async function bootApp(serve: Serve, config: Config, opts: AppOptions) {
   const logs: string[] = [];
   const logger = { debug() {}, info() {}, warn: (m: string) => void logs.push(m), error: (m: string) => void logs.push(m) };
   const ql = new ObjectQL({ logger } as never);
@@ -60,9 +61,9 @@ export async function bootApp(serve: Serve, config: Config, opts: AppOptions = {
   ql.registerDriver(driver as never, true);
   if (opts.side) ql.registerDriver(Object.defineProperty(new SqlDriver(sqlite()), 'name', { value: 'side' }) as never);
   await ql.init();
-  const names = [...OBJECTS.map((o) => o.name as string), SysRecycleBin.name];
+  const names = [...OBJECTS.map((o) => o.name as string), opts.recycleBin.name];
   if (config.client === 'pg') for (const name of names) await driver.execute(`drop table if exists ${name} cascade`);
-  ql.registry.registerObject(SysRecycleBin as never, '@objectstack/platform-objects');
+  ql.registry.registerObject(opts.recycleBin as never, '@objectstack/platform-objects');
   for (const o of OBJECTS) {
     ql.registry.registerObject({ ...o, tenancy: { enabled: false }, ...(opts.side?.includes(o.name) ? { datasource: 'side' } : {}) } as never, 'com.rhe');
   }
@@ -94,7 +95,7 @@ export async function bootApp(serve: Serve, config: Config, opts: AppOptions = {
   });
   const rows = async (object: string) => (await ql.find(object, SYS as never)) as Row[];
   const values = async (object = READING) => (await rows(object)).map((r) => Number(r.value)).sort((a, b) => a - b);
-  const entries = () => rows(SysRecycleBin.name);
+  const entries = () => rows(opts.recycleBin.name);
   /** Create through the route, and delete through it; the entry the delete left. */
   const dropped = async (object: string, id: string) => {
     expect((await send('DELETE', `${object}/${id}`)).status).toBe(200);

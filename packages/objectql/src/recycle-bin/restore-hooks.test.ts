@@ -35,6 +35,7 @@ function makeDriver() {
   let next = 0;
   const holds = (row: Row, where: Row | undefined): boolean => Object.entries(where ?? {}).every(([key, want]) => {
     if (key === '$and') return (want as Row[]).every((w) => holds(row, w));
+    if (key.startsWith('$')) throw new Error(`the test driver has no ${key}`);
     if (want && typeof want === 'object' && Array.isArray(want.$in)) return want.$in.includes(row[key]);
     return (row[key] ?? null) === (want ?? null);
   });

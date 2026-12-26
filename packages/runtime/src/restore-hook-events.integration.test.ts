@@ -10,6 +10,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { SysRecycleBin } from '@objectstack/platform-objects/system';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import { LINE, ORDER, PEAK, READING, SYS, bootApp, sqlite, type AppOptions, type Row, type Serve } from './restore-hook-events.test-support.js';
 
@@ -47,8 +48,8 @@ const overHttp: Serve = async (register) => {
 
 const running: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const stop of running.splice(0)) await stop(); });
-const boot = async (opts: AppOptions = {}) => {
-  const app = await bootApp(overHttp, sqlite(), { zhHooks: { never_down: { refusals: { READING_GOES_DOWN: { message: ZH } } } }, ...opts });
+const boot = async (opts: Partial<AppOptions> = {}) => {
+  const app = await bootApp(overHttp, sqlite(), { recycleBin: SysRecycleBin, zhHooks: { never_down: { refusals: { READING_GOES_DOWN: { message: ZH } } } }, ...opts });
   running.push(app.stop);
   return app;
 };

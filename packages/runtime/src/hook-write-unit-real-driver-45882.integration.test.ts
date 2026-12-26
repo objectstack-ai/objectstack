@@ -10,6 +10,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { SysRecycleBin } from '@objectstack/platform-objects/system';
 import { LINE, ORDER, PEAK, READING, bootApp, sqlite, type Config, type Row, type Serve } from './restore-hook-events.test-support.js';
 
 /** The routes, called in this process: the HTTP server is judged in `restore-hook-events.integration.test.ts`. */
@@ -49,7 +50,7 @@ afterEach(async () => { for (const stop of running.splice(0)) await stop(); });
 for (const cell of CELLS) {
   describe.skipIf(cell.env !== undefined && !process.env[cell.env])(`the hooks of a restore and its transaction, ${cell.label}`, { timeout: 60_000 }, () => {
     const boot = async () => {
-      const app = await bootApp(inProcess, cell.config());
+      const app = await bootApp(inProcess, cell.config(), { recycleBin: SysRecycleBin });
       running.push(app.stop);
       return app;
     };
