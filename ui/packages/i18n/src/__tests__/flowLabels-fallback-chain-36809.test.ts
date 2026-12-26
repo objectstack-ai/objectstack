@@ -81,7 +81,7 @@ const declaredTree = withDeclaredFlowsFallback(
 const undeclaredTree = withDeclaredFlowsFallback({ app: { flows: FR_FLOWS } }, undefined);
 
 function consoleLabels(i18n: TranslationResourceReader, language: string) {
-  return flowLabelTranslations(activeFlowsBundle(i18n, language, FLOW), FLOW, language, flowsResolveOptions(i18n, language));
+  return flowLabelTranslations(activeFlowsBundle(i18n, language, FLOW), FLOW, language, flowsResolveOptions(i18n, language, FLOW));
 }
 
 describe('console flow labels follow a declared fallback chain (objectstack#36809)', () => {
@@ -142,6 +142,40 @@ describe('the flows that read the chain are the ones the server names (objectsta
   it('a flow named, or a server that names none, reads the chain', () => {
     expect(consoleLabels(treeNaming([FLOW]), 'fr')?.flowLabel).toBe('Deal review');
     expect(consoleLabels(treeNaming(undefined), 'fr')?.flowLabel).toBe('Deal review');
+  });
+});
+
+describe('a flow is compared with the language its own package is written in (objectstack#44225)', () => {
+  // The deployment is written in French, this flow's package in Japanese, and
+  // the reader's bundle does not name the flow's label.
+  const treeOf = (flowSourceLocales: Record<string, string> | undefined, locale = 'fr') =>
+    reader({ [locale]: withDeclaredFlowsFallback(
+      { app: { flows: FR_FLOWS } },
+      { fallbackChain: ['en'], defaultLocale: 'fr', ...(flowSourceLocales ? { flowSourceLocales } : {}), bundles: { en: { flows: EN_FLOWS } } },
+    ) });
+
+  it.each(['fr', 'fr-CA'])('a %s reader of the Japanese flow reads the fallback text, as the server does', (locale) => {
+    const i18n = treeOf({ [FLOW]: 'ja' }, locale);
+    const options = flowsResolveOptions(i18n, locale, FLOW);
+    expect(options).toEqual({ locale, fallbackChain: ['en'], defaultLocale: 'ja' });
+    const t = flowLabelTranslations(activeFlowsBundle(i18n, locale, FLOW), FLOW, locale, options);
+    expect(t?.flowLabel).toBe('Deal review');
+    expect(t?.stepLabel(approval)).toBe('Manager approval');
+    expect(t?.stepLabel(untitledScreen)).toBe('Collect notes');
+  });
+
+  it('a ja reader of that flow reads the authored copy, not the fallback', () => {
+    const i18n = treeOf({ [FLOW]: 'ja' }, 'ja');
+    const t = flowLabelTranslations(activeFlowsBundle(i18n, 'ja', FLOW), FLOW, 'ja', flowsResolveOptions(i18n, 'ja', FLOW));
+    expect(t?.flowLabel).toBeUndefined();
+  });
+
+  it('a flow the map leaves out, and a server that serves no map, keep the deployment\'s language', () => {
+    for (const map of [{ another_flow: 'ja' }, undefined]) {
+      expect(flowsResolveOptions(treeOf(map), 'fr', FLOW)).toEqual({ locale: 'fr', fallbackChain: ['en'], defaultLocale: 'fr' });
+    }
+    // A flow named like an inherited member is not one the map names.
+    expect(flowsResolveOptions(treeOf({ another_flow: 'ja' }), 'fr', 'constructor').defaultLocale).toBe('fr');
   });
 });
 

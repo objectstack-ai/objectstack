@@ -235,12 +235,12 @@ Fallback to: en (system default) ✓
 The "system default" step is the stack's **declared** fallback
 (`i18n.fallbackLocale`, else `defaultLocale`), never a literal `en`. For
 metadata labels one more rule applies: the inline `label:`
-authored on the metadata **is** the source locale's text (`sourceLocale`, else
-`defaultLocale`), so a request for that locale stops at the authored label
+authored on the metadata **is** the source locale's text (the `sourceLocale` its
+own package declares, else that package's `defaultLocale`), so a request for that locale stops at the authored label
 without consulting any other locale's bundle — a `zh-CN` workspace with a courtesy `en` bundle serves
 Chinese to `zh-CN` and English to `en`. A request for the same language in
 another script or region (`zh-TW` there) reads its own bundle, then that Chinese
-text, before `en`. And the step is taken only for metadata
+text, instead of the `en` fallback. And the step is taken only for metadata
 whose own package declares `i18n`: the labels of a package without it
 read the requested locale, then the authored label. The packages of one
 artifact share its block unless one carries its own, and metadata that belongs to

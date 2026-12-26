@@ -299,10 +299,14 @@ function FlowRunsPageBody() {
   // language is in the app's `flows` translations, resolved as the flow runner
   // resolves it. Read on every render, because a fallback language's
   // translations can load after the list is drawn.
-  const resolveOptions = flowsResolveOptions(i18n, language);
   const options = flowOptions(
     flows.map((f) => {
-      const translated = flowLabelTranslations(activeFlowsBundle(i18n, language, f.name), f.name, language, resolveOptions);
+      const translated = flowLabelTranslations(
+        activeFlowsBundle(i18n, language, f.name),
+        f.name,
+        language,
+        flowsResolveOptions(i18n, language, f.name),
+      );
       return { ...f, label: translated?.flowLabel ?? f.label };
     }),
   );
