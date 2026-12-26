@@ -14,9 +14,10 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { draftPublishDoor, type DraftPublishDoor } from '../../__tests__/draftPublishDoor-37440';
+import { SlowDraw, clickWhenUsable } from '../__tests__/clickWhenUsable-45925';
 
 const PKG = 'com.acme.crm';
 const SET = { name: 'crm_rep', label: 'Sales rep', objects: { crm_account: { allowRead: true } } };
@@ -140,6 +141,7 @@ const CASES = [
     list: `/studio/${PKG}/access-sets`,
     page: `/studio/${PKG}/access-sets?set=${SET.name}`,
     editTestId: 'permission-set-flag-allowEdit',
+    nextEditTestId: 'permission-set-flag-allowCreate',
     /** Lets the set's holders edit accounts. */
     edit: () => fireEvent.click(screen.getByTestId('permission-set-flag-allowEdit')),
     /** What a member may do, off the item's body: whether accounts can be edited. */
@@ -154,6 +156,7 @@ const CASES = [
     list: `/studio/${PKG}/access-positions`,
     page: `/studio/${PKG}/access-positions?position=${POSITION.name}`,
     editTestId: 'studio-access-position-remove-set',
+    nextEditTestId: 'studio-access-position-delegatable-switch',
     /** Takes the set off the position. */
     edit: () => fireEvent.click(screen.getByTestId('studio-access-position-remove-set')),
     /** What a member may do, off the item's body: whether the position still gives the set. */
@@ -206,6 +209,46 @@ describe.each(CASES)('[objectstack#45242] a $kind saves as a draft from both doo
 
     await door.client.publish(type, name, { packageId: PKG });
     expect(c.access(door.liveOf(type, name, PKG))).toBe(c.after);
+  });
+
+  it('an edit made as soon as the page can be used is kept, and saves (objectstack#45925)', async () => {
+    const clicked = clickWhenUsable(c.editTestId);
+    render(
+      <SlowDraw>
+        <MemoryRouter initialEntries={[c.page]}>
+          <Routes>
+            <Route path="/studio/:packageId/:tab" element={<Section readOnly={false} />} />
+          </Routes>
+        </MemoryRouter>
+      </SlowDraw>,
+    );
+    await clicked;
+    fireEvent.click(await screen.findByTestId(`studio-access-${kind}-save`));
+    await waitFor(() => expect(door.draftOf(type, name, PKG)).toBeDefined());
+    expect(c.access(door.draftOf(type, name, PKG))).toBe(c.after);
+  });
+
+  it('the next edit after a save, made as soon as the page can be used, is kept while the list is still out (objectstack#45925)', async () => {
+    const client = held.client as ReturnType<typeof clientOver>;
+    let answerLists: (() => void) | null = null;
+    let listsOut = Promise.resolve();
+    held.client = { ...client, list: async (asked: string) => { await listsOut; return client.list(asked); } };
+    mount(c.page);
+    await pageSettled(kind, name);
+    c.edit();
+    const save = await screen.findByTestId(`studio-access-${kind}-save`);
+    listsOut = new Promise<void>((resolve) => { answerLists = resolve; });
+    fireEvent.click(save);
+    await waitFor(() => expect(door.draftOf(type, name, PKG)).toBeDefined());
+    const clicked = clickWhenUsable(c.nextEditTestId);
+    // The person had a moment to click while the list was out.
+    await act(async () => { await door.client.getDraft(type, name, { packageId: PKG }); });
+    answerLists!();
+    await clicked;
+    await screen.findByTestId(`studio-access-${kind}-draft-line`);
+    await pageSettled(kind, name);
+    expect(screen.getByTestId(`studio-access-${kind}-save-bar`)).toBeInTheDocument();
+    expect(writes()).toHaveLength(1);
   });
 
   it.each([
