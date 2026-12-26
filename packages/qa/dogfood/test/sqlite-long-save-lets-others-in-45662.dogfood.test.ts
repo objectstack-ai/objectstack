@@ -11,9 +11,11 @@
 // here is held to less.
 //
 // The first round runs on a server that has answered nothing yet, so the caches
-// it fills are filled beside the save; the second finds them full.
+// it fills are filled beside the save; the second finds them full. In both the
+// lines are stored one by one, as in an app whose hooks keep them so (#32500);
+// the third stores them with one insert, and is over before most others come.
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
 
@@ -40,7 +42,12 @@ describe('[#45662] showcase: a save of 200 lines beside other requests', () => {
   const line = (invoice: unknown) => ({ object: 'showcase_invoice_line', action: 'create', data: { invoice, product, quantity: 1, unit_price: 2, description: 'l' } });
   const invoice = (name: string) => ({ object: 'showcase_invoice', action: 'create', data: { name, account, status: 'draft', owner: 'admin@objectos.ai', currency_code: 'USD', invoice_date: '2026-06-15' } });
 
-  it.each(['cold', 'warm'])('answers everyone, and keeps the save whole (%s caches)', async (round) => {
+  it.each([
+    ['cold', 'one by one'], ['warm', 'one by one'], ['together', 'with one insert'],
+  ])('answers everyone, and keeps the save whole (%s, lines stored %s)', async (round, how) => {
+    const shipped = ql.rowsSavedTogether;
+    if (how === 'one by one') ql.rowsSavedTogether = undefined;
+    onTestFinished(() => { ql.rowsSavedTogether = shipped; });
     const answered: string[] = [];
     const refused: string[] = [];
     const send = async (label: string, method: string, path: string, body?: unknown) => {
@@ -71,7 +78,9 @@ describe('[#45662] showcase: a save of 200 lines beside other requests', () => {
     expect(refused).toEqual([]);
     expect(answered).toHaveLength(1 + 4 * 7);
     // What needs no database did not wait for the save.
-    expect(answered.slice(0, answered.indexOf('save')).filter((label) => label === 'health')).toHaveLength(4);
+    const during = answered.slice(0, answered.indexOf('save')).filter((label) => label === 'health').length;
+    if (how === 'one by one') expect(during).toBe(4);
+    else expect(during).toBeGreaterThanOrEqual(1);
 
     const stored = await ql.findOne('showcase_invoice', { where: { name: `LONG-${round}` }, context: SYS });
     expect(stored.total).toBe(2 * (LINES - 1));

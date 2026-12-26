@@ -321,6 +321,11 @@ describe('[#32500] POST /batch: what keeps the lines one by one', () => {
     expect(over.status).toBeGreaterThanOrEqual(400);
     expect(over.rows).toEqual([]);
   });
+
+  it('an engine that puts no roll-up off: nothing would see a rule read the total', async () => {
+    const { total } = await sameSave(three, [1, 1, 1], (r) => { r.engine.deferSummaryRecompute = undefined; });
+    expect(total).toBe(3);
+  });
 });
 
 describe('[#32500] createRunLength', () => {

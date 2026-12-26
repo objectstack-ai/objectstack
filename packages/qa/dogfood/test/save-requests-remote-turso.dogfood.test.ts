@@ -3,7 +3,8 @@
 // [#44245] How many requests a document saved with its lines costs on a REMOTE
 // Turso database: one header and ten lines through `POST /batch`, over the real
 // HTTP stack (sign-in, permissions, sharing) with the audit plugin on, in at
-// most 60. A request is a round trip to the database, so the number is what the
+// most 20, and 35 for the first save after a boot: nothing in this app can tell
+// the lines apart, so one insert stores them (#32500). A request is a round trip to the database, so the number is what the
 // person who saves waits for.
 //
 // ## What is counted
@@ -163,7 +164,7 @@ describe('[#44245] the requests of one POST /batch on a remote database', () => 
     if (dir) rmSync(dir, { recursive: true, force: true });
   });
 
-  it('one header and ten lines, audit on: at most 60, for the first save after a boot and for a later one', async () => {
+  it('one header and ten lines, audit on: at most 35 for the first save after a boot, and 20 for a later one', async () => {
     const ql = await stack.kernel.getServiceAsync<any>('objectql');
     for (const object of [ORDER, LINE, 'sys_audit_log', 'sys_activity', 'sys_member']) {
       expect(ql.getDriverForObject(object), object).toBe(driver);
@@ -172,12 +173,12 @@ describe('[#44245] the requests of one POST /batch on a remote database', () => 
 
     const first = await save('first');
     const later = await save('later');
-    expect(first.count, JSON.stringify(first.kinds, null, 2)).toBeLessThanOrEqual(60);
-    expect(later.count, JSON.stringify(later.kinds, null, 2)).toBeLessThanOrEqual(60);
+    expect(first.count, JSON.stringify(first.kinds, null, 2)).toBeLessThanOrEqual(35);
+    expect(later.count, JSON.stringify(later.kinds, null, 2)).toBeLessThanOrEqual(20);
 
-    // The audit rows of the save are one request per table.
+    // The lines are one request, and the audit rows one per table.
     for (const { kinds } of [first, later]) {
-      expect(kinds).toMatchObject({ [`INSERT ${LINE}`]: 10, 'INSERT sys_audit_log': 1, 'INSERT sys_activity': 1 });
+      expect(kinds).toMatchObject({ [`INSERT ${LINE}`]: 1, 'INSERT sys_audit_log': 1, 'INSERT sys_activity': 1 });
     }
   });
 
