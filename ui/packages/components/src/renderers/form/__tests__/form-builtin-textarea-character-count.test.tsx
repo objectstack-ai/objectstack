@@ -289,3 +289,42 @@ describe('built-in textarea — the counter copy travels (objectui#3439 hoist)',
   // mean it. Same split, same reason, as the fields side's
   // `TextAreaField.characterCount.no-provider.test.tsx`.
 });
+
+describe('built-in textarea — a full line stops before the counter (objectstack#39768)', () => {
+  // `pe-*` is the end side: the right, and the left in a right-to-left page.
+  const roomOf = (extra: Record<string, unknown>) => {
+    const { unmount } = renderForm([longText(extra)]);
+    const classes = inlineTextarea().className.split(/\s+/);
+    unmount();
+    return classes.filter((c) => /^p[erlx]-/.test(c));
+  };
+
+  it.each([
+    [99, 'pe-12'],
+    [500, 'pe-16'],
+    [5000, 'pe-20'],
+    [32000, 'pe-24'],
+    [131072, 'pe-28'],
+  ])('with a limit of %i the box keeps the counter\'s room, with the expand button and without it', (maxLength, room) => {
+    expect(roomOf({ maxLength })).toEqual(['px-3', room]);
+    expect(roomOf({ maxLength, mobile_fullscreen: true })).toEqual(['px-3', room]);
+  });
+
+  it('a read-only box draws no button but keeps the counter, so it keeps the counter\'s room', () => {
+    expect(roomOf({ maxLength: 500, mobile_fullscreen: true, readonly: true })).toEqual(['px-3', 'pe-16']);
+  });
+
+  it('CONTROL: with no limit only the expand button\'s room is kept, and with neither none is', () => {
+    expect(roomOf({ mobile_fullscreen: true })).toEqual(['px-3', 'pe-10']);
+    expect(roomOf({ mobile_fullscreen: true, readonly: true })).toEqual(['px-3']);
+    expect(roomOf({})).toEqual(['px-3']);
+  });
+
+  it('the room does not move while a person types', () => {
+    renderForm([longText({ maxLength: 500 })]);
+    const before = inlineTextarea().className;
+    type(inlineTextarea(), 'x'.repeat(499));
+    expect(visibleCounter()).toHaveTextContent('499/500');
+    expect(inlineTextarea().className).toBe(before);
+  });
+});
