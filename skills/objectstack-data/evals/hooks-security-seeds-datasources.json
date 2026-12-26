@@ -560,7 +560,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["LOCK_CONFLICT"],
-        "must_contain_any": [["not save", "n't save", "not saved", "not stored", "n't stored", "nothing is stored", "none of it is stored", "refused", "rolled back", "rolls back", "rethrow", "throw e", "ends the save", "end the hook", "ends the hook"]]
+        "must_contain_any": [["not save", "n't save", "not saved", "not stored", "n't stored", "nothing is stored", "none of it is stored", "later write", "rolled back", "rolls back", "rethrow", "throw e", "ends the save", "end the hook", "ends the hook"]]
       }
     },
     {
