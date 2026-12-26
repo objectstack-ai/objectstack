@@ -51,6 +51,7 @@ import type { FieldValidationError } from './validation/record-validator.js';
 import { collectReferenceTraversals, readsPermissionPredicate, readsUserRoot, referenceTraversalConflicts, staticReadonlyInsertSubject, stripReadonlyFields } from './validation/rule-validator.js';
 import type { ReferentialClearExemption, RelatedFieldBinding, RelatedRecordBinding } from './validation/rule-validator.js';
 import { declaredColumnSet } from './declared-read-columns.js';
+import { materializeDeclaredFields, storedRowBlanks } from './declared-fields.js';
 import { callerMayNameOwningCompany } from './owning-company-stamp.js';
 
 /**
@@ -1467,6 +1468,12 @@ export interface FormulaPlanEntry {
    * the fault sink carries this sentence, naming the cycle.
    */
   cycle?: string;
+  /**
+   * [#46052] On a stored-expression plan ({@link planStoredExpressions}): the
+   * columns a stored row may lack and the expression then reads as `null`
+   * ({@link storedRowBlanks}). One map, shared by every entry of the plan.
+   */
+  blanks?: Record<string, true>;
 }
 
 /**
@@ -3407,6 +3414,10 @@ function planStoredExpressions(schema: any): FormulaPlanEntry[] {
       plan.push(formulaPlanEntry(name, def, fields));
     }
   }
+  if (plan.length > 0) {
+    const blanks = storedRowBlanks(schema);
+    for (const entry of plan) entry.blanks = blanks;
+  }
   return plan;
 }
 
@@ -3487,6 +3498,12 @@ interface StoredExpressionServing {
    * itself goes through.
    */
   workCalendarsFor?: (plan: FormulaPlanEntry[], records: ReadonlyArray<Record<string, unknown>>) => Promise<FormulaWorkCalendars | undefined>;
+  /**
+   * [#46052] The columns read as `null` where an image lacks them, when they
+   * are not the plan's own ({@link FormulaPlanEntry.blanks}): an insert's
+   * ({@link insertRowBlanks}), whose row waits for values still to be written.
+   */
+  blanks?: Record<string, true>;
 }
 
 /**
@@ -3495,6 +3512,13 @@ interface StoredExpressionServing {
  * defaulted payload on an insert — and answer each image's computed values,
  * index-aligned. Evaluates against shallow COPIES, so an image is never
  * mutated; the caller writes the values onto the payload it hands the driver.
+ *
+ * [#46052] A column the image does not carry is read as `null` where that is
+ * what the row stores ({@link StoredExpressionServing.blanks}): a create that
+ * leaves a field out computes what a create sending `null` computes, and what
+ * the next update of the row computes. The `null` goes onto the copy alone,
+ * so the driver is handed the payload as it was.
+ *
  * An expression that does not evaluate computes `null`, the formula read
  * path's answer, with the fault reported once through `onFault`.
  */
@@ -3505,7 +3529,8 @@ async function computeStoredExpressions(
   serving: StoredExpressionServing,
 ): Promise<Array<Record<string, unknown>>> {
   if (plan.length === 0 || images.length === 0) return images.map(() => ({}));
-  const scratch = images.map((image) => ({ ...image }));
+  const blanks = serving.blanks ?? plan[0]!.blanks;
+  const scratch = images.map((image) => materializeDeclaredFields({ ...image }, blanks));
   applyFormulaPlan(
     plan, scratch, execCtx, await serving.permissionsFor(plan, scratch), serving.onFault,
     await serving.relatedFor?.(plan, scratch), serving.optionLabelsFor?.(plan), await serving.workCalendarsFor?.(plan, scratch),

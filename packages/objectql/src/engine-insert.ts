@@ -60,8 +60,8 @@ import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
 import { inexactPayloadIdRefusal } from './exact-key-comparand.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits } from './validation/unit-code-membership.js';
-import { planHomeAmounts, projectHomeAmounts, readRateSources } from './home-amount-projection.js';
-import { projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
+import { homeAmountOutputs, planHomeAmounts, projectHomeAmounts, readRateSources } from './home-amount-projection.js';
+import { baseQuantityOutputs, planBaseQuantities, projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
 import { stripSearchCompanion } from './search-companion.js';
 import { answerStoredRecord, warnInsertLeftWithoutRecord } from './verb-hook-result-shape.js';
 import { BatchReferenceAnswers } from './reference-check-batch.js';
@@ -81,6 +81,7 @@ import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import type { HookWriteRecording } from './hook-write-provenance.js';
 import { dispatchHooksExplainingWithheldReadonly } from './hook-withheld-readonly-fault.js';
 import { withoutAwaitedNumberFaults } from './autonumber-reader-faults.js';
+import { insertRowBlanks } from './declared-fields.js';
 import { AwaitedRequirements } from './autonumber-required-readers.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, storedColumnsLeftUnwritten, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
 import {
@@ -614,6 +615,10 @@ export class InsertFacet {
         relatedFor: (plan, records) => this.resolveFormulaRelated(this._registry.getObject(object), plan, records, opCtx.context),
         optionLabelsFor: (plan) => declaredOptionLabels(this._registry.getObject(object), plan),
         workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
+        // [#46052] A field this create leaves out is stored empty, so the expression reads it as `null`.
+        blanks: storedExpressionPlan.length === 0 ? undefined : insertRowBlanks(keySchema, [
+          ...homeAmountOutputs(planHomeAmounts(keySchema)), ...baseQuantityOutputs(planBaseQuantities(keySchema)),
+        ]),
       };
       if (storedExpressionPlan.length > 0) {
         const defaultedRows = (isBatch ? defaultedData : [defaultedData]) as Array<Record<string, unknown>>;
