@@ -1386,8 +1386,8 @@ export type {
 } from './validate-flow-node-writes.js';
 
 // A flow `get_record` node's `sort`, against the fields of the object it reads:
-// the engine drops a sort by a name the object lacks and the run succeeds, so
-// the save is where it is refused.
+// the engine refuses a sort by a name the object lacks, so the save refuses it
+// before a run fails on it.
 export {
   validateFlowReadSorts,
   FLOW_READ_SORT_FIELD_UNKNOWN,

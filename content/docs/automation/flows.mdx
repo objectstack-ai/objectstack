@@ -716,12 +716,10 @@ is not one field name, such as `product.name` or a blank, is refused when the fl
 is saved, and by the step before it reads anything. To order by a value of a
 related record, store it in a field of the object and sort by that field.
 
-Saving the flow and `objectstack validate` also refuse, for an object they can
-see:
+Saving the flow and `objectstack validate` also refuse two sorts that would fail
+every run reaching the step, for an object they can see:
 
-- a name the object does not have (`flow-read-sort-field-unknown`). The run would
-  not refuse it: it would read the records in no particular order and report
-  success;
+- a name the object does not have (`flow-read-sort-field-unknown`);
 - a `formula` field, which is computed on read and never stored
   (`flow-read-sort-field-unsortable`).
 
@@ -729,8 +727,8 @@ In a flow that runs as the user, a sort by an internal field, by a `secret` or
 `password` field, or by a field that user may not read fails the step.
 
 An object another package declares is not checked by `objectstack validate`, so
-check that spelling yourself. A field with `sortable: false` can be sorted by
-here: that key governs lists and the Data API.
+check that spelling yourself: a wrong one fails the step. A field with
+`sortable: false` can be sorted by here: that key governs lists and the Data API.
 
 #### Creating one record per item of a list [#create-record-list]
 

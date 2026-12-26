@@ -924,9 +924,9 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // the three until it landed.
   { name: 'validateFlowNodeWrites', run: validateFlowNodeWrites },
   // The same node family's READ half: a `get_record` node's `sort` names
-  // fields of the object it reads. The engine drops a sort by a name the
-  // object lacks and the run succeeds, so the save is the one place that can
-  // say so, and it gates. The `flow` default covers the publish door.
+  // fields of the object it reads. The engine refuses a sort by a name the
+  // object lacks, so every run that reaches the node fails: it gates. The
+  // `flow` default covers the publish door.
   { name: 'validateFlowReadSorts', run: validateFlowReadSorts },
   // [ruling 6377731715, letter B] A `notify` node's email-field recipient,
   // `{ emailField }`, names a field of the triggering record whose address is

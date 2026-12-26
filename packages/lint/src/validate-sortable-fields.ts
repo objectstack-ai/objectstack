@@ -155,8 +155,7 @@
  *     for a stack rule to reach.
  *   - **A flow's `get_record` node `sort`.** Judged by
  *     `validate-flow-read-sorts.ts` under its own ids: it reaches the engine,
- *     not the list door, so an unknown name there is dropped rather than
- *     refused and `sortable: false` does not apply.
+ *     not the list door, so `sortable: false` does not apply to it.
  *   - **Dashboard widget sort config.** Verified present but out of this
  *     predicate's domain: `DashboardWidgetOptionsSchema.sortBy`
  *     (`ui/dashboard.zod.ts`) names "a dimension or measure this widget

@@ -11,9 +11,9 @@ import { UNPROVISIONED_ANCHOR_CAUSE, UNPROVISIONED_ANCHOR_REMEDY } from './share
 /** What the engine answers to a flow's sort, and why that differs from a view's. */
 const FLOW_SORT_REACHES_THE_ENGINE =
   'A `get_record` node hands its `sort` to the data engine directly, not through the metadata API whose ' +
-  'list door refuses an unknown sort name for a view. The engine refuses a sort by a field computed on ' +
-  'read and, when the flow runs as the user, by an internal field, by a secret or password field and by a ' +
-  'field that user may not read.';
+  'list door judges a view\'s sort. The engine refuses a sort by a name the object does not declare and by a ' +
+  'field computed on read and, when the flow runs as the user, by an internal field, by a secret or password ' +
+  'field and by a field that user may not read.';
 
 /** Which entries go unjudged. */
 const FLOW_SORT_SKIPS =
@@ -25,13 +25,12 @@ const FLOW_SORT_SKIPS =
 
 export const FLOW_READ_SORT_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
   rule: 'flow-read-sort-field-unknown',
-  covers: 'what a flow does with a sort it cannot apply',
+  covers: 'why a flow cannot sort by a name the object lacks',
   paragraphs: [
     FLOW_SORT_REACHES_THE_ENGINE,
-    'A name the object does not have is not among those, so it is not refused at run time. Measured on a SQL datasource: \'asc\' ' +
-      'and \'desc\' return the same rows in the same order, and the run succeeds. A loop then visits the ' +
-      'records in an arbitrary order, `limit` keeps an arbitrary few of them, and a read of one record ' +
-      'returns an arbitrary one. The rule gates because nothing after the save would say so.',
+    'It refuses an undeclared name with `INVALID_SORT`, so the step fails and the run with it, on every run ' +
+      'that reaches the node. The rule gates so that the typo is caught when the flow is saved, not by its ' +
+      'first run.',
     'A sort names one field of the object read, so an entry that is not one field name (`account.name`, a ' +
       'blank) is refused before this rule is asked, by the node\'s config contract. To order by a related ' +
       'record\'s value, store it in a field of the object and sort by that.',
@@ -57,10 +56,11 @@ export const FLOW_READ_SORT_FIELD_UNPROVISIONED_EXPLANATION: RuleExplanation = {
   covers: 'why a flow\'s sort by an unprovisioned anchor is lost',
   paragraphs: [
     UNPROVISIONED_ANCHOR_CAUSE,
-    'A sort by such a name is dropped the way an unknown one is: the run succeeds and the records come ' +
-      'back in no particular order. The rule is a warning because it cannot see the remote table, only ' +
-      'that the platform provisions no storage; an author-declared column of the same name is one the ' +
-      'author vouches for and is not reported.',
+    'The platform declares such a name on the object, so the engine does not refuse it, and the table has no ' +
+      'column to order by: the sort is dropped, the run succeeds and the records come back in no particular ' +
+      'order. The rule is a warning because it cannot see the remote table, only that the platform ' +
+      'provisions no storage; an author-declared column of the same name is one the author vouches for and ' +
+      'is not reported.',
     UNPROVISIONED_ANCHOR_REMEDY,
   ],
 };

@@ -5,26 +5,26 @@
 // flow-node sibling of `validate-sortable-fields.ts` (a view's or a page's
 // sort) and, on the same node family, of `validate-flow-node-writes.ts`.
 //
-// ─── Why the save refuses it: the run does not ──────────────────────────────
+// ─── Why the save refuses it: every run would fail ──────────────────────────
 //
-// A view's sort goes through the REST list door, which answers an unknown name
-// `400 INVALID_SORT`. A flow's does not: the node hands `sort` to the data
-// engine as `orderBy`. The engine refuses a sort by a field computed on read
-// and, for a run as the user, by an internal field, by a secret or password
-// field and by a field that user may not read; the step then fails the run. A
-// name the object does not have is not among them. Measured through the real
-// AutomationEngine, the real node, the real engine and driver-sql on
+// A view's sort goes through the REST list door. A flow's does not: the node
+// hands `sort` to the data engine as `orderBy`. The engine refuses a sort by a
+// name the object does not declare and by a field computed on read and, for a
+// run as the user, by an internal field, by a secret or password field and by a
+// field that user may not read; the step then fails the run. Measured through
+// the real AutomationEngine, the real node, the real engine and driver-sql on
 // better-sqlite3:
 //
-//   sort by a name the object lacks   asc = desc, every row, the run succeeds
+//   sort by a name the object lacks   the read is refused, the run fails
 //   sort by a `formula` field         the read is refused, the run fails
+//   sort by an injected column an     asc = desc, every row, the run succeeds
+//     external table does not have
 //   sort by a stored field            asc is the reverse of desc
 //
-// The first is the case worth a gate: the statement is retried without its
-// ORDER BY, so a loop visits the rows in the order the author wrote the sort
-// to avoid, `limit` keeps an arbitrary few of them, a single-record read
-// returns an arbitrary one, and the run log says success. Nothing after the
-// save would tell the author.
+// The first two are knowable from the metadata alone, whoever runs the flow, so
+// they gate: the author reads of them at the save, not from a failed run. The
+// third is dropped without a word, and is a warning because the remote table
+// may have the column after all.
 //
 // An entry that is not one field name (`product.name`, a blank) is the config
 // contract's to refuse (`GetRecordConfigSchema`), at the same doors and by the
@@ -174,8 +174,8 @@ export function validateFlowReadSorts(stack: AnyRec): FlowReadSortFinding[] {
             rule: FLOW_READ_SORT_FIELD_UNKNOWN,
             ...at,
             message:
-              `get_record sorts by '${field}', which is not a field of object '${objectName}', so the sort is dropped ` +
-              `and the records come back in no particular order`,
+              `get_record sorts by '${field}', which is not a field of object '${objectName}', so the read is ` +
+              `refused (INVALID_SORT) and the step fails the run`,
             hint:
               `Fix the field name, or declare '${field}' on the object.` +
               suggestName(field, [...verdict.candidates, ...(indexes!.served.get(objectName)?.injected.keys() ?? [])]),
