@@ -58,6 +58,14 @@
 
 import type { DeclaredDefaultChange } from './authorable-defaults.js';
 
+/** Shared by the twelve switches of #45858: declared as on while unset, in the published schema alone. */
+const SWITCH_ON_WHILE_UNSET_REASON =
+  'No behaviour and no parsed value changes. The renderers have always read this switch as on when it '
+  + 'is not set, and the key\'s description said so; now the published schema says it too '
+  + '(`.meta({ default: true })`, #45858), so Studio draws the unset switch on. A parse still writes '
+  + 'nothing: the key stays unset in what is stored and published. There is nothing to write to keep the '
+  + 'old behaviour; write `false` to turn it off, as before.';
+
 /**
  * Shared by the three seed-mode rows below (#30081): the dataset default, the
  * loader configuration's fallback that now IS that default, and the request's
@@ -866,5 +874,17 @@ export const DEFAULT_CHANGES_BY_MAJOR: Readonly<Record<number, readonly Declared
         + 'which has one connection, everybody else waits until it is done. A host that wants the old '
         + 'limit writes `batch: { maxBatchSize: 200 }`.',
     },
+    { key: 'data/Field:showOnCreate', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/GanttConfig:autoZoomToFilter', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/GanttConfig:dependencyTypes', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/InterfacePageConfig:showRecordCount', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/KanbanConfig:hideEmptyFields', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/KanbanConfig:showFieldLabels', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/ListView:compactToolbar', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/ListView:resizable', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/ListView:showRecordCount', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/ObjectListView:compactToolbar', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/ObjectListView:resizable', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/ObjectListView:showRecordCount', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
   ],
 };

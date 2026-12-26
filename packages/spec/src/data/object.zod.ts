@@ -4725,8 +4725,7 @@ const ObjectSchemaBase = strictObject(
     delete: z.union([z.boolean(), RowCrudActionOverrideSchema]).optional().describe(
       'Show row-level delete + bulk delete. Boolean, or an object adding per-record visibleWhen/disabledWhen CEL predicates.',
     ),
-    // On while unset in every `managedBy` bucket (`CRUD_AFFORDANCE_DEFAULTS`); `.meta`, so a parse writes nothing.
-    exportCsv: z.boolean().optional().meta({ default: true }).describe(
+    exportCsv: z.boolean().optional().describe(
       "Show the Export entry that downloads this object's data as CSV, XLSX or JSON: the grid's Export menu and its table CSV button, the list view's Export, and a dataset report's Export over this object; false hides it. A view's export of the picture it draws (the Gantt chart's PNG / PDF) is not covered. Omitted: shown, in every managedBy bucket. It hides the entry and refuses no export request: who may export is the permission set's allowExport.",
     ),
     transfer: z.union([z.boolean(), RowCrudActionOverrideSchema]).optional().describe(

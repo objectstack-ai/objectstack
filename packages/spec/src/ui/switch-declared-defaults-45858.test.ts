@@ -6,16 +6,14 @@
  * a parse writes nothing: the key stays unset in what is stored and published.
  *
  * Studio draws an unset switch by that `default`. What each reader does without
- * the key is held equal to it beside the reader: `exportCsv` below, the Gantt
- * keys in `@object-ui/plugin-gantt`, the others in `@object-ui/app-shell`
+ * the key is held equal to it beside the reader, in `@object-ui/plugin-gantt`
+ * for the Gantt keys and in `@object-ui/app-shell` for the others
  * (`declaredSwitchDefaults-45858.test.tsx`).
  */
 
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { FieldSchema } from '../data/field.zod';
-import { MANAGED_BY_WRITE_LOCKED_BUCKETS, resolveCrudAffordances } from '../data/crud-affordances';
-import { ObjectSchema } from '../data/object.zod';
 import { ReportExportOptionsSchema } from './list-view-export-options';
 import { InterfacePageConfigSchema } from './page.zod';
 import { GanttConfigSchema, KanbanConfigSchema, ListViewSchema } from './view.zod';
@@ -49,7 +47,6 @@ const SWITCHES: ReadonlyArray<{ schema: z.ZodType; path: string; without: Record
   { schema: InterfacePageConfigSchema, path: 'showRecordCount', without: {} },
   { schema: ReportExportOptionsSchema, path: 'includeHeaders', without: {} },
   { schema: FieldSchema, path: 'showOnCreate', without: { type: 'text' } },
-  { schema: ObjectSchema, path: 'userActions.exportCsv', without: { name: 'task', fields: { name: { type: 'text' } }, userActions: {} } },
 ];
 
 const at = (value: unknown, path: string): unknown =>
@@ -66,14 +63,5 @@ describe('a switch that is on while unset (objectstack#45858)', () => {
     const parent = path.includes('.') ? at(parsed.data, path.slice(0, path.lastIndexOf('.'))) : parsed.data;
     expect(parent).toBeTypeOf('object');
     expect(parent).not.toHaveProperty(path.slice(path.lastIndexOf('.') + 1));
-  });
-
-  it('`userActions.exportCsv`: every bucket offers the export without the key, as declared', () => {
-    const declared = published(ObjectSchema, 'userActions.exportCsv')?.default;
-    const buckets = ['platform', 'config', 'system-data', 'engine-owned', 'append-only', 'better-auth', ...MANAGED_BY_WRITE_LOCKED_BUCKETS];
-    for (const managedBy of buckets) {
-      expect(resolveCrudAffordances({ managedBy, userActions: {} }).exportCsv).toBe(declared);
-      expect(resolveCrudAffordances({ managedBy, userActions: { exportCsv: !declared } }).exportCsv).toBe(!declared);
-    }
   });
 });
