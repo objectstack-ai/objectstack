@@ -8057,6 +8057,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // A design host around the list (Studio) keeps its own authoring.
   const hostAuthoring = useGridFieldAuthoring();
   const createsFieldAtEnd = !belowSm && !!fieldCreation?.atTableEnd && displayOffered && toolbarFlags.showHideFields;
+  // The 「+」 goes (a phone's width, a host that takes it away): nothing stays opened from it.
+  if (addColumnFrom && !createsFieldAtEnd) setAddColumnFrom(null);
   const fieldCreationMarks = fieldCreation?.columnMarks;
   const addColumnLabel = t('list.optionsMenu.addColumn', { defaultValue: 'Add column' });
   const gridAuthoring = React.useMemo(

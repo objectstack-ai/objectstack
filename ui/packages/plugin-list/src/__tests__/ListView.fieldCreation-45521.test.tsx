@@ -15,7 +15,7 @@
 import * as React from 'react';
 import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@object-ui/components';
 import { ComponentRegistry } from '@object-ui/core';
@@ -50,7 +50,7 @@ function OpenSettings() {
   return <button type="button" data-testid="open-settings" onClick={panels?.openViewSettings}>settings</button>;
 }
 
-async function mount(fieldCreation?: ListFieldCreation, props: Partial<ListViewProps> = {}) {
+async function mount(fieldCreation?: ListFieldCreation, props: Partial<ListViewProps> = {}, lists = 1) {
   const dataSource = {
     find: vi.fn().mockResolvedValue({ data: RECORDS, total: 1 }),
     getObjectSchema: vi.fn().mockResolvedValue({
@@ -61,11 +61,13 @@ async function mount(fieldCreation?: ListFieldCreation, props: Partial<ListViewP
   const page = (offered?: ListFieldCreation) => (
     <SchemaRendererProvider dataSource={dataSource as never}>
       <input data-testid="elsewhere" />
-      <ListView schema={SCHEMA} dataSource={dataSource as never} fieldCreation={offered} {...props} />
+      {Array.from({ length: lists }, (_, at) => (
+        <ListView key={at} schema={SCHEMA} dataSource={dataSource as never} fieldCreation={offered} {...props} />
+      ))}
     </SchemaRendererProvider>
   );
   const { rerender } = render(page(fieldCreation));
-  await screen.findByRole('table');
+  await waitFor(() => expect(screen.getAllByRole('table')).toHaveLength(lists));
   return { redraw: (offered?: ListFieldCreation) => rerender(page(offered)) };
 }
 
@@ -159,28 +161,64 @@ describe('objectstack#45521 — the "+" pressed or taken away while its panel is
     expect(screen.getByTestId('host-form')).toHaveValue('Grade');
   });
 
-  it('taken away by the host, the panel still closes', async () => {
+  it('taken away by the host, the panel goes with it', async () => {
     const user = userEvent.setup();
     const drawn = await mount(creation());
     await user.click(screen.getByTestId('grid-add-column'));
     await screen.findByTestId('options-new-field');
     drawn.redraw(creation({ atTableEnd: false }));
     await waitFor(() => expect(screen.queryByTestId('grid-add-column')).toBeNull());
-    await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByTestId('view-settings-content')).toBeNull());
+  });
+
+  it('is another list\'s to answer: the open panel of this one closes', async () => {
+    const user = userEvent.setup();
+    await mount(creation(), {}, 2);
+    const [first, second] = screen.getAllByTestId('grid-add-column');
+    await user.click(first);
+    await screen.findByTestId('options-new-field');
+    await user.click(second);
+    await waitFor(() => expect(screen.getAllByTestId('view-settings-content')).toHaveLength(1));
+    expect(screen.getByTestId('options-new-field')).toBeInTheDocument();
   });
 });
 
 describe('objectstack#45521 — on a phone', () => {
+  let narrow: boolean;
+  const listeners = new Set<() => void>();
+  const resize = (to: boolean) => act(() => {
+    narrow = to;
+    listeners.forEach((heard) => heard());
+  });
+
   beforeEach(() => {
+    narrow = true;
+    listeners.clear();
     vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
-      matches: query === '(max-width: 639.98px)',
+      get matches() {
+        return narrow && query === '(max-width: 639.98px)';
+      },
       media: query,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
+      addEventListener: (_type: string, heard: () => void) => listeners.add(heard),
+      removeEventListener: (_type: string, heard: () => void) => listeners.delete(heard),
       addListener: vi.fn(),
       removeListener: vi.fn(),
     })));
+  });
+
+  it('turned narrow with the panel open from the "+", nothing of it is left: the settings start on their first level, and wide again nothing opens', async () => {
+    const user = userEvent.setup();
+    narrow = false;
+    await mount(creation(), { toolbarTrailing: () => <OpenSettings /> });
+    await user.click(screen.getByTestId('grid-add-column'));
+    await screen.findByTestId('options-new-field');
+    resize(true);
+    await waitFor(() => expect(screen.queryByTestId('grid-add-column')).toBeNull());
+    await user.click(screen.getByTestId('open-settings'));
+    expect(await screen.findByTestId('options-menu')).toBeInTheDocument();
+    resize(false);
+    await screen.findByTestId('grid-add-column');
+    expect(screen.queryByTestId('view-settings-content')).toBeNull();
   });
 
   it('there is neither the "+" nor the row in "Add column"', async () => {
