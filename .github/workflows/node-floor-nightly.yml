@@ -86,6 +86,33 @@ jobs:
           echo 'Items on this shard (a package name, or a package plus a k/n file-level slice):'
           cat "$RUNNER_TEMP/shard-packages.txt"
 
+      # Builds run here, before the suites, as ci.yml does: nothing is cached on
+      # this job, and a build or a `tsc` beside the tests takes the cores a case
+      # needs to stay inside its time limit (#46042). `PKG^...` is what `test`
+      # schedules, the package's dependencies without the package; a sliced
+      # package is added itself, because the CLI's tests need its own build. The
+      # next step replays all of it from the local Turbo cache.
+      # ⛔ An empty FILTERS must stop here: `turbo run build` with no filter
+      # builds the whole workspace.
+      - name: Build this shard's packages on Node 22
+        env:
+          NODE_OPTIONS: --report-on-signal --report-signal=SIGUSR2 --report-directory=${{ runner.temp }}/stall-reports
+        run: |
+          FILTERS=""
+          while read -r PKG SLICE; do
+            [ -n "$PKG" ] || continue
+            FILTERS="$FILTERS --filter=$PKG^..."
+            if [ -n "$SLICE" ]; then FILTERS="$FILTERS --filter=$PKG"; fi
+          done < "$RUNNER_TEMP/shard-packages.txt"
+          if [ -z "$FILTERS" ]; then
+            echo "::error::No packages on this shard: the whole workspace was selected, so an empty shard is a broken partition."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/stall-reports"
+          node scripts/run-with-stall-guard.mjs --log "$RUNNER_TEMP/node-floor-build.log" --stall-minutes 10 \
+            --report-dir "$RUNNER_TEMP/stall-reports" -- \
+            pnpm turbo run build $FILTERS --concurrency=4 --log-order=stream
+
       # The same leg loop as ci.yml's "Run this shard's tests": whole packages
       # first, then each file-level slice. A red leg does not stop the next one.
       - name: Run this shard's tests on Node 22
