@@ -13,6 +13,11 @@ import { ProtectionSchema } from '../shared/protection.zod';
 import { requiredOneOf } from '../shared/refinement-projection';
 import { checkAiChatNavParams, checkAppSingleAiChatEntry } from './ai-chat-nav-params.zod';
 import { checkAppNavGroupRenamedFrom } from './app-nav-group-renamed-from';
+import {
+  CONTEXT_SELECTOR_ID_DATA_RESERVED,
+  CONTEXT_SELECTOR_ID_NOT_DATA,
+  navItemRecordIdDataNeedsDataSource,
+} from './app-nav-record-id-data';
 import { appNavUrlRefusal } from './navigation-target';
 
 /*
@@ -584,9 +589,9 @@ const BaseNavItemSchema = z.object({
  *     console and is marked on that record's page and on no other. It is hidden
  *     while the read is pending, after it fails, and when the selected value is
  *     not an id (a non-empty string or a number); it never opens the list
- *     instead. On an entry that declares a `dataSource`, `{data}` is this
- *     value even where one of the app's context selectors has the id `data`;
- *     on an entry with none, it is that selector's value.
+ *     instead. An entry that writes `{data}` and declares no `dataSource` is
+ *     refused at parse (`app-nav-record-id-data.ts`), and no context selector
+ *     may have the id `data`, so `{data}` has this one meaning.
  * The first two mirror the variables already understood by the view-layer
  * filter resolver (see e.g. `sys_user.me` listView), so authors only
  * have to learn one vocabulary.
@@ -648,7 +653,7 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
    * refused live on `filters` and `runAction`.
    */
   recordId: z.string().optional().describe(
-    'Navigate directly to this record id instead of the list view. Supports template vars: {current_user_id}, {current_org_id}, and {data}, the value this entry\'s own `dataSource` selects (point its `path` at the id). The console hides a {data} entry while that read is pending, after it fails, and when it selects no id; it never opens the list instead. On an entry with a `dataSource`, {data} is that value even where a context selector has the id `data`; on an entry with none, it is the selector\'s value.',
+    'Navigate directly to this record id instead of the list view. Supports template vars: {current_user_id}, {current_org_id}, and {data}, the value this entry\'s own `dataSource` selects (point its `path` at the id). The console hides a {data} entry while that read is pending, after it fails, and when it selects no id; it never opens the list instead. An entry that writes {data} and declares no `dataSource` is refused at parse.',
   ).meta({ title: 'Record ID' }),
   /**
    * Open the record in view (default) or edit mode. Only meaningful
@@ -1342,6 +1347,8 @@ export const NavigationItemSchema: z.ZodType<NavigationItem, NavigationItemInput
     // discrimination works on all of them (asserted in app.test.ts).
   ] as unknown as readonly [z.ZodObject<z.ZodRawShape>, ...z.ZodObject<z.ZodRawShape>[]])
     .superRefine(navItemVisibleDataNeedsDataSource)
+    // The same omission in `recordId`: `{data}` with no `dataSource` to select it.
+    .superRefine(navItemRecordIdDataNeedsDataSource)
     // `componentRef: 'ai:chat'` entries: params judged by `AiChatNavParamsSchema`.
     .superRefine(checkAiChatNavParams) as unknown as z.ZodType<NavigationItem, NavigationItemInput>
 );
@@ -1671,9 +1678,12 @@ export const AppContextSelectorSchema = lazySchema(() => strictObject(
   /**
    * Identifier — also the template-variable name the selected value is
    * exposed under. Reference it in nav items as `{<id>}`
-   * (e.g. `id: 'active_package'` → `{active_package}`).
+   * (e.g. `id: 'active_package'` → `{active_package}`). `data` is refused:
+   * `{data}` is the value an entry's own `dataSource` selects.
    */
-  id: SnakeCaseIdentifierSchema.describe('Selector id; selected value is exposed as the nav template var {<id>}'),
+  id: SnakeCaseIdentifierSchema
+    .regex(CONTEXT_SELECTOR_ID_NOT_DATA, { message: CONTEXT_SELECTOR_ID_DATA_RESERVED })
+    .describe('Selector id; selected value is exposed as the nav template var {<id>}. `data` is refused: {data} is the value a navigation entry\'s own `dataSource` selects'),
 
   /** Display label for the dropdown. */
   label: I18nLabelSchema.describe('Dropdown label'),
