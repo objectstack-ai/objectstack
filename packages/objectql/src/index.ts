@@ -777,6 +777,7 @@ export type {
     HomeAmountRecomputeReport,
     HomeAmountRecomputeChange,
     HomeAmountRecomputeSkip,
+    HomeAmountRecomputeFollower,
     HomeAmountSkipReason,
     HomeAmountRecomputeOrganization,
     HomeAmountRecomputeFailure,

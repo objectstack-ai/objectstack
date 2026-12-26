@@ -64,6 +64,9 @@ import {
   recordCurrencyFollowedCodeError,
   recordCurrencyRecordRollupError,
   recordCurrencyUnfollowedRollupError,
+  homeAmountRateFromAmountError,
+  homeAmountRateFromLookupError,
+  homeAmountRateFromOf,
 } from './data/record-currency-path';
 import { AUDIT_FIELD_DEFS } from './data/injected-system-column-provenance';
 import { pageComponentSlotPositions } from './ui/component.zod';
@@ -5754,6 +5757,12 @@ function recordCurrencyPathOf(field: unknown): { via: string; code: string } | u
  * `dynamic` summary that names no child field or carries a `defaultCurrency`,
  * and a `count` (`refuseUnadmittedSummaryCurrency`).
  *
+ * (e) A `homeAmount.rateFrom` names, on the object its lookup references, a
+ * stored `record`-mode amount that declares its own `homeAmount`
+ * (`homeAmountRateFromAmountError`): any other field stores no rate to take
+ * over. The lookup is the object door's, and is judged here again for an
+ * extension, whose lookup may be its owner's.
+ *
  * Resolution is against the stack's own `objects`, merged with its
  * `objectExtensions` by name; an object this stack does not declare is not
  * judged, nor is a parent it knows only through an extension (whose owner's
@@ -5789,6 +5798,20 @@ function collectRecordCurrencyPathErrors(config: ObjectStackDefinition): string[
           });
           if (refusal !== undefined) errors.push(refusal);
         }
+      }
+
+      // (e) The amount whose stored rate a `homeAmount.rateFrom` takes over is on the object its lookup references.
+      const rateFrom = homeAmountRateFromOf(field);
+      if (rateFrom !== undefined) {
+        const pointer = { object: objectName, field: fieldName, ...rateFrom };
+        const lookup = hasOwnKey(fields, rateFrom.via) ? fields[rateFrom.via] : undefined;
+        const target = isRecord(lookup) && typeof lookup.reference === 'string' ? lookup.reference : undefined;
+        // A lookup this stack does not hold is the owner's or another extension's: the registry judges it.
+        const lookupError = lookup === undefined ? undefined : homeAmountRateFromLookupError(pointer, fields);
+        const targetFields = target === undefined || !declared.has(target) ? undefined : fieldsByObject.get(target);
+        const refusal = lookupError
+          ?? (target === undefined || targetFields === undefined ? undefined : homeAmountRateFromAmountError(pointer, fields, target, targetFields));
+        if (refusal !== undefined) errors.push(refusal);
       }
 
       // (b) A roll-up through that very master_detail says it is in the parent's currency.
