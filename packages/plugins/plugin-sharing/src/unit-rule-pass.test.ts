@@ -260,6 +260,20 @@ describe('a declared rule', () => {
     expect((await t.read('sys_sharing_rule_pass'))[0]!.owed).toBeTruthy();
   });
 
+  it('stays owed when its row was removed under the pass and the pass then fails', async () => {
+    await boot({ declared: [declaredRule()] });
+    await t.unit(1);
+    await t.deals(450);
+    const other = await t.boot();
+    t.one.atRecordLock('after', async () => {
+      t.one.atRuleLock(() => other.driver.deleteMany('sys_sharing_rule_pass', { object: 'sys_sharing_rule_pass', where: { rule: DECLARED } } as never));
+      t.one.atRecordLock('after', async () => { throw new Error('the process stops here'); });
+    });
+    await expect(t.evaluate(t.one, DECLARED)).rejects.toThrow('the process stops here');
+    expect((await t.rowsOf(DECLARED)).length).toBeLessThan(450);
+    expect((await t.read('sys_sharing_rule_pass')).map((row) => Boolean(row.owed))).toEqual([true]);
+  });
+
   it('a check of its recipients at start leaves its rows alone', async () => {
     await boot({ declared: [declaredRule()] });
     await t.unit(0);

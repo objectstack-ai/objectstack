@@ -113,7 +113,7 @@ export class UnitRuleRows {
   private orderingRow(rule: SharingRuleRow): UnitRulePassPort['ordering'] {
     return this.host.isDeclared(rule)
       // The start of a server that does not declare the rule removes this row (`declared-rule-backfill.ts`).
-      ? { object: SHARING_RULE_PASS_OBJECT, where: { rule: rule.id }, restore: () => this.host.passes().require(rule.id) }
+      ? { object: SHARING_RULE_PASS_OBJECT, where: { rule: rule.id }, restore: () => this.host.passes().require(rule.id, true) }
       : { object: RULE_TABLE, where: { id: rule.id } };
   }
 

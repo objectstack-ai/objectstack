@@ -255,11 +255,13 @@ export class RulePassProgress {
 
   /**
    * Make sure `rule` has a row, for a pass that is ordered by the lock on it
-   * (`unit-rule-rows.ts`). ⛔ Throws when it cannot: that pass must not run without it.
+   * (`unit-rule-rows.ts`). `owed` for a row put back under a running pass: that pass
+   * no longer holds it, so it could not say that it failed. The next boot runs the
+   * rule once more. ⛔ Throws when it cannot: that pass must not run without the row.
    */
-  async require(rule: string): Promise<void> {
+  async require(rule: string, owed = false): Promise<void> {
     if ((await this.read({ rule })).length > 0) return;
-    await this.add({ rule, owed: false, pass: randomUUID(), records_changed: 0 });
+    await this.add({ rule, owed, pass: randomUUID(), records_changed: 0 });
   }
 
   /**
