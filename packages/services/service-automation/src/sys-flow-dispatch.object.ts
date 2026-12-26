@@ -121,7 +121,7 @@ export const SysFlowDispatch = ObjectSchema.create({
       label: 'Outcome',
       required: false,
       description:
-        'What the dispatch turned into: succeeded (done, and a plain replay does not do it again) or failed (the run failed; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has rows of its own for each record. Empty means that no result is recorded: the run is still going, it was cut off, or an older version wrote the row. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.',
+        'What the dispatch turned into: succeeded (done, and a plain replay does not do it again) or failed (the run failed; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has rows of its own for each record. Empty means that no result is recorded: the run is still going, it was cut off, its result could not be written, or an older version wrote the row. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.',
       group: 'State',
     }),
 

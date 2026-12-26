@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import type { JobHandler, JobRunOutcome } from '@objectstack/spec/contracts';
-import { AutomationEngine, ObjectStoreFlowDispatchStore } from '@objectstack/service-automation';
+import { AutomationEngine, ObjectStoreFlowDispatchStore, type FlowDispatchStore } from '@objectstack/service-automation';
 import type { JobServiceSurface, ReplayGuard } from './schedule-trigger.js';
 import { TimeRelativeTrigger, type FlowDispatchClaimSurface, type TimeRelativeDataEngine } from './time-relative-trigger.js';
 import { withScheduledWorkOn } from './deployment-switch.test-support.js';
@@ -397,7 +397,7 @@ describe('a ledger that fails', () => {
         expect(await d.ranBy(() => p.replay())).toEqual(['b']);
         const { status, error } = d.lastRun();
         expect(status).toBe('degraded');
-        expect(error).toContain("could not be put on record: 'b'. A further replay may run it again");
+        expect(error).toContain("could not be put on record: 'b'. A further replay runs it again: a plain one if it had failed before");
 
         d.db.refuses.update = false;
         expect(await d.ranBy(() => p.replay()), 'the limit the note names').toEqual(['b']);
@@ -411,6 +411,51 @@ describe('a ledger that fails', () => {
         d.db.refuses.update = true;
         expect(await d.ranBy(p.sweep)).toEqual(['a', 'b', 'c']);
         expect(d.lastRun()).toMatchObject({ status: 'degraded', error: expect.stringContaining("'a', 'b', 'c'") });
+        d.db.refuses.update = false;
+        expect(await d.ranBy(() => p.replay()), 'they have no result: only force runs them, as the note says').toEqual([]);
+        expect(await d.ranBy(() => p.replay(true))).toEqual(['a', 'b', 'c']);
+    });
+
+    it('a repair whose result can be neither written nor read back is still named', async () => {
+        const d = deployment();
+        const p = await d.boot();
+        await p.sweep();
+        d.records.failing.clear();
+        let release!: () => void;
+        d.held.run = new Promise<void>((r) => { release = r; });
+        const replay = p.replay();
+        await flush();
+        d.db.refuses.update = true;
+        d.db.refuses.bulkRead = true;
+        release();
+        await replay;
+        expect(d.lastRun()).toMatchObject({ status: 'degraded', error: expect.stringContaining("could not be checked that the result is on record: 'b'") });
+    });
+
+    it('claims that cannot be read all through a sweep say nothing about what it ran', async () => {
+        const d = deployment({ packaged: true });
+        d.records.failing.clear();
+        const p = await d.boot();
+        d.db.refuses.bulkRead = true;
+        expect(await d.ranBy(p.sweep)).toEqual(['a', 'b', 'c']);
+        expect(d.lastRun()).toEqual({ trigger: 'schedule', status: 'success' });
+    });
+
+    it.each<[string, Partial<FlowDispatchStore>]>([
+        ['read', { settle: async () => {} }],
+        ['settle', { read: async (key) => ({ key, claimedAt: TODAY.toISOString(), outcome: null, settledAt: null }) }],
+    ])('a ledger that has no `%s`: every sweep is what it was before outcomes, and a replay repeats nothing', async (_missing, half) => {
+        const d = deployment();
+        d.records.failing.clear();
+        const p = await d.boot();
+        const claimed = new Set<string>();
+        p.engine.setFlowDispatchStore({ claim: async (key) => !claimed.has(key) && !!claimed.add(key), ...half });
+        expect(await d.ranBy(p.sweep)).toEqual(['a', 'b', 'c']);
+        expect(d.lastRun()).toEqual({ trigger: 'schedule', status: 'success' });
+        expect(await d.ranBy(p.sweep)).toEqual([]);
+        expect(d.lastRun()).toEqual({ trigger: 'schedule', status: 'success' });
+        expect(await d.ranBy(() => p.replay(true))).toEqual([]);
+        expect(d.lastRun()).toMatchObject({ status: 'degraded', error: expect.stringContaining('whether the ledger of these claims can be read') });
     });
 
     it('an automation service that keeps no outcomes: a replay is a plain sweep, as before', async () => {

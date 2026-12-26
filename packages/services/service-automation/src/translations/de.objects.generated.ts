@@ -347,7 +347,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Ergebnis",
-        help: "Was aus dem Start geworden ist. „Erfolgreich“: erledigt, eine einfache Wiederholung führt es nicht noch einmal aus. „Fehlgeschlagen“: Im Flow ist ein Fehler aufgetreten, eine Wiederholung führt ihn erneut aus. Schlägt ein späterer Lauf fehl, bleibt „Erfolgreich“ bestehen. Ein Flow, der vom Datum der Datensätze abhängt, hat eigene Zeilen für jeden Datensatz. Leer heißt, dass kein Ergebnis eingetragen ist: Der Lauf ist noch im Gang, er wurde abgebrochen, oder eine ältere Version hat die Zeile geschrieben. Eine einfache Wiederholung führt dann einen geplanten Flow erneut aus, einen Datensatz eines datumsabhängigen Flows aber nur, wenn man es erzwingt.",
+        help: "Was aus dem Start geworden ist. „Erfolgreich“: erledigt, eine einfache Wiederholung führt es nicht noch einmal aus. „Fehlgeschlagen“: Im Flow ist ein Fehler aufgetreten, eine Wiederholung führt ihn erneut aus. Schlägt ein späterer Lauf fehl, bleibt „Erfolgreich“ bestehen. Ein Flow, der vom Datum der Datensätze abhängt, hat eigene Zeilen für jeden Datensatz. Leer heißt, dass kein Ergebnis eingetragen ist: Der Lauf ist noch im Gang, er wurde abgebrochen, sein Ergebnis ließ sich nicht speichern, oder eine ältere Version hat die Zeile geschrieben. Eine einfache Wiederholung führt dann einen geplanten Flow erneut aus, einen Datensatz eines datumsabhängigen Flows aber nur, wenn man es erzwingt.",
         options: {
           succeeded: "Erfolgreich",
           failed: "Fehlgeschlagen"

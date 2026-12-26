@@ -608,7 +608,7 @@ export class AutomationEngine implements IAutomationService {
     readDispatch(key: string): Promise<FlowDispatchClaim | null> {
         return this.dispatch.readDispatch(key);
     }
-    /** Many claims, in one read where the ledger can; a key never claimed is left out, `null` is "cannot be read". */
+    /** Many claims, in one read where the ledger can; a key never claimed is left out, `null` is "no outcome can be read". */
     readDispatches(keys: readonly string[]): Promise<FlowDispatchClaim[] | null> {
         return this.dispatch.readDispatches(keys);
     }

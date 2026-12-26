@@ -121,6 +121,8 @@ export interface LeftBehind {
     readonly unread: string[];
     /** Run now and succeeded, but the claim does not say so. */
     readonly unrecorded: string[];
+    /** Run now and succeeded, but the claim could not be read again to see whether it says so. */
+    readonly unchecked: string[];
 }
 
 /** The most records a note names. */
@@ -135,7 +137,7 @@ function named(ids: readonly string[]): string {
  * The note an administrator reads on the job run, or `undefined` when nothing
  * was left behind. No screen replays a job, so it says who can.
  */
-export function leftBehindNote({ failed, unsettled, unread, unrecorded }: LeftBehind): string | undefined {
+export function leftBehindNote({ failed, unsettled, unread, unrecorded, unchecked }: LeftBehind): string | undefined {
     const parts: string[] = [];
     if (failed.length > 0) {
         const one = failed.length === 1;
@@ -159,14 +161,24 @@ export function leftBehindNote({ failed, unsettled, unread, unrecorded }: LeftBe
         parts.push(
             `${one ? '1 record was' : `${unread.length} records were`} started earlier today, but how ` +
                 `${one ? 'its run' : 'their runs'} ended could not be read, so nothing was ` +
-                `repeated: ${named(unread)}. Try again later.`,
+                `repeated: ${named(unread)}. Try again later; if it stays like this, ask a developer whether the ledger of ` +
+                `these claims can be read.`,
         );
     }
+    // A repaired record still reads as failed; one that ran for the first time has no result.
+    const again = (it: string) => `further replay runs ${it} again: a plain one if ${it} had failed before, otherwise only one with force.`;
     if (unrecorded.length > 0) {
         const one = unrecorded.length === 1;
         parts.push(
             `${one ? '1 record was' : `${unrecorded.length} records were`} run now without a failure, but the result ` +
-                `could not be put on record: ${named(unrecorded)}. A further replay may run ${one ? 'it' : 'them'} again.`,
+                `could not be put on record: ${named(unrecorded)}. A ${again(one ? 'it' : 'them')}`,
+        );
+    }
+    if (unchecked.length > 0) {
+        const one = unchecked.length === 1;
+        parts.push(
+            `${one ? '1 record was' : `${unchecked.length} records were`} run now without a failure, but it could not be ` +
+                `checked that the result is on record: ${named(unchecked)}. If it is not, a ${again(one ? 'it' : 'them')}`,
         );
     }
     return parts.length > 0 ? parts.join(' ') : undefined;

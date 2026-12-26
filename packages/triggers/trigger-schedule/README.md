@@ -220,8 +220,8 @@ to five of them. It leaves the job's count of failures in a row as it was. A
 replay that found nothing to run is `degraded` too, and says so.
 
 - A claim has no result while its run is still going, when the process stopped
-  during the run, or when it was written by a version that recorded no results
-  for these flows. Its record may be running on another server or have been
+  during the run, when the database did not take the result, or when it was
+  written by a version that recorded no results for these flows. Its record may be running on another server or have been
   handled already. Look first, and use `force` only while no sweep of the job is
   running: it runs the record once more.
 - `replay()` needs a job service that announces it to the trigger
@@ -234,7 +234,8 @@ replay that found nothing to run is `degraded` too, and says so.
   record.
 - When the database does not take the result of a repaired record, the record
   still counts as failed, and a further replay runs it again. The job run is then
-  `degraded` and names it.
+  `degraded` and names it. After a first run the record has no result instead,
+  and only `force` runs it again.
 - The claims are rows of `sys_flow_dispatch`, kept for 30 days: the row's id
   names the flow, the day and the record. The flow's own run history keeps its
   newest 100 runs, which a large sweep can fill in one go.

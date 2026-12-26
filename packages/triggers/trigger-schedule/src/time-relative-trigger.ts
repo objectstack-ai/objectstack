@@ -797,7 +797,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
         let failed = 0;
         let firstFailure = '';
         let deduped = 0;
-        const left: LeftBehind = { failed: [], unsettled: [], unread: [], unrecorded: [] };
+        const left: LeftBehind = { failed: [], unsettled: [], unread: [], unrecorded: [], unchecked: [] };
         const delivered: Array<RecordKeys & { recordName: string }> = [];
         const ended = await this.claims.read(
             flowName,
@@ -937,10 +937,13 @@ export class TimeRelativeTrigger implements FlowTrigger {
                 `: ${matched.length} matched, ${launched} launched, ${deduped} already dispatched, ${failed} failed`,
         );
         // What was run must also be on record: the ledger answers a write that
-        // failed with a warning, and the record then reads as not delivered.
-        if (delivered.length > 0 && this.claims.keepsOutcomes()) {
+        // failed with a warning, and the record then reads as not delivered. A
+        // ledger whose claims could not be read before the runs either may be one
+        // that never gives them: nothing was repeated, and nothing is said.
+        if (delivered.length > 0 && ended && this.claims.keepsOutcomes()) {
             const kept = await this.claims.read(flowName, delivered);
-            left.unrecorded.push(...delivered.filter((d) => kept?.get(d.claimKey) !== 'succeeded').map((d) => d.recordName));
+            const unproven = delivered.filter((d) => kept?.get(d.claimKey) !== 'succeeded').map((d) => d.recordName);
+            (kept ? left.unrecorded : left.unchecked).push(...unproven);
         }
         const note = leftBehindNote(left);
         if (failed > 0) {

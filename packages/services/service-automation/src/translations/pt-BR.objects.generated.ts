@@ -347,7 +347,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Resultado",
-        help: "No que deu o início. “Concluído”: está feito, e uma repetição normal não o faz de novo. “Falhou”: houve um erro no fluxo, e uma repetição o executa de novo. Uma falha posterior não altera “Concluído”. Um fluxo que depende da data dos registros tem linhas próprias para cada registro. Vazio significa que não há resultado anotado: a execução ainda está em andamento, foi interrompida, ou a linha foi escrita por uma versão anterior. Nesse caso, uma repetição normal executa de novo um fluxo agendado, mas um registro de um fluxo por data só se for forçada.",
+        help: "No que deu o início. “Concluído”: está feito, e uma repetição normal não o faz de novo. “Falhou”: houve um erro no fluxo, e uma repetição o executa de novo. Uma falha posterior não altera “Concluído”. Um fluxo que depende da data dos registros tem linhas próprias para cada registro. Vazio significa que não há resultado anotado: a execução ainda está em andamento, foi interrompida, o resultado não pôde ser salvo, ou a linha foi escrita por uma versão anterior. Nesse caso, uma repetição normal executa de novo um fluxo agendado, mas um registro de um fluxo por data só se for forçada.",
         options: {
           succeeded: "Concluído",
           failed: "Falhou"
