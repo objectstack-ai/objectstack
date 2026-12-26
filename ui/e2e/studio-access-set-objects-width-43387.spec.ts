@@ -13,7 +13,8 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * the Fields column's summary ("All visible", "2 fields restricted") shows in
  * full in the box a 1280, 1440 or 1920 px window leaves the table. And for
  * objectstack#45984: in the box a 390 px phone leaves it, the object names stay
- * in view at every sideways position and keep no control out of reach.
+ * in view at every sideways position and keep no control out of reach. And for
+ * objectstack#46020: there the field names of an object's open field list do too.
  *
  * ## The defect
  *
@@ -43,6 +44,7 @@ const REPO_ROOT = uiRoot();
 const source = (rel: string) => path.join(REPO_ROOT, rel);
 
 const TABS = source('packages/app-shell/src/views/setup/permission-sets/PermissionSetEditorTabs.tsx');
+const STUDIO_TOOLS = source('packages/app-shell/src/views/studio-design/access/StudioAccessObjectTools.tsx');
 const THEME_CSS = source('packages/components/src/index.css');
 
 interface Case {
@@ -50,6 +52,8 @@ interface Case {
   dir: 'ltr' | 'rtl';
   /** The table's room: the frame's width, the page having no menu here. */
   width: number;
+  /** With what Studio's page adds to the tab; absent: as Setup mounts it. */
+  studio?: boolean;
 }
 
 const ENTRY = '\0access-set-objects:entry';
@@ -111,24 +115,28 @@ function entry(): Plugin {
 import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ObjectPermissionsTab } from ${JSON.stringify(TABS)};
+import { STUDIO_OBJECT_TOOLS } from ${JSON.stringify(STUDIO_TOOLS)};
 
 const h = React.createElement;
+const zh = window.__case.locale === 'zh-CN';
 const crud = { allowRead: true, allowCreate: true, allowEdit: true };
 window.__objects = [
   { name: 'fieldops_site_visit', label: 'Site Visit', fields: { a: { label: 'A' }, b: { label: 'B' } } },
-  { name: 'fieldops_work_order', label: 'Work Order', fields: { a: { label: 'A' }, b: { label: 'B' } } },
+  { name: 'fieldops_work_order', label: 'Work Order', fields: { a: { label: zh ? '剩余预算' : 'Scheduled start' }, b: { label: zh ? '客户签字' : 'Customer signature' } } },
 ];
 const definition = {
   name: 'fieldops_technician',
   objects: { fieldops_site_visit: crud, fieldops_work_order: crud },
   fields: {
     'fieldops_work_order.a': { readable: false, editable: false },
-    'fieldops_work_order.b': { readable: true, editable: false },
+    'fieldops_work_order.b': { readable: true, editable: false, when: 'record.status == "completed"' },
   },
 };
+// The row's note and the condition's editor are the page's own.
+const tools = window.__case.studio ? { ...STUDIO_OBJECT_TOOLS, rowNote: () => null, conditionEditor: () => null } : undefined;
 createRoot(document.getElementById('root')).render(
   h('div', { id: 'frame', className: 'bg-background', style: { width: window.__case.width + 'px' } },
-    h(ObjectPermissionsTab, { definition, onChange: () => {} })),
+    h(ObjectPermissionsTab, { definition, tools, onChange: () => {} })),
 );
 `;
   return {
@@ -198,11 +206,16 @@ async function mount(page: Page, c: Case): Promise<void> {
   }, c);
   await page.addScriptTag({ content: bundle, type: 'module' });
   await page.getByTestId('permission-set-fields-toggle').first().waitFor({ state: 'attached', timeout: 30_000 });
+  await style(page);
+  await page.evaluate(() => document.fonts?.ready);
+}
+
+/** Compiles the theme for the classes now on the page; again after an action that draws new ones. */
+async function style(page: Page): Promise<void> {
   const classes = await page.evaluate(() => [
     ...new Set([...document.querySelectorAll('[class]')].flatMap((el) => (el.getAttribute('class') ?? '').split(/\s+/)).filter(Boolean)),
   ]);
   await page.addStyleTag({ content: await tailwindFor(classes) });
-  await page.evaluate(() => document.fonts?.ready);
 }
 
 interface Reading {
@@ -384,5 +397,132 @@ test.describe('on a phone the object names stay in view while the Objects table 
       'rgba(0, 0, 0, 0)',
       'none',
     ]);
+  });
+});
+
+/** What stands at one position of an open field list: field names out of view or covered, and the controls a tap would reach. */
+interface ListPosition {
+  at: string;
+  hidden: string[];
+  reached: string[];
+}
+
+/** Scrolls the table's box, then the open field list's own box, from start to end, and reads every position. */
+async function sweepFieldList(page: Page): Promise<{ controls: string[]; table: ListPosition[]; list: ListPosition[]; edge: string[]; lines: Record<string, number> }> {
+  return page.evaluate(async () => {
+    const box = document.querySelector<HTMLElement>('[data-testid="permission-set-objects-scroll"]')!;
+    const own = document.querySelector<HTMLElement>('[data-testid="permission-set-fields-scroll"]')!;
+    const names = [...own.querySelectorAll<HTMLElement>('tr')].map((row) => row.firstElementChild as HTMLElement);
+    const controls = [...document.querySelectorAll<HTMLElement>('[data-testid="permission-set-field-rows"] button')];
+    const sign = document.documentElement.dir === 'rtl' ? -1 : 1;
+    const uncovered = (el: HTMLElement, r: DOMRect) => {
+      const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+      return !!hit && (el === hit || el.contains(hit));
+    };
+    const edge: string[] = [];
+    const read = (at: string): ListPosition => {
+      const pane = box.getBoundingClientRect();
+      const inPane = (r: DOMRect) => r.left >= pane.left - 1 && r.right <= pane.right + 1;
+      return {
+        at,
+        hidden: names.flatMap((cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          const r = range.getBoundingClientRect();
+          return inPane(r) && uncovered(cell, r) ? [] : [cell.textContent ?? ''];
+        }),
+        reached: controls.flatMap((el, i) => (uncovered(el, el.getBoundingClientRect()) ? [`${i} ${el.getAttribute('aria-label') ?? el.textContent}`] : [])),
+      };
+    };
+    const walk = async (scroller: HTMLElement, what: string, each?: () => void): Promise<ListPosition[]> => {
+      const out: ListPosition[] = [];
+      const end = scroller.scrollWidth - scroller.clientWidth;
+      for (let left = 0; ; left = Math.min(left + scroller.clientWidth / 4, end)) {
+        scroller.scrollLeft = sign * left;
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        out.push(read(`${what} at ${Math.round(left)}`));
+        each?.();
+        if (left >= end) return out;
+      }
+    };
+    // How many lines each heading and field name takes.
+    const lines = Object.fromEntries(
+      [...own.querySelectorAll('thead th, [data-field] > td:first-child')].flatMap((cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+        return rects.length === 0 ? [] : [[cell.textContent ?? '', new Set(rects.map((r) => Math.round(r.bottom))).size]];
+      }),
+    );
+    const table = await walk(box, 'table');
+    const list = await walk(own, 'list', () => edge.push(getComputedStyle(names[1], '::after').display));
+    return { controls: controls.map((el, i) => `${i} ${el.getAttribute('aria-label') ?? el.textContent}`), table, list, edge, lines };
+  });
+}
+
+test.describe("on a phone an open field list's names stay in view while the table scrolls (objectstack#46020)", () => {
+  test.setTimeout(120_000);
+
+  for (const studio of [false, true]) {
+    for (const { name, locale, dir } of [
+      { name: 'English', locale: 'en-US', dir: 'ltr' },
+      { name: 'Chinese', locale: 'zh-CN', dir: 'ltr' },
+      { name: 'Arabic', locale: 'en-US', dir: 'rtl' },
+    ] as const) {
+      test(`${studio ? 'Studio' : 'Setup'}, ${name}`, async ({ page }) => {
+        await mount(page, { locale, dir, width: PHONE, studio });
+        await page.getByTestId('permission-set-fields-toggle').last().click();
+        await style(page);
+        const { controls, table, list, edge, lines } = await sweepFieldList(page);
+        expect(table.length, 'the table does not scroll sideways: nothing is measured').toBeGreaterThan(3);
+        for (const p of [...table, ...list]) expect(p.hidden, p.at).toEqual([]);
+        // Chinese wraps after any character: a short name, or a heading, is not stood on its end.
+        if (locale === 'zh-CN') {
+          expect(Object.keys(lines)).toEqual(expect.arrayContaining(['剩余预算', '客户签字']));
+          expect(Object.entries(lines).filter(([, n]) => n > 1)).toEqual([]);
+        }
+        // Every box, condition and button of the list can be tapped at one position or another.
+        expect(controls.length).toBeGreaterThan(4);
+        expect([...new Set(list.flatMap((p) => p.reached))].sort()).toEqual([...controls].sort());
+        // Studio's condition column makes the list wider than the phone: it scrolls in its own box.
+        if (studio) expect(list.length, 'the list does not scroll in its own box').toBeGreaterThan(1);
+        expect(edge).toEqual(list.map((_, i) => (i === 0 ? 'none' : 'block')));
+      });
+    }
+  }
+
+  test('a bar the page draws over the table, as its save bar is, covers the pinned names', async ({ page }) => {
+    await mount(page, { locale: 'en-US', dir: 'ltr', width: PHONE });
+    await page.getByTestId('permission-set-fields-toggle').last().click();
+    await style(page);
+    const over = await page.evaluate(() => {
+      const names = [...document.querySelectorAll('[data-testid="permission-set-object-row"] > td:first-child, [data-field] > td:first-child')];
+      const at = () =>
+        names.map((el) => {
+          const r = el.getBoundingClientRect();
+          return document.elementFromPoint(r.left + 20, (r.top + r.bottom) / 2);
+        });
+      const seen = at().every((hit, i) => !!hit && names[i].contains(hit));
+      const bar = document.createElement('div');
+      bar.style.cssText = 'position:sticky;bottom:0;height:800px;margin-top:-800px';
+      document.getElementById('root')!.append(bar);
+      return { names: names.length, seen, covered: at().every((hit) => hit === bar) };
+    });
+    expect(over).toEqual({ names: 4, seen: true, covered: true });
+  });
+
+  test('CONTROL: in a table that fits, an open list keeps its place and has no scrolling box of its own', async ({ page }) => {
+    for (const studio of [false, true]) {
+      await mount(page, { locale: 'en-US', dir: 'ltr', width: FRAMES[1440], studio });
+      await page.getByTestId('permission-set-fields-toggle').last().click();
+      await style(page);
+      expect(
+        await page.getByTestId('permission-set-field-rows').evaluate((el) => {
+          const own = el.querySelector('[data-testid="permission-set-fields-scroll"]')!;
+          const cell = el.parentElement!.getBoundingClientRect();
+          return { inset: Math.round(el.getBoundingClientRect().left - cell.left), overflow: getComputedStyle(own).overflowX };
+        }),
+      ).toEqual({ inset: 16, overflow: 'visible' });
+    }
   });
 });
