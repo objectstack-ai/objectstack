@@ -118,10 +118,11 @@ import { ObjectPermissionsTab } from ${JSON.stringify(TABS)};
 import { STUDIO_OBJECT_TOOLS } from ${JSON.stringify(STUDIO_TOOLS)};
 
 const h = React.createElement;
+const zh = window.__case.locale === 'zh-CN';
 const crud = { allowRead: true, allowCreate: true, allowEdit: true };
 window.__objects = [
   { name: 'fieldops_site_visit', label: 'Site Visit', fields: { a: { label: 'A' }, b: { label: 'B' } } },
-  { name: 'fieldops_work_order', label: 'Work Order', fields: { a: { label: 'Scheduled start' }, b: { label: 'Customer signature' } } },
+  { name: 'fieldops_work_order', label: 'Work Order', fields: { a: { label: zh ? '剩余预算' : 'Scheduled start' }, b: { label: zh ? '客户签字' : 'Customer signature' } } },
 ];
 const definition = {
   name: 'fieldops_technician',
@@ -407,7 +408,7 @@ interface ListPosition {
 }
 
 /** Scrolls the table's box, then the open field list's own box, from start to end, and reads every position. */
-async function sweepFieldList(page: Page): Promise<{ controls: string[]; table: ListPosition[]; list: ListPosition[]; edge: string[] }> {
+async function sweepFieldList(page: Page): Promise<{ controls: string[]; table: ListPosition[]; list: ListPosition[]; edge: string[]; lines: Record<string, number> }> {
   return page.evaluate(async () => {
     const box = document.querySelector<HTMLElement>('[data-testid="permission-set-objects-scroll"]')!;
     const own = document.querySelector<HTMLElement>('[data-testid="permission-set-fields-scroll"]')!;
@@ -444,9 +445,18 @@ async function sweepFieldList(page: Page): Promise<{ controls: string[]; table: 
         if (left >= end) return out;
       }
     };
+    // How many lines each heading and field name takes.
+    const lines = Object.fromEntries(
+      [...own.querySelectorAll('thead th, [data-field] > td:first-child')].flatMap((cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+        return rects.length === 0 ? [] : [[cell.textContent ?? '', new Set(rects.map((r) => Math.round(r.bottom))).size]];
+      }),
+    );
     const table = await walk(box, 'table');
     const list = await walk(own, 'list', () => edge.push(getComputedStyle(names[1], '::after').display));
-    return { controls: controls.map((el, i) => `${i} ${el.getAttribute('aria-label') ?? el.textContent}`), table, list, edge };
+    return { controls: controls.map((el, i) => `${i} ${el.getAttribute('aria-label') ?? el.textContent}`), table, list, edge, lines };
   });
 }
 
@@ -463,9 +473,14 @@ test.describe("on a phone an open field list's names stay in view while the tabl
         await mount(page, { locale, dir, width: PHONE, studio });
         await page.getByTestId('permission-set-fields-toggle').last().click();
         await style(page);
-        const { controls, table, list, edge } = await sweepFieldList(page);
+        const { controls, table, list, edge, lines } = await sweepFieldList(page);
         expect(table.length, 'the table does not scroll sideways: nothing is measured').toBeGreaterThan(3);
         for (const p of [...table, ...list]) expect(p.hidden, p.at).toEqual([]);
+        // Chinese wraps after any character: a short name, or a heading, is not stood on its end.
+        if (locale === 'zh-CN') {
+          expect(Object.keys(lines)).toEqual(expect.arrayContaining(['剩余预算', '客户签字']));
+          expect(Object.entries(lines).filter(([, n]) => n > 1)).toEqual([]);
+        }
         // Every box, condition and button of the list can be tapped at one position or another.
         expect(controls.length).toBeGreaterThan(4);
         expect([...new Set(list.flatMap((p) => p.reached))].sort()).toEqual([...controls].sort());

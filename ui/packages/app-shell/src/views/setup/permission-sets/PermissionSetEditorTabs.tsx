@@ -147,6 +147,12 @@ const PINNED_FIELD_NAME =
   'sticky start-0 z-[1] @max-4xl:pe-2 group-data-[scrolled-x=true]/fields:bg-background after:pointer-events-none after:absolute after:inset-y-0 after:end-0 after:hidden after:w-px after:bg-border group-data-[scrolled-x=true]/fields:after:block';
 const PINNED_FIELD_NAME_HOVER =
   'group-data-[scrolled-x=true]/fields:group-hover/row:bg-gradient-to-r group-hover/row:from-muted/50 group-hover/row:to-muted/50';
+/**
+ * A list that scrolls draws each column at its narrowest, and Chinese wraps
+ * after any character: without this a field's name stands one character to a
+ * line. Only with the row conditions; Setup's list fits a phone as it is.
+ */
+const FIELD_NAME_ROOM = '@max-4xl:min-w-24';
 
 /** The fields of one object, by name. */
 function useObjectFields(object: string): Array<{ name: string; label: string; hiddenSystem: boolean }> {
@@ -273,8 +279,8 @@ function FieldRows({
       >
         <table className={cn('w-full text-xs', tools ? 'max-w-3xl' : 'max-w-lg')}>
           <thead>
-            <tr className="text-muted-foreground">
-              <th className={cn(PINNED_FIELD_NAME, PINNED_FIELD_NAME_HOVER, 'py-1 text-start font-normal')}>{c('obj.field')}</th>
+            <tr className="break-keep text-muted-foreground">
+              <th className={cn(PINNED_FIELD_NAME, PINNED_FIELD_NAME_HOVER, tools && FIELD_NAME_ROOM, 'py-1 text-start font-normal')}>{c('obj.field')}</th>
               <th className="py-1 font-normal @max-4xl:px-1">{c('obj.fieldReadable')}</th>
               <th className="py-1 font-normal @max-4xl:px-1">{c('obj.fieldEditable')}</th>
               {tools && <tools.ConditionHead />}
