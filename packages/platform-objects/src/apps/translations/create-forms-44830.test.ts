@@ -113,7 +113,7 @@ describe.each(TYPES)('objectstack#44830: the %s form reads in the reader’s lan
  * The types whose nested settings Studio drew from the schema's text until
  * #45707 (`view` follows). Every leaf is read, the older ones included.
  */
-const SETTINGS_TYPES = ['agent', 'app', 'dashboard', 'flow', 'hook', 'object', 'page', 'report'] as const;
+const SETTINGS_TYPES = ['agent', 'app', 'dashboard', 'flow', 'hook', 'object', 'page', 'report', 'view'] as const;
 
 /**
  * The languages that share words with English. A one-word label may be the same

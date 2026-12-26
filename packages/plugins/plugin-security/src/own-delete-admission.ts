@@ -55,12 +55,13 @@
  * The admission is one field of the operation (`ownDeleteAdmission`), which the
  * middleware alone sets. The engine reads it to judge the record's own lines
  * with it before the first row goes, to delete the row only while it still has
- * that owner, and to refuse where the recycle bin would not keep the record.
+ * that owner, and to refuse where the recycle bin would not keep the record or
+ * the driver cannot delete by a condition.
  */
 
 import { isOwnerAnchorUnprovable, RECYCLE_BIN_OBJECT } from '@objectstack/spec/data';
 import type { PermissionSet } from '@objectstack/spec/security';
-import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
+import { hasPlatformObjectPrefix, StorageNameMapping } from '@objectstack/spec/system';
 import { OWNER_FIELD } from './owner-anchor-stamp.js';
 import type { PermissionEvaluator } from './permission-evaluator.js';
 
@@ -86,13 +87,22 @@ export interface OwnDeleteKeyInput {
 
 /**
  * {@link OwnDeleteKeyInput.deletesByCondition}, read off the driver the engine
- * holds for the object. An engine that names no driver is not judged here: it
- * refuses such a delete itself, before it removes a row.
+ * holds for the object, asked for by the name the engine's own delete routes
+ * by: the object's storage name. A `datasourceMapping` rule may match one
+ * spelling of a legacy `namespace__name` and not the other.
+ *
+ * An engine without `getDriverForObject` is not judged here: it refuses such a
+ * delete itself, before it removes a row. One that has it and names no driver
+ * for the object has no store that deletes by a condition.
  */
 export function deletesByConditionOf(ql: unknown): (object: string) => boolean {
-  const engine = ql as { getDriverForObject?(object: string): { deleteMany?: unknown } | undefined } | undefined;
-  return (object) => typeof engine?.getDriverForObject !== 'function'
-    || typeof engine.getDriverForObject(object)?.deleteMany === 'function';
+  const engine = ql as { getDriverForObject?(object: string): { deleteMany?: unknown } | undefined; getSchema?(object: string): { name?: unknown } | undefined } | undefined;
+  return (object) => {
+    if (typeof engine?.getDriverForObject !== 'function') return true;
+    const registered = typeof engine.getSchema === 'function' ? engine.getSchema(object)?.name : undefined;
+    const routed = StorageNameMapping.resolveTableName({ name: typeof registered === 'string' ? registered : object });
+    return typeof engine.getDriverForObject(routed)?.deleteMany === 'function';
+  };
 }
 
 /** What {@link ownDeleteQuestionOf} reads, all of it already resolved by the middleware. */
