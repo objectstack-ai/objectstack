@@ -179,7 +179,7 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **updated** | `integer` | ✅ | Rows that updated an existing record |
 | **skipped** | `integer` | ✅ | Rows skipped |
 | **errors** | `integer` | ✅ | Rows that failed |
-| **documents** | `{ total: integer; created: integer; updated: integer; skipped: integer; … }` | optional | What became of the documents. Only on an import whose mapping declares `children`; on a job, once its import ran to its end, or was cancelled while it ran; one that broke off with an error, or was cancelled before it began, has neither |
+| **documents** | `{ total: integer; created: integer; updated: integer; skipped: integer; … }` | optional | What became of the documents. Only on an import whose mapping declares `children`; on a job, once its import ran to its end, or was cancelled while it ran; one that broke off with an error, or was cancelled before it began, has neither, unless its own server ended it because it could no longer store the progress |
 | **lines** | `{ created: integer; deleted: integer }` | optional | What became of their lines. There whenever `documents` is |
 | **percentComplete** | `number` | ✅ | processed / total as a percentage |
 | **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back: undo log captured, terminal state, no undo running, and rows left that an undo can revert. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then. |
@@ -242,7 +242,7 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **updated** | `integer` | ✅ | Rows that updated an existing record |
 | **skipped** | `integer` | ✅ | Rows skipped |
 | **errors** | `integer` | ✅ | Rows that failed |
-| **documents** | `{ total: integer; created: integer; updated: integer; skipped: integer; … }` | optional | What became of the documents. Only on an import whose mapping declares `children`; on a job, once its import ran to its end, or was cancelled while it ran; one that broke off with an error, or was cancelled before it began, has neither |
+| **documents** | `{ total: integer; created: integer; updated: integer; skipped: integer; … }` | optional | What became of the documents. Only on an import whose mapping declares `children`; on a job, once its import ran to its end, or was cancelled while it ran; one that broke off with an error, or was cancelled before it began, has neither, unless its own server ended it because it could no longer store the progress |
 | **lines** | `{ created: integer; deleted: integer }` | optional | What became of their lines. There whenever `documents` is |
 | **percentComplete** | `number` | ✅ | processed / total as a percentage |
 | **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back: undo log captured, terminal state, no undo running, and rows left that an undo can revert. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then. |
@@ -428,7 +428,7 @@ Type: `{ sourceField: string; targetField: string; targetLabel?: string; transfo
 | **created** | `integer` | ✅ | Rows that created a new record |
 | **updated** | `integer` | ✅ | Rows that updated an existing record |
 | **skipped** | `integer` | ✅ | Rows skipped (no match in update mode, etc.) |
-| **documents** | `{ total: integer; created: integer; updated: integer; skipped: integer; … }` | optional | What became of the documents. Only on an import whose mapping declares `children`; on a job, once its import ran to its end, or was cancelled while it ran; one that broke off with an error, or was cancelled before it began, has neither |
+| **documents** | `{ total: integer; created: integer; updated: integer; skipped: integer; … }` | optional | What became of the documents. Only on an import whose mapping declares `children`; on a job, once its import ran to its end, or was cancelled while it ran; one that broke off with an error, or was cancelled before it began, has neither, unless its own server ended it because it could no longer store the progress |
 | **lines** | `{ created: integer; deleted: integer }` | optional | What became of their lines. There whenever `documents` is |
 | **results** | `{ row: integer; ok: boolean; action: Enum<'created' \| 'updated' \| 'skipped' \| 'failed'>; id?: string; … }[]` | ✅ | Per-row outcomes |
 
