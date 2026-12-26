@@ -564,6 +564,20 @@ function declinedStrangerRow(
     return host.declinesStoredRow(type, name, { type, package_id: bound, metadata: data } as never);
 }
 
+/**
+ * [#44158] The sealed type (ADR-0131 D6) ADR-0150 does not address by
+ * `(package, name)` whose stored row the hydrator still laid in the bare slot
+ * of a name another package ships ({@link declinedStrangerRow}). A closed
+ * list. `doc` is kept out by the envelope it would borrow
+ * ({@link declinesBorrowedEnvelope}), `view` by its own rule (#22057), and a
+ * `translation` is not sealed, so its stored rows are edits the reads serve.
+ * ⛔ Never `position` or `capability`: the cold boot refuses such a row
+ * (ADR-0048 N.3, `findEnvironmentHeldSecurityCatalogNames` in
+ * `@objectstack/objectql`) by finding it in the registry, so a row kept out
+ * here would let that boot start.
+ */
+const STRANGER_ROW_DECLINED_TYPES: ReadonlySet<string> = new Set(['form']);
+
 export class ProtocolRegistryHydrationFacet {
     /**
      * Mirror an object-type overlay write into the in-memory engine
@@ -1107,7 +1121,12 @@ export class ProtocolRegistryHydrationFacet {
         const rowShippers = scoped && boundPackageOf(options.packageId) !== undefined
             ? shippingPackageIds(host.shippedArtifactsOf(type, rowName))
             : undefined;
-        if (scoped && declinedStrangerRow(host, type, rowName, options.packageId, data, rowShippers)) {
+        // [#44158] …and so is such a row of a `form`
+        // ({@link STRANGER_ROW_DECLINED_TYPES}).
+        // Registered, it wore the shipper's envelope in the shipper's slot, so
+        // every read of the shipper's item answered another package's body,
+        // the row of a disabled package included.
+        if ((scoped || STRANGER_ROW_DECLINED_TYPES.has(canonicalType)) && declinedStrangerRow(host, type, rowName, options.packageId, data, rowShippers)) {
             const strayPackage = boundPackageOf(options.packageId)!;
             const slotted = typeof registry.getPackageScopedItem === 'function'
                 ? registry.getPackageScopedItem(canonicalType, rowName, strayPackage, bundleMemberOf(type, data))

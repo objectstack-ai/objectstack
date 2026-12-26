@@ -270,6 +270,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a sharing rule an organization saves at run time',
   },
+  '19:stored-row-in-a-form-shippers-slot': {
+    class: 'deployment',
+    why: 'which installed packages ship a name and which rows a deployment stores bound to which package',
+  },
   '19:stored-row-of-an-unrelated-package-is-its-own-item': {
     class: 'deployment',
     why: 'which installed packages ship a name and which rows a deployment stores bound to which package',
