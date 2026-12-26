@@ -5,7 +5,7 @@
  * `scripts/docs-channel.mjs` all read it.
  */
 
-/** `main` for the next docs, the tag of the release for the released ones. */
+/** The tag of the release for the released docs, `main` for a build of `main`. */
 export const sourceRef = (channel, release) => (channel === 'released' ? `@objectstack/spec@${release}` : 'main');
 
 /**

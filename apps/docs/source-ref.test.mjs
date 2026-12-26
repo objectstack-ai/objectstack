@@ -3,7 +3,7 @@ import { test } from 'vitest';
 import { REPO_BLOB_BASE, REPO_TREE_BASE } from './reference-redirects.mjs';
 import { onSourceRef, sourceRef } from './source-ref.mjs';
 
-test('the released docs link to the reference pages of their release, the next docs to those of main', () => {
+test('the released docs link to the reference pages of their release, a build of main to those of main', () => {
   const page = `[a](${REPO_BLOB_BASE}/api/batch.md#b) and [c](${REPO_TREE_BASE}/system)`;
   const released = onSourceRef(page, sourceRef('released', '19.0.1'));
   assert.equal(released.split('/@objectstack/spec@19.0.1/packages/spec/docs/references').length, 3);

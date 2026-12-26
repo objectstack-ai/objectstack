@@ -2,47 +2,35 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The decisions of `.github/workflows/docs-deploy.yml`: what a channel is built
- * from, which address the result goes to, and what the build is told about the
- * other channel. The workflow holds no such rule itself. Nothing here deploys.
+ * The decisions of `.github/workflows/docs-deploy.yml`: which release the docs
+ * site is built from, and whether the tree to build is that release. The workflow
+ * holds no such rule itself. Nothing here deploys.
  *
- *   node scripts/docs-channel.mjs plan   --channel released|next --other-file FILE
+ *   node scripts/docs-channel.mjs plan
  *   node scripts/docs-channel.mjs tree   --release X.Y.Z
  *   node scripts/docs-channel.mjs verify --release X.Y.Z
- *   node scripts/docs-channel.mjs other  --channel released|next --other-file FILE
- *   node scripts/docs-channel.mjs live   --channel released|next --origin URL
+ *   node scripts/docs-channel.mjs live
  *
  * - `plan` is what the workflow runs before anything is built. It exits 1 with
  *   the reason, so the job is red and the live site stays as it was, or prints
- *   the answers and writes them to `$GITHUB_OUTPUT`. It never falls back to
- *   `main` for the released site.
- * - `tree` turns a checkout of `main` into the source of the released docs: the
- *   text of the release and the site code of `main`. It replaces files.
+ *   the release and writes it to `$GITHUB_OUTPUT`. It never falls back to `main`.
+ * - `tree` turns a checkout of `main` into the source of the site: the text of
+ *   the release and the site code of `main`. It replaces files.
  * - `verify` asks of that tree, once it is installed, whether it is the release.
- * - `other` only writes FILE, for a local build that wants the cross-links.
- * - `live` reads the address after a deploy, as a reader without an account.
- *
- * FILE is the build input `OS_DOCS_OTHER_CHANNEL_FILE` (`lib/other-channel.ts`
- * says what the site does with it): the other channel's name, address and page
- * titles, read from git, so no page asks for anything when it is viewed.
+ * - `live` reads the site after a deploy, as a reader without an account.
  *
  * Plain Node with no dependency: `plan` and `tree` run before `pnpm install`.
  */
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { latestReleaseIn } from '../docs-version-inputs.mjs';
-import { DOCS_SITE_ORIGIN, NEXT_DOCS_ORIGIN } from '../redirects.mjs';
+import { DOCS_SITE_ORIGIN } from '../redirects.mjs';
 import { sourceRef } from '../source-ref.mjs';
-
-/** Where each channel is served, and as what kind of deployment of the one Vercel project. */
-export const CHANNELS = {
-  released: { origin: DOCS_SITE_ORIGIN, target: 'production', prod: '--prod' },
-  next: { origin: NEXT_DOCS_ORIGIN, target: 'preview', prod: '' },
-};
 
 /**
  * Corrections: files the released docs take from `main` instead of the release
@@ -59,9 +47,6 @@ export const CORRECTIONS = {
 
 /** What the released docs take from the tag. Everything else is `main`'s. */
 const RELEASE_TEXT = [':/content/docs', ':/packages/spec'];
-
-const ADD_EXCEPTION =
-  'Add its host under Deployment Protection Exceptions of the Vercel project (https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fdeployment-protection).';
 
 /** A run that may not deploy: any but `main`'s, and one without the token. */
 export function refuseRun({ ref, hasToken }) {
@@ -131,103 +116,16 @@ export function releaseLockfile(main, tag) {
 }
 
 /** What is wrong with the answer a reader without an account gets, or `undefined`. */
-export function liveProblem({ channel, status, location, robots }) {
-  if (status >= 300 && status < 400 && /vercel\.com\/sso-api/.test(location ?? '')) {
-    return `it asks for a Vercel login. ${ADD_EXCEPTION}`;
-  }
-  if (status === 401) {
-    return `it answers 401, which is a protected deployment too. ${ADD_EXCEPTION}`;
-  }
+export function liveProblem({ status, location, robots }) {
   if (status !== 200) return `it answers ${status}${location ? ` to ${location}` : ''}, expected 200.`;
-  const noindex = /noindex/.test(robots ?? '');
-  if (channel === 'next' && !noindex) return 'it does not send X-Robots-Tag: noindex, so search engines would index unreleased text.';
-  if (channel === 'released' && noindex) return 'it sends X-Robots-Tag: noindex, so search engines would drop the docs.';
+  if (/noindex/.test(robots ?? '')) return 'it sends X-Robots-Tag: noindex, so search engines would drop the docs.';
   return undefined;
 }
 
-/** `content/docs/a/index.mdx` -> `/docs/a`, the address fumadocs gives the page. */
-export function pageUrl(file) {
-  const slug = file.replace(/^content\/docs\//, '').replace(/\.mdx?$/, '').replace(/(^|\/)index$/, '');
-  return slug ? `/docs/${slug}` : '/docs';
-}
-
-/**
- * A one-line YAML scalar, as the pages' `title:` lines write them. Any other
- * shape (a folded title, one with a comment behind it) throws: it is valid
- * YAML, and reading it wrong would print it wrong.
- */
-export function yamlScalar(text) {
-  const value = text.trim();
-  if (/^"(?:[^"\\]|\\.)*"$/.test(value)) return JSON.parse(value);
-  if (/^'(?:[^']|'')*'$/.test(value)) return value.slice(1, -1).replaceAll("''", "'");
-  if (!value || /^["'>|&*!%@`{[#]|: | #/.test(value)) throw new Error(`${value || 'nothing'} is not a one-line title`);
-  return value;
-}
-
-/** What the next docs are built from. A local run is as fresh as its last `git fetch`. */
-const MAIN = 'origin/main';
-
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-
-/** One commit is enough on a runner; a full local clone must not be cut short by it. */
-const fetchRef = (ref, to) =>
-  git(
-    'fetch',
-    '--quiet',
-    '--no-tags',
-    ...(git('rev-parse', '--is-shallow-repository').trim() === 'true' ? ['--depth=1'] : []),
-    'origin',
-    `+${ref}:${to}`,
-  );
 
 /** A file of the working tree, from wherever the script is run. */
 const inRepository = (file) => join(git('rev-parse', '--show-toplevel').trim(), file);
-
-const warn = (message) => console.log(`::warning::${message}`);
-
-/** The title of each page that `paths` name in a commit, by address. One that cannot be read is left out with a warning. */
-function titlesAt(commit, ...paths) {
-  const pages = {};
-  for (const line of git('grep', '--full-name', '-m1', '-E', '^title:', commit, '--', ...paths).split('\n')) {
-    const match = /^[^:]+:([^:]+):title:(.*)$/.exec(line);
-    if (!match) continue;
-    try {
-      pages[pageUrl(match[1])] = yamlScalar(match[2]);
-    } catch (error) {
-      warn(`The other version of the docs has no link to ${match[1]} (${commit}): ${error.message}.`);
-    }
-  }
-  return pages;
-}
-
-/**
- * Every docs page of a commit, address -> title, with the listed files as they
- * are on `main`. A page without a title here loses its link from the other
- * channel, and neither channel stops.
- */
-function pagesAt(commit, corrections = []) {
-  const pages = titlesAt(commit, ':/content/docs/*.mdx');
-  const corrected = corrections.filter((file) => /^content\/docs\/.*\.mdx$/.test(file));
-  if (corrected.length > 0) Object.assign(pages, titlesAt(MAIN, ...corrected.map((file) => `:/${file}`)));
-  // `content/docs/protocol-upgrade/` is generated by the docs build and not in
-  // git: an index, and one page per major above the migration support floor.
-  const constant = (file, name) => {
-    const found = new RegExp(`${name}\\b[^=\\n]*= *'?(\\d+)`).exec(git('show', `${commit}:${file}`));
-    if (!found) throw new Error(`${name} was not found in ${file}`);
-    return Number(found[1]);
-  };
-  try {
-    const floor = constant('packages/spec/src/migrations/registry.ts.template', 'MIGRATION_SUPPORT_FLOOR');
-    const major = constant('packages/spec/src/kernel/protocol-version.ts', 'PROTOCOL_VERSION');
-    pages['/docs/protocol-upgrade'] = 'Protocol upgrade guide';
-    for (let to = floor + 1; to <= major; to += 1) {
-      pages[`/docs/protocol-upgrade/${to}`] = `Protocol ${to - 1} → ${to} upgrade guide`;
-    }
-  } catch (error) {
-    warn(`The other version of the docs has no link to the protocol upgrade pages (${commit}): ${error.message.split('\n')[0]}.`);
-  }
-  return pages;
-}
 
 /** npm's `latest`, read, never typed. Asked twice before it counts as no answer. */
 function npmAnswer() {
@@ -254,46 +152,41 @@ function readTag(release) {
     if (!git('ls-remote', '--tags', 'origin', ref)) {
       throw new Error(`npm serves ${release} as latest and there is no tag ${tag} on origin. The release pushes it.`);
     }
-    fetchRef(ref, ref);
+    // One commit is enough on a runner; a full local clone must not be cut short by it.
+    const depth = git('rev-parse', '--is-shallow-repository').trim() === 'true' ? ['--depth=1'] : [];
+    git('fetch', '--quiet', '--no-tags', ...depth, 'origin', `+${ref}:${ref}`);
   }
   return ref;
 }
 
-/** The next docs as the released build sees them. */
-const describeNext = () => ({ channel: 'next', origin: CHANNELS.next.origin, pages: pagesAt(MAIN) });
-
 /**
- * The released docs as the next build sees them. The next site never waits for
- * the released one: without the tag, or without an answer from npm, the links
- * lead to the released start page. The release number is then the one of the
- * tree being built.
+ * Hardening: throws unless the commit of `tag` is in the history of `main`. The
+ * checkout has one commit and has to stay that way for the steps that follow, so
+ * the history, commits only, goes to a directory of its own.
  */
-function describeReleased() {
-  let release;
-  let pages = {};
+function requireOnMain(tag) {
+  const history = mkdtempSync(join(tmpdir(), 'docs-main-'));
   try {
-    release = npmLatest();
-    pages = pagesAt(readTag(release), CORRECTIONS[release]);
-  } catch (error) {
-    warn(`Links from the next docs go to the start page of the released docs: ${error.message}`);
+    git('init', '--quiet', '--bare', history);
+    const origin = git('remote', 'get-url', 'origin').trim();
+    git('-C', history, 'fetch', '--quiet', '--no-tags', '--filter=tree:0', origin, '+refs/heads/main:refs/heads/main');
+    const commit = git('rev-parse', `${tag}^{commit}`).trim();
+    if (!git('-C', history, 'rev-list', 'refs/heads/main').split('\n').includes(commit)) {
+      throw new Error(`${tag} is at ${commit}, which is not in the history of main.`);
+    }
+  } finally {
+    rmSync(history, { recursive: true, force: true });
   }
-  return {
-    channel: 'released',
-    origin: CHANNELS.released.origin,
-    release: release ?? latestReleaseIn(git('show', `${MAIN}:packages/spec/CHANGELOG.md`)),
-    pages,
-  };
 }
 
-/** Reads npm and git, and answers for one channel, or throws. `release` is empty for the next docs. */
-function plan(channel) {
-  if (channel === 'next') return { release: '', other: describeReleased() };
+/** Reads npm and git, and answers with the release to build, or throws. */
+function plan() {
   try {
     const release = npmLatest();
-    readTag(release);
-    return { release, other: describeNext() };
+    requireOnMain(readTag(release));
+    return release;
   } catch (error) {
-    throw new Error(`The released docs are not deployed and ${CHANNELS.released.origin} stays as it is: ${error.message}`);
+    throw new Error(`The docs are not deployed and ${DOCS_SITE_ORIGIN} stays as it is: ${error.message}`);
   }
 }
 
@@ -333,58 +226,28 @@ function verifyTree(release) {
   console.log(`The tree is ${release}: content/docs and packages/spec are the tag's, but for ${listed.size} listed correction(s).`);
 }
 
-async function live(channel, origin) {
+async function live() {
+  const url = `${DOCS_SITE_ORIGIN}/docs`;
   let problem;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     if (attempt > 1) await new Promise((done) => setTimeout(done, 10_000));
-    const answer = await fetch(`${origin}/docs`, { redirect: 'manual' });
-    problem = liveProblem({
-      channel,
-      status: answer.status,
-      location: answer.headers.get('location'),
-      robots: answer.headers.get('x-robots-tag'),
-    });
-    if (!problem) {
-      console.log(`${origin}/docs answers 200.`);
-      return;
-    }
+    const { status, headers } = await fetch(url, { redirect: 'manual' });
+    problem = liveProblem({ status, location: headers.get('location'), robots: headers.get('x-robots-tag') });
+    if (!problem) return console.log(`${url} answers 200.`);
   }
-  throw new Error(`The deployment succeeded, but ${origin}/docs cannot serve readers: ${problem}`);
+  throw new Error(`The deployment succeeded, but ${url} cannot serve readers: ${problem}`);
 }
 
 async function main() {
-  const { positionals, values } = parseArgs({
-    allowPositionals: true,
-    options: {
-      channel: { type: 'string' },
-      'other-file': { type: 'string' },
-      origin: { type: 'string' },
-      release: { type: 'string' },
-    },
-  });
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: { release: { type: 'string' } } });
   const [command] = positionals;
   if (command === 'tree') return makeTree(values.release);
   if (command === 'verify') return verifyTree(values.release);
-  const { channel } = values;
-  if (!Object.hasOwn(CHANNELS, channel ?? '')) throw new Error('docs-channel: --channel must be released or next.');
-
-  if (command === 'live') return live(channel, values.origin ?? CHANNELS[channel].origin);
-  if (command !== 'plan' && command !== 'other') throw new Error('docs-channel: the command must be plan, tree, verify, other or live.');
-  if (!values['other-file']) throw new Error('docs-channel: --other-file FILE is required.');
-
-  const file = values['other-file'];
-  const write = (other) => {
-    writeFileSync(file, JSON.stringify(other));
-    console.log(`${file}: the ${other.channel} docs, ${Object.keys(other.pages).length} pages.`);
-  };
-  if (command === 'other') return write(channel === 'next' ? describeReleased() : describeNext());
+  if (command === 'live') return live();
+  if (command !== 'plan') throw new Error('docs-channel: the command must be plan, tree, verify or live.');
 
   refuseRun({ ref: process.env.GITHUB_REF, hasToken: Boolean(process.env.VERCEL_TOKEN) });
-  const { release, other } = plan(channel);
-  write(other);
-  const answers = Object.entries({ release, sha: git('rev-parse', 'HEAD').trim(), ...CHANNELS[channel], other_file: file })
-    .map(([key, value]) => `${key}=${value}\n`)
-    .join('');
+  const answers = `release=${plan()}\nsha=${git('rev-parse', 'HEAD').trim()}\n`;
   process.stdout.write(answers);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, answers);
 }

@@ -341,16 +341,16 @@ already handled by `annotate-shipped` (#23818); neither changes.
 
 ## The docs site
 
-[objectstack.ai/docs](https://objectstack.ai/docs) describes the version npm serves as
-`latest`. The next docs describe `main`. `docs-deploy.yml` builds both, every six hours and on
-**Actions → Docs Deploy → Run workflow** with `main` selected. A push publishes nothing by itself: it
-is on the site after the next run. A new stable release is too, and nobody has to do anything for it.
-The rules live in `apps/docs/scripts/docs-channel.mjs`, both addresses in `apps/docs/redirects.mjs`.
+[objectstack.ai/docs](https://objectstack.ai/docs) describes the version npm serves as `latest`.
+There is no second site: text that is not released yet is `content/docs` on GitHub. `docs-deploy.yml`
+builds the site every six hours and on **Actions → Docs Deploy → Run workflow** with `main` selected.
+A new stable release is on the site after the next run, and nobody has to do anything for it. The
+rules live in `apps/docs/scripts/docs-channel.mjs`.
 
-| | Released | Next |
-|---|---|---|
-| `content/docs`, `packages/spec` | the tag `@objectstack/spec@VERSION`, plus the listed corrections | `main` |
-| Everything else: the site code, the home page, the redirects | `main` | `main` |
+| Part of the site | Comes from |
+|---|---|
+| `content/docs`, `packages/spec` | the tag `@objectstack/spec@VERSION`, plus the listed corrections |
+| Everything else: the site code, the home page, the redirects | `main` |
 
 The two folders move together, because the reference pages are generated from `packages/spec`. That
 folder is installed with the versions of the tag's own lockfile, everything else with `main`'s.
@@ -362,10 +362,11 @@ text about the next release, and remove the entry if such text is about to land.
 release does nothing and can go. A page under `content/docs/references` is generated: correct it through
 its schema source in `packages/spec`, because listing the `.mdx` has no effect.
 
-**A red `released` job** leaves objectstack.ai as it is, and says why:
+**A red run** leaves objectstack.ai as it is, and says why:
 
 - npm did not answer (it is asked twice), or its `latest` is not a stable version. The next run asks again.
 - There is no tag for `latest`. The release pushes it.
+- The tag is not in `main`'s history (hardening). A stable release is cut from `main`.
 - The secret `VERCEL_TOKEN` is not visible, or the run was started from another branch than `main`.
 - The tree to build is not the release: its number, or a file that is not listed. That is a mistake
   in `docs-channel.mjs`, so do not list the file to get past it.
@@ -373,24 +374,16 @@ its schema source in `packages/spec`, because listing the `.mdx` has no effect.
   release's `packages/spec`. The comment on `releaseLockfile` in `docs-channel.mjs` names the cases.
 - The site code of `main` does not build with the text of the release. Fix it on `main`.
 
-It never falls back to `main`'s text. The next docs do not wait for any of this: without the release,
-their links lead to the start page of objectstack.ai.
-
-**A red `next` job that names Deployment Protection** means that the next address answers a Vercel
-login page. The host needs an entry under
-[Deployment Protection Exceptions](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/deployment-protection-exceptions)
-in the settings of the Vercel project.
+It never falls back to `main`'s text.
 
 To build the released docs on your machine, use a fresh worktree at `origin/main`. The block works once
 per worktree, because `tree` replaces files and moves HEAD to the tag:
 
 ```bash
 V=$(npm view @objectstack/spec dist-tags.latest)
-node apps/docs/scripts/docs-channel.mjs other --channel released --other-file /tmp/other-channel.json
 node apps/docs/scripts/docs-channel.mjs tree --release "$V"
 pnpm install --frozen-lockfile
-OS_DOCS_CHANNEL=released OS_DOCS_OTHER_CHANNEL_FILE=/tmp/other-channel.json \
-  pnpm turbo run build --filter=@objectstack/docs --force
+OS_DOCS_CHANNEL=released pnpm turbo run build --filter=@objectstack/docs --force
 pnpm docs:start        # /docs says "This is version V, the latest release."
 ```
 
