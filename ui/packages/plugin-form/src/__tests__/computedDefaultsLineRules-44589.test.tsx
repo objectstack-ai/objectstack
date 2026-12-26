@@ -462,7 +462,7 @@ describe.each([
   ['', LINE],
   [', in a collection that numbers its lines', { ...LINE, fields: { ...LINE.fields, position: { type: 'number', label: 'Position' } } }],
 ])('the open full form keeps its line (objectstack#45671)%s', (_label, line) => {
-  const at = (n: number, name: string) => ({ id: `l${n}`, name, days: n, price: n, quote: 'q1', position: n - 1 });
+  const at = (n: number, name: string) => ({ id: `l${n}`, position: n - 1, name, days: n, price: n, quote: 'q1' });
   const start = (inlineMode: 'form' | 'grid' = 'form') =>
     mount({ inlineMode, columns: [{ name: 'name' }, { name: 'price' }], formFields: ['name', 'days', 'price'] }, {}, line, { stored: [at(1, 'One'), at(2, 'Two'), at(3, 'Three')] });
   const openAt = async (row: number, name: string) => {
@@ -510,7 +510,10 @@ describe.each([
     await screen.findByTestId('line-items-expand-2');
     await addLine();
     await waitFor(() => expect(edited('name')).toBeTruthy());
+    type('Fourth');
     remove(0);
+    await waitFor(() => expect(names().slice(0, 2)).toEqual(['Two', 'Three']));
+    expect(edited('name')!.value).toBe('Fourth');
     fireEvent.click(editor()!.querySelector('button')!);
     await waitFor(() => expect(editor()).toBeNull());
     expect(names()).toEqual(['Two', 'Three']);

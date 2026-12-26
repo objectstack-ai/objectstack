@@ -62,8 +62,9 @@ export function lineNowAt(before: readonly Line[], after: readonly Line[], index
  */
 export function lineAsOpened(line: Line, sortField: string | undefined, place: unknown): Line {
   if (!sortField || Object.is(line[sortField], place)) return line;
+  if (place !== undefined) return { ...line, [sortField]: place };
   const { [sortField]: _now, ...rest } = line;
-  return place === undefined ? rest : { ...rest, [sortField]: place };
+  return rest;
 }
 
 /** `opening` names one opening of a line's full form, `null` when none is open. */
