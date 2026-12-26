@@ -15,7 +15,9 @@
 //
 // Controls, which must keep crm's stamp: a row of crm's customization pair
 // (`com.qa.crm.custom`) and a row of a package that depends on crm (ADR-0146
-// D2) are customizations of crm's view, not views of their own.
+// D2) are customizations of crm's view, not views of their own; and a row
+// bound to an App whose module ships the view (ADR-0130 D4) overlays the
+// module's view and keeps the module's stamp.
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -29,6 +31,8 @@ import { getMetadataCreateSeed } from '@objectstack/spec/kernel';
 
 const CASE_MS = 60_000;
 const CRM = 'com.qa.crm', HR = 'com.qa.hr', PAIR = 'com.qa.crm.custom', DEP = 'com.qa.dep';
+/** An App that ships nothing, and its module, which declares the App and ships `VIEW` (ADR-0130 D4). */
+const SUITE = 'com.qa.suite', MODULE = 'com.qa.suite.service';
 const VIEW = 'qa_obj.qa_view';
 const ORDERS = ['shipped first', 'shipped last'] as const;
 type Order = (typeof ORDERS)[number];
@@ -50,7 +54,7 @@ const viewBody = (label: string) => ({
  * depending on crm installed; `rows` are stored as published rows of `VIEW`,
  * each bound to its package, and crm's artifact registers `order`.
  */
-async function compose(order: Order, rows: ReadonlyArray<readonly [string, string]>) {
+async function compose(order: Order, rows: ReadonlyArray<readonly [string, string]>, shipper: string = CRM) {
     const dir = mkdtempSync(join(tmpdir(), 'os-44111-'));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'meta.sqlite') }, useNullAsDefault: true });
@@ -68,7 +72,9 @@ async function compose(order: Order, rows: ReadonlyArray<readonly [string, strin
     ] as const) {
         await protocol.installPackage({ manifest: { id, name: namespace, namespace, version: '1.0.0', type: 'app', ...(dependencies ? { dependencies } : {}) } });
     }
-    const ship = () => engine.registry.registerItem('view' as any, viewBody('shipped by crm') as any, 'name' as any, CRM);
+    await protocol.installPackage({ manifest: { id: SUITE, name: 'suite', namespace: 'suite', version: '1.0.0', type: 'app' } });
+    await protocol.installPackage({ manifest: { id: MODULE, name: 'suite-service', namespace: 'suite', version: '1.0.0', type: 'module', dependencies: { [SUITE]: '^1.0.0' } } });
+    const ship = () => engine.registry.registerItem('view' as any, viewBody(shipper === CRM ? 'shipped by crm' : 'shipped by module') as any, 'name' as any, shipper);
     if (order === 'shipped first') ship();
     for (const [pkg, label] of rows) {
         await (engine as any).insert('sys_metadata', {
@@ -118,6 +124,15 @@ describe('[#44111] a package\'s own published view of a name another package shi
             expect(await list(DEP)).toEqual([`dep row@${CRM}`]);
             expect(await read(DEP)).toBe(`dep row@${CRM}`);
             expect(await list()).toEqual([`shipped by crm@${CRM}`]);
+        }, CASE_MS);
+
+        it(`CONTROL: a row bound to the App a shipping module is composed into overlays the module's view, served at the module (${order})`, async () => {
+            const { list, read } = await compose(order, [[SUITE, 'app row']], MODULE);
+            expect(await list(SUITE)).toEqual([`app row@${MODULE}`]);
+            expect(await read(SUITE)).toBe(`app row@${MODULE}`);
+            // One entry, the module's: the App's row is no holder of its own (which body the
+            // bare list picks by registration order is the read's as before, not pinned here).
+            expect((await list()).map((entry) => entry.split('@')[1])).toEqual([MODULE]);
         }, CASE_MS);
     }
 });

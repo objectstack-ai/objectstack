@@ -50,9 +50,11 @@
  */
 
 import { pluralToSingular } from '@objectstack/spec/shared';
+import { projectViewForms } from '@objectstack/spec/ui';
 import { getOverrideTypeClassification, namespacedHoldersMeet } from '@objectstack/spec/kernel';
 import {
     PACKAGE_SCOPED_TYPES,
+    appOf,
     bareNameHoldersMeet,
     isBareNameOneHolderType,
     isPairOf,
@@ -219,8 +221,13 @@ export function isNameHolderRow(
  * The row is its package's own view when that package is no shipper of the
  * name, no shipper's customization pair, depends on no shipper (ADR-0146 D2:
  * inside a base's dependency closure an item bearing a base item's name is
- * never that package's own; `view` is an overridable type), and its body
- * declares no `overrides`. Unlike {@link overridesShippedItem}, no namespace
+ * never that package's own; `view` is an overridable type), is in no
+ * shipper's dependency closure and belongs to no shipper's App (ADR-0130 D4:
+ * a row bound to the App, or to another package of the App, overlays the view
+ * a package composed into that App ships, and the read serves it at that
+ * package's address), and its body declares no `overrides` and carries no
+ * form (ADR-0159 D7: a stored view that carries a form keeps the address the
+ * stored-form census reads it at). Unlike {@link overridesShippedItem}, no namespace
  * is judged: a literal name carries its prefix in itself, so the holders-meet
  * predicate of a `(package, name)` type has no say in it. `false` for any other
  * type, a row bound to no package, and a name no package ships.
@@ -237,11 +244,38 @@ export function isOwnViewRow(
     const packageId = typeof row.package_id === 'string' ? row.package_id : undefined;
     if (packageId === undefined || packageId === '' || packageId === 'sys_metadata') return false;
     if (declaresOverride(row.metadata ?? {})) return false;
+    if (carriesStoredForm(row.metadata)) return false;
     const shipping = shippers ?? ownItemShippersOf(engine, 'view', name);
     if (shipping.size === 0 || shipping.has(packageId)) return false;
     const installed = installedManifestsOfEngine(engine);
-    const dependencies = dependenciesOf(packageId, (engine as { registry?: PackageClosureRegistry } | null)?.registry);
-    return ![...shipping].some((shipper) => isPairOf(packageId, shipper, installed) || dependencies.includes(shipper));
+    const registry = (engine as { registry?: PackageClosureRegistry } | null)?.registry;
+    const dependencies = dependenciesOf(packageId, registry);
+    const app = appOf(packageId, installed);
+    return ![...shipping].some((shipper) => isPairOf(packageId, shipper, installed)
+        || dependencies.includes(shipper)
+        || dependenciesOf(shipper, registry).includes(packageId)
+        || (app !== undefined && appOf(shipper, installed) === app));
+}
+
+/**
+ * [#44111, ADR-0159 D5/D7] Does a stored `view` body carry a form (the
+ * container's `form`, a `formViews` entry, a `viewKind: 'form'` item's
+ * `config`), or an old form shape the projection cannot read? Such a row is
+ * the stored-form ceremony's: its census plans it at the address the read
+ * serves it at today, which ruling records fix, so {@link isOwnViewRow} leaves
+ * its address as it was.
+ */
+function carriesStoredForm(body: unknown): boolean {
+    let value = body;
+    if (typeof value === 'string') {
+        try {
+            value = JSON.parse(value);
+        } catch {
+            return false;
+        }
+    }
+    const projection = projectViewForms(value);
+    return projection.forms.length > 0 || projection.unreadable !== undefined;
 }
 
 /**
