@@ -23,7 +23,7 @@ import type { DataSource, ExpandedRecordFields, QueryParams } from '@object-ui/t
 import { referenceTargetOf } from '@objectstack/spec/browser-safe';
 import { parentRelationshipFieldDef } from './parent-scope.js';
 import type { FieldContainerLike } from './predicate-record.js';
-import { declaredNameField, resolveNameField } from './record-title.js';
+import { declaredNameField, deriveTitleField, resolveNameField } from './record-title.js';
 import { parseRelatedColumn } from './related-column.js';
 
 /** What {@link relatedReadFields} works from. */
@@ -103,7 +103,9 @@ function fieldsOfTarget(target: string, targetDef: object, { asked, columns }: T
   if (typeof pointer === 'string' && pointer !== '' && !declared.has(pointer)) return undefined;
   if (nameField === undefined && !titleFields.some((name) => declared.has(name))) return undefined;
 
-  const wanted = new Set<string>([...asked, ...columns, ...titleFields, ...(nameField === undefined ? [] : [nameField])]);
+  const wanted = new Set<string>([...asked, ...columns, ...titleFields]);
+  // The derived name too: a record whose declared name is empty is called by it.
+  for (const name of [nameField, deriveTitleField(targetDef)]) if (name !== undefined) wanted.add(name);
   if (target === USER_OBJECT) for (const name of PERSON_FACE_FIELDS) wanted.add(name);
   // The related record picks its unit's row by its organization (`unit-display.ts`).
   if (columns.size > 0) wanted.add('organization_id');

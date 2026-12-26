@@ -128,6 +128,7 @@ describe('relatedReadFields', () => {
     ['a title', SITE, { id: '1', street: 'Main St', city: 'Oslo', notes: 'n' }],
     ['a person without a name', USER, { id: '1', name: '', username: 'ada', email: 'ada@example.test', bio: 'n' }],
     ['a derived name', { name: 'policy', fields: { policy_number: text, notes: text } }, { id: '1', policy_number: 'P-7', notes: 'n' }],
+    ['an empty declared name', { name: 'part', nameField: 'code', fields: { summary: text, code: text, notes: text } }, { id: '1', code: '', summary: 'Left bracket', notes: 'n' }],
     ['no name at all', ACCOUNT, { id: '1', notes: 'n' }],
   ])('a record cut down to what is asked is still called the same: %s', (_what, def, record: Record<string, unknown>) => {
     const fields = ask({ definitionOf: () => def })!.account.fields!;

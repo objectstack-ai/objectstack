@@ -150,7 +150,7 @@ export interface QueryParams {
    * the object it points at and the fields to ask of it (no `fields`: the whole
    * record). An adapter that cannot ask for part of a record ignores this and
    * brings whole records, as `$expand` alone does.
-   * @example { author: { object: 'sys_user', fields: ['name', 'image'] } }
+   * @example { author: { object: 'sys_user', fields: ['id', 'name', 'image'] } }
    */
   $expandFields?: Readonly<Record<string, ExpandedRecordFields>>;
 
