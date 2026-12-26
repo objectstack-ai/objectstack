@@ -3882,7 +3882,7 @@ const en = {
       deleteDefaultViewConfirm: 'Are you sure you want to delete the view "{{name}}"? This list opens on it by default. Without it, the list opens on "{{next}}" for everyone who has not pinned another view. This cannot be undone.',
       restoreFactory: 'Restore',
       restoreFactoryTitle: 'Restore factory version',
-      restoreFactoryConfirm: 'Restore the view "{{name}}" to the version its package ships? Everyone who uses this view will see the factory version again, and the name, pin and default changed here are removed.',
+      restoreFactoryConfirm: 'Restore the view "{{name}}" to the version its package ships? Everyone who uses this view will see the factory version again, and everything changed here, such as its name, columns and filter, is removed.',
       restoreFactoryDone: 'Restored the factory version of "{{name}}"',
       bulkDeleteConfirm: 'Delete {{count}} selected records? This cannot be undone.',
       bulkDeleteConfirm_one: 'Delete {{count}} selected record? This cannot be undone.',

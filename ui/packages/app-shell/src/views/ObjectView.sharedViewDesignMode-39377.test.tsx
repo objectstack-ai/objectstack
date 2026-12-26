@@ -34,7 +34,7 @@ import '@objectstack/formula/formula-return';
 import * as React from 'react';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, act, waitFor, screen, fireEvent } from '@testing-library/react';
+import { render, cleanup, act, waitFor, within, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 // `ObjectView` reaches a dynamic `import('@objectstack/lint')`: pay its load at
 // collection, never inside a case's clocked window (`check:test-source-alias`).
@@ -101,11 +101,14 @@ const OBJECT = 'showcase_task';
 const CUSTOM_PACKAGE = 'com.example.showcase.custom';
 const SHARED_NAME = `${OBJECT}.team_tasks`;
 
-// Manage views, reduced to the door that opens the view settings on the shared view.
+// Manage views, reduced to the doors that open the view settings on the shared view and restore its factory version.
 vi.mock('@object-ui/plugin-view', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/plugin-view')>()),
   ManageViewsDialog: (props: any) => (
-    <button type="button" data-testid="stub-config" onClick={() => props.onConfigView?.(SHARED_NAME)}>config</button>
+    <>
+      <button type="button" data-testid="stub-config" onClick={() => props.onConfigView?.(SHARED_NAME)}>config</button>
+      <button type="button" data-testid="stub-restore" onClick={() => props.onRestoreFactory?.(SHARED_NAME)}>restore</button>
+    </>
   ),
 }));
 
@@ -210,6 +213,7 @@ function mount(viewId: string, { designMode, served = SHARED }: { designMode: bo
     getObjectSchema: vi.fn(async () => ({ name: OBJECT, fields: {} })),
     listViews: vi.fn(async () => [served]),
     updateView: vi.fn(async () => ({})),
+    restoreFactoryView: vi.fn(async () => ({})),
   };
   const Shell = designMode ? DesignModeOn : React.Fragment;
   render(
@@ -574,6 +578,38 @@ describe('objectstack#45521 — an installed app\'s shared view is changed for e
     expect(meta.client.publish).toHaveBeenCalledWith('view', SHARED_NAME, {
       ifMatch: 'live-3', draftVersion: 'draft-1', packageId: CUSTOM_PACKAGE,
     });
+  });
+
+  it('a view restored to its factory version is changed again over what is stored now, not over the customization removed', async () => {
+    const overrides = { package: BASE_PACKAGE, basedOn: '1.2.0' };
+    const customized = { ...AUTHORED, config: { ...AUTHORED.config, columns: ['amount', 'name'] }, overrides };
+    doors.listed.set(CUSTOM_PACKAGE, { writable: true, manifest: { id: CUSTOM_PACKAGE, version: '1.0.0' } });
+    let restored = false;
+    meta.client.layered.mockImplementation(async (_type: string, _name: string, options?: { packageId?: string }) => {
+      const code = options?.packageId === BASE_PACKAGE ? AUTHORED : null;
+      return restored
+        ? { code, overlay: null, effective: code, draft: null }
+        : { code, overlay: customized, overlayScope: 'env', effective: customized, draft: null, overlayVersion: 'live-3' };
+    });
+    const { dataSource } = mount(SHARED_NAME, { designMode: true, served: { ...SERVED, columns: ['amount', 'name'], overrides } });
+    await waitFor(() => expect(listProps.current?.schema.columns).toEqual(['amount', 'name']));
+    dataSource.restoreFactoryView.mockImplementation(async () => {
+      restored = true;
+      dataSource.listViews.mockResolvedValue([SERVED]);
+      return {};
+    });
+    fireEvent.click(await screen.findByTestId('stub-restore'));
+    const confirm = await screen.findByRole('alertdialog');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'console.objectView.restoreFactory' }));
+    await waitFor(() => expect(listProps.current?.schema.columns).toEqual(['name', 'amount']));
+    await hideAmountAndSave();
+
+    // Nothing is stored in the customization any more: the publish is not pinned to the row that is gone.
+    expect(meta.client.publish).toHaveBeenCalledWith('view', SHARED_NAME, {
+      ifNoneMatch: '*', draftVersion: 'draft-1', packageId: CUSTOM_PACKAGE,
+    });
+    expect(meta.client.save.mock.calls[0]?.[2]).toMatchObject({ config: { columns: ['name'] } });
+    await waitFor(() => expect(screen.queryByTestId('design-mode-bar')).toBeNull());
   });
 
   it('the view settings are editable under the mode, and outside it say where the view is changed', async () => {

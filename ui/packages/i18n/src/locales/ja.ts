@@ -3188,7 +3188,7 @@ const ja = {
       deleteDefaultViewConfirm: "ビュー「{{name}}」を削除してもよろしいですか？これはこのリストの既定のビューです。削除すると、別のビューを固定していない全員に対して、リストは「{{next}}」を開きます。この操作は元に戻せません。",
       restoreFactory: "戻す",
       restoreFactoryTitle: "出荷時のバージョンに戻す",
-      restoreFactoryConfirm: "ビュー「{{name}}」をパッケージ付属のバージョンに戻しますか？このビューのすべてのユーザーに出荷時のバージョンが再び表示され、ここで変更した名前、ピン留め、デフォルト設定は削除されます。",
+      restoreFactoryConfirm: "ビュー「{{name}}」をパッケージ付属のバージョンに戻しますか？このビューのすべてのユーザーに出荷時のバージョンが再び表示され、名前、列、フィルターなど、ここで変更した内容はすべて削除されます。",
       restoreFactoryDone: "「{{name}}」を出荷時のバージョンに戻しました",
       bulkDeleteConfirm: "選択した {{count}} 件のレコードを削除しますか？この操作は元に戻せません。",
       bulkDeleteConfirm_one: "選択した {{count}} 件のレコードを削除しますか？この操作は元に戻せません。",

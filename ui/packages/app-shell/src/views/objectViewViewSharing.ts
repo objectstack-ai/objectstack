@@ -194,7 +194,10 @@ function installedViewRefusal(refused: InPlaceItemRefusal, texts: SharedViewRefu
  * row (`layered`, at the address its commit publishes to), and the commit is
  * handed the pin read when the view was first staged: when another admin
  * published the view since, its publish is refused, nothing is written over
- * theirs, and it stays staged.
+ * theirs, and it stays staged. The check is made again when the list reads
+ * another stored view than the one it was made on (`storedKey`: a restore of
+ * the factory view, a publish from elsewhere), unless a change is staged,
+ * whose pin is what says that somebody else changed the view.
  */
 export interface SharedViewStaging {
     /** The mode is on and the open view is a shared view the reader may change through it. */
@@ -218,6 +221,7 @@ const STAGED_VIEW_SOURCES = new WeakMap<object, SharedViewSource>();
 export function useSharedViewStaging({
     itemKey,
     viewId,
+    storedKey,
     objectName,
     shown,
     mayChange,
@@ -231,6 +235,8 @@ export function useSharedViewStaging({
     /** {@link sharedViewItemKey} of the open view. */
     itemKey: string | null;
     viewId: string | undefined;
+    /** The content of the stored row the list reads the open view from, as text. */
+    storedKey: string;
     objectName: string;
     /** The open view as it is on screen, what is staged for it included: what an edit is compared with. */
     shown: Record<string, any> | undefined;
@@ -254,7 +260,13 @@ export function useSharedViewStaging({
     const item = mayChange && itemKey && viewId ? itemKey : null;
     // A commit that landed is read again: the next change is made over it.
     const [generation, setGeneration] = useState(0);
-    const asked = item && packageSaveRead !== 'unread' ? `${item}#${generation}` : null;
+    const change = useDesignModeChange<Record<string, any>>(itemKey ?? '');
+    const staged = change.value;
+    // So is another stored view than the one the check was made on, once
+    // nothing is staged over that one.
+    const [checkedKey, setCheckedKey] = useState(storedKey);
+    if (checkedKey !== storedKey && !staged) setCheckedKey(storedKey);
+    const asked = item && packageSaveRead !== 'unread' ? `${item}#${generation}#${checkedKey}` : null;
     // What the selection read, for the first stage of the view. An answer that
     // lands after another view was selected is dropped.
     const [opened, setOpened] = useState<{ asked: string; source: SharedViewSource } | null>(null);
@@ -292,9 +304,7 @@ export function useSharedViewStaging({
         return null;
     };
     const refusal = useDesignModeRefusal(asked, check);
-    const change = useDesignModeChange<Record<string, any>>(itemKey ?? '');
     const changeStage = change.stage;
-    const staged = change.value;
     const selected = useDesignModeActive() && item !== null;
     const reason = selected && asked ? refusal.reason : null;
     // An installed app's view is written over what the selection read, or not at all.

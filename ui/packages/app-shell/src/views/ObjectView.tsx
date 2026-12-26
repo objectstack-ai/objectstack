@@ -1034,9 +1034,11 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // objectstack#45521 — a view of an installed app is changed in that app's
     // customization, unless the door that makes one refuses this caller.
     const customizeWalled = useCustomizeDoorWalled();
+    const activeStoredKey = useMemo(() => JSON.stringify(activeSavedViewRow ?? null), [activeSavedViewRow]);
     const sharedViewStaging = useSharedViewStaging({
         itemKey: sharedViewKey,
         viewId: activeView?.id ? String(activeView.id) : undefined,
+        storedKey: activeStoredKey,
         objectName: objectDef.name,
         shown: activeView,
         mayChange: !isEnvironmentList && !activeIsPersonal && !!activeView && canManageViews

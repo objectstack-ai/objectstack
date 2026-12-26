@@ -3259,7 +3259,7 @@ const es = {
       deleteDefaultViewConfirm: "¿Eliminar la vista \"{{name}}\"? Es la vista predeterminada de esta lista. Sin ella, la lista se abre en \"{{next}}\" para todos los que no hayan fijado otra vista. Esto no se puede deshacer.",
       restoreFactory: "Restaurar",
       restoreFactoryTitle: "Restaurar versión de fábrica",
-      restoreFactoryConfirm: "¿Restaurar la vista \"{{name}}\" a la versión que incluye su paquete? Todos los que usan esta vista volverán a ver la versión de fábrica, y se quitarán el nombre, la fijación y la vista predeterminada cambiados aquí.",
+      restoreFactoryConfirm: "¿Restaurar la vista \"{{name}}\" a la versión que incluye su paquete? Todos los que usan esta vista volverán a ver la versión de fábrica, y se quitará todo lo que se haya cambiado aquí, como el nombre, las columnas y el filtro.",
       restoreFactoryDone: "Se restauró la versión de fábrica de \"{{name}}\"",
       bulkDeleteConfirm: "¿Eliminar {{count}} registros seleccionados? Esto no se puede deshacer.",
       bulkDeleteConfirm_one: "¿Eliminar {{count}} registro seleccionado? Esto no se puede deshacer.",
