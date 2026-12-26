@@ -381,6 +381,7 @@ export {
   type FieldColorDefinition,
 } from './utils/record-color.js';
 export * from './utils/export-filename.js';
+export * from './utils/export-count.js';
 // The one shape of a CSV file the Console builds in the browser: a leading
 // UTF-8 byte-order mark, so Excel opens non-ASCII text readably.
 export * from './utils/csv-blob.js';

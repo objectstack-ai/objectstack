@@ -1437,6 +1437,8 @@ const de = {
     exportColumnsNotServed: "Die exportierte Datei enthält diese Spalten nicht: {{columns}}. Der verknüpfte Datensatz enthält diese Angabe nicht mehr, oder Angaben dieser Art können nicht exportiert werden. Blenden Sie diese Spalten aus oder entfernen Sie sie, damit diese Meldung nicht mehr erscheint.",
     exportColumnsNothingToWrite: "Diese Spalten enthalten nichts, was exportiert werden kann: {{columns}}. Der verknüpfte Datensatz enthält diese Angabe nicht mehr, oder Angaben dieser Art können nicht exportiert werden. Blenden Sie sie aus oder entfernen Sie sie, zeigen Sie mindestens eine andere Spalte an und exportieren Sie erneut.",
     exportNoFile: "Es wurde keine Datei exportiert. {{reasons}}",
+    exportFewerRecords: "Die exportierte Datei enthält {{held}} von {{total}} Datensätzen. Um die übrigen zu exportieren, filtern Sie die Liste und exportieren Sie erneut.",
+    exportTooLarge: "Filtern Sie die Liste oder zeigen Sie weniger Spalten an, und exportieren Sie erneut. Es wurde keine Datei erstellt, weil sie zu groß wäre.",
     noObject: "Kein Objekt angegeben: Legen Sie {{property}} oder dataSource.object fest.",
   },
   designer: {

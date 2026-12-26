@@ -45,6 +45,7 @@
     "DerivedInlineGridColumn": "src/data/inline-grid-columns.ts#DerivedInlineGridColumn (interface)",
     "ENVIRONMENT_ADDRESS_SEGMENT": "src/kernel/address-grammar.ts#ENVIRONMENT_ADDRESS_SEGMENT (const)",
     "EXPLAIN_BATCH_MAX_RECORD_IDS": "src/security/explain-batch-limit.ts#EXPLAIN_BATCH_MAX_RECORD_IDS (const)",
+    "EXPORT_MAX_ROWS": "src/api/export-limit.ts#EXPORT_MAX_ROWS (const)",
     "EXPRESSION_BINDABLE_TEXT_KEYS": "src/ui/expression-bindable-text-key-vocabulary.ts#EXPRESSION_BINDABLE_TEXT_KEYS (const)",
     "EXTENSIBLE_IDENTITY_OBJECTS": "src/system/constants/system-names.ts#EXTENSIBLE_IDENTITY_OBJECTS (const)",
     "EXTENSION_FIELD_SUFFIX": "src/data/field-customization.ts#EXTENSION_FIELD_SUFFIX (const)",

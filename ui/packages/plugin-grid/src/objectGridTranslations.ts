@@ -23,6 +23,8 @@ export const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'view.exportColumnsNotServed': 'The exported file leaves out {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove these columns to stop seeing this message.',
   'view.exportColumnsNothingToWrite': 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove them, show at least one other column, and export again.',
   'view.exportNoFile': 'No file was exported. {{reasons}}',
+  'view.exportFewerRecords': 'The exported file holds {{held}} of {{total}} records. To export the others, filter the list and export again.',
+  'view.exportTooLarge': 'Filter the list or show fewer columns, then export again. No file was made, because it would be too large.',
   // Between the column names of the sentences above.
   'validation.formInvalidJoiner': ', ',
   'grid.loading': 'Loading grid…',

@@ -648,9 +648,11 @@ The standard catalog names no `413` member.
   default, then the built-in 100 MB: an upload bound is never unset.
 - **An import over its route's row ceiling** — 5,000 rows on the synchronous route, 50,000 on the
   job route ([size limits](/docs/data-modeling/import-mappings#size-limits)).
+- **An export whose file would be larger than 150 MB**
+  ([how many rows an export holds](/docs/api/data-api#how-many-rows-an-export-holds)).
 
 **Fix:** Raise the setting (or, with nothing saved, the host's `maxUploadMb`) or send a smaller
-file; split the import across requests. Resending
+file; split the import across requests; export fewer rows or fewer columns. Resending
 the same request cannot succeed.  
 **Retry:** `no_retry`
 
@@ -1066,7 +1068,7 @@ async function handleApiCall() {
 | 403 | `authorization` | `PERMISSION_DENIED`, `FIELD_NOT_ACCESSIBLE`, `LICENSE_REQUIRED`, `API_KEY_EXPIRED`, `API_KEY_INACTIVE`, `API_KEY_REVOKED` |
 | 404 | `not_found` | `RECORD_NOT_FOUND`, `OBJECT_NOT_FOUND`, `ENDPOINT_NOT_FOUND` |
 | 409 | `conflict` | `CONCURRENT_MODIFICATION`, `UNIQUE_VIOLATION`, `DELETE_RESTRICTED` |
-| 413 | `validation` | `PAYLOAD_TOO_LARGE` — an upload over the storage settings' `max_upload_mb`, or an import over its row ceiling (see [above](#payload_too_large)) |
+| 413 | `validation` | `PAYLOAD_TOO_LARGE` — an upload over the storage settings' `max_upload_mb`, an import over its row ceiling, or an export over 150 MB (see [above](#payload_too_large)) |
 | 422 | `validation` | `MISSING_REQUIRED_FIELD` on a `controlled_by_parent` detail whose stored reference to a required master is null; an optional master's empty reference is not an error (see [above](#missing_required_field)) — this row is an exception to the 400 row, not a second home for the code |
 | 429 | `rate_limit` | `RATE_LIMIT_EXCEEDED`, `QUOTA_EXCEEDED` |
 | 500 | `server` | `INTERNAL_ERROR`, `DATABASE_ERROR` |
