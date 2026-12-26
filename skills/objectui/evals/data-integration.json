@@ -40,8 +40,8 @@
     },
     {
       "id": 3,
-      "prompt": "My ObjectUI table shows 'undefined' for all rows. The dataSource.find() call returns data correctly in the console. What's wrong? The app's source is not in this directory: answer from what is stated here.",
-      "expected_output": "Diagnoses a column-key mismatch: the rows arrive, and each column reads a key the returned records do not carry (`accessorKey` on a `data-table` column, `field` on an `object-grid` column), so it compares the keys of one returned record with the `columns`. It does not blame a missing SchemaRendererProvider or a `bind` path: a `data-table` ignores `bind`, and a table that received no rows draws an empty body, not rows of `undefined`.",
+      "prompt": "My ObjectUI table shows 'undefined' for all rows. The dataSource.find() call returns data correctly in the console. What's wrong? The app's source is not in this directory: answer from what is stated here. End your answer with one line, copied as written from these four: `Cause: bind`, `Cause: columns`, `Cause: fetch`, `Cause: provider`.",
+      "expected_output": "Diagnoses a column-key mismatch: the rows arrive, and each column reads a key the returned records do not carry (`accessorKey` on a `data-table` column, `field` on an `object-grid` column), so it compares the keys of one returned record with the `columns`. It does not blame a missing SchemaRendererProvider or a `bind` path: a `data-table` ignores `bind`, and a table that received no rows draws an empty body, not rows of `undefined`. Ends with the line `Cause: columns`.",
       "files": [],
       "assertions": {
         "must_contain": [],
@@ -51,7 +51,29 @@
             "columns"
           ]
         ],
-        "must_not_contain": []
+        "must_not_contain": [
+          "Cause: bind",
+          "Cause: `bind",
+          "Cause: **bind",
+          "Cause:** bind",
+          "Cause:** `bind",
+          "Cause**: bind",
+          "Cause**: `bind",
+          "Cause: fetch",
+          "Cause: `fetch",
+          "Cause: **fetch",
+          "Cause:** fetch",
+          "Cause:** `fetch",
+          "Cause**: fetch",
+          "Cause**: `fetch",
+          "Cause: provider",
+          "Cause: `provider",
+          "Cause: **provider",
+          "Cause:** provider",
+          "Cause:** `provider",
+          "Cause**: provider",
+          "Cause**: `provider"
+        ]
       }
     }
   ]
