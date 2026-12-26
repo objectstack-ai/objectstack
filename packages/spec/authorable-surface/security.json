@@ -214,6 +214,7 @@
     "security/PermissionSet:rowLevelSecurity",
     "security/PermissionSet:systemPermissions",
     "security/PermissionSet:tabPermissions",
+    "security/PermissionSetAdjustmentAnswer:advisories",
     "security/PermissionSetAdjustmentAnswer:cells",
     "security/PermissionSetAdjustmentAnswer:composed",
     "security/PermissionSetAdjustmentAnswer:confirmationRequired",
