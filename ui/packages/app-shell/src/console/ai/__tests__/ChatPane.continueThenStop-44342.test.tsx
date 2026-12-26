@@ -909,6 +909,7 @@ describe('a refused Retry or Regenerate leaves the thread as it was (objectstack
     fails();
     pressLast('Regenerate');
     await waitFor(() => expect(refusal()).toBeInTheDocument());
+    await act(() => vi.advanceTimersByTimeAsync(50));
     expect(sentTurns).toHaveLength(2);
     expect(drawn()).toEqual(before);
     expectText(String(QUESTION.content), EARLIER);
