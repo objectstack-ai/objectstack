@@ -48,7 +48,8 @@ function makeDriver() {
       const row = structuredClone({ ...data, id: data.id ?? `r${++next}` });
       of(o).set(row.id, row);
       calls.push(`create ${o} ${row.id}`);
-      return structuredClone(row);
+      // A driver may answer with the values it was given, so a hook must not get them.
+      return { ...data, id: row.id };
     },
     async update(o: string, id: string, data: Row) {
       const row = { ...of(o).get(id), ...data, id };
