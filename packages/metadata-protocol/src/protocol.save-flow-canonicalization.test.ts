@@ -713,6 +713,7 @@ describe("a stored `strategy: 'continue'` is kept until its owner chooses", () =
     let warn: ReturnType<typeof vi.spyOn>;
     beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
     afterEach(() => { warn.mockRestore(); });
+    const NAMES_THE_NEW_WORD = "Write `strategy: 'continue_on_error'` for a flow that goes on past a failed node";
     const strategyFlow = (strategy: string, more: Record<string, unknown> = {}) => ({
         ...flowBody({ objectName: 'lead', filter: { status: 'stale' } }), errorHandling: { strategy, maxRetries: 0 }, ...more,
     });
@@ -736,12 +737,24 @@ describe("a stored `strategy: 'continue'` is kept until its owner chooses", () =
 
         it(`${host}: a new flow, and one whose owner has chosen, cannot take the word`, async () => {
             const { protocol, rows, engine } = makeProtocol(services());
-            await expect(save(protocol, strategyFlow('continue'), { packageId: TEST_PKG })).rejects.toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+            for (const mode of ['publish', 'draft'] as const) {
+                await expect(save(protocol, strategyFlow('continue'), { packageId: TEST_PKG, mode })).rejects.toMatchObject({
+                    code: 'INVALID_METADATA', status: 422, message: expect.stringContaining(NAMES_THE_NEW_WORD),
+                });
+            }
             expect(rows.size).toBe(0);
             await seedStoredFlow(engine, strategyFlow('fail'));
             await expect(save(protocol, strategyFlow('continue'))).rejects.toMatchObject({ code: 'INVALID_METADATA', status: 422 });
         });
     }
+
+    // `os build` and `os validate` judge a project's source by these two calls.
+    it('source that says it is refused at build, with the new word named', () => {
+        const judged = (strategy: string) => ObjectStackDefinitionSchema.safeParse(normalizeStackInput({ flows: [strategyFlow(strategy)] }))
+            .error?.issues.filter((i) => i.path.join('.') === 'flows.0.errorHandling.strategy') ?? [];
+        expect(judged('continue')).toMatchObject([{ message: expect.stringContaining(NAMES_THE_NEW_WORD) }]);
+        expect(judged('continue_on_error')).toEqual([]);
+    });
 
     it('the other old spellings of the same body are healed beside it', async () => {
         const { protocol, rows, engine } = makeProtocol(hosts['an automation service']());
