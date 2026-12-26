@@ -167,7 +167,13 @@ describe('objectstack#45521 — where the new column goes', () => {
 
   it('a view saved apart from the mode is stored without the fields that are not saved', () => {
     expect(viewWithoutStaged({ columns: ['name', { field: 'grade' }] }, { grade: {} })).toEqual({ columns: ['name'] });
-    expect(viewWithoutStaged(VIEW, { grade: {} })).toBe(VIEW);
+    expect(viewWithoutStaged(VIEW, { grade: {} })).toEqual(VIEW);
+    // The open shared view as changed and staged: a part that names the field is the stored view's again.
+    const stored = { type: 'grid', columns: ['name'], grouping: { fields: [{ field: 'phone' }] } };
+    expect(viewWithoutStaged({
+      type: 'kanban', kanban: { groupByField: 'grade' }, columns: ['name', 'grade'], sort: [{ field: 'name', order: 'asc' }],
+      grouping: { fields: [{ field: 'grade' }] }, rowColor: { field: 'grade' }, filter: [['upgrade', '=', 1]],
+    }, { grade: {} }, stored)).toStrictEqual({ ...stored, sort: [{ field: 'name', order: 'asc' }], filter: [['upgrade', '=', 1]] });
   });
 });
 

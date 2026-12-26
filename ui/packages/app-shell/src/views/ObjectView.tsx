@@ -1145,7 +1145,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             listDraft.patch({ hiddenFields: kept.length > 0 || (activeView as any)?.hiddenFields?.length ? kept : undefined });
         },
     });
-    const storableView = viewWithoutStaged(activeView, newField.stagedFields);
+    const storableView = viewWithoutStaged(activeView, newField.stagedFields, baseView);
     // objectstack#35955 — Reset and Update view while the list holds a draft,
     // at the end of the condition row (the phone draws the same slot).
     // 「Save to this view」 writes one of the reader's own views, the design

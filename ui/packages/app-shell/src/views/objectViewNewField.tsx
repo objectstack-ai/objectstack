@@ -69,14 +69,28 @@ export function viewWithColumn(view: ViewBody, name: string): ViewBody {
 }
 
 /**
- * `view` as it may be stored now: without the columns of `staged`, the fields
+ * `view` as it may be stored now: without what it says of `staged`, the fields
  * created and not saved yet. A view of the reader's own is saved apart from
- * the design mode, and a cancelled field must leave no column in it.
+ * the design mode, and a cancelled field must leave nothing in it. A shared
+ * view changed under the mode can name one anywhere: a part that does is
+ * `stored`'s again, a layout with its block.
  */
-export function viewWithoutStaged<T extends ViewBody | undefined>(view: T, staged: ObjectNewFieldsPart['added'] | undefined): T {
-    if (!staged || !Array.isArray(view?.columns)) return view;
-    const kept = view.columns.filter((column: unknown) => !Object.prototype.hasOwnProperty.call(staged, columnName(column) ?? ''));
-    return kept.length === view.columns.length ? view : { ...view, columns: kept };
+export function viewWithoutStaged<T extends ViewBody | undefined>(view: T, staged: ObjectNewFieldsPart['added'] | undefined, stored: ViewBody = {}): T {
+    if (!view || !staged || Object.keys(staged).length === 0) return view;
+    const out: ViewBody = { ...view };
+    const back = (key: string) => {
+        if (stored[key] === undefined) delete out[key];
+        else out[key] = stored[key];
+    };
+    const names = new RegExp(`\\b(?:${Object.keys(staged).join('|')})\\b`);
+    for (const [key, value] of Object.entries(view)) {
+        if (key === 'columns' && Array.isArray(value)) out.columns = value.filter((column) => !Object.prototype.hasOwnProperty.call(staged, columnName(column) ?? ''));
+        else if (value !== stored[key] && names.test(JSON.stringify(value) ?? '')) {
+            back(key);
+            if (key === view.type) back('type');
+        }
+    }
+    return out as T;
 }
 
 /**
