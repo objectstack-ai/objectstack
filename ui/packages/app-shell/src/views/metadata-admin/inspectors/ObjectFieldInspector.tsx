@@ -1974,6 +1974,7 @@ export function ObjectFieldInspector({
                 config={def.currencyConfig as CurrencyConfigDraft | undefined}
                 entries={view.entries}
                 self={name}
+                objectName={objectName || undefined}
                 homeCandidates={type === 'currency' ? homeAmountCandidates(view.entries, name) : undefined}
                 onCommit={(next) => patchDef({ currencyConfig: next })}
                 onCreateCodeField={createCurrencyCodeField}

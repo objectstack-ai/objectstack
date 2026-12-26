@@ -55,6 +55,43 @@ import type { StoredHookRow } from '@objectstack/core';
 export { storedHookRow } from '@objectstack/core';
 export type { StoredHookRow } from '@objectstack/core';
 
+const EXPIRED_MARK: unique symbol = Symbol('objectql.expiredRowDelete');
+
+/** The records one delete of the lifecycle service names: an object, and the ids. */
+interface ExpiredRows {
+  readonly object: string;
+  /** Absent only where the engine cannot read rows, so the service deletes by the cutoff and has no ids. */
+  readonly ids?: ReadonlySet<string>;
+}
+
+/**
+ * [ADR-0057 §3.3] The lifecycle service's mark on a delete it issues because
+ * the declared time of `ids` is over: spread into that delete's options. It is
+ * kept with the row and answered as {@link StoredHookRow.expired}, which the
+ * audit writer reads.
+ *
+ * It names the records, and holds for those alone: {@link expiredMark} compares
+ * it with the row each `afterDelete` is about. So what goes with an expired
+ * record, or is deleted in the course of its delete, is recorded as ever.
+ *
+ * On the options, never on the context, which a cascade hands to the deletes it
+ * issues and a hook's `ctx.api` inherits. ⛔ Not re-exported by `index.ts` or
+ * `core.ts`.
+ */
+export function expiredRowDelete(object: string, ids?: readonly unknown[]): object {
+  const rows: ExpiredRows = Object.freeze({ object, ...(ids ? { ids: new Set(ids.map(String)) } : {}) });
+  return { [EXPIRED_MARK]: rows };
+}
+
+/** Whether the row an `afterDelete` context is about is one its delete's mark names. Read before the first handler of that phase runs. */
+function expiredMark(event: string, context: HookContext): { expired?: true } {
+  if (event !== 'afterDelete') return {};
+  const { id, options } = (context.input ?? {}) as { id?: unknown; options?: { [EXPIRED_MARK]?: ExpiredRows } };
+  const rows = options?.[EXPIRED_MARK];
+  if (!rows || rows.object !== context.object) return {};
+  return !rows.ids || rows.ids.has(String(id)) ? { expired: true } : {};
+}
+
 const BEFORE_WITH_PRE_IMAGE: ReadonlySet<string> = new Set(['beforeUpdate', 'beforeDelete']);
 const AFTER_WITH_PRE_IMAGE: ReadonlySet<string> = new Set(['afterUpdate', 'afterDelete']);
 
@@ -164,6 +201,7 @@ export function keepStoredHookRow(event: string, context: HookContext): void {
     previous: carried ? preImages.get(context) : hasPreImage ? copyRow(previous) : undefined,
     handed: result,
     ahead: false,
+    ...expiredMark(event, context),
   });
   if (carried) preImages.delete(context);
 }
@@ -210,12 +248,12 @@ export function keepPredicateRow(
       result[key] = kind ? temporalStorageForm(value, kind) : value;
     }
   }
-  kept.set(afterContext, { result, previous, handed: afterContext.result, ahead: true });
+  kept.set(afterContext, { result, previous, handed: afterContext.result, ahead: true, ...expiredMark(afterContext.event, afterContext) });
 }
 
 addStoredHookRowLookup((context) => {
   const row = kept.get(context);
-  return row && { result: copyRow(row.result), previous: copyRow(row.previous) };
+  return row && { result: copyRow(row.result), previous: copyRow(row.previous), ...(row.expired ? { expired: true as const } : {}) };
 });
 
 /**

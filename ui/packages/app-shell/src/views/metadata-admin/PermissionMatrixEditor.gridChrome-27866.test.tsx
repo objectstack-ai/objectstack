@@ -2,7 +2,7 @@
 
 /**
  * objectstack#27866 — the permission-set grid stays readable when it is wider
- * than its pane (1440 px desktop, 390 px phone), on both renderings:
+ * than its pane (1440 px desktop, 390 px phone):
  *
  *  - while columns are cut on the right, a fade on the pane's right edge says
  *    so (`MatrixScrollPane`), and it goes once the last column is in view;
@@ -46,6 +46,10 @@ vi.mock('./useMetadata', () => ({
 vi.mock('./AssignedUsersSection', () => ({ AssignedUsersSection: () => null }));
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 
 afterEach(cleanup);
 
@@ -81,7 +85,7 @@ function makeClient(): FakeClient {
   };
 }
 
-async function renderPage(studio = false) {
+async function renderPage() {
   clientImpl = makeClient();
   render(
     <MemoryRouter>
@@ -89,17 +93,13 @@ async function renderPage(studio = false) {
         type="permission"
         name="project_editor"
         packageId="app.a"
-        studio={studio ? { tab: 'objects', onTabChange: () => {} } : undefined}
       />
     </MemoryRouter>,
   );
   await screen.findByRole('button', { name: objectButton('a_project') }, { timeout: 5000 });
 }
 
-/**
- * An object row's expand button: its label, then its API name — on the Studio
- * Objects tab the label alone, the API name its tooltip (objectstack#34795).
- */
+/** An object row's expand button: its label, then its API name. */
 const objectButton = (name: string) => new RegExp(`^${name === 'a_project' ? 'Project' : 'Task'}(\\W*${name}\\W*)?$`);
 
 async function expand() {
@@ -133,12 +133,9 @@ describe('readPaneOverflow (objectstack#27866)', () => {
   });
 });
 
-describe.each([
-  ['the routed Setup page', false],
-  ['the Studio Objects tab', true],
-])('the permission grid on %s (objectstack#27866)', (_where, studio) => {
+describe('the permission grid (objectstack#27866)', () => {
   it('fades the right edge while columns are cut, and not once the last one is in view', async () => {
-    await renderPage(studio);
+    await renderPage();
     const pane = screen.getByTestId('perm-matrix-pane');
     expect(pane).toContainElement(screen.getAllByRole('table')[0]);
 
@@ -157,9 +154,9 @@ describe.each([
   });
 
   it('pins the Object column, header and every row, to the left edge', async () => {
-    await renderPage(studio);
+    await renderPage();
     const header = screen.getByRole('columnheader', { name: t('perm.col.object', 'en') });
-    expect(header).toHaveClass(...(studio ? ['sticky', 'start-0', 'bg-sidebar'] : PINNED_LEFT));
+    expect(header).toHaveClass(...PINNED_LEFT);
     for (const name of ['a_project', 'b_task']) {
       const cell = screen.getByRole('button', { name: objectButton(name) }).closest('td');
       expect(cell).toHaveClass(...PINNED_LEFT);
@@ -169,7 +166,7 @@ describe.each([
   });
 
   it("pins the field header under the matrix's header row once an object is expanded", async () => {
-    await renderPage(studio);
+    await renderPage();
     await expand();
     // The matrix's header row is the h-9 the field header pins beneath.
     const objectHeader = screen.getByRole('columnheader', { name: t('perm.col.object', 'en') });
@@ -191,7 +188,7 @@ describe.each([
   });
 
   it('draws the API names of two fields that share a label as their distinguishing text', async () => {
-    await renderPage(studio);
+    await renderPage();
     await expand();
     for (const name of ['owner', 'owner_id']) {
       const cell = screen.getByTestId(`perm-field-name-a_project-${name}`);

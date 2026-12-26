@@ -42,7 +42,8 @@ export interface StudioAccessOverviewRow {
   unpublished: boolean;
 }
 
-function sharingModelOf(body: Record<string, unknown>): StudioOverviewSharingModel {
+/** An object's declared default sharing, as {@link StudioAccessOverviewRow.sharingModel}. */
+export function sharingModelOf(body: Record<string, unknown>): StudioOverviewSharingModel {
   const raw = body.sharingModel;
   return (STUDIO_OVERVIEW_SHARING_MODELS as readonly unknown[]).includes(raw) ? (raw as StudioOverviewSharingModel) : 'private';
 }

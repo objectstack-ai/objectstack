@@ -938,6 +938,7 @@
     "resolveDocAudienceReader (function)",
     "resolveDocAudiences (function)",
     "resolveDocLocale (function)",
+    "resolveFlowApprovalGroupLabel (function)",
     "resolveFlowApprovalStepLabel (function)",
     "resolveFlowScreenFieldOptions (function)",
     "resolveFlowScreenTitle (function)",

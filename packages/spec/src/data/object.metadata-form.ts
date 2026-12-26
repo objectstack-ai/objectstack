@@ -521,14 +521,14 @@ export const objectForm = defineMetadataForm({
           type: 'composite',
           helpText: 'Enable/disable system features',
           fields: [
-            { field: 'trackHistory', type: 'boolean' },
+            { field: 'trackHistory', type: 'boolean', helpText: 'Show changes to a record\'s fields on its timeline.' },
             { field: 'fieldHistory', widget: 'field-history', helpText: "Old → new values of changed fields on the record activity timeline. Default is on. Off turns values off for the whole object, whatever a field says." },
-            { field: 'searchable', type: 'boolean' },
-            { field: 'apiEnabled', type: 'boolean' },
-            { field: 'files', type: 'boolean' },
-            { field: 'feeds', type: 'boolean' },
-            { field: 'activities', type: 'boolean' },
-            { field: 'clone', type: 'boolean' },
+            { field: 'searchable', type: 'boolean', helpText: 'Include the records of this object in global search.' },
+            { field: 'apiEnabled', type: 'boolean', helpText: 'Serve the records of this object through the API. When this is off, pages that read them through the API stop working too.' },
+            { field: 'files', type: 'boolean', helpText: 'Show an attachments panel on records. When this is off, no file can be attached to them.' },
+            { field: 'feeds', type: 'boolean', helpText: 'Let people comment on records. When this is off, new comments are refused.' },
+            { field: 'activities', type: 'boolean', helpText: 'Keep a timeline of when a record was created, changed or deleted.' },
+            { field: 'clone', type: 'boolean', helpText: 'Let people make a copy of a record.' },
             {
               field: 'approvalsVisibleToReaders',
               type: 'boolean',
@@ -824,16 +824,25 @@ export const objectForm = defineMetadataForm({
           ],
         },
         // [#36366, #36496] The action layout per scope. Each arm is an object of two
-        // name lists (`pinned`, `more`), edited as JSON; the design mode edits
+        // name lists (`pinned`, `more`), one tag box each; the design mode edits
         // it on the page.
         {
           field: 'actionLayout',
           type: 'composite',
           helpText: 'The order of this object\'s actions and which are buttons, per scope: pinned (at most 3 buttons, in order) and more (the More menu\'s order; an action named in neither follows in its default order). Unset: each surface picks its buttons by the actions\' order, as before.',
           fields: [
-            { field: 'list', label: 'List', widget: 'json', helpText: 'The list page toolbar, as {"pinned": [...], "more": [...]}: action names placed on the list toolbar; $import / $export only in pinned. At most 3 pinned. Not pinned, the page still draws its own Import / Export menu. os validate refuses a name that is no action of this object or is not placed on the list toolbar; such a name draws nothing.' },
-            { field: 'record', label: 'Record', widget: 'json', helpText: 'The record header (record page, side preview, phone bar), as {"pinned": [...], "more": [...]}: action names placed in the record header or its More menu. At most 3 pinned. os validate refuses a name that is no action of this object or is not placed on the record page; such a name draws nothing.' },
-            { field: 'selection', label: 'Selection', widget: 'json', helpText: 'The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {"pinned": [...], "more": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar\'s More. With this set, a view\'s own bulk action defs lead the More; without it they lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing.' },
+            { field: 'list', label: 'List', type: 'composite', helpText: 'The list page toolbar, as {"pinned": [...], "more": [...]}: action names placed on the list toolbar; $import / $export only in pinned. At most 3 pinned. Not pinned, the page still draws its own Import / Export menu. os validate refuses a name that is no action of this object or is not placed on the list toolbar; such a name draws nothing.', fields: [
+              { field: 'pinned', label: 'Buttons', helpText: 'Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More.' },
+              { field: 'more', label: 'More menu', helpText: 'Names of the actions at the top of the More menu, in this order. The others follow in their usual order.' },
+            ] },
+            { field: 'record', label: 'Record', type: 'composite', helpText: 'The record header (record page, side preview, phone bar), as {"pinned": [...], "more": [...]}: action names placed in the record header or its More menu. At most 3 pinned. os validate refuses a name that is no action of this object or is not placed on the record page; such a name draws nothing.', fields: [
+              { field: 'pinned', label: 'Buttons', helpText: 'Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More.' },
+              { field: 'more', label: 'More menu', helpText: 'Names of the actions at the top of the More menu, in this order. The others follow in their usual order.' },
+            ] },
+            { field: 'selection', label: 'Selection', type: 'composite', helpText: 'The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {"pinned": [...], "more": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar\'s More. With this set, a view\'s own bulk action defs lead the More; without it they lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing.', fields: [
+              { field: 'pinned', label: 'Buttons', helpText: 'Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More.' },
+              { field: 'more', label: 'More menu', helpText: 'Names of the actions at the top of the More menu, in this order. The others follow in their usual order.' },
+            ] },
           ],
         },
         { field: 'editMode', type: 'select', helpText: "Edit-interaction intent for records of this object. Absent, the renderer picks its own default. Cross-renderer intent, not styling.", options: [

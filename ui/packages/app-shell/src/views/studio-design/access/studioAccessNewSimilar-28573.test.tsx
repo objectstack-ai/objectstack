@@ -2,18 +2,17 @@
 
 /**
  * objectstack#28573 (ADR-0146 D6, N-20b) — "New similar" on a read-only base's
- * permission set, on the set's full-screen page (objectstack#36905: in its ⋯
- * menu; the Access pillar that drew it is gone).
+ * permission set, on the set's page in the Access group, in its ⋯ menu.
  *
  * The clone door (`POST /security/permission-sets/:name/clone`) decides where
  * the copy lands: since #28563 a set a read-only package X ships is copied into
  * X's paired `X.custom`, and the answer names that package. This suite pins
- * that the pillar:
+ * that the page:
  *
  *  - offers "New similar" on a read-only base's open set, and posts exactly
  *    `{ name, label }` (no package, no facet);
- *  - opens the copy where the answer says it landed: the copy's metadata
- *    address in that package, the server's notice shown as sent;
+ *  - opens the copy where the answer says it landed: the copy's page
+ *    in that package, the server's notice shown as sent;
  *  - opens nothing on an answer that names no package (absent or `null`), and
  *    says so;
  *  - shows a refusal (409) in the server's words, staying on the base;
@@ -22,9 +21,8 @@
  *  - draws no override gesture on a base set, and no "New similar" on a
  *    writable package's set.
  *
- * The REAL `StudioPermissionSetPage`, `PermissionMatrixEditPage` and
- * `PermissionSetCloneDialog`, routed the way the "All metadata" area mounts the
- * page (`/studio/:packageId/metadata/permission/:name`, keyed by item). The door's answer is
+ * The REAL Access section and `PermissionSetCloneDialog`, at the set's address
+ * (`/studio/:packageId/access-sets?set=`). The door's answer is
  * the shape `packages/runtime/src/domains/permission-set-clone.ts` sends:
  * `{ permissionSet, package, notice }`.
  */
@@ -32,8 +30,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
-// The pillar reaches `@objectstack/lint`'s dynamic imports; their first load is
+// The page reaches `@objectstack/lint`'s dynamic imports; their first load is
 // paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
 // The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
@@ -67,7 +64,7 @@ const BASE_BODY = { name: BASE_SET, label: 'Sales rep', objects: { crm_lead: { a
 
 let clientImpl: ReturnType<typeof makeClient>;
 
-vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
+vi.mock('../../metadata-admin/useMetadata', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
@@ -81,8 +78,8 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
 });
 /** `'entry'`: the real hook, under the console's Studio gate (objectstack#41209). */
 let canAuthor: boolean | 'entry' = true;
-vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('../../hooks/useCanAuthorMetadata')>();
+vi.mock('../../../hooks/useCanAuthorMetadata', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../hooks/useCanAuthorMetadata')>();
   return {
     ...mod,
     useCanAuthorMetadata: () => {
@@ -92,17 +89,23 @@ vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => {
   };
 });
 let walled = false;
-vi.mock('../metadata-admin/catalog-scope', async (importOriginal) => ({
+vi.mock('../../metadata-admin/catalog-scope', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useWalledCatalogReadOnly: () => walled,
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('../../components/SuggestedBindingsPanel', () => ({ SuggestedBindingsPanel: () => null }));
-vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
+vi.mock('../../../components/SuggestedBindingsPanel', () => ({ SuggestedBindingsPanel: () => null }));
+vi.mock('../../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
 
-import { t, tFormat, translateMetadataType } from '../metadata-admin/i18n';
-import { StudioPermissionSetPage } from './StudioPermissionSetPage';
-import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
+import { t, tFormat, translateMetadataType } from '../../metadata-admin/i18n';
+import { AccessSetAt } from '../__tests__/accessSetsMount';
+import { StudioEntryPermissionsProvider } from '../studioEntryPermissions';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@object-ui/plugin-editor';
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 
 window.matchMedia = ((query: string) => ({
   matches: false,
@@ -160,6 +163,8 @@ function stubFetch() {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
+      // The page reads why a read-only package takes no edit; only the door's calls are counted.
+      if (!String(url).includes('/clone')) return new Response(JSON.stringify({ packages: [] }), { status: 200 });
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
       calls.push({ url: String(url), method: init?.method ?? 'GET', body });
       const answer = doorAnswer.body as { success?: boolean; data?: { package?: unknown } } | null;
@@ -177,28 +182,12 @@ function stubFetch() {
   );
 }
 
-/** The area's mount of the page: one route, keyed by item. */
-function StudioAccessRoute() {
-  const { packageId = '', name = '' } = useParams<{ packageId?: string; name?: string }>();
-  const { pathname, search } = useLocation();
-  return (
-    <>
-      <span data-testid="route">{pathname + search}</span>
-      <StudioPermissionSetPage key={`${packageId}/${name}`} packageId={packageId} name={name} readOnly={packageId === BASE_PKG} />
-    </>
-  );
-}
+const isBase = (pkg: string) => pkg === BASE_PKG;
 
-/** A package's set at its metadata address: the base's own set, or the copy in the pair. */
+/** A package's set at its address: the base's own set, or the copy in the pair. */
 function renderAccess(pkg = BASE_PKG, lang: 'en' | 'zh' = 'en') {
   const set = pkg === BASE_PKG ? BASE_SET : COPY_NAME;
-  const tree = (
-    <MemoryRouter initialEntries={[`/studio/${pkg}/metadata/permission/${set}?package=${pkg}`]}>
-      <Routes>
-        <Route path="/studio/:packageId/metadata/permission/:name" element={<StudioAccessRoute />} />
-      </Routes>
-    </MemoryRouter>
-  );
+  const tree = <AccessSetAt packageId={pkg} name={set} readOnly={isBase} />;
   if (lang === 'en') {
     render(tree);
     return;
@@ -209,7 +198,7 @@ function renderAccess(pkg = BASE_PKG, lang: 'en' | 'zh' = 'en') {
 
 /** The header's ⋯ menu, opened. */
 async function openMore() {
-  const more = await screen.findByTestId('studio-detail-more', undefined, { timeout: 8000 });
+  const more = await screen.findByTestId('studio-access-more', undefined, { timeout: 8000 });
   fireEvent.pointerDown(more, { button: 0, ctrlKey: false, pointerType: 'mouse' });
 }
 /** "New similar" in the open ⋯ menu. */
@@ -218,9 +207,9 @@ const newSimilar = async (label = en('perm.clone.action')) => {
   return screen.findByRole('menuitem', { name: label }, { timeout: 8000 });
 };
 const route = () => screen.getByTestId('route').textContent ?? '';
-/** The copy's metadata address in `pkg`. */
-const copyAt = (pkg: string) => `/studio/${pkg}/metadata/permission/${COPY_NAME}`;
-const baseAt = `/studio/${BASE_PKG}/metadata/permission/${BASE_SET}`;
+/** The copy's address in `pkg`. */
+const copyAt = (pkg: string) => `/studio/${pkg}/access-sets?set=${COPY_NAME}`;
+const baseAt = `/studio/${BASE_PKG}/access-sets?set=${BASE_SET}`;
 
 async function fillAndCreate() {
   fireEvent.click(await newSimilar());
@@ -263,8 +252,7 @@ describe('objectstack#28573 — New similar on a read-only base permission set',
     expect(calls[0]).toEqual({ url: DOOR, method: 'POST', body: { name: COPY_NAME, label: COPY_LABEL, description: '' } });
 
     // The copy's own address, in the pair.
-    await waitFor(() => expect(new URL(route(), 'http://x').pathname).toBe(copyAt(CUSTOM_PKG)));
-    expect(new URL(route(), 'http://x').searchParams.get('package')).toBe(CUSTOM_PKG);
+    await waitFor(() => expect(route()).toBe(copyAt(CUSTOM_PKG)));
     expect(await screen.findByRole('heading', { level: 1, name: COPY_LABEL }, { timeout: 8000 })).toBeInTheDocument();
     expect(clientImpl.list).toHaveBeenCalledWith('permission', { packageId: CUSTOM_PKG });
     // Where it went and what was not copied, in the server's words.
@@ -303,7 +291,7 @@ describe('objectstack#28573 — New similar on a read-only base permission set',
       const strip = await screen.findByTestId('access-new-similar-strip');
       expect(strip).toHaveTextContent(tFormat('engine.studio.access.newSimilar.noPackage', 'en', { name: COPY_NAME }));
       expect(strip).toHaveTextContent(NOTICE);
-      expect(route()).toBe(`${baseAt}?package=${BASE_PKG}`);
+      expect(route()).toBe(baseAt);
       expect(clientImpl.layered.mock.calls.every((c: unknown[]) => c[1] === BASE_SET)).toBe(true);
     });
   }
@@ -313,8 +301,8 @@ describe('objectstack#28573 — New similar on a read-only base permission set',
     renderAccess();
     await fillAndCreate();
 
-    expect(await screen.findByTestId('access-new-similar-strip')).toHaveTextContent(en('perm.clone.noName'));
-    expect(new URL(route(), 'http://x').pathname).toBe(baseAt);
+    await waitFor(() => expect(screen.getByTestId('access-new-similar-strip')).toHaveTextContent(en('perm.clone.noName')));
+    expect(route()).toBe(baseAt);
   });
 
   it('409: the server\'s sentence in the dialog, which stays open on the base', async () => {
@@ -325,9 +313,9 @@ describe('objectstack#28573 — New similar on a read-only base permission set',
     renderAccess();
     const dialog = await fillAndCreate();
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(NAME_TAKEN);
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent(NAME_TAKEN));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(new URL(route(), 'http://x').pathname).toBe(baseAt);
+    expect(route()).toBe(baseAt);
   });
 
   it('walled posture: disabled, in the console\'s own words, and nothing is sent', async () => {
@@ -360,11 +348,7 @@ describe('objectstack#28573 — New similar on a read-only base permission set',
     canAuthor = 'entry';
     render(
       <StudioEntryPermissionsProvider value={entrySet}>
-        <MemoryRouter initialEntries={[`/studio/${BASE_PKG}/metadata/permission/${BASE_SET}?package=${BASE_PKG}`]}>
-          <Routes>
-            <Route path="/studio/:packageId/metadata/permission/:name" element={<StudioAccessRoute />} />
-          </Routes>
-        </MemoryRouter>
+        <AccessSetAt packageId={BASE_PKG} name={BASE_SET} readOnly={isBase} />
       </StudioEntryPermissionsProvider>,
     );
     const button = await newSimilar();
@@ -377,7 +361,7 @@ describe('objectstack#28573 — New similar on a read-only base permission set',
     renderAccess(CUSTOM_PKG);
     expect(await screen.findByRole('heading', { level: 1, name: COPY_LABEL }, { timeout: 8000 })).toBeInTheDocument();
     await openMore();
-    await screen.findByRole('menuitem', { name: en('perm.basics.editHint') });
+    await screen.findByTestId('studio-access-explain');
     expect(screen.queryByRole('menuitem', { name: en('perm.clone.action') })).toBeNull();
   });
 });
@@ -392,11 +376,7 @@ describe('objectstack#41229 — New similar on a permission set: a disabled item
     canAuthor = 'entry';
     render(
       <StudioEntryPermissionsProvider value={['studio.access']}>
-        <MemoryRouter initialEntries={[`/studio/${BASE_PKG}/metadata/permission/${BASE_SET}?package=${BASE_PKG}`]}>
-          <Routes>
-            <Route path="/studio/:packageId/metadata/permission/:name" element={<StudioAccessRoute />} />
-          </Routes>
-        </MemoryRouter>
+        <AccessSetAt packageId={BASE_PKG} name={BASE_SET} readOnly={isBase} />
       </StudioEntryPermissionsProvider>,
     );
     const item = await newSimilar();
@@ -440,7 +420,7 @@ describe('objectstack#29727 — New similar on a permission set: the notice in t
       const strip = await cloneInZh();
       if (pkg !== null) {
         // The copy opens in the package the answer names: the code rides the navigation there.
-        await waitFor(() => expect(new URL(route(), 'http://x').pathname).toBe(copyAt(pkg)));
+        await waitFor(() => expect(route()).toBe(copyAt(pkg)));
       }
       expect(strip).not.toHaveTextContent(NOTICE);
       expect(zh(key)).not.toBe(key);

@@ -42,7 +42,7 @@ import type { DataSource, LookupColumnDef } from '@object-ui/types';
 // — shared with plugin-list's `buildEffectiveFilter` and plugin-view's
 // ObjectView, so a spec `ViewFilterRule[]` lowers in exactly one place.
 import { buildExpandFields, getDisplayTimeZone, mergeFilterNodes, subscribeDisplayTimeZone, toFilterNodeSafely, toPredicateRecord, withoutDeniedFields, type FilterNodeResult } from '@object-ui/core';
-import { useSafeFieldLabel, useDisplayLocale } from '@object-ui/i18n';
+import { useSafeFieldLabel, useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { RelatedRecordActionsProvider, useRelatedRecordActions } from '@object-ui/react';
 import { useFieldTranslation } from './useFieldTranslation.js';
@@ -57,7 +57,7 @@ import { isImeKey } from './imeKey.js';
 // cannot render two different ways (objectui#5492).
 import {
   normalizeColumn,
-  fieldToLabel,
+  lookupColumnHeading,
   resolveSchemaOptions,
   buildLookupColumnDescriptors,
   renderLookupColumnValue,
@@ -630,7 +630,8 @@ export function RecordPickerDialog({
   const displayField = declaredDisplayField ?? 'name';
   const { t } = useFieldTranslation();
   const title = titleProp ?? t('lookup.selectRecord');
-  const { translateOptions } = useSafeFieldLabel();
+  const { translateOptions, fieldLabel } = useSafeFieldLabel();
+  const { language } = useObjectTranslation();
   // The one date/number locale resolver: tenant regional default → active UI
   // language → 'en' (objectui#4272). Read unconditionally at component level.
   const displayLocale = useDisplayLocale();
@@ -664,14 +665,20 @@ export function RecordPickerDialog({
   // Page jump input state
   const [pageJumpValue, setPageJumpValue] = useState('');
 
-  // Resolved columns
-  const resolvedColumns = useMemo<LookupColumnDef[]>(() => {
-    if (columnsProp && columnsProp.length > 0) {
-      return columnsProp.map(normalizeColumn);
-    }
-    // Auto-infer: just use displayField
-    return [{ field: displayField, label: fieldToLabel(displayField) }];
-  }, [columnsProp, displayField]);
+  // The one name of a column, for the table's head and the filter over it.
+  const withHeading = useCallback(
+    <C extends { field: string; label?: string }>(col: C): C => ({
+      ...col,
+      label: lookupColumnHeading(col, fieldsMeta?.[col.field], { objectName, fieldLabel, language }),
+    }),
+    [fieldsMeta, objectName, fieldLabel, language],
+  );
+
+  // Resolved columns; a picker that declares none shows its display field.
+  const resolvedColumns = useMemo<LookupColumnDef[]>(
+    () => (columnsProp && columnsProp.length > 0 ? columnsProp.map(normalizeColumn) : [{ field: displayField }]).map(withHeading),
+    [columnsProp, displayField, withHeading],
+  );
 
   // Field descriptors handed to the type-aware cell renderers — built by the
   // SHARED helper, the same call the inline dropdown makes, so both surfaces
@@ -743,8 +750,8 @@ export function RecordPickerDialog({
     const kept = resolvedColumns.filter(
       (c) => c.field === idField || perms.checkField(objectName, c.field, 'read'),
     );
-    return kept.length > 0 ? kept : [{ field: idField, label: fieldToLabel(idField) }];
-  }, [resolvedColumns, perms, objectName, idField]);
+    return kept.length > 0 ? kept : [withHeading({ field: idField })];
+  }, [resolvedColumns, perms, objectName, idField, withHeading]);
 
   // The filter columns as the filter bar consumes them. A picker that declares
   // `filterColumns` gets those; otherwise they come from `lookupFilters`
@@ -771,13 +778,13 @@ export function RecordPickerDialog({
         if (col.options && col.options.length > 0) return col;
         const options = schemaOptions(col.field);
         return options ? { ...col, options } : col;
-      });
+      }).map(withHeading);
     }
     if (lookupFilters && lookupFilters.length > 0) {
-      return filterColumnsFromLimit(lookupFilters, fieldsMeta, schemaOptions);
+      return filterColumnsFromLimit(lookupFilters, fieldsMeta, schemaOptions).map(withHeading);
     }
     return undefined;
-  }, [filterColumns, lookupFilters, fieldsMeta, objectName, translateOptions]);
+  }, [filterColumns, lookupFilters, fieldsMeta, objectName, translateOptions, withHeading]);
 
   // A value belongs to the control it was entered in. The metadata can arrive
   // after someone typed, and change the control: a number is no date, so the
@@ -1176,7 +1183,7 @@ export function RecordPickerDialog({
   const renderFilterInput = useCallback(
     (col: RecordPickerFilterColumn) => {
       const val = filterValues[col.field];
-      const label = col.label || fieldToLabel(col.field);
+      const label = col.label ?? col.field;
 
       switch (col.type) {
         case 'select':
@@ -1547,8 +1554,9 @@ export function RecordPickerDialog({
                               onClick={() => handleSort(col.field)}
                               aria-sort={sortField === col.field ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
                             >
-                              <span className="inline-flex items-center">
-                                {col.label || fieldToLabel(col.field)}
+                              {/* `break-keep`: a Chinese or Japanese heading wraps between words, not inside one. */}
+                              <span className="inline-flex items-center break-keep">
+                                {col.label}
                                 {renderSortIcon(col.field)}
                               </span>
                               {/* Column resize handle */}

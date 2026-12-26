@@ -48,7 +48,7 @@ export interface SourceProposal {
    * read. The key itself where it is a whole number.
    */
   steadyColumn: string | null;
-  /** The column that says a record was deleted at the source. */
+  /** The column that says a record was deleted at the source, as proposed or picked; read through {@link deletedColumnOf}. */
   deletedColumn: string | null;
 }
 
@@ -163,6 +163,17 @@ export function tellApart<P extends SourceProposal>(proposal: P, ofSource: (labe
 
 /** The column the reads are cut on, as chosen; `null` while the person has not chosen it. */
 export const watermarkColumnOf = (p: SourceProposal): string | null => (p.full ? p.steadyColumn : p.changeColumn);
+
+/**
+ * The columns that can say a record was deleted. Not the key, nor the column the reads are cut on: every record fills
+ * them, so as the flag they would mark every record.
+ */
+export const deletedChoices = (p: SourceProposal): FieldChoice[] =>
+  p.fields.filter((c) => canBeDeleted(c) && c.column !== p.keyColumn && c.column !== watermarkColumnOf(p));
+
+/** The deletion flag as it stands: the proposed or picked one, while it is still one of {@link deletedChoices}. */
+export const deletedColumnOf = (p: SourceProposal): string | null =>
+  deletedChoices(p).find((c) => c.column === p.deletedColumn)?.column ?? null;
 
 /** Whether the table has what a sync needs: a possible key, and a possible column to cut the reads on. */
 export const canSync = (p: SourceProposal): boolean => p.fields.some(canBeKey) && p.fields.some(canBeSteady);
