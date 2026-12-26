@@ -94,6 +94,7 @@ import {
 import { withObjectUnitCode } from '@object-ui/core';
 import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Download, Rows2, Rows3, Rows4, AlignJustify, Loader2, Check } from 'lucide-react';
 import { useRowColor, rowTintClass } from './useRowColor';
+import { phoneCardListColumns } from './objectGridPhoneCardColumns';
 import { phoneCardTint } from './objectGridPhoneCardTint';
 import { ruleRowLook } from './objectGridRuleRow';
 import { GroupRow } from './GroupRow';
@@ -307,14 +308,16 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
   rowActionsPlacement?: 'column' | 'overlay';
   /**
    * [objectstack#38895] The fields the phone card's BODY reads, in priority
-   * order, in place of the object's `highlightFields`: its amount is the first
-   * that draws as money and its subtitle the next three, as for
-   * `highlightFields`. A related list passes the list its relationship
-   * declares (ADR-0035 §3/§4: the parent's `relatedLists` entry `columns`,
-   * else the child's `highlightFields`), never the lookup back to the page's own
-   * record, which is the same value on every card. Absent: the object's
-   * `highlightFields`, else the shown columns. Only the card reads it; the
-   * table keeps its columns. A HOST prop, never authored metadata.
+   * order, in place of the grid's own columns and the object's
+   * `highlightFields`: its amount is the first that draws as money and its
+   * subtitle the next three, as for both. A related list passes the list its
+   * relationship declares (ADR-0035 §3/§4: the parent's `relatedLists` entry
+   * `columns`, else the child's `highlightFields`), never the lookup back to
+   * the page's own record, which is the same value on every card. Absent
+   * ([objectstack#45792]): the columns this grid declares, as its table shows
+   * them; the object's `highlightFields` where it declares none; else the
+   * shown columns. Only the card reads it; the table keeps its columns. A HOST
+   * prop, never authored metadata.
    */
   cardFields?: readonly string[];
   /**
@@ -326,7 +329,7 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
   cardTitleField?: string;
   /**
    * [objectstack#41200] The card's subtitle draws EVERY field of its body
-   * (`cardFields`, else `highlightFields`, else the shown columns) but the
+   * (`cardFields`, else the grid's own columns, else `highlightFields`) but the
    * title, the amount and the status chip, instead of the first three (two
    * for shown columns). For a host whose fields are exactly what the reader
    * asked to see, so none may go missing on a narrow box: a chat answer's
@@ -4867,11 +4870,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // A WITHHELD column (objectui#10657: the object's field types are still
     // unknown, and the column has no type of its own) is handled the same way:
     // its `cell` draws the mask.
-    // objectstack#37891 — the card's BODY. When the object declares
+    // objectstack#37891, objectstack#45792 — the card's BODY. A list that
+    // declares its columns is read from them, in the order its table draws
+    // them (`phoneCardListColumns`), so each list of one object draws the card
+    // it is about. A list that declares none follows the object's
     // `highlightFields` (ADR-0085's "which fields matter most", in priority
-    // order) the card reads its amount and subtitle from that list, in that
-    // order, whether or not the view shows each field as a column: the wide
-    // table keeps its own columns and the phone card follows the object. A
+    // order), whether or not the table shows each field as a column. There a
     // shown column is drawn through its own draft; a field no column shows is
     // drawn through the draft the synthesized grid would give it
     // (`synthesizeFieldColumn`: the field's renderer, its translated label, and
@@ -4880,15 +4884,18 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // field. An object that declares none keeps the shown columns' order.
     // objectstack#38895 — a host's `cardFields` (a related list: the list its
     // relationship declares, minus the key back to the page's record) stands
-    // in for `highlightFields` and is read the same way.
+    // in for both and is read the same way.
     const declaredCardFields: unknown = hostCardFields ?? (objectSchema as any)?.highlightFields;
     const highlightNames = Array.isArray(declaredCardFields)
       ? [...new Set((declaredCardFields as unknown[])
           .filter((n): n is string => typeof n === 'string' && !!objectFields?.[n]))]
       : [];
     const followsHighlights = highlightNames.length > 0;
+    const listCardColumns = followsHighlights && hostCardFields === undefined
+      ? phoneCardListColumns(schema, bodyColumns, columnState.order)
+      : undefined;
     const cardColMap = new Map(colMap);
-    const highlightColumns = highlightNames
+    const highlightColumns = listCardColumns ? [] : highlightNames
       .filter((n) => n !== titleKey)
       .map((n) => {
         const shown = colMap.get(n);
@@ -4898,7 +4905,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         return drafted;
       })
       .filter((c): c is ObjectGridColumnDraft => c !== null && c !== undefined);
-    const cardBodyColumns = followsHighlights ? highlightColumns : bodyColumns;
+    const cardBodyColumns = listCardColumns ?? (followsHighlights ? highlightColumns : bodyColumns);
 
     const isMaskedCardColumn = (key: string) => cardColMap.get(key)?.masked === true
       || isMaskedGridColumn(cardColMap.get(key)?.type, objectFields?.[key]?.type, objectTypesPending);

@@ -4194,9 +4194,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     for (const read of shownRecordCurrencyReads(schema.columns, objectDef?.fields)) {
       if (read.expand) collected.add(read.field);
     }
-    // objectstack#41073 — the fields a phone card draws whether or not a
-    // column shows them: the object's `highlightFields` (its body lines,
-    // objectstack#37891) and its declared name field (its title,
+    // objectstack#41073 — the fields a card may draw beyond the shown
+    // columns: the object's `highlightFields` (a board whose view leaves it no
+    // card field, or the phone card of a list that declares no columns,
+    // objectstack#45792) and its declared name field (a phone card's title,
     // objectstack#40742). The `$select` twin below already asks for both; a
     // reference among them arrived as its bare id, so the card's lookup line
     // read `4lB0r8Ys…` with the unresolved marker where the table, showing
@@ -5144,12 +5145,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // grid owns.
           addSpeculative(declaredNameField(objectDef));
 
-          // [objectstack#37891] The object's `highlightFields` (ADR-0085). On
-          // a phone the grid draws each row this fetch hands it as a card
-          // whose amount and subtitle are those fields, in that order, whether
-          // or not a column shows them. Fetched, never drawn as columns; asked
-          // whatever the viewport, like the name field above. Through
-          // `addSpeculative`, like every binding here. `ObjectGrid`'s
+          // [objectstack#37891] The object's `highlightFields` (ADR-0085). A
+          // board whose view leaves it no card field draws them, and so does
+          // the phone card of a list that declares no columns; a list that
+          // declares them draws its own (objectstack#45792). Fetched, never
+          // drawn as columns; asked whatever the viewport, like the name field
+          // above. Through `addSpeculative`, like every binding here. `ObjectGrid`'s
           // `getSelectFields` carries the same arm for the fetch a grouped
           // grid owns.
           const highlights = (objectDef as { highlightFields?: unknown } | undefined)?.highlightFields;

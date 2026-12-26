@@ -400,6 +400,20 @@ holds no link or button of its own, so a tap on it opens the record: a phone
 number, an email, a web address or rich text is the stored text, and a file or
 an image is its name. A checkbox or a switch on a card carries its field's label.
 
+### What a card shows under its title
+
+A card follows the grid's own columns, the ones the table shows and in the same
+order: the first money column is the amount at the card's lower right, the
+object's status field, when a column shows it, is the chip, and the next three
+other columns are the line under the title. To change a card, order the
+columns. A hidden, masked or unreadable column is never on it, and the column
+that titles the card is not repeated.
+
+A grid that declares no columns takes its card from the object's
+`highlightFields`, read the same way. An object that declares none of those
+keeps the first two shown columns. A host may name the fields itself with
+`cardFields`, as a related list does with the columns its relationship declares.
+
 ### Rows that open nothing
 
 A host that owns the row click (`onRowClick`) and knows that it opens nothing
