@@ -331,8 +331,9 @@ function packageScopedRegistryOf(
                     && raw.getPackageScopedItem(type, name, packageId) === undefined);
             return more.length === 0 ? held : [...held, ...more];
         },
-        getPackageScopedItem: (type, name, packageId, member) =>
-            raw.getPackageScopedItem(type, name, packageId, member) ?? (member === undefined ? ownServed(type, name, packageId) : undefined),
+        getPackageScopedItem: <T>(type: string, name: string, packageId: string, member?: string): T | undefined =>
+            raw.getPackageScopedItem<T>(type, name, packageId, member)
+                ?? (member === undefined ? ownServed(type, name, packageId) as T | undefined : undefined),
         getEnvironmentScopedItem: (type, name, member) => raw.getEnvironmentScopedItem(type, name, member),
     };
     const isDisabled = typeof r.isPackageDisabled === 'function'
