@@ -1363,8 +1363,8 @@ report.countsRetired = retiredCountErrors(RETIRED_LIVENESS_COUNTS, (p) => exists
 // is satisfied by a fold that silently dropped a status. This one reads the WALK —
 // `types.<type>.classified`, counted by its own `++` and never through `byStatus` —
 // so it is the only comparison here whose two sides are not the same measurement
-// twice. It must
-// therefore run even when the README is gone, which is why it is not nested.
+// twice. It must therefore run even when the README is gone, which is why it is
+// not nested.
 report.countsTotalErrors = reconcileStateCountTotals({
   governed: GOVERNED,
   byStatus: Object.fromEntries(Object.entries<any>(report.types).map(([t, v]) => [t, v.byStatus])),
