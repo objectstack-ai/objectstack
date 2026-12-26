@@ -2,7 +2,7 @@
 
 /**
  * [#43131] The `record:details` section `{ group: '*' }`: the rest, i.e. every
- * field no other section of the block draws. Accepted once, alone, at any
+ * field no other section draws. Accepted once in a block, alone, at any
  * position; each refusal says what to write instead. Every refusal row differs
  * from an accepted control by one key or one entry.
  */
