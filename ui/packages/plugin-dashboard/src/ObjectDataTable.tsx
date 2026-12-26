@@ -1221,9 +1221,16 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
   // over rows that were on screen BECAUSE the bind had been honoured. Stop the
   // key where it was spent, the same shape `DashboardGridLayout` already uses
   // for `data`. Pinned by `ObjectDataTable.bindNotForwarded-6575.test.tsx`.
-  const { bind: _consumedBind, ...schemaWithoutBind } = schema;
+  //
+  // `properties` is consumed the same way. `SchemaRenderer` copies the bag a
+  // page block writes its config in onto the node and keeps the bag; handed on,
+  // the inner `SchemaRenderer` copies it again, over the `columns` and `data`
+  // written below, and the table draws the authored entries: a plain field name
+  // has no heading and no cell. Every key of the bag is on the node already.
+  // Pinned by `ObjectDataTable.propertiesBag-45846.test.tsx`.
+  const { bind: _consumedBind, properties: _consumedBag, ...forwarded } = schema;
   const tableSchema: DataTableSchema = {
-    ...schemaWithoutBind,
+    ...forwarded,
     type: 'data-table',
     data: finalData,
     columns: derivedColumns,
