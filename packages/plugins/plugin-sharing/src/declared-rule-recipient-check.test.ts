@@ -278,7 +278,10 @@ describe('the recipient checks of one boot', () => {
 
   it('withdraw for each rule what its own check withdraws', async () => {
     const rules = KINDS.map(([recipientType, recipientId], i) => ({ name: `qa_many_${i}`, recipientType, recipientId }))
-      .concat([{ name: 'qa_many_user', recipientType: 'user' as never, recipientId: user(0, 'assigned') }]);
+      .concat([
+        { name: 'qa_many_user', recipientType: 'user' as never, recipientId: user(0, 'assigned') },
+        { name: 'qa_many_field', recipientType: 'field' as never, recipientId: 'assignee_id' },
+      ]);
     const outcome = async (together: boolean) => {
       const t = await rig(2, 'position', POSITION);
       // Every rule holds what the rig's own rule holds, and one row that names a unit.
@@ -298,6 +301,20 @@ describe('the recipient checks of one boot', () => {
     const [together, oneByOne] = [await outcome(true), await outcome(false)];
     expect(together).toEqual(oneByOne);
     for (const { name } of rules) expect(together.retired[name]).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('see every holder of every rule, however many the one read answers', async () => {
+    const t = await rig(2, 'position', POSITION);
+    const [rules, holders] = [5, 2_500];
+    const names = Array.from({ length: rules }, (_, i) => `qa_wide_${i}`);
+    const rows = names.flatMap((name) => Array.from({ length: holders }, (_, h) => ({
+      id: `${name}_${h}`, object_name: 'qa_reach_deal', record_id: 'deal_0', recipient_type: 'user', recipient_id: `usr_gone_${h}`,
+      access_level: 'read', source: 'rule', source_id: name, organization_id: org(h % 2),
+    })));
+    for (let i = 0; i < rows.length; i += 500) await t.driver.bulkCreate('sys_record_share', rows.slice(i, i + 500) as never);
+    const s = serving(t, names.map((name) => ({ name, recipientType: 'position', recipientId: POSITION })));
+    expect(await s.checkAll()).toEqual(Object.fromEntries(names.map((name) => [name, holders])));
+    expect(await t.engine.find('sys_record_share', { where: { source_id: { $in: names } }, limit: 1, context: SYSTEM } as never)).toEqual([]);
   }, 60_000);
 
   it('are each read on their own when the reads for all of them fail', async () => {
