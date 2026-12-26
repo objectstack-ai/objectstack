@@ -1124,6 +1124,31 @@ describe('[#44343, #44158, #44156] beside a disabled package\'s stored row, the 
             }
         }, 60_000);
 
+        // The save cannot say which of the enabled package's two rows it edits, a disabled package's row stored or not.
+        it.each(['view', 'translation', 'doc', 'action', 'position'])('%s, a row of the enabled package\'s own pair beside them: the save is refused naming both, exactly as with no disabled package\'s row, and nothing changes', async (type) => {
+            const ON_PAIR = `${ON}.custom`;
+            const ON_PAIR_ROW: Seed = ['onPairRow', 'active', ON_PAIR];
+            const refusal = async (seeds: readonly Seed[]) => {
+                const d = await arrange(type, seeds);
+                d.engine.registry.installPackage({ id: ON_PAIR, name: 'acmeon_custom', version: '1.0.0', type: 'app', dependencies: { [ON]: '^1.0.0' } } as any, 'authored');
+                const before = d.stored();
+                const error = await refused(() => d.put());
+                expect(d.stored()).toEqual(before);
+                return { d, answer: { status: error.status, code: error.code, message: error.message } };
+            };
+            for (const rest of [[LIVE_ON, ON_PAIR_ROW], [LIVE_ENV, LIVE_ON, ON_PAIR_ROW]]) {
+                const { answer: without } = await refusal(rest);
+                expect(without).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+                expect(without.message).toContain(ON_PAIR);
+                for (const seeds of orders([LIVE_OFF, ...rest])) {
+                    const { d, answer } = await refusal(seeds);
+                    const order = seeds.map(([label]) => label).join();
+                    expect(answer, order).toEqual(without);
+                    expect((await d.read()).item, order).toMatchObject({ label: 'liveOn', _packageId: ON });
+                }
+            }
+        }, 60_000);
+
         // [ADR-0150 D7] One definition per name, which the disabled package still holds.
         it.each(['position', 'capability'])('%s, the same rows: the save is refused as it is with no pair row, and nothing changes', async (type) => {
             for (const seeds of pairedOrders()) {
