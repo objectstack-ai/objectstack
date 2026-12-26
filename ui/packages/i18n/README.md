@@ -537,6 +537,14 @@ through the `@object-ui/i18n/namespaces/grid-import` subpath and shaped like
 `developer`: `useGridImportNamespace()`, with `@object-ui/plugin-grid`'s exported
 `ImportWizard` as the frame. The rest of `grid.*` stays in the packs.
 
+## The `grid-range` namespace — a paste over a list's cells
+
+`grid.range.*`, what a list says of a block pasted into it or a range cleared,
+lives in [`src/namespaces/grid-range/`](./src/namespaces/grid-range/index.ts),
+reached through the `@object-ui/i18n/namespaces/grid-range` subpath. There is no
+frame: `@object-ui/plugin-grid`'s list fetches it once its cells can be selected,
+and says a sentence in English until it has landed.
+
 ## The `settings-pages` namespace — three single pages' strings
 
 `linkedAccounts.*` (the account app's Linked accounts page),
@@ -573,6 +581,16 @@ it, when its metadata or its rows give it something it cannot draw. They live in
 through the `@object-ui/i18n/namespaces/chart-notes` subpath:
 `useChartNotesNamespace()`, with `@object-ui/plugin-charts`' `ChartNote` as the
 frame. A chart that draws everything never asks for them.
+
+## The `block-words` namespace — the assistant, the app pages, the embeddable form
+
+`chatWords.*`, `appPages.*` and `embeddableForm.*` hold what three blocks that
+are never on the console's first screen say. They live in
+[`src/namespaces/block-words/`](./src/namespaces/block-words/index.ts), reached
+through the `@object-ui/i18n/namespaces/block-words` subpath:
+`useBlockWordsNamespace()`, with one frame per package in
+`@object-ui/plugin-chatbot`, `@object-ui/plugin-designer` and
+`@object-ui/plugin-form`.
 
 Every pack-shaped namespace is built by one runtime, `createPackNamespace()` in
 [`src/namespaces/packNamespace.ts`](./src/namespaces/packNamespace.ts). A new

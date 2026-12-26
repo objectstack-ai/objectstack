@@ -44,18 +44,24 @@
  * whole source tree. It would also make the pin depend on that app keeping a
  * `paths` block it maintains for its own reasons.
  *
- * So the trap is built here instead, and it is the SAME trap rather than an
- * analogue: a CommonJS module whose relative `require` has no extension, mapped
- * over a specifier every command module imports. It reproduces the card's
- * verbatim signature (asserted below), and it reads nothing outside this
- * package and its own temp directory.
+ * So the trap is built here instead: a CommonJS `.ts` module whose relative
+ * `require` cannot be resolved, mapped over a specifier every command module
+ * imports. It reproduces the card's verbatim signature (asserted below), and it
+ * reads nothing outside this package and its own temp directory.
  *
- * ⚠️ The trap has to be CommonJS with an EXTENSIONLESS relative require, and
- * that is a measured constraint rather than a stylistic choice — the first
- * fixture attempted here mapped the specifier onto an ESM `.ts` source inside
- * this package and stayed green in all six legs, because the failure needs
- * Node's CJS resolver walking a `.ts` file's siblings. A fixture that arms
- * nothing is the exact vacuity the control below exists to refuse.
+ * ⚠️ The trap has to FAIL TO LOAD, and that is a measured constraint rather than
+ * a stylistic choice — the first fixture attempted here mapped the specifier
+ * onto an ESM `.ts` source inside this package and stayed green in all six
+ * legs. A fixture that arms nothing is the exact vacuity the control below
+ * exists to refuse.
+ *
+ * ⚠️ `./registry` names NO file, on any Node (#45455). Until the workspace moved
+ * to Node 24 a `registry.ts` stood beside it, as in the card, and the failure was
+ * Node's CJS resolver not finding a `.ts` sibling. Measured on Node 24.24.0, the
+ * same tsx does resolve that sibling, so the trap loaded and the control failed
+ * on another text (`chalk.bold is not a function`); on Node 22.24.0 it still
+ * does not. Whether a `.ts` sibling resolves is tsx's and Node's business. What
+ * this file pins is that the published entry never reads the caller's `paths`.
  *
  * ## The legs
  *
@@ -149,10 +155,9 @@ let fixtureCwd: string;
 beforeAll(() => {
   fixtureCwd = mkdtempSync(join(tmpdir(), 'os-12271-'));
   mkdirSync(join(fixtureCwd, 'trap'));
-  // The CJS half: an extensionless relative require whose target the CJS
-  // resolver cannot see, because the sibling on disk is a `.ts` file.
+  // The CJS half: a relative require no resolver can satisfy. ⛔ Do not add a
+  // `registry.ts` beside it: Node 24 with tsx loads one (see the header).
   writeFileSync(join(fixtureCwd, 'trap', 'index.ts'), "module.exports = require('./registry');\n");
-  writeFileSync(join(fixtureCwd, 'trap', 'registry.ts'), 'module.exports = {};\n');
   // The `paths` half: a TYPE-resolution directive over a specifier every
   // command module imports. `chalk` is the carrier rather than a workspace
   // package for the cross-package reason in the header — what matters is that

@@ -1517,6 +1517,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.item-rows-two-reads-44844.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.item-rows-two-reads-44844.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.item-rows-two-reads-44844.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.layered-code-unshipped-name.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -3557,6 +3572,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.newest-history-number-44844.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.newest-history-number-44844.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.newest-history-number-44844.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/sys-metadata-repository.package-writability.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3598,6 +3628,21 @@
     },
     {
       "file": "packages/metadata-protocol/src/sys-metadata-repository.restore-and-publish-drained-keys.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.stored-row-pick-cases-44844.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.stored-row-pick-cases-44844.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.stored-row-pick-cases-44844.test.ts",
       "verb": "update",
       "pinned": 1
     },

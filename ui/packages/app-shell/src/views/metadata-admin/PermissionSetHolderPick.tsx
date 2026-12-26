@@ -37,7 +37,8 @@ function candidateLabel(candidate: PermissionSetHolderCandidate, locale: string)
     : t('perm.holder.pick.environment', locale);
 }
 
-function CandidateButtons({
+/** One button per holder. */
+export function CandidateButtons({
   candidates,
   locale,
   busy,

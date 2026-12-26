@@ -317,7 +317,7 @@
         },
         {
           "step": 5,
-          "call": "POST /api/v1/data/qp_order/createMany, 500 times with 200 rows each (the stock maxBatchSize), four in flight",
+          "call": "POST /api/v1/data/qp_order/createMany, 500 times with 200 rows each (within the stock maxBatchSize), four in flight",
           "expect": "201 each; afterwards GET /api/v1/data/qp_order?top=1&count=true answers total 100000. Row i is rowAt(i); the member owns every other block of 32 rows (owner_id set on create), 49,984 rows. A re-run on a seeded DB writes nothing; any other count is refused",
           "source": "scripts/qa/perf-100k.mjs#rowAt, scripts/qa/perf-100k.mjs#memberOwns, packages/rest/src/batch-routes.ts#registerBatchEndpoints"
         },
@@ -3393,6 +3393,132 @@
       ]
     },
     {
+      "id": "records-forms.list-range-copy-paste",
+      "title": "A list's cells are selected as a rectangle, copied to a spreadsheet, pasted into and cleared: a block goes in by position, what cannot be written is marked and said once, a record changed by someone else is not overwritten, and one Undo takes the paste back",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "browser",
+      "personas": [
+        "seeded admin (admin@objectos.ai / admin123), signed in through the form",
+        "the same admin through the API, as the other person who changes a record"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "showcase_project's own list, with its columns Project Name (required), Account (a lookup), Status (a state machine: project_status_flow), Budget, End Date and Total Estimate (h) (a roll-up, read-only on every record), and at least five records (examples/app-showcase/src/data/objects/project.object.ts)",
+          "a browser that lets the page read and write the clipboard (Playwright: the clipboard-read and clipboard-write permissions)",
+          "the English console, so the messages read as quoted below"
+        ]
+      },
+      "steps": [
+        "sign in as admin; open the Projects list at 1440x900; keep the network panel open; note the five End Date values from a GET of each record",
+        "press on the first row's End Date and drag to the fifth row's; read the selection. Then click one cell, Shift+click a cell two rows down and one column over, and press Shift+ArrowUp once",
+        "copy one End Date cell, drag over the five End Date cells and paste; read the message, the requests and the cells; reload and read the cells again",
+        "press Ctrl/Cmd+Z on a cell; GET the five records",
+        "put on the clipboard, as a spreadsheet writes it, three lines of Budget, End Date and Total Estimate (h) separated by tabs, with a word in the second line's Budget; click the first row's Budget and paste; read the message and the marked cell; press View",
+        "select three rows by three columns, copy, and paste into a spreadsheet or read the clipboard's text",
+        "load the list, then PATCH the second record's Budget through the API; paste three amounts down Budget; GET the records",
+        "paste one status label on three Status cells whose moves differ in being allowed; read the dialog; Cancel; paste again and confirm",
+        "select two End Date cells and press Delete; select two Project Name cells and press Delete",
+        "right-click inside a selected range and choose Copy, then Paste",
+        "click a cell once, double-click it and press Escape, click the Account chip, and copy and paste a single cell"
+      ],
+      "acceptance": [
+        {
+          "clause": "a drag, a Shift+click and Shift+arrow select a rectangle of cells, and no page text is selected",
+          "oracle": "dom",
+          "verify": "in steps[1] every cell of the rectangle and no other carries aria-selected=true and window.getSelection() is empty; a plain click leaves one selected cell",
+          "evidence": "the screenshot of the range and the selection read"
+        },
+        {
+          "clause": "one value fills the range in one request, and it is stored",
+          "oracle": "network",
+          "verify": "steps[2] sends one updateMany with five entries, each with its own ifMatch, and no PATCH of a record; the message reads 「5 records changed」 (fewer when a record held the date already); after the reload the five cells hold the date",
+          "evidence": "the request body and the cells after the reload"
+        },
+        {
+          "clause": "one Undo takes the whole paste back",
+          "oracle": "api",
+          "verify": "after steps[3] the five records hold the End Date values steps[0] noted, from one updateMany",
+          "evidence": "the five GETs"
+        },
+        {
+          "clause": "a block goes in by position; a cell that cannot take its value keeps the one it has and is marked, a read-only column is named, and the rest is written",
+          "oracle": "api",
+          "verify": "in steps[4] the first and third records hold the pasted Budget and End Date, the second its pasted End Date and its old Budget; the one message says how many records changed and how many cells did not, gives the reason in words with no error code, and names Total Estimate (h) as read-only; data-slot cell-range-mark is on the second Budget alone and View selects that cell, which says the reason",
+          "evidence": "the message screenshot and the three GETs"
+        },
+        {
+          "clause": "a copied range lines up in a spreadsheet",
+          "oracle": "dom",
+          "verify": "steps[5] gives three lines of three tab-separated cells, dates and amounts in the form a spreadsheet reads as a date and a number",
+          "evidence": "the clipboard's text"
+        },
+        {
+          "clause": "a record someone else changed after the list was read is not overwritten, and the others are saved",
+          "oracle": "api",
+          "verify": "in steps[6] the second record holds the API's amount, the other two the pasted ones, and the message says someone else has just changed the record",
+          "evidence": "the updateMany answer and the three GETs"
+        },
+        {
+          "clause": "a state field asks once for the whole paste, Cancel writes nothing, and a move that is not allowed is refused for its record alone",
+          "oracle": "network",
+          "verify": "in steps[7] one role=alertdialog names Status and the number of records; after Cancel no write went out; after the confirm the allowed records changed and the message carries the rule's own sentence for the others",
+          "evidence": "the dialog screenshot, the network log and the message"
+        },
+        {
+          "clause": "Delete empties a range, and a required field keeps its values",
+          "oracle": "api",
+          "verify": "in steps[8] the two End Date values are null and the two names are unchanged, with 「Project Name is required」 in the message",
+          "evidence": "the message and the GETs"
+        },
+        {
+          "clause": "the cell menu acts on the range, and the gestures on one cell are as they were",
+          "oracle": "dom",
+          "verify": "in steps[9] Copy keeps the range selected and puts all of it on the clipboard, and Paste writes all of it; in steps[10] one click selects, a double-click opens the editor, the chip opens the account in the drawer, and one cell pasted on one cell sends one PATCH",
+          "evidence": "the clipboard's text, the requests and a screenshot of the drawer"
+        },
+        {
+          "clause": "the pins pass at the run subject sha",
+          "oracle": "test",
+          "verify": "from ui/ run with vitest ui/packages/components/src/__tests__/data-table-range-45404.test.tsx, ui/packages/components/src/renderers/complex/__tests__/dataTableCellRange-45404.test.tsx, ui/packages/plugin-grid/src/__tests__/ObjectGrid.rangeSave-45404.test.tsx, ui/packages/plugin-grid/src/objectGridCellToken-45404.test.ts and ui/packages/data-objectstack/src/updateRecords-45404.test.ts; each reports at least one test and 0 failed",
+          "evidence": "the vitest summary lines, with the subject sha"
+        }
+      ],
+      "negative": [
+        "a message per record, or a dialog per record, is a FAIL",
+        "an error code (CONCURRENT_UPDATE, VALIDATION_FAILED) in the message or on a cell is a FAIL",
+        "a record whose write was refused and that still shows the pasted value after the message is a FAIL",
+        "a lookup cell that takes a pasted name typed or copied outside a list is a FAIL: it is refused with the reason"
+      ],
+      "traps": [
+        "hydration-race",
+        "stale-console-bundle"
+      ],
+      "automated": {
+        "kind": "unit",
+        "ref": "ui/packages/components/src/__tests__/data-table-range-45404.test.tsx (selecting, copying, pasting, clearing, the marks), ui/packages/components/src/renderers/complex/__tests__/dataTableCellRange-45404.test.tsx (the block's position, the clipboard's text), ui/packages/plugin-grid/src/__tests__/ObjectGrid.rangeSave-45404.test.tsx (the one request, the message, Undo, the conflict, the state question, the follow-up field), ui/packages/plugin-grid/src/objectGridCellToken-45404.test.ts (lookups), ui/packages/data-objectstack/src/updateRecords-45404.test.ts (updateMany with one version per record); no pin drives a real drag or a running server"
+      },
+      "source": [
+        "ui/packages/components/src/renderers/complex/dataTableRange.tsx#useTableRange",
+        "ui/packages/components/src/renderers/complex/dataTableCellRange.ts#planPaste",
+        "ui/packages/plugin-grid/src/objectGridRangeSave.tsx#useGridRangeSave",
+        "ui/packages/data-objectstack/src/recordUpdates.ts",
+        "#45404",
+        "cross-ref: records-forms.list-view-capabilities (one cell's inline edit), records-forms.concurrent-edit-conflict (the conflict dialog of a single save)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-25",
+          "change": "initial: range select, copy, paste, clear and undo in lists (#45404), written from the running showcase at the PR's head; not run by the checklist runner",
+          "ref": "#45404"
+        }
+      ]
+    },
+    {
       "id": "records-forms.list-header-menu-and-sort-levels",
       "title": "A list page's column header opens a menu (Sort ascending, Sort descending, Filter by this column, Hide column) instead of sorting, a pick keeps every level of a multi-level sort, and the sort chip's panel reorders the levels by drag or arrow keys",
       "since": "v18.7",
@@ -4460,7 +4586,7 @@
         "cross-check the collected id count against a direct API count for the same search: GET /api/v1/data/showcase_task?$search=…&$top=0 (or the response total)",
         "confirm the AGGREGATE action (showcase_recalc_selection) carries every matching id in `_selectedIds` — it is an api-type action, so the ONE request is the action door, POST /api/v1/actions/showcase_task/showcase_recalc_selection with body {params:{_selectedIds:[…]}} (the grid hands them to the action runner as params._selectedIds, ui/packages/plugin-grid/src/ObjectGrid.tsx; since #27611 the console sends a declared same-origin api action through the door, and the server forwards the params flat to /api/v1/apps/showcase/recalc in-process, buildApiActionRequest in packages/runtime/src/action-execution.ts); the run dialog then reads 'N / 55 processed' for ~15 s (QA run #24616); a per-record action (showcase_mark_done) fans out one dispatch per matching id",
         "click clear; confirm both selection sources reset (the toolbar empties AND the row checkboxes clear)",
-        "cap leg (acceptance[5]): provision more than 5000 matching scratch tasks — POST /api/v1/data/showcase_task/createMany with a bare JSON array of at most 200 records per call (the batch doors' default maxBatchSize; a 201-record call answers 400 BATCH_TOO_LARGE), e.g. 26 calls of 200 sharing one prefix — then repeat steps[1] and steps[2] and screenshot the selection bar and its count (with its title) before and after Select all; delete the rows afterwards (POST /api/v1/data/showcase_task/deleteMany with {\"ids\": [...]}, at most 200 ids per call; a bare array answers 400)"
+        "cap leg (acceptance[5]): provision more than 5000 matching scratch tasks — POST /api/v1/data/showcase_task/createMany with a bare JSON array of at most 501 records per call (the batch doors' default maxBatchSize; a 502-record call answers 400 BATCH_TOO_LARGE), e.g. 11 calls of 500 sharing one prefix — then repeat steps[1] and steps[2] and screenshot the selection bar and its count (with its title) before and after Select all; delete the rows afterwards (POST /api/v1/data/showcase_task/deleteMany with {\"ids\": [...]}, at most 200 ids per call; a bare array answers 400)"
       ],
       "acceptance": [
         {

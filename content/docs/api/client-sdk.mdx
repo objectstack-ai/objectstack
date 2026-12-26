@@ -540,12 +540,15 @@ await client.automation.execute('order_approval', { params: { orderId } });
 // Screen flows pause for user input instead of completing. `execute()` returns
 // `{ status: 'paused', runId, screen }`; render the screen, then resume the run
 // with the collected values. A wizard pauses again for each further step.
+// `screenNodeId` names the screen you answer: an answer sent twice is then
+// refused (409 RESUME_IN_PROGRESS) instead of being taken by the next screen.
 const run = await client.automation.execute('convert_lead', { params: { recordId } });
 // `execute` returns `AutomationResult`, on which `runId` and `screen` are
 // OPTIONAL — a run that COMPLETED carries neither — so narrow before resuming.
 if (run.status === 'paused' && run.runId) {
   await client.automation.resume('convert_lead', run.runId, {
     inputs: { account_name: 'Radium Labs' },
+    screenNodeId: run.screen?.nodeId,
   });
 }
 // Re-fetch the pending screen when the client did not launch the run itself
@@ -943,7 +946,7 @@ re-arm the run. The shape is `ResumeFailureDetailsSchema` from
 import { ResumeFailureDetailsSchema } from '@objectstack/spec/api';
 
 try {
-  await client.automation.resume('order_approval', runId, { inputs });
+  await client.automation.resume('order_approval', runId, { inputs, screenNodeId: screen.nodeId });
 } catch (err) {
   if (!isApiError(err) || err.code !== 'FLOW_FAILED') throw err;
   const verdict = ResumeFailureDetailsSchema.safeParse(err.details);

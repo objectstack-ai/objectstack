@@ -874,6 +874,7 @@
     "normalizeSupportedLocales": "src/system/i18n-resolver.ts#normalizeSupportedLocales (function)",
     "objectFieldLabelKey": "src/system/i18n-resolver.ts#objectFieldLabelKey (function)",
     "objectLabelKey": "src/system/i18n-resolver.ts#objectLabelKey (function)",
+    "objectTranslateOptions": "src/system/item-translate-options.ts#objectTranslateOptions (function)",
     "objectValidationMessageKey": "src/system/i18n-resolver.ts#objectValidationMessageKey (function)",
     "operationMessageTranslationKey": "src/system/operation-message.ts#operationMessageTranslationKey (function)",
     "organizationOwnershipShapeGenerationOf": "src/system/migration.zod.ts#organizationOwnershipShapeGenerationOf (function)",

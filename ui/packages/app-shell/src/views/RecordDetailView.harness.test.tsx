@@ -4290,14 +4290,17 @@ describe('RecordDetailView.recordEditState-35599', () => {
       expect(keys[1]).not.toBe(keys[0]);
     });
 
-    it('CONTROL — a server that does not store one save per key: the failure in its own words, and Save stays Save', async () => {
+    it('CONTROL — a server that does not store one save per key: nothing is asked again, and Save stays Save', async () => {
       const view = renderPage(objectsWith());
       answers(view, async () => { throw new TypeError('Failed to fetch'); });
       await enterEditState(view);
       addLine(view, 'Crate');
       await press('Save');
-      await until(() => expect(line()?.textContent).toBe('Failed to fetch'));
-      expect(line()!.className).toContain('text-destructive');
+      // Never the browser's own "Failed to fetch" (objectstack#42846).
+      await until(() => expect(line()?.textContent).toBe(
+        'The connection was lost, so it is not known whether this was saved. Check the list before you try again.',
+      ));
+      expect(line()!.className).not.toContain('text-destructive');
       expect(headerButton('Save')).not.toBeNull();
       expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
     });
@@ -7239,19 +7242,27 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
     return { answer, release: () => act(async () => { release(); await answer; }) };
   }
 
-  function mount({ request = null as Record<string, unknown> | null, requestDef = Promise.resolve(REQUEST_DEF) as Promise<unknown>, ownPage = null as Record<string, unknown> | null } = {}) {
+  function mount({ request = null as Record<string, unknown> | null, requestDef = Promise.resolve(REQUEST_DEF) as Promise<unknown>, ownPage = null as Record<string, unknown> | null, more = [] as unknown[], requestAfterRun = null as Record<string, unknown> | null } = {}) {
     const record = held({ id: REC, name: 'Order one', status: 'open' });
     const verdict = held({ allowed: true, record: { visible: true } });
-    const approvals = held(request);
+    let pending = request;
+    const approvals = held(null);
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes(`/actions/${OBJECT}/`)) {
+        pending = requestAfterRun;
+        return json({ success: true });
+      }
       if (url.includes('/security/explain')) return json(await verdict.answer);
       if (url.includes(`/approvals/requests/${REQUEST}/actions`)) return json({ data: [] });
-      if (url.includes(`/approvals/requests/${REQUEST}`)) return json(await approvals.answer);
+      if (url.includes(`/approvals/requests/${REQUEST}`)) {
+        await approvals.answer;
+        return json(pending);
+      }
       if (url.includes('/approvals/requests')) {
-        const row = await approvals.answer;
-        return json({ data: row ? [row] : [] });
+        await approvals.answer;
+        return json({ data: pending ? [pending] : [] });
       }
       return json({ allowed: true, data: [] });
     }));
@@ -7262,7 +7273,7 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
       update: vi.fn(async () => ({})),
       delete: vi.fn(async () => ({})),
     };
-    const objects = [objectDef];
+    const objects = [{ ...objectDef, actions: [...objectDef.actions, ...more] }];
     const metadata = {
       apps: [], objects, pages: [], loading: false, error: null,
       refresh: async () => {}, invalidate: () => {},
@@ -7281,11 +7292,16 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
       <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
         <AdapterCtx.Provider value={dataSource as never}>
           <MemoryRouter initialEntries={[`/apps/a/${OBJECT}/record/${REC}`]}>
+            <BrowserBack />
             <Metadata>
               <MePermissionsProvider initialPermissions={ME}>
                 <Routes>
                   <Route
                     path="/apps/:appName/:objectName/record/:recordId"
+                    element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
+                  />
+                  <Route
+                    path="/apps/:appName/:objectName/record/:recordId/page/:pageName"
                     element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
                   />
                 </Routes>
@@ -7295,7 +7311,12 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
         </AdapterCtx.Provider>
       </I18nProvider>,
     );
-    return { record, verdict, approvals, pages: pages! };
+    return { record, verdict, approvals, pages: pages!, dataSource };
+  }
+
+  function BrowserBack() {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Browser back</button>;
   }
 
   const width = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, value });
@@ -7394,5 +7415,80 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
     expect(items()).toEqual(expect.arrayContaining(['Refresh', 'Delete']));
     expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
     await escapeReturnsToMore();
+  });
+
+  /**
+   * An entry chosen from that menu ends it (objectstack#45785): while the entry
+   * runs, its menu stays with the row busy, and the header drawn after it
+   * starts closed, whatever the entry led to.
+   */
+  describe('an entry chosen from the menu, objectstack#45785', () => {
+    const PRINT_PAGE = {
+      name: 'order_print', label: 'Order print', type: 'record', object: OBJECT, kind: 'full', isDefault: false, print: { paperSize: 'A4' },
+      regions: [{ name: 'main', components: [{ type: 'text', properties: { content: 'Printed order' } }] }],
+    };
+    const PRINT = entry('print_order', 'Print Order', { target: `/apps/a/${OBJECT}/record/${REC}/page/order_print` });
+    const NEXT = entry('next_order', 'Next order', { target: `/apps/a/${OBJECT}/record/SO-2` });
+    const SUBMIT = entry('submit_order', 'Submit', { type: 'api', method: 'POST', target: '/api/v1/orders/submit', refreshAfter: true });
+
+    async function atRest(options: Parameters<typeof mount>[0]) {
+      const page = mount(options);
+      await page.pages?.release();
+      await page.record.release();
+      await page.verdict.release();
+      await page.approvals.release();
+      return page;
+    }
+    async function choose(label: string, by: 'mouse' | 'keyboard' = 'mouse') {
+      await openMenu();
+      const item = await within(screen.getByRole('menu')).findByRole('menuitem', { name: label });
+      if (by === 'mouse') fireEvent.click(item);
+      else {
+        item.focus();
+        fireEvent.keyDown(item, { key: 'Enter' });
+      }
+    }
+
+    it.each([
+      ['desktop, by mouse', 1280, 'mouse'],
+      ['desktop, by keyboard', 1280, 'keyboard'],
+      ['a phone, by mouse', 390, 'mouse'],
+      ['a phone, by keyboard', 390, 'keyboard'],
+    ] as const)('on %s: it opens a page of the record, and no menu stands over that page', async (_where, w, by) => {
+      width(w);
+      await atRest({ ownPage: PRINT_PAGE, more: [PRINT] });
+      expect(screen.queryByText('Printed order')).toBeNull();
+      await choose('Print Order', by);
+      expect(await screen.findByText('Printed order')).toBeTruthy();
+      expect(screen.queryByRole('menu')).toBeNull();
+      // The page is back in reach, and its own `⋯` opens as before.
+      await openMenu();
+      await escapeReturnsToMore();
+    });
+
+    it.each([['desktop', 1280], ['a phone', 390]])('on %s: it opens another record, and no menu stands there, nor on the way back', async (_where, w) => {
+      width(w);
+      const page = await atRest({ more: [NEXT] });
+      await choose('Next order');
+      await waitFor(() => expect(page.dataSource.findOne.mock.calls.some((call: unknown[]) => call[1] === 'SO-2')).toBe(true));
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      fireEvent.click(await screen.findByRole('button', { name: 'Browser back' }));
+      await more();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it.each([
+      ['an approver, whose levers take the row', { can_act: true }],
+      ['a reader, whose row stays', { can_act: false }],
+    ])('it reloads the record, now waiting for an approval: for %s no menu stands over it', async (_who, viewer) => {
+      width(1280);
+      await atRest({ more: [SUBMIT], requestAfterRun: requestRow(viewer) });
+      await choose('Submit');
+      await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toBeTruthy());
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      await openMenu();
+      expect(items()).toContain('Submit');
+      await escapeReturnsToMore();
+    });
   });
 });

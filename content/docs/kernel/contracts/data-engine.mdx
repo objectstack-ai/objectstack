@@ -556,7 +556,9 @@ load's one summary line per rule.
 
 The DataProtocol's `createData`, `updateData` and `cloneData` pass this listener
 and answer the hits as `warnings` (`ValidateDataIssue` entries carrying `rule`
-and `severity`), present only when there is at least one hit.
+and `severity`), present only when there is at least one hit. The cross-object
+`POST /api/v1/batch` answers those of its creates and updates in one `warnings` list,
+each entry with the `index` of its operation.
 
 #### `onMentionsWithheld` — who a comment's @mentions will not reach
 
@@ -602,8 +604,8 @@ export async function announceApproval(ctx: HookContext): Promise<void> {
 }
 ```
 
-The listener is often absent (a seed, a flow node, a batch or an import passes
-none), so call it optionally. One message per write: a later call replaces an
+The listener is often absent (a seed, a flow node, a per-object bulk write or an
+import passes none), so call it optionally. One message per write: a later call replaces an
 earlier one, and a message that is not a non-empty string sets nothing. A write
 that is refused answers its error, never a notice. A nested write that a hook or a
 flow makes inside this one carries its own options, so its notice never reaches
@@ -613,7 +615,9 @@ into a body) does not carry it: its `ctx.input.options` is the frozen
 
 The DataProtocol's `createData` and `updateData` pass this listener and answer
 the message as `notice`, on the requester's own answer to that request only and
-present only when a hook set one. Nothing is stored on the record.
+present only when a hook set one. The cross-object `POST /api/v1/batch` passes one
+per operation and answers the messages as `notices`, each with the `index` of its
+operation. Nothing is stored on the record.
 
 <Callout type="warn">
 **Layering — this is the engine seam, and the only

@@ -68,7 +68,7 @@ bound to the caller's principal (the API key acts as the user):
 |:---|:---|
 | `list_actions` | Enumerates the business actions that are **AI-exposed** (`ai.exposed: true`) **and** the caller's permissions allow — name, target object, description, whether it needs a `recordId`, whether it is destructive, its declared params, and `aiExposed: true` (the author's opt-in, attested by the bridge). An action that `run_action` would refuse for this caller whichever record it names is still listed, with `unavailable: { code, reason }`. `code` is the code `run_action` answers with: `UNAUTHENTICATED` for an `api` action whose endpoint does not accept the caller's credential (see the `api` row below); `ACTION_CONFIRMATION_REQUIRED` for an action declaring `ai.requiresConfirmation: true` listed for an AI service account; `PERMISSION_DENIED` for an `api` action whose target is an organization endpoint (inviting or removing a member, editing the organization or its teams) that the caller's membership grade in this organization (owner, admin, delegated admin) does not reach, and for an `operation: 'update'` action on an object the caller has no edit permission on; `RESOURCE_CONFLICT` for an action this deployment withholds from everyone through the feature gate it declares (on a cloud-managed environment, the invitation and membership actions the hosting organisation manages, such as inviting a member, accepting an invitation, removing a member or leaving the organization); `ACTION_DISABLED` for a packaged action an administrator turned off for this deployment. The deployment's `RESOURCE_CONFLICT` mark comes first, then `ACTION_DISABLED`: `run_action` refuses both **409** before any confirmation is asked, so for an AI service account such an action carries that mark, not `ACTION_CONFIRMATION_REQUIRED`. `reason` says why and what would let the action run, or where the change is made instead, so an agent can tell its user why it cannot run it. Nothing is hidden for these reasons, and the mark changes no run: the call is judged again when it is made. A refusal that depends on the record is not marked, because no record is named yet: a caller who may edit the object but not one particular record sees the update unmarked, and `run_action` refuses it for that record. For a person or an agent acting for one, an update that also declares `ai.requiresConfirmation: true` carries the same `PERMISSION_DENIED` mark, although a run may ask for the confirmation first: confirming it would not let it write. For an AI service account that update is marked `ACTION_CONFIRMATION_REQUIRED`, as above. A `flow` action is not marked for what its steps do: it is listed whether or not the caller may make the changes inside the flow, and `run_action` starts it, so declare `requiredPermissions` on the action to keep it from callers who may not finish it. |
 | `run_action` | Invokes an action by name with `{ recordId, params }`. Invocation is gated (author opt-in + capabilities); the action body then runs the app's registered logic as trusted code. |
-| `resume_run` | Continues a flow run that `run_action` answered with `status: "paused"` and a `screen`, by submitting that screen's field values as `{ runId, values }`. Only the user who started the run can resume it, behind the same gates as `run_action`; an agent acting for a user through OAuth resumes only a run it started for that user. See [Completing a paused screen flow](#completing-a-paused-screen-flow). |
+| `resume_run` | Continues a flow run that `run_action` answered with `status: "paused"` and a `screen`, by submitting that screen's field values as `{ runId, screenNodeId, values }`. Only the user who started the run can resume it, behind the same gates as `run_action`; an agent acting for a user through OAuth resumes only a run it started for that user. See [Completing a paused screen flow](#completing-a-paused-screen-flow). |
 
 `run_action` resolves the action and dispatches it through the framework's own
 action mechanism — `IDataEngine.executeAction` for `script` / inline-`body`
@@ -231,13 +231,13 @@ the form it is waiting for:
 ```
 
 `resume_run` submits the screen's values, keyed by the names in `screen.fields`,
-and the run continues from that screen. A screen with no fields (a title or a
+with the screen's `nodeId` as `screenNodeId`, and the run continues from that screen. A screen with no fields (a title or a
 text the flow shows for confirmation) comes back with `fields: []`, and
 `values: {}` continues it:
 
 ```jsonc
 // tools/call → resume_run
-{ "runId": "run_…", "values": { "subject": "Call back", "dueDate": "2026-10-01" } }
+{ "runId": "run_…", "screenNodeId": "screen_1", "values": { "subject": "Call back", "dueDate": "2026-10-01" } }
 // → the same envelope as run_action: the run completed, or it paused again on its
 //   next screen, which you answer with another resume_run.
 ```
@@ -265,6 +265,11 @@ on the same record for this caller:
   is refused `RECORD_NOT_FOUND` (`404`), as `run_action` refuses it.
 - **Screens only.** A run waiting on anything other than a screen (a timer
   `wait`, an approval) is refused `409` and left as it is.
+- **The screen the values answer.** `screenNodeId` is that screen's `nodeId`, from
+  the result that carried it. A call that names another screen than the run is on
+  is refused `409`, so values sent twice are not taken by the next screen. The
+  tool asks for it on every call; a call without it goes to whichever screen the
+  run is on.
 
 A submission that does not satisfy the screen (a required field missing, a
 field the screen does not declare, any value for a screen with no fields) is

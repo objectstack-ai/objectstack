@@ -476,6 +476,34 @@ describe('shadcn local patches — application to fresh upstream (objectstack#55
   });
 
   /**
+   * Sheets open from the reader's side (objectstack#45420). A left-to-right
+   * document draws what upstream draws, and right to left the slide is mirrored.
+   */
+  it('sheet declares the reading-side patches', () => {
+    const family = LOCAL_PATCHES.sheet.filter((p: { issue: string }) => p.issue === 'objectstack#45420') as Array<{
+      id: string;
+      find: string;
+      replace: string;
+    }>;
+    expect(family.map((p) => p.id)).toEqual(['sheet-reading-side-left', 'sheet-reading-side-right']);
+    const physical = (classes: string) =>
+      classes
+        .replace(/ rtl:\S+/g, '')
+        .replace(/\bstart-0/g, 'left-0')
+        .replace(/\bend-0/g, 'right-0')
+        .replace(/\bborder-e\b/g, 'border-r')
+        .replace(/\bborder-s\b/g, 'border-l');
+    const slides = (classes: string) => classes.match(/(?<![\w:-])data-\[state=\w+\]:slide-\S+/g);
+    for (const p of family) {
+      expect(physical(p.replace), p.id).toBe(p.find);
+      const mirrored = (p.replace.match(/rtl:\S+/g) ?? []).map((c) => c.slice('rtl:'.length));
+      expect(mirrored, p.id).toEqual(
+        slides(p.find)!.map((c) => (c.endsWith('left') ? c.replace(/left$/, 'right') : c.replace(/right$/, 'left'))),
+      );
+    }
+  });
+
+  /**
    * The eighth family: the provider's own cookie name (objectstack#36899), so
    * Studio's left menu keeps its collapse state apart from the app sidebar's.
    * The four halves are listed because any one alone leaves the read and the

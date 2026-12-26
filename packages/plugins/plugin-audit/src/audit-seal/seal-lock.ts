@@ -70,13 +70,13 @@ const SEAL_LOCK_SCOPE = { perDatabase: true } as const;
 export const AUDIT_SEAL_LOCK_WAIT_MS = 10 * 60_000;
 
 /**
- * The four rewrites that hold the lock, spelled as an operator types them, for
+ * The rewrites that hold the lock, spelled as an operator types them, for
  * the lines that tell an operator what else may hold it. Each is a full
  * command id, so `check:cli-command-ids` holds every one to a real command.
  */
 export const AUDIT_SEAL_LOCK_REWRITE_COMMANDS =
-  '`os migrate audit-key-material`, `os migrate audit-mail-bodies`, `os migrate audit-metadata-bodies` or ' +
-  '`os migrate audit-side-copies`';
+  '`os migrate audit-key-material`, `os migrate audit-mail-bodies`, `os migrate audit-metadata-bodies`, ' +
+  '`os migrate audit-side-copies`, `os migrate blank-single-values` or `os migrate blank-multi-values`';
 
 /** The engine surface a hold reads: which objects are sealed, and where each one's rows live. */
 export interface AuditSealLockEngine {

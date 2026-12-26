@@ -53,6 +53,9 @@ const PERMISSION_SET = { name: 'showcase_manager', label: 'Showcase Manager' };
  */
 const AFTER_GOTO_MS = 15_000;
 
+/** The address of a permission set of a package: its page in the Access group. */
+const ACCESS_SET_QUERY = new RegExp(`[?&]set=${PERMISSION_SET.name}(?:&|$)`);
+
 const escapeForRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The path of a Studio address under one package, as a URL matcher that allows any query. */
@@ -130,22 +133,23 @@ test('the journey: menu → list filter → full-screen item → ‹ › → × 
   await expect(page.getByTestId(`metadata-row-${FILTERED_OUT}`)).toHaveCount(0);
 
   // ⌘K lists the menu's groups and opens an item of another type by its
-  // business label, at the address its own list links it to.
+  // business label; a permission set opens on its page in the Access group.
   const palette = await openPalette(page);
   await expect(palette.getByTestId('studio-palette-group-data')).toBeVisible();
   await expect(palette.getByTestId('studio-palette-group-security')).toBeVisible();
   await palette.getByRole('combobox').fill(PERMISSION_SET.label);
   await palette.getByTestId(`studio-palette-item-permission:${PERMISSION_SET.name}`).click();
-  await expect(page).toHaveURL(studioPath(SHOWCASE, `metadata/permission/${PERMISSION_SET.name}`));
-  await expect(page.getByTestId('studio-detail-title')).toHaveText(PERMISSION_SET.label);
+  await expect(page).toHaveURL(studioPath(SHOWCASE, 'access-sets'));
+  await expect(page).toHaveURL(ACCESS_SET_QUERY);
+  await expect(page.getByTestId('studio-access-set-title')).toHaveText(PERMISSION_SET.label);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('⌘K away from a page with unsaved edits asks first', async ({ page, request }) => {
   const pkgId = await authorWritablePackage(request, Date.now());
   try {
-    const createPage = studioPath(pkgId, 'metadata/permission/new');
-    await page.goto(`/studio/${pkgId}/metadata/permission/new?package=${pkgId}`);
+    const createPage = studioPath(pkgId, 'metadata/capability/new');
+    await page.goto(`/studio/${pkgId}/metadata/capability/new?package=${pkgId}`);
     await expect(page.getByTestId('resource-save')).toBeVisible();
     const label = page.getByLabel('Label').first();
     await label.fill('Shell Journey Reader');
@@ -187,10 +191,9 @@ test('retired pillar addresses and the server review link land on the new shape'
   await expect(page.getByTestId('studio-detail-title')).toHaveText(FIRST.label, { timeout: AFTER_GOTO_MS });
 
   await page.goto(`/studio/${SHOWCASE}/access?surface=permission:${PERMISSION_SET.name}`);
-  await expect(page).toHaveURL(studioPath(SHOWCASE, `metadata/permission/${PERMISSION_SET.name}`), {
-    timeout: AFTER_GOTO_MS,
-  });
-  await expect(page.getByTestId('studio-detail-title')).toHaveText(PERMISSION_SET.label, { timeout: AFTER_GOTO_MS });
+  await expect(page).toHaveURL(studioPath(SHOWCASE, 'access-sets'), { timeout: AFTER_GOTO_MS });
+  await expect(page).toHaveURL(ACCESS_SET_QUERY);
+  await expect(page.getByTestId('studio-access-set-title')).toHaveText(PERMISSION_SET.label, { timeout: AFTER_GOTO_MS });
 
   // A bare pillar: the list of the type it held.
   await page.goto(`/studio/${SHOWCASE}/automations`);

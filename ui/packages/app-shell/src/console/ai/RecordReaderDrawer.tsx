@@ -43,6 +43,7 @@ import {
 } from '@object-ui/components';
 import { HtmlCellRenderer, MarkdownCellRenderer } from '@object-ui/fields';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { isRightToLeft } from '../../layout/consoleSidebarRail.js';
 import { useAdapter } from '@object-ui/react';
 import { useLocation } from 'react-router-dom';
 import { declaredBodyFields, locateQuote, pickBodyField, readPacks, RecordReaderContext, type BodyType, type ReaderPack, type RecordReaderApi, type RecordReaderTarget } from './recordReader.js';
@@ -104,6 +105,8 @@ function useReaderWidth(side: 'left' | 'right') {
       const sheet = (handle.parentElement as HTMLElement | null) ?? null;
       const pointerId = e.pointerId;
       const startX = e.clientX;
+      // In a right-to-left page the sheet stands on the other edge, and so does its handle.
+      const widerToLeft = (side === 'right') !== isRightToLeft(handle);
       const startWidth = sheet?.getBoundingClientRect().width ?? width ?? 576;
       let latest = startWidth;
       let moved = false;
@@ -118,7 +121,7 @@ function useReaderWidth(side: 'left' | 'right') {
       }
       const onMove = (ev: PointerEvent) => {
         if (ev.pointerId !== pointerId) return;
-        const delta = side === 'right' ? startX - ev.clientX : ev.clientX - startX;
+        const delta = widerToLeft ? startX - ev.clientX : ev.clientX - startX;
         if (Math.abs(delta) >= 2) moved = true;
         latest = Math.min(maxReaderWidth(), Math.max(READER_MIN_WIDTH, Math.round(startWidth + delta)));
         if (moved) setWidth(latest);
@@ -197,7 +200,8 @@ export function RecordReaderHost({
 }: {
   children: React.ReactNode;
   /**
-   * The edge the reader opens from: `right` beside a full-page conversation
+   * The edge the reader opens from, as a left-to-right page has it (a
+   * right-to-left page turns both): `right` beside a full-page conversation
    * (the `ai:chat` page), `left` where the assistant's drawer already holds
    * the right edge, so the body opens over the page, facing the conversation.
    */
@@ -377,7 +381,7 @@ export function RecordReaderHost({
             onDoubleClick={resize.onDoubleClick}
             className={
               'absolute inset-y-0 z-10 hidden w-1.5 cursor-col-resize touch-none transition-colors hover:bg-primary/30 active:bg-primary/40 sm:block '
-              + (side === 'right' ? '-left-0.5' : '-right-0.5')
+              + (side === 'right' ? '-start-0.5' : '-end-0.5')
             }
           />
           <SheetHeader className="border-b px-5 py-3 pe-12 text-start">

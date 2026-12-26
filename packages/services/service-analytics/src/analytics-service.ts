@@ -123,6 +123,7 @@ import {
   expandSelectedMeasures,
   resolveDimensionGranularity,
   resolveSelectionTokens,
+  type ComparisonReadRequest,
   type DateGranularityValue,
 } from './dataset-executor.js';
 import { zeroDecimalsFor, type ZeroDecimals } from './zero-rows.js';
@@ -4297,14 +4298,16 @@ export class AnalyticsService implements IAnalyticsService {
     // reported as "no data", with no exception, no 4xx, no 5xx, just a warn and
     // a confident empty chart. See {@link hasDeclaredErrorEnvelope}.
     let result: AnalyticsResult;
+    // [#45463] Told by the executor which records each row's comparison counted.
+    const comparison: ComparisonReadRequest = {};
     try {
       // [#20356] Through the call's own scope, never `this`: every query the
       // executor issues resolves `compiled`'s name to `compiled`, with no
       // registry write before, during or after admission.
       const scoped = this.scopedService(this.requestScope(bound.compiled, options?.rowRestriction));
       const executor = new DatasetExecutor(scoped, orderLabels, this.zeroDecimals(dataset, selection, context));
-      result = options?.groupCount
-        ? await executor.execute(bound.compiled, bound.selection, context, { groupCount: options.groupCount })
+      result = options?.groupCount || selection.compareTo
+        ? await executor.execute(bound.compiled, bound.selection, context, { groupCount: options?.groupCount, comparison })
         : await executor.execute(bound.compiled, bound.selection, context);
     } catch (err) {
       // The producer answered the classification question — the route's
@@ -4431,44 +4434,63 @@ export class AnalyticsService implements IAnalyticsService {
     // query's own steps (`drill-window.ts`), never re-derived. Tokens resolve
     // as the executor resolves them, in the same serialisation as the buckets.
     const windowTokens = filterTokenContextFrom(context, new Date());
-    const windowDims: Array<{ name: string; field: string; gte: string; lt: string }> = [];
-    for (const td of selection.timeDimensions ?? []) {
-      if (td.dateRange == null) continue;
-      const d = dataset.dimensions?.find((dim) => dim.name === td.dimension);
-      if (!d?.field) continue;
-      const instant = instantOf(d.field);
-      if (instant === undefined) continue;
-      const window = drillWindowBounds(resolveFilterTokens(td.dateRange, windowTokens), rangeTz, instant ? 'datetime' : 'date');
-      if (window) windowDims.push({ name: d.name, field: d.field, ...window });
-    }
+    type DrillWindow = { name: string; field: string; gte: string; lt: string };
+    const windowOf = (name: string, dateRange: string | readonly unknown[]): DrillWindow | undefined => {
+      const d = dataset.dimensions?.find((dim) => dim.name === name);
+      const instant = d?.field ? instantOf(d.field) : undefined;
+      if (!d?.field || instant === undefined) return undefined;
+      const window = drillWindowBounds(resolveFilterTokens(dateRange, windowTokens), rangeTz, instant ? 'datetime' : 'date');
+      return window && { name: d.name, field: d.field, ...window };
+    };
+    const windowed = (selection.timeDimensions ?? []).flatMap((td) => (td.dateRange == null ? [] : [{ name: td.dimension, dateRange: td.dateRange }]));
+    const windowDims = windowed.map((w) => windowOf(w.name, w.dateRange)).filter((w): w is DrillWindow => !!w);
+    const dayBound = (ymd: string, instant: boolean): string =>
+      instant ? new Date(zonedDateStartToUtcMs(ymd, rangeTz)).toISOString() : ymd;
+    const rangesOf = (row: Record<string, unknown>, windows: readonly DrillWindow[]) => {
+      const ranges: Record<string, { field: string; gte: string; lt: string }> = {};
+      for (const { d, granularity, instant } of rangeDims) {
+        // A row in the empty bucket carries `null` here (#3839) and yields no
+        // range, so that row simply gets no drill bound — the superset.
+        const cal = bucketKeyToCalendarRange(row[d.name] as string | null, granularity);
+        if (cal) {
+          ranges[d.name] = { field: d.field as string, gte: dayBound(cal.start, instant), lt: dayBound(cal.end, instant) };
+        }
+      }
+      // A window on a field a bucket above already bounds narrows that
+      // entry: an edge bucket can be wider than the window, and a drill
+      // filter keys by FIELD, so a second entry on it would replace the
+      // bucket's bound rather than meet it. One field, one form, so the
+      // bounds order as text. Any other window is an entry of its own.
+      for (const w of windows) {
+        const same = Object.values(ranges).filter((r) => r.field === w.field);
+        if (same.length === 0) ranges[w.name] = { field: w.field, gte: w.gte, lt: w.lt };
+        for (const r of same) {
+          if (w.gte > r.gte) r.gte = w.gte;
+          if (w.lt < r.lt) r.lt = w.lt;
+        }
+      }
+      return ranges;
+    };
     if ((rangeDims.length || windowDims.length) && result.rows.length) {
-      const bound = (ymd: string, instant: boolean): string =>
-        instant ? new Date(zonedDateStartToUtcMs(ymd, rangeTz)).toISOString() : ymd;
-      result.drillRanges = result.rows.map((row) => {
-        const ranges: Record<string, { field: string; gte: string; lt: string }> = {};
-        for (const { d, granularity, instant } of rangeDims) {
-          // A row in the empty bucket carries `null` here (#3839) and yields no
-          // range, so that row simply gets no drill bound — the superset.
-          const cal = bucketKeyToCalendarRange(row[d.name] as string | null, granularity);
-          if (cal) {
-            ranges[d.name] = { field: d.field as string, gte: bound(cal.start, instant), lt: bound(cal.end, instant) };
-          }
-        }
-        // A window on a field a bucket above already bounds narrows that
-        // entry: an edge bucket can be wider than the window, and a drill
-        // filter keys by FIELD, so a second entry on it would replace the
-        // bucket's bound rather than meet it. One field, one form, so the
-        // bounds order as text. Any other window is an entry of its own.
-        for (const w of windowDims) {
-          const same = Object.values(ranges).filter((r) => r.field === w.field);
-          if (same.length === 0) ranges[w.name] = { field: w.field, gte: w.gte, lt: w.lt };
-          for (const r of same) {
-            if (w.gte > r.gte) r.gte = w.gte;
-            if (w.lt < r.lt) r.lt = w.lt;
-          }
-        }
-        return ranges;
-      });
+      result.drillRanges = result.rows.map((row) => rangesOf(row, windowDims));
+    }
+    // [#45463] The same bounds for the row's `__compare` numbers: the shifted
+    // window in place of the current one, and the bucket the comparison counted
+    // in place of the row's. Every window needs a range here: a host lists by
+    // these INSTEAD of its own windows, so a missing one would list more
+    // records than the number counted.
+    const compared = comparison.outcome;
+    if (compared && result.rows.length) {
+      const windows = windowed.map((w) => windowOf(w.name, w.name === compared.dimension ? compared.dateRange : w.dateRange));
+      const bucketed = rangeDims.some(({ d }) => d.name === compared.dimension);
+      const grouped = (selection.dimensions ?? []).includes(compared.dimension);
+      if (windows.every((w): w is DrillWindow => !!w) && bucketed === grouped) {
+        result.compareDrillRanges = result.rows.map((row) => {
+          const group = compared.groupOf(row);
+          if (!group) return {};
+          return rangesOf(group.bucket === undefined ? row : { ...row, [compared.dimension]: group.bucket }, windows);
+        });
+      }
     }
 
     // [#30526] The MEASURE drill scope: what each number counted beyond the

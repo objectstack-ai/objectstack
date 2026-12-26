@@ -4077,7 +4077,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       document_counts: {
         label: "Documents and Lines",
-        help: "Set when an import of documents with their lines has ended: how many documents and how many lines. The counts above are rows of the file"
+        help: "Set when an import of documents with their lines has ended: how many documents and how many lines. An import that was broken off may leave it empty. The counts above are rows of the file"
       },
       write_mode: {
         label: "Write Mode",

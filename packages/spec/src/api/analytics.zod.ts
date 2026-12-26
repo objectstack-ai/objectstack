@@ -92,6 +92,13 @@ export const AnalyticsQueryRequestSchema = lazySchema(() =>
   }).strict()
 );
 
+/** One map per row: date dimension name to the half-open range its records fall in. */
+const drillRangeRows = () => z.array(z.record(z.string(), z.object({
+  field: z.string().describe('The date dimension\'s own `field`'),
+  gte: z.string().describe('Inclusive lower bound of the range'),
+  lt: z.string().describe('Exclusive upper bound of the range'),
+})));
+
 /**
  * Query Response (JSON)
  *
@@ -233,11 +240,7 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'groups by, so the grand-total grouping yields an empty map per row. Set only '
       + 'when `dimensionFields` is and the answer carries at least one `totals` grouping.',
     ),
-    drillRanges: z.array(z.record(z.string(), z.object({
-      field: z.string().describe('The date dimension\'s own `field`'),
-      gte: z.string().describe('Inclusive lower bound of the range'),
-      lt: z.string().describe('Exclusive upper bound of the range'),
-    }))).optional().describe(
+    drillRanges: drillRangeRows().optional().describe(
       'Drill-through sidecar for date ranges, aligned to `rows` by index: date '
       + 'dimension name to the half-open range `[gte, lt)` that row\'s records fall in '
       + 'on that dimension\'s field. A time bucket gets the span it covers; a '
@@ -252,6 +255,20 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'dimension with a `field`; independent of `dimensionFields`. Absent on a cube '
       + 'query answer.',
     ),
+    compareDrillRanges: drillRangeRows().optional().describe(
+      'Drill-through sidecar for the `<measure>__compare` columns, aligned to `rows` by '
+      + 'index and shaped as `drillRanges`: the ranges of the records that row\'s comparison '
+      + 'counted, with the shifted window (and the bucket counted in it) on the dimension '
+      + '`compareTo` compares, and every other bucket and `dateRange` window as in '
+      + '`drillRanges`. A drill on a `__compare` number lists these ranges in place of '
+      + '`drillRanges` and of the date windows it sent as `timeDimensions`, AND the equality '
+      + 'dimensions AND the base measure\'s `drillScopes` entry AND the request\'s '
+      + '`runtimeFilter`; `{}` on a row the '
+      + 'comparison counted nothing for. Set only on a dataset answer that has rows and a '
+      + '`compareTo`, when every window the comparison ran in has an exact range and the '
+      + 'compared dimension, when grouped, has a granularity. Absent on a cube query answer '
+      + 'and on a draft-preview answer.',
+    ),
     drillScopes: z.record(z.string(), FilterConditionSchema).optional().describe(
       'Drill-through sidecar per measure: each selected measure name to the list filter, on '
       + 'the answer\'s `object`, that selects the records that measure aggregates: the '
@@ -263,9 +280,9 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'this scope. A measure is left out when no list filter on `object` selects its records '
       + '(a derived measure; a scope that names a relationship path such as `account.region`, '
       + 'as a key or as a `$field` reference), and a measure left out offers no drill. Keyed '
-      + 'by measure name: a `__compare` column has no entry. Set on every dataset answer '
-      + '(`POST /analytics/dataset/query`) that has rows; absent on a cube query answer and '
-      + 'on a draft-preview answer.',
+      + 'by measure name: a `__compare` column has no entry (see `compareDrillRanges`). Set on '
+      + 'every dataset answer (`POST /analytics/dataset/query`) that has rows; absent on a cube '
+      + 'query answer and on a draft-preview answer.',
     ),
   }),
 }));
