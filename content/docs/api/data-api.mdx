@@ -275,7 +275,10 @@ read:
   so a record can be missing from the file when others are deleted during the listing.
 - `OS_DATA_QUERY_ROW_BUDGET`: an export of more records than the budget is refused with
   `400 QUERY_ROW_BUDGET_EXCEEDED`, unless its `limit` is within the budget. Export by a
-  filter that matches fewer, or name such a `limit`.
+  filter that matches fewer, or name such a `limit`. A source that gives no count, such
+  as some OData services, is judged by its pages alone: an export of exactly as many
+  records as the budget is refused too, and when the first read already reaches the
+  budget, the file ends there and does not say that others are missing.
 - `OS_DATA_DEFAULT_PAGE_SIZE` does not touch an export.
 
 A read that fails while the file is written answers its error, never a file
@@ -779,7 +782,7 @@ permission, see [permission sets](/docs/permissions/permission-sets).
 | `orderby` | `field:asc,other:desc`, or that sort as JSON |
 | `fields` | A comma list of columns, in order; one may be [a field of the related record](#an-export-may-carry-a-field-of-the-related-record). Default: the visible fields the caller may read |
 | `limit` | The most rows to write. Without it, every matching row; at most 1,000,000 |
-| `page` | How many rows the server reads at a time: 500 by default, at most 5,000, and no more than the deployment's read limits allow. Records read by `id` come at most 500 at a time. It never changes the file |
+| `page` | How many rows the server reads at a time: 500 by default, at most 5,000, and no more than the deployment's read limits allow. Records read by `id` come at most 500 at a time. It does not change the file, except where a source gives no count and one read reaches the [row budget](#how-many-rows-an-export-holds) |
 | `header` | `false` leaves out the header row (`csv` and `xlsx`) |
 | `locale` | The language of the header row and of yes / no values, when the request has no `Accept-Language` header |
 | `template` | `true` answers an `xlsx` import template instead of the data |

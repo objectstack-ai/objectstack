@@ -1926,8 +1926,16 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // records carry no id, and for an object of an external datasource,
                 // whose service may take the ids in an address: read by offset.
                 let listed: unknown[] | undefined;
-                // A page after the one said to be the last: this source's count failed.
+                // A count that fails answers the rows so far as the total. It shows
+                // when rows follow that total, or an earlier read had counted more.
+                let counted = 0;
                 let miscounted = false;
+                const judgeCount = (result: any, offset: number): void => {
+                    if (typeof result?.total !== 'number') return;
+                    miscounted ||= result.total < counted
+                        || (offset > 0 && offset >= counted && recordsOf(result).length > 0);
+                    counted = Math.max(counted, result.total);
+                };
                 // One read, or as many as the deployment's read limits ask for. A
                 // list as long as the row budget is counted, and one read more is
                 // refused in the budget's own words.
@@ -1938,10 +1946,11 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         const page: any = await readRecords(take, offset, {
                             idsOnly: true, count: offset + take >= Math.min(limit, rowBudget),
                         });
+                        judgeCount(page, offset);
                         const rows = recordsOf(page);
                         for (const row of rows) ids.add(row?.id);
                         offset += take;
-                        if (offset >= limit || rows.length < take || page?.hasMore === false) {
+                        if (offset >= limit || rows.length < take || (page?.hasMore === false && !miscounted)) {
                             return { ids, hasMore: page?.hasMore, total: page?.total };
                         }
                     }
@@ -1957,7 +1966,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         const byId = new Map(read.map((row) => [row?.id, row]));
                         read = ids.map((id) => byId.get(id)).filter((row) => row !== undefined);
                     } else {
-                        miscounted ||= exportLastPage?.hasMore === false && read.length > 0;
+                        judgeCount(result, skip);
                         exportLastPage = result && typeof result === 'object' && !Array.isArray(result)
                             ? { hasMore: result.hasMore, total: result.total }
                             : undefined;

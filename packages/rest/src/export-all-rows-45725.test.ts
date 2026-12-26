@@ -38,8 +38,8 @@ interface Row { id?: string | null; title: string }
 const rowsOf = (total: number): Row[] => Array.from({ length: total }, (_, i) => ({ id: String(i + 1), title: `t${i + 1}` }));
 
 /** `failAt`: the read that fails, from 1. `between` runs after each read. `object`: what the definition adds.
- *  `counts`: false for a source without a count, whose every read answers the total of the rows so far. */
-function boot(table: Row[], { failAt = Infinity, failure = new Error('connection lost') as unknown, between = () => {}, object = {}, counts = true } = {}) {
+ *  `counts`: whether the count of that read works; a failed one answers the total of the rows so far. */
+function boot(table: Row[], { failAt = Infinity, failure = new Error('connection lost') as unknown, between = () => {}, object = {}, counts = (_read: number) => true } = {}) {
     let reads = 0;
     const recordDataExport = vi.fn().mockResolvedValue(undefined);
     const protocol: any = {
@@ -57,7 +57,7 @@ function boot(table: Row[], { failAt = Infinity, failure = new Error('connection
             const records = held.slice(offset, offset + limit).map((row) => (fields ? { ...('id' in row ? { id: row.id } : {}) } : row));
             const answer = count === false
                 ? { object: 'task', records, hasMore: records.length === limit }
-                : { object: 'task', records, ...(counts
+                : { object: 'task', records, ...(counts(reads)
                     ? { total: held.length, hasMore: offset + records.length < held.length }
                     : { total: offset + records.length, hasMore: false }) };
             between();
@@ -215,12 +215,25 @@ describe('[#45725] a deployment with read limits', () => {
     });
 
     it('a source without a count: the whole file, or the refusal of the row budget', async () => {
-        const source = () => boot(rowsOf(12_000), { object: { external: { remoteName: 'tasks' } }, counts: false });
+        const source = () => boot(rowsOf(12_000), { object: { external: { remoteName: 'tasks' } }, counts: () => false });
         expect(await lines(await source().get('format=csv', 500))).toHaveLength(12_000);
         vi.stubEnv('OS_DATA_QUERY_ROW_BUDGET', '5000');
         const res = await source().get('format=csv', 500);
         expect(res.status).toBe(400);
         expect(await res.json()).toMatchObject({ code: 'QUERY_ROW_BUDGET_EXCEEDED' });
+    });
+
+    it.each([
+        ['the page that ends at the budget', { external: { remoteName: 'tasks' } }, 10],
+        ['the list of ids', {}, 2],
+    ])('one failed count, of %s, ends no file at the row budget', async (_name, object, failed) => {
+        vi.stubEnv('OS_DATA_QUERY_ROW_BUDGET', '5000');
+        const { get, findData } = boot(rowsOf(12_000), { object, counts: (read) => read !== failed });
+        const res = await get('format=csv', 500);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ code: 'QUERY_ROW_BUDGET_EXCEEDED' });
+        // The failed count was the last read that the budget let through.
+        expect(findData).toHaveBeenCalledTimes(failed + 1);
     });
 
     it.each([
