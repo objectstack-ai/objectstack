@@ -873,7 +873,8 @@ second one for the opening.
 If a flow has a `notify` node beside its approval node only to tell the
 approvers that a request is waiting, remove that node: those approvers are now
 told twice. Keep `notify` nodes that address someone else, such as a watcher,
-or that report the decision to anyone but the submitter.
+or that report the decision: [Let the flow tell the submitter](#outcome-notice)
+says how the submitter hears it once.
 </Callout>
 
 <Callout type="info">
@@ -906,9 +907,85 @@ escalation's own submitter notice (`approval.sla_breached`, which names the
 action taken), so `notifySubmitter: false` still means the submitter hears
 nothing about it.
 
-If a flow ends with a `notify` node whose only job is to tell the submitter
-the decision, remove that node: the submitter is now told twice.
+A flow that ends with its own `notify` node to the submitter tells them twice.
+Remove that node if it says nothing more than the platform's notice. If it says
+more, keep it and set `outcomeNotice`, below.
 </Callout>
+
+### Let the flow tell the submitter the outcome [#outcome-notice]
+
+Set `outcomeNotice` on the approval node when the flow sends its own outcome
+notice, for example one that says what to do next. The platform then sends the
+submitter nothing for that outcome, in the inbox or by e-mail.
+
+| `outcomeNotice` | The request is approved | The request is rejected |
+| :--- | :--- | :--- |
+| `platform` (default) | the platform tells the submitter | the platform tells the submitter |
+| `flow` | your flow tells them | your flow tells them |
+| `flow_on_approve` | your flow tells them | the platform tells them |
+| `flow_on_reject` | the platform tells them | your flow tells them |
+
+Choose the value by what your edges really do. If the `approve` edge only tells
+the finance team, the submitter still needs the platform's notice there, so the
+value is `flow_on_reject`, not `flow`. With `flow`, put a `notify` node on both
+edges:
+
+```ts
+nodes: [
+  // …
+  { id: 'review', type: 'approval', label: 'Finance Review',
+    config: { approvers: [{ type: 'position', value: 'finance_manager' }], outcomeNotice: 'flow' } },
+  { id: 'tell_approved', type: 'notify', label: 'Tell the requester: approved',
+    config: {
+      recipients: [{ dialect: 'cel', source: 'record.requested_by' }],
+      channels: ['inbox', 'email'],
+      title: 'Your request was approved',
+      message: 'Upload the signed copy to finish.',
+    } },
+  { id: 'tell_rejected', type: 'notify', label: 'Tell the requester: rejected',
+    config: {
+      recipients: [{ dialect: 'cel', source: 'record.requested_by' }],
+      channels: ['inbox', 'email'],
+      title: 'Your request was rejected',
+      message: 'Correct it and submit it again.',
+    } },
+],
+edges: [
+  // …
+  { id: 'e_approve', source: 'review', target: 'tell_approved', label: 'approve' },
+  { id: 'e_reject', source: 'review', target: 'tell_rejected', label: 'reject' },
+],
+```
+
+In Studio, select the approval step and set **Outcome Notice**.
+
+What to know before you set it:
+
+- **The platform does not check that the flow sends anything.** An edge without
+  a `notify` node, or one that a condition skips, leaves the submitter with no
+  notice.
+- **Name the submitter from the record.** After a decision the flow runs as the
+  person who decided, so `current_user` is the approver there. The platform's
+  notice goes to the person who submitted; if your record names someone else,
+  such as a requester whose assistant pressed Submit, only that person is told.
+- **List `email` in `channels`** if the submitter should still get an e-mail.
+- **Several approval steps:** the step whose decision ends the approval counts,
+  a step inside a `subflow` included. Set it on every step whose decision can
+  end the approval: a rejection at a first step without it sends both notices.
+- **A request that is already open** keeps the setting it was opened with.
+- **If your `notify` node fails**, the submitter is not told. Without a fault
+  edge the flow run fails and the approver's answer says so (`RESUME_FAILED`);
+  the decision stands. With a fault edge the flow goes on, so put a second
+  `notify` node on that edge if the notice matters.
+
+Two automatic decisions have a notice of their own, which this setting does not
+change:
+
+- **An escalation** (`auto_approve` or `auto_reject`) takes the same edge, so
+  your `notify` node runs too. Set `escalation.notifySubmitter: false` to leave
+  the message to your flow.
+- **A rejection because the request was sent back too often** (`maxRevisions`)
+  still sends the platform's "Approval auto-rejected" notice beside your flow's.
 
 ### Mount the approvals inbox in your app
 
