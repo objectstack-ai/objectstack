@@ -48,8 +48,9 @@ name: Merge Queue Eject
 # no workflow for an event that token causes, and the groups rebuilt after a
 # removal need their CI.
 #
-# A red run here gates nothing. It means a reading could not be taken (exit 2,
-# nothing was written) or a removal was sent and could not be confirmed (exit 1).
+# A red run here gates nothing. It means that a reading could not be taken or a
+# step before the removal ran out of its time (nothing was written), or that the
+# audit comment or the removal failed (exit 1).
 
 on:
   workflow_run:
@@ -73,7 +74,10 @@ jobs:
     name: Remove a pull request with a proven failure of its own
     if: github.event.workflow_run.event == 'merge_group'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # 8 minutes: at most 5 for the four steps before the removal, each with its own
+    # limit, so the removal always keeps 3. ⛔ Without those limits a slow look could
+    # leave the audit comment standing and nothing removed. The self-test pins the sum.
+    timeout-minutes: 8
     permissions:
       actions: read # a red job's steps and its log
       checks: read # the jobs of every group
@@ -82,25 +86,32 @@ jobs:
     steps:
       # No `ref:`: on `workflow_run` the default is the default branch.
       - name: Checkout the scripts
+        timeout-minutes: 1
         uses: actions/checkout@v7
         with:
           sparse-checkout: scripts
           persist-credentials: false
 
       - name: Setup Node.js
+        timeout-minutes: 1
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
 
       # Node builtins and repo-local helpers only, so no install.
+      # 2 minutes: over ten times the slowest look measured, 10.5 s for the recorded
+      # queue of 2026-12-25 08:56Z (19 groups, 18 red jobs read). A look that is
+      # stopped here removes nobody.
       - name: Look for a proven failure
         id: look
+        timeout-minutes: 2
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/eject-own-failure.mjs look --out "$RUNNER_TEMP/removal.json"
 
       - name: Mint the fleet App token for one removal
         id: token
+        timeout-minutes: 1
         if: steps.look.outputs.remove == 'true'
         uses: actions/create-github-app-token@v3
         with:

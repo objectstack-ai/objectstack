@@ -64,6 +64,10 @@
 // machine: a timeout, a failed checkout or setup step, a lost runner, a network
 // error. ⛔ Add a kind only with a name both groups print the same way.
 //
+// A log read costs a bounded amount: a log over `MAX_LOG_BYTES`, or with a line
+// over `MAX_LINE`, counts as one that could not be read. ⛔ Keep the cost bounded
+// when you add a pattern.
+//
 // ## One at a time, nearest the front first
 //
 // Every removal rebuilds the groups behind it, and their proof is then about trees
@@ -75,8 +79,10 @@
 //
 // ## Exit codes
 //
-//   0  the look was taken, or the removal landed, or it was refused with nothing written
-//   1  the self-test failed, or a removal was sent and did not land
+//   0  the look was taken, or the removal landed, or nothing was written: a fence
+//      refused it, or the judged group is gone or could not be read again
+//   1  the self-test failed, or a write failed: the audit comment (the removal is
+//      then not sent), or the removal, sent and not confirmed
 //   2  NOT MEASURED: a reading the decision needs could not be taken; nothing was written
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -85,7 +91,7 @@ import { setTimeout as sleepFor } from 'node:timers/promises';
 
 import { isEntrypoint } from '../invoked-as.mjs';
 import { governedPathsIn, pullPathsFrom, repoIdForSlug } from '../pm/check-governed-merges.mjs';
-import { dequeueAction } from '../pm/fleet-write/execute.mjs';
+import { DEQUEUE_WINDOW_MS, dequeueAction } from '../pm/fleet-write/execute.mjs';
 import { MAX_DEQUEUE_REASON_BYTES, OPS, RELAY_COMMENT_AUTHOR, VERSION_PACKAGES_HEAD_PREFIX, VERSION_PACKAGES_TITLE } from '../pm/fleet-write/ops.mjs';
 import { makeApi } from './cancel-stale-queue-runs.mjs';
 
@@ -104,6 +110,9 @@ const MAX_PAGES = 30;
  * `stale.yml` prints it.
  */
 const REQUESTS_KEPT = 0.25;
+/** The longest log, and the longest line of one, that is read. The largest of 181 recorded logs had 19.8 MB, the longest line 9,970 characters. */
+const MAX_LOG_BYTES = 32 * 1024 * 1024;
+const MAX_LINE = 64 * 1024;
 
 // ── The first error ────────────────────────────────────────────────────────
 
@@ -120,15 +129,15 @@ const STEP_END = /^##\[error\]Process completed with exit code \d+/;
 /** Task runners print `pkg:task: ` in front of a line. */
 const TASK_PREFIX = /^@?[\w./-]+(?::|#)[\w:-]+: /;
 
-const TEST_FAIL = /(?:^|\s)FAIL\s+(?:\S+\s+)??((?:[\w.@-]+\/)*[\w.@-]+\.(?:test|spec)\.[cm]?[jt]sx?(?:\s+>\s.*)?)$/;
+const TEST_FAIL = /(?:^|\s)FAIL\s+(?:\S+\s+)??((?:[\w.@-]+\/)*[\w.@-]+\.(?:test|spec)\.[cm]?[jt]sx?(?:\s+>\s[^]*)?)$/;
 const REASON = /(?:Test|Hook|Teardown) timed out in \d+|(?:^|\s)\w*Error: /;
 const REASON_WINDOW = 12;
 const UNREAD = 'its log could not be read';
-const TS_ERROR = /(?:^|\s|\])((?:[\w.@()[\]-]+\/)*[\w.@-]+\.[cm]?tsx?)(?:\(\d+,\d+\)|:\d+:\d+)(?::| -) error (TS\d+)/;
+const TS_ERROR = /(?:^(?:##\[error\])?|\s)((?:[\w.@()[\]-]+\/)*[\w.@-]+\.[cm]?tsx?)(?:\(\d+,\d+\)|:\d+:\d+)(?::| -) error (TS\d+)/;
 const LINT_FILE = /^(\/\S+\.[cm]?[jt]sx?)$/;
-const LINT_ERROR = /^(?:##\[error\])?\s*\d+:\d+\s+error\s+.*?\s(@?[\w-]+(?:\/[\w-]+)*)$/;
+const LINT_ERROR = /^(?:##\[error\])?\s*\d+:\d+\s+error\s.*?\s(@?[\w-]+(?:\/[\w-]+)*)$/;
 const CHECK_SCRIPT = /ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL\s+(@?[\w./-]+)@\S+ (check:[\w:-]+):/;
-const RED_GATE = /gate step ".*" \(id ([\w-]+)\) failed/;
+const RED_GATE = /^(?:##\[error\]|\W*)gate step ".*" \(id ([\w-]+)\) failed/;
 const CHECKOUT_ROOT = /^\/home\/runner\/work\/[^/]+\/[^/]+\//;
 
 /**
@@ -143,9 +152,11 @@ export function firstError(job, log) {
   if (failed.length === 0) return { why: 'no step of the job failed' };
   if (failed.every((name) => VERDICT_STEP.test(name))) return { why: 'the job only repeats the red of other jobs' };
   if (SETUP_STEP.test(failed[0])) return { why: `the setup step "${failed[0]}" failed` };
-  if (typeof log !== 'string') return { why: UNREAD };
+  if (typeof log !== 'string' || log.length > MAX_LOG_BYTES) return { why: UNREAD };
 
-  const lines = log.split('\n').map((l) => l.replace(/\r/g, '').replace(/^\S+Z /, '').replace(ANSI, '').replace(TASK_PREFIX, ''));
+  const raw = log.split('\n');
+  if (raw.some((l) => l.length > MAX_LINE)) return { why: UNREAD };
+  const lines = raw.map((l) => l.replace(/\r/g, '').replace(/^\S+Z /, '').replace(ANSI, '').replace(TASK_PREFIX, ''));
   const machine = lines.find((l) => MACHINE.test(l));
   if (machine) return { why: 'the runner reported a timeout or a lost machine' };
   const end = lines.findIndex((l) => STEP_END.test(l));
@@ -416,9 +427,13 @@ export async function remove({ removal, repo, api, dequeue = dequeueAction, deps
     log('::error::NOT MEASURED: the removal file is not one this script wrote for this repository.');
     return 2;
   }
-  const ref = await api('GET', `repos/${repo}/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`);
-  if (ref?.status !== 200 || ref.body?.object?.sha !== groupHead) {
-    log(`#${pull}: the group that was judged is no longer in the queue (HTTP ${ref?.status}). Nothing was written.`);
+  const ref = await api('GET', `repos/${repo}/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`).catch(() => null);
+  if (ref?.status !== 200 && ref?.status !== 404) {
+    log(`::warning::#${pull}: the group that was judged could not be read again (${ref ? `HTTP ${ref.status}` : 'no answer'}). Nothing was written.`);
+    return 0;
+  }
+  if (ref.status === 404 || ref.body?.object?.sha !== groupHead) {
+    log(`#${pull}: the group that was judged is no longer in the queue (HTTP ${ref.status}). Nothing was written.`);
     return 0;
   }
   const [req] = OPS.pr_dequeue.requests({ pull, expected_head_sha: headSha, cause: 'own-failure', reason });
@@ -429,7 +444,7 @@ export async function remove({ removal, repo, api, dequeue = dequeueAction, deps
   return 1;
 }
 
-/** `readLog(repo, jobId)` → a finished job's log text, or null. The job may be read while its run goes on. ⛔ The token is never printed. */
+/** `readLog(repo, jobId)` → a finished job's log text, or null, also for one over `MAX_LOG_BYTES`. The job may be read while its run goes on. ⛔ The token is never printed. */
 export function makeReadLog({ env = process.env, fetchImpl = fetch } = {}) {
   const base = env.GITHUB_API_URL || 'https://api.github.com';
   return async (repo, id) => {
@@ -438,7 +453,15 @@ export function makeReadLog({ env = process.env, fetchImpl = fetch } = {}) {
         signal: AbortSignal.timeout(60_000),
         headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', authorization: `Bearer ${env.GITHUB_TOKEN || env.GH_TOKEN || ''}` },
       });
-      return res.status === 200 ? await res.text() : null;
+      if (res.status !== 200) return null;
+      const parts = [];
+      let bytes = 0;
+      for await (const part of res.body ?? []) {
+        bytes += part.length;
+        if (bytes > MAX_LOG_BYTES) return null;
+        parts.push(part);
+      }
+      return Buffer.concat(parts).toString('utf8');
     } catch {
       return null;
     }
@@ -462,19 +485,23 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'one removal, nearest the front first': 5,
   'first error: the names': 9,
   'first error: what proves nothing': 12,
+  'a log read costs a bounded amount': 10,
+  'first error: recorded lines': 6,
   'the look: scope, requests, readings not taken': 16,
   'the audit comment text': 5,
-  'the removal': 13,
-  'the workflow file': 9,
+  'the removal': 16,
+  'the workflow file': 11,
   'replays of recorded runs': 12,
 });
-const SELF_TEST_BATTERY_FLOOR = 15;
+const SELF_TEST_BATTERY_FLOOR = 17;
 
 let selfTestReachedVerdict = false;
 
 const WORKFLOW_FILE = new URL('../../.github/workflows/merge-queue-eject.yml', import.meta.url);
 const REPLAYS_FILE = new URL('../fixtures/eject-own-failure/replays.json', import.meta.url);
 const REPO = 'objectstack-ai/objectstack';
+/** What the workflow must leave the removal. It took 10 s in the relay's run 43767458575, and it reads the queue back for up to `DEQUEUE_WINDOW_MS`. */
+const REMOVAL_MINUTES = 3;
 const sha = (n) => String(n).padStart(40, '0');
 
 /** A straight queue of `prs`, front first; `jobs` is pull → what its J concluded (else success), `errors` pull → its first error. */
@@ -697,6 +724,45 @@ async function selfTest() {
   }
 
   {
+    const B = 'a log read costs a bounded amount';
+    const FAIL = ' FAIL  a.test.ts > one';
+    const read = (log, step = 'Run tests') => firstError(failedJob(step), log);
+    const unnamed = (got) => got.key === undefined && got.why === UNREAD;
+    const long = 'x'.repeat(MAX_LINE + 1);
+    t(B, 'an over-long line before the first error: no name', unnamed(read(logOf(long, FAIL))));
+    t(B, 'the first error stands on an over-long line: no name', unnamed(read(logOf(`${FAIL} ${long}`))));
+    t(B, 'an over-long line behind the first error: no name', unnamed(read(logOf(FAIL, long))));
+    const big = `${logOf(FAIL)}\n${'x\n'.repeat(MAX_LOG_BYTES / 2)}`;
+    t(B, 'an over-long log: no name', unnamed(read(big)));
+    const most = 'x'.repeat(MAX_LINE - 200);
+    t(B, 'the longest line that is read holds nothing up', read(logOf(most, FAIL)).key === 'test a.test.ts > one');
+    // Ten lines of each shape, as long as a line may be. They take milliseconds; the bound only tells that from minutes.
+    const fill = (part) => part.repeat(Math.floor((MAX_LINE - 200) / part.length));
+    const slow = [fill(']'), fill(']a/'), `1:1 error${fill(' ')}!`, fill('gate step "'), `${fill(' FAIL a.test.ts > ')}\u2028`, fill(' FAIL')];
+    const started = performance.now();
+    const answers = ['Run tests', 'Lane verdict'].map((step) => read(logOf('/a/b.ts', ...slow.slice(0, 4).flatMap((l) => Array(10).fill(l)), ...Array(10).fill(slow[5])), step));
+    answers.push(read(logOf(...Array(10).fill(slow[4]))));
+    t(B, 'long lines of any shape are read at once', answers[0].key === undefined && answers[1].key === undefined && performance.now() - started < 20_000);
+    // The reader stops at the limit: what stands behind it is never asked for.
+    let pulled = 0;
+    const MB = Buffer.alloc(1024 * 1024, 'x');
+    const endless = new ReadableStream({ pull: (c) => { pulled += 1; c.enqueue(MB); } }, { highWaterMark: 0 });
+    const reader = (body, status = 200) => makeReadLog({ env: {}, fetchImpl: async () => new Response(body, { status }) })(REPO, 1);
+    t(B, 'an endless answer is left at the limit', await reader(endless) === null && pulled === MAX_LOG_BYTES / MB.length + 1);
+    t(B, 'an ordinary log comes back whole', await reader(logOf(FAIL, '✗ 测试')) === logOf(FAIL, '✗ 测试'));
+    t(B, 'an answer that is not 200 is no log', await reader('gone', 410) === null);
+    const looked = await takeLook({ logs: { 2: logOf(long, FAIL) } });
+    t(B, 'and nobody is removed on such a log', looked.code === 0 && looked.removal === null);
+  }
+  {
+    const B = 'first error: recorded lines';
+    for (const { step, lines, key } of JSON.parse(readFileSync(REPLAYS_FILE, 'utf8')).firstErrors) {
+      const got = firstError(failedJob(step), `${lines.join('\n')}\n2026-12-25T00:00:00.0000000Z ##[error]Process completed with exit code 1.`);
+      t(B, `${key} (got ${got.key ?? got.why})`, got.key === key);
+    }
+  }
+
+  {
     const B = 'the look: scope, requests, readings not taken';
     const found = await takeLook();
     t(B, 'the proven entry comes back with what the removal needs', found.code === 0 && same({ ...found.removal, reason: '' }, { repo: REPO, pull: 2, headSha: sha(77), branch: `${QUEUE_REFS}/main/pr-2-${sha(1)}`, groupHead: sha(2), reason: '' }));
@@ -754,6 +820,11 @@ async function selfTest() {
       const r = await run({ api: api(head) });
       t(B, `a judged group that ${label}: nothing is sent`, r.code === 0 && r.sent.length === 0);
     }
+    for (const [label, answer] of Object.entries({ 'answers 502': async () => ({ status: 502 }), 'does not answer': async () => { throw new Error('timeout'); } })) {
+      const r = await run({ api: answer });
+      t(B, `a judged group whose branch ${label}: nothing is sent, and the log does not call it gone`, r.code === 0 && r.sent.length === 0 && r.lines.some((l) => l.includes('could not be read again')) && !r.lines.some((l) => l.includes('no longer in the queue')));
+    }
+    t(B, 'the audit comment did not land: exit 1', await run({ dequeue: async () => ({ ok: false, call: 'POST', status: 403, why: 'the audit comment did not land' }) }).then((r) => r.code === 1));
     for (const [label, bad] of Object.entries({ 'no file content': null, 'another repository': { ...removal, repo: 'o/r' }, 'a branch outside the queue': { ...removal, branch: 'main' } })) {
       const r = await run({ removal: bad });
       t(B, `${label}: exit 2, nothing is sent`, r.code === 2 && r.sent.length === 0);
@@ -799,7 +870,14 @@ async function selfTest() {
     t(B, 'the workflow\'s own token writes nothing', /^permissions: \{\}$/m.test(text) && !/^ {6}[\w-]+: write/m.test(text));
     t(B, 'it starts on completed merge-group runs only', /types: \[completed\]/.test(text) && text.includes("branches: ['gh-readonly-queue/**']") && text.includes("if: github.event.workflow_run.event == 'merge_group'"));
     t(B, 'it checks out the default branch only', !/^\s+ref:/m.test(text) && text.includes('persist-credentials: false'));
-    t(B, 'one look at a time, never stopped half way, and never for long', /group: merge-queue-eject$/m.test(text) && text.includes('cancel-in-progress: false') && /timeout-minutes: [1-9]$/m.test(text));
+    t(B, 'one look at a time, never stopped half way', /group: merge-queue-eject$/m.test(text) && text.includes('cancel-in-progress: false'));
+    // The job's limit must never fall between the comment and the removal: every step before them has its own limit.
+    const minutes = (part) => Number(/^\s+timeout-minutes: (\d+)$/m.exec(part)?.[1] ?? NaN);
+    const [head, ...steps] = text.split(/^ {6}- /m);
+    const before = steps.filter((s) => !s.includes('eject-own-failure.mjs remove'));
+    const spent = before.reduce((sum, s) => sum + minutes(s), 0);
+    t(B, 'every step before the removal has its own limit, and the removal is the last step', before.length === steps.length - 1 && !before.includes(steps.at(-1)) && before.every((s) => minutes(s) >= 1) && Number.isNaN(minutes(steps.at(-1))));
+    t(B, `the job's limit (${minutes(head)} min) less those steps (${spent}) leaves the removal ${REMOVAL_MINUTES}, six times its read-back`, minutes(head) < 10 && minutes(head) - spent >= REMOVAL_MINUTES && REMOVAL_MINUTES * 60_000 >= 6 * DEQUEUE_WINDOW_MS);
     t(B, 'no event text reaches a shell line', !/run:.*\$\{\{/.test(text));
     t(B, 'the comment names the file that wrote it', WORKFLOW_FILE.pathname.endsWith(`/${ACTOR}`));
   }
