@@ -441,11 +441,14 @@ describe('ADR-0143 D4/D5 — connect an instance nobody authorized yet', () => {
     });
 
     it('a provider that stops asking the handle: a waiting callback is refused before its code is used; a stored connection is still read and revoked', async () => {
-        const { engine, connect, provider, ql, reload } = await boot();
+        const declared = [crm()];
+        const { engine, connect, provider, ql, reload } = await boot(declared);
         const request = { connector: 'crm', context: ADMIN_A as never };
         await (await connect()).done();
         const waiting = await connect();
         engine.registerConnectorProvider('granted', provider.factory);
+        // An unchanged live instance is left as it is: the edit makes the reconcile judge it again.
+        declared.splice(0, 1, crm({ label: 'CRM (edited)' }));
         await reload();
         const refusal = { status: 400, code: 'VALIDATION_ERROR', message: engine.getConnectorDegradedReason('crm') };
         expect(refusal.message).toContain('does not yet ask the per-dispatch credential handle');
