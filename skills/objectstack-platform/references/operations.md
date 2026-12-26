@@ -3,7 +3,7 @@
 ## Daily-loop commands
 
 | Command | What it does |
-|:--------|:-------------|
+|:--|:--|
 | `os init` | Scaffold a new project (alternative to `npx create-objectstack`) |
 | `os dev` | Start the dev server with hot metadata reload. `--seed-admin` (default **on** for plain `os dev`) seeds a loginable dev admin **in-process via the runtime** (env vars `OS_SEED_ADMIN*`) with **no login** yet (default `admin@objectos.ai` / `admin123`; override with `--admin-email` / `--admin-password`; disable with `--no-seed-admin`). `--fresh` = ephemeral clean OS_HOME/DB, implies `--seed-admin`. |
 | `os dev --ui` | Also mount the bundled Console portal at `/_console/` (there is no separate `os studio` command) |
@@ -15,7 +15,7 @@
 ## Build & runtime
 
 | Command | What it does |
-|:--------|:-------------|
+|:--|:--|
 | `os build` | Compile TS metadata, bundle, and produce `dist/` |
 | `os compile` | Compile to portable JSON artifact (for runtime hydration) |
 | `os serve` | Serve a compiled stack in production mode |
@@ -108,9 +108,9 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 
 `requires: ['push']` reads the `push` key (`PushServiceConfigSchema`).
 No key or `{}` is the hosted relay under the server's cloud binding (unbound,
-the server boots and sends nothing); boot refuses it only with
-`OS_CLOUD_URL=off`. White-label: `transport: 'direct'`, one block per vendor,
-at least one:
+the server boots and sends nothing); boot refuses it only when `OS_CLOUD_URL`
+is `off`, `none`, `local` or `disabled`. White-label: `transport: 'direct'`,
+one block per vendor, at least one:
 
 <!-- os:check -->
 ```ts
