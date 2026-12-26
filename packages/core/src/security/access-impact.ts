@@ -64,7 +64,7 @@ import type {
   ExplainAdjustment,
 } from '@objectstack/spec/security';
 import type { PermissionSetCellSummary } from '@objectstack/spec/contracts';
-import { isCustomSharingModel } from '@objectstack/spec/data';
+import { controlledByParentMasterOf, isCustomSharingModel } from '@objectstack/spec/data';
 import { installedManifestsOf, pairsOf } from '@objectstack/metadata-core';
 import {
   positionGrantedSets,
@@ -89,7 +89,6 @@ import {
   holdsSuperuserBypass,
   type EffectiveObjectPermissionsSchemaSource,
 } from './effective-object-permissions.js';
-import { derivedScopeMasterOf } from './primary-record-read-parents.js';
 import { compareRecordRules, mergeRecordRuleChanges, recordRuleNoticeParams, type RecordRuleComparison } from './access-impact-record-rules.js';
 
 type Definition = Record<string, unknown>;
@@ -307,8 +306,6 @@ interface Folded {
   systemPermissions: Set<string>;
   /** The objects some held set names `allowDeleteOwn` on, by its own entry. */
   ownDeleteStated: Set<string>;
-  /** Whether some held set's own `'*'` is a super-user grant that deletes: it covers an object the map has no entry for, a private one too. */
-  superDelete: boolean;
 }
 
 /**
@@ -325,10 +322,6 @@ function fold(sets: readonly Definition[], source: EffectiveObjectPermissionsSch
     systemPermissions,
     ownDeleteStated: new Set(sets.flatMap((s) => (isRecord(s.objects) ? Object.entries(s.objects) : [])
       .filter(([, entry]) => isRecord(entry) && entry.allowDeleteOwn === true).map(([object]) => object))),
-    superDelete: sets.some((s) => {
-      const wild = (isRecord(s.objects) ? s.objects['*'] : undefined) as EffectiveObjectPermission | undefined;
-      return (wild?.viewAllRecords === true || wild?.modifyAllRecords === true) && objectPermissionGrants(wild, 'allowDelete');
-    }),
   };
 }
 
@@ -448,28 +441,20 @@ const holdsOwnDelete = (folded: Folded, object: string): boolean =>
   folded.ownDeleteStated.has(object) && folded.objects[object]?.allowDeleteOwn === true;
 
 /**
- * Whether the person's grants delete the rows of `object`, as the evaluator
- * answers it set by set. An object the map has no entry for is named by no set,
- * and no plain `'*'` reaches it (the map writes those out).
- */
-const deletesRowsOf = (folded: Folded, object: string): boolean => {
-  const entry = folded.objects[object] as EffectiveObjectPermission | undefined;
-  return entry ? objectPermissionGrants(entry, 'allowDelete') : folded.superDelete;
-};
-
-/**
  * The objects whose rows are lines of a record of `object`: its
- * `controlled_by_parent` details, and theirs. Read from the registry once.
+ * `controlled_by_parent` details, and theirs. The master is picked as the
+ * engine's cascade picks it. The registry is read once.
  */
 function linesReader(source: EffectiveObjectPermissionsSchemaSource): (object: string) => readonly string[] {
-  let masters: Array<[line: string, master: string]> | undefined;
+  let masters: Array<{ line: string; master: unknown }> | undefined;
   return (object) => {
-    masters ??= (source.allSchemas?.() ?? []).flatMap((schema): Array<[string, string]> => {
-      const master = schema?.name ? derivedScopeMasterOf(schema) : 'none';
-      return master === 'none' || master === 'unresolved' ? [] : [[schema.name!, master]];
+    masters ??= ((source.allSchemas?.() ?? []) as readonly any[]).flatMap((schema) => {
+      if ((schema?.sharingModel ?? schema?.security?.sharingModel) !== 'controlled_by_parent') return [];
+      const field = controlledByParentMasterOf(schema.fields)?.field;
+      return field === undefined ? [] : [{ line: String(schema.name), master: schema.fields[field].reference }];
     });
     const found = [object];
-    for (const at of found) for (const [line, master] of masters) if (master === at && !found.includes(line)) found.push(line);
+    for (const at of found) for (const { line, master } of masters) if (master === at && !found.includes(line)) found.push(line);
     return found.slice(1);
   };
 }
@@ -496,10 +481,10 @@ function compare(
     // the person cannot delete by a grant of their own.
     const holds = holdsOwnDelete(after, object);
     if (holds !== holdsOwnDelete(before, object)) {
-      const without = holds ? before : after;
+      const without = (holds ? before : after).objects;
       const side = holds ? g : l;
       if (!side.includes('allowDeleteOwn')
-        && linesOf(object).some((line) => !deletesRowsOf(without, line))) side.push('allowDeleteOwn');
+        && linesOf(object).some((line) => !objectPermissionGrants(without[line] as EffectiveObjectPermission | undefined, 'allowDelete'))) side.push('allowDeleteOwn');
     }
     if (l.length) lost.objects.push({ object, cells: l.sort() });
     if (g.length) gained.objects.push({ object, cells: g.sort() });

@@ -122,7 +122,7 @@ const REFERENCE_SPELLINGS = ['reference', 'reference_to', 'referenceTo'] as cons
  * and the reference is read under every spelling the derivation resolves —
  * so a master the derivation writes a leaf over is one this walk sees.
  */
-export function derivedScopeMasterOf(schema: RegisteredSchema): string | 'none' | 'unresolved' {
+function derivedScopeMasterOf(schema: RegisteredSchema): string | 'none' | 'unresolved' {
   if ((schema.sharingModel ?? schema.security?.sharingModel) !== 'controlled_by_parent') return 'none';
   const raw = schema.fields;
   const entries: Array<[string, unknown]> = Array.isArray(raw)
