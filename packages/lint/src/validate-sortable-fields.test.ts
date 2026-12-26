@@ -22,7 +22,7 @@ import {
 } from './validate-sortable-fields.js';
 import { resolveObjectSortability } from '@objectstack/spec/api';
 import { COLUMN_SUMMARY_AGGREGATION, ComponentPropsMap, ViewItemSchema } from '@objectstack/spec/ui';
-import { LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED, validateListViewFieldRefs } from './validate-list-view-field-refs.js';
+import { LIST_VIEW_FIELD_DOTTED, LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED, validateListViewFieldRefs } from './validate-list-view-field-refs.js';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import { indexObjectSearchTargets } from './validate-searchable-fields.js';
 import { indexUnprovisionedAnchors } from './system-fields.js';
@@ -241,10 +241,9 @@ describe('validateSortableFields — the existence verdict', () => {
     expect(unknownHead).toHaveLength(1);
     expect(unknownHead[0].rule).toBe(SORT_FIELD_UNKNOWN);
     expect(unknownHead[0].hint).toContain('never a related record');
-    // A KNOWN head is left to the ingress gate's own dotted verdict — see the
-    // module note on why this rule does not add a third finding for it.
-    expect(validateSortableFields(withListView([{ field: 'stage.label', order: 'asc' }])))
-      .toEqual([]);
+    // [#43970] A KNOWN head → the dotted verdict, the gate's second one.
+    expect(validateSortableFields(withListView([{ field: 'stage.label', order: 'asc' }])).map((f) => [f.rule, f.severity]))
+      .toEqual([[LIST_VIEW_FIELD_DOTTED, 'error']]);
   });
 });
 
@@ -685,14 +684,13 @@ describe('validateSortableFields — the provenance verdict (#10474)', () => {
     expect(validateSortableFields({ objects: [optedOut] })).toEqual([]);
   });
 
-  it('DOTTED heads are NOT asked — the ingress gate already refuses them loudly', () => {
+  it('DOTTED heads are not asked for provenance — the ingress gate refuses them', () => {
     // The one place this axis departs from the SEARCH twin, deliberately: a
-    // dotted SORT name is a `400 INVALID_SORT` on every fetch, so the silent
-    // degradation this finding reports cannot happen there, and answering
-    // would give the SORT axis its own dotted verdict (the posture the module
-    // note records as shared with FILTER/PROJECTION).
+    // dotted SORT name is a `400 INVALID_SORT`, so the silent degradation this
+    // finding reports cannot happen there. [#43970] It is refused as a path, on
+    // the external object and on its local twin alike.
     const findings = validateSortableFields(twinStack([{ field: 'created_at.year', order: 'asc' }]));
-    expect(findings).toEqual([]);
+    expect(findings.map((f) => f.rule)).toEqual([LIST_VIEW_FIELD_DOTTED, LIST_VIEW_FIELD_DOTTED]);
   });
 
   it('is additive: the existence verdict on a real typo still fires beside it', () => {
@@ -944,7 +942,7 @@ describe('validateSortableFields — stored PAGE sorts (#30023)', () => {
     expect(findings[0].message).toContain("a virtual 'formula' field");
   });
 
-  it('controls: no key, `true`, a dotted path, a system column and another package\'s object are not this rule\'s', () => {
+  it('controls: no key, `true`, a system column and another package\'s object are not this rule\'s', () => {
     const findings = validateSortableFields(pageStack({
       ...region(
         {
@@ -952,9 +950,8 @@ describe('validateSortableFields — stored PAGE sorts (#30023)', () => {
           properties: {
             objectName: 'help_ticket',
             relationshipField: 'subject',
-            // A dotted path is refused by the door as its own verdict; neither
-            // family judges it. An unknown name is #30093's (below).
-            sort: [{ field: 'subject' }, { field: 'priority' }, { field: 'owner.name' }, { field: 'created_at' }],
+            // An unknown name is #30093's (below), a dotted path #43970's.
+            sort: [{ field: 'subject' }, { field: 'priority' }, { field: 'created_at' }],
           },
         },
         { type: 'object-grid', properties: { objectName: 'not_in_this_stack', sort: [{ field: 'body' }] } },
@@ -1067,13 +1064,12 @@ describe('validateSortableFields — an unknown field on a stored PAGE sort (#30
     ]);
   });
 
-  it('skips what the family cannot judge: a dotted path, another package\'s object, an object with no field map', () => {
+  it('skips what the family cannot judge: another package\'s object, an object with no field map', () => {
     const findings = validateSortableFields({
       objects: [ticket, { name: 'introspected_table' }],
       pages: [region(
-        { type: 'object-grid', properties: { objectName: 'help_ticket', sort: [{ field: 'ghost.name' }] } },
-        { type: 'object-grid', properties: { objectName: 'not_in_this_stack', sort: [{ field: 'ghost' }] } },
-        { type: 'object-grid', properties: { objectName: 'introspected_table', sort: [{ field: 'ghost' }] } },
+        { type: 'object-grid', properties: { objectName: 'not_in_this_stack', sort: [{ field: 'ghost' }, { field: 'ghost.name' }] } },
+        { type: 'object-grid', properties: { objectName: 'introspected_table', sort: [{ field: 'ghost' }, { field: 'created_at.year' }] } },
       )],
     });
     expect(findings).toEqual([]);
@@ -1257,12 +1253,99 @@ describe('validateSortableFields — a sort by a field that holds a record id (#
       views: [{ name: 'v', object: 'not_in_this_stack', viewKind: 'list', type: 'grid', sort: [{ field: 'project' }] }],
     })).toEqual([]);
     expect(listOf([{ field: 'locked' }]).map((f) => f.rule)).toEqual([SORT_FIELD_UNSORTABLE]);
-    expect(listOf([{ field: 'project.name' }])).toEqual([]);
+    expect(listOf([{ field: 'project.name' }]).map((f) => f.rule)).toEqual([LIST_VIEW_FIELD_DOTTED]);
     // An external object's injected owner has no storage: its own warning says so.
     expect(validateSortableFields(twinStack([{ field: 'owner_id' }])).map((f) => [f.rule, f.path])).toEqual([
       [SORT_FIELD_UNPROVISIONED, 'objects[0].listViews.recent.sort[0]'],
       [SORT_FIELD_BY_RECORD_ID, 'objects[1].listViews.recent.sort[0]'],
     ]);
+  });
+});
+
+/**
+ * [#43970] A sort by a dotted path. The list door refuses it whatever the head
+ * is (`assertSortFieldsExist`, its second verdict), on a list view and on a page.
+ */
+describe('validateSortableFields — a sort by a field of a related record (#43970)', () => {
+  const account = { name: 'crm_account', fields: { name: { type: 'text' }, industry: { type: 'select' } } };
+  const deal = {
+    name: 'crm_deal',
+    fields: { title: { type: 'text' }, account: { type: 'lookup', reference: 'crm_account' }, address: { type: 'address' } },
+  };
+  const verdicts = (stack: Record<string, unknown>) =>
+    validateSortableFields({ objects: [deal, account], ...stack }).map((f) => [f.rule, f.severity, f.path]);
+  const SORT = [{ field: 'title', order: 'asc' }, { field: 'account.industry', order: 'desc' }];
+  const list = { type: 'grid', columns: ['title'] };
+
+  it('refuses it on every list-view shape, at its own entry', () => {
+    const at = (path: string) => [[LIST_VIEW_FIELD_DOTTED, 'error', path]];
+    expect(verdicts({ views: [{ name: 'v', object: 'crm_deal', list: { ...list, sort: SORT } }] })).toEqual(at('views[0].list.sort[1]'));
+    expect(verdicts({ views: [{ name: 'v', object: 'crm_deal', listViews: { all: { ...list, sort: SORT } } }] }))
+      .toEqual(at('views[0].listViews.all.sort[1]'));
+    expect(verdicts({ views: [{ name: 'v', object: 'crm_deal', viewKind: 'list', ...list, sort: SORT }] })).toEqual(at('views[0].sort[1]'));
+    expect(verdicts({ views: [{ name: 'v', object: 'crm_deal', viewKind: 'list', config: { ...list, sort: SORT } }] }))
+      .toEqual(at('views[0].config.sort[1]'));
+    expect(validateSortableFields({ objects: [{ ...deal, listViews: { all: { ...list, sort: SORT } } }, account] }).map((f) => f.path))
+      .toEqual(['objects[0].listViews.all.sort[1]']);
+  });
+
+  it.each([
+    ['a lookup', 'account.industry'],
+    ['a stored value\'s part', 'address.city'],
+    ['a plain field', 'title.length'],
+    ['a column the platform adds', 'created_by.name'],
+  ])('refuses a path through %s, in both spellings of `sort`', (_case, field) => {
+    for (const sort of [[{ field, order: 'asc' }], `${field} asc`, `-${field}`]) {
+      const findings = validateSortableFields({ objects: [deal, account], views: [{ name: 'v', object: 'crm_deal', list: { ...list, sort } }] });
+      expect(findings.map((f) => [f.rule, f.severity]), JSON.stringify(sort)).toEqual([[LIST_VIEW_FIELD_DOTTED, 'error']]);
+      expect(findings[0].message).toContain(`"${field}"`);
+      expect(findings[0].message).toContain('400 INVALID_SORT');
+      expect(findings[0].hint).toContain('stored field');
+    }
+  });
+
+  it('refuses it at every stored page sort', () => {
+    const sort = [{ field: 'account.industry' }];
+    expect(verdicts({
+      pages: [{
+        ...region(
+          { type: 'object-grid', properties: { objectName: 'crm_deal', sort } },
+          { type: 'object-kanban', dataSource: { object: 'crm_deal', sort } },
+          { type: 'record:related_list', properties: { objectName: 'crm_deal', sort } },
+        ),
+        interfaceConfig: { source: 'crm_deal', sort },
+        record: { object: 'crm_deal', sort },
+      }],
+    })).toEqual([
+      'pages[0].regions[0].components[0].properties.sort[0]',
+      'pages[0].regions[0].components[1].dataSource.sort[0]',
+      'pages[0].regions[0].components[2].properties.sort[0]',
+      'pages[0].interfaceConfig.sort[0]',
+      'pages[0].record.sort[0]',
+    ].map((path) => [LIST_VIEW_FIELD_DOTTED, 'error', path]));
+  });
+
+  it('a head the object does not have is an unknown field, on a page as on a list view', () => {
+    const sort = [{ field: 'acount.industry' }];
+    expect(verdicts({ views: [{ name: 'v', object: 'crm_deal', list: { ...list, sort } }] }).map(([rule]) => rule)).toEqual([SORT_FIELD_UNKNOWN]);
+    const [onPage, ...rest] = validateSortableFields({
+      objects: [deal, account], pages: [region({ type: 'object-grid', properties: { objectName: 'crm_deal', sort } })],
+    });
+    expect(rest).toEqual([]);
+    expect(onPage).toMatchObject({ rule: PAGE_FIELD_UNKNOWN, severity: 'error' });
+    // The fix is not to add a field of that dotted name.
+    expect(onPage.hint).toContain('stored field');
+  });
+
+  it('the save door refuses the view and the page, and lets the plain sort through', () => {
+    const save = (type: string, item: Record<string, unknown>) =>
+      runRuntimeAuthoringRules({ type, item, context: { objects: [deal, account] } }).errors.map((e) => e.rule);
+    const view = (sort: unknown) => ({ name: 'crm_deal.all', object: 'crm_deal', viewKind: 'list', config: { ...list, sort } });
+    const page = (sort: unknown) => ({ ...region({ type: 'object-grid', properties: { objectName: 'crm_deal', sort } }), name: 'p', object: 'crm_deal' });
+    expect(save('view', view(SORT))).toEqual([LIST_VIEW_FIELD_DOTTED]);
+    expect(save('page', page(SORT))).toEqual([LIST_VIEW_FIELD_DOTTED]);
+    expect(save('view', view([{ field: 'title', order: 'asc' }]))).toEqual([]);
+    expect(save('page', page([{ field: 'title', order: 'asc' }]))).toEqual([]);
   });
 });
 
@@ -1315,6 +1398,28 @@ describe('validateSortableFields — a page block sort beside inline rows or ano
   it('an object-timeline with `staticData`, which it does not read, is still judged against its object', () => {
     expect(sortOf('object-timeline', 'row_rank', { staticData: rows })).toEqual([PAGE_FIELD_UNKNOWN]);
   });
+
+  // [#44717] The object a block names under `data` is the one its sort is judged against.
+  it.each(['object-grid', 'object-gantt', 'object-map', 'object-tree'])(
+    '%s judges its sort against `data.object`, alone or ahead of the other two names', (type) => {
+      const data = { provider: 'object', object: 'crm_opportunity' };
+      const judged = (field: string, component: Record<string, unknown>) =>
+        validateSortableFields(pageStack(region({ type, ...component, properties: { ...(component.properties as object), sort: [{ field }] } })))
+          .map((f) => [f.rule, f.path]);
+      const refused = [[PAGE_FIELD_UNKNOWN, 'pages[0].regions[0].components[0].properties.sort[0]']];
+      for (const component of [
+        { properties: { data } },
+        { properties: { data, objectName: 'help_ticket' } },
+        { properties: { data }, dataSource: { object: 'help_ticket' } },
+        { properties: { data, staticData: rows } },
+      ]) {
+        // `subject` is a help_ticket field, `amount` a crm_opportunity one.
+        expect(judged('subject', component), JSON.stringify(component)).toEqual(refused);
+        expect(judged('amount', component), JSON.stringify(component)).toEqual([]);
+      }
+      // Every verdict, not existence alone: a formula field cannot sort.
+      expect(judged('expected_revenue', { properties: { data } }).map(([rule]) => rule)).toEqual([SORT_FIELD_UNSORTABLE]);
+    });
 
   it('a `data.object` that names the same object changes nothing', () => {
     expect(sortOf('object-grid', 'row_rank', { data: { provider: 'object', object: 'help_ticket' } })).toEqual([PAGE_FIELD_UNKNOWN]);
@@ -1701,6 +1806,8 @@ describe('[#22161] one-line verdicts — the three sort ids', () => {
         ...SORT_IDS, PAGE_FIELD_UNKNOWN, PAGE_FIELD_UNPROVISIONED, GRID_AGGREGATION_FIELD_TYPE_REFUSED,
         // [#32503] The grid's column summaries, under the list view's id.
         LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED,
+        // [#43970] A dotted sort name, under the id of the other axes' dotted refusals.
+        LIST_VIEW_FIELD_DOTTED,
       ].sort(),
     );
     for (const f of fired) {
