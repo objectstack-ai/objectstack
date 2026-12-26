@@ -33,7 +33,7 @@
 
 import type { MetaItemFaceHost } from './protocol-meta-item-face.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
-import { servesEnvironmentObjectBesideDisabledRow } from './protocol-read-beside-disabled-rows.js';
+import { rowReadBesideDisabled, servesEnvironmentObjectBesideDisabledRow } from './protocol-read-beside-disabled-rows.js';
 import { ENVIRONMENT_READ_REFUSAL, type EnvironmentReadOutcome } from './protocol-enabled-holders.js';
 import type { PackageScopedNameRefusedError } from '@objectstack/core';
 
@@ -87,12 +87,14 @@ export async function servesEnvironmentRowBesideShippers(
  * environment's own row at no package's address:
  * {@link servesEnvironmentRowBesideShippers}, or [#44158] an object of the
  * environment's beside a disabled package's stored row of the name
- * ({@link servesEnvironmentObjectBesideDisabledRow}).
+ * ({@link servesEnvironmentObjectBesideDisabledRow}), or a row of no package
+ * stored before the rows of two or more enabled packages, of a type the
+ * registry does not read by package ({@link rowReadBesideDisabled}).
  */
 export async function servesEnvironmentRow(host: EnvironmentRowHost, type: string, name: string, member?: string): Promise<boolean> {
-    return type === 'object'
-        ? servesEnvironmentObjectBesideDisabledRow(host, name)
-        : servesEnvironmentRowBesideShippers(host, type, name, member);
+    if (type === 'object') return servesEnvironmentObjectBesideDisabledRow(host, name);
+    return await servesEnvironmentRowBesideShippers(host, type, name, member)
+        || (await rowReadBesideDisabled(host, type, name, member))?.first === null;
 }
 
 /**
