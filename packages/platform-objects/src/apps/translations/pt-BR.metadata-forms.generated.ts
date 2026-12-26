@@ -1853,7 +1853,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "gantt.dependencyTypes": {
         label: "Tipos de vínculo",
-        helpText: "Permitir escolher o tipo de um vínculo, como início para início. Desative quando o campo de predecessoras guarda apenas qual tarefa vem primeiro."
+        helpText: "Permitir escolher o tipo de um vínculo, como início para início. Fica ativado por padrão. Desative quando o campo de predecessoras guarda apenas qual tarefa vem primeiro."
       },
       "gantt.timeZone": {
         label: "Fuso horário",

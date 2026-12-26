@@ -1697,7 +1697,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "kanban.cardFooter.comments": {
         label: "未解决的评论",
-        helpText: "这条记录还有多少个评论讨论没有解决。"
+        helpText: "这条记录还有多少条评论没有解决。"
       },
       "kanban.cardFooter.attachments": {
         label: "附件",
@@ -1853,7 +1853,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "gantt.dependencyTypes": {
         label: "连线类型",
-        helpText: "允许选择连线的类型，例如“开始到开始”。如果前置任务字段只存放先后顺序，请关闭。"
+        helpText: "允许选择连线的类型，例如“开始到开始”。默认开启。如果前置任务字段只存放先后顺序，请关闭。"
       },
       "gantt.timeZone": {
         label: "时区",

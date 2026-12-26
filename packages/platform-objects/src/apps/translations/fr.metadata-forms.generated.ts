@@ -1853,7 +1853,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "gantt.dependencyTypes": {
         label: "Types de liens",
-        helpText: "Laisser choisir le type d’un lien, comme début à début. Désactivez-le si le champ des prédécesseurs n’enregistre que la tâche qui vient en premier."
+        helpText: "Laisser choisir le type d’un lien, comme début à début. Activé par défaut. Désactivez-le si le champ des prédécesseurs n’enregistre que la tâche qui vient en premier."
       },
       "gantt.timeZone": {
         label: "Fuseau horaire",

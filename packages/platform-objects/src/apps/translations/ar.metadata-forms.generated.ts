@@ -1853,7 +1853,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "gantt.dependencyTypes": {
         label: "أنواع الروابط",
-        helpText: "السماح باختيار نوع الرابط، مثل البدء إلى البدء. أوقفه إذا كان حقل المهام السابقة يخزن فقط أي مهمة تأتي أولاً."
+        helpText: "السماح باختيار نوع الرابط، مثل البدء إلى البدء. مفعّل افتراضيًا. أوقفه إذا كان حقل المهام السابقة يخزن فقط أي مهمة تأتي أولاً."
       },
       "gantt.timeZone": {
         label: "المنطقة الزمنية",

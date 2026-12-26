@@ -1853,7 +1853,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "gantt.dependencyTypes": {
         label: "연결 유형",
-        helpText: "「시작-시작」 같은 연결 유형을 고를 수 있게 합니다. 선행 작업 필드가 순서만 저장하면 끄세요."
+        helpText: "「시작-시작」 같은 연결 유형을 고를 수 있게 합니다. 기본으로 켜져 있습니다. 선행 작업 필드가 순서만 저장하면 끄세요."
       },
       "gantt.timeZone": {
         label: "시간대",

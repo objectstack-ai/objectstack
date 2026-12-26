@@ -2505,8 +2505,7 @@ function FieldRow({
   // a registered widget (`field-history`, a list of three) is as wide as any
   // other control: beside it the label shrank to one character per line, so it
   // stands under its label (objectstack#45707).
-  const drawnByWidget = widget !== undefined && WIDGETS[widget as RegisteredWidgetKey] !== undefined;
-  if (isBoolean && !drawnByWidget) {
+  if (isBoolean && face.kind !== 'registered') {
     return (
       <div className="flex items-start justify-between gap-3 py-1.5" onBlur={markTouched}>
         <div className="min-w-0 flex-1">

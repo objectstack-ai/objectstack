@@ -7,6 +7,7 @@
  * language: a Chinese author read "Error handling strategy" under 错误处理.
  */
 
+import { useState } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 // The inspector's fields load these on first use; paid here, at collection, not inside a case.
@@ -89,6 +90,35 @@ describe('HookDefaultInspector — More fields (objectstack#45707)', () => {
   it('draws a key the served form has no row for on a hook that holds it', () => {
     renderMoreFields(SERVED_FORM, { memoryMb: 64 });
     expect(screen.getByText('Memory cap of an exported handler')).toBeTruthy();
+  });
+
+  it('keeps that row while its box is empty, so a new value can be typed', () => {
+    function Host() {
+      const [draft, setDraft] = useState<Record<string, unknown>>({
+        name: 'note_time', object: '*', events: ['beforeInsert'], memoryMb: 64,
+      });
+      return (
+        <HookDefaultInspector
+          type="hook"
+          name="note_time"
+          draft={draft}
+          onPatch={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
+          readOnly={false}
+          locale={'zh-CN' as never}
+          serverSchema={SCHEMA}
+          serverForm={SERVED_FORM as never}
+        />
+      );
+    }
+    render(<Host />);
+    const input = screen.getByDisplayValue('64');
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+    expect(screen.getByText('Memory cap of an exported handler')).toBeTruthy();
+    expect(input.isConnected).toBe(true);
+    fireEvent.change(input, { target: { value: '128' } });
+    fireEvent.blur(input);
+    expect(screen.getByDisplayValue('128')).toBeTruthy();
   });
 
   it('CONTROL — with no served form the schema is drawn, as before', () => {

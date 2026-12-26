@@ -1853,7 +1853,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "gantt.dependencyTypes": {
         label: "リンクの種類",
-        helpText: "「開始から開始」など、リンクの種類を選べるようにします。先行タスクフィールドが順序だけを保存する場合はオフにします。"
+        helpText: "「開始から開始」など、リンクの種類を選べるようにします。既定でオンです。先行タスクフィールドが順序だけを保存する場合はオフにします。"
       },
       "gantt.timeZone": {
         label: "タイムゾーン",
@@ -1969,7 +1969,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "timeline.colorField": {
         label: "色のフィールド",
-        helpText: "各予定は、この項目で選ばれた選択肢の色になります。"
+        helpText: "各エントリは、この項目で選ばれた選択肢の色になります。"
       },
       chart: {
         label: "チャート",

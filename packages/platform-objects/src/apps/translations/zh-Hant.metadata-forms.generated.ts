@@ -1697,7 +1697,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "kanban.cardFooter.comments": {
         label: "未解決的評論",
-        helpText: "這筆記錄還有多少個評論討論沒有解決。"
+        helpText: "這筆記錄還有多少則評論沒有解決。"
       },
       "kanban.cardFooter.attachments": {
         label: "附件",
@@ -1853,7 +1853,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "gantt.dependencyTypes": {
         label: "連線類型",
-        helpText: "允許選擇連線的類型，例如「開始到開始」。如果前置任務欄位只存放先後順序，請關閉。"
+        helpText: "允許選擇連線的類型，例如「開始到開始」。預設開啟。如果前置任務欄位只存放先後順序，請關閉。"
       },
       "gantt.timeZone": {
         label: "時區",

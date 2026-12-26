@@ -1841,7 +1841,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "gantt.summaryExtent": {
         label: "Länge eines übergeordneten Balkens",
-        helpText: "Woher der Balken eines übergeordneten Vorgangs seine Daten nimmt. Leer gelassen, aus seinen Teilvorgängen. Ein übergeordneter Vorgang ohne eigene Daten nimmt sie immer aus seinen Teilvorgängen.",
+        helpText: "Woher der Balken eines übergeordneten Vorgangs seine Termine nimmt. Leer gelassen, aus seinen Teilvorgängen. Ein übergeordneter Vorgang ohne eigene Termine nimmt sie immer aus seinen Teilvorgängen.",
         options: {
           children: "Aus seinen Teilvorgängen",
           self: "Aus seinen eigenen Daten"
@@ -1853,7 +1853,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "gantt.dependencyTypes": {
         label: "Arten von Verknüpfungen",
-        helpText: "Personen die Art einer Verknüpfung wählen lassen, etwa Anfang zu Anfang. Schalten Sie es aus, wenn das Vorgängerfeld nur speichert, welcher Vorgang zuerst kommt."
+        helpText: "Personen die Art einer Verknüpfung wählen lassen, etwa Anfang zu Anfang. Standardmäßig eingeschaltet. Schalten Sie es aus, wenn das Vorgängerfeld nur speichert, welcher Vorgang zuerst kommt."
       },
       "gantt.timeZone": {
         label: "Zeitzone",

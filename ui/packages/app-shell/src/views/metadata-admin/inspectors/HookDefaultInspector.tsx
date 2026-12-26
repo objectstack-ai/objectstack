@@ -347,9 +347,18 @@ export function HookDefaultInspector({
   const drawnAbove = [...CURATED_FIELDS, ...(servedRowsForm ? servedRows.map((row) => row.field) : [])];
   const otherKeys = Object.keys(servedProps).filter((key) => !drawnAbove.includes(key));
   const otherRows = servedFormRows(serverForm, otherKeys);
+  // Such a row stays while the hook is on screen: an emptied box commits
+  // `undefined`, and the row must not leave before a new value is typed.
+  const rowless = otherKeys.filter((key) => draft[key] !== undefined && !otherRows.some((row) => row.field === key));
+  const [seen, setSeen] = React.useState<{ hook: string; keys: string[] }>({ hook: hookKey, keys: rowless });
+  const seenKeys = seen.hook === hookKey ? seen.keys : [];
+  const rowlessShown = [...seenKeys, ...rowless.filter((key) => !seenKeys.includes(key))];
+  if (seen.hook !== hookKey || rowlessShown.length !== seenKeys.length) {
+    setSeen({ hook: hookKey, keys: rowlessShown });
+  }
   const moreRows = otherKeys.flatMap((key) => {
     const row = otherRows.find((r) => r.field === key);
-    return row ? [row] : draft[key] === undefined ? [] : [{ field: key }];
+    return row ? [row] : rowlessShown.includes(key) ? [{ field: key }] : [];
   });
   const moreFieldsForm: FormViewSpec | undefined = serverForm
     ? { ...serverForm, type: 'simple', sections: [{ fields: moreRows }], groups: undefined }

@@ -357,7 +357,7 @@ export const viewForm = defineMetadataForm({
               { label: 'From its own dates', value: 'self' },
             ] },
             { field: 'defaultCollapsedDepth', label: 'Folded from level', helpText: 'Tasks at this level and below start folded. The top level is 0. Left empty, everything starts open.' },
-            { field: 'dependencyTypes', label: 'Kinds of links', helpText: 'Let people choose the kind of a link, such as start to start. Turn it off when the predecessors field stores only which task comes first.' },
+            { field: 'dependencyTypes', label: 'Kinds of links', helpText: 'Let people choose the kind of a link, such as start to start. It is on by default. Turn it off when the predecessors field stores only which task comes first.' },
             { field: 'timeZone', label: 'Time zone', helpText: 'The time zone of the chart, such as Asia/Shanghai. Left empty, it is the one the other pages use.' },
             { field: 'exportFileName', label: 'Export file name', helpText: 'What the name of an exported PNG or PDF file begins with. The time is added after it.' },
             {
