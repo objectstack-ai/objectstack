@@ -168,8 +168,12 @@ function nameOf(call: ts.CallExpression): string {
  * `.strict()`", never "how many of its sites are still open".
  */
 export function analyzeSites(file: string, rel = path.basename(file)): Site[] {
-  const src = fs.readFileSync(file, 'utf-8');
-  const sf = ts.createSourceFile(file, src, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
+  return analyzeSource(fs.readFileSync(file, 'utf-8'), rel);
+}
+
+/** The same reading of a source text, for a version of a file that is not on disk. */
+export function analyzeSource(src: string, rel: string): Site[] {
+  const sf = ts.createSourceFile(rel, src, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
   const out: Site[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {

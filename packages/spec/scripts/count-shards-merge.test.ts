@@ -1,55 +1,39 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// The two sharded count artifacts, asked of git the way GitHub asks it (#20361).
+// Two changes that each move a count in ONE directory, asked of git the way GitHub
+// asks it: a plain three-way merge with no merge driver.
 //
-// WHY THIS TEST SPAWNS GIT. The defect the shards cure was never in a renderer:
-// it was in a MERGE. `liveness/state-counts.md` and the strictness ledger's
-// `….counts.md` were each ONE generated file carrying per-unit rows AND shared
-// totals that every PR moving a unit rewrote. `merge=os-regen` defers those
-// paths in a LOCAL merge only; GitHub's server-side merge — the one that decides
-// `mergeable` and builds the ref CI runs on — has no custom driver. Measured on
-// the dispatch base `2b24b8b823`, in a bare probe clone with no driver
-// registered, each side regenerated with the real generator:
+// WHY THIS TEST SPAWNS GIT. The defect was never in the counting, it was in a MERGE.
+// The strictness counts were a generated file per source directory, and two changes
+// to one directory met on its one number line: they conflicted when the deltas
+// differed, and merged clean and WRONG when they were equal, which then failed in
+// the merge queue. This file used to pin exactly that as its lit control ("two moves
+// in the SAME directory still conflict"). Nothing is committed now, so the same pair
+// must merge clean, and the gate must pass on the merged tree.
 //
-//   - liveness, `field.useGrouping` planned→dead against `sharing_rule.type`
-//     planned→live: `git merge-tree` exit 1, CONFLICT (content) in
-//     `state-counts.md` — the two rows are 36 lines apart and the only overlap
-//     is the total row;
-//   - liveness, the same `field` move against `sharing_rule.type` planned→dead,
-//     an EQUAL delta: exit 0 and WRONG — both sides wrote the identical total,
-//     git took it once, and the merged table said `dead 149` where the two moves
-//     make 150;
-//   - strictness, one strict site added in `ui/` against two in `data/`: exit 1,
-//     CONFLICT (content) in `….counts.md`, while both source files merged clean.
-//
-// So the question a unit test of a renderer cannot answer — "do two PRs that
-// move different units merge, and merge RIGHT, with no driver?" — is asked here
-// of `git merge-tree` over each real renderer's output, in a throwaway
-// repository that carries the real attribute line and no driver. A same-unit
-// pair is the lit control in each block: it MUST still conflict (one file's own
-// rows changed twice), or a clean result would be equally explained by a
-// harness that cannot see a conflict at all.
+// WHY IT RUNS THE REAL SCRIPTS. The fixture is a small repository that carries a
+// copy of the gate, the generator and their libraries, so `gen:` and `check:` run
+// exactly as an author and CI run them. The routed `.gitattributes` is the real one,
+// and no driver is registered, which is what GitHub's merge sees.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { gitFreeEnv } from '../../../scripts/git-env.mjs';
 
-import { writeTextShardDir } from './lib/sharded-artifacts';
-import { emptyBuckets, renderCountShards, type CountsModel } from './lib/strictness-ledger-doc';
-import {
-  STATE_COUNTS_DIR,
-  renderStateCountShards,
-  type StateCountsRow,
-  type StatusColumn,
-} from './liveness/readme-table.mts';
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(HERE, '../../..');
+const TSX = createRequire(import.meta.url).resolve('tsx/cli');
 
-/** Every fixture git is LOCAL-ONLY and hermetic: no inherited `GIT_*`, no global or system config. */
-const HERMETIC_ENV: NodeJS.ProcessEnv = (() => {
+/** Hermetic: no inherited `GIT_*`, no global or system git config, and none of the CI run's own event. */
+const ENV: NodeJS.ProcessEnv = (() => {
   const env = gitFreeEnv();
+  for (const k of Object.keys(env)) if (k.startsWith('GITHUB_')) delete env[k];
   env.GIT_CONFIG_GLOBAL = '/dev/null';
   env.GIT_CONFIG_SYSTEM = '/dev/null';
   env.GIT_CONFIG_NOSYSTEM = '1';
@@ -58,65 +42,117 @@ const HERMETIC_ENV: NodeJS.ProcessEnv = (() => {
 
 const GIT_ARGS = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false'];
 
-/**
- * A throwaway repository holding one shard directory, `dir`, routed to
- * `merge=os-regen` exactly as `.gitattributes` routes the real one — and with
- * no driver registered, which is what GitHub's merge sees.
- */
-class ShardRepo {
-  readonly root = mkdtempSync(path.join(tmpdir(), 'os-count-shards-merge-'));
-  readonly attributes: string;
+interface Ran { status: number | null; output: string }
 
-  constructor(readonly dir: string, base: ReadonlyMap<string, string>) {
-    this.attributes = `${dir}/** merge=os-regen\n`;
-    this.must('init', '-q', '-b', 'base');
-    writeFileSync(path.join(this.root, '.gitattributes'), this.attributes);
-    writeTextShardDir(path.join(this.root, dir), base);
-    this.must('add', '-A');
-    this.must('commit', '-q', '-m', 'base');
+const LEDGER = 'docs/audits/2026-07-unknown-key-strictness-ledger.md';
+const RETIRED = 'docs/audits/2026-07-unknown-key-strictness-ledger.counts';
+
+const schema = (name: string) => `export const ${name}Schema = strictObject({ id: z.string() });\n`;
+const module_ = (...names: string[]) => `import { z } from 'zod';\n\n${names.map(schema).join('\n// ---\n\n')}`;
+
+/** `api/` is counted only; `ui/` is triaged, one row per file. */
+const BASE: Record<string, string> = {
+  [LEDGER]: [
+    '# Ledger',
+    '',
+    '### `ui/` — file-level triage',
+    '',
+    '| File | Class | Evidence |',
+    '|---|---|---|',
+    '| `page.zod.ts` | authorable | x |',
+    '| `view.zod.ts` | authorable | x |',
+    '',
+  ].join('\n'),
+  'packages/spec/src/api/export.zod.ts': module_('ExportA', 'ExportB', 'ExportC'),
+  'packages/spec/src/api/import.zod.ts': module_('ImportA'),
+  'packages/spec/src/ui/page.zod.ts': module_('Page'),
+  'packages/spec/src/ui/view.zod.ts': module_('View'),
+  '.changeset/README.md': '# Changesets\n',
+  '.gitignore': 'node_modules\n',
+};
+
+class FixtureRepo {
+  readonly root = mkdtempSync(path.join(tmpdir(), 'os-count-merge-'));
+
+  constructor() {
+    for (const f of ['scripts/git-env.mjs', 'scripts/invoked-as.mjs', '.gitattributes']) this.write(f, readFileSync(path.join(REPO, f), 'utf8'));
+    this.write('packages/spec/package.json', '{ "name": "fixture", "type": "module" }\n');
+    for (const f of ['lib', 'check-strictness-ledger.mts', 'build-strictness-ledger-counts.mts']) {
+      cpSync(path.join(HERE, f), path.join(this.root, 'packages/spec/scripts', f), {
+        recursive: true,
+        filter: (src) => !src.endsWith('.test.ts'),
+      });
+    }
+    symlinkSync(path.join(REPO, 'packages/spec/node_modules'), path.join(this.root, 'packages/spec/node_modules'));
+    for (const [f, text] of Object.entries(BASE)) this.write(f, text);
+    this.must('init', '-q', '-b', 'work');
+    this.commit('base');
+    this.must('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    // A no-op while no count is committed. It is here so the fixture's base is
+    // complete for any generator that does write a file.
+    this.gen();
+    this.commit('generated');
+    this.must('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    this.must('tag', 'base');
+  }
+
+  write(file: string, text: string): void {
+    mkdirSync(path.dirname(path.join(this.root, file)), { recursive: true });
+    writeFileSync(path.join(this.root, file), text);
+  }
+
+  read(file: string): string {
+    return readFileSync(path.join(this.root, file), 'utf8');
   }
 
   git(...args: string[]): { status: number | null; stdout: string; stderr: string } {
-    const r = spawnSync('git', [...GIT_ARGS, ...args], { cwd: this.root, encoding: 'utf8', env: HERMETIC_ENV });
+    const r = spawnSync('git', [...GIT_ARGS, ...args], { cwd: this.root, encoding: 'utf8', env: ENV });
     if (r.error) throw r.error;
-    return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+    return r;
   }
 
   must(...args: string[]): string {
     const r = this.git(...args);
-    expect(r.status, `git ${args.join(' ')}\n${r.stderr}`).toBe(0);
-    return r.stdout;
+    expect(r.status, `git ${args.join(' ')}\n${r.stdout}${r.stderr}`).toBe(0);
+    return r.stdout.trim();
   }
 
-  /** Commit `shards` on a new branch cut from `base`, exactly as a generator writes them. */
-  branch(name: string, shards: ReadonlyMap<string, string>): void {
-    this.must('checkout', '-q', '-b', name, 'base');
-    writeTextShardDir(path.join(this.root, this.dir), shards);
+  commit(message: string): string {
     this.must('add', '-A');
-    this.must('commit', '-q', '-m', name);
+    this.must('commit', '-q', '--allow-empty', '-m', message);
+    return this.must('rev-parse', 'HEAD');
   }
 
-  /** `git merge-tree --write-tree` of two branches: exit code, tree, and the paths it names on a conflict. */
-  merge(a: string, b: string): { status: number | null; tree: string; conflicted: string[] } {
-    const r = this.git('merge-tree', '--write-tree', '--name-only', '--no-messages', a, b);
-    const [tree = '', ...rest] = r.stdout.trim().split('\n');
-    return { status: r.status, tree, conflicted: rest.filter(Boolean) };
+  script(name: string, env: NodeJS.ProcessEnv = {}, root = this.root): Ran {
+    const cwd = path.join(root, 'packages/spec');
+    const r = spawnSync(process.execPath, [TSX, `scripts/${name}`], { cwd, encoding: 'utf8', env: { ...ENV, ...env } });
+    if (r.error) throw r.error;
+    return { status: r.status, output: `${r.stdout}${r.stderr}` };
   }
 
-  /** Every file of a tree, as `path -> bytes`. */
-  files(tree: string): Map<string, string> {
-    const out = new Map<string, string>();
-    for (const p of this.must('ls-tree', '-r', '--name-only', tree).trim().split('\n')) {
-      out.set(p, this.must('show', `${tree}:${p}`));
-    }
-    return out;
+  gen(): Ran {
+    return this.script('build-strictness-ledger-counts.mts');
   }
 
-  /** What the generator would leave in the tree for `shards`. */
-  expected(shards: ReadonlyMap<string, string>): Map<string, string> {
-    const out = new Map<string, string>([['.gitattributes', this.attributes]]);
-    for (const [name, text] of shards) out.set(`${this.dir}/${name}`, text);
-    return out;
+  check(env: NodeJS.ProcessEnv = {}): Ran {
+    return this.script('check-strictness-ledger.mts', env);
+  }
+
+  /** A branch cut from `base` as an author makes one: edit, write the changeset, run `gen:`, commit. */
+  author(name: string, edits: Record<string, string>): void {
+    this.must('checkout', '-qf', '-B', name, 'base');
+    for (const [f, text] of Object.entries(edits)) this.write(f, text);
+    this.write(`.changeset/${name}.md`, `---\n'@objectstack/spec': minor\n---\n\nfeat(spec): ${name}\n`);
+    const r = this.gen();
+    expect(r.status, r.output).toBe(0);
+    this.commit(name);
+  }
+
+  /** Land `branch` on `onto` the way the queue does: merge, then one squash commit with one parent. */
+  land(onto: string, branch: string): { conflicted: string[]; commit: string } {
+    const r = this.git('merge-tree', '--write-tree', '--name-only', '--no-messages', onto, branch);
+    const [tree = '', ...conflicted] = r.stdout.trim().split('\n').filter(Boolean);
+    return { conflicted, commit: r.status === 0 ? this.must('commit-tree', tree, '-p', onto, '-m', branch) : '' };
   }
 
   dispose(): void {
@@ -124,190 +160,202 @@ class ShardRepo {
   }
 }
 
-/* ══════════════════════════════════════════════════════════════════════════
- * liveness/state-counts/ — one shard per governed type
- * ══════════════════════════════════════════════════════════════════════════ */
-
-/** The dispatch base's rows for the types the moves below touch. */
-const LIVENESS_BASE: readonly StateCountsRow[] = [
-  { type: 'object', live: 50, experimental: 0, 'live-elsewhere': 0, dead: 0, planned: 1 },
-  { type: 'field', live: 91, experimental: 0, 'live-elsewhere': 0, dead: 1, planned: 1 },
-  { type: 'sharing_rule', live: 16, experimental: 0, 'live-elsewhere': 0, dead: 0, planned: 1 },
-  { type: 'connector', live: 29, experimental: 0, 'live-elsewhere': 0, dead: 30, planned: 1 },
-];
-
-interface Move { type: string; from: StatusColumn; to: StatusColumn }
-
-/** Ledger verdicts moved — what a PR that flips rows does to the fold — rendered as the generator writes them. */
-function liveness(...moves: Move[]): Map<string, string> {
-  return renderStateCountShards(
-    LIVENESS_BASE.map((row) => {
-      const next = { ...row };
-      for (const m of moves) {
-        if (m.type !== row.type) continue;
-        next[m.from] -= 1;
-        next[m.to] += 1;
-      }
-      return next;
-    }),
-  );
+/** The event file a CI run hands the gate. */
+function event(repo: FixtureRepo, name: string, payload: unknown): NodeJS.ProcessEnv {
+  const file = path.join(repo.root, '.git', `${name}.event.json`);
+  writeFileSync(file, JSON.stringify(payload));
+  return { GITHUB_EVENT_NAME: name, GITHUB_EVENT_PATH: file };
 }
 
-const FIELD_PLANNED_TO_DEAD: Move = { type: 'field', from: 'planned', to: 'dead' };
-const FIELD_LIVE_TO_DEAD: Move = { type: 'field', from: 'live', to: 'dead' };
-const SHARING_PLANNED_TO_LIVE: Move = { type: 'sharing_rule', from: 'planned', to: 'live' };
-const SHARING_PLANNED_TO_DEAD: Move = { type: 'sharing_rule', from: 'planned', to: 'dead' };
-const OBJECT_PLANNED_TO_DEAD: Move = { type: 'object', from: 'planned', to: 'dead' };
+const API_EXPORT = 'packages/spec/src/api/export.zod.ts';
+const API_IMPORT = 'packages/spec/src/api/import.zod.ts';
 
-describe('liveness/state-counts/ — two PRs, no merge driver (#20361)', () => {
-  let repo: ShardRepo;
+let repo: FixtureRepo;
+beforeAll(() => {
+  repo = new FixtureRepo();
+}, 60_000);
+afterAll(() => repo.dispose());
 
-  beforeAll(() => {
-    repo = new ShardRepo(STATE_COUNTS_DIR, liveness());
-    repo.branch('field-planned-dead', liveness(FIELD_PLANNED_TO_DEAD));
-    repo.branch('field-live-dead', liveness(FIELD_LIVE_TO_DEAD));
-    repo.branch('sharing-planned-live', liveness(SHARING_PLANNED_TO_LIVE));
-    repo.branch('sharing-planned-dead', liveness(SHARING_PLANNED_TO_DEAD));
-    repo.branch('object-planned-dead', liveness(OBJECT_PLANNED_TO_DEAD));
-  });
-  afterAll(() => repo.dispose());
-
-  // The premise of every case below: this is GitHub's merge, not ours. A
-  // registered driver would defer the path and make "clean" mean nothing.
-  it('merges with the attribute present and NO driver registered — the server-side shape', () => {
+describe('two changes that each add a schema under one directory, no merge driver', () => {
+  it('has the real attributes and no driver: this is GitHub\'s merge, not ours', () => {
     expect(repo.git('config', '--get', 'merge.os-regen.driver').status).toBe(1);
-    expect(repo.git('check-attr', 'merge', '--', `${STATE_COUNTS_DIR}/field.md`).stdout.trim()).toBe(
-      `${STATE_COUNTS_DIR}/field.md: merge: os-regen`,
-    );
+    expect(repo.read('.gitattributes')).toContain('merge=os-regen');
   });
 
-  it('a regeneration touches only the shard of the type that moved', () => {
-    expect(repo.must('diff', '--name-only', 'base', 'field-planned-dead').trim()).toBe(`${STATE_COUNTS_DIR}/field.md`);
+  const pairs: Array<{ title: string; a: Record<string, string>; b: Record<string, string> }> = [
+    {
+      // Both wrote the same number, so git took the line once: clean and wrong.
+      title: 'two files, the same distance',
+      a: { [API_EXPORT]: module_('ExportA', 'ExportB', 'ExportC', 'ExportD') },
+      b: { [API_IMPORT]: module_('ImportA', 'ImportB') },
+    },
+    {
+      // Different numbers on one line: a conflict.
+      title: 'two files, different distances',
+      a: { [API_EXPORT]: module_('ExportA', 'ExportB', 'ExportC', 'ExportD') },
+      b: { [API_IMPORT]: module_('ImportA', 'ImportB', 'ImportC') },
+    },
+    {
+      // The case one entry per source file would still get wrong.
+      title: 'one source file, two places in it',
+      a: { [API_EXPORT]: `${module_('ExportA', 'ExportB', 'ExportC')}\n${schema('ExportLast')}` },
+      b: { [API_EXPORT]: module_('ExportFirst', 'ExportA', 'ExportB', 'ExportC') },
+    },
+    {
+      title: 'a triaged directory, counted per file and posture',
+      a: { 'packages/spec/src/ui/page.zod.ts': module_('Page', 'PageB') },
+      b: { 'packages/spec/src/ui/view.zod.ts': module_('View', 'ViewB') },
+    },
+  ];
+
+  it.each(pairs)('$title: merges clean, and the gate passes on the result', ({ a, b }) => {
+    repo.author('a', a);
+    repo.author('b', b);
+
+    const first = repo.land('base', 'a');
+    expect(first.conflicted).toEqual([]);
+    const second = repo.land(first.commit, 'b');
+    expect(second.conflicted).toEqual([]);
+
+    // The queue builds `b` on top of `a`, and `origin/main` is still behind both.
+    repo.must('checkout', '-qf', '--detach', second.commit);
+    const queued = repo.check(event(repo, 'merge_group', { merge_group: { base_sha: first.commit } }));
+    expect(queued.status, queued.output).toBe(0);
+    // One group that lands both is measured from below both.
+    const both = repo.check();
+    expect(both.status, both.output).toBe(0);
   });
 
-  // THE CARD'S REPRODUCTION, now clean: the pair that conflicted on the total row.
-  it('two moves of DIFFERENT types, different deltas: merges clean, and the result is the regeneration of both', () => {
-    const m = repo.merge('field-planned-dead', 'sharing-planned-live');
-    expect(m.status, m.conflicted.join('\n')).toBe(0);
-    expect(repo.files(m.tree)).toEqual(repo.expected(liveness(FIELD_PLANNED_TO_DEAD, SHARING_PLANNED_TO_LIVE)));
-  });
-
-  // The pair the single file merged CLEAN AND WRONG. Clean is not enough here:
-  // the merged tree must equal what regenerating the merged ledgers writes.
-  it('two moves of different types with an EQUAL delta: merges clean AND right — no shared line to double-count', () => {
-    const m = repo.merge('field-planned-dead', 'sharing-planned-dead');
-    expect(m.status, m.conflicted.join('\n')).toBe(0);
-    expect(repo.files(m.tree)).toEqual(repo.expected(liveness(FIELD_PLANNED_TO_DEAD, SHARING_PLANNED_TO_DEAD)));
-  });
-
-  // Adjacent rows conflicted in the single file even with no total (git refuses
-  // two edits on touching lines). Different files cannot touch.
-  it('two moves of ADJACENT types merge clean — the rows no longer share a file', () => {
-    const m = repo.merge('object-planned-dead', 'field-planned-dead');
-    expect(m.status, m.conflicted.join('\n')).toBe(0);
-    expect(repo.files(m.tree)).toEqual(repo.expected(liveness(OBJECT_PLANNED_TO_DEAD, FIELD_PLANNED_TO_DEAD)));
-  });
-
-  it('no merged file carries a total row — the sum is the reader\'s, not a file\'s', () => {
-    const m = repo.merge('field-planned-dead', 'sharing-planned-live');
-    for (const [p, text] of repo.files(m.tree)) expect(text, p).not.toMatch(/^\|\s*\**total/im);
-  });
-
-  // THE LIT CONTROL. A same-type pair changes one file's one row twice, which is
-  // a real conflict and must stay one — the residue sharding cannot remove, and
-  // what the local driver still owns.
-  it('two moves of the SAME type still conflict, on that type\'s shard and nowhere else', () => {
-    const m = repo.merge('field-planned-dead', 'field-live-dead');
-    expect(m.status).toBe(1);
-    expect(m.conflicted).toEqual([`${STATE_COUNTS_DIR}/field.md`]);
+  // THE LIT CONTROL. A pair that edits one line of one source file is a real
+  // conflict, so a clean result above is not a harness that cannot see one.
+  it('two edits of the same source line still conflict, on that file and nowhere else', () => {
+    repo.author('a', { [API_IMPORT]: module_('ImportX') });
+    repo.author('b', { [API_IMPORT]: module_('ImportY') });
+    expect(repo.land('a', 'b').conflicted).toEqual([API_IMPORT]);
   });
 });
 
-/* ══════════════════════════════════════════════════════════════════════════
- * the strictness ledger's ….counts/ — one shard per source directory
- * ══════════════════════════════════════════════════════════════════════════ */
-
-const STRICTNESS_DIR = '2026-07-unknown-key-strictness-ledger.counts';
-
-/**
- * A two-triaged-directory model with `ui` and `data` strict sites added on top of
- * the dispatch base's shapes, plus two untriaged directories. `renderCountShards`
- * reads `triaged` and `other` only; `global` is what the gate SUMS at read time,
- * which is precisely what no shard may carry.
- */
-function strictness({ ui = 0, data = 0, api = 0, kernel = 0 } = {}): Map<string, string> {
-  const dir = (name: string, strictAdded: number, files: Array<{ file: string; sites: number; strip: number }>) => {
-    const withAdded = files.map((f, i) => (i === 0 ? { ...f, sites: f.sites + strictAdded } : f));
-    const sites = withAdded.reduce((a, f) => a + f.sites, 0);
-    const strip = withAdded.reduce((a, f) => a + f.strip, 0);
-    const openFiles = withAdded.filter((f) => f.strip > 0);
-    return {
-      dir: name,
-      files: withAdded,
-      sites,
-      strip,
-      posture: { strict: sites - strip, passthrough: 0, catchall: 0, strip },
-      openFiles,
-      buckets: { ...emptyBuckets(), 'wire/open': strip },
-    };
+describe('a moved count needs the author\'s confirmation', () => {
+  /** An added schema with a changeset that says nothing about it. */
+  const unconfirmed = () => {
+    repo.must('checkout', '-qf', '-B', 'c', 'base');
+    repo.write(API_IMPORT, module_('ImportA', 'ImportB'));
+    repo.write('.changeset/c.md', '---\n\'@objectstack/spec\': minor\n---\n\nfeat(spec): c\n');
+    return repo.commit('c');
   };
-  const model: CountsModel = {
-    triaged: [
-      dir('ui', ui, [{ file: 'component.zod.ts', sites: 56, strip: 0 }, { file: 'view.zod.ts', sites: 62, strip: 4 }]),
-      dir('data', data, [{ file: 'mapping.zod.ts', sites: 3, strip: 0 }, { file: 'filter.zod.ts', sites: 12, strip: 11 }]),
-    ],
-    other: [
-      { dir: 'api', sites: 431 + api },
-      { dir: 'identity', sites: 32 },
-      { dir: 'integration', sites: 5 },
-      { dir: 'kernel', sites: 247 + kernel },
-    ],
-    // Not rendered — see above. Filled so the fixture is a whole model.
-    global: {
-      sites: 0, strip: 0, openFiles: 0, dirs: 2,
-      posture: { strict: 0, passthrough: 0, catchall: 0, strip: 0 },
-      buckets: emptyBuckets(),
-    },
-  };
-  return renderCountShards(model);
-}
 
-describe('the strictness ledger\'s ….counts/ — two PRs, no merge driver (#20361)', () => {
-  let repo: ShardRepo;
-
-  beforeAll(() => {
-    repo = new ShardRepo(STRICTNESS_DIR, strictness());
-    repo.branch('ui-plus-one', strictness({ ui: 1 }));
-    repo.branch('ui-plus-two', strictness({ ui: 2 }));
-    repo.branch('data-plus-two', strictness({ data: 2 }));
-    repo.branch('api-plus-one', strictness({ api: 1 }));
-    repo.branch('kernel-minus-four', strictness({ kernel: -4 }));
-  });
-  afterAll(() => repo.dispose());
-
-  it('a regeneration touches only the shard of the directory that moved', () => {
-    expect(repo.must('diff', '--name-only', 'base', 'ui-plus-one').trim()).toBe(`${STRICTNESS_DIR}/ui.md`);
+  it('fails without it, and names the count, the file that moved it and the command', () => {
+    unconfirmed();
+    const r = repo.check();
+    expect(r.status, r.output).toBe(1);
+    expect(r.output).toContain('api/ sites');
+    expect(r.output).toContain('api/import.zod.ts (+1)');
+    expect(r.output).toContain('gen:strictness-ledger');
   });
 
-  // THE MEASURED REPRODUCTION, now clean: one site in `ui/` against two in `data/`.
-  it('sites added in two DIFFERENT triaged directories: merges clean, and the result is the regeneration of both', () => {
-    const m = repo.merge('ui-plus-one', 'data-plus-two');
-    expect(m.status, m.conflicted.join('\n')).toBe(0);
-    expect(repo.files(m.tree)).toEqual(repo.expected(strictness({ ui: 1, data: 2 })));
+  it('fails again when the count moves on after the confirmation', () => {
+    repo.author('c', { [API_IMPORT]: module_('ImportA', 'ImportB') });
+    expect(repo.read('.changeset/c.md')).toContain('<!-- strictness-count: api/ sites +1 -->');
+    repo.write(API_IMPORT, module_('ImportA', 'ImportB', 'ImportC'));
+    expect(repo.check().status).toBe(1);
+    expect(repo.gen().status).toBe(0);
+    expect(repo.read('.changeset/c.md')).toContain('<!-- strictness-count: api/ sites +2 -->');
+    expect(repo.read('.changeset/c.md')).not.toContain('sites +1');
   });
 
-  // The untriaged table was one block of adjacent rows; two PRs moving
-  // neighbouring directories met on it even though no total sat under them.
-  it('two UNTRIAGED directories moving at once merge clean', () => {
-    const m = repo.merge('api-plus-one', 'kernel-minus-four');
-    expect(m.status, m.conflicted.join('\n')).toBe(0);
-    expect(repo.files(m.tree)).toEqual(repo.expected(strictness({ api: 1, kernel: -4 })));
+  it('fails on the pull request itself: a shallow checkout of the merge ref, nothing else fetched', () => {
+    const head = unconfirmed();
+    const merge = repo.must('commit-tree', `${head}^{tree}`, '-p', 'base', '-p', head, '-m', 'merge ref');
+    repo.must('update-ref', 'refs/pull/1/merge', merge);
+
+    const clone = mkdtempSync(path.join(tmpdir(), 'os-count-merge-pr-'));
+    try {
+      const git = (...args: string[]) => {
+        const r = spawnSync('git', [...GIT_ARGS, ...args], { cwd: clone, encoding: 'utf8', env: ENV });
+        expect(r.status, `${args.join(' ')}\n${r.stderr}`).toBe(0);
+        return r.stdout.trim();
+      };
+      git('init', '-q');
+      git('remote', 'add', 'origin', `file://${repo.root}`);
+      git('fetch', '-q', '--no-tags', '--depth=1', 'origin', 'refs/pull/1/merge');
+      git('checkout', '-qf', '--detach', 'FETCH_HEAD');
+      expect(git('rev-parse', '--is-shallow-repository')).toBe('true');
+      symlinkSync(path.join(REPO, 'packages/spec/node_modules'), path.join(clone, 'packages/spec/node_modules'));
+
+      const env = event(repo, 'pull_request', { pull_request: { base: { ref: 'main' }, head: { sha: head } } });
+      const r = repo.script('check-strictness-ledger.mts', env, clone);
+      expect(r.status, r.output).toBe(1);
+      expect(r.output).toContain('api/ sites');
+    } finally {
+      rmSync(clone, { recursive: true, force: true });
+    }
   });
 
-  // THE LIT CONTROL: the same directory twice is still a conflict on its shard.
-  it('two moves in the SAME directory still conflict, on that directory\'s shard and nowhere else', () => {
-    const m = repo.merge('ui-plus-one', 'ui-plus-two');
-    expect(m.status).toBe(1);
-    expect(m.conflicted).toEqual([`${STRICTNESS_DIR}/ui.md`]);
+  it('never passes when the base cannot be read', () => {
+    repo.must('checkout', '-qf', '--detach', 'base');
+    const main = repo.must('rev-parse', 'refs/remotes/origin/main');
+    repo.must('update-ref', '-d', 'refs/remotes/origin/main');
+    try {
+      const r = repo.check();
+      expect(r.status, r.output).toBe(1);
+      expect(r.output).toContain('NOT MEASURED');
+    } finally {
+      repo.must('update-ref', 'refs/remotes/origin/main', main);
+    }
+  });
+
+  it('does not ask a revert to confirm what it takes back', () => {
+    repo.author('c', { [API_IMPORT]: module_('ImportA', 'ImportB') });
+    const { commit } = repo.land('base', 'c');
+    repo.must('checkout', '-qf', '--detach', commit);
+    repo.must('revert', '--no-edit', commit);
+    const r = repo.check(event(repo, 'merge_group', { merge_group: { base_sha: commit } }));
+    expect(r.status, r.output).toBe(0);
+  });
+});
+
+describe('a branch cut before the count files were deleted', () => {
+  it('conflicts once, is told what to run, and that repairs it in the middle of the merge', () => {
+    // The history an open pull request has: its base carries the count file.
+    repo.must('checkout', '-qf', '-B', 'old-base', 'base');
+    repo.write(`${RETIRED}/api.md`, '| `api/` | 4 |\n');
+    const oldBase = repo.commit('old base');
+
+    repo.must('checkout', '-qf', '-B', 'old-pr', oldBase);
+    repo.write(API_IMPORT, module_('ImportA', 'ImportB'));
+    repo.write(`${RETIRED}/api.md`, '| `api/` | 5 |\n');
+    repo.write('.changeset/old-pr.md', '---\n\'@objectstack/spec\': minor\n---\n\nfeat(spec): old\n');
+    repo.commit('old pr');
+
+    // Main deletes the file, and then somebody else's schema lands.
+    repo.must('checkout', '-qf', '-B', 'new-main', oldBase);
+    repo.must('rm', '-rq', RETIRED);
+    repo.write(API_EXPORT, module_('ExportA', 'ExportB', 'ExportC', 'ExportD'));
+    const newMain = repo.commit('new main');
+    const main = repo.must('rev-parse', 'refs/remotes/origin/main');
+    repo.must('update-ref', 'refs/remotes/origin/main', newMain);
+    try {
+      repo.must('checkout', '-qf', 'old-pr');
+      expect(repo.git('merge', '--no-edit', 'refs/remotes/origin/main').status).toBe(1);
+      const red = repo.check();
+      expect(red.status).toBe(1);
+      const commands = [...red.output.matchAll(/→ (git add .*)$/gm)].map((m) => m[1]);
+      expect(red.output).toContain('→ pnpm --filter @objectstack/spec gen:strictness-ledger');
+      expect(commands).toHaveLength(1);
+
+      expect(repo.gen().status).toBe(0);
+      mkdirSync(path.join(repo.root, 'packages/spec/liveness'), { recursive: true });
+      repo.write('packages/spec/liveness/README.md', '\n');
+      repo.must(...commands[0].split(' ').slice(1));
+      repo.must('commit', '-q', '--no-edit');
+
+      expect(existsSync(path.join(repo.root, RETIRED))).toBe(false);
+      // Its own schema, and not the one that came in with the merge.
+      expect(repo.read('.changeset/old-pr.md')).toContain('api/ sites +1 -->');
+      const green = repo.check();
+      expect(green.status, green.output).toBe(0);
+    } finally {
+      repo.must('update-ref', 'refs/remotes/origin/main', main);
+    }
   });
 });

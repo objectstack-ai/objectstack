@@ -23,56 +23,60 @@
 // delta, git merges the ROWS cleanly (they do not overlap), and the subtotal, which
 // conflicts with nothing, merges CLEAN AND WRONG. Seven cases in one day.
 //
-// So the numbers moved into a generated artifact carrying `merge=os-regen`, and
-// this gate proves two things instead of one:
+// So no count is committed. This gate computes every one of them, and proves two
+// things:
 //
-//   A. the generated artifact is FRESH — every shard equals what the AST says
-//      right now, none is missing or stray, and the retired single file is gone
-//      (#20361: one shard per source directory, and the cross-directory totals
-//      are summed here, at read time, instead of committed where two PRs both
-//      rewrite them);
-//   B. the hand-written prose is CONSISTENT with it — every row names a real file
-//      with real sites, and every file with sites has a row.
+//   A. every count this change MOVES was looked at by its author. The gate measures
+//      the working tree against the base commit and reads the author's confirmation
+//      from a changeset the change adds, one line per moved count. Moves add up, so
+//      two confirmed changes stay confirmed when git merges them with no driver.
+//      `lib/strictness-count-moves.ts` has the reasons;
+//   B. the hand-written prose is CONSISTENT with the code: every row names a real
+//      file with real sites, and every file with sites has a row.
 //
-// Both directions still fail loudly, which is the property that matters:
-//   - a stale artifact (someone changed a schema and did not regenerate) → red;
+// Both directions fail loudly, which is the property that matters:
+//   - a count that moved with no confirmation, or by another distance → red;
+//   - a base commit that cannot be read → red, never a pass;
 //   - a hand row naming a file that is gone, or that has no sites left → red;
 //   - a file with sites and no row → red (undeclared surface);
 //   - a strip row whose file has reached ZERO strip sites → red (the reverse pin:
 //     a worklist that can outlive its work will).
 //
-// What the count check bought and this must not lose: touching a schema forced you
-// back through the ledger to confirm the `Class` verdict still covered it. It still
-// does — the artifact goes stale, this gate goes red, and the failure below says so
-// in those words. The fix is now `gen:` plus a read of the diff rather than a
-// hand-edited number, which is the point: the arithmetic was never the part a human
-// was good at, and it is where all seven of the day's bad merges landed.
+// What the hand-written counts bought and this must not lose: touching a schema
+// forced you back through the ledger to confirm the `Class` verdict still covered
+// it. It still does. This gate goes red, and the failure below says so in those
+// words. The repair is `gen:` plus that read.
 //
 // WHAT IT STILL DOES NOT CHECK. The `Class` column's correctness — authorable vs
 // wire vs open is a human judgement about who writes the input, and the campaign's
 // rule is verify-before-tightening. The gate protects the ARITHMETIC and the
 // COVERAGE so that judgement is always made against current code. It does now check
 // the `Class` cell's FORM (that it is a declared verdict, and that a resolved
-// `mixed`/`split` states its split), because the generated subtotal is arithmetic
-// over that cell — an unparseable verdict would otherwise be published as a
+// `mixed`/`split` states its split), because the computed subtotal is arithmetic
+// over that cell — an unparseable verdict would otherwise be printed as a
 // confident number, which is this file's own subject matter.
 //
 // Usage:
 //   tsx check-strictness-ledger.mts          # fail on drift
-//   tsx check-strictness-ledger.mts --list   # print the parsed rows and their buckets
+//   tsx check-strictness-ledger.mts --list   # print every count, per directory and file
 
 import fs from 'node:fs';
 import path from 'node:path';
 import url from 'node:url';
 
-import { readTextShardDir, reconcileTextShardDir } from './lib/sharded-artifacts';
+import { RETIRED_STRICTNESS_COUNTS, retiredCountErrors } from './lib/retired-count-files';
+import {
+  confirmationLines,
+  measureCountMoves,
+  readConfirmedMoves,
+  resolveCountBase,
+  unconfirmedMoves,
+} from './lib/strictness-count-moves';
 import { analyzeSites, countSites, countStripSites, listSchemaFiles } from './lib/strictness-ledger';
 import {
   BUCKETS,
-  COUNTS_DIR,
   GEN_COMMAND,
   LEDGER_PATH,
-  LEGACY_COUNTS_PATH,
   VERDICTS,
   bucketize,
   formatGlobalCounts,
@@ -86,7 +90,7 @@ const REPO = path.resolve(SPEC, '../..');
 const SRC = path.join(SPEC, 'src');
 const LIST = process.argv.includes('--list');
 
-const { parsed, model, problems, shards, countsDir, legacyCountsPath, ledgerText } = loadLedger(REPO, SRC);
+const { parsed, model, problems, ledgerText } = loadLedger(REPO, SRC);
 
 if (LIST) {
   for (const t of model.triaged) {
@@ -94,65 +98,41 @@ if (LIST) {
     for (const f of t.files) console.log(`  ${f.file}  sites=${f.sites} strip=${f.strip}`);
     for (const b of BUCKETS) if (t.buckets[b]) console.log(`  bucket ${b} = ${t.buckets[b]}`);
   }
+  for (const o of model.other) console.log(`${o.dir}/ — ${o.sites} sites (untriaged: counted, not classified per file)`);
   process.exit(0);
 }
 
 const errors: string[] = [...problems];
 
-/* ── A. the generated artifact is fresh ────────────────────────────────────── */
-//
-// Byte comparison against a re-render, not a re-parse of the artifact. A parser
-// reading it back would be a second implementation of the same truth, and when two
-// implementations disagree the one that wins is whichever the gate happens to
-// call — which is how a green check ends up standing over a wrong file. This
-// campaign has that scar in four separate instruments already.
+/* ── A. every moved count is confirmed ─────────────────────────────────────── */
 
-/** The first few differing lines, as `- on disk` / `+ expected`. */
-function firstDifferences(actual: string, expected: string, limit = 6): string {
-  const a = actual.split('\n');
-  const b = expected.split('\n');
-  const out: string[] = [];
-  for (let i = 0; i < Math.max(a.length, b.length) && out.length < limit * 2; i++) {
-    if (a[i] === b[i]) continue;
-    if (a[i] !== undefined) out.push(`      - ${a[i]}`);
-    if (b[i] !== undefined) out.push(`      + ${b[i]}`);
+errors.push(...retiredCountErrors(REPO, RETIRED_STRICTNESS_COUNTS));
+
+let confirmedMoves = '';
+try {
+  const base = resolveCountBase(REPO);
+  const { moves, files } = measureCountMoves(REPO, base, parsed.triagedDirs);
+  const confirmed = readConfirmedMoves(REPO, base);
+  for (const line of confirmed.malformed) {
+    errors.push(`${line}\n    → not a line this gate can read. ${GEN_COMMAND}`);
   }
-  return out.length ? `    first difference(s) (- on disk, + expected):\n${out.join('\n')}\n` : '';
-}
-
-const freshness = reconcileTextShardDir({
-  displayDir: `${COUNTS_DIR}/`,
-  rendered: shards,
-  onDisk: readTextShardDir(countsDir),
-});
-if (freshness.missingDir) errors.push(`${COUNTS_DIR}/ is MISSING.\n    → ${GEN_COMMAND}`);
-for (const p of freshness.missing) {
-  errors.push(`${p} is MISSING — a directory with sites whose counts nothing publishes.\n    → ${GEN_COMMAND}`);
-}
-for (const { name, onDisk, expected } of freshness.stale) {
-  errors.push(
-    `${name} is STALE — it does not match what the AST says right now.\n` +
-      `    → ${GEN_COMMAND}\n` +
-      `    Then READ the diff: a count that moved means a schema was added, removed or\n` +
-      `    re-postured under a \`Class\` verdict nobody re-examined. Confirm the verdict in\n` +
-      `    ${LEDGER_PATH} still covers it — that re-read is what\n` +
-      `    the old hand-written counts bought, and it is the half of them worth keeping.\n` +
-      `    ⛔ Never hand-patch a number in a shard, and never commit a total. Regeneration is wholesale.\n` +
-      firstDifferences(onDisk, expected),
-  );
-}
-for (const p of freshness.stray) {
-  errors.push(
-    `${p} is STRAY — no directory with sites renders it (the directory was deleted or emptied,\n` +
-      `    or the file was written by hand). The shard directory is generator-owned.\n    → ${GEN_COMMAND}`,
-  );
-}
-if (fs.existsSync(legacyCountsPath)) {
-  errors.push(
-    `${LEGACY_COUNTS_PATH} is RETIRED — the counts are one shard per source directory under\n` +
-      `    ${COUNTS_DIR}/, and this file's committed totals are the lines every schema PR rewrote.\n` +
-      `    A branch cut before the split keeps it through a merge; delete it.\n    → ${GEN_COMMAND}`,
-  );
+  for (const { unit, moved, confirmed: said } of unconfirmedMoves(moves, confirmed)) {
+    const from = files.get(unit);
+    errors.push(
+      `${unit}: the count moved by ${moved} against ${base.slice(0, 12)}, and this change's changesets confirm ${said}.\n` +
+        (from ? `    moved by: ${from.join(', ')}\n` : '') +
+        `    A schema was added, removed or re-postured under a \`Class\` verdict nobody re-examined.\n` +
+        `    → Read that directory's rows in ${LEDGER_PATH}\n` +
+        `      and confirm the verdict still covers it. That read is what this gate asks for.\n` +
+        `    → Then record it: ${GEN_COMMAND}\n` +
+        `      It writes the moved counts into the changeset your change adds, and you commit that.`,
+    );
+  }
+  confirmedMoves = moves.size
+    ? `${moves.size} count(s) moved against ${base.slice(0, 12)}, each confirmed in a changeset: ${confirmationLines(moves).join(' ')}`
+    : `no count moved against ${base.slice(0, 12)}`;
+} catch (e) {
+  errors.push(`NOT MEASURED — which counts this change moves: ${(e as Error).message}`);
 }
 
 /* ── B. the hand-written prose is consistent with the code ─────────────────── */
@@ -224,7 +204,7 @@ for (const [d, declared] of declaredByDir) {
         `${missing.map((f) => `${f} (${countSites(path.join(dirPath, f))})`).join(', ')}\n` +
         `    → add a row to the ${d}/ triage table with a Class verdict (authorable / wire /\n` +
         `      open / no door / no gate — see the classification rule at the top of the ledger).\n` +
-        `      The site COUNT is generated; do not write one into the row.`,
+        `      The site COUNT is computed; do not write one into the row.`,
     );
   }
 }
@@ -257,21 +237,21 @@ for (const row of parsed.strip) {
     errors.push(
       `ledger:${row.line} — \`${row.dir}/${row.file}\` has NO strip sites left, but still has a row in the\n` +
         `    remaining-strip map.\n` +
-        `    → the file is CLOSED: delete the row. The header and the subtotal are generated and\n` +
-        `      will follow — do not adjust a number by hand.\n` +
+        `    → the file is CLOSED: delete the row. The subtotals are computed and will\n` +
+        `      follow — no number is written by hand.\n` +
         `      This table is a worklist; a row that outlives its work is how this ledger rotted before.`,
     );
     continue;
   }
 
-  // The Class cell is a machine-readable input to the generated subtotal, so its
+  // The Class cell is a machine-readable input to the computed subtotal, so its
   // FORM is gated here (never its verdict).
   const parsedClass = parseClassCell(row.classCell);
   if (!parsedClass) {
     errors.push(
       `ledger:${row.line} — \`${row.dir}/${row.file}\`'s Class cell "${row.classCell}" is not a verdict.\n` +
         `    → one of: ${VERDICTS.join(', ')}; optionally \` (p)\`; optionally a split\n` +
-        `      (\`mixed · 6 authorable, 2 wire\`). The subtotal is generated from this cell.`,
+        `      (\`mixed · 6 authorable, 2 wire\`). The subtotal is computed from this cell.`,
     );
   } else {
     const res = bucketize(parsedClass, strip);
@@ -290,7 +270,7 @@ for (const [d, perDir] of stripDeclared) {
       `\`${d}/\` has ${missing.length} file(s) with strip sites missing from the remaining-strip map: ` +
         `${missing.map((f) => `${f} (${countStripSites(path.join(dirPath, f))})`).join(', ')}\n` +
         `    → add a row under \`#### \\\`${d}/\\\` — remaining strip sites\` with a per-schema Class\n` +
-        `      verdict. The strip/site COUNTS are generated; do not write them into the row.`,
+        `      verdict. The strip/site COUNTS are computed; do not write them into the row.`,
     );
   }
 }
@@ -314,7 +294,7 @@ if (errors.length) {
   console.error(`\n✗ strictness ledger: ${errors.length} drift(s)\n`);
   for (const e of errors) console.error(`  ${e}\n`);
   console.error(`  The ledger is ${LEDGER_PATH} (prose — hand-written).`);
-  console.error(`  The counts are ${COUNTS_DIR}/ (generated — ${GEN_COMMAND}).\n`);
+  console.error(`  Every count is computed: check:strictness-ledger --list prints them.\n`);
   process.exit(1);
 }
 
@@ -328,9 +308,6 @@ console.log(
     `${parsed.stripDirs.length} director(ies) — no file with strip sites is missing a row, ` +
     `no closed file still carries one, every Class cell resolves.`,
 );
-console.log(
-  `✓ ${COUNTS_DIR}/ is current — ${shards.size} shard(s), one per source directory with sites, ` +
-    `${model.global.sites} triaged site(s) measured, ${model.global.buckets.authorable} authorable strip site(s) left.`,
-);
-console.log('  totals across the shards, summed at read time and committed nowhere:');
+console.log(`✓ ${confirmedMoves}.`);
+console.log('  the counts, computed here and committed nowhere (--list prints each one):');
 for (const line of formatGlobalCounts(model)) console.log(`    ${line}`);
