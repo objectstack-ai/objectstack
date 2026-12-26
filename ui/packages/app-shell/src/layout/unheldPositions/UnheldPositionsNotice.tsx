@@ -18,9 +18,10 @@
  * answer after the page's own often enough that a line put above the page then
  * pushed the rows out from under the pointer. So on the page that is open when
  * the answer arrives it lies over the page's lower part, out of the flow, and
- * from the next page on it stands above the page, in the flow from that page's
- * first frame. ⛔ Never hold its place while the reads are pending: every
- * administrator of an app with nothing to say would get the empty strip.
+ * steps aside at the first press or typing in the page, so no control stays
+ * under it. From the next page on it stands above the page, in the flow from
+ * that page's first frame. ⛔ Never hold its place while the reads are pending:
+ * every administrator of an app with nothing to say would get the empty strip.
  *
  * 「Don't show again」 is kept in this browser for this person, organization
  * and app, by the names of the positions listed at the time: a position a
@@ -63,6 +64,8 @@ interface Answer {
   report: DelegableScope | null;
   /** The page it arrived on, which the line lies over; `null` once another page was opened. */
   over: string | null;
+  /** The person pressed or typed in that page, so the line is not drawn over it. */
+  aside: boolean;
 }
 
 export function UnheldPositionsNotice({ packageId, appLabel }: UnheldPositionsNoticeProps): React.ReactElement | null {
@@ -99,7 +102,13 @@ export function UnheldPositionsNotice({ packageId, appLabel }: UnheldPositionsNo
       const unheld = unheldPositionsOf(candidates, packageId, report);
       const arrivedOn = current.current.page;
       // Read again after an assignment, the line keeps the place it has.
-      setAnswer((prev) => ({ key, unheld, report, over: prev?.key === key ? prev.over : arrivedOn }));
+      setAnswer((prev) => ({
+        key,
+        unheld,
+        report,
+        over: prev?.key === key ? prev.over : arrivedOn,
+        aside: prev?.key === key && prev.aside,
+      }));
     };
     read().catch(() => {
       /* no line: the app underneath works as it did, and Setup says why a read is refused */
@@ -112,14 +121,33 @@ export function UnheldPositionsNotice({ packageId, appLabel }: UnheldPositionsNo
   // Set during the render that draws the next page, so the line is above that page in its first frame.
   if (answer !== null && answer.over !== null && answer.over !== page) setAnswer({ ...answer, over: null });
 
+  const line = React.useRef<HTMLDivElement>(null);
+  const lies = answer !== null && answer.over !== null && !answer.aside && !open;
+  React.useEffect(() => {
+    if (!lies) return undefined;
+    const stepAside = (event: Event) => {
+      if (event.target instanceof Node && !line.current?.contains(event.target)) {
+        setAnswer((prev) => prev && { ...prev, aside: true });
+      }
+    };
+    document.addEventListener('pointerdown', stepAside, true);
+    document.addEventListener('input', stepAside, true);
+    return () => {
+      document.removeEventListener('pointerdown', stepAside, true);
+      document.removeEventListener('input', stepAside, true);
+    };
+  }, [lies]);
+
   if (!userId || answer === null || answer.key !== key || putAwayHere === key) return null;
   const scope: PutAwayScope = { userId, organizationId, packageId };
-  const { unheld, report, over } = answer;
+  const { unheld, report, over, aside } = answer;
+  if (over !== null && aside) return null;
   if (!open && !showsNotice(unheld, readPutAway(putAwayStorage(), scope))) return null;
 
   return (
     <>
       <div
+        ref={line}
         role="status"
         data-testid="unheld-positions-notice"
         data-package={packageId}

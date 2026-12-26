@@ -274,6 +274,27 @@ describe('the page under the line stays where it was drawn', () => {
     expect(describeDelegableScope).toHaveBeenCalledTimes(1);
   });
 
+  it('steps aside at the first press or typing in the page, not at one in the line, and stands above the next page', async () => {
+    behind.innerHTML = '<main><input aria-label="Search" /><button>Add line</button></main>';
+    for (const work of [
+      () => fireEvent.pointerDown(screen.getByRole('button', { name: 'Add line' })),
+      () => fireEvent.input(screen.getByRole('textbox', { name: 'Search' }), { target: { value: 'bolt' } }),
+    ]) {
+      mount();
+      await screen.findByTestId('unheld-positions-notice');
+      fireEvent.pointerDown(screen.getByTestId('unheld-positions-assign'));
+      expect(line()).toHaveClass('fixed');
+      work();
+      expect(screen.queryByTestId('unheld-positions-notice')).toBeNull();
+      await open('order');
+      expect(line()).not.toHaveClass('fixed');
+      // Above the page it is in nobody's way, and stays.
+      work();
+      expect(line()).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
   it('lies over the page that is open when the reads answer, not the one they were asked on', async () => {
     let answer: (report: DelegableScope) => void = () => {};
     describeDelegableScope.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
