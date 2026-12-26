@@ -76,6 +76,7 @@ import { studioPackageId } from '../utils/appRoute.js';
 import { usePinnedListView } from './pinnedListView.js';
 import { defaultListViewId, isSavedViewId, viewRowId } from '../utils/viewIdentity.js';
 import { usePackageSaveRead } from '../hooks/useStudioDesignGate.js';
+import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
 import { useObjectActions } from '../hooks/useObjectActions.js';
 import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -1028,18 +1029,27 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const activeSavedViewRow = activeView && isAdmin && !activeIsPersonal
         ? savedViews.find((sv: any) => viewRowId(sv) === activeView.id)
         : undefined;
-    const activeViewPackageSaveRead = usePackageSaveRead(studioPackageId(activeSavedViewRow));
+    const activeViewPackageId = studioPackageId(activeSavedViewRow);
+    const activeViewPackageSaveRead = usePackageSaveRead(activeViewPackageId);
+    // objectstack#45521 — a view of an installed app is changed in that app's
+    // customization, unless the door that makes one refuses this caller.
+    const customizeWalled = useCustomizeDoorWalled();
     const sharedViewStaging = useSharedViewStaging({
         itemKey: sharedViewKey,
         viewId: activeView?.id ? String(activeView.id) : undefined,
+        objectName: objectDef.name,
+        shown: activeView,
         mayChange: !isEnvironmentList && !activeIsPersonal && !!activeView && canManageViews
             && isSavedViewId(savedViews, String(activeView.id)),
+        packageId: activeViewPackageId,
         packageSaveRead: activeViewPackageSaveRead,
+        walled: customizeWalled,
         metadataClient,
         commit: handleViewCommit,
         texts: {
             notWritable: t('console.objectView.designMode.viewNotWritable'),
             pendingDraft: t('console.objectView.designMode.viewPendingDraft'),
+            unreadable: t('console.objectView.designMode.viewUnreadable'),
         },
     });
     /** What the save's result list calls the open shared view: its name as its tab draws it. */
@@ -1373,12 +1383,12 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // panel before the switch lands): read-only until that view is the open one.
     const viewConfigPanelOnShared = viewConfigPanelMode === 'edit'
         && (sharedViewKey !== null || isSharedViewId(configTargetId));
-    const viewConfigPanelStaged = viewConfigPanelOnShared && !viewConfigPanelRefusesSaves && sharedViewStaging.stageable
+    const viewConfigPanelStaged = viewConfigPanelOnShared && sharedViewStaging.stageable
         && (!configTargetId || configTargetId === String(activeView?.id));
-    const viewConfigPanelReadOnly = viewConfigPanelRefusesSaves || (viewConfigPanelOnShared && !viewConfigPanelStaged);
+    const viewConfigPanelReadOnly = !viewConfigPanelStaged && (viewConfigPanelRefusesSaves || viewConfigPanelOnShared);
     const viewConfigPanelNotice = viewConfigPanelStaged
         ? null
-        : viewConfigPanelRefusesSaves
+        : viewConfigPanelRefusesSaves && customizeWalled
             ? t('console.objectView.designMode.viewNotWritable')
             : !viewConfigPanelOnShared
                 ? null

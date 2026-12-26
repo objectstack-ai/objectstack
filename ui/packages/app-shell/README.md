@@ -918,6 +918,13 @@ Beside it, "Design mode" turns on the shell's design mode, which edits the
 app's layout (its menu, header pins and page arrangement) in place; the mode's
 bar carries the same name.
 
+A list's shared view is changed under the mode too (`useSharedViewStaging`):
+"Update view" and the view settings stage it, and the bar's "Save" publishes it
+for everyone. A view of a read-only package is written into that package's
+customization, as a dashboard and a report are (`openItemInPlace`). What is
+stored is the view as its author wrote it with the parts the edit changed
+(`sharedViewBody`), never the translated view on screen.
+
 The way back is the 「‹ Back to app」 link at the left end of Studio's top bar
 (`StudioBackToApp`), followed by the app's name and the "Studio" mark. Entered
 from an app, it names that app and returns to the page the author left, query

@@ -3254,6 +3254,7 @@ const zhHant = {
         outsideMode: '共享檢視在「{{mode}}」中修改。請從應用選單開啟它，再修改此檢視。',
         viewPendingDraft: '這個檢視在應用搭建裡有未釋出的改動。請先在那裡釋出或丟棄，再在這裡修改。',
         viewNotWritable: '這個檢視來自只讀的包，不能在這裡修改。可以把列表另存為你自己的檢視。',
+        viewUnreadable: '讀不到這個檢視的定義，現在不能修改。請重新整理頁面後再試。',
       },
       linkFilterRefused: '此連結的篩選條件未應用：其中包含你在此處無法篩選的欄位，因此列表按檢視本身顯示。',
       personalizedParts: {

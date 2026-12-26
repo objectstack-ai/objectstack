@@ -23,7 +23,7 @@
  * now).
  */
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { buildAddViewSpec } from './objectViewTabs.js';
@@ -34,7 +34,10 @@ import { reportViewNotSaved } from './objectViewViewCrud.js';
 import type { RuntimeCreateApp, RuntimePersistCtx } from './runtime-metadata-persistence.js';
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { publishedPinAt } from './inPlacePublishPin.js';
-import { type DraftPin, loadDraftPinSchemas } from './metadata-admin/draftVersionGuard.js';
+import { loadDraftPinSchemas } from './metadata-admin/draftVersionGuard.js';
+import { openItemInPlace, type InPlaceItemReader, type InPlaceItemRefusal } from './inPlaceItemOpening.js';
+import { sharedViewBody, type SharedViewSource } from './sharedViewInPlaceEdit.js';
+import { authoredBuffer, type AuthoredLayers } from '@object-ui/data-objectstack';
 
 type TFn = ReturnType<typeof useObjectTranslation>['t'];
 
@@ -148,10 +151,19 @@ export function sharedViewItemKey(objectName: string, viewId: string | null | un
 
 /** The sentences a shared view refused under the mode is said with. */
 export interface SharedViewRefusalTexts {
-    /** The view's package is read-only. */
+    /** The view's package is read-only, and it has no customization this reader may write. */
     readonly notWritable: string;
     /** A draft of the view is pending (in Studio). */
     readonly pendingDraft: string;
+    /** The view as its author wrote it could not be read. */
+    readonly unreadable: string;
+}
+
+/** Why an installed app's shared view cannot be changed here, in the sentences above. */
+function installedViewRefusal(refused: InPlaceItemRefusal, texts: SharedViewRefusalTexts): string {
+    if (refused.reason === 'pending-draft') return texts.pendingDraft;
+    if (refused.reason === 'load-failed' || refused.reason === 'unserved') return texts.unreadable;
+    return texts.notWritable;
 }
 
 /**
@@ -164,9 +176,17 @@ export interface SharedViewRefusalTexts {
  * and 「Save」 on the bar commits it. What is the reader's own (column widths,
  * an ad-hoc filter or sort, what is collapsed) is never staged.
  *
- * Refused at selection, never at 「Save」 alone: a view whose package is
- * read-only, and a view with a pending draft (that draft is never published
- * on its saver's behalf, ruling record 7058616478). While the package list is
+ * objectstack#45521 — a view of an installed (read-only) package is changed
+ * the same way, and its commit goes to that package's customization
+ * (`openItemInPlace` answers where, as for a report); the package itself is
+ * never written. What is stored is the view as its author wrote it with the
+ * parts the edit changed (`sharedViewBody`), never the translated view on
+ * screen.
+ *
+ * Refused at selection, never at 「Save」 alone: a view of a read-only package
+ * whose customization this reader may not write, and a view with a pending
+ * draft (that draft is never published on its saver's behalf, ruling record
+ * 7058616478). While the package list is
  * unread, the view is `checking`, and nothing is offered. Outside the mode, or
  * for a view the reader may not change (`mayChange`), nothing is selected.
  *
@@ -188,17 +208,22 @@ export interface SharedViewStaging {
 }
 
 /**
- * objectstack#39372 — the published-row pin each staged shared view was
- * first staged over, keyed by the staged value itself (the mode holds it,
- * so it outlives the list page that staged it).
+ * What each staged shared view is stored over ({@link SharedViewSource}: the
+ * published-row pin of its first stage, objectstack#39372, and the stored
+ * view with the changes so far), keyed by the staged value itself (the mode
+ * holds it, so it outlives the list page that staged it).
  */
-const STAGED_VIEW_PINS = new WeakMap<object, DraftPin | null>();
+const STAGED_VIEW_SOURCES = new WeakMap<object, SharedViewSource>();
 
 export function useSharedViewStaging({
     itemKey,
     viewId,
+    objectName,
+    shown,
     mayChange,
+    packageId,
     packageSaveRead,
+    walled,
     metadataClient,
     commit,
     texts,
@@ -206,55 +231,86 @@ export function useSharedViewStaging({
     /** {@link sharedViewItemKey} of the open view. */
     itemKey: string | null;
     viewId: string | undefined;
+    objectName: string;
+    /** The open view as it is on screen, what is staged for it included: what an edit is compared with. */
+    shown: Record<string, any> | undefined;
     /** The reader may change the open shared view (an admin with metadata authoring, a stored shared view). */
     mayChange: boolean;
+    /** The package the view is served from. */
+    packageId: string | null;
     /** Whether the view's package takes saves (`usePackageSaveRead`). */
     packageSaveRead: 'unread' | 'refuses' | 'takes';
-    metadataClient:
-        | {
-              getDraft?: (type: string, name: string) => Promise<unknown>;
-              layered?: (type: string, name: string, options?: { packageId?: string }) => Promise<unknown>;
-          }
-        | null
-        | undefined;
+    /** The door that makes an installed package's customization refuses this caller (`useCustomizeDoorWalled`). */
+    walled: boolean;
+    metadataClient: Partial<InPlaceItemReader> | null | undefined;
     /**
-     * The write 「Save」 makes: save and publish the view, its publish pinned
-     * to `publishPin` (the published row read when it was first staged,
-     * objectstack#39372; `null`, unpinned); throws, with the reason, when it
-     * is not saved.
+     * The write 「Save」 makes: save and publish the view over `source` (the
+     * published row read when it was first staged, objectstack#39372, the body
+     * to store and where); throws, with the reason, when it is not saved.
      */
-    commit: (view: Record<string, any>, publishPin: DraftPin | null) => Promise<void>;
+    commit: (view: Record<string, any>, source: SharedViewSource) => Promise<void>;
     texts: SharedViewRefusalTexts;
 }): SharedViewStaging {
     const item = mayChange && itemKey && viewId ? itemKey : null;
-    const pendingDraft = texts.pendingDraft;
-    // objectstack#39372 — the published row the selection read, for the first stage of the view.
-    const selectionPin = useRef<{ item: string; pin: DraftPin | null } | null>(null);
-    const check = useCallback(async (): Promise<string | null> => {
-        if (!viewId || typeof metadataClient?.getDraft !== 'function') return null;
+    // A commit that landed is read again: the next change is made over it.
+    const [generation, setGeneration] = useState(0);
+    const asked = item && packageSaveRead !== 'unread' ? `${item}#${generation}` : null;
+    // What the selection read, for the first stage of the view. An answer that
+    // lands after another view was selected is dropped.
+    const [opened, setOpened] = useState<{ asked: string; source: SharedViewSource } | null>(null);
+    const askedRef = useRef(asked);
+    useLayoutEffect(() => {
+        askedRef.current = asked;
+    });
+    const read = opened?.asked === asked ? opened?.source : undefined;
+    const check = async (): Promise<string | null> => {
+        if (!asked || !viewId || typeof metadataClient?.getDraft !== 'function') return null;
+        const hold = (source: SharedViewSource) => {
+            if (askedRef.current === asked) setOpened({ asked, source });
+        };
+        if (packageSaveRead === 'refuses') {
+            if (typeof metadataClient.layered !== 'function') return texts.notWritable;
+            const answer = await openItemInPlace('view', viewId, packageId, metadataClient as InPlaceItemReader, { walled });
+            if (answer.kind === 'refused') return installedViewRefusal(answer, texts);
+            hold({ pin: answer.publishPin, body: answer.body, target: answer.target });
+            return null;
+        }
         const [draft, layers] = await Promise.all([
             metadataClient.getDraft('view', viewId),
             typeof metadataClient.layered === 'function' ? metadataClient.layered('view', viewId).catch(() => undefined) : undefined,
         ]);
-        if (item) selectionPin.current = { item, pin: layers === undefined ? null : publishedPinAt(await loadDraftPinSchemas(), layers) };
-        return unwrapDraftBody(draft) ? pendingDraft : null;
-    }, [metadataClient, viewId, pendingDraft, item]);
-    const refusal = useDesignModeRefusal(item, check);
+        if (unwrapDraftBody(draft)) return texts.pendingDraft;
+        if (layers === undefined) {
+            hold({ pin: null });
+            return null;
+        }
+        const authored = authoredBuffer('view', layers as AuthoredLayers, null);
+        const stored = authored.kind !== 'unserved' && Object.keys(authored.body).length > 0
+            ? { body: authored.body as Record<string, unknown> }
+            : {};
+        hold({ pin: publishedPinAt(await loadDraftPinSchemas(), layers), ...stored });
+        return null;
+    };
+    const refusal = useDesignModeRefusal(asked, check);
     const change = useDesignModeChange<Record<string, any>>(itemKey ?? '');
     const changeStage = change.stage;
     const staged = change.value;
     const selected = useDesignModeActive() && item !== null;
-    const reason = !selected ? null : packageSaveRead === 'refuses' ? texts.notWritable : refusal.reason;
-    const stageable = selected && packageSaveRead === 'takes' && !refusal.checking && reason === null;
+    const reason = selected && asked ? refusal.reason : null;
+    // An installed app's view is written over what the selection read, or not at all.
+    const readable = packageSaveRead === 'takes' || read !== undefined;
+    const stageable = selected && asked !== null && !refusal.checking && reason === null && readable;
     const stage = useCallback((view: Record<string, any>, label: string) => {
         if (!stageable) return;
-        // The pin of the view's first stage travels with every later one.
-        const pin = staged && STAGED_VIEW_PINS.has(staged)
-            ? STAGED_VIEW_PINS.get(staged) ?? null
-            : selectionPin.current?.item === item ? selectionPin.current.pin : null;
-        STAGED_VIEW_PINS.set(view, pin);
-        changeStage(view, (value) => commit(value, pin), { label });
-    }, [stageable, changeStage, commit, staged, item]);
+        // The source of the view's first stage travels with every later one.
+        const over = (staged && STAGED_VIEW_SOURCES.get(staged))
+            ?? read ?? { pin: null };
+        const source = over.body ? { ...over, body: sharedViewBody(objectName, over.body, shown ?? {}, view) } : over;
+        STAGED_VIEW_SOURCES.set(view, source);
+        changeStage(view, async (value) => {
+            await commit(value, source);
+            setGeneration((n) => n + 1);
+        }, { label });
+    }, [stageable, changeStage, commit, staged, read, objectName, shown]);
     return { selected, stageable, reason, stage };
 }
-

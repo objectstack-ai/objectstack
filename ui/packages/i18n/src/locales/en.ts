@@ -3825,6 +3825,7 @@ const en = {
         outsideMode: 'Shared views are changed in {{mode}}. Turn it on from the app menu to change this view.',
         viewPendingDraft: 'This view has unpublished changes in App Studio. Publish or discard them there, then change it here.',
         viewNotWritable: 'This view comes from a read-only package, so it cannot be changed here. Save the list as your own view instead.',
+        viewUnreadable: 'The view could not be read, so it cannot be changed now. Reload the page and try again.',
       },
       linkFilterRefused: 'This link’s filter was not applied. It names a field you can’t filter on here, so the list shows the view without it.',
       personalizedParts: {

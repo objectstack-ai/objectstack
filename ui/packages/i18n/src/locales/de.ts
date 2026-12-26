@@ -3114,6 +3114,7 @@ const de = {
         outsideMode: "Geteilte Ansichten werden in {{mode}} geändert. Schalten Sie es im App-Menü ein, um diese Ansicht zu ändern.",
         viewPendingDraft: "Diese Ansicht hat unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort und ändern Sie sie dann hier.",
         viewNotWritable: "Diese Ansicht stammt aus einem schreibgeschützten Paket und kann hier nicht geändert werden. Speichern Sie die Liste stattdessen als eigene Ansicht.",
+        viewUnreadable: "Die Ansicht konnte nicht gelesen werden und kann jetzt nicht geändert werden. Laden Sie die Seite neu und versuchen Sie es erneut.",
       },
       linkFilterRefused: 'Der Filter dieses Links wurde nicht angewendet. Er nennt ein Feld, nach dem Sie hier nicht filtern können, daher zeigt die Liste die Ansicht ohne ihn.',
       personalizedParts: {

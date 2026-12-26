@@ -3254,6 +3254,7 @@ const zh = {
         outsideMode: '共享视图在「{{mode}}」中修改。请从应用菜单开启它，再修改此视图。',
         viewPendingDraft: '这个视图在应用搭建里有未发布的改动。请先在那里发布或丢弃，再在这里修改。',
         viewNotWritable: '这个视图来自只读的包，不能在这里修改。可以把列表另存为你自己的视图。',
+        viewUnreadable: '读不到这个视图的定义，现在不能修改。请刷新页面后再试。',
       },
       linkFilterRefused: '此链接的筛选条件未应用：其中包含你在此处无法筛选的字段，因此列表按视图本身显示。',
       personalizedParts: {
