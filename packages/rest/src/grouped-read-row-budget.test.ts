@@ -71,7 +71,7 @@ const OBJECTS = [
 
 const DAY_QUERY = {
   groupBy: [{ field: 'at', dateGranularity: 'day', alias: 'day' }],
-  aggregations: [{ function: 'count', alias: 'n' }],
+  aggregations: [{ function: 'count', alias: 'cnt' }],
 };
 
 const DATASET = {
@@ -79,7 +79,7 @@ const DATASET = {
   label: 'Visits by day',
   object: VISIT,
   dimensions: [{ name: 'day', field: 'at', type: 'date', dateGranularity: 'day' }],
-  measures: [{ name: 'n', aggregate: 'count' }],
+  measures: [{ name: 'cnt', aggregate: 'count' }],
 };
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {}, child() { return quiet; } };
@@ -178,11 +178,11 @@ describe('[#45810] a grouped read answered from rows is held to the row budget â
     try { await engine?.destroy(); } catch { /* noop */ }
   });
 
-  const daysOf = (rows: any[]) => (rows ?? []).map((r) => [String(r.day).slice(0, 10), Number(r.n)]).sort();
+  const daysOf = (rows: any[]) => (rows ?? []).map((r) => [String(r.day).slice(0, 10), Number(r.cnt)]).sort();
 
   const DOORS = [
     ['POST /data/:object/query', () => query(DAY_QUERY), (body: any) => body?.records],
-    ['POST /analytics/dataset/query', () => dataset({ dimensions: ['day'], measures: ['n'] }), (body: any) => (body?.data ?? body)?.rows],
+    ['POST /analytics/dataset/query', () => dataset({ dimensions: ['day'], measures: ['cnt'] }), (body: any) => (body?.data ?? body)?.rows],
   ] as const;
 
   for (const [door, ask, rowsOf] of DOORS) {
@@ -200,8 +200,11 @@ describe('[#45810] a grouped read answered from rows is held to the row budget â
       expect(res.status, JSON.stringify(res.body)).toBe(400);
       expect(res.body.code).toBe('QUERY_ROW_BUDGET_EXCEEDED');
       expect(rowsOf(res.body)).toBeUndefined();
-      expect(res.body.error).toContain('query row budget of 4');
-      expect(res.body.error, 'names both ways out').toMatch(/Narrow the filter.*OS_DATA_QUERY_ROW_BUDGET/);
+      // The analytics door spells its sentence `message`, the data door `error`.
+      const sentence = res.body.message ?? res.body.error;
+      expect(sentence).toContain('query row budget of 4');
+      expect(sentence, 'names what the operator can raise').toContain(BUDGET);
+      expect(sentence, 'a chart has no page to ask for').not.toContain('offset');
       expect(finds).toEqual([{ limit: 5, rows: 5 }]);
       expect(warnings.filter((line) => line.startsWith('[data] read refused'))).toEqual([
         `[data] read refused: code=QUERY_ROW_BUDGET_EXCEEDED surface=grouped-rows object=${VISIT} rows=5 limit=4`,
@@ -226,7 +229,7 @@ describe('[#45810] a grouped read answered from rows is held to the row budget â
 
   it('a read the driver groups by itself walks no row here, and is not held: by day in UTC, and by a plain field in any zone', async () => {
     process.env[BUDGET] = '4';
-    const plain = await query({ groupBy: ['kind'], aggregations: [{ function: 'count', alias: 'n' }] });
+    const plain = await query({ groupBy: ['kind'], aggregations: [{ function: 'count', alias: 'cnt' }] });
     expect(plain.status, JSON.stringify(plain.body)).toBe(200);
     who = { ...PERSON, timezone: 'UTC' };
     const utc = await query(DAY_QUERY);
