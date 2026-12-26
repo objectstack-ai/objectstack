@@ -19,6 +19,7 @@ import type { SharingEngine } from './sharing-service.js';
 const A = 'org_a';
 const B = 'org_b';
 const SYSTEM = { isSystem: true };
+const OBJECT = 'deal';
 
 let driver: SqlDriver;
 let ql: ObjectQL;
@@ -61,7 +62,7 @@ beforeAll(async () => {
 afterAll(async () => { await ql.destroy(); });
 
 const readWith = (engine: unknown, askedBy: unknown) =>
-  new UnitGrantReader(engine as SharingEngine).read({ userId: 'ann', rows, askedBy });
+  new UnitGrantReader(engine as SharingEngine).read({ object: OBJECT, userId: 'ann', rows, askedBy });
 
 describe('[ADR-0170 D4] what a unit row gives a person', () => {
   it('says "reaches" for exactly the rows the same rule finds as a query', async () => {
@@ -108,27 +109,32 @@ describe('[ADR-0170 D4] what a unit row gives a person', () => {
     };
     const engine = new Proxy(ql, { get: (target, key) => (key === 'find' ? find : Reflect.get(target, key, target)) });
     const warn = vi.fn();
-    const answers = await new UnitGrantReader(engine as never, { warn }).read({ userId: 'ann', rows, askedBy: SYSTEM });
+    const answers = await new UnitGrantReader(engine as never, { warn }).read({ object: OBJECT, userId: 'ann', rows, askedBy: SYSTEM });
     const outcomes = new Set(answers.map((a) => a?.outcome ?? null));
     expect(outcomes).toEqual(new Set(['units_unread', 'not_by_rule', null]));
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that no row gives anything on an object where unit rows do not count', async () => {
+    const engine = new Proxy(ql, { get: (target, key) => (key === 'getDriverForObject' ? () => undefined : Reflect.get(target, key, target)) });
+    expect(new Set((await readWith(engine, SYSTEM)).map((answer) => answer?.outcome))).toEqual(new Set(['not_counted', undefined]));
   });
 
   it('reads a person\'s units once for all the records of one operation', async () => {
     const reads: string[] = [];
     const find = async (object: string, query: any) => { reads.push(object); return ql.find(object, query); };
     const reader = new UnitGrantReader(new Proxy(ql, { get: (target, key) => (key === 'find' ? find : Reflect.get(target, key, target)) }) as never);
-    const first = await reader.read({ userId: 'ann', rows, askedBy: SYSTEM });
+    const first = await reader.read({ object: OBJECT, userId: 'ann', rows, askedBy: SYSTEM });
     const cost = reads.length;
-    expect(await reader.read({ userId: 'ann', rows, askedBy: SYSTEM })).toEqual(first);
+    expect(await reader.read({ object: OBJECT, userId: 'ann', rows, askedBy: SYSTEM })).toEqual(first);
     expect(reads.slice(cost)).toEqual(['sys_business_unit']); // the names alone
   });
 
   it('gives a caller with no person nothing, and reads nothing when no row names a unit', async () => {
-    const answers = await new UnitGrantReader(ql as never).read({ userId: null, rows, askedBy: SYSTEM });
+    const answers = await new UnitGrantReader(ql as never).read({ object: OBJECT, userId: null, rows, askedBy: SYSTEM });
     expect(answers.some((a) => a?.outcome === 'reaches')).toBe(false);
     const find = vi.fn();
-    expect(await new UnitGrantReader({ find } as never).read({ userId: 'ann', rows: [{ recipient_type: 'user', recipient_id: 'ann' }], askedBy: SYSTEM })).toEqual([null]);
+    expect(await new UnitGrantReader({ find } as never).read({ object: OBJECT, userId: 'ann', rows: [{ recipient_type: 'user', recipient_id: 'ann' }], askedBy: SYSTEM })).toEqual([null]);
     expect(find).not.toHaveBeenCalled();
   });
 });

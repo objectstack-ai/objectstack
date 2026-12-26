@@ -27,6 +27,7 @@ import type { CallerUnits } from './caller-units.js';
 const A = 'org_a';
 const B = 'org_b';
 const SHARES = 'sys_record_share';
+const OBJECT = 'deal';
 
 let driver: SqlDriver;
 let kernel: ObjectKernel;
@@ -193,7 +194,7 @@ describe('the kernel service the access explanation asks', () => {
   it('is registered by the plugin, and makes a new reader for each operation', async () => {
     const service = kernel.getService<UnitGrantsService>(UNIT_GRANTS_SERVICE);
     const rows = await ql.find(SHARES, { where: { id: { $in: ['mid_own', 'side_own'] } }, orderBy: [{ field: 'id', order: 'asc' }] }, { context: { isSystem: true } } as never);
-    const ask = (reader: UnitGrantReader) => reader.read({ userId: 'ann', rows, askedBy: { isSystem: true } });
+    const ask = (reader: UnitGrantReader) => reader.read({ object: OBJECT, userId: 'ann', rows, askedBy: { isSystem: true } });
     expect(await ask(service.forOperation())).toEqual([
       { outcome: 'reaches', unitName: 'The mid unit' }, { outcome: 'outside', unitName: 'The side unit' },
     ]);

@@ -2659,11 +2659,15 @@ async function applyRecordAttribution(
   } else {
     sharingOutcome = 'excluded';
   }
-  // [ADR-0170 D4] The unit rows the detail names: those at a level that opens
-  // the explained verb. No share opens a delete (ADR-0111 D3).
-  const unitGrantsUsed = (shares ?? [])
-    .map((share, index) => ({ share, answer: unitAnswers[index] }))
-    .filter(({ share }) => isRead || (writeClass === 'update' && share.access_level !== 'read'));
+  // [ADR-0170 D4] The unit rows, told in the detail where the layer judged the
+  // record: as the reason it is admitted only at a level that opens the
+  // explained verb, and no share opens a delete (ADR-0111 D3).
+  const unitSharesTold = (detail: string): string => {
+    if (sharingFaultDetail || (sharingOutcome !== 'admitted' && sharingOutcome !== 'excluded')) return detail;
+    const answered = (shares ?? []).map((share, index) => ({ share, answer: unitAnswers[index] }));
+    const opens = answered.filter(({ share }) => isRead || (writeClass === 'update' && share.access_level !== 'read'));
+    return withUnitShareSentences(sharingOutcome === 'admitted' ? opens : [], answered, detail);
+  };
   const sharingLayer = layers.find((l) => l.layer === 'sharing');
   if (sharingLayer) {
     sharingLayer.record = {
@@ -2675,7 +2679,7 @@ async function applyRecordAttribution(
       rules: shareRules,
       // A fault is only ever recorded against an existing record, and the
       // master leg [ADR-0055] is only ever asked of one.
-      detail: withSharesInertSentence(sharesInertReason, withUnitShareSentences(sharingOutcome === 'admitted' ? unitGrantsUsed : [], sharingFaultDetail ?? masterLegRefusal?.detail ?? masterReadApprovalAdmits ?? masterReadNullArmAdmits ?? (!recordExists
+      detail: withSharesInertSentence(sharesInertReason, unitSharesTold(sharingFaultDetail ?? masterLegRefusal?.detail ?? masterReadApprovalAdmits ?? masterReadNullArmAdmits ?? (!recordExists
         ? 'Record not found; sharing not evaluated.'
         : owd.effect !== 'private'
           ? 'Baseline is not private — sharing adds nothing beyond it for this record.'

@@ -19,6 +19,7 @@
 import { UnitSharedRecordIds, type UnitShareRecipientType } from '@objectstack/spec/data';
 import { CallerUnits, type CallerUnitsLog, type UnitsInOrganization } from './caller-units.js';
 import type { SharingEngine } from './sharing-service.js';
+import { unitGrantsCount } from './unit-share-arms.js';
 
 /**
  * The kernel service the access explanation asks: `forOperation()` makes the
@@ -79,11 +80,13 @@ export type UnitGrantRow = Readonly<Record<string, unknown>>;
  *
  *  - `reaches`: a rule wrote it, and its unit is one of the person's;
  *  - `outside`: a rule wrote it, and its unit is none of the person's;
+ *  - `not_counted`: unit rows do not count on the object, by the gates' own
+ *    answer ({@link unitGrantsCount}), so it gives nothing to anybody;
  *  - `not_by_rule`: no rule wrote it, so it gives nothing to anybody;
  *  - `units_unread`: the person's units could not be read, so no unit row
  *    admits them until they can.
  */
-export type UnitGrantOutcome = 'reaches' | 'outside' | 'not_by_rule' | 'units_unread';
+export type UnitGrantOutcome = 'reaches' | 'outside' | 'not_counted' | 'not_by_rule' | 'units_unread';
 
 /** One unit row's answer. */
 export interface UnitGrantAnswer {
@@ -94,6 +97,8 @@ export interface UnitGrantAnswer {
 
 /** Whom the rows are judged for, and who is asking. */
 export interface UnitGrantRequest {
+  /** The object the rows' records are of. */
+  readonly object: string;
   readonly userId: string | null | undefined;
   readonly rows: readonly UnitGrantRow[];
   /** The context of the person asking: the units' names are read as they may read them. */
@@ -123,7 +128,7 @@ export class UnitGrantReader {
    * One answer per row, in order; `null` for a row that names no unit. No unit
    * is read when no row names one.
    */
-  async read({ userId, rows, askedBy }: UnitGrantRequest): Promise<Array<UnitGrantAnswer | null>> {
+  async read({ object, userId, rows, askedBy }: UnitGrantRequest): Promise<Array<UnitGrantAnswer | null>> {
     const unitRows = rows.filter((row) => namesBusinessUnit(row.recipient_type));
     if (unitRows.length === 0) return rows.map(() => null);
     const [arms, names] = await Promise.all([
@@ -132,7 +137,9 @@ export class UnitGrantReader {
     ]);
     const reaches = (row: UnitGrantRow) => arms.some((arm) =>
       [...arm].every(([column, values]) => values.includes(String(row[column] ?? ''))));
+    const counts = unitGrantsCount(this.engine, object);
     const outcomeOf = (row: UnitGrantRow): UnitGrantOutcome => {
+      if (!counts) return 'not_counted';
       if (row.source !== 'rule') return 'not_by_rule';
       if (this.unread.has(userId)) return 'units_unread';
       return reaches(row) ? 'reaches' : 'outside';

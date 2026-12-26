@@ -10,16 +10,16 @@
  * service was not asked about, or does not answer for, is told as before:
  * evaluated, and `neutral`.
  *
- * The row's own reason (which unit, how wide, why it does not apply) is in the
- * rule's `via`, because the layer has one `detail` and a record can carry many
- * rows. The detail names each rule and unit that does admit the person.
+ * A row's `via` says which unit and how wide, in few words, because the console
+ * draws it on one line that is cut at its end. Why a row does or does not admit
+ * the person is said in the layer's `detail`, which is drawn whole.
  */
 
 import type { ExplainMatchedRule } from '@objectstack/spec/security';
 
 /** What plugin-sharing answers for one row that names a unit (`UnitGrantAnswer`). */
 export interface UnitShareAnswer {
-  readonly outcome: 'reaches' | 'outside' | 'not_by_rule' | 'units_unread';
+  readonly outcome: 'reaches' | 'outside' | 'not_counted' | 'not_by_rule' | 'units_unread';
   readonly unitName?: string;
 }
 
@@ -32,24 +32,22 @@ export interface UnitShareRow {
   readonly rule_name?: string;
 }
 
-/** The unit as the reader knows it: its name, or its id where the name may not be read. */
-const unitOf = (share: UnitShareRow, answer: UnitShareAnswer) => `"${answer.unitName ?? share.recipient_id ?? '?'}"`;
+/** How many units one sentence names before it counts the rest. */
+const UNITS_NAMED = 5;
 
-const withUnitsBelow = (share: UnitShareRow) => share.recipient_type === 'unit_and_subordinates';
-
-/** Why the row does not admit the person, or nothing when it does. */
-function reasonOf(share: UnitShareRow, outcome: UnitShareAnswer['outcome']): string {
-  switch (outcome) {
-    case 'reaches':
-      return '';
-    case 'outside':
-      return withUnitsBelow(share) ? ' (does not apply: the person is in none of them)' : ' (does not apply: the person is not a member)';
-    case 'not_by_rule':
-      return ' (gives nothing: no sharing rule wrote this row)';
-    case 'units_unread':
-      return " (not applied: the person's business units could not be read)";
-  }
+/** Whom the row is for: the unit by its name, or by its id where the name may not be read, and its width. */
+function whomOf(share: UnitShareRow, answer: UnitShareAnswer): string {
+  const unit = `unit "${answer.unitName ?? share.recipient_id ?? '?'}"`;
+  return share.recipient_type === 'unit_and_subordinates' ? `${unit} and below` : `members of ${unit}`;
 }
+
+/** What is said of the rows that do not admit the person, by why they do not. */
+const NOT_ADMITTING: ReadonlyArray<readonly [UnitShareAnswer['outcome'], (whom: string) => string]> = [
+  ['outside', (whom) => `It is shared with business units the person does not belong to: ${whom}.`],
+  ['not_by_rule', (whom) => `Rows no sharing rule wrote give a business unit nothing: ${whom}.`],
+  ['not_counted', (whom) => `Grants to a business unit do not count on this object, so these give nothing: ${whom}.`],
+  ['units_unread', (whom) => `The person's business units could not be read, so these are not applied: ${whom}.`],
+];
 
 /**
  * What the row says of itself on the sharing layer's matched rule: who it is
@@ -62,23 +60,33 @@ export function unitShareRule(
   counts = true,
 ): Partial<Pick<ExplainMatchedRule, 'via' | 'effect'>> {
   if (!answer) return {};
-  const unit = unitOf(share, answer);
-  const whom = withUnitsBelow(share) ? `business unit ${unit} and every unit below it` : `members of business unit ${unit}`;
-  return { via: whom + reasonOf(share, answer.outcome), effect: counts && answer.outcome === 'reaches' ? 'admits' : 'neutral' };
+  return { via: whomOf(share, answer), effect: counts && answer.outcome === 'reaches' ? 'admits' : 'neutral' };
 }
 
-/** The sharing layer's detail, and after it each rule and unit that admits the person, once. */
-export function withUnitShareSentences(
-  shares: ReadonlyArray<{ share: UnitShareRow; answer: UnitShareAnswer | null | undefined }>,
-  detail: string,
-): string {
-  const said = shares.flatMap(({ share, answer }) => {
-    if (answer?.outcome !== 'reaches') return [];
-    const unit = unitOf(share, answer);
-    const rule = `Sharing rule "${share.rule_name ?? share.source_id ?? '?'}"`;
-    return withUnitsBelow(share)
-      ? [`${rule} shares it with business unit ${unit} and every unit below it, and the person is a member of one of them.`]
-      : [`${rule} shares it with the members of business unit ${unit}, and the person is one of them.`];
-  });
-  return [detail, ...new Set(said)].join(' ');
+/** A grant row beside what the service answered for it. */
+export interface AnsweredShare {
+  readonly share: UnitShareRow;
+  readonly answer: UnitShareAnswer | null | undefined;
+}
+
+/**
+ * The sharing layer's detail, and after it what its unit rows do: each rule and
+ * unit of `admitting` that admits the person, once, and then the units of
+ * `all` whose rows do not, by why they do not.
+ */
+export function withUnitShareSentences(admitting: readonly AnsweredShare[], all: readonly AnsweredShare[], detail: string): string {
+  const said = new Set([detail]);
+  for (const { share, answer } of admitting) {
+    if (answer?.outcome !== 'reaches') continue;
+    const wide = share.recipient_type === 'unit_and_subordinates';
+    said.add(`Sharing rule "${share.rule_name ?? share.source_id ?? '?'}" shares it with ${whomOf(share, answer)}, `
+      + `and the person ${wide ? 'belongs to one of these units' : 'is one of them'}.`);
+  }
+  for (const [outcome, sentence] of NOT_ADMITTING) {
+    const whom = [...new Set(all.flatMap(({ share, answer }) => (answer?.outcome === outcome ? [whomOf(share, answer)] : [])))];
+    if (whom.length === 0) continue;
+    const more = whom.length - UNITS_NAMED;
+    said.add(sentence(whom.slice(0, UNITS_NAMED).join(', ') + (more > 0 ? ` and ${more} more` : '')));
+  }
+  return [...said].join(' ');
 }
