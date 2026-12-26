@@ -164,3 +164,53 @@ describe('PagePreview Design canvas: an authored record:details draws typed valu
     expect(details.textContent).not.toContain('[Object]');
   });
 });
+
+/**
+ * objectstack#45872 — a `record:details` section `{ group: '*' }` draws what no
+ * details block of the page draws. The Design canvas draws the blocks one by
+ * one, so it is told what the page's other blocks name; the Run view draws the
+ * page itself. Both show what the record page shows.
+ */
+describe('PagePreview: a rest section counts the other details blocks of the page', () => {
+  const GROUPED = {
+    ...OBJECT_DEF,
+    highlightFields: undefined,
+    fieldGroups: [{ key: 'head', label: 'Head', fields: ['account_code'] }],
+  };
+  const HEAD = { type: 'record:details', properties: { sections: [{ group: 'head' }] } };
+  const REST = { type: 'record:details', properties: { sections: [{ group: '*' }] } };
+  const base = { name: 'account_page', label: 'Account page', type: 'record', object: OBJECT };
+  const full = (...components: unknown[]) => ({ ...base, kind: 'full', regions: [{ name: 'main', components }] });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['a full page', full(HEAD, REST)],
+    ['a rest section in a card', full(HEAD, { type: 'page:card', properties: { title: 'Rest', children: [REST] } })],
+    ['a slotted page that names the group in its details slot', { ...base, kind: 'slotted', regions: [], slots: { details: [HEAD, REST] } }],
+    // The details body is the page's own here: only the whole page says it draws `head`.
+    ['a slotted page whose details slot is inherited', { ...base, kind: 'slotted', regions: [], slots: { alerts: [REST] } }],
+  ])('%s', async (_name, draft) => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.startsWith('/api/v1/meta/object/')) return { headers: new Headers(), ok: true, json: async () => ({ item: GROUPED }) } as any;
+      if (url.startsWith(`/api/v1/data/${OBJECT}`)) return { headers: new Headers(), ok: true, json: async () => ({ records: [RECORD] }) } as any;
+      return { headers: new Headers(), ok: true, json: async () => ({}) } as any;
+    }));
+    const onPatch = vi.fn();
+    const inherited = (draft as any).slots?.alerts !== undefined;
+    for (const editing of [true, false]) {
+      const { container } = render(
+        <PagePreview type="page" name="account_page" draft={draft} editing={editing} selection={null}
+          onSelectionChange={() => {}} onPatch={onPatch as any} locale="en-US" />,
+      );
+      // What the rest is on this page: every field but the one `head` holds
+      // (and, where the page's own body names every field, nothing).
+      if (!inherited) await waitFor(() => expect(container.textContent).toContain('northwind.example'));
+      else await waitFor(() => expect(container.querySelector('[data-obj-type="record:details"], [data-testid="page-slotted-default-note"]')).not.toBeNull());
+      await waitFor(() => expect(container.querySelector('[data-record-details-placeholder]')).toBeNull());
+      expect(container.textContent!.split('NW-001').length - 1).toBe(inherited && editing ? 0 : 1);
+      cleanup();
+    }
+    // Drawing is all it changes: nothing is written to the draft.
+    expect(JSON.stringify(draft)).not.toContain('restOfPage');
+    expect(onPatch).not.toHaveBeenCalled();
+  });
+});
