@@ -448,10 +448,11 @@ interface DetailEntry {
   /**
    * The child object's own definition of `config.amountField`, kept from the
    * schema the resolve effect loaded, so the document totals stack can read the
-   * amount's currency off the FIELD (objectui#11132). Absent when no schema was
-   * loaded for this entry (a fully configured entry skips the fetch) or the
-   * child declares no such field; the stack then resolves to the tenant's
-   * currency. Internal state, never part of the authored config.
+   * amount's currency off the FIELD (objectui#11132). A fully configured entry
+   * skips that load and gets it where the lines are drawn (objectstack#45940).
+   * Absent when no schema was loaded or the child declares no such field; the
+   * stack then resolves to the tenant's currency. Internal state, never part of
+   * the authored config.
    */
   amountFieldDef?: CurrencyFieldDef;
   /**
@@ -1189,8 +1190,9 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         ...entry,
         config: { ...d, columns, amountField },
         // An entry with every column typed skips the resolve effect's read, and
-        // its amounts are in the currency their fields say all the same
-        // (objectstack#45940).
+        // its amounts, and the totals over them, are in the currency their
+        // fields say all the same (objectstack#45940).
+        amountFieldDef: entry.amountFieldDef ?? childFieldDef(childSchemas[d.childObject], amountField),
         parentCurrencyFields: entry.parentCurrencyFields ?? parentCurrencyFieldsOf(childFields, d.relationshipField),
         currencyFields: entry.currencyFields ?? currencyFieldDefsOf(childFields),
         offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchemas[d.childObject]), served),
