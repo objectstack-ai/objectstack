@@ -71,6 +71,10 @@ type StaysListedClass = 'code' | 'deployment' | 'every-stack';
 /** `major:id` → why the entry is listed whatever the stack holds. */
 const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; readonly why: string }>> = {
   '19:ai-build-progress-frame-retired': { class: 'code', why: 'host code importing six exported names' },
+  '19:auth-config-providers-array-retired': {
+    class: 'code',
+    why: 'an option a host hands the auth plugin, and two exported names it may import',
+  },
   '19:job-package-scoped-name': {
     class: 'deployment',
     why: 'a job name the installed packages hold, read and removed by name at run time',
