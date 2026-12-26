@@ -75,6 +75,8 @@ const PER_PAGE = 100;
 /** Mates whose log is read before condition 3 counts as not met. */
 const MAX_MATES = 3;
 const MAX_PAGES = 30;
+/** The share of the token's hourly requests a look leaves to the other workflows, which spend the same allowance. */
+const REQUESTS_KEPT = 0.25;
 
 // ── The first error ────────────────────────────────────────────────────────
 
@@ -293,6 +295,12 @@ export async function look({ api, readLog, repo, log = console.log }) {
   let requests = 0;
   const counted = (method, path) => { requests += 1; return api(method, path); };
   try {
+    // This one request is free of charge.
+    const { limit, remaining } = (await get(api, 'rate_limit'))?.resources?.core ?? {};
+    if (!(remaining >= limit * REQUESTS_KEPT)) {
+      log(`::warning::${remaining} of ${limit} requests are left this hour, and they are left to the other workflows. The queue was not read.`);
+      return { code: 0, removal: null };
+    }
     const refs = await get(counted, `repos/${repo}/git/matching-refs/heads/${QUEUE_REFS}`);
     if (!Array.isArray(refs)) throw new NotMeasured('the queue branches: malformed answer');
     const groups = readQueue(refs);
@@ -321,7 +329,7 @@ export async function look({ api, readLog, repo, log = console.log }) {
       if (verdict.needs.errors.length || verdict.needs.scope.length) continue;
 
       for (const row of verdict.rows) log(`#${row.pr} · ${plain(row.job, 90)} · ${plain(row.why, 300)}`);
-      log(`${groups.length} group(s), ${verdict.rows.length} red job(s), ${requests} request(s): ${verdict.remove ? `remove #${verdict.remove.group.pr}` : 'nothing to remove'}.`);
+      log(`${groups.length} group(s), ${verdict.rows.length} red job(s), ${requests} request(s) with ${remaining} of ${limit} left before them: ${verdict.remove ? `remove #${verdict.remove.group.pr}` : 'nothing to remove'}.`);
       if (!verdict.remove) return { code: 0, removal: null };
       const { group } = verdict.remove;
       return { code: 0, removal: { repo, pull: group.pr, headSha: heads.get(group.pr), branch: group.branch, groupHead: group.head, reason: reasonText(verdict.remove) } };
@@ -389,7 +397,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'one removal, nearest the front first': 5,
   'first error: the names': 8,
   'first error: what proves nothing': 12,
-  'the look: scope, requests, readings not taken': 15,
+  'the look: scope, requests, readings not taken': 16,
   'the audit comment text': 5,
   'the removal': 13,
   'the workflow file': 9,
@@ -436,6 +444,7 @@ function fakeQueue({ on = () => undefined, pull = {}, files = [{ filename: 'pack
     const p = path.replace(`repos/${REPO}/`, '').replace(/[?&](?:filter=latest|per_page=\d+|page=\d+)/g, '');
     const ok = (body) => ({ status: 200, body });
     let m;
+    if (p === 'rate_limit') return ok({ resources: { core: { limit: 1000, remaining: 900 } } });
     if (p.startsWith('git/matching-refs/')) return ok([1, 2, 3].map((n) => ({ ref: `refs/heads/${QUEUE_REFS}/main/pr-${n}-${sha(n === 1 ? 999 : n - 1)}`, object: { sha: sha(n) } })));
     if ((m = /^commits\/0*(\d+)\/check-runs$/.exec(p))) {
       const n = Number(m[1]);
@@ -599,7 +608,9 @@ async function selfTest() {
       t(B, `${label} could not be read: exit 2, nobody`, r.code === 2 && r.removal === null && r.lines.some((l) => l.includes('NOT MEASURED')));
     }
     const short = await takeLook({ on: (path) => (path.includes('matching-refs') ? { status: 200, body: [{ ref: `refs/heads/${QUEUE_REFS}/main/pr-1-${sha(999)}`, object: { sha: sha(1) } }] } : undefined) });
-    t(B, 'a queue of one costs one request', short.code === 0 && short.removal === null && short.calls.length === 1);
+    t(B, 'a queue of one costs one counted request', short.code === 0 && short.removal === null && short.calls.length === 2);
+    const low = await takeLook({ on: (path) => (path === 'rate_limit' ? { status: 200, body: { resources: { core: { limit: 1000, remaining: 249 } } } } : undefined) });
+    t(B, 'with under a quarter of the hour\'s requests left it reads nothing and says so', low.code === 0 && low.removal === null && low.calls.length === 1 && low.lines.some((l) => l.startsWith('::warning::')));
   }
 
   {
