@@ -106,7 +106,10 @@ async function rowOffersDelete(label: string): Promise<boolean> {
   if (!trigger) return false;
   await userEvent.hover(trigger);
   await act(async () => {
-    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    for (let i = 0; i < 5; i++) {
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- yields macrotasks so a verdict that would hide Delete has landed
+      await new Promise((r) => setTimeout(r, 0));
+    }
   });
   await userEvent.click(trigger);
   const offered = screen.queryAllByTestId('row-action-builtin-delete').length > 0;

@@ -40,7 +40,10 @@ async function offersDelete(owner: string, grants: Record<string, unknown>, obje
     </MePermissionsProvider>,
   );
   await act(async () => {
-    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+    for (let i = 0; i < 10; i++) {
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- yields macrotasks so a verdict that would hide Delete has landed
+      await new Promise((r) => setTimeout(r, 0));
+    }
   });
   fireEvent.pointerDown(screen.getByRole('button', { name: /more actions/i }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
   await waitFor(() => expect(screen.getByRole('menu')).toBeInTheDocument());

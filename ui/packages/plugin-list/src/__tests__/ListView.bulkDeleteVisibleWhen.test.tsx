@@ -306,7 +306,7 @@ describe('ListView non-grid bulk Delete through the owner door (objectstack#4099
   it('on the allowDeleteOwn grant acts on the caller\'s own records only, and says how many are not theirs', async () => {
     const { onBulkAction, dataSource } = renderAs('crm_lead', member({ crm_lead: { ...GRANTS, allowDeleteOwn: true } }), ['name']);
     await waitFor(() => expect(screen.getByTestId('bulk-action-delete')).toBeInTheDocument());
-    expect(await screen.findByTestId('bulk-not-owned-notice')).toHaveTextContent('1');
+    await waitFor(() => expect(screen.getByTestId('bulk-not-owned-notice')).toHaveTextContent('1'));
     fireEvent.click(screen.getByTestId('bulk-action-delete'));
     expect(dispatchedIds(onBulkAction, 'delete')).toEqual(['t1', 't2']);
     expect((dataSource.find.mock.calls.at(-1) as any)[1].$select).toContain('owner_id');
