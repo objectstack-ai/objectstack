@@ -696,16 +696,27 @@
  * narrowing carries the changeset's `Clause-②: no (narrowing)` line in its body as an indented changelog copy, and
  * this leg read it as a declaration and asked a machine-generated pull for a contract review. Each such narrowing was
  * reviewed on the pull request that wrote its changeset, and `check-owed-reviews.mjs` already names this pull not
- * owed. Both readers now judge it by ONE predicate, `releaseBotSkip` (defined in this file, below the ruled-narrowing
+ * owed. The two readers share ONE predicate, `releaseBotSkip` (defined in this file, below the ruled-narrowing
  * arm, and re-exported to that reader by `check-owed-reviews.release-bot.mjs`): the pull's author is the release bot,
  * its head is a `changeset-release/*` ref, and every commit the head's commit list names is authored and committed by
- * the bot's account. When all three hold the record half is not owed and no thread is read; the human half is owed
- * exactly as before, so the maintainer's own enqueue still lands it and nothing else does. One commit by anyone else,
- * or a commit list that was not read, keeps the pull judged as any other: both halves, exit 10, or 11 when the unread
- * list is what left the record half open. The commit list is read for a candidate alone, under the same
- * `pull-requests: read` scope. The third condition reads commit attribution as GitHub derives it from the commit email
- * on unsigned commits, and an account with push access to the release branch can set that email. So it is a
- * heuristic, not proof of who pushed; the maintainer's enqueue or an authorized approval stays required regardless.
+ * the bot's account. That third condition is attribution, which GitHub derives from the commit email on unsigned
+ * commits: whoever pushes can set it. So this gate asks a fourth that the advisory list does not,
+ * `releaseBotPushReading` (#42544): the account GitHub authenticated the push as, off `GET /repos/O/R/activity`. The
+ * newest push on the head ref has to be the release bot's, has to have replaced the whole branch (`force_push` or
+ * `branch_creation`), and has to have put there the one commit this leg judges. A hand push after the bot's last
+ * rewrite is then the newest one and ends the exemption, whatever its commits are attributed to; the bot's next rewrite
+ * replaces what was pushed by hand and restores it. When all four hold the record half is not owed and no thread is
+ * read; the human half is owed exactly as before, so the maintainer's own enqueue still lands it and nothing else does.
+ * Any condition not met keeps the pull judged as any other: both halves, exit 10, or 11 when what left the record half
+ * open is a commit list or a push list that was not read, or that does not reach the judged head. Both lists are read
+ * for a candidate alone: the commits under `pull-requests: read`, the pushes under `contents: read` (the route answers
+ * `X-Accepted-GitHub-Permissions: contents=read`), and the workflow grants both, so this widens no scope.
+ *
+ * Measured 2026-12-26 on this repository before it was relied on: the activity route holds the release branch's whole
+ * life, force pushes and deletions included, and every push on it is `github-actions[bot]`'s. Every Version Packages
+ * pull request that merged carries one commit, whose sha is the `after` of a push by that account. Since June 2026 the
+ * route has named each such push `force_push` or `branch_creation`; before that, some rewrites read `push`, which this
+ * gate does not take for a rewrite.
  *
  * ## Exit codes — the refusal is impossible to read as clean
  *
@@ -941,7 +952,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // 24 → 33 (#41909): the release bot's Version Packages PR owes the human half alone, by the predicate
   // check-owed-reviews reads — the bot-only clear, the one-hand-commit refusal, the human half still owed, the unread
   // and capped lists, the candidate's two conditions, the not-declared cost, the one-predicate identity, the readers.
-  '⚖️ #35321: a declared narrowing lands like Tier H — an authorized approval AND a PASS record': 33,
+  // 33 → 40 (#42544): who PUSHED that head — the forged attribution, a hand push after the bot's, the bot's rewrite
+  // after a hand push, a push that replaced nothing, the unreadable and the truncated activity, the list's own head.
+  '⚖️ #35321: a declared narrowing lands like Tier H — an authorized approval AND a PASS record': 40,
   // The queue leg's instruments come from the base (maintainer ruling 2026-11-21, option A): the readers, the YAML,
   // and the regression fixture with its control.
   '⚖️ the queue leg judges a change with the base\'s instruments': 43,
@@ -3736,15 +3749,18 @@ export async function ruledNarrowingArm({ body, paths, repo, stage, recordBody =
 // maintainer releases by hand (「发版都是人工，而且发版pr没什么需要审核的内容吧？」), so such a pull owes no contract
 // review: `check-owed-reviews.mjs` drops it from the owed list, and the narrowed leg holds it to the human half alone.
 //
-// The three conditions, all of them, fail closed:
+// The shared predicate's three conditions, all of them, fail closed:
 //   - the pull's author is `RELEASE_BOT_LOGIN`;
 //   - its head ref starts with `RELEASE_HEAD_PREFIX`;
 //   - EVERY commit on the head, as `GET /pulls/N/commits` lists it, is authored AND committed by `RELEASE_BOT_LOGIN`
-//     (the linked GitHub account, never the free-text git name). That account is GitHub's reading of the commit
-//     email on unsigned commits, which anyone able to push to the release branch can set: a heuristic, not proof of
-//     who pushed. The maintainer's enqueue or an authorized approval stays required regardless. One commit by anyone else — a hand push onto the
-//     release branch, a commit the bot only committed — keeps the pull judged exactly as today. An unread or empty
-//     commit list, or one at the endpoint's 250-commit cap, proves nothing and keeps it judged as today too.
+//     (the linked GitHub account, never the free-text git name). One commit by anyone else, a commit the bot only
+//     committed included, keeps the pull judged exactly as today. An unread or empty commit list, or one at the
+//     endpoint's 250-commit cap, proves nothing and keeps it judged as today too.
+//
+// ⚠️ The third is attribution: GitHub's reading of the commit email on unsigned commits, which anyone able to push to
+// the release branch can set. It never waives this gate by itself. The narrowed leg asks a fourth, authenticated
+// condition on top, `releaseBotPushReading` below: who pushed the head. The advisory list of
+// `check-owed-reviews.mjs` reads the three alone, so a head it leaves out can still owe its record here.
 
 /** The release bot's login, as REST names the author of the PR and of each commit it made (measured on PR #40633). */
 export const RELEASE_BOT_LOGIN = 'github-actions[bot]';
@@ -3785,6 +3801,42 @@ export function releaseBotSkip(pull) {
   return { skip: true, reason: `${RELEASE_SKIP_NOTE} — ${head}, all ${commits.length} commit(s) by the release bot` };
 }
 
+/** The activity types that replace a whole branch: what the push put there is all that is there. */
+export const RELEASE_REWRITE_ACTIVITY = Object.freeze(['force_push', 'branch_creation']);
+
+/**
+ * Who PUSHED the judged head (#42544): `{ skip: true, reason }` when the release bot's own rewrite put it there, else
+ * `{ skip: false, unread, reason }`. `commits` is the head's commit list, `pushes` the newest rows of the head ref's
+ * activity, newest first; `actor.login` on a row is the account GitHub authenticated the push as, which no commit
+ * content reaches. Pure.
+ *
+ * ⭐ Only the newest push is asked, and it is enough: it has to be the bot's, a rewrite, and the one that put the
+ * judged sha there, and that sha has to be the head's only commit. Then nothing an earlier push brought is left on
+ * the head. A head of several commits is refused even under the bot's rewrite: the bot builds one commit, and the
+ * activity names only the tip of what a push brought.
+ *
+ * `unread` is an answer that does not settle the question: a commit list ending at another head (N1 of review
+ * 7903812348), or a push list that is missing, empty, of another ref, out of order, or stops short of the judged head.
+ */
+export function releaseBotPushReading({ headRef, sha, commits, pushes }) {
+  const listed = (reason, unread = false) => ({ skip: false, unread, reason: `release-bot head listed: ${reason}` });
+  const short = (value) => String(value ?? '?').slice(0, 12);
+  const last = Array.isArray(commits) ? commits.at(-1)?.sha : undefined;
+  if (typeof sha !== 'string' || sha === '' || last !== sha) return listed(`its commit list ends at ${short(last)}, not at the judged head ${short(sha)}`, true);
+  if (!Array.isArray(pushes) || pushes.length === 0) return listed(`no push on \`${headRef}\` was read, so who pushed the head is unknown`, true);
+  const newest = pushes[0];
+  const at = Date.parse(newest?.timestamp ?? '');
+  if (newest?.ref !== `refs/heads/${headRef}` || newest?.after !== sha || !pushes.every((p) => Date.parse(p?.timestamp ?? '') <= at)) {
+    return listed(`the pushes read on \`${headRef}\` do not account for the judged head ${short(sha)} (the newest read put ${short(newest?.after)} there)`, true);
+  }
+  const push = `${newest.activity_type}, ${newest.timestamp}`;
+  const login = newest.actor?.login;
+  if (login !== RELEASE_BOT_LOGIN) return listed(`its head was pushed by ${login ?? 'an account the answer does not name'} (${push}), not by the release bot, whatever its commits are attributed to`);
+  if (!RELEASE_REWRITE_ACTIVITY.includes(newest.activity_type)) return listed(`the release bot's newest push (${push}) did not replace the branch, so what was there before it is not accounted for`);
+  if (commits.length !== 1) return listed(`the head carries ${commits.length} commits, and the release bot's rewrite (${push}) builds one`);
+  return { skip: true, unread: false, reason: `put there by the release bot's own push (${push})` };
+}
+
 /**
  * ONE queued pull request, judged. Pure.
  *
@@ -3799,10 +3851,11 @@ export function releaseBotSkip(pull) {
  *
  * ⛔ BOTH halves, never either: the approval is who lands it, the record is the review the narrowing face owes.
  * The one pull that owes the human half ALONE is the release bot's Version Packages PR, `release` reading
- * `skip: true` (`releaseBotSkip`, the predicate `check-owed-reviews.mjs` drops it from the owed list by): its
- * declarations are the changelog copies of changesets each reviewed on its own pull. A candidate that does not read
- * `skip: true` (one non-bot commit, a commit list unread) is judged exactly as any other pull, and the reason rides
- * the record half's refusal; an unread list there is `unreadable`, never `refused`.
+ * `skip: true` (`releaseBotSkip`, the predicate `check-owed-reviews.mjs` drops it from the owed list by, and then
+ * `releaseBotPushReading`, this gate's own): its declarations are the changelog copies of changesets each reviewed on
+ * its own pull. A candidate that does not read `skip: true` (one non-bot commit, a head somebody else pushed, a list
+ * unread) is judged exactly as any other pull, and the reason rides the record half's refusal; an unread list there is
+ * `unreadable`, never `refused`.
  */
 export function narrowedReading({ pr, body = null, changesets = null, approval = null, enqueue = null, record = null, arm = null, release = null }) {
   if (typeof body !== 'string') return { pr, state: 'unreadable', declarations: [], reasons: ['its pull request body could not be read, so what it declares is unknown'] };
@@ -3873,9 +3926,9 @@ export function narrowedGuardVerdict({ event, repo, pulls = [], readings = new M
  * is read (`queuedPullsInGroup`, so a bare sibling cannot carry a declared narrowing through): one pull read
  * for its body, and its changesets off the committed trees. ⭐ Everything past that is read ONLY for a pull
  * request that declares a narrowing: the review list (reused from the governed leg's `approvals` where that leg
- * read it), the timeline when no approval holds, the head's commit list when the pull is a release-bot candidate
- * (`releaseBotCandidate`, off the author and head ref the pull read answered), and — unless that list makes it the
- * release bot's own Version Packages PR (`releaseBotSkip`) — the record threads. A throw is caught into an
+ * read it), the timeline when no approval holds, the head's commits and pushes when the pull is a release-bot candidate
+ * (`releaseBotCandidate`, off the author and head ref the pull read answered), and — unless those two lists make it the
+ * release bot's own Version Packages PR (`releaseBotSkip`, `releaseBotPushReading`) — the record threads. A throw is caught into an
  * `unreadable` reading, never a pass and never an escaping rejection.
  */
 export async function runNarrowedGuard({ event, repo, rows, namedPull = null, fetchPull, fetchReviews = null, fetchTimeline = null, fetchComments = null, fetchLabels = null, fetchCommits = null, loadRecognisers = loadRecordRecognisers, approvals = new Map(), runGit = null, baseRef = null }) {
@@ -3936,25 +3989,32 @@ export async function runNarrowedGuard({ event, repo, rows, namedPull = null, fe
         }
       }
     }
-    // ── the release bot's Version Packages PR (#41909): its commit list, read for that candidate alone ──
+    // ── the release bot's Version Packages PR (#41909): its commits and pushes, read for that candidate alone ──
     // `releaseBotSkip`, the predicate `check-owed-reviews.mjs` reads, off the author and head this pull read already
-    // answered. Skipped, it owes the human half alone and no thread is read; any other reading keeps the record half.
+    // answered; then who pushed that head (`releaseBotPushReading`, #42544), asked only of a pull the first would skip.
+    // Skipped by both, it owes the human half alone and no thread is read; any other reading keeps the record half.
     let release = null;
     const candidate = { user: { login: pull?.author ?? '' }, head: { ref: pull?.headRef ?? '' } };
     if (releaseBotCandidate(candidate)) {
-      let headCommits = null;
+      const headRef = candidate.head.ref;
+      let head = null;
       let unreadWhy = null;
       if (typeof fetchCommits !== 'function') unreadWhy = 'no commit reader was supplied to the narrowed leg';
       else {
         try {
-          apiCalls += 1;
-          headCommits = await fetchCommits(pr);
+          apiCalls += 2;
+          head = await fetchCommits(pr, headRef);
         } catch (error) {
-          unreadWhy = `the commit list could not be read (${why(error)})`;
+          unreadWhy = `its commits and pushes could not be read (${why(error)})`;
         }
       }
-      const skip = releaseBotSkip({ ...candidate, headCommits });
-      release = unreadWhy === null ? skip : { ...skip, unread: true, reason: `${skip.reason}; ${unreadWhy}` };
+      const skip = releaseBotSkip({ ...candidate, headCommits: head?.commits ?? null });
+      if (unreadWhy !== null) release = { ...skip, unread: true, reason: `${skip.reason}; ${unreadWhy}` };
+      else if (skip.skip !== true) release = skip;
+      else {
+        const pushed = releaseBotPushReading({ headRef, sha: pull?.sha, commits: head.commits, pushes: head.pushes });
+        release = pushed.skip === true ? { skip: true, reason: `${skip.reason}, ${pushed.reason}` } : pushed;
+      }
     }
     if (release?.skip === true) {
       readings.set(pr, narrowedReading({ pr, body, changesets, approval, enqueue, release }));
@@ -4081,9 +4141,10 @@ export function renderNarrowedVerdict(verdict) {
     `        2. the record half: a \`## Contract review\` comment on ${REVIEW_OF_RECORD_LOCATION} naming the CURRENT head, standing at the`,
     '           tier its face maps to (`Served-tier:`), one `**VERDICT: PASS**`, no FAIL and no open must-fix or should-fix.',
     `      The release bot's own Version Packages PR owes the human half alone: author ${RELEASE_BOT_LOGIN}, a \`${RELEASE_HEAD_PREFIX}*\` head, and every`,
-    '      commit on it authored and committed by that account; one commit by anyone else and it owes both, as above.',
-    '      That attribution is GitHub\'s reading of the commit email on unsigned commits, which a pusher can set; the',
-    '      maintainer\'s enqueue or an authorized approval is required regardless.',
+    '      commit on it authored and committed by that account, the head put there by that account\'s own push, one that',
+    '      replaced the branch with one commit. A commit by anyone else, or a push by anyone else since, and it owes both, as',
+    '      above, until the release bot rewrites the branch. The maintainer\'s enqueue or an authorized approval is required',
+    '      regardless.',
     '      Until both hold the pull request waits OUT of the queue, in draft (the pull-back of AGENTS.md Prime Directive #14).',
     '      ⛔ "Edit this check" and rewording the declaration are not ways through: the declaration is what the release',
     '         level and the release notes are read from.',
@@ -4463,14 +4524,24 @@ export function makePullReader({ apiUrl, slug, token, fetchImpl = fetch }) {
 }
 
 /**
- * The head's COMMITS, paginated (#41909) — read by the narrowed leg for a release-bot candidate alone, so
- * `releaseBotSkip` can ask whether every commit is the bot's. `GET /pulls/N/commits` lists at most
- * `PULL_COMMITS_CAP` commits, so three pages of 100 reach past it and the predicate's own cap reading decides on a
- * list that long. Same channel and scope as the pull read: `pull-requests: read`, nothing wider. Throws on any
- * non-2xx and on a non-array body; the caller turns the throw into an unread list, never a skip.
+ * The head's COMMITS, paginated, and its newest PUSHES (#41909, #42544) — read by the narrowed leg for a release-bot
+ * candidate alone, as `{ commits, pushes }`, so `releaseBotSkip` can ask whether every commit is the bot's and
+ * `releaseBotPushReading` whether the bot pushed them. `GET /pulls/N/commits` lists at most `PULL_COMMITS_CAP`
+ * commits, so three pages of 100 reach past it and the predicate's own cap reading decides on a list that long.
+ * `GET /repos/O/R/activity` answers the head ref's pushes, newest first; the newest alone decides, so one short page is
+ * read, and a page that does not start at the judged head settles nothing. The commits answer to `pull-requests: read`,
+ * the pushes to `contents: read`, both already the workflow's. Throws on any non-2xx and on a non-array body; the
+ * caller turns the throw into an unread list, never a skip.
  */
-export function makePullCommitsReader({ apiUrl, slug, token, fetchImpl = fetch, perPage = 100, maxPages = 3 }) {
-  return async function fetchCommits(pull) {
+export function makePullCommitsReader({ apiUrl, slug, token, fetchImpl = fetch, perPage = 100, maxPages = 3, pushesPerPage = 10 }) {
+  const fetchPushes = async (headRef) => {
+    const res = await fetchImpl(`${apiUrl}/repos/${slug}/activity?ref=${encodeURIComponent(`refs/heads/${headRef}`)}&direction=desc&per_page=${pushesPerPage}`, { headers: apiHeaders(token) });
+    if (!res.ok) throw new Error(`GET /repos/${slug}/activity for ${headRef} answered HTTP ${res.status}`);
+    const rows = await res.json();
+    if (!Array.isArray(rows)) throw new Error(`the activity endpoint answered a non-array body for ${headRef}`);
+    return rows;
+  };
+  const listCommits = async (pull) => {
     const all = [];
     for (let page = 1; page <= maxPages; page += 1) {
       const res = await fetchImpl(`${apiUrl}/repos/${slug}/pulls/${pull}/commits?per_page=${perPage}&page=${page}`, { headers: apiHeaders(token) });
@@ -4481,6 +4552,9 @@ export function makePullCommitsReader({ apiUrl, slug, token, fetchImpl = fetch, 
       if (batch.length < perPage) return all;
     }
     return all;
+  };
+  return async function fetchCommits(pull, headRef) {
+    return { commits: await listCommits(pull), pushes: await fetchPushes(headRef) };
   };
 }
 
@@ -8706,7 +8780,7 @@ export async function selfTest() {
     const ADDED = `Fixes #${REF_CARD}\n\nClause-②: yes\nMetadata-protocol: added\n`;
     const changeset = (body) => `---\n'@objectstack/spec': minor\n---\n\n${body}\n`;
     let reads = [];
-    const narrowRun = async ({ body = NARROW, files = [SPEC], changesetText = null, reviews = [], timeline = [], comments = [], event = EVENT_MERGE_GROUP, pullThrows = false, reviewsThrow = false, commentsThrow = false, approvals = new Map(), runGit = undefined, recognisers = live, extraRows = [], labels = [], labelsThrow = false, headRef = `claude/issue-${REF_CARD}-x`, rows = null, namedPull = null, author = 'os-tesla', commits = [], commitsThrow = false, fetchCommits = undefined } = {}) => {
+    const narrowRun = async ({ body = NARROW, files = [SPEC], changesetText = null, reviews = [], timeline = [], comments = [], event = EVENT_MERGE_GROUP, pullThrows = false, reviewsThrow = false, commentsThrow = false, approvals = new Map(), runGit = undefined, recognisers = live, extraRows = [], labels = [], labelsThrow = false, headRef = `claude/issue-${REF_CARD}-x`, rows = null, namedPull = null, author = 'os-tesla', commits = [], pushes = [], commitsThrow = false, fetchCommits = undefined } = {}) => {
       reads = [];
       const paths = changesetText === null ? files : [...files, CS];
       return runNarrowedGuard({
@@ -8715,7 +8789,7 @@ export async function selfTest() {
         rows: rows ?? [row(70, paths, 'c'.repeat(40)), ...extraRows],
         namedPull,
         fetchPull: async (n) => { reads.push(`pull ${n}`); if (pullThrows) throw new Error('HTTP 502'); return pull(REF_HEAD, { body: n === 70 ? body : 'Fixes #1', headRef, author }); },
-        fetchCommits: fetchCommits !== undefined ? fetchCommits : async (n) => { reads.push(`commits ${n}`); if (commitsThrow) throw new Error('HTTP 502'); return commits; },
+        fetchCommits: fetchCommits !== undefined ? fetchCommits : async (n) => { reads.push(`commits ${n}`); if (commitsThrow) throw new Error('HTTP 502'); return { commits, pushes }; },
         fetchReviews: async (n) => { reads.push(`reviews ${n}`); if (reviewsThrow) throw new Error('HTTP 403'); return reviews; },
         fetchTimeline: async (n) => { reads.push(`timeline ${n}`); return timeline; },
         fetchComments: async (n) => { reads.push(`comments ${n}`); if (commentsThrow) throw new Error('HTTP 502'); return n === 70 ? comments : []; },
@@ -9014,9 +9088,13 @@ export async function selfTest() {
     const RELEASE_BODY = '## Releases\n\n## @objectstack/spec@20.0.0\n\n### Major Changes\n\n- 1234abc: retire the `x` key\n\n  Clause-②: no (narrowing)\n  Metadata-protocol: narrowed\n';
     const RELEASE_REF = `${RELEASE_HEAD_PREFIX}main`;
     const BOT = { login: RELEASE_BOT_LOGIN };
-    const botCommit = (sha = 'b'.repeat(40)) => ({ sha, author: BOT, committer: BOT });
+    const botCommit = (sha = REF_HEAD) => ({ sha, author: BOT, committer: BOT });
+    // One activity row, shaped as the route answers it on the release branch: who pushed, what kind of push, and the tip.
+    const pushRow = (o = {}) => ({ ref: `refs/heads/${RELEASE_REF}`, before: '1'.repeat(40), after: REF_HEAD, timestamp: '2026-12-26T00:31:49Z', activity_type: 'force_push', actor: BOT, ...o });
+    const HAND = { login: 'os-tesla' };
+    const EARLIER = '2026-12-25T00:27:13Z';
     const handCommit = { sha: 'c'.repeat(40), author: { login: 'os-tesla' }, committer: { login: 'os-tesla' } };
-    const releaseRun = (extra = {}) => narrowRun({ body: RELEASE_BODY, files: ['packages/spec/package.json'], headRef: RELEASE_REF, author: RELEASE_BOT_LOGIN, commits: [botCommit()], ...extra });
+    const releaseRun = (extra = {}) => narrowRun({ body: RELEASE_BODY, files: ['packages/spec/package.json'], headRef: RELEASE_REF, author: RELEASE_BOT_LOGIN, commits: [botCommit()], pushes: [pushRow()], ...extra });
     const botOnly = await releaseRun({ timeline: enqueued });
     const botOnlyReads = reads.join();
     assert('⭐ a-bot-only-release-body-carrying-the-rendered-narrowing-line-CLEARS-on-the-maintainers-enqueue-with-no-record-and-reads-no-thread',
@@ -9049,6 +9127,66 @@ export async function selfTest() {
           empty.exitCode === EXIT_REFUSED_NARROWED && /no commit was read on it/.test(empty.entries[0].reasons[0]) &&
           capped.exitCode === EXIT_REFUSED_NARROWED && /reach the list's cap/.test(capped.entries[0].reasons[0]);
       })());
+    // Who PUSHED the head (#42544): the commit rows below are the bot's in every case, so attribution alone clears each.
+    const pushRefused = (v, code, words) => v.exitCode === code && v.entries[0].release?.skip === false && words.test(v.entries[0].reasons[0]) && /no `## Contract review` record names its current head/.test(v.entries[0].reasons[1] ?? '') && reads.includes('comments 70');
+    assert('⛔ FORGED-ATTRIBUTION — a-commit-carrying-the-bots-email-that-a-person-pushed-is-REFUSED-owing-the-record',
+      await (async () => {
+        const forged = await releaseRun({ timeline: enqueued, pushes: [pushRow({ actor: HAND }), pushRow({ after: '1'.repeat(40), timestamp: EARLIER })] });
+        return releaseBotSkip({ user: BOT, head: { ref: RELEASE_REF }, headCommits: [botCommit()] }).skip === true && pushRefused(forged, EXIT_REFUSED_NARROWED, /head was pushed by os-tesla .*not by the release bot, whatever its commits are attributed to/);
+      })());
+    assert('⛔ a-bot-push-then-a-HAND-push-on-top-is-REFUSED-and-so-is-a-hand-push-back-to-the-bots-own-commit',
+      await (async () => {
+        const BOT_TIP = '2'.repeat(40);
+        const onTop = await releaseRun({ timeline: enqueued, commits: [botCommit(BOT_TIP), botCommit()], pushes: [pushRow({ activity_type: 'push', before: BOT_TIP, actor: HAND }), pushRow({ after: BOT_TIP, timestamp: EARLIER })] });
+        const first = pushRefused(onTop, EXIT_REFUSED_NARROWED, /head was pushed by os-tesla \(push, /);
+        const back = await releaseRun({ timeline: enqueued, pushes: [pushRow({ actor: HAND }), pushRow({ after: BOT_TIP, timestamp: EARLIER }), pushRow({ timestamp: '2026-12-24T00:26:21Z' })] });
+        return first && pushRefused(back, EXIT_REFUSED_NARROWED, /head was pushed by os-tesla \(force_push, /);
+      })());
+    assert('⭐ a-hand-push-then-a-FULL-REWRITE-by-the-bot-CLEARS-again-and-so-does-a-branch-the-bot-created',
+      await (async () => {
+        const rewritten = await releaseRun({ timeline: enqueued, pushes: [pushRow({ before: '3'.repeat(40) }), pushRow({ after: '3'.repeat(40), activity_type: 'push', actor: HAND, timestamp: EARLIER })] });
+        const created = await releaseRun({ timeline: enqueued, pushes: [pushRow({ activity_type: 'branch_creation', before: '0'.repeat(40) }), pushRow({ after: '0'.repeat(40), activity_type: 'branch_deletion', actor: HAND, timestamp: EARLIER })] });
+        return [rewritten, created].every((v) => v.exitCode === EXIT_CLEAR && v.entries[0].release?.skip === true && v.entries[0].record === null) && /put there by the release bot's own push \(force_push, 2026-12-26T00:31:49Z\)/.test(renderNarrowedVerdict(rewritten));
+      })());
+    assert('⛔ a-bot-push-that-did-not-REPLACE-the-branch-accounts-for-nothing-below-it-and-a-rewrite-of-several-commits-neither',
+      await (async () => {
+        const plain = await releaseRun({ timeline: enqueued, pushes: [pushRow({ activity_type: 'push' })] });
+        const first = pushRefused(plain, EXIT_REFUSED_NARROWED, /newest push \(push, .*did not replace the branch/);
+        const several = await releaseRun({ timeline: enqueued, commits: [botCommit('4'.repeat(40)), botCommit()] });
+        return first && pushRefused(several, EXIT_REFUSED_NARROWED, /the head carries 2 commits, and the release bot's rewrite .*builds one/);
+      })());
+    assert('⛔ an-UNREADABLE-activity-answer-is-never-a-skip — a-non-2xx-an-empty-list-or-rows-without-the-fields-is-UNREADABLE-11',
+      await (async () => {
+        const out = [];
+        // Through the real reader, so an HTTP failure on the pushes alone is what the leg catches.
+        const answer = (activity) => makePullCommitsReader({ apiUrl: 'https://api.example', slug: 'o/r', token: null, fetchImpl: async (url) => (String(url).includes('/activity?') ? activity : { ok: true, status: 200, json: async () => [botCommit()] }) });
+        for (const [activity, words] of [
+          [{ ok: false, status: 403, json: async () => ({}) }, /activity for changeset-release\/main answered HTTP 403/],
+          [{ ok: true, status: 200, json: async () => ({ message: 'x' }) }, /activity endpoint answered a non-array body/],
+          [{ ok: true, status: 200, json: async () => [] }, /no push on `changeset-release\/main` was read/],
+          [{ ok: true, status: 200, json: async () => [{}] }, /do not account for the judged head/],
+        ]) out.push(pushRefused(await releaseRun({ timeline: enqueued, fetchCommits: answer(activity) }), EXIT_REFUSED_NARROWED_UNREADABLE, words));
+        const good = await releaseRun({ timeline: enqueued, fetchCommits: answer({ ok: true, status: 200, json: async () => [pushRow()] }) });
+        const absent = await releaseRun({ timeline: enqueued, pushes: null });
+        out.push(pushRefused(absent, EXIT_REFUSED_NARROWED_UNREADABLE, /no push on .* was read/), good.exitCode === EXIT_CLEAR);
+        // A row that names no actor is a read answer about nobody: refused, never the bot.
+        const nobody = await releaseRun({ timeline: enqueued, pushes: [pushRow({ actor: null })] });
+        out.push(pushRefused(nobody, EXIT_REFUSED_NARROWED, /pushed by an account the answer does not name/));
+        return out.length === 7 && out.every(Boolean);
+      })());
+    assert('⛔ a-TRUNCATED-page-that-misses-the-newest-push-is-UNREADABLE-11-as-is-another-refs-page-or-one-out-of-order',
+      await (async () => {
+        const out = [];
+        for (const pushes of [
+          [pushRow({ after: '5'.repeat(40), timestamp: EARLIER })],
+          [pushRow({ ref: 'refs/heads/changeset-release/next' })],
+          [pushRow({ timestamp: EARLIER }), pushRow({ after: '5'.repeat(40), actor: HAND })],
+          [pushRow({ timestamp: 'not a date' })],
+        ]) out.push(pushRefused(await releaseRun({ timeline: enqueued, pushes }), EXIT_REFUSED_NARROWED_UNREADABLE, /do not account for the judged head/));
+        return out.length === 4 && out.every(Boolean);
+      })());
+    assert('⛔ a-commit-list-that-ends-at-ANOTHER-head-is-UNREADABLE-11-the-list-is-tied-to-the-judged-head',
+      await (async () => pushRefused(await releaseRun({ timeline: enqueued, commits: [botCommit('6'.repeat(40))] }), EXIT_REFUSED_NARROWED_UNREADABLE, /commit list ends at 666666666666, not at the judged head/))());
     assert('a-candidate-is-the-bot-AND-a-release-head — either-alone-reads-no-commit-list-and-is-judged-as-today',
       await (async () => {
         const handOnRelease = await releaseRun({ timeline: enqueued, author: 'os-tesla' });
@@ -9076,10 +9214,11 @@ export async function selfTest() {
         let pullCalls = 0;
         const row = await makePullReader({ ...args, fetchImpl: async () => { pullCalls += 1; return { ok: true, status: 200, json: async () => ({ head: { sha: HEAD, ref: RELEASE_REF }, user: { login: RELEASE_BOT_LOGIN } }) }; } })(7);
         const urls = [];
-        const paged = await makePullCommitsReader({ ...args, perPage: 2, fetchImpl: async (url) => { urls.push(url); const page = Number(new URL(url).searchParams.get('page')); return { ok: true, status: 200, json: async () => (page === 1 ? [botCommit(), botCommit()] : [botCommit()]) }; } })(7);
-        const failed = await makePullCommitsReader({ ...args, fetchImpl: async () => ({ ok: false, status: 502, json: async () => ({}) }) })(7).then(() => null, (e) => e.message);
-        const notArray = await makePullCommitsReader({ ...args, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }) })(7).then(() => null, (e) => e.message);
-        return pullCalls === 1 && row.author === RELEASE_BOT_LOGIN && row.headRef === RELEASE_REF && paged.length === 3 && urls.length === 2 && urls[0].includes('/repos/o/r/pulls/7/commits?per_page=2&page=1') &&
+        const paged = await makePullCommitsReader({ ...args, perPage: 2, fetchImpl: async (url) => { urls.push(url); const page = Number(new URL(url).searchParams.get('page')); return { ok: true, status: 200, json: async () => (url.includes('/activity?') ? [pushRow()] : page === 1 ? [botCommit(), botCommit()] : [botCommit()]) }; } })(7, RELEASE_REF);
+        const failed = await makePullCommitsReader({ ...args, fetchImpl: async () => ({ ok: false, status: 502, json: async () => ({}) }) })(7, RELEASE_REF).then(() => null, (e) => e.message);
+        const notArray = await makePullCommitsReader({ ...args, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }) })(7, RELEASE_REF).then(() => null, (e) => e.message);
+        return pullCalls === 1 && row.author === RELEASE_BOT_LOGIN && row.headRef === RELEASE_REF && paged.commits.length === 3 && paged.pushes.length === 1 && urls.length === 3 && urls[0].includes('/repos/o/r/pulls/7/commits?per_page=2&page=1') &&
+          urls[2].endsWith('/repos/o/r/activity?ref=refs%2Fheads%2Fchangeset-release%2Fmain&direction=desc&per_page=10') &&
           /HTTP 502/.test(String(failed)) && /non-array/.test(String(notArray));
       })());
     assert('main-builds-the-commit-reader-once-and-hands-it-to-the-narrowed-leg',
