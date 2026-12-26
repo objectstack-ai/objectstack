@@ -18,7 +18,9 @@
  *
  * Driven at 390 px through both ways a table list reaches the grid: the list
  * page's `ListView`, which composes the columns first, and a page's own table
- * block, which hands them to `ObjectGrid` as authored.
+ * block, which hands them to `ObjectGrid` as authored. It stands here and not
+ * beside `ObjectGrid` because this package may import both, and its type-check
+ * waits for the grid's build.
  */
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, cleanup, waitFor, within } from '@testing-library/react';
@@ -26,13 +28,12 @@ import '@testing-library/jest-dom';
 import React from 'react';
 
 // Registers `object-grid`, the face `ListView` hands a table list to.
-import '../index';
-import { ObjectGrid } from '../ObjectGrid';
+import { ObjectGrid } from '@object-ui/plugin-grid';
 import { registerAllFields } from '@object-ui/fields';
 import { LocalizationProvider } from '@object-ui/i18n';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
-import { ListView } from '../../../plugin-list/src/ListView';
+import { ListView } from '../ListView';
 
 registerAllFields();
 
