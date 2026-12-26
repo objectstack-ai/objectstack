@@ -241,7 +241,7 @@ describe('[ADR-0153 D2] a refused row older than a written one stays visible', (
 
         e.source.block = FULL;
         expect((await e.pull()).open).toBeNull();
-        // Both bounds need their rows: 201 refused, 200 written, 200 written again. 1.2 s idle, 6.4 s on a busy CI runner.
+        // Past the bound of 200 takes 201 refused rows, which later pulls write: 1.2 s idle, 6.4 s on a busy CI runner.
     }, 30_000);
 
     it('rows with no key are one entry per reason, and leave only with a full pull', async () => {
