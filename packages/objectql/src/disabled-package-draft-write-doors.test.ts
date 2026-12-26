@@ -203,7 +203,7 @@ async function arrange(type: string, seeds: readonly Seed[], shipper?: string, r
         .map((r) => `${r.state}:${JSON.parse(String(r.metadata)).label}@${r.package_id ?? 'null'}`).sort();
     const at = { type, name: NAME };
     return {
-        engine, rows, stored, stores,
+        engine, rows, stored, stores, protocol,
         save: (packageId?: string) => protocol.saveMetaItem({ ...at, item: BODIES[type]('new'), mode: 'draft', ...(packageId ? { packageId } : {}) }),
         put: (packageId?: string) => protocol.saveMetaItem({ ...at, item: BODIES[type]('new'), ...(packageId ? { packageId } : {}) }),
         rollback: (toVersion: number, packageId?: string) => protocol.rollbackMetaItem({ ...at, toVersion, ...(packageId ? { packageId } : {}) }),
@@ -1293,6 +1293,19 @@ describe('[#44158] a stored row of one package never stands in for the form anot
         expect(shown((await d.read()).item)).toBe(`shipped@${ON}`);
         expect((await d.list()).map(shown)).toEqual([`shipped@${ON}`]);
         expect(shown(d.engine.registry.getItem(type, NAME))).toBe(`shipped@${ON}`);
+    });
+
+    // The steps of the migration entry `stored-row-in-a-form-shippers-slot`.
+    it.each([true, false])('the row\'s package disabled: %s: the read naming that package is refused, the stored record still answers the row\'s body, and the delete naming the package removes the row', async (disabled) => {
+        const d = await arrange(type, [LIVE_OFF], ON);
+        if (!disabled) d.engine.registry.enablePackage(OFF);
+        const error = await refused(() => d.protocol.getMetaItem({ type, name: NAME, packageId: OFF }));
+        expect(error).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+        const { records } = await d.protocol.findData({ object: 'sys_metadata', query: { type, name: NAME, state: 'active', package_id: OFF } });
+        expect(records.map((record: any) => JSON.parse(record.metadata))).toEqual([BODIES[type]('liveOff')]);
+        await d.remove(OFF);
+        expect(d.stored()).toEqual([]);
+        expect(shown((await d.read()).item)).toBe(`shipped@${ON}`);
     });
 
     it('the shipper disabled: nothing is served, and the shipper\'s own item is back with it', async () => {

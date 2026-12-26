@@ -24,8 +24,11 @@ export const entry: SemanticMigration = {
     + '403 NOT_OVERRIDABLE',
   replacement:
     'These reads now serve the shipper\'s form, where they served the stored row\'s body as the shipper\'s. The row '
-    + 'stays stored, served by no read and named by the boot census metadata_sealed_overlay_unserved, as before. If its '
-    + 'content is still wanted, save it as a new form under a name the shipper does not ship, or as a declared '
+    + 'stays stored, served by no form read and named by the boot census metadata_sealed_overlay_unserved, as before. '
+    + 'GET /api/v1/meta/form/NAME?package=ROW_PACKAGE does not serve it, before or after: it answers 409 '
+    + 'RESOURCE_CONFLICT naming the shipper. First read and keep the row\'s stored body from its sys_metadata record: '
+    + 'GET /api/v1/data/sys_metadata filtered by type form, name NAME, state active and package_id ROW_PACKAGE, the '
+    + 'body being its metadata field. If its content is still wanted, save it as a new form under a name the shipper does not ship, or as a declared '
     + 'override in the shipper\'s customization pair (?package=SHIPPER.custom, with '
     + 'overrides: { package: SHIPPER, basedOn: VERSION }). Then delete the row naming its package '
     + '(DELETE /api/v1/meta/form/NAME?package=ROW_PACKAGE).',

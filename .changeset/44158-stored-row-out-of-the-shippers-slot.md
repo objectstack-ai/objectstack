@@ -17,7 +17,7 @@ Metadata-protocol: none
 - FROM the stored row's body, shown as the shipping package's form, on the by-name read, the list and the runtime, with the row's package enabled or disabled.
 - TO the shipping package's own form.
 
-A deployment has such a row when the form was saved into its package first, and an app that ships the same name was installed, or upgraded to a version that ships it, afterwards. A save made after that is refused (`403`). The row stays stored and untouched. To keep its content, save it under a name the shipping package does not use, or as a declared override in that package's `.custom` package; then delete the row, naming the package it is stored under.
+A deployment has such a row when the form was saved into its package first, and an app that ships the same name was installed, or upgraded to a version that ships it, afterwards. A save made after that is refused (`403`). The row stays stored and untouched. A read that names the row's package (`GET /api/v1/meta/form/NAME?package=ROW_PACKAGE`) answers `409 RESOURCE_CONFLICT` naming the shipping package, before and after. To keep the row's content, read it first from its stored record: `GET /api/v1/data/sys_metadata` filtered by `type`, `name`, `state` and `package_id`, where the body is the `metadata` field. Then save it under a name the shipping package does not use, or as a declared override in that package's `.custom` package; then delete the row, naming the package it is stored under.
 
 **Two or more enabled packages hold a name only through stored rows, and a disabled package stores a row of it too.** The disabled package's row now changes no answer of a request that names no package:
 
