@@ -66,6 +66,8 @@ import { I18nProvider } from '@object-ui/i18n';
 // Module scope, not `beforeAll` — the cold transform must not be billed to
 // `hookTimeout`. See object-ui/no-dynamic-import-in-test-hook (objectui#3010).
 import '../../../renderers';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@object-ui/react-runtime';
 
 const DEBOUNCE_MS = 1000;
 
