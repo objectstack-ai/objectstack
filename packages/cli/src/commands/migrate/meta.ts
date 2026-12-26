@@ -1717,7 +1717,7 @@ export default class MigrateMeta extends Command {
       // the author's objects declare, and a multi-package `preserve` stack
       // carries its objects in its package bodies, none at its top level, so
       // the advice was never listed for such an app. A stack with no
-      // `packages[]` comes back by identity.
+      // `packages[]` has nothing to fold.
       const dataMigrations = pendingDataMigrations(
         authoringRuleUnionStack(result.stack as Record<string, unknown>), result.fromMajor, result.toMajor);
 
