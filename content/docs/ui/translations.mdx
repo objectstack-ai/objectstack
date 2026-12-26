@@ -225,10 +225,15 @@ Four rules keep the declaration honest:
   metadata whose package has an `i18n` block. Without one, nobody said which
   language the labels are written in, so one `en` translation serves `en`
   requests and every other request reads the inline `label:`. Another package's
-  block does not count. A package that has a block is written in the language
-  that block names, whatever the rest of the deployment is written in: in a
-  `zh-CN` deployment, a package that declares `ja` and ships an `en` bundle
-  serves its `en` text to `zh-CN` requests and its inline Japanese to `ja` ones.
+  block does not count. The labels of a package that has a block are read as
+  written in the language that block names, whatever the rest of the deployment
+  is written in: in a `zh-CN` deployment whose declared fallback is `en`, a
+  package that declares `ja` and ships an `en` bundle serves its `en` text to
+  `zh-CN` requests and its inline Japanese to `ja` ones. That language counts
+  for the whole item: a field another package adds to the object or changes on
+  it, and a label a customization package overrides, are also compared with the
+  language of the package that owns the item, not with that of the package that
+  wrote them.
   A stack that ships several packages in one artifact has
   one block for all of them, unless a package carries its own. Metadata that
   belongs to no package, such as an object made in the environment itself, reads
@@ -245,9 +250,11 @@ and the Console fetches each fallback locale's `flows` group once, on the
 first flow-label read in that language. It first matches its own language against the locales that
 answer lists, as the server matches a request's locale, so a `zh-Hans` Console
 on a stack authored in `zh-CN` reads the authored Chinese and walks no chain, and a `zh-TW` one reads it instead of `en`. A flow
-whose package is written in another language than `sourceLocale` is named with
-that language in `flowSourceLocales`, and the Console compares its own language
-with that one. A flow label the active locale lacks then reads the fallback
+listed in `fallbackFlows` whose package is written in another language than
+`sourceLocale` is named with that language in `flowSourceLocales`, and the
+Console compares its own language with that one. A listed flow that is not named
+there is written in `sourceLocale`; the answer says nothing about the language
+of any other flow. A flow label the active locale lacks then reads the fallback
 locale's text before the authored one, as the server's own reads do; with no
 declared chain, or for a flow the same answer leaves out of `fallbackFlows` (its
 package declares no `i18n`), it reads the active locale, then the authored label.

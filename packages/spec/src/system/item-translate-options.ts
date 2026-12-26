@@ -10,7 +10,10 @@
  *   the authored language, or of the same language in another script or region,
  *   gets the authored text before another language's (#14882, #15711, #43803).
  *   The authored language is the one THIS package declares, whatever the
- *   deployment is written in (#44225).
+ *   deployment is written in (#44225). It is the language of the owner's own
+ *   strings: a field another package adds or patches, and a string a `.custom`
+ *   package overrides, are compared with the owner's language too, whatever
+ *   the package that wrote them declares.
  * - It declares none: the requested language, then the authored text. Nobody
  *   said which language that text is written in, so no other language's
  *   translation may stand in front of it. Another app's declaration, or the
@@ -123,7 +126,9 @@ export function deploymentTranslateOptions(
  * The `ResolveOptions` an item of `ownerPackageId` is translated with: the
  * rule in this module's header, ready for `translateMetadataDocument`,
  * `translateObject` and the per-attribute resolvers. `defaultLocale` is the
- * language the owning package declares, else the deployment's (#44225).
+ * language the owning package declares, else the deployment's (#44225). One
+ * item gets one answer: the text another package adds, patches or overrides in
+ * it is compared with the owner's language too, not with its writer's.
  *
  * ⛔ Not alone for an OBJECT's text: an administrator can rename an object, a
  * field or an option, and only the object's packaged base tells their text

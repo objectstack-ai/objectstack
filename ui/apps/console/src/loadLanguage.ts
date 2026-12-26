@@ -78,7 +78,7 @@ interface DeclaredChain {
   /** The flows that read the chain; absent when the server did not say (objectstack#43800). */
   fallbackFlows?: string[];
   sourceLocale?: string;
-  /** The flows whose package is written in another language than `sourceLocale`, with that language (objectstack#44225). */
+  /** The flows of `fallbackFlows` whose package is written in another language than `sourceLocale`, with that language (objectstack#44225). */
   flowSourceLocales?: Record<string, string>;
   /** `locales[].code`: what the server negotiates a request's tag against. */
   codes: string[];

@@ -5278,12 +5278,12 @@ export const GetLocalesRequestSchema = lazySchema(() => z.object({}));
  * `zh-CN`) walks only the chain's locales of that language: the authored text
  * is readable and comes before another language's translation (#43803).
  *
- * `flowSourceLocales` (#44225) names the authored language of the flows whose
- * package is written in another one than `sourceLocale`: one deployment holds
+ * `flowSourceLocales` (#44225) names the authored language of the flows of
+ * `fallbackFlows` whose package is written in another one than `sourceLocale`: one deployment holds
  * packages written in different languages, and the server's own readers compare
  * the request with the owning package's (`itemTranslateOptions`,
  * `@objectstack/spec/system`). For such a flow a client reads it in place of
- * `sourceLocale`.
+ * `sourceLocale`. It says nothing about a flow outside `fallbackFlows`.
  */
 export const GetLocalesResponseSchema = lazySchema(() => z.object({
   locales: z.array(z.object({
@@ -5304,7 +5304,8 @@ export const GetLocalesResponseSchema = lazySchema(() => z.object({
     'The locales the server consults, in order, after the requested one and before the authored text: the deployment\'s '
     + 'declared fallback (`i18n.fallbackLocale`, else `defaultLocale`). Absent when the i18n service reports none; the '
     + 'requested locale alone is then consulted. A request tag is negotiated against `locales[].code` first, and the chain '
-    + 'is not walked for a request that negotiates to `sourceLocale`\'s language (`zh-Hans` and `zh-CN` are one). A request '
+    + 'is not walked for a request that negotiates to the language the text is written in (`zh-Hans` and `zh-CN` are one): '
+    + 'the one the package that owns the item declares, which `sourceLocale` names unless the package declares another. A request '
     + 'for that language in another script or region (`zh-Hant`, `fr-CA`) walks only the chain\'s locales of the same language',
   ),
   fallbackFlows: z.array(z.string()).optional().describe(
@@ -5314,8 +5315,9 @@ export const GetLocalesResponseSchema = lazySchema(() => z.object({
   ),
   flowSourceLocales: z.record(z.string(), z.string()).optional().describe(
     'The language a flow\'s own text is written in, by flow name, for the flows of `fallbackFlows` whose package '
-    + 'declares another one than `sourceLocale`; it stands in place of `sourceLocale` for that flow. A flow not named here '
-    + 'is written in `sourceLocale`. Absent when there is none to name',
+    + 'declares another one than `sourceLocale`; it stands in place of `sourceLocale` for that flow. A flow of '
+    + '`fallbackFlows` not named here is written in `sourceLocale`; the answer says nothing about any other flow. Absent when '
+    + 'there is none to name',
   ),
 }));
 

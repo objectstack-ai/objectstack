@@ -90,9 +90,10 @@ export interface DeclaredFlowsFallback {
   defaultLocale?: string;
   /**
    * `GET /i18n/locales` `flowSourceLocales`: the authored language of each flow
-   * whose package is written in another one than {@link defaultLocale}, by
-   * flow name (objectstack#44225). A flow not named here is written in
-   * {@link defaultLocale}.
+   * of {@link flowNames} whose package is written in another one than
+   * {@link defaultLocale}, by flow name (objectstack#44225). A flow of
+   * {@link flowNames} not named here is written in {@link defaultLocale}; of
+   * any other flow the server says nothing.
    */
   flowSourceLocales?: Record<string, string>;
   /**
