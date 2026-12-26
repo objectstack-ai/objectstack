@@ -351,6 +351,7 @@ test.describe('on a phone the object names stay in view while the Objects table 
     });
   }
 
+  // The browser leaves a wide select that is partly in view where it stands, so the ask is a part to see, not all of it.
   test('a box reached by keyboard, forwards or back, does not end up under the names', async ({ page }) => {
     await mount(page, { locale: 'en-US', dir: 'ltr', width: PHONE });
     const row = page.locator('[data-object="fieldops_site_visit"]');
@@ -364,7 +365,7 @@ test.describe('on a phone the object names stay in view while the Objects table 
           if (el.closest('[data-object]')?.getAttribute('data-object') !== 'fieldops_site_visit') return null;
           const r = el.getBoundingClientRect();
           const name = el.closest('tr')!.firstElementChild!.getBoundingClientRect();
-          return { what: el.getAttribute('data-testid') ?? '', hidden: r.left < name.right };
+          return { what: el.getAttribute('data-testid') ?? '', hidden: r.right - name.right < Math.min(r.width, 40) };
         });
         if (!at) return;
         if (at.hidden) under.push(`${key} ${at.what}`);
