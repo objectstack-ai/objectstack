@@ -119,7 +119,7 @@ describe('drill-down helpers', () => {
       expect(computeDrillFilter({ filter }, { category: null } as any)).toEqual({
         stage: { $ne: null },
         owner: { $in: [null, 'x'] },
-        source: null,
+        source: undefined,
       });
     });
 
