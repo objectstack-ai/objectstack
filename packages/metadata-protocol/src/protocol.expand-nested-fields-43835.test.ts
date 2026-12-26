@@ -132,7 +132,7 @@ describe('[#43835] a nested expand projection is refused by name', () => {
     });
 
     it('a deeper level names its whole path, and a type-fixed target (user) is judged', async () => {
-        expect(verdict(await refusal({ account: { object: 'nf_account', expand: { manager: { object: '<target>', fields: ['avatar_url'] } } } })))
+        expect(verdict(await refusal({ account: { object: 'nf_account', expand: { manager: { object: 'sys_user', fields: ['avatar_url'] } } } })))
             .toMatchObject({ code: 'INVALID_FIELD', status: 400, param: 'expand.account.expand.manager.fields', object: 'sys_user', field: 'avatar_url' });
     });
 
@@ -146,7 +146,7 @@ describe('[#43835] a nested expand projection is refused by name', () => {
 describe('[#43835] what the nested projection still serves', () => {
     it('declared names and the platform columns reach the engine unchanged, at every level', async () => {
         const expand = {
-            account: { object: 'nf_account', fields: ['name', 'industry', 'id', 'created_at', 'updated_at'], expand: { manager: { object: '<target>', fields: ['name', 'image'] } } },
+            account: { object: 'nf_account', fields: ['name', 'industry', 'id', 'created_at', 'updated_at'], expand: { manager: { object: 'sys_user', fields: ['name', 'image'] } } },
             owner: { object: 'owner', fields: ['name', 'image'] },
         };
         expect(await handed(expand)).toEqual(expand);
