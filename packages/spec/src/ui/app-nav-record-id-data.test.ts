@@ -77,7 +77,7 @@ describe('the id `data` is refused for a context selector', () => {
   });
 
   it('is carried by the JSON Schema of the selector', () => {
-    const json = z.toJSONSchema(AppContextSelectorSchema, { io: 'input' }) as
+    const json = z.toJSONSchema(AppContextSelectorSchema, { io: 'input' }) as unknown as
       { properties: { id: { pattern?: string; allOf?: Array<{ pattern?: string }> } } };
     const { pattern, allOf = [] } = json.properties.id;
     const patterns = [pattern, ...allOf.map((s) => s.pattern)].filter((p): p is string => p !== undefined);
