@@ -6534,7 +6534,7 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
     type: 'record:related_list',
     properties: { objectName, relationshipField: 'account', columns: ['name', 'email'], ...more },
   });
-  const page = {
+  const pageWith = (closedList = list(DEAL)) => ({
     name: 'account_45359_page', type: 'record', object: ACCOUNT, kind: 'full', template: 'default', isDefault: true,
     regions: [{
       name: 'main', width: 'full',
@@ -6547,12 +6547,12 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
           type: 'page:tabs',
           properties: { items: [
             { value: 'notes', label: 'Notes', children: [] },
-            { value: 'deals', label: 'Deals', children: [list(DEAL)] },
+            { value: 'deals', label: 'Deals', children: [closedList] },
           ] },
         },
       ],
     }],
-  };
+  });
 
   function source({ pageRequest = true } = {}) {
     const row = (id: string, name: string): Row => ({ id, name, email: `${id}@example.com`, account: 'A-1' });
@@ -6564,6 +6564,7 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
       [LINE]: [row('l1', 'Anvil')],
     };
     const asked: string[] = [];
+    const down = new Set<string>();
     const answer = (object: string, top?: number, skip = 0) => {
       const rows = tables[object] ?? [];
       return { rows: rows.slice(skip, top === undefined ? undefined : skip + top).map((r) => ({ ...r })), total: rows.length };
@@ -6571,6 +6572,7 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
     const dataSource = {
       find: vi.fn(async (object: string, params?: { $top?: number; $skip?: number; $select?: string[] }) => {
         asked.push(object);
+        if (down.has(object)) throw Object.assign(new Error('Server error'), { status: 500 });
         const { rows, total } = answer(object, params?.$top, params?.$skip);
         const kept = params?.$select;
         return { data: kept ? rows.map((r) => Object.fromEntries(kept.map((k) => [k, r[k]]))) : rows, total };
@@ -6584,6 +6586,7 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
           return {
             record: { ...account },
             related: (request.related ?? []).map((r) => {
+              if (down.has(r.object)) return { object: r.object, error: { status: 500, code: 'INTERNAL', message: 'Server error' } };
               const { rows, total } = answer(r.object, r.top);
               return { object: r.object, records: rows, total };
             }),
@@ -6591,11 +6594,11 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
         }),
       } : {}),
     };
-    return { dataSource, tables, account, asked, row };
+    return { dataSource, tables, account, asked, down, row };
   }
   type Source = ReturnType<typeof source>;
 
-  async function open(s: Source) {
+  async function mount(s: Source, page = pageWith()) {
     const metadata = {
       objects, pages: [page], loading: false, error: null,
       refresh: async () => {}, invalidate: () => {},
@@ -6618,6 +6621,9 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
         </MetadataCtx.Provider>
       </I18nProvider>,
     );
+  }
+  async function open(s: Source, page?: ReturnType<typeof pageWith>) {
+    await mount(s, page);
     await screen.findByText('Ada', undefined, { timeout: 5000 });
     await screen.findByText('Kick-off');
     await waitFor(() => expect(lineNames()).toEqual(['Anvil']));
@@ -6723,6 +6729,40 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
     await turnOver();
     expect(await screen.findByText('Grace')).toBeInTheDocument();
     expect(await screen.findByText('Review done')).toBeInTheDocument();
+  });
+
+  it('the badge of a closed list the page request cannot name is counted again, and no other list is (objectstack#45464)', async () => {
+    const s = source();
+    await open(s, pageWith(list(DEAL, { filter: [{ field: 'owner', operator: 'equals', value: '{current_user_id}' }] })));
+    s.tables[DEAL].push(s.row('d2', 'Expansion'));
+    await turnOver();
+    await waitFor(() => expect(dealBadge()).toBe('Deals2'));
+    expect(s.asked.slice().sort()).toEqual([DEAL, LINE, 'page'].sort());
+    s.asked.length = 0;
+    await quietTurnOver();
+    expect(dealBadge()).toBe('Deals2');
+    expect(s.asked.slice().sort()).toEqual([DEAL, LINE, 'page'].sort());
+  });
+
+  it.each([
+    ['a related list', CONTACT, () => screen.findByText('Ada')],
+    ['a reference rail', VISIT, () => screen.findByText('Kick-off')],
+    ['a line grid', LINE, () => waitFor(() => expect(lineNames()).toEqual(['Anvil']))],
+  ])('%s that failed to load is tried again, and the other parts are not (objectstack#45464)', async (_, object, shown) => {
+    const s = source();
+    s.down.add(object);
+    await mount(s);
+    await waitFor(() => expect(s.asked).toContain(object === LINE ? LINE : 'page'));
+    if (object !== CONTACT) await screen.findByText('Ada', undefined, { timeout: 5000 });
+    if (object !== VISIT) await screen.findByText('Kick-off', undefined, { timeout: 5000 });
+    await quietTurnOver();
+    await expect(shown()).rejects.toThrow();
+    s.down.clear();
+    s.asked.length = 0;
+    await turnOver();
+    await shown();
+    // The record is read with a list that differs (objectui#12244), and the line grid asks for itself.
+    expect(s.asked.filter((name) => ![object, 'page', LINE, ACCOUNT].includes(name))).toEqual([]);
   });
 
   it('keeps what it shows when the request fails', async () => {

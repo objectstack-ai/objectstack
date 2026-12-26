@@ -204,6 +204,38 @@ The discovery query runs as a system operation (RLS-bypassing — a background
 sweep sees all rows), is capped at `maxRecords` per tick (logged when it
 clamps), and isolates per-record failures so one bad row never aborts the sweep.
 A sweep in which a record failed is a failed job run whose error says how many
-records failed and why the first one did. A `replay()` does not try a failed
-record again: each record is tried once in a window, so the replay skips it and
-is recorded as a success.
+records failed and why the first one did.
+
+Each record is run once in a window, and the claim that keeps it so records how
+the run ended. What happens to a record that already has a claim:
+
+| The record's run in this window | Later sweep, or `trigger()` | `replay()` | `replay()` with `force` |
+|:---|:---|:---|:---|
+| succeeded (a paused run counts) | skipped | skipped | skipped |
+| failed | skipped, and named | **runs again** | runs again |
+| no result on record | skipped, and named | skipped, and named | **runs again** |
+
+"Skipped, and named" is a `degraded` job run whose error names the records, up
+to five of them. It leaves the job's count of failures in a row as it was. A
+replay that found nothing to run is `degraded` too, and says so.
+
+- A claim has no result while its run is still going, when the process stopped
+  during the run, when the database did not take the result, or when it was
+  written by a version that recorded no results for these flows. Its record may be running on another server or have been
+  handled already. Look first, and use `force` only while no sweep of the job is
+  running: it runs the record once more.
+- `replay()` needs a job service that announces it to the trigger
+  (`setReplayGuard`), as `DbJobAdapter` does. With any other, a replay is a plain
+  sweep.
+- A replay sweeps the window of the moment you call it. It reaches today's
+  failed records today, not yesterday's. An `offsetDays` record that failed
+  yesterday is no longer in a window; handle it yourself.
+- Two processes that replay one job at the same moment can both run a failed
+  record.
+- When the database does not take the result of a repaired record, the record
+  still counts as failed, and a further replay runs it again. The job run is then
+  `degraded` and names it. After a first run the record has no result instead,
+  and only `force` runs it again.
+- The claims are rows of `sys_flow_dispatch`, kept for 30 days: the row's id
+  names the flow, the day and the record. The flow's own run history keeps its
+  newest 100 runs, which a large sweep can fill in one go.

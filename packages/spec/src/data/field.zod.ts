@@ -1595,13 +1595,15 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
  *     form's lines, a record page's body table in its edit state,
  *     `record:line_items`), in the cell of a lookup field of the child object
  *     — the record being edited is the LINE, the cells not saved yet
- *     included. A hop reads the STORED row, so a saved line does not see a
- *     change of its parent that is not saved yet. A line started with Add
- *     holds its cells and, in the entry form and the record page's table, the
- *     child object's static defaults; it does not hold its parent until it is
- *     saved, so a path through that relationship is empty there. A copy of a
- *     line holds what its source held, the parent included, except in a
- *     column the user may not edit;
+ *     included. A path through the line's relationship to its parent reads
+ *     the parent as the user has it, changes not saved yet included, on a
+ *     saved line and on one started with Add (#45389); any other hop reads
+ *     the STORED row. A `record:line_items` whose parent is not the page's
+ *     record does not hold that parent: a saved line reads it as stored, and
+ *     a line started with Add leaves the entry out. A line started with Add
+ *     holds its cells and the child object's static defaults. A copy of a
+ *     line holds what its source held, except in a column the user may not
+ *     edit;
  *   - an action's parameter dialog opened on one record — from a record
  *     page's header or from a list row — where a param's own `lookupFilters`
  *     (`ActionParamSchema.lookupFilters`) read the row the dialog was opened
@@ -2832,11 +2834,12 @@ export const FieldSchema = lazySchema(() => {
     + 'hop). In a record form, whatever its layout, the picker sends that value in its place and re-queries whenever a '
     + 'referenced field changes. A line grid that edits child records in place (a master-detail entry form\'s lines, a '
     + 'record page\'s body table in its edit state, `record:line_items`) does the same in a lookup cell: '
-    + 'the record it reads is the line being edited, unsaved cell values included. A hop reads the stored row, so a '
-    + 'saved line does not see a change of its parent that is not saved yet. A line started with Add holds its cells '
-    + 'and, in the entry form and the record page\'s table, the child object\'s static defaults; it does not hold its '
-    + 'parent until it is saved, so a path through that relationship is empty there. A copy of a line holds what its '
-    + 'source held, the parent included, except in a column the user may not edit. Every other picker host leaves every '
+    + 'the record it reads is the line being edited, unsaved cell values included. A path through the line\'s '
+    + 'relationship to its parent reads the parent as the user has it, unsaved changes included, on a saved line and on '
+    + 'one started with Add; any other hop reads the stored row. A `record:line_items` whose parent is not the page\'s '
+    + 'record reads that parent as stored on a saved line, and leaves the entry out on one started with Add. A line '
+    + 'started with Add holds its cells and the child object\'s static defaults. A copy of a line holds what its '
+    + 'source held, except in a column the user may not edit. Every other picker host leaves every '
     + '{ $record } entry out: inline edit on a record page, a record page\'s header or related list, an action\'s parameter dialog (which resolves only a param\'s own '
     + '`lookupFilters`, never the ones it borrows from this field), and a picker with no single record being edited (a '
     + 'bulk action over selected rows). The referenced fields '

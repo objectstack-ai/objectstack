@@ -190,8 +190,8 @@ export class DispatchModule {
             } catch (err) {
                 this.logger().warn(
                     `[automation] flow-dispatch settle '${key}' → '${outcome}' failed against the persisted ledger — ` +
-                        `the claim stays UNSETTLED, which reads as 'not delivered': a later replay of this window is ` +
-                        `allowed through rather than refused. The store failure is in this record's meta.`,
+                        `the claim keeps the outcome it had, or stays UNSETTLED. Unless it already read 'succeeded', a later ` +
+                        `replay may run this window again. The store failure is in this record's meta.`,
                     describeThrownForLog(err),
                 );
             }
@@ -243,6 +243,29 @@ export class DispatchModule {
             outcome: rec.outcome,
             settledAt: null,
         };
+    }
+
+    /** `AutomationEngine#readDispatches`; the method's docblock there is its contract. */
+    async readDispatches(keys: readonly string[]): Promise<FlowDispatchClaim[] | null> {
+        const store = this.flowDispatchStore;
+        // Without `settle` its claims hold no outcome, and without a read nobody can ask.
+        if (store && !(store.settle && (store.readMany || store.read))) return null;
+        try {
+            if (store?.readMany) return await store.readMany(keys);
+            const claims: FlowDispatchClaim[] = [];
+            for (const key of keys) {
+                const claim = store?.read ? await store.read(key) : await this.readDispatch(key);
+                if (claim) claims.push(claim);
+            }
+            return claims;
+        } catch (err) {
+            this.logger().warn(
+                `[automation] reading ${keys.length} flow-dispatch claim(s) failed against the persisted ledger — ` +
+                    `answering that they cannot be read. The store failure is in this record's meta.`,
+                describeThrownForLog(err),
+            );
+            return null;
+        }
     }
 
     /** `AutomationEngine#missedRunLimit`; the method's docblock there is its contract. */

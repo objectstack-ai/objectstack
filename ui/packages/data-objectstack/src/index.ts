@@ -6367,12 +6367,16 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * stamps the client's locale the same way. Both requests then carry the same
    * locale.
    */
-  async downloadImportTemplate(resource: string, options?: { fields?: readonly string[] }): Promise<Blob> {
+  async downloadImportTemplate(resource: string, options?: { fields?: readonly string[]; mappingName?: string }): Promise<Blob> {
     const locale = this.client.getLocale();
     const fields = options?.fields ?? [];
     return this.fetchExportBlob(
       resource,
-      new URLSearchParams({ template: 'true', ...(fields.length > 0 ? { fields: fields.join(',') } : {}) }),
+      new URLSearchParams({
+        template: 'true',
+        ...(fields.length > 0 ? { fields: fields.join(',') } : {}),
+        ...(options?.mappingName ? { mappingName: options.mappingName } : {}),
+      }),
       locale ? { 'Accept-Language': locale } : undefined,
     );
   }

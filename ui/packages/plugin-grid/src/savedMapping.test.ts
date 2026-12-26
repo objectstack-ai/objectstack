@@ -23,7 +23,10 @@ const M: SavedMapping = {
 describe('asSavedMapping', () => {
   it('accepts a well-formed mapping and rejects junk', () => {
     expect(asSavedMapping(M)).toBe(M);
-    expect(asSavedMapping({ ...M, children: [{ targetObject: 'line' }] })).toBeNull(); // it brings lines (objectstack#44963)
+    const lines = { ...M, children: [{ targetObject: 'line', fieldMapping: [] }] }; // it brings lines (objectstack#44963)
+    expect(asSavedMapping(lines)).toBe(lines);
+    expect(asSavedMapping({ ...M, children: [{ targetObject: 'line' }] })).toBeNull();
+    expect(asSavedMapping({ ...M, children: [] })).toBeNull();
     expect(asSavedMapping({ name: 'x' })).toBeNull();
     expect(asSavedMapping({ name: 'x', targetObject: 'o' })).toBeNull(); // no fieldMapping
     expect(asSavedMapping(null)).toBeNull();

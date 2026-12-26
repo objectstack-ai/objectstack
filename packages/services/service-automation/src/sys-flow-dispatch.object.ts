@@ -54,12 +54,15 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * The predicate is `isSettleAllowed` in `flow-dispatch-store.ts`, and refusing
  * is a no-op rather than a throw — it is the invariant working, not an error.
  *
- * A row left at `outcome: null` is a dispatch whose process died mid-flight, or
- * a claim written before #14501, or a `time-relative:` claim (which is never
- * settled at all — only `schedule:` keys have an outcome). All of them read as
- * **not delivered** — the `replay()` contract's "failed" row — because "we
- * claimed it and never saw it finish" is exactly the case an operator replay
- * exists to repair.
+ * A row at `outcome: null` is a dispatch still running, or whose process died, or
+ * a claim written before its trigger settled claims (`schedule:` keys since
+ * #14501, `time-relative:` keys since #45602). The two triggers read it
+ * differently. For a `schedule:` key it is **not delivered** — the `replay()`
+ * contract's "failed" row — because "we claimed it and never saw it finish" is
+ * exactly the case an operator replay exists to repair. For a `time-relative:`
+ * key it is **not known**: every such row a ledger held before #45602 is null,
+ * the delivered ones included, so a plain replay leaves the record alone and
+ * says so, and `force` runs it.
  *
  * Writers: the automation engine's {@link FlowDispatchStore} — `claim()`
  * (check-and-record) and `settle()` (outcome only) — under a system context.
@@ -110,19 +113,15 @@ export const SysFlowDispatch = ObjectSchema.create({
       group: 'State',
     }),
 
-    // [#14501] The claim's outcome, and only for a `schedule:` key. OPTIONAL,
-    // and its absence is meaningful three ways: the mid-flight state between
-    // `claim()` and `settle()`, every row a ledger predating the outcome
-    // columns already holds, and every `time-relative:` row — that trigger
-    // dedups per (flow, record, window) and never settles, so half this table
-    // stays null by design. All three read as "not delivered", the safe
-    // direction: a replay re-runs rather than refusing on a claim nobody
-    // settled.
+    // [#14501, #45602] The claim's outcome. OPTIONAL, and its absence is
+    // meaningful two ways: the mid-flight state between `claim()` and
+    // `settle()`, and every row written before its trigger settled claims. What
+    // a replay does with an absent outcome is in the docblock above.
     outcome: Field.select(['succeeded', { label: 'failed', value: 'failed', color: 'red' }], {
       label: 'Outcome',
       required: false,
       description:
-        'For a scheduled-flow (schedule:) claim, what the dispatch turned into: succeeded (delivered — an unforced replay of this window is refused) or failed (the flow threw; a replay re-runs it). Succeeded is absorbing: a later failed run never overwrites it. Null means not delivered — claimed and never settled, written before this column existed, or a time-relative claim, which never settles.',
+        'What the dispatch turned into: succeeded (done, and a plain replay does not do it again) or failed (the run failed; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has rows of its own for each record. Empty means that no result is recorded: the run is still going, it was cut off, its result could not be written, or an older version wrote the row. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.',
       group: 'State',
     }),
 

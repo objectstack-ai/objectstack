@@ -2606,6 +2606,11 @@ export function installAuditWriters(
     // dispatch ladder here (`asScalarId` is unexported for exactly this
     // reason — #4434 / #4550, restated in the #6656 ruling).
     const stored = storedHookRow(ctx);
+    // [ADR-0057 §3.3] The platform's own clean-up of a record whose declared
+    // time is over writes neither row, whoever declared the object: recorded,
+    // the clean-up would refill the tables it drains. Every other delete is
+    // recorded, a system one and what the clean-up cascades to included.
+    if (stored.expired) return;
     const after: any = stored.result;
     const before: any = stored.previous ?? null;
 

@@ -1800,18 +1800,14 @@ export const ObjectChart = (props: ObjectChartProps) => {
           categoryLabel: rawCategory === null ? '' : labelCategory,
           scope: 'cell',
         };
-        const openWith = (categoryCondition: Record<string, unknown> | undefined) => {
-          setResolvedDrillFilter(categoryCondition
-            && computeDrillFilter(drillDown, event, { groupByField: drillField, categoryCondition }));
-          setDrillEvent(event);
-        };
-        if (!datasetChart && drillGroup?.granularity) {
-          dateGroupCondition(rawCategory, drillGroup, drillObject, dataSource).then(openWith);
-          return;
-        }
         // The empty text is a stored value of its own here, another group than
         // the records without a value.
-        openWith(!datasetChart && rawCategory === '' ? { $eq: '' } : undefined);
+        const categoryCondition = datasetChart ? undefined
+          : drillGroup?.granularity ? dateGroupCondition(rawCategory, drillGroup)
+          : rawCategory === '' ? { $eq: '' } : undefined;
+        setResolvedDrillFilter(categoryCondition
+          && computeDrillFilter(drillDown, event, { groupByField: drillField, categoryCondition }));
+        setDrillEvent(event);
       }
     : undefined;
   // Host-owned click (dataset drill-through) wins over the widget's own object-drill.

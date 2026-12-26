@@ -7063,6 +7063,34 @@ export function resolveFlowApprovalStepLabel(
 }
 
 /**
+ * Resolve an approver group's name against
+ * `flows.<flow_name>.approvals.<node_id>.groups.<group>` — the group being the
+ * free text an approver's `group` carries — falling back to `literal`, and to
+ * `undefined` when none is given: the order, the locale chain and the
+ * document-free address of {@link resolveFlowApprovalStepLabel}.
+ */
+export function resolveFlowApprovalGroupLabel(
+  bundle: TranslationBundle | undefined,
+  flowName: string,
+  nodeId: string,
+  group: string,
+  literal?: string,
+  opts?: ResolveOptions,
+): string | undefined {
+  if (!bundle || !flowName || !nodeId || !group) return literal;
+  for (const code of localeChain(opts)) {
+    const steps = pickData(bundle, code)?.flows?.[flowName]?.approvals;
+    // Own keys only, for the reason the step label's reader states.
+    if (!steps || !Object.prototype.hasOwnProperty.call(steps, nodeId)) continue;
+    const groups = (steps as Record<string, { groups?: Record<string, unknown> } | undefined>)[nodeId]?.groups;
+    if (!groups || !Object.prototype.hasOwnProperty.call(groups, group)) continue;
+    const candidate = groups[group];
+    if (typeof candidate === 'string' && candidate.length > 0) return candidate;
+  }
+  return literal;
+}
+
+/**
  * Apply the active locale to a flow metadata document (#7646's recommendation
  * B, the resolver half #11287): translates the flow's own `label` against
  * `flows.<name>.label`, its terminal toasts against
