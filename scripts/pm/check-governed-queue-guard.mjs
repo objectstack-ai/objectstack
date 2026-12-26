@@ -714,9 +714,9 @@
  *
  * Measured 2026-12-26 on this repository before it was relied on: the activity route holds the release branch's whole
  * life, force pushes and deletions included, and every push on it is `github-actions[bot]`'s. Every Version Packages
- * pull request that merged carries one commit, whose sha is the `after` of a push by that account. Since June 2026 the
- * route has named each such push `force_push` or `branch_creation`; before that, some rewrites read `push`, which this
- * gate does not take for a rewrite.
+ * pull request that merged carries one commit, whose sha is the `after` of a push by that account. Since 3 June 2026
+ * the route has named each such push `force_push` or `branch_creation`; before that, some rewrites read `push`, which
+ * this gate does not take for a rewrite.
  *
  * ## Exit codes — the refusal is impossible to read as clean
  *
