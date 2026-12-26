@@ -130,6 +130,8 @@ export async function rowReadBesideDisabled(
     const registered: readonly string[] = isAction ? registry.packageScopedHoldersOf(type, name, null) ?? [] : [];
     const packageIds = [...new Set([...holders.enabled, ...registered.filter((id) => !holders.pairs.includes(id))])].sort();
     if (packageIds.length === 0) return undefined;
+    // An action two or more enabled packages hold is refused, whatever draft is stored.
+    if (isAction && packageIds.length > 1) return { packageIds };
     // [#43184] A draft is read at the address the draft doors take.
     const drafted = draft ? await draftBesideHidden(host, type, name, member) : undefined;
     if (drafted !== undefined) return drafted.packageId === null ? undefined : { packageIds: [drafted.packageId] };
@@ -142,7 +144,6 @@ export async function rowReadBesideDisabled(
         }
         return { packageIds };
     }
-    if (isAction) return { packageIds };
     return { packageIds, first: firstStoredOf(host, type, name, rows, holders.enabled) };
 }
 

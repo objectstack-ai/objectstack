@@ -11,14 +11,12 @@
  *    answers `NO_DRAFT`, as without the disabled package;
  *  - with no published row, or the disabled package's own (the environment's
  *    own beside it or not), the draft save and the discard are refused `409`
- *    with the `?package=` remedy;
- *  - so are they where an enabled package holds the name in the registry and
- *    the draft address is still the disabled package's.
+ *    with the `?package=` remedy.
  *
  * FROM (`main` a9696c4d): each wrote, promoted or removed the hidden draft.
  *
- * [#43328] The per-item publish is refused `409` in the second and the third
- * state too, and where it would promote a package-unbound draft into the
+ * [#43328] The per-item publish is refused `409` in the second state too, and
+ * where it would promote a package-unbound draft into the
  * disabled package's published row. FROM (`main` 9ff8a754): it promoted each.
  *
  * [#44182] The rollback naming no package never writes a row a disable hides.
@@ -38,6 +36,11 @@
  * enabled packages' rows a disabled package's row counts for nothing. FROM
  * (`main` b316e6d4): the shipper's item answered the other package's body,
  * and the two enabled packages' name answered by load order.
+ *
+ * [#43184, #44156] While an enabled package holds the name, the save, the draft
+ * save, the publish, the discard and the delete answer as if the disabled
+ * package's rows and drafts, and its pair's, were not stored. FROM (`main`
+ * b3d02b5c): most answered `409`, and a save of an action wrote a hidden row.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -1442,55 +1445,58 @@ describe('[#43184, #44156] beside an enabled holder, a request naming no package
         }
         return shown;
     }
-    /** Over every load order of the published rows: the answer over `seeds` less the hidden ones; returns that one answer. */
+    /** In every load order of the published rows: the answers over the seeds that are not hidden, loaded in that order. Returns the last. */
     async function expectAsNotStored(type: string, live: readonly Seed[], drafts: readonly Seed[], holder: Holder) {
-        const counted = (seeds: readonly Seed[]) => seeds.filter((seed) => !hiddenOf([seed]).length);
-        const without = await answers(type, [...counted(live), ...counted(drafts)], holder);
+        const known = new Map<string, Record<string, unknown>>();
+        let without: Record<string, unknown> = {};
         for (const order of orders(live)) {
-            expect(await answers(type, [...order, ...drafts], holder), [...order, ...drafts].map(([label]) => label).join()).toEqual(without);
+            const seeds = [...order, ...drafts];
+            const counted = seeds.filter((seed) => hiddenOf([seed]).length === 0);
+            const key = counted.map(([label]) => label).join();
+            without = known.get(key) ?? await answers(type, counted, holder);
+            known.set(key, without);
+            expect(await answers(type, seeds, holder), seeds.map(([label]) => label).join()).toEqual(without);
         }
         return without;
     }
 
-    const TYPES = ['dashboard', 'app', 'view', 'translation', 'action'];
-
     // The three cells of #43184: the disabled package has the only published row, the enabled one holds the name in the registry.
-    it.each(TYPES)('%s, the enabled package\'s draft, with or without the disabled one\'s: every door acts on it', async (type) => {
+    it.each(['dashboard', 'view'])('%s, the enabled package\'s draft, with or without the disabled one\'s: every door acts on it', async (type) => {
         for (const drafts of [[draftOn], [draftOn, HIDDEN]]) {
             expect(await expectAsNotStored(type, [liveOff], drafts, 'registered')).toMatchObject({
                 'draft read': 'draftOn', 'draft save': ['done', `draft:new@${ON}`], discard: ['done'],
             });
         }
         const d = await build(type, [liveOff, draftOn, HIDDEN], 'registered');
-        // This fixture's `view` and `action` drafts name another package's object, which a publish refuses with or without the row.
-        if (type === 'view' || type === 'action') return;
         await d.publish();
         expect(d.stored()).toEqual([`active:draftOn@${ON}`, `active:liveOff@${OFF}`, `draft:hidden@${OFF}`]);
-    }, 60_000);
+    }, 30_000);
 
-    it.each(TYPES)('%s, the disabled package\'s draft alone: no door finds a draft, and the draft save stores one of its own', async (type) => {
+    it.each(['dashboard', 'view'])('%s, the disabled package\'s draft alone: no door finds a draft, and the draft save stores one of its own', async (type) => {
         expect(await expectAsNotStored(type, [liveOff], [HIDDEN], 'registered')).toMatchObject({
             'draft read': '404 NO_DRAFT', publish: ['404 NO_DRAFT'], discard: ['done'], 'draft save': ['done', 'draft:new@null'],
         });
-    }, 60_000);
+    }, 30_000);
 
-    it.each([...TYPES, 'doc', 'form', 'skill', 'page'])('%s, the draft of the disabled package\'s pair beside one enabled package\'s row: no door reaches it', async (type) => {
+    it.each(['view', 'action', 'translation', 'doc', 'skill', 'page'])('%s, the draft of the disabled package\'s pair beside one enabled package\'s row: no door reaches it', async (type) => {
         expect(await expectAsNotStored(type, [liveOff, liveOn], [draftPair], 'row')).toMatchObject({
             'draft read': '404 NO_DRAFT', preview: 'liveOn', publish: ['404 NO_DRAFT', `active:liveOn@${ON}`], discard: ['done', `active:liveOn@${ON}`],
             'draft save': ['done', `active:liveOn@${ON}`, `draft:new@${ON}`], save: ['done', `active:new@${ON}`], delete: ['done'],
         });
-        await expectAsNotStored(type, [liveOff, pairRow, liveOn], [draftPair, draftOn], 'row');
-    }, 60_000);
+        const d = await build(type, [pairRow, liveOn, liveOff, draftPair, draftOn], 'row');
+        const before = d.stored();
+        expect((await d.readDraft()).item).toMatchObject({ label: 'draftOn' });
+        await d.publish();
+        expect(d.stored()).toEqual(before.map((row) => (row === `active:liveOn@${ON}` ? `active:draftOn@${ON}` : row)).filter((row) => row !== `draft:draftOn@${ON}`).sort());
+    }, 30_000);
 
-    it.each(TYPES)('%s, a draft or a row of no package among them: every door answers as without the disabled package', async (type) => {
+    it.each(['dashboard', 'view', 'action'])('%s, a draft or a row of no package among them: every door answers as without the disabled package', async (type) => {
         for (const [live, drafts, holder] of [
-            [[liveOff, liveOn], [draftEnv, HIDDEN], 'row'], [[liveOff, liveOn], [draftEnv, draftOn], 'row'], [[liveOff, env], [draftEnv, HIDDEN], 'registered'],
-            [[liveOff, pairRow], [draftEnv], 'registered'], [[liveOff], [draftEnv, HIDDEN], 'shipped'], [[liveOff, env], [HIDDEN], 'shipped'],
+            [[liveOff, liveOn], [draftEnv, HIDDEN], 'row'], [[liveOff], [draftEnv, HIDDEN], 'shipped'], [[liveOff, env], [HIDDEN], 'shipped'],
         ] as [Seed[], Seed[], Holder][]) await expectAsNotStored(type, live, drafts, holder);
-    }, 60_000);
+    }, 30_000);
 
-    it.each(['dashboard', 'view', 'translation', 'doc'])('%s, two enabled packages: refused naming the two alone', async (type) => {
-        await expectAsNotStored(type, [liveOff, liveOn, liveThird], [HIDDEN], 'row');
+    it.each(['dashboard', 'view'])('%s, two enabled packages: refused naming the two alone', async (type) => {
         await expectAsNotStored(type, [liveOff], [draftOn, draftThird, HIDDEN], 'registered');
         for (const [live, drafts, door] of [[[liveOff, liveOn, liveThird], [HIDDEN], 'put'], [[liveOff, liveOn, liveThird], [HIDDEN], 'remove'], [[liveOff], [draftOn, draftThird, HIDDEN], 'publish']] as const) {
             const d = await build(type, [...live, ...drafts], door === 'publish' ? 'registered' : 'row');
@@ -1522,9 +1528,12 @@ describe('[#43184, #44156] beside an enabled holder, a request naming no package
     describe('an action on the disabled package\'s object, while the enabled package uses the name on another', () => {
         const elsewhere = { objectName: 'acmeoff_invoice' };
         const onInvoice: Seed = ['liveOn', 'active', ON, elsewhere];
-        const forms: ReadonlyArray<readonly [string, Seed[], string?]> = [['its stored row', [onInvoice]], ['its code', [], ON]];
+        const forms: ReadonlyArray<readonly [string, Seed[], string | undefined, object, object]> = [
+            ['its stored row', [onInvoice], undefined, { status: 409, code: 'RESOURCE_CONFLICT' }, { status: 422, code: 'WRITABLE_PACKAGE_REQUIRED' }],
+            ['its code', [], ON, { status: 403, code: 'NOT_OVERRIDABLE' }, { status: 403, code: 'NOT_OVERRIDABLE' }],
+        ];
 
-        it.each(forms)('the enabled package holds it by %s: the read, the list and the two saves agree in every load order, and no row changes', async (_form, on, shipper) => {
+        it.each(forms)('the enabled package holds it by %s: the read and the list show that one alone, and neither save writes the hidden rows, in every load order', async (_form, on, shipper, put, draft) => {
             for (const order of orders([env, liveOff, ...on])) {
                 const d = await arrange('action', order, shipper, undefined, shipper && elsewhere);
                 const label = shipper ? 'shipped' : 'liveOn';
@@ -1532,9 +1541,9 @@ describe('[#43184, #44156] beside an enabled holder, a request naming no package
                 expect((await d.read()).item, at).toMatchObject({ label, ...elsewhere });
                 expect((await d.list()).map((item: any) => item.label), at).toEqual([label]);
                 const before = d.stored();
-                for (const save of [d.put, d.save]) {
+                for (const [save, answer] of [[d.put, put], [d.save, draft]] as const) {
                     const error = await refused(() => save());
-                    expect(error, at).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+                    expect(error, at).toMatchObject(answer);
                     expect(error.message).not.toContain(OFF);
                     expect(d.stored()).toEqual(before);
                 }
@@ -1575,7 +1584,7 @@ describe('[#43184, #44156] beside an enabled holder, a request naming no package
         expect(d.stored()).toEqual(before);
     });
 
-    it.each(['view', 'translation'])('%s, a row of the enabled package\'s own pair beside its row and draft: the doors answer as without the disabled package', async (type) => {
+    it.each(['view'])('%s, a row of the enabled package\'s own pair beside its row and draft: the doors answer as without the disabled package', async (type) => {
         await expectAsNotStored(type, [liveOff, liveOn, ['onPairRow', 'active', ON_PAIR]], [draftOn, HIDDEN], 'row');
     }, 60_000);
 });

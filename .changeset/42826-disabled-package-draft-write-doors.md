@@ -11,7 +11,7 @@ Metadata-protocol: none
 
 **BREAKING** narrowing of the draft save, the draft discard and the per-item publish, for a request that names no package. No switch restores the old behaviour.
 
-The draft reads withhold a disabled package's draft, but these writes still reached it: the save overwrote it, the discard removed it and the publish made it live in the disabled package. Where a disabled package holds the name's only draft:
+The draft reads withhold a disabled package's draft, but these writes still reached it: the save overwrote it, the discard removed it and the publish made it live in the disabled package. Where a disabled package holds the name's only draft and no enabled package holds the name:
 
 - **Beside the environment's own published item** (a row of no package), every type:
   - the draft save (`mode: 'draft'`) writes the environment's own draft and leaves the package's as it was;
@@ -24,9 +24,7 @@ The draft reads withhold a disabled package's draft, but these writes still reac
   Types read by package (`app`, `page`, `dashboard` and others) already refused both.
 - **With the environment's own published row beside the disabled package's own**, every type, those read by package included (`skill`, `permission`, `email_template`, `webhook` and others): the draft save and the discard are refused `409 RESOURCE_CONFLICT`, the save also where the package has no draft yet. The reads serve the environment's item there, but no write naming no package can draft it until the package is enabled; before, that save wrote the package's hidden draft instead.
 - **With a draft of no package beside the disabled package's own published row**, for a type not read by package: the draft save is refused `409 RESOURCE_CONFLICT`, where it moved that draft into the disabled package. The draft read still serves the draft and the discard still removes it.
-- **Where an enabled package holds the name with no stored row**:
-  - the discard is refused `409 RESOURCE_CONFLICT` for `position` and `form` shipped in code;
-  - the draft save is refused `409 RESOURCE_CONFLICT` for the types read by package whose save was accepted there (`dashboard`, `report`, `email_template`), where the item is not a managed package's. A managed package's item was already refused `403 NOT_OVERRIDABLE`.
+- **Where an enabled package holds the name too**, by a published row or by what it ships, none of these refusals applies: the changeset `43184-disabled-rows-not-stored` says what each request answers.
 
 "Every type" above leaves out `package` items: a disable hides none of them from the reads, so their drafts are written, discarded and published as before.
 

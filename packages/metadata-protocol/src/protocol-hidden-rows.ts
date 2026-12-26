@@ -129,6 +129,7 @@ export function hiddenRowsOf<R extends StoredRow>(engine: unknown, at: NameRows<
     const rows = rowHoldersOf(engine, type, at.name, at.published);
     const registered: readonly string[] = registry.packageScopedHoldersOf(type, at.name, null, { includeDisabledPackages: true }) ?? [];
     const disabled = [...new Set([...registered.filter(off), ...rows.disabled])];
+    if (disabled.length === 0 && !at.draftPackages.some(off)) return undefined;
     const installed = installedManifestsOfEngine(engine);
     const pairsOfAny = (ids: readonly string[]): Set<string> => new Set(ids.flatMap((id) => pairsOf(id, installed)));
     const disabledPairs = pairsOfAny(disabled);
