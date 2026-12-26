@@ -900,7 +900,7 @@ describe('ActionRunner', () => {
         errorMessage: 'Custom error',
       });
 
-      expect(toastHandler).toHaveBeenCalledWith('Custom error', { type: 'error', duration: undefined });
+      expect(toastHandler).toHaveBeenCalledWith('Custom error', { type: 'error', duration: Infinity });
     });
 
     it('coerces a non-string result.error to its message before toasting (React #31 guard)', async () => {
@@ -918,7 +918,7 @@ describe('ActionRunner', () => {
 
       expect(toastHandler).toHaveBeenCalledWith(
         'Provide either password or generatePassword, not both',
-        { type: 'error', duration: undefined },
+        { type: 'error', duration: Infinity },
       );
     });
 
@@ -932,7 +932,7 @@ describe('ActionRunner', () => {
 
       await runner.execute({ type: 'leaky' });
 
-      expect(toastHandler).toHaveBeenCalledWith('Action failed', { type: 'error', duration: undefined });
+      expect(toastHandler).toHaveBeenCalledWith('Action failed', { type: 'error', duration: Infinity });
     });
 
     it('should suppress toast when showOnSuccess is false', async () => {

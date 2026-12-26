@@ -1,0 +1,45 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * The refusals on screen that wait for the person to close them
+ * (objectstack#46050), each by the run it answered: one action on one record.
+ *
+ * A refused action's toast stays until it is closed, so it needs a second end:
+ * the next run of the same action on the same record. Without one, each press
+ * stacks another refusal, and the success that follows stands beside
+ * "refused". Only that action's own refusal goes; a sibling's in a parallel
+ * chain, or one of another record, is still unread and stays.
+ *
+ * Module state, not the runner's: a host builds a new runner whenever the
+ * page's context changes, and the toast outlives it.
+ */
+const standing = new Map<string, () => void>();
+
+/** The run a refusal answers; `undefined` for an action nothing identifies. */
+export function refusalKeyOf(
+  action: { name?: unknown; target?: unknown },
+  objectName: unknown,
+  recordId: unknown,
+): string | undefined {
+  const id = [action.name, action.target].find((v): v is string => typeof v === 'string' && v !== '');
+  return id === undefined ? undefined : JSON.stringify([objectName ?? null, id, recordId ?? null]);
+}
+
+/** Takes the refusal of an earlier run off the screen, if it still stands. */
+export function closeStandingRefusal(key: string | undefined): void {
+  if (key === undefined) return;
+  const close = standing.get(key);
+  standing.delete(key);
+  close?.();
+}
+
+/** Holds what the toast handler returned for a refusal; a handler that returns no function has nothing to close. */
+export function keepStandingRefusal(key: string | undefined, close: unknown): void {
+  if (key !== undefined && typeof close === 'function') standing.set(key, close as () => void);
+}

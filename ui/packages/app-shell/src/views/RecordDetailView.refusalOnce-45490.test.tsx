@@ -173,6 +173,17 @@ describe('a refusal on the record page is shown once (objectstack#45490)', () =>
     expect(errorToasts()).toEqual([REFUSAL]);
   });
 
+  it('the refusal stays until it is closed, and the next run takes it away (objectstack#46050)', async () => {
+    vi.mocked(toast.error).mockReturnValueOnce('refusal-1');
+    const runner = await mountRunner({ success: false, error: REFUSAL });
+    await act(async () => { await runner.execute(finish()); });
+    expect(toast.error).toHaveBeenCalledWith(REFUSAL, { duration: Infinity });
+    expect(toast.dismiss).not.toHaveBeenCalledWith('refusal-1');
+
+    await act(async () => { await runner.execute(finish()); });
+    expect(toast.dismiss).toHaveBeenCalledWith('refusal-1');
+  });
+
   it('a run that goes through closes the dialog and says so', async () => {
     const runner = await mountRunner({ success: true });
     await confirmWithReading(runner, { successMessage: 'WO-1001 is finished.' });

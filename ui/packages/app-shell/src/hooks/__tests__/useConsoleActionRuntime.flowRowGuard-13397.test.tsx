@@ -170,7 +170,7 @@ describe('a toolbar flow launch through the console runtime (objectui#13397)', (
   ])('%s: refused before the param dialog, with a zh-CN toast and no request', async (_label, rows, zh) => {
     mount(rows);
 
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith(zh));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(zh, { duration: Infinity }));
     expect(screen.queryByTestId('param-dialog')).toBeNull();
     expect(authFetchSpy).not.toHaveBeenCalled();
   });

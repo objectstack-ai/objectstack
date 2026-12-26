@@ -445,8 +445,8 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
   const raiseToast = useCallback<ToastHandler>((message, options) => {
     // objectstack#40960 — an outcome the author toned `error` is still a
     // success (the work was done): its toast keeps the description and the
-    // Undo the success variant carries. A failed run passes neither, and
-    // with nothing to carry the toast is raised bare, as it always was.
+    // Undo the success variant carries. A failed run passes neither, only
+    // how long it stays; with nothing to carry the toast is raised bare.
     if (options?.type === 'error') {
       const errorOptions = {
         ...(options.duration !== undefined ? { duration: options.duration } : {}),
@@ -455,9 +455,10 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
           ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
           : {}),
       };
-      if (Object.keys(errorOptions).length > 0) toast.error(message, errorOptions);
-      else toast.error(message);
-      return;
+      const id = Object.keys(errorOptions).length > 0 ? toast.error(message, errorOptions) : toast.error(message);
+      // objectstack#46050 — a refusal stays until it is closed; the runner
+      // closes it when the action runs again.
+      return () => { toast.dismiss(id); };
     }
     // objectstack#37867 — a write that went through with warnings: the
     // runner's success toast on its warning variant, the warnings under the

@@ -598,7 +598,9 @@ dispatch then hands it that row as `ctx.record`.
   `onSuccess: { navigate, openIn }`. A failure toast shows `errorMessage` when
   the action declares one, else the refusal's `userMessage` when the handler
   threw one (the text it wrote for the user, in the request's locale), else
-  the error's own message.
+  the error's own message. It stays until the person closes it, or until the
+  same action runs again on the same record; a success toast leaves after a few
+  seconds.
 - **`undoable`** — on a single-record update, the success toast offers an
   **Undo** that restores the record's prior field values (`Ctrl+Z` works too).
   The runtime only captures the prior values when this flag is set, so an
