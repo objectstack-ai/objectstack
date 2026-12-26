@@ -44,7 +44,7 @@ import { textKeyFromNumber } from './text-key-number.js';
 import { instantColumnsRetyped } from './sql-driver-instant-order.js';
 import { readStatement } from './sql-driver-read-statement.js';
 import { lockableWithoutWaiting } from './sql-driver-skip-locked.js';
-import { assertExactKeys, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
+import { assertExactRowKeys, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
 import { comparesColumnNamesExactly, mappedColumn } from './sql-driver-field-mapping.js';
 
 /**
@@ -248,8 +248,8 @@ export class CrudFacet {
     // [#43179] A numeric id on a text key is written as its text, on every dialect.
     await textKeyFromNumber(this, object, [toInsert], options);
 
-    // [#43013] An external table's key text the database would round names another row.
-    await assertExactKeys(this, object, [toInsert.id], options);
+    // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
+    await assertExactRowKeys(this, object, [toInsert], options);
     this.auditMissingTenant(object, 'create', options, [toInsert]);
     this.injectTenantOnInsert(object, toInsert, options);
 
