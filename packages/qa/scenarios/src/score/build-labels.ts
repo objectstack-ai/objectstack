@@ -83,8 +83,25 @@ export function namedByLabel(text: string, labels: readonly string[], rivals: re
 }
 
 /** The names of every object but `object`: its machine name, its build labels and the card's names for it. */
-function otherObjects(object: string, build: BuildLabels, cardNames: Readonly<Record<string, readonly string[]>>): string[] {
-  return [...new Set([...Object.keys(build.objects), ...Object.keys(cardNames)])].filter((o) => o !== object).flatMap((o) => [o, ...(build.objects[o] ?? []), ...(cardNames[o] ?? [])]);
+function otherObjects(object: string, build: BuildLabels | undefined, cardNames: Readonly<Record<string, readonly string[]>>): string[] {
+  return [...new Set([...Object.keys(build?.objects ?? {}), ...Object.keys(cardNames)])].filter((o) => o !== object).flatMap((o) => [o, ...(build?.objects[o] ?? []), ...(cardNames[o] ?? [])]);
+}
+
+/** `names` as a text writes them: the forms they are compared by, and each in the width it was written in. */
+const writtenForms = (names: readonly string[]): string[] => [...new Set([...formsOf(names), ...names.map((n) => n.trim().toLowerCase()).filter((n) => n !== '')])];
+
+/**
+ * A pattern for the name of any object but `object` ({@link otherObjects}),
+ * none of its own names among them; `undefined` when there is none. An object
+ * whose Chinese name begins with one of `object`'s goes by the rest of it too:
+ * beside `客户`, `联系人` is the `客户联系人`.
+ */
+export function otherNamesPattern(object: string, build: BuildLabels | undefined, cardNames: Readonly<Record<string, readonly string[]>> = {}): string | undefined {
+  const own = new Set(writtenForms([object, ...(build?.objects[object] ?? []), ...(cardNames[object] ?? [])]));
+  const named = writtenForms(otherObjects(object, build, cardNames));
+  const rest = named.flatMap((f) => [...own].filter((o) => f.startsWith(o)).map((o) => f.slice(o.length))).filter((r) => /^\p{Script=Han}{2,}$/u.test(r));
+  const others = [...new Set([...named, ...rest])].filter((f) => !own.has(f));
+  return others.length === 0 ? undefined : others.map((f) => placesOf(f).source).join('|');
 }
 
 /**
@@ -118,8 +135,7 @@ export function labelledTexts(text: string, object: string, build: BuildLabels |
   if (build === undefined || labels === undefined) return [];
   const rivals = otherObjects(object, build, cardNames);
   const shared = formsOf(rivals);
-  // The text is read as written, so a name counts in the width it was written in too.
-  const longer = [...new Set([...shared, ...rivals.map((n) => n.trim().toLowerCase()).filter((n) => n !== '')])];
+  const longer = writtenForms(rivals);
   return labels
     .map((label) => ({ label: label.trim(), forms: [...formsOf([label])] }))
     .filter(({ forms }) => forms.length > 0 && !forms.some((f) => shared.has(f)))
