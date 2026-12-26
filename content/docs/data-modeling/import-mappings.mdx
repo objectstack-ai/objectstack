@@ -542,7 +542,7 @@ again**, so give the mapping a key wherever the file has one.
 | `absentLines` | `'delete'` | Required with `upsert` and `update`, refused with `insert`. The lines must take their access from the document (`sharingModel: 'controlled_by_parent'` on the lines' object, through the field that names the document), so that a person never replaces lines they cannot see. |
 
 One child per mapping, and none on a mapping with a `connectorSource` or a `datasourceSource`.
-The import wizard does not list a mapping with `children` yet: name it in the import request.
+The import wizard lists such a mapping. See [In the import wizard](#in-the-import-wizard).
 `defineStack()` and the import both check these rules. An object of a sibling package that the stack
 only names in `artifactObjects` is checked by the import alone.
 
@@ -581,6 +581,22 @@ hundreds of documents through the job route.
 A job that only created documents can be undone: the undo deletes them with their lines. A job that
 changed a stored document cannot, because the lines it replaced are gone. The undo leaves a document
 that arrived closed, because a closed document may not be deleted.
+
+### In the import wizard
+
+A person picks the mapping under **Saved mapping**, as any other. The wizard then:
+
+- offers the mapping's own template beside the object's, in the first step;
+- shows the columns of the document and of the line in the preview, and says that the lines of the
+  file replace the stored ones of a document that is stored already;
+- counts documents and lines, after **Validate data** and in the result, and names each refused
+  document with its rows and the reason of the row at fault;
+- puts all rows of a refused document into **Download failed rows**, so that the corrected file
+  brings the document whole.
+
+The import of a related list does not offer such a mapping: it writes the parent record in every
+row, and a row with a cell of the document starts a document. Import from the object's own list
+there.
 
 ---
 
