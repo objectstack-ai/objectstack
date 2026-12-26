@@ -419,6 +419,20 @@ describe('[#46004] POST /batch: a hook with `batch: true`', () => {
       expect([status, inserts]).toEqual([200, [3, 1, 1, 1]]);
     });
 
+    it('what the hook wrote through `ctx.api` in the first run is rolled back', async () => {
+      const log = { name: 't_log', label: 'Log', fields: { size: { type: 'number' } } };
+      const r = await rig('together', [ORDER, LINE, log]);
+      const wrote: number[] = [];
+      bind(r, { timeoutMs: 1000, handler: async (ctx) => {
+        await ctx.api.object('t_log').insert({ size: ctx.records.length });
+        wrote.push(ctx.records.length);
+        if (ctx.records.length > 1) await new Promise(() => {}); // stopped at its time limit
+      } });
+      const { status, inserts } = await r.batch(three);
+      expect([status, inserts, wrote]).toEqual([200, [3, 1, 1, 1], [3, 1, 1, 1]]);
+      expect((await r.engine.find('t_log', {}, SYSTEM)).map((row: any) => row.size)).toEqual([1, 1, 1]);
+    });
+
     it('nor is a read that the total decides, which only shows that the lines go one by one', async () => {
       const r = await rig('together');
       const found: number[] = [];
