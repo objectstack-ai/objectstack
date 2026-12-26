@@ -2,8 +2,8 @@
 
 /**
  * What a host adds to the object-permission table (`ObjectPermissionsTab`):
- * a filter over the rows, a row's shortcuts, the field shortcuts and the
- * field entries' row conditions (objectstack#45242). The host brings the
+ * a filter over the rows, a row's shortcuts and a note under its name, the
+ * field shortcuts and the field entries' row conditions (objectstack#45242). The host brings the
  * parts, so a page that passes none neither shows nor loads them. Studio's
  * permission-set page passes them (`StudioAccessObjectTools.tsx`); Setup,
  * whose save takes effect at once, does not.
@@ -24,6 +24,8 @@ export interface ObjectTabTools {
     label: string;
     onChange: (next: SetDefinition) => void;
   }>;
+  /** A line under one row's name; `null` where there is none. */
+  rowNote: (object: string) => React.ReactNode;
   /** The shortcuts over every field of one object. */
   FieldShortcuts: React.ComponentType<{
     definition: SetDefinition;
