@@ -42,8 +42,10 @@ import {
 } from '@object-ui/components';
 import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
 import { usePermissions } from '@object-ui/permissions';
 import { SchemaRendererContext } from '@object-ui/react';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import {
   installSlack,
@@ -66,7 +68,20 @@ type Removal = { kind: 'install' } | { kind: 'link'; link: SlackLink };
 const loaded = <T,>(out: SlackAnswer<T>): Loaded<T> =>
   out.ok ? { state: 'read', value: out.data } : { state: 'failed', message: out.refusal.message };
 
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
 export function SlackSetupPage() {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-3xl">
+      <SlackSetupPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function SlackSetupPageBody() {
   const { t } = useObjectTranslation();
   const { hasCapabilities } = usePermissions();
   const apiFetch = useContext(SchemaRendererContext)?.apiFetch as Fetch | undefined;
