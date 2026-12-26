@@ -996,6 +996,7 @@ const pt = {
     loadErrorRejectedMessage: "O servidor não conseguiu processar o filtro ou as opções de consulta desta visualização. Limpar os filtros costuma resolver; se a visualização estiver salva assim, um administrador precisa corrigi-la.",
     loadErrorUnknownColumnMessage: "A coluna “{{column}}” mostra o campo “{{field}}”, que {{object}} não tem. Um administrador precisa corrigir ou remover a coluna desta visualização.",
     loadErrorUnknownFieldMessage: "A consulta desta visualização cita o campo “{{field}}”, que {{object}} não tem. Limpar os filtros costuma resolver; se a visualização estiver salva assim, um administrador precisa corrigi-la.",
+    loadErrorConditionRefusedMessage: "A condição em “{{field}}” não pode ser usada nesta lista. Remova-a para ver a lista. Se a própria visualização a define, um administrador precisa alterar a visualização.",
     loadErrorRelatedLimitTitle: "Muitos registros relacionados correspondem",
     loadErrorRelatedLimitMessage: "Mais de {{limit}} registros de “{{lookup}}” atendem a este filtro. Restrinja a condição em “{{lookup}}” para ver esta lista.",
     loadErrorRelatedUnsupportedTitle: "Esta lista não pode ser filtrada por um campo de um registro relacionado",

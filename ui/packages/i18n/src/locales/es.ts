@@ -1001,6 +1001,7 @@ const es = {
     loadErrorRejectedMessage: "El servidor no pudo procesar el filtro ni las opciones de consulta de esta vista. Borrar los filtros suele resolverlo; si la vista está guardada así, un administrador debe corregirla.",
     loadErrorUnknownColumnMessage: "La columna «{{column}}» muestra el campo «{{field}}», que {{object}} no tiene. Un administrador debe corregir o quitar la columna de esta vista.",
     loadErrorUnknownFieldMessage: "La consulta de esta vista nombra el campo «{{field}}», que {{object}} no tiene. Borrar los filtros suele resolverlo; si la vista está guardada así, un administrador debe corregirla.",
+    loadErrorConditionRefusedMessage: "La condición de «{{field}}» no se puede usar en esta lista. Quítela para ver la lista. Si la define la propia vista, un administrador tiene que cambiar la vista.",
     loadErrorRelatedLimitTitle: "Coinciden demasiados registros relacionados",
     loadErrorRelatedLimitMessage: "Más de {{limit}} registros de «{{lookup}}» cumplen este filtro. Acote la condición de «{{lookup}}» para ver esta lista.",
     loadErrorRelatedUnsupportedTitle: "Esta lista no se puede filtrar por un campo de un registro relacionado",
