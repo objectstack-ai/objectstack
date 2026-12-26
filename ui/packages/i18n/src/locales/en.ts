@@ -992,6 +992,7 @@ const en = {
       removeRow: 'Remove row',
       columnHelp: 'Help',
       untouchedHint: 'Dimmed lines aren’t counted or saved until you edit them.',
+      refusedColumns: 'You don’t have permission to edit: {{columns}}.',
     },
   },
   table: {

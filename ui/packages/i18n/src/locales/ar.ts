@@ -714,6 +714,7 @@ const ar = {
       removeRow: "إزالة الصف",
       columnHelp: "المساعدة",
       untouchedHint: "لا تُحتسب الأسطر الباهتة ولا تُحفظ حتى تقوم بتعديلها.",
+      refusedColumns: "ليس لديك إذن بتحرير: {{columns}}.",
     },
   },
   table: {

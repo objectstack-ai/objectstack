@@ -693,6 +693,7 @@ const pt = {
       removeRow: "Remover linha",
       columnHelp: "Ajuda",
       untouchedHint: "Linhas esmaecidas não são contadas nem salvas até que você as edite.",
+      refusedColumns: "Você não tem permissão para editar: {{columns}}.",
     },
   },
   table: {

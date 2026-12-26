@@ -701,6 +701,7 @@ const zh = {
       removeRow: '删除行',
       columnHelp: '帮助',
       untouchedHint: '灰显的行在编辑前不计入合计，也不会保存。',
+      refusedColumns: '您没有编辑以下内容的权限：{{columns}}。',
     },
   },
   table: {
