@@ -131,6 +131,8 @@ function bootWith(planMediaColumnMove: () => Promise<unknown>) {
     kernel: { getService: (name: string) => (name === 'objectql' ? engine : {}) },
     dbLabel: 'libsql://media.turso.io',
     composition: COMPOSITION,
+    // `--apply` boots with its DDL held back and flushes it before it writes (`flushBeforeWriting`).
+    flushSchemaDdl: vi.fn(async () => {}),
     shutdown: vi.fn(async () => {}),
   });
 }
