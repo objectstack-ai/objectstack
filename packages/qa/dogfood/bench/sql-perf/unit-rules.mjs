@@ -11,6 +11,10 @@
  * reads no meaning into a row, so it needs no edit when a later head stores a
  * different kind of recipient.
  *
+ * `--unit-rows` measures the other way to store the same grants (ADR-0170): one
+ * row for the unit instead of one for each person. No pass of the product
+ * writes such a row yet, so there the leg does change what the pattern says.
+ *
  * `bench.mjs` owns the server, the HTTP client and the bulk loader and passes
  * them in as `h`. See README.md, "The unit-rule leg".
  */
@@ -102,6 +106,13 @@ function grantFor(pattern, record) {
   return row;
 }
 
+/** The one row that gives `rule`'s unit what `rows`, the rows the product stored for its people, give each of them. */
+function unitRowOf(rows, rule) {
+  const levels = new Set(rows.map((r) => r.access_level));
+  if (levels.size !== 1) throw new Error(`${rule.name} grants ${levels.size} levels on one record`);
+  return { ...rows[0], recipient_type: 'unit_and_subordinates', recipient_id: rule.unit };
+}
+
 /** Everything of a record's grants the comparison is about, in an order of its own. */
 const comparable = (rows) => rows
   .map((r) => JSON.stringify(Object.fromEntries(Object.entries(r).filter(([c]) => !NOT_COMPARED.has(c)).sort(([a], [b]) => (a < b ? -1 : 1)))))
@@ -176,11 +187,45 @@ function scenariosFor(member, recordsOf, rules) {
   ].map((s) => ({ ...s, who: member.key }));
 }
 
-/** One boot, every member and scenario on it. The grants must be the same before and after: a start that rewrote them measured something else. */
-async function measure(h, databaseUrl, { rules, members, recordsOf, variant }) {
-  const server = await h.bootServer(databaseUrl, `${h.label}-${variant}`, { ...appEnv(rules), ...h.measureEnv });
+/**
+ * MySQL's plan for the first page and for the count `member` asks for: the
+ * statements the server itself sent, read back from the server's general log.
+ */
+async function mysqlPlans(h, server, token, member, databaseUrl, recordsOf, rules) {
+  const db = h.connect(databaseUrl);
+  const plans = [];
+  try {
+    await db.raw("set global log_output = 'TABLE'");
+    for (const sc of scenariosFor(member, recordsOf, rules).filter(({ name }) => name === 'unit_list_nocount' || name === 'unit_count')) {
+      await db.raw('truncate table mysql.general_log');
+      await db.raw('set global general_log = 1');
+      const answer = await h.call(server, token, sc.method, sc.path, sc.body);
+      await db.raw('set global general_log = 0');
+      if (answer.status !== 200) throw new Error(`${sc.name} [${member.key}] answered ${answer.status}`);
+      const [logged] = await db.raw(`select convert(argument using utf8mb4) as text from mysql.general_log where command_type in ('Query', 'Execute')`);
+      const statements = logged.map((r) => r.text).filter((text) => /^select/i.test(text) && text.includes(OBJECT) && text.includes(SHARES));
+      if (statements.length !== 1) throw new Error(`${sc.name} [${member.key}] sent ${statements.length} statements over the grants, not one`);
+      const [rows] = await db.raw(`explain analyze ${statements[0].replace(/\?/g, '\\?')}`);
+      plans.push(`## ${sc.name}, ${member.key}\n\n${statements[0]}\n\n${Object.values(rows[0])[0]}`);
+    }
+  } finally {
+    await db.raw('set global general_log = 0');
+    await db.destroy();
+  }
+  return plans;
+}
+
+/**
+ * One boot, every member and scenario on it. The grants must be the same before
+ * and after: a start that rewrote them measured something else. `declared` is
+ * what the app declares; `whenUp` runs on the started server before the first
+ * request.
+ */
+async function measure(h, databaseUrl, { rules, declared = rules, members, recordsOf, variant, whenUp, plans }) {
+  const server = await h.bootServer(databaseUrl, `${h.label}-${variant}`, { ...appEnv(declared), ...h.measureEnv });
   const results = [];
   try {
+    await whenUp?.();
     const tokens = {};
     for (const m of members) tokens[m.key] = (await h.signIn(server, m.email, h.MEMBER_PASSWORD)).token;
     for (const m of members) {
@@ -193,6 +238,7 @@ async function measure(h, databaseUrl, { rules, members, recordsOf, variant }) {
         if (r.status !== '200') throw new Error(`${sc.name} [${m.key}] answered ${r.status} ${r.error ?? ''}`);
         results.push({ rules: rules.length, units: m.units, intended: m.rule.matches, visible, ...r });
       }
+      if (plans && h.args.dialect === 'mysql') plans.push(...await mysqlPlans(h, server, tokens[m.key], m, databaseUrl, recordsOf, rules));
     }
   } finally { await h.stopServer(server); }
   return results;
@@ -207,7 +253,9 @@ function markdown(r) {
     `machine: ${r.machine.cpus} × ${r.machine.cpu}, ${r.machine.memoryGiB} GiB, Node ${r.machine.node}`,
     `units ${r.shape.units} on 4 levels · people ${r.shape.people} · each rule names one unit of the lowest level`,
     `grant table: ${r.grants.rows} rows, ${size} (three rules: ${r.grantsThreeRules.rows} rows); stored for: ${r.grants.recipientTypes.join(', ')}`,
-    `sample: ${r.sample.records} records, ${r.sample.grants} grants, equal row for row to what the product stored`, '',
+    r.unitRows
+      ? `one row for each rule and record, naming the unit, written by the leg in place of the ${r.sample.grants} rows the product stored for the people on ${r.sample.records} records`
+      : `sample: ${r.sample.records} records, ${r.sample.grants} grants, equal row for row to what the product stored`, '',
     '| rules | units the member is in | records it sees | scenario | p50 ms | p95 ms | server p50 ms | db ms p50 | SQL statements |',
     '|--:|--:|--:|:--|--:|--:|--:|--:|--:|',
     ...r.results.map((x) => `| ${x.rules} | ${x.units} | ${x.visible} | ${x.name} | ${x.p50} | ${x.p95} | ${x.serverP50 ?? ''} | ${x.dbMsP50 ?? ''} | ${x.queries ?? ''} |`),
@@ -298,7 +346,7 @@ export async function runUnitRules(h) {
   const patterns = recordsOf.map((own, k) => {
     const rows = stored.get(recordId(own[0]));
     if (!rows.length) throw new Error(`the product stored no grant for ${rules[k].name}`);
-    return rows;
+    return args.unitRows ? [unitRowOf(rows, rules[k])] : rows;
   });
   const surplus = unmatched.find((i) => stored.get(recordId(i)).length);
   if (surplus !== undefined) throw new Error(`the product stored a grant for ${recordId(surplus)}, which no rule matches`);
@@ -312,6 +360,7 @@ export async function runUnitRules(h) {
     await db(OBJECT).del();
     await loader.load(OBJECT, records, policy);
   });
+  if (args.unitRows) return measureUnitRows();
   await phase('loading the grants of three rules', async () => {
     await db(SHARES).where({ object_name: OBJECT }).del();
     await loadGrants(0, MEASURED_RULES);
@@ -353,15 +402,55 @@ export async function runUnitRules(h) {
   await db.destroy();
   if (afterFive.rows !== grants.rows) throw new Error(`the measuring server changed the grants: ${grants.rows} rows before, ${afterFive.rows} after`);
 
-  const report = {
-    dialect: args.dialect, records, commit: h.commit, startedAt, iterations: args.iterations, warmup: args.warmup, sqlLog: args.sqlLog, database,
-    machine: { cpus: cpus().length, cpu: cpus()[0]?.model, memoryGiB: Math.round(totalmem() / 2 ** 30), node: process.version },
-    shape: { units: 1 + DIVISIONS + PARENTS + LEAVES, people: PEOPLE + members.length, rules },
-    sample: { records: sample.length, grants: [...stored.values()].reduce((n, r) => n + r.length, 0) },
-    grantsThreeRules, grants: { ...grants, recipientTypes: kinds.map((k) => k.recipient_type) }, seconds, results,
-  };
-  const base = join(args.out, `${args.dialect}-${records}-unitrules${args.suffix}`);
-  writeFileSync(`${base}.json`, JSON.stringify(report, null, 2));
-  writeFileSync(`${base}.md`, markdown(report));
-  log(`wrote ${base}.json and ${base}.md`);
+  return report({ grantsThreeRules, grants, kinds, database, results });
+
+  /**
+   * `--unit-rows`: the same reads over one row for each rule and record. Every
+   * start of the product compares a rule's rows with the people it reaches and
+   * would replace these, so the measured server declares no rule, starts on an
+   * empty grant table, and is given the rows once it is up. A read asks for a
+   * grant's rule nowhere.
+   */
+  async function measureUnitRows() {
+    await db(SHARES).where({ object_name: OBJECT }).del();
+    await db(MARKERS).whereIn('rule', rules.map((r) => r.name)).del();
+    await phase('analyzing the records', () => h.analyze(db, [OBJECT, SHARES, 'sys_user', 'sys_member', 'sys_business_unit', 'sys_business_unit_member'], { settle: true }));
+    const read = { results: [], plans: [] };
+    for (const [to, who] of [[MEASURED_RULES, members], [rules.length, members.filter((m) => m.units === 1)]]) {
+      let loaded;
+      read.results.push(...await measure(h, databaseUrl, {
+        rules: rules.slice(0, to), declared: [], members: who, recordsOf, variant: `unitrows${to}`, plans: read.plans,
+        whenUp: async () => {
+          await phase(`loading the unit rows of ${to} rules`, () => loadGrants(0, to));
+          await phase(`analyzing the unit rows of ${to} rules`, () => h.analyze(db, [SHARES], { settle: true }));
+          loaded = await tableFacts(db, args.dialect, SHARES);
+          log(`${to} rules: ${loaded.rows} grants, one for each rule and record`);
+        },
+      }));
+      const after = await tableFacts(db, args.dialect, SHARES);
+      if (after.rows !== loaded.rows) throw new Error(`the measuring server changed the grants: ${loaded.rows} rows before, ${after.rows} after`);
+      read.kinds = await db(SHARES).where({ object_name: OBJECT }).distinct('recipient_type');
+      read[to === MEASURED_RULES ? 'grantsThreeRules' : 'grants'] = loaded;
+      await db(SHARES).where({ object_name: OBJECT }).del();
+    }
+    const version = await databaseVersion(db, args.dialect);
+    loader.close();
+    await db.destroy();
+    return report({ ...read, database: version });
+  }
+
+  function report({ grantsThreeRules: ofThreeRules, grants: ofAll, kinds: recipients, database: version, results: measured, plans = [] }) {
+    const written = {
+      dialect: args.dialect, records, unitRows: args.unitRows, commit: h.commit, startedAt, iterations: args.iterations, warmup: args.warmup, sqlLog: args.sqlLog, database: version,
+      machine: { cpus: cpus().length, cpu: cpus()[0]?.model, memoryGiB: Math.round(totalmem() / 2 ** 30), node: process.version },
+      shape: { units: 1 + DIVISIONS + PARENTS + LEAVES, people: PEOPLE + members.length, rules },
+      sample: { records: sample.length, grants: [...stored.values()].reduce((n, r) => n + r.length, 0) },
+      grantsThreeRules: ofThreeRules, grants: { ...ofAll, recipientTypes: recipients.map((k) => k.recipient_type) }, seconds, results: measured,
+    };
+    const base = join(args.out, `${args.dialect}-${records}-unitrules${args.suffix}`);
+    writeFileSync(`${base}.json`, JSON.stringify(written, null, 2));
+    writeFileSync(`${base}.md`, markdown(written));
+    if (plans.length) writeFileSync(`${base}-plans.txt`, `${plans.join('\n\n')}\n`);
+    log(`wrote ${base}.json and ${base}.md`);
+  }
 }

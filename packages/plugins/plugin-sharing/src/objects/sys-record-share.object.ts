@@ -25,9 +25,9 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * Conventions:
  *  - `object_name` is the short object name (e.g. `account`, `lead`).
  *  - `recipient_type` mirrors `RecordShareRecipientType` from
- *    `@objectstack/spec/contracts` (`user` is enforced today;
- *    `group`/`position` and the two business-unit words are persisted
- *    for forward-compatibility).
+ *    `@objectstack/spec/contracts`. The gates read `user` rows, and a
+ *    rule's rows for the two business-unit words (ADR-0170);
+ *    `group`/`position` are persisted for forward-compatibility.
  *  - `source = 'manual'` rows are created by a user via the REST
  *    `POST /data/:object/:id/shares` endpoint. `source = 'rule'` rows
  *    are materialised by the sharing-rule evaluator (future); the
