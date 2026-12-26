@@ -53,6 +53,7 @@ import {
 } from '../context/RecordPreferencesProvider.js';
 import { ThemeProvider } from '../chrome/ThemeProvider.js';
 import { NewPackageDialogHost } from '../hooks/NewPackageDialogHost.js';
+import { PageErrorBoundary } from '../chrome/PageErrorBoundary.js';
 import { RedirectWithSplash } from '../chrome/RedirectWithSplash.js';
 import { ConsoleBootFallback } from './ConsoleBootShell.js';
 import { RemediationOverlay } from './RemediationOverlay.js';
@@ -250,7 +251,12 @@ function ConsoleShellProviders({ children }: { children: ReactNode }) {
                           doors with that label (Home, 「Add app」, `/ai`): a
                           name, Create, and the new app opens. */}
                       <NewPackageDialogHost>
-                        <Suspense fallback={<LoadingFallback />}>{children}</Suspense>
+                        {/* objectstack#45816 — pages outside an app (Home, docs,
+                            sign-in) have no boundary of their own: without this
+                            one, a chunk that fails to load empties the page. */}
+                        <PageErrorBoundary loading={<LoadingFallback />}>
+                          <Suspense fallback={<LoadingFallback />}>{children}</Suspense>
+                        </PageErrorBoundary>
                       </NewPackageDialogHost>
                       {/* ADR-0069 — full-screen gate (expired password / required MFA) above all routes */}
                       <RemediationOverlay />
