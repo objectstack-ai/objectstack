@@ -210,7 +210,10 @@ describe('summary-nulls over an installed app the release does not load', () => 
     expect(human.exitCode).toBe(0);
     expect(human.printed).toContain('1 installed package(s) could not be read, so this answer is INCOMPLETE');
     expect(human.printed).toContain(NOT_READ);
-    expect(human.printed).not.toContain('Nothing to backfill');
+    // Neither the command's own closing line nor the clean line of the report body objectql formats
+    // ("✓ … — nothing to backfill."), in any case: no check-marked line at all.
+    expect(human.printed).not.toMatch(/nothing to/i);
+    expect(human.printed).not.toMatch(/^\s*✓/m);
     expect(human.printed).toContain('No NULL count/sum roll-up value found in what could be read, but 1 installed package(s) could not be read (named above).');
     expect(await sql(db, "SELECT item_count FROM snli_place WHERE id = 'p1'")).toEqual([{ item_count: null }]);
   }, CASE_TIMEOUT_MS);
@@ -233,6 +236,9 @@ describe('summary-nulls under a host config that exists and cannot be loaded', (
     expect(human.exitCode).toBe(0);
     expect(human.printed).toContain('Installed packages: NOT covered. The host config could not be loaded');
     expect(human.printed).toContain(`but the host config ${config()} could not be loaded`);
-    expect(human.printed).not.toContain('Nothing to backfill');
+    // Neither the command's own closing line nor the clean line of the report body objectql formats
+    // ("✓ … — nothing to backfill."), in any case: no check-marked line at all.
+    expect(human.printed).not.toMatch(/nothing to/i);
+    expect(human.printed).not.toMatch(/^\s*✓/m);
   }, CASE_TIMEOUT_MS);
 });

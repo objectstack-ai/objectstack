@@ -205,7 +205,10 @@ describe('stored-expressions over an installed app the release does not load', (
     expect(human.exitCode).toBe(0);
     expect(human.printed).toContain('1 installed package(s) could not be read, so this answer is INCOMPLETE');
     expect(human.printed).toContain(NOT_READ);
-    expect(human.printed).not.toContain('Nothing to fill');
+    // Neither the command's own closing line nor the clean line of the report body objectql formats
+    // ("✓ … — nothing to backfill."), in any case: no check-marked line at all.
+    expect(human.printed).not.toMatch(/nothing to/i);
+    expect(human.printed).not.toMatch(/^\s*✓/m);
     expect(human.printed).toContain('No stored computed field value to write found in what could be read, but 1 installed package(s) could not be read (named above).');
     expect(await sql(db, "SELECT twice FROM sexi_place WHERE id = 'p1'")).toEqual([{ twice: null }]);
   }, CASE_TIMEOUT_MS);
@@ -228,6 +231,9 @@ describe('stored-expressions under a host config that exists and cannot be loade
     expect(human.exitCode).toBe(0);
     expect(human.printed).toContain('Installed packages: NOT covered. The host config could not be loaded');
     expect(human.printed).toContain(`but the host config ${config()} could not be loaded`);
-    expect(human.printed).not.toContain('Nothing to fill');
+    // Neither the command's own closing line nor the clean line of the report body objectql formats
+    // ("✓ … — nothing to backfill."), in any case: no check-marked line at all.
+    expect(human.printed).not.toMatch(/nothing to/i);
+    expect(human.printed).not.toMatch(/^\s*✓/m);
   }, CASE_TIMEOUT_MS);
 });

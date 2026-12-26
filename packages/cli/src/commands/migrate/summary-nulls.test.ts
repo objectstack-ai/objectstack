@@ -191,6 +191,14 @@ describe('os migrate summary-nulls', () => {
   }, RUN_TIMEOUT);
 });
 
+describe('os migrate summary-nulls — a run that covered the whole deployment keeps its clean line', () => {
+  it('prints the report body\'s "nothing to backfill" line, which only an incomplete run leaves out', async () => {
+    await MigrateSummaryNulls.run([], { root: CLI_ROOT });
+    const printed = log.mock.calls.map((c: unknown[]) => c.map(String).join(' ')).join('\n');
+    expect(printed).toContain('roll-up values found — nothing to backfill.');
+  }, RUN_TIMEOUT);
+});
+
 // ───────────────────────────────────────────────────────────────────────────
 // The human face: what the dry run says about the database
 // ───────────────────────────────────────────────────────────────────────────

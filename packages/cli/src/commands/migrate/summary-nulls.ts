@@ -23,6 +23,7 @@ import {
   printInstalledPackages,
   rewritingBoot,
   verifiedRunIncomplete,
+  withoutCleanAnswer,
 } from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -303,7 +304,8 @@ export default class MigrateSummaryNulls extends Command {
         && describeDriverSqliteFile(stack.driver?.config) !== undefined
         ? ` ${JOURNAL_MODE_SWITCH_NOTE}`
         : '';
-      console.log(`${formatSummaryBackfillReport(report).join('\n')}${journalNote}`);
+      // While the run is incomplete, its closing answer takes the place of the body's clean line.
+      console.log(`${withoutCleanAnswer(formatSummaryBackfillReport(report), incomplete).join('\n')}${journalNote}`);
       console.log('');
 
       if (report.failures.length > 0) {

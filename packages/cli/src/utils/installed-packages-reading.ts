@@ -27,6 +27,17 @@
  * verified run each records vouches for the tables of every installed app, so
  * neither records one while an app could not be read ({@link verifiedRunRefusal}),
  * and neither's dry run suggests that `--apply` then ({@link verifiedRunIncomplete}).
+ *
+ * [#45748] So do `blank-multi-values`, `blank-single-values`, `option-codes`,
+ * `text-scalars`, `summary-nulls`, `stored-expressions`, `duplicates` and
+ * `multi-value-columns`. They record no verified run, so nothing is refused:
+ * each goes on over what loads, and asks {@link verifiedRunIncomplete} only for
+ * the answer that takes the place of "nothing to do" while an app could not be
+ * read or the host config could not be loaded (its `error` is the `incomplete`
+ * member of their `--json` documents; its `refused` is not theirs to print).
+ * The six that rewrite rows boot with {@link rewritingBoot} and
+ * {@link flushBeforeWriting}; the two whose report body comes from
+ * `@objectstack/objectql` drop its clean line with {@link withoutCleanAnswer}.
  */
 
 import chalk from 'chalk';
@@ -444,6 +455,24 @@ export async function flushBeforeWriting<S extends { flushSchemaDdl(): Promise<u
     throw error;
   }
   return stack;
+}
+
+/**
+ * A clean line of a report body that `@objectstack/objectql` formats: a check
+ * mark, then what was not found, then "— nothing to backfill." (or "…to
+ * recompute."), as `formatSummaryBackfillReport` and
+ * `formatStoredExpressionBackfillReport` write it.
+ */
+const CLEAN_ANSWER = /^✓ .* — nothing to [a-z]+\.$/;
+
+/**
+ * A report body without its clean line while the run is incomplete
+ * ({@link verifiedRunIncomplete}): that line answers for the whole deployment,
+ * and the incomplete answer the command closes on takes its place. Every other
+ * line, and the whole body of a complete run, is kept as it is.
+ */
+export function withoutCleanAnswer(lines: readonly string[], incomplete: object | null): string[] {
+  return incomplete === null ? [...lines] : lines.filter((line) => !CLEAN_ANSWER.test(line));
 }
 
 /**

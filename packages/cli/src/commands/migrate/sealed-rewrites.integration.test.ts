@@ -17,7 +17,10 @@
  *   2. the same with the plugin installed by `os plugin install`;
  *   3. a signer that cannot be resolved ends the run, exit 1; a plugin that
  *      cannot be loaded is named, and the rows its signer sealed are refused;
- *   4. no run creates a table of a host plugin;
+ *   4. no `audit-*` run creates a table of a host plugin. The `--apply` of
+ *      `blank-*-values` does: its own boot composes the deployment, the host
+ *      plugins with it, and creates that set's missing tables before it
+ *      writes, as `os migrate apply` does (#45748);
  *   5. `blank-single-values` and `blank-multi-values` amend a sealed row too,
  *      and refuse one whose blank stands in a column sealed in clear: counted,
  *      named, exit 1. Red before: the row was rewritten with no amendment, and
@@ -418,7 +421,9 @@ describe('os migrate blank-*-values on a sealed object of the app (#45206)', () 
   it('a second run finds nothing, and needs no --sealer-stopped, exit 0', () => {
     expect(doc(runs.again).report.blankValues).toBe(0);
     expect(runs.again.code).toBe(0);
-    expect(hostTable(db)).toEqual([]);
+    // The `--apply` boot's held-back schema work, run before its first write, creates the
+    // composed set's missing tables, the host plugin's among them, as `os migrate apply` does.
+    expect(hostTable(db)).toEqual([{ name: HOST_TABLE }]);
   });
 
   it('a blank in a column sealed in clear: the row is refused, counted and named, exit 1, and verifies as it stood', () => {

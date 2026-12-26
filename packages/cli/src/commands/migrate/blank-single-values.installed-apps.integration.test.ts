@@ -10,6 +10,9 @@
  * - The app does not load: the run goes on over what loads, names the app, and
  *   never answers "nothing to clean"; `--json` says the answer is incomplete.
  * - The host config exists and cannot be loaded: the same, for the config.
+ * - The app declares a sealed object (`lifecycle.seal`) that stores a blank:
+ *   the sealed rows' own boot composes the installed apps too, so that object
+ *   is walked there, and the run is not stopped for the whole deployment.
  *
  * The command records no flag, so nothing is refused here.
  */
@@ -57,6 +60,19 @@ const instManifest = {
   id: INST, name: 'bsvi', version: '2.1.0', type: 'app', namespace: 'bsvi',
   objects: [{ name: 'bsvi_place', label: 'Place', fields: { title: { name: 'title', label: 'Title', type: 'text' }, status } }],
 };
+/** An object of the installed app whose rows a checkpoint seals, with an optional single-value column in it. */
+const sealedLedger = {
+  name: 'bsvi_ledger', label: 'Ledger', systemFields: false,
+  fields: {
+    id: { type: 'text' },
+    created_at: { type: 'datetime' },
+    tenant_id: { type: 'text' },
+    kind: { name: 'kind', label: 'Kind', type: 'select', options: [{ label: 'Mail', value: 'mail' }] },
+  },
+  lifecycle: { class: 'audit', retention: { maxAge: '30d' }, seal: { valueFields: ['kind'] } },
+};
+/** The same app, at the same version, with that object as well. */
+const sealedInstManifest = { ...instManifest, objects: [...instManifest.objects, sealedLedger] };
 const artifact = (...manifests: unknown[]) => ({
   manifest: { id: 'com.example.bsvbundle', name: 'bsvbundle', version: '1.0.0', type: 'app' },
   packages: manifests.map((manifest) => ({ manifest })),
@@ -110,11 +126,11 @@ async function run(...argv: string[]): Promise<{ payload: any; exitCode: number;
 }
 
 /** Put the app in the install ledger; `loads: false` gives it a protocol range this release is outside of. */
-function install({ loads }: { loads: boolean }): void {
+function install({ loads, manifest = instManifest }: { loads: boolean; manifest?: object }): void {
   mkdirSync(ledger, { recursive: true });
   writeFileSync(join(ledger, `${INST}.json`), JSON.stringify({
     packageId: INST, versionId: '2.1.0', manifestId: INST, version: '2.1.0',
-    manifest: loads ? instManifest : { ...instManifest, engines: { protocol: '^3' } },
+    manifest: loads ? manifest : { ...manifest, engines: { protocol: '^3' } },
     installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
   }));
 }
@@ -130,7 +146,7 @@ beforeAll(async () => {
   ledger = join(dir, 'home', 'installed-packages');
 
   // What the served deployment left: both apps' tables, then rows over them.
-  writeFileSync(process.env.OS_ARTIFACT_PATH, JSON.stringify(artifact(hostManifest, instManifest)));
+  writeFileSync(process.env.OS_ARTIFACT_PATH, JSON.stringify(artifact(hostManifest, sealedInstManifest)));
   seeded = join(dir, 'seeded.db');
   const seed = await bootSchemaStack({ jsonOutput: false, databaseUrl: `file:${seeded}`, projectRoot: dir, composeHostStack: true, hydrateMetadata: false });
   await seed.shutdown();
@@ -226,5 +242,35 @@ describe('blank-single-values under a host config that exists and cannot be load
     expect(human.printed).toContain('Installed packages: NOT covered. The host config could not be loaded');
     expect(human.printed).toContain(`but the host config ${config()} could not be loaded`);
     expect(human.printed).not.toContain('Nothing to clean');
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('blank-single-values over a sealed object of an installed app', () => {
+  beforeEach(async () => {
+    install({ loads: true, manifest: sealedInstManifest });
+    // A blank in the sealed object's column, which no checkpoint has sealed yet.
+    await sql(db, "INSERT INTO bsvi_ledger (id, kind) VALUES ('l1', '')");
+  });
+
+  it('walks it on the sealed rows\' own boot, and does not stop the run for the whole deployment', async () => {
+    // A run that loaded the host's plugins for a sealed object ends the process itself
+    // (`exitOneShotCommand`); here that exit is recorded, and `run()` restores it.
+    let exited: number | undefined;
+    vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { exited = code; }) as never);
+    const dry = await run('--json');
+    expect(dry.payload.error).toBeUndefined();
+    expect(exited).toBe(0);
+    expect(dry.payload.report.scannedObjects).toEqual(expect.arrayContaining(['bsvh_site', 'bsvi_place', 'bsvi_ledger']));
+    expect(dry.payload).toMatchObject({
+      incomplete: null,
+      report: {
+        blankValues: 2,
+        columns: expect.arrayContaining([
+          expect.objectContaining({ object: 'bsvi_place', field: 'status' }),
+          expect.objectContaining({ object: 'bsvi_ledger', field: 'kind' }),
+        ]),
+      },
+    });
+    expect(dry.exitCode).toBe(0);
   }, CASE_TIMEOUT_MS);
 });
