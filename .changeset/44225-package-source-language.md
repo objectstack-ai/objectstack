@@ -1,7 +1,7 @@
 ---
-'@objectstack/spec': minor
+'@objectstack/spec': patch
 '@objectstack/runtime': patch
-'@object-ui/i18n': minor
+'@object-ui/i18n': patch
 '@object-ui/app-shell': patch
 '@object-ui/plugin-detail': patch
 '@object-ui/console': patch
