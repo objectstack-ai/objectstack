@@ -34,6 +34,6 @@ it('fetches its words when it opens, and says the number in the language of the 
   );
   await waitFor(() => expect(isGridRangeCatalogueLoaded('zh-Hans')).toBe(true));
   fireEvent.click(screen.getByRole('button', { name: '执行' }));
-  expect(await screen.findByTestId('bulk-aggregate-rejection-message'))
-    .toHaveTextContent('所选的 3 条记录中，有 1 条已不存在，或者你没有权限查看。');
+  await waitFor(() => expect(screen.getByTestId('bulk-aggregate-rejection-message'))
+    .toHaveTextContent('所选的 3 条记录中，有 1 条已不存在，或者你没有权限查看。'));
 });
