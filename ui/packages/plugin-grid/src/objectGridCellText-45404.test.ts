@@ -145,11 +145,21 @@ describe('copied text is read back as the value it came from', () => {
     [{ type: 'select', options: [{ label: 'Same', value: 'one' }, { label: 'Same', value: 'two' }] }, 'two', 'two'],
     [{ type: 'multiselect', options: [{ label: 'High', value: 'high' }, { label: 'Low, for now', value: 'low' }] }, ['low', 'high'], 'low, High'],
     [{ type: 'multiselect', options: [{ label: 'A', value: '1' }, { label: 'B', value: '2' }, { label: 'A, B', value: '3' }] }, ['1', '2'], '1, 2'],
+    [{ type: 'tags' }, ['Berlin, Mitte', 'Paris'], '"Berlin, Mitte", Paris'],
+    [{ type: 'tags' }, ['3" pipe', 'a'], '3" pipe, a'],
+    [{ type: 'tags' }, ['"x", y'], '"""x"", y"'],
   ])('%j %j', (field, value, text) => {
     setDisplayTimeZone('Asia/Shanghai');
     const writer = cellTextWriter(field, null, readsAll);
     expect(writer ? writer(value) : value).toBe(text);
     expect(read(field, text)).toEqual(value);
+  });
+
+  it('an hour a clock change repeats is copied as the instant it is', () => {
+    setDisplayTimeZone('America/New_York');
+    expect(write({ type: 'datetime' }, '2026-11-01T05:30:00.000Z')).toBe('2026-11-01 01:30:00');
+    expect(write({ type: 'datetime' }, '2026-11-01T06:30:00.000Z')).toBe('2026-11-01T06:30:00.000Z');
+    expect(read({ type: 'datetime' }, '2026-11-01T06:30:00.000Z')).toBe('2026-11-01T06:30:00.000Z');
   });
 
   it('a date that holds an instant is copied as the day its cell shows', () => {

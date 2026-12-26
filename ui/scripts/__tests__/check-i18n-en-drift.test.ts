@@ -537,6 +537,7 @@ describe('a language is its pack plus its namespace partial packs', () => {
       'packages/i18n/src/namespaces/organization/zh-Hans.ts',
       'packages/i18n/src/namespaces/calendar-subscription/zh-Hans.ts',
       'packages/i18n/src/namespaces/grid-import/zh-Hans.ts',
+      'packages/i18n/src/namespaces/grid-range/zh-Hans.ts',
       'packages/i18n/src/namespaces/settings-pages/zh-Hans.ts',
       'packages/i18n/src/namespaces/setup-access/zh-Hans.ts',
       'packages/i18n/src/namespaces/chart-notes/zh-Hans.ts',

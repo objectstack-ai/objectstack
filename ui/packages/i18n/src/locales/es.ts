@@ -753,6 +753,8 @@ const es = {
     clearCell: "Borrar",
     pasteNotValue: "El texto copiado no puede ir en esta celda.",
     pasteUnavailable: "El navegador no permitió leer el portapapeles. Selecciona la celda y pulsa Ctrl+V (⌘V) para pegar.",
+    cellHasNoEmpty: 'Esta celda solo puede estar activada o desactivada, así que no puede quedar vacía.',
+    rangeSelected: '{{rows}} filas y {{columns}} columnas seleccionadas',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "Guardando…",
     cellSaved: "Guardado",
