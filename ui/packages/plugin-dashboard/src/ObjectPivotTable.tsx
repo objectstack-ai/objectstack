@@ -127,11 +127,13 @@ export interface ObjectPivotTableProps {
 
 /**
  * The pivot's own filter as a cell's drill states it, so the rows counted and
- * the rows listed are read by one filter: `find` drops a bare `null`, which
- * the drill's composition says as "has no value". A filter the composition
- * cannot say goes to the data source as it was written.
+ * the rows listed are read by one filter: `find` drops a bare `null` of the
+ * object form, which the drill's composition says as "has no value". The array
+ * form loses nothing there and goes as it was written, as does a filter the
+ * composition cannot say.
  */
 function asDrilled(filter: unknown): unknown {
+  if (Array.isArray(filter)) return filter;
   try {
     return composeDrillFilter(filter, undefined) ?? filter;
   } catch (error) {
