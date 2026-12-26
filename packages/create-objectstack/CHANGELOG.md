@@ -1,5 +1,105 @@
 # create-objectstack
 
+## 19.1.0
+
+### Patch Changes
+
+- 0fff1bb: feat(console): Setup › Public forms says where each form's submissions go, with a link to the routing recipe
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A submission to a public form arrives with no owner and tells nobody unless the object's automation routes it, and the page never said so. Each row now carries a 提交后 / After submit line: the assignment rules the evaluator runs on the form's object (a package's declared rules minus those the activation ledger switches off, plus the organization's own Setup › Assignment Rules records), and the running flows started by the record's creation that send a `notify` (as `GET /automation/_status` reports them, never by the definition's status alone). It reads 「无分配规则 · 无提醒流程」 when there are none, names them otherwise, and links the recipe ("Queues and assignment rules → Tell the person who received it") while either half is missing. A failed read says 「无法读取」, never "none", and leaves the rest of the page working. Seven `publicFormsSetup.afterSubmit*` keys in every pack. The blank template's README gains "Route form submissions to an owner".
+- 20b5b67: feat(create-objectstack): the blank template wires a `src/forms` barrel, so `objectstack generate form` reaches the stack
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A project made by `npm create objectstack` now ships an empty `src/forms/index.ts`, and its `objectstack.config.ts` hands that barrel to the stack's `forms` key, as it does for every directory `objectstack generate` writes into. A form written by `objectstack generate form` is part of the stack with no edit to the config. An existing project adds the same two lines by hand: `import * as forms from './src/forms/index.js';` and `forms: exportsOf(forms),`.
+- 9ed2a28: fix(create-objectstack): scaffolding into a folder that already holds source leaves that source untouched
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `create-objectstack` run in a directory that already had files under `src/` moved its template's identity onto the project across every `.ts` file there, the person's own included: a `biz_` name (the Starter) or a `blank_` name (the Blank) in their code was renamed to the new project's namespace, and a `com.example.starter` or `com.example.blank` package key was renamed too. The identity move now reads and rewrites only the files the scaffold itself wrote; every other file stays byte-identical, and its stale-name check no longer reads them either.
+- 94fee2c: fix(create-objectstack): the generated project's language comments describe the menu the Console really shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A project made by `npm create objectstack` said, in `objectstack.config.ts` and in `src/translations/index.ts`, that the Console's language menu offers only the languages listed in `i18n.supportedLocales`. It does not: the menu offers every platform language. The listed ones are the app's own languages, the ones its translations cover; pick any other and the Console's own text follows it while the app's content shows in `defaultLocale`, and the menu marks that language `*`. Both comments now say so. Only comments change; the generated code and its behaviour are the same. Existing projects need nothing.
+- 8d0e61f: feat(cli): `os generate` and `os init` write their metadata under PascalCase names, exported by name, the way the starter's own files are
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In a new project, the files `os generate` writes now look like the ones the project started with. `os generate object ticket` declares `export const Ticket` and adds `export { Ticket } from './ticket.object.js';` to `src/objects/index.ts`, next to the starter's `export { Company } …`. Every generator follows the same rule, the PascalCase of the name plus the kind: `TicketViews`, `ResolveTicketAction`, `TicketChangedFlow`, `TicketBoardDashboard`, `HelpdeskApp`, `TriageSkill`, `PriorityPicklist`, `TicketAgentPermissionSet`, `TicketStatsDataset`, `TicketIntakeForm`. A generated file has no default export any more, so `import { Ticket } from './objects'` is the one way to use it, as with the starter's files. `os init` and the Blank template write their starter object, list view and app the same way (`MyAppItem`, `MyAppItemViews`, `MainApp`).
+  
+  Files you generated before are not touched and keep working. Only a file generated from now on has the new shape: if your own code imported a generated file's default export, import its named export instead (`import Ticket from './ticket.object'` becomes `import { Ticket } from './ticket.object.js'`).
+  
+  `os generate view class` and other names that are reserved words were refused, because the index line would have bound a name no one can import. A PascalCase name is never a reserved word, so they now generate (`ClassViews`). `os generate object field` and `os generate object object_schema` are refused instead, because the object's name would clash with the `Field` or `ObjectSchema` it imports; pick another name, such as `field_def`.
+- f390025: fix(scaffold): a new project type-checks under NodeNext module resolution
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A project made by `npm create objectstack` (the Starter or `-t blank`) or by `objectstack init` (every template) now passes `tsc --noEmit` when you move its `tsconfig.json` to `"module": "NodeNext"` and `"moduleResolution": "NodeNext"`, the resolution plain Node ESM uses. It still passes under the `bundler` resolution the scaffolded `tsconfig.json` declares.
+  
+  Before, a fresh Starter failed with 19 errors under NodeNext, every one in a file the scaffolder wrote: `objectstack.config.ts` imported each `src/` directory as a directory (`./src/objects`), and the starter test imported without file extensions (`./objectstack.config`). NodeNext refuses both. `objectstack init` wrote the same shapes into its config, its starter test, its starter app and its barrels.
+  
+  Every relative import the two scaffolders write now names the file with a `.js` extension: `./src/objects/index.js`, `./objectstack.config.js`, `./main.app.js`, the shape the `src/` barrels already used. When `objectstack generate` reports that a new file is not wired into the config, the import line it prints to paste is in the same shape (`import * as views from './src/views/index.js';`).
+  
+  Existing projects are not changed. To make one type-check under NodeNext, add `/index.js` to each directory import in `objectstack.config.ts` and `.js` to each extensionless relative import. Both spellings keep working under `bundler`. Nothing to migrate.
+- 05fd5b7: feat(plugin-security)!: a permission set given to a person directly must state its end date and its reason
+  
+  Clause-②: yes (narrowing) — widened: three new exports of `@objectstack/core` (`ACCOUNT_CREATION_GRANT`, `markAccountCreationGrant`, `isAccountCreationGrantFor`); narrowed: the `sys_user_permission_set` write doors
+  Metadata-protocol: semantic
+  Skills-docs: follow-up #42755
+  
+  <!-- adr-0087: registered direct-grant-end-date-and-reason-required -->
+  
+  **BREAKING** accept-set narrowing of the `sys_user_permission_set` write doors, for a write by a person, an integration or a flow that runs as a user. No switch restores the old behaviour.
+  
+  A permission set given to a person directly is an exception to what their positions give. Setup's dialog already asked for an end date and a reason, but the server accepted a grant with neither. Now:
+  
+  - **Creating a grant** with no `valid_until` or no `reason` answers `400 VALIDATION_FAILED` with `required` at each one missing, in the caller's language, and nothing is stored. The answer is the same at the data API, `createMany`, `/batch`, both import doors, a flow and MCP.
+  - **Updating a grant** is refused when it clears either value. An update that moves the grant to another user or another permission set is judged as a new grant.
+  
+  Unchanged: ending a grant early (`valid_until` set to now), any other edit of a grant stored earlier with no end date or no reason, system writes (seed data, the platform's own reconcilers), and the permission sets a new account starts with in Create User and Add SSO users.
+  
+  What to change: send `valid_until` and `reason` with every grant your scripts, flows and integrations create. For access with no end date, give the person a position whose `permissionSets` name the set.
+  
+  The last-administrator guard's refusal now says how to leave a platform administrator with no end date: create another user with the `admin_full_access` set, or declare a platform owner in `OS_PLATFORM_OWNER_EMAIL`.
+  
+  The refusal for a window that ends before it starts no longer advises leaving Valid Until empty; it says Valid From may be empty for a grant that starts at once.
+  
+  `@objectstack/core` exports `ACCOUNT_CREATION_GRANT`, `markAccountCreationGrant` and `isAccountCreationGrantFor`, the server-side mark the two account-creation routes set on their own write. A request cannot set it.
+  
+  The scenario runner (`@objectstack/scenarios`) now sends both values when it gives a persona its permission set.
+- 9b3055e: feat(create-objectstack): a Blank project ships no app of its own
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A project made with `npm create objectstack` → **Blank** (`-t blank`) now starts empty: no app and no objects. It used to ship one app, "Workspace" (`src/apps/main.app.ts`), whose menu held only the platform's Tasks and Notes. Those are already in the Workbench, the app every environment has, so the Console showed two entries with nearly the same name and the second added nothing.
+  
+  The Console lists an object once an app lists it, so the closing summary and the project's README name the two commands, in this order: `objectstack generate object NAME`, then `objectstack generate app NAME --object OBJECT`. The project's `app.test.ts` now checks that the running project serves exactly the objects and the app `src/` holds, and shows its name in each of its languages. It stays green as you add your own.
+  
+  The Starter template is unchanged, and so is every project already created: its files are yours, and its app keeps working. To remove the "Workspace" app from an existing Blank project:
+  
+  1. Delete `src/apps/main.app.ts` and its export line in `src/apps/index.ts`.
+  2. Delete the `apps` entry in each file of `src/translations/`.
+  3. Replace `app.test.ts`: its one case reads that app's menu. Create a new Blank project in another directory (`npm create objectstack@latest scratch -- --template blank --skip-install`) and copy its `app.test.ts` over yours. The file names no project, so it needs no edit.
+  4. Run `pnpm validate` and `pnpm test`.
+- 0788da4: feat(create-objectstack): a new project builds and tests on Node 24
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `Dockerfile` of a generated project starts from `node:24-slim`, and its CI workflow runs on Node 24. The official image `ghcr.io/objectstack-ai/objectstack` moves to Node 24 with the same release. Node 24 is supported until April 2028; security support for Node 22 ends in April 2027.
+  
+  An existing project does not have to change. `engines` still accepts Node 22 and later, and the platform's test suite still runs on Node 22 every night. To move, change `node:22-slim` to `node:24-slim` in the `Dockerfile` and `node-version` to `24` in the CI workflow.
+
 ## 19.0.0
 
 ### Minor Changes

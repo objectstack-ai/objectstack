@@ -1,5 +1,3254 @@
 # @objectstack/lint
 
+## 19.1.0
+
+### Minor Changes
+
+- 101585b: feat(spec)!: a mapping that names a source is refused when it is saved, in the words the build refuses it with
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none owed — no skill states the rule; `content/docs/automation/jobs.mdx` is updated here
+  
+  <!-- adr-0087: registered sourced-mapping-judged-at-the-door -->
+  
+  **BREAKING** what a mapping with a `connectorSource` or a `datasourceSource` may declare (ADR-0153 D1–D4). `PUT /api/v1/meta/mapping/<name>`, a publish, a package publish, a rollback and a move into a package answered `200` to a pull no run could honour, and the job's first run failed.
+  
+  - **At every one of those doors: FROM `200` TO `422 INVALID_METADATA`** for what `defineStack` already refuses: a target that is not `managedBy: 'synced'`, a source object that is not federated, `source_key_missing`, a watermark field no window can be halved on, `watermark_field_unmapped`, a `javascript` transform, and a `fieldMapping` target that is no field. A rollback also refuses a stored version whose `mode` is not `upsert` or that has no `upsertKey`.
+  - **A number key or watermark not declared exact is still saved, now with an advisory.** The build refuses `source_key_not_exact` and `watermark_not_exact` as before. A door answers `200` with `sourced-mapping-not-exact`, because such a pull copies correctly while its values are small, and a run stops at the first value that does not read back exactly. To clear it, declare `scale: 0` and a `precision` of 15 or fewer digits on the field of the source object.
+  - **New at the build as well, FROM accepted TO refused:** an `upsertKey` neither a `fieldMapping` entry nor the pull itself writes (every row of every run was refused), one query parameter for both `watermark.param` and `paging.param`, a source object that is the target, and a target with an `external` binding.
+  - **A pull never writes an `external` object.** The build, the doors and the run refuse it (`mapping_target_refused`). FROM rows written into the other system's database TO nothing written. FIX: pull into an object the platform stores.
+  
+  A stored mapping is not rewritten, and a package built before this still boots and installs. No switch restores the old behaviour.
+  
+  A door answers an advisory, not a refusal, for what it cannot settle: a target or source object that is not published yet or is outside the package's dependencies, and three declarations the build accepts and every run refuses. It also says when a delete mark cannot work because the `upsertKey` names a `_sync_` column. Saving a customization of a packaged mapping says that the package's own job keeps pulling through the packaged mapping. Saving a `job` names what is wrong with the mapping it pulls, a connector nothing registers included.
+  
+  `@objectstack/spec/data` exports `sourcedMappingFindings`, `sourcedMappingShapeRefusals` and `externalPullTargetRefusal`; `@objectstack/lint` exports `validateSourcedMapping` and its five rule ids.
+- 53fc00b: fix(lint)!: refuse a hook condition that reads a root its gate does not bind, or `previous` unguarded on an insert
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up owed — `skills/objectstack-data/references/data-hooks.md` (the `condition` section) and `content/docs/automation/hooks.mdx` say a condition reads `record` and `previous`, but not that `previous` is null on an insert or that the acting user is not bound there
+  
+  <!-- adr-0087: registered hook-condition-unbound-root-and-insert-previous-refused -->
+  
+  Two hook `condition` reads are now error findings (`expression-invalid` at `hooks[N].condition`) in `os validate` / `os build` / `os lint`, and the runtime publish gate refuses the `hook` write with 422 `INVALID_METADATA`, on any target, `object: '*'` included:
+  
+  - a root other than `record` and `previous`, on any event: `current_user`, `user`, `ctx`, `os`, `vars`, `input` and the other platform scope roots. A name a comprehension macro (`exists`, `all`, …) or `cel.bind` binds is not judged inside its binding;
+  - on a hook whose `events` include `beforeInsert` or `afterInsert`, a `previous.<field>` or `previous[<key>]` read outside a guard that proves `previous` a row (`previous != null` or `has(previous.<field>)` as either operand of `&&`, `previous == null` as either operand of `||`, the matching branch of `?:`). `previous.<field> != null` is not a guard.
+  
+  Until now both published and then aborted the operation at run time: the condition gate binds `record` and `previous` and nothing else, so another root faulted with `Unknown variable`, and it binds `previous` to `null` on an insert, so the read faulted with `No such key`; a hook condition that cannot be evaluated aborts the write it gates.
+  
+  Still accepted: `has(previous.<field>)`, an optional read (`previous.?<field>.orValue(…)`), a test of `previous` itself, and the same `previous` read on a hook that runs on update or delete alone. A `previous.<field>` that is an operand of an ordering, arithmetic or unary-minus operator is left to the null-guard rule, which already refuses it on a column the object leaves nullable and names the `previous != null && …` guard; on a `required` or defaulted column it is not judged yet. A hook that also lists a read event is judged by the read-event rule, which already refuses every `previous` read there.
+  
+  Fix: for the acting user, drop the condition and decide inside the hook body (`ctx.user`), or gate on a column the record carries; for `previous`, guard it (`previous != null && …`, or `previous == null || …` to let inserts through), or on an insert-only hook test `record` alone. Stored metadata is not rewritten or refused at boot; the next publish of such a hook is refused with the fix named.
+- e46c261: fix(lint)!: refuse a record read in a `beforeFind` / `afterFind` hook condition
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #41006 — skills/objectstack-data/references/data-hooks.md, content/docs/automation/hooks.mdx (their examples do not hit the refusal, but their prose teaches `condition` over `record` and `previous` with no event limit, and no doc says a read-event condition reads only the request, `record.ast` / `record.options`)
+  
+  **BREAKING** accept-set narrowing of `os validate`, `os build`, `os lint` and the publish door. A hook whose `events` include `beforeFind` or `afterFind` and whose `condition` reads `record.<field>` or `previous` is now an error finding (`expression-invalid`, at `hooks[N].condition`), on any target, `object: '*'` included; the publish door refuses the `hook` write with 422 `INVALID_METADATA`. The finding names the hook, the read event and each read. No switch restores the old behaviour.
+  
+  - **Why.** A read event carries no row: the condition gate binds the read's request (`{ ast, options }`) as `record` and leaves `previous` unbound, so a `record.<field>` or `previous` read faulted and rejected every read it gated at run time (and a `has(record.<field>)` test was always false, so the hook never ran), while `os validate` and the publish door accepted it.
+  - **Still accepted.** `record.ast` and `record.options`: the read's request, which evaluates on both read events; this rule leaves them to the existing field-existence check, unchanged (it accepts them on `object: '*'` and reads them as unknown fields on a named target). A condition on a write event, a read-event condition that reads neither a record field nor `previous`, and a source that does not parse (the syntax check refuses it).
+  - **Reworded.** A bare name was already refused; on a read-event hook its finding no longer prescribes the `record.<field>` spelling, except for a bare `ast` or `options`, where it prescribes `record.ast` / `record.options`, the request read that evaluates there. On a hook whose every event is a read event the null-guard finding (`Guard it with '!= null'`) no longer joins this refusal, since the read it would guard is refused; a hook on a read and a write event keeps it.
+  
+  Fix: drop the condition and decide inside the hook body, which reads the request (`ctx.input`) and the reader (`ctx.user`); for a hook on a read event and a write event, move the read event into a hook of its own and keep the condition on the write event.
+  
+  <!-- adr-0087: registered hook-read-event-condition-record-read-refused -->
+- 4848a6c: fix(lint): accept an unguarded ordering over created_at / updated_at in a beforeInsert hook that runs after the audit stamp
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: updated here
+  
+  A hook `condition` on a hook whose `events` include `beforeInsert` and whose `priority` is 10 or more (a hook that declares none runs at 100) may again compare `record.created_at` or `record.updated_at` with `<`, `<=`, `>` or `>=` without a `!= null` guard. `os validate` / `build` and the runtime publish gate refused it at every `beforeInsert` hook, whatever its priority. Hooks run in ascending priority and the audit stamp writes both columns on every insert at priority 10, so only a `beforeInsert` hook below 10 reads them as `null`: measured on the engine's insert path, a condition at priority 1, 5 or 9 read both `null`, and one at 10, 11, 50, 100 or none read the stamped values. At 10 the hook runs after the stamp, which is registered before any package's hooks are bound.
+  
+  Still refused: the same ordering in a `beforeInsert` hook below priority 10 or on an object with an `external` binding (the platform stamps nothing there); and the publish gate still refuses, at every hook, arithmetic on either column and a `previous.` read, which is `null` on an insert. Nothing an author wrote needs a change; the upgrade guide carries the entry `before-insert-hook-stamped-column-ordering-by-priority`. The hooks and flows guides now say which comparisons need the guard.
+- 7461a1b: fix(lint)!: judge validation rules and requiredWhen over the injected system columns a write holds null in
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #41003 — skills/objectstack-formula/SKILL.md
+  
+  <!-- adr-0087: registered validation-rule-required-when-injected-column-null-guard -->
+  
+  A validation rule (every predicate it carries, nested branches and `objectExtensions` rules included) and the `requiredWhen` of a field an object declares that apply an ordering or arithmetic operator to an injected system column the object does not declare (`organization_id`, `owner_id`, `created_by`, `updated_by`, `owning_business_unit_id`, `queue`) with no `!= null` guard are now refused as `expression-invalid`: in `os validate` / `build`, at the runtime publish gate on an `object` write and on an `object_extension` write (a rule the extension adds is judged against its target's injected columns), and by the MCP `validate_expression` tool at a validation site. On a `managedBy: 'synced'` object the five `_sync_` provenance columns (`_sync_source`, `_sync_external_id`, `_sync_pulled_at`, `_sync_run_id`, `_sync_deleted_at`) are judged at these two sites too. Until now both judged only the declared fields there, so the predicate published and then failed the write it guards: the rules run before the SQL driver fills `organization_id`, so it is null on every create (data API, REST, import, flow), and a system write (an `isSystem` data-API write, a flow running as system) stores null in `owner_id` and `created_by`, which an update of that row still reads. CEL has no ordering over null, so the rule aborted and the write was refused (an advisory rule was skipped instead).
+  
+  Fix: guard the column in the same branch, `record.owner_id != null && record.owner_id > 'a'`. `has()` is no guard. `created_at` / `updated_at` are stamped before the rules run and are not judged. Stored metadata is not rewritten or refused at boot; the next publish of an object carrying such a predicate is refused with the fix named. No example app or first-party object is affected.
+- 5556b4c: feat(lint)!: a dashboard compare widget whose date window lands on an undeclared dimension is refused at save and publish
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered dashboard-compare-date-key-undeclared-refused -->
+  
+  **BREAKING** accept-set narrowing of the dashboard save and publish doors and of `os validate` / `os build`. `DashboardSchema` is unchanged; a stored dashboard still loads, and only its next save or publish is judged. No switch restores the old behaviour.
+  
+  Once a widget with `compareTo` runs its comparison, it sends every closed date window of its filter to the dataset query as a time dimension, under the filtered field's name. Since the dataset query door refuses a dimension the dataset does not declare, such a dashboard saved and published clean and its comparison was refused when it rendered. A comparison runs when the filter can date the compared key: with no `compareTo.dimension`, whenever the filter dates anything; with one, only when the date range is bound to that key or the widget's own filter carries a date under it. A widget whose filter cannot date its named `compareTo.dimension` runs no comparison and is not judged. The rule `validateWidgetBindings` now reports the new error id `dashboard-compare-date-key-undeclared` for each such key, at the key:
+  
+  - the dashboard date range (`dateRange.field`, `created_at` by default, or the widget's `filterBindings.dateRange` re-target), whatever `defaultRange` says, because the reader can pick a window at any time;
+  - each `{ $gte, $lte }` date window (ISO dates or date macros) at a conjunctive position of the widget's own `filter`.
+  
+  A key that can be a dimension name must be a declared dimension's name. A related record's field (`account.founded_at`) is answered by exactly one `type: 'date'` dimension declared over it, as the dashboard renderer maps it. Not judged: a widget without `compareTo`, a chart of a family that ignores it (pie, donut, funnel, pyramid, scatter, bubble) unless it has no `dimensions` and draws as a number, and `globalFilters` entries.
+  
+  Fix: declare a date dimension on the dataset named after the key, `{ name: KEY, field: KEY, type: 'date' }`, or for a related record's field one date dimension over it under any snake_case name. Pointing `compareTo.dimension` at another dimension is not a fix. `os explain dashboard-compare-date-key-undeclared` prints the rule, and `os migrate meta --from 18` lists the entry `dashboard-compare-date-key-undeclared-refused`.
+- 2477b84: feat(lint)!: a dashboard global filter's string default is judged for an unknown placeholder
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered dashboard-global-filter-default-placeholder-refused -->
+  
+  **BREAKING** accept-set narrowing of `os validate`, `os build` and `os lint`. The filter-placeholder rule `filter-token-unknown` now also judges `dashboards[].globalFilters[].defaultValue` when the filter is not of type `date` and the default is a string. A default written as one placeholder that resolves in no filter vocabulary (`{current_iso_wek}`, `{current_user}`), or `{record_id}`, which a dashboard has no record to resolve, is now an error finding at `dashboards[N].globalFilters[M].defaultValue`, with the same message and hint as the same placeholder inside a filter. The publish door is unchanged: the rule runs in the CLI only. No switch restores the old behaviour.
+  
+  - **Why.** A text filter's default reaches the widgets' query as a filter value. A placeholder there that nothing resolves was refused at query time (`FILTER_TOKEN_UNKNOWN`, 400) each time the dashboard opened, yet `os validate` passed it, because the default is not a filter condition and the rule walked only filter conditions.
+  - **Not judged.** A `type: 'date'` default (the schema already judges its vocabulary at parse), a number or boolean default, a literal with no braces, and a literal that only contains braces somewhere inside it.
+  
+  Fix: spell a placeholder the query resolves, a context token such as `{current_user_id}`, a date macro such as `{today}` or the period key `{current_iso_week}`, or write a literal value. `os explain filter-token-unknown` lists the vocabularies, and `os migrate meta --from 18` lists the entry `dashboard-global-filter-default-placeholder-refused`.
+  
+  The `@objectstack/spec` docblock of the CRUD-node filter operand classifier now names period keys beside context tokens and date macros; no behaviour changes there.
+- d64c775: feat(service-analytics, lint)!: a dataset measure that totals a per-record currency or unit without its grouping is refused when the dataset is written
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered dataset-record-mode-measure-ungrouped-refused -->
+  
+  **BREAKING** accept-set narrowing of the dataset compile (`registerDataset`, `queryDataset` and the dataset catalogue), `os validate`, `os build`, `os lint`, the `dataset` save door and the `object` save door (ADR-0144 "At build", ADR-0158 U7 R1). A dataset measure `sum` / `avg` / `min` / `max` over a field declared `currencyConfig: { currencyMode: 'record', currencyField }`, on the dataset's object or along a relationship path it `include`s (`order.amount`), is refused when no declared dimension groups by that `currencyField` on the object that declares the amount (`order.currency_code` for `order.amount`), and always when `currencyField` is a path to the parent's code; a measure over a `number` declared `unitConfig: { unitMode: 'record', unitField }` is refused when no declared dimension groups by that `unitField` on its object; and a `derived` `sum` / `difference` that combines such a quantity with a measure in another unit field, a `fixed` unit or no unit is refused. The compile answers `400 DATASET_INVALID` naming the measure, the field and the fix; the authoring rules report `measure-record-mode-ungrouped-refused` and `measure-derived-unit-mixed-refused` (new gating rules in `@objectstack/lint`, exported as `validateDatasetRecordModeMeasures`), and an active save or a publish through Studio, REST `/meta` or MCP answers 422 (a draft save stores the draft, and its verdict reports the refusal the publish will give). `DatasetSchema` is unchanged. No switch restores the old behaviour.
+  
+  - **Why.** A raw measure of this kind can never answer: every query of it was already refused (`400 INVALID_FIELD`), because a total that does not group by the code or unit field adds amounts in different currencies or quantities in different units. The dataset saved and compiled clean, so the author learned it only when a chart failed. The derived half is different: a derived `sum` / `difference` across units **did answer** on earlier versions once its operands' unit dimensions were selected, and the answer was wrong, since it adds bare numbers (10 KGM + 10 LBR answered 20, in no unit). Refusing it follows the maintainer's ruling on #36083 (ruling record 7622364296; ADR-0158 U7 R1 covers raw aggregates only), and it removes an answer that was served before.
+  - **Upgrade impact.** The refusal is the whole dataset: after upgrade a dataset carrying such a measure no longer compiles, so its other measures stop being served and it drops out of the dataset catalogue until the measure is fixed. Run `os validate` with the new CLI on the project before upgrading. Datasets stored only in an environment are not in the project: they surface at their first query, in the catalogue's defect log, or when they are next published. After upgrade, an object save that makes a field such a dataset totals `record`-mode (or re-points its code or unit field) is refused 422 naming that dataset, instead of silently taking the dataset down: add the grouping dimension to the dataset before the object edit. A dataset that was already ungrouped before the save does not block an unrelated object edit. Every door refuses it: an active save, the object's per-item publish, a package's "Publish all", and the draft verdict of the object draft, in a package or not. A "Publish all" whose batch also carries the dataset's grouping dimension publishes.
+  - **Not refused.** A measure grouped as above, a `count` or `count_distinct`, a measure over the home field, a `fixed`-unit or plain number, and a derived `ratio` or `product`.
+  
+  Fix, one of: add a dimension over the code or unit field to the dataset and select it with the measure, for one row per currency or unit; or, for one total in the home currency, point the measure at the amount's home field (`currencyConfig.homeAmount.field`; declare `homeAmount` first if it has none), which is the only fix for an amount whose currency follows its parent. For a derived sum across units, derive it from measures over the same unit field. `os explain measure-record-mode-ungrouped-refused` prints the rule, and `os migrate meta --from 18` lists the entry `dataset-record-mode-measure-ungrouped-refused`.
+- 0c7959c: feat(lint)!: a Studio, `/meta` or MCP save of a Change Owner cascade that can never run is refused, as `os validate` refuses it
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered transfer-cascade-publish-door-refused -->
+  
+  **BREAKING** accept-set narrowing of the runtime publish gate, for `object` and `object_extension` writes. The rule behind `transfer-cascade-parent-without-change-owner`, `transfer-cascade-extension-child-ineligible` and `transfer-cascade-child-update-unexposed` ran in `os validate`, `os build` and `os lint` only, so the same `transferBehavior: 'cascade'` saved in Studio, over `/api/v1/meta` or by an MCP author was stored, and Change Owner silently never offered it. Such a save now answers `422 INVALID_METADATA` with the same rule id, message and fix.
+  
+  Refused at the door:
+  
+  - a cascade to a parent that does not offer Change Owner;
+  - a cascade an object extension adds to an object that cannot take one, and an object save that leaves its own package's extension in that state;
+  - a cascade on an object whose `enable` block does not serve `update`;
+  - a save that makes a cascade stored on another object unable to run, such as turning `userActions.transfer` off on the parent it points at. That object is one of the same package, of a package it depends on, of the platform or of no package, and the cascade may be a field any package's extension adds to it, a package that depends on the saved one included. The refusal names the stored field. Publishing a package's drafts together answers the same.
+  
+  Not refused: a save of any other object while such a conflict is already stored, a cascade to an object of a package outside the saved package's declared dependencies, a cascade on an object of a package that depends on the saved one, and an object save that leaves a cascade another package's extension adds to it unable to run. The door cannot see the last three.
+  
+  Fix: set the field's `transferBehavior` to `none` or remove it, or change the object the message names. To turn Change Owner off on a parent, first set the fields that cascade to it to `none`. Stored metadata is not rewritten and keeps being served; its next publish is judged. Nothing Change Owner does at run time changes.
+- e4e6a8b: feat(knowledge): a knowledge source may declare `expand.follow`, so a hit brings the record each of its lookups points at
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A knowledge source may now declare `source.expand.follow`, a list of its `lookup` or `master_detail` fields, each also listed in `metadataFields`: each hit of that source brings, for each field, the record it points at, so an answer names a meeting note's account without a second call. On a `search_knowledge` answer they ride on the hit as `related`, a list of `{ field, object, id, title? }`, the title being the related object's display field.
+  
+  ```ts
+  source: {
+    kind: 'object',
+    object: 'meeting_note',
+    content: ['subject', 'body'],
+    metadataFields: ['account'],
+    expand: { follow: ['account'] },
+  },
+  ```
+  
+  The hop brings a name, not content: the id is read from the hit's record as it reads now, and the related record is read as the person asking, under the gates a read through the record tools passes (its package is not disabled, the API serves it for `get`, a system object opts into AI reads with `enable.aiReadable`, and their row-level security and sharing); the title is answered only where they may query the display field. A related record they may not read, one that no longer exists and an empty lookup all bring nothing, with no marker and no count. A multi-value lookup brings the first 10 records it names (`KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS`), in the order it holds them. One hop only. Nothing of it is stored in an index.
+  
+  A member is refused when it is written if it is not one of `metadataFields`, or names a field twice; and, at a save through Studio, the metadata API or MCP and by `os validate` and the publish gate (the new rule `knowledge-source-follow-brings-nothing`), if the hop could bring nothing through it: a field that is not a `lookup` or `master_detail` field (a `user` field names a person), one that declares no `reference`, or one whose target the record tools serve to no caller (an object the API does not serve for `get`, or a system object without `enable.aiReadable`). Each refusal names the member and the fix. `follow` enters neither the index fingerprint nor the recipe hash, so adding it rebuilds nothing. A source without it answers exactly as before. `KnowledgeHit` gains no member, `IKnowledgeService.search` keeps its signature, and the tool takes no new argument; `KnowledgeService.searchWithRefusals` answers the related records beside the hits in `expansions`, present only when a hit brings anything.
+  
+  New exports from `@objectstack/spec/ai`: `KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS`; from `@objectstack/service-knowledge`, the types `SearchKnowledgeRelated` and `KnowledgeRelated`. The knowledge source form in Studio offers the key as "Related records" under "Bring with a hit". Nothing to migrate.
+- 3625b39: fix(lint)!: refuse a kanban or gallery list view grouped by a dotted path
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up owed — skills/objectstack-ui/rules/list-views.md
+  
+  <!-- adr-0087: registered publish-refuses-kanban-gallery-grouping-by-a-dotted-path -->
+  
+  `list-view-field-dotted` now also judges a `kanban` list view's first grouping level (its swimlane) and every grouping level of a `gallery` list view, in `os validate` / `build` and at the runtime publish gate. Both views read the grouping name as a flat key of each fetched record, so a dotted name such as `account.name` dropped every card into one "Uncategorized" swimlane or one "(empty)" group, with no warning. A grid of the same grouping was already refused (#38654); the three kinds now agree. Group by the lookup itself (`account`) instead.
+  
+  A grouping name with an empty head (`.name`) is now refused on a grid too, as the engine already refused it.
+  
+  A gallery grouped by a lookup now names each group by the referenced record (and keys it by the record's id) instead of drawing one "[object Object]" group.
+- c668f87: fix(formula)!: flow and record-site formula verdicts name the read that faults, and say what each site does with the fault
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #40932
+  
+  <!-- adr-0087: not-required (already-registered flow-condition-mismatch-warning-and-index-mismatch-refused) that entry registers a text or boolean field read by index, record['FIELD'] or previous['FIELD'], ordered or added against a number in a flow condition as taking the type-mismatch verdict its member spelling takes; the optional spellings record[?'FIELD'] and record.?FIELD read the same field through the same index and now take that same verdict, so the entry's surface, replacement and acceptance criteria are this change's -->
+  
+  **BREAKING** accept-set narrowing, in flow conditions only. No switch restores the old behaviour.
+  
+  **Now refused (was a warning):** a text field read through an optional record read and ordered against a number, `record[?'title'].orValue('') > 5` or `record.?title.orValue('') > 5`, in a flow whose bare names a node can rebind. It faults every run, as `record.title > 5` does there, and now takes the same `type-mismatch-run-fails` error naming `record.title`. On a record-triggered flow it was an error already; it now names `record.title` too.
+  
+  **Now accepted (was refused):** a date ordered against a list of date texts, `['2026-01-01'].exists(x, due_date > x)`. The run answers it (the date is compared as its `YYYY-MM-DD` text), so it no longer takes `date-text-ordering`. A list holding a text field (`[title]`) or a number (`[5]`) keeps its finding.
+  
+  **Now a warning (was an error), in `os validate` / `build` and at the runtime publish gate for a flow:** a date verdict (`date-arithmetic*`, `date-number-ordering*`, `date-text-arithmetic*`, `date-text-call*`) on a non-start node's `config.condition` in a flow typed against an object (a flow whose start node names an `objectName`, or a time-relative sweep). No executor reads that key, so nothing fails there; it takes the warning a type mismatch takes on the same key. The start node keeps the error.
+  
+  **Same grade, different finding:**
+  
+  - `title > 5 && due_date + copies > 5` where bare names are unproven or no outcome is declared got `date-number-ordering-run-may-fail` naming `>`; it now gets `date-arithmetic-run-may-fail` naming `due_date`, as `due_date + copies > 5` alone does.
+  - `previous.notes > 5 && record['title'] == 'x'` named `record.title`; it now names `previous.notes`, the read the run faults on. `notes > 5 && title == 'x'` names `notes`.
+  - At a record site, an index read now names its field: `record['title'] > 5` carries `record.title` as its reference, as `record.title > 5` does.
+  - At a record site, `record.title > record.amount && record.due_date + record.copies > 5` takes the `date-arithmetic` finding (its `-fail-closed` arm where the site declares that outcome) naming `record.due_date`, as the arithmetic alone does.
+  
+  **Wording:** at a record site with no declared fault outcome, the `date-arithmetic`, `date-number-ordering`, `date-text-arithmetic` and `date-text-call` messages said only that the field silently evaluates to null. They now say what each kind of site does, and that the server refuses no write over it: a formula field evaluates to null, and a display condition (a visibility, read-only or formatting condition, an action's visible, disabled or pressed) answers the fixed direction its kind takes on a fault, whatever the record holds. A field's `visibleWhen` shows the field, a field group's `visibleWhen` hides the group, a `uiReadonlyWhen` locks the field, an action's `visible` hides the action and its `disabled` disables it, and a console form can refuse to submit over a faulting field `visibleWhen` or `uiReadonlyWhen`. At a sharing rule condition, `date-arithmetic`, `date-text-arithmetic` and `date-text-call` now say the condition compiles to a query filter that cannot lower it, and prescribes a date written as text, instead of the null sentence.
+  
+  Fix: compare text with text (`record.title > '5'`), or convert (`size(record.title) > 5`); for a date, `daysBetween(a, b)` for a span in days and `addDays(d, n)` to shift it.
+- c8142d6: feat(lint)!: a form refuses a required field in a section shown only to some signed-in users
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered form-required-in-gated-section -->
+  
+  **BREAKING** accept-set narrowing of `os validate`, `os build`, `os lint` and the `form` publish door. A `forms[]` item whose section `visibleWhen` reads the acting user (`current_user`, or its aliases `user`, `ctx.user`, `os.user`) and holds a field its object requires with no default is now refused with the new gating rule `form-required-in-gated-section` (exported as `validateRequiredInGatedSections` / `FORM_REQUIRED_IN_GATED_SECTION` from `@objectstack/lint`); a publish through Studio, REST `/meta` or MCP answers 422 `INVALID_METADATA` naming the field's entry. `FormSchema` is unchanged; a form that published before keeps being served, and only its next publish is judged. No switch restores the old behaviour.
+  
+  - **Why.** The record save reads no form, so a signed-in user the predicate hides the section from could never submit the form: the save was refused naming a field that was not on their screen. The Studio check that used to catch this stopped running when forms became their own metadata type.
+  - **Not refused.** A predicate over the record (`record`, `previous`, `parent`, a bare field): state such a requirement as the field's own `requiredWhen` over the same condition, not as a plain `required`, which fails the same way for a record the predicate hides. A predicate reading `app` or `page`, which a form route does not bind (it fails open and shows the section). A required field with a `defaultValue` or a choice option marked `default: true`, a `readonly`, `system` or computed field, a field the form fills through its `defaults` or also places in a section not gated on the user, and a section that takes its members from a field `group`.
+  
+  Fix, one of: move the field to a section with no predicate on the user; drop the section's `visibleWhen` (to withhold data from some users, declare field-level security on a permission set); give the field a value every submission carries (a `defaultValue`, or an entry in the form's `defaults`); or remove `required` from the field. A `requiredWhen` is no fix: it cannot read the user. `os explain form-required-in-gated-section` prints the rule, and `os migrate meta --from 18` lists the entry `form-required-in-gated-section`.
+- 6ad334a: feat(lint)!: `display-rule-option-label` now also refuses a select-label comparand in a `form`'s section and field `visibleWhen`, a page component's `visibleWhen` and an `object-form` block's `customFields` predicates
+  
+  Clause-②: yes (narrowing) — `display-rule-option-label` widens to the step 2 positions: a `form`'s section and field `visibleWhen`, a page component's `visibleWhen`, an object-form block's `customFields` `visibleWhen` / `readonlyWhen` / `requiredWhen`; precondition (ruling): the door reads the bound object's options at publish, else the dev reports back
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered form-page-predicates-option-label-refused -->
+  
+  **BREAKING** accept-set narrowing. A `select`, `radio`, `multiselect` or `checkboxes` field stores the option's value (`confirmed`), never its label (`Confirmed`), and the form and the page evaluate these predicates against the form's values and the page's row, which hold option values, so a label comparand never matched: the form section, the form field or the page component was never shown, and the custom field was never read-only or required. Written with `!=` or a negated `in`, each held on every record. All published with no finding.
+  
+  - **Now:** `os validate`, `os build` and `os lint` report `display-rule-option-label` as an error at these positions, and the metadata publish door refuses a `form` or `page` publish carrying one with `422 INVALID_METADATA`:
+    - a `form` item's `sections[].visibleWhen` and `sections[].fields[].visibleWhen`, read as `record.FIELD` or `previous.FIELD` against the form's `object`;
+    - a page component's `visibleWhen`, read as `record.FIELD` against the page's row object: a record page's `object`, an app page's `record` binding;
+    - an `object-form` page block's `customFields[].visibleWhen`, `readonlyWhen` and `requiredWhen`, read as `record.FIELD` or `previous.FIELD` against the object the block binds (its `dataSource.object`, then its `objectName`).
+    The finding names the field, the label written and the value to write.
+  - **Not refused:** a page with no row (a `home`, `utility` or list page, an app page with no `record` binding, a page drawn through `interfaceConfig.source`), a component nested under one that binds a row of its own (`dataSource`, `parentDataSource`), an `object-form` bound to no object, a field the form re-declares (a form field entry's own `options` or `type`, a `customFields` member), a bare form view in `views[]`, a `parent.FIELD` read, the membership spelling `'L' in FIELD`, a label that is also some option's value, a literal that is neither a label nor a value, a `readonly` field, a field bound to a shared picklist or declared by two object extensions, a label holding a quote or a backslash, and a predicate in a dialect other than CEL. A form or page whose bound object is not among the objects the publish door carries is not judged there.
+  - **Stored metadata:** a stored form or page carrying the shape still loads and its predicate evaluates as before. Its next publish is refused, even for an unrelated edit, until the predicate compares the option value or is dropped.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `sections: [{ visibleWhen: "record.status == 'Confirmed'", fields: [...] }]` on a `form` | `visibleWhen: "record.status == 'confirmed'"` |
+  | `{ type: 'record:details', visibleWhen: "record.status != 'Draft'" }` on a record page | `visibleWhen: "record.status != 'draft'"` |
+  | `customFields: [{ name: 'po', type: 'text', requiredWhen: "record.status == 'Confirmed'" }]` | `requiredWhen: "record.status == 'confirmed'"` |
+  
+  Fix: rewrite the label literal to the option's value, as the refusal names it.
+- 9dadb5b: feat(lint)!: `display-rule-option-label` now also refuses a select-label comparand at the object-definition positions it did not read: a field's `uiReadonlyWhen` read as `parent.FIELD`, a line-grid column's own declared options, a `'primary'` lookup's `inlineColumns`, and the `userActions` row CRUD override predicates
+  
+  Clause-②: yes (narrowing) — `display-rule-option-label` widens to the object-door positions ruled in step 1: `parent.F` in a field's `uiReadonlyWhen` (and `settledWhen` only if `parent` is bound there; it is not today, measurement 7626403449), an `inlineColumns` entry's own declared `options`, lookup `inlineColumns[].readonlyWhen` / `requiredWhen` (both roots), and `userActions` row CRUD override `visibleWhen` / `disabledWhen`; `objectExtensions.fieldPatches` already refuses these keys at parse
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered object-display-positions-option-label-refused -->
+  
+  **BREAKING** accept-set narrowing. A `select`, `radio`, `multiselect` or `checkboxes` field stores the option's value (`closed`), never its label (`Closed`), and the console evaluates these predicates against the stored row, so a label comparand never matched: the line grid never locked the cell by hand, the column was never read-only or required, the Edit, Delete or Change Owner button was never shown (or never disabled). Written with `!=` or a negated `in`, each held on every record. All published with no finding.
+  
+  - **Now:** `os validate`, `os build` and `os lint` report `display-rule-option-label` as an error at these positions, and the metadata publish door refuses an `object` or `object_extension` publish carrying one with `422 INVALID_METADATA`:
+    - a field's `uiReadonlyWhen` read as `parent.FIELD`, which the line grid evaluates with the header record bound; judged against the options of the one header object every grid-drawing relationship of the line references (a `master_detail` field with no `relatedList` or `relatedList: 'primary'`, a lookup with `relatedList: 'primary'`);
+    - a line-grid column's `readonlyWhen` / `requiredWhen` read as `record.NAME`, where the column `NAME` declares `type: 'select'` or `'multiselect'` with its own `options`: judged against the column's options, which the cell offers in place of the child field's;
+    - a lookup field's `inlineColumns[].readonlyWhen` / `requiredWhen` when the lookup has `relatedList: 'primary'`, read as `record.FIELD` (this object's options) or `parent.FIELD` (the referenced object's options);
+    - the `visibleWhen` / `disabledWhen` of an object's `userActions.edit`, `userActions.delete` and `userActions.transfer` overrides, read as `record.FIELD`.
+    The finding names the field, the label written and the value to write.
+  - **Not refused:** a `userActions.create` or `userActions.import` override (it reads the host record of a related list, a row of another object), a lookup's `inlineColumns` when the lookup draws no grid, a `parent.FIELD` where the line's grids reference two different headers, a `parent.FIELD` in a `settledWhen` (nothing binds `parent` there), an untyped or `boolean` column's options, the membership spelling `'L' in FIELD`, a label that is also some option's value, a literal that is neither a label nor a value, a `readonly` field, a field bound to a shared picklist or declared by two object extensions, a label holding a quote or a backslash, and a predicate in a dialect other than CEL.
+  - **Stored metadata:** a stored object or extension carrying the shape still loads and its predicate evaluates as before. Its next publish is refused, even for an unrelated edit, until the predicate compares the option value or is dropped.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `userActions: { delete: { visibleWhen: "record.status != 'Closed'" } }` | `userActions: { delete: { visibleWhen: "record.status != 'closed'" } }` |
+  | `uiReadonlyWhen: "parent.status == 'Confirmed'"` on a line field | `uiReadonlyWhen: "parent.status == 'confirmed'"` |
+  | `inlineColumns: [{ name: 'size', type: 'select', options: [{ label: 'Large', value: 'lg' }] }, { name: 'note', readonlyWhen: "record.size == 'Large'" }]` | `… readonlyWhen: "record.size == 'lg'"` |
+  
+  Fix: rewrite the label literal to the option's value, as the refusal names it.
+- 5762ff4: feat(lint)!: a list view's `conditionalFormatting[].condition` that compares a choice field with an option label, where the record holds the option's value, is refused at validate, build and the view and page publish doors
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered view-conditional-formatting-option-label-refused -->
+  
+  **BREAKING** accept-set narrowing. A `select`, `radio`, `multiselect` or `checkboxes` field stores the option's value (`confirmed`), never its label (`Confirmed`), and the grid, the list and the board evaluate a list view's row formatting rules against each stored row, the first rule that holds styling the row or card. So a rule comparing the field with a label never styled a row; written with `!=` or a negated `in`, it styled every row and no rule after it was ever reached. Both published with no finding.
+  
+  - **Now:** `os validate`, `os build` and `os lint` report `conditional-formatting-option-label` as an error, and the metadata publish door refuses a `view` or `page` publish carrying it with `422 INVALID_METADATA`. Judged in each `conditionalFormatting[].condition` of a view's list views (`list`, each `listViews` entry, a flattened list view), bound by the list view's `data.object`, then the view's `objectName` or `object`; and of each `object-grid`, `object-kanban` or `list-view` page block, bound by the block's `dataSource.object`, then its `objectName` (a `list-view` block: its `data.object`). The condition is read as `record.FIELD` against the options of the bound object. The finding names the field, the label written and the value to write. New export: `CONDITIONAL_FORMATTING_OPTION_LABEL` from `@objectstack/lint`.
+  - **Not refused:** a list view or block handed rows of its own, which are not the object's stored records and may hold the label itself (`data.provider: 'value'`, an `object-grid`'s `staticData`, an `object-kanban`'s `data` cards), a list view on any other provider that is not `object` (such as `schema`), which is simply not judged, an object's own `listViews`, a field's own `conditionalFormatting`, a block bound to no object of its own, a report (`conditionalFormatting` is not a report key), the membership spelling `'L' in FIELD`, a label that is also some option's value, a literal that is neither a label nor a value, a `readonly` field, a field bound to a shared picklist or declared by two object extensions, a label holding a quote or a backslash, and a predicate in a dialect other than CEL.
+  - **Stored metadata:** a stored view or page carrying the shape still loads and its rule evaluates as before. Its next publish is refused, even for an unrelated edit, until the condition compares the option value or the rule is dropped.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `conditionalFormatting: [{ condition: "record.status == 'Confirmed'", style: { color: '#16a34a' } }]` | `conditionalFormatting: [{ condition: "record.status == 'confirmed'", style: { color: '#16a34a' } }]` |
+  | `conditionalFormatting: [{ condition: "record.priority in ['Urgent']", style: { fontWeight: 'bold' } }]` | `conditionalFormatting: [{ condition: "record.priority in ['urgent']", style: { fontWeight: 'bold' } }]` |
+  
+  Fix: rewrite the label literal to the option's value, as the refusal names it.
+- b943379: feat(lint,metadata-protocol)!: a tool record saved in an environment is judged at publish
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered tool-record-binding-judged-at-publish -->
+  
+  **BREAKING** accept-set narrowing of the publish door: a tool record saved in an environment (Studio, REST `/meta`, the MCP draft door, and every record of an app's `.custom` pair) is now judged when it is published, by the rule `os validate` runs on project files (`validateAiToolRecords`), with the same verdict. `ToolSchema` is unchanged; a record already published keeps being read and only its next publish is judged. No switch restores the old behaviour.
+  
+  - **Refused at publish (422 `INVALID_METADATA`).** A binding naming an action or flow the record's package does not declare (`ai-tool-binding-target-unknown`, with the name to write when one is close), a target another package declares (`ai-tool-binding-target-out-of-reach`), an action with no headless path (`ai-tool-binding-not-headless`), and a required action input with no source (`ai-tool-binding-input-unsourced`). `ai-tool-binding-mcp-unnarrowed` rides the 2xx as a warning.
+  - **What it is judged against.** On a `tool` write only, the server reads the environment's actions and flows (registered and stored, every package's), with the objects it already reads, and hands them to the rule beside the per-write snapshot: the record's own package, and for a record in an app's pair its base app, are in reach. Actions and flows the same publish batch declares join the record's package, so a package publishing an action beside the record that binds it resolves it. Every other write type reads none of it.
+  - **Pair base not installed.** A target missing from a pair whose base app is not installed is a warning, as in `os validate` when the artifact does not carry the base.
+  - **Nothing judged, said so.** A server whose registry cannot list its packages' actions and flows judges nothing and puts the warning `tool-record-binding-unjudged` on the verdict. A record saved with no package is not judged here; the tool-record door refuses it at every call.
+  - **The G-f listing** (`tool-record-opens-base-target`, what a pair's record opens of its base app) now reads the same targets, stored rows and the batch's drafts included.
+  
+  Fix: bind an action or flow of the record's own package (or, in an app's pair, of its base app), as `os validate` prescribes; `os explain RULE` prints each rule, and `os migrate meta --from 18` lists the entry `tool-record-binding-judged-at-publish`.
+- 2aabcde: feat(lint)!: a tool record's `binding.input` key must name an input its target takes
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered tool-record-binding-input-key-checked -->
+  
+  **BREAKING** accept-set narrowing of the tool-record binding rule (`validateAiToolRecords`), at both of its doors: `os validate`, `os lint` and `os build`, and the publish of a tool record saved in an environment. `ToolSchema` is unchanged; a record already published keeps being read and only its next publish is judged. No switch restores the old behaviour.
+  
+  - **Refused at error (`ai-tool-binding-input-unknown`, 422 `INVALID_METADATA` at publish).** A `binding.input` key that names no param the bound action declares (a param's `name`, else its `field`) and no dispatcher built-in (`recordId`, `objectName`, `_selectedIds`): the action door's param contract refuses every call carrying it. A `binding.input` key on a flow binding that names no variable the flow declares `isInput: true`: the engine binds a start value only to such a variable, so the value was dropped. A flow that declares no input takes no key. One finding per key, with the closest declared name when one is near.
+  - **Kept as the door keeps it.** An action that declares no `params` and has a handler reads its own bag (ADR-0104 D2's pass-through): only a key one underscore away from a built-in (`selectedIds`) is refused there. A declarative `operation: 'update'` takes exactly its declared params. An `api` action that folds the approver's `outputs.KEY` decision outputs admits that family.
+  
+  Fix: rename the key to a param of the action or an input of the flow, declare it on the target, or remove it; `os explain ai-tool-binding-input-unknown` prints the rule, and `os migrate meta --from 18` lists the entry `tool-record-binding-input-key-checked`.
+- 8d116fc: feat(security): a member deletes the records they own (`allowDeleteOwn`), and their own lines with them
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up — the permission text of `skills/` is a governed file and changes in the pull request that follows this one; `content/docs/permissions/permission-sets.mdx` carries the rule and is updated here
+  
+  A new object grant, `allowDeleteOwn`, lets a person delete a record whose owner they are, and nobody else's. Unlike `allowDelete` it can be in a set every member holds. ADR-0148 D2, ADR-0090 D5.
+  
+  ```ts
+  objects: {
+    crm_task: { allowRead: true, allowCreate: true, allowEdit: true, allowDeleteOwn: true, allowRestoreOwnDeleted: true },
+  }
+  ```
+  
+  - **The owner is the record's current `owner_id`.** Having created it, holding a share, a write depth or a queue does not count. A record without an owner, and an object without an owner column, stay with `allowDelete`.
+  - **One record, by its id, into the recycle bin.** A delete by filter and the permanent delete are not covered, nor is an object on an external datasource that a driver plugin serves, such as OData. `allowRestoreOwnDeleted` is the way back, and is a grant of its own.
+  - **The record's own `controlled_by_parent` lines go with it**, a colleague's included, and come back with it. The person must be able to edit the record. A line deleted on its own, and any other record the delete would take along, still need `allowDelete`.
+  - **All or nothing.** Every line, and every reference that would stop the delete, is checked before the first row is removed, so a refused delete has removed nothing, on a store without rollback too. A failure in the middle is the exception: a hook that refuses, as before, or the record given to somebody else while it is being deleted. It is rolled back where the delete is one transaction, and leaves the lines already removed gone where it is not: a database without transactions, or a record or a referring object outside the default datasource.
+  - `allowDelete` and `modifyAllRecords` imply it; it implies neither, so `can(object, 'delete')` and `/auth/me/permissions` answer as before. It is refused on the `'*'` entry and on a `guest` binding.
+  
+  **What else says so.** `security/explain` names the grant when it denies `delete` on an object, and answers for one record by its owner. The access matrix snapshot has a `deleteOwn` column, written only when set. The position and object access readings of `ISecurityService` carry `allowDeleteOwn`. `os validate` still warns about an action that deletes as its caller, and says that the invokers may delete their own records alone.
+  
+  **For a plugin that registers an engine middleware**: `registerMiddleware(fn, { judgesDelete: true })` marks one that can refuse a `delete` or narrow its rows. The engine asks the marked ones about every line before the first is removed; such a run ends in a `next()` that does nothing, so a marked middleware must not write, count or publish for a delete, before `next()` or after it. One that is not marked is asked when the row is deleted, as before.
+  
+  No app has to change: nothing grants the new key until a set carries it, and a delete by a holder of `allowDelete` asks the store exactly what it asked before.
+- 0dce3b2: fix(lint)!: a tool record bound to an action with no object may not pass `recordId` or `_selectedIds`
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered tool-record-object-less-action-record-key-refused -->
+  
+  **BREAKING** accept-set narrowing of the tool-record binding rule (`validateAiToolRecords`, `ai-tool-binding-input-unknown`), at both of its doors: `os validate`, `os lint` and `os build`, and the publish of a tool record saved in an environment. `ToolSchema` is unchanged; a record already published keeps being read and only its next publish is judged. No switch restores the old behaviour.
+  
+  - **Refused at error (422 `INVALID_METADATA` at publish).** A `binding.input` key `recordId` or `_selectedIds` on a binding of an action bound to no object (a top-level action, or one whose owner key is `global` or `*`). The rule admitted both as dispatcher built-ins on every action; the action door refuses a call carrying either on such an action with `400` before it reads the params, so the tool failed on every call that carried the key.
+  - **Kept as the door keeps it.** `objectName` stays admitted, and a record key fixed to `null` or `''` carries no record and is not refused. Both keys stay admitted on a binding of an object-bound action.
+  
+  Fix: remove the key, or bind an action declared on the records' object (`binding.objectName`) to act on records; `os explain ai-tool-binding-input-unknown` prints the rule, and `os migrate meta --from 18` lists the entry `tool-record-object-less-action-record-key-refused`.
+- ce61bd0: fix(lint)!: `ai-tool-binding-input-unsourced` no longer counts a parameter a `{ param }` entry consumes as the source of its same-named input
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered tool-record-binding-param-consumed-not-a-source -->
+  
+  **BREAKING** accept-set narrowing of `ai-tool-binding-input-unsourced` (`os validate`, `os lint`, `os build` and the publish door), for one binding shape only. No switch restores the old behaviour.
+  
+  A tool record's required action input is sourced by a `binding.input` entry, or by the record's own parameter of the same name, which the tool-record door passes through. The door passes a parameter that a `{ param }` entry already maps only under that entry's key, never a second time under its own name. The lint rule still counted such a parameter as the source of the input of its own name, so a record like
+  
+  ```ts
+  parameters: { type: 'object', properties: { note: { type: 'string' } } },
+  binding: { type: 'action', objectName: 'crm_case', name: 'close_case', input: { reason: { param: 'note' } } },
+  ```
+  
+  on an action that requires `note` validated clean, and every call reached the action with no `note` and was refused by the action's param contract. The rule now reports it at `error`, naming `note`, as it reports any other unsourced required input. The door is unchanged.
+  
+  To keep such a record valid, give the input its own entry: `input: { reason: { param: 'note' }, note: { param: 'note' } }`, or declare a separate parameter for it. A record that already runs is unaffected: one that hits this finding never got the input at call time.
+  
+  `os migrate meta --from 19.0` lists the new entry `tool-record-binding-param-consumed-not-a-source`. The `replacement` text of the entries `tool-record-binding-target-checked` and `tool-record-binding-judged-at-publish` now says the same-named parameter is a source only when no `{ param }` entry maps it.
+- 473dc1c: Clause-②: yes
+  Metadata-protocol: added
+  
+  A translation bundle can now translate a shared picklist's description: `picklists.NAME.description`, beside `label` and `options`. Before, the picklist node accepted only `label` and `options`, so a bundle carrying `description` was refused and the list's description stayed in the package's source language for every reader.
+  
+  - `@objectstack/spec`: the bundle schema accepts `picklists.NAME.description` (a string). `translatePicklist` applies it to the served picklist the way it applies `label`, along the locale chain, and a locale without it keeps the source description.
+  - `@objectstack/lint`: the translation walk records `picklists.NAME.description`, seeded from the list's authored `description`, so `os i18n extract` scaffolds it, `os i18n check` counts it, and Studio's translation table lists it. A list with no description scaffolds no row.
+  - `@object-ui/i18n`: `useObjectLabel()` gains `picklistDescription(picklistName, fallback)`, which reads `picklists.NAME.description` across the language chain and every app namespace.
+  - `@object-ui/app-shell`: Studio's picklist page draws the reader's translated description beside the source description, as it does for the label. Nothing is drawn where the bundle has no translation or it equals the source.
+- d656f97: feat(lint)!: a form refuses a required field behind its own entry's predicate on the signed-in user
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered form-required-hidden-by-identity-visible-when -->
+  
+  **BREAKING** accept-set narrowing of `os validate`, `os build`, `os lint` and the `form` publish door. The gating rule `form-required-in-gated-section` already refused a field its object requires with no default inside a form section whose `visibleWhen` reads the acting user. It now refuses the same field when the section member that places it is written `{ field, visibleWhen }` and that entry's own predicate reads the acting user (`current_user`, or its aliases `user`, `ctx.user`, `os.user`); a publish through Studio, REST `/meta` or MCP answers 422 `INVALID_METADATA` naming the entry. Such an entry also no longer counts as placing the field where every user can fill it, so a required field in a user-gated section that the form places elsewhere only behind a user-gated entry is refused too. `FormSchema` is unchanged; a form that published before keeps being served, and only its next publish is judged. No CLI switch restores the old behaviour; at the publish door only `OS_ALLOW_UNLINTED_METADATA_WRITES=1` does, the operator escape hatch that turns this refusal, like every gating rule's, into a logged warning.
+  
+  - **Why.** The console evaluates an entry's `visibleWhen` with the same signed-in scope as a section's, and the record save reads no form, so a user the entry's predicate hides the field from could never submit the form: the save was refused naming a field that was not on their screen.
+  - **Not refused.** An entry predicate over the record (`record`, `previous`, `parent`), or one reading `app` or `page`, which a form route does not bind. The rule's other exemptions are unchanged: a field with a `defaultValue` or a choice option marked `default: true`, a `readonly`, `system` or computed field, and a field the form fills through its `defaults` or also places with no predicate on the user.
+  
+  Fix, one of: drop the entry's `visibleWhen` (to withhold data from some users, declare field-level security on a permission set); give the field a value every submission carries (a `defaultValue`, or an entry in the form's `defaults`); or remove `required` from the field. A `requiredWhen` is no fix: it cannot read the user. `os explain form-required-in-gated-section` prints the rule, and `os migrate meta --from 18` lists the entry `form-required-hidden-by-identity-visible-when`.
+- 103c54b: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A record page can now show the tasks and notes attached to its record. An object's `relatedLists` may name a child that points at records through a record pointer, a `text` field declaring `referenceVia` (the `object_name` + `record_id` pair `sys_task` and `sys_note` carry): `relatedLists: ['sys_task', 'sys_note']` draws a Tasks tab and a Notes tab listing the rows whose pointer names this record, read through the ordinary data path, with the child's own columns and the order of the child's default list view; done tasks are included. Such a tab appears only where an entry names it; an object with no `relatedLists`, or one that leaves it out, shows none, and there is no per-object switch. Name the child bare, or `child.field` when it holds more than one pointer; a bare name of a child that also has a `lookup` / `master_detail` field to the object keeps naming those lists alone, as before, so name its pointer as `child.field`. An object entry's `label` and `columns` work as for any list.
+  
+  `defineStack` (`os validate`, `os build`) and the metadata write door (`@objectstack/lint` `validate-related-list-refs`) now count a record pointer as an inbound relationship of every object, so such an entry is accepted; their refusal for a name that matches nothing says so and lists the pointer children among the relationships that exist. A field group's `relatedList` that names only a pointer list is refused with its own sentence (it used to get the unknown-name one): a pointer list is never a body table, so remove the group's `relatedList` and name the list in `relatedLists`. A field group naming a child's `lookup` / `master_detail` is judged exactly as before, whether or not that child also holds a pointer. A pointer whose `referenceVia` names no other field of its child is not counted. The built-in tab names (`sys_attachment`, `sys_approval_request`, `sys_activity`) and the activity-stream parts (`sys_comment`, `sys_audit_log`) keep their meaning. `@objectstack/spec/data` exports what both readers use: `isRecordPointerRelationship`, `isPointerRelatedListChild` and `fieldGroupPointerListRefusal`.
+  
+  On the record page, "New" from such a tab opens the task or note form with the pointer prefilled to this record and locked: the record is shown read-only, by name, with the read-only note under it, and the object-name half is not shown. Changing or clearing the link from that form is not offered.
+  
+  Tasks now have a default list, **By Due Date** (`sys_task` view `by_due_date`): every task you can see, done ones included, the soonest due first. It is the first view, so the Tasks list opens on it instead of Assigned to Me, and a record page's Tasks tab lists its rows in that order. Assigned to Me, Created by Me and All Tasks are unchanged, and Workbench's Tasks entry still opens on Assigned to Me.
+  
+  Behaviour change for every object: a related list inherits its order from the child's default list view. That default is the view item marked `isDefault` for the child; when there is none, it is now the first view the child's own object declares in `listViews` (as the `relatedList` field documentation already said), ahead of any view item that is not the default, so a view a tenant saves and shares does not reorder the child's related lists. A child with no inline `listViews` falls back to its first view item. A child that declares inline `listViews` and no default view item used to list its related rows in record-id order; its related tabs now follow its own first view's sort (for example, a user's Sessions, API Keys and Members tabs, newest first, and a record's Notes tab, most recently updated first). A child whose first view declares no sort is unchanged, and objects whose views come from a view file (`defineView`) already had a default and are unchanged.
+- 590963f: feat(spec): an agent may carry a description and a write-back target, and need not write a role
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  First slice of customer-built agents (cloud#5023):
+  
+  - `AgentSchema.description` (optional): what the agent does, for the administrators who choose, review or switch it off. Display text; never part of the prompt.
+  - `AgentSchema.writeBack` (optional): `{ object, field }`, where a run writes its final answer on the record it ran against. Closed shape; both keys required.
+  - `AgentSchema.role` is no longer required. An agent that leaves it out reads as `"A helpful assistant."` (`AGENT_DEFAULT_ROLE`), the wording the Studio create seed always pre-filled. Every agent that parsed before already writes a role and keeps it.
+  - New gating rule `validateAgentWriteBack` in `@objectstack/lint`, run by `os validate` / `build` / `lint` and at the runtime publish door for `agent` writes. It refuses a `writeBack` whose object the stack or host does not have (`agent-write-back-object-unknown`), whose field the object does not declare (`agent-write-back-field-unknown`), or whose field is not `text`, `textarea` or `markdown` (`agent-write-back-field-not-text`), each with the reason. A text field one package adds to another package's object through `objectExtensions` is a valid target.
+  - The Studio agent form offers `description` and `writeBack`, no longer offers `surface`, `access` or `permissions` (the keys themselves are unchanged), and no longer requires `role`. The create seed no longer writes `role`. The metadata-form translation bundles in `@objectstack/platform-objects` are regenerated to match, with zh-CN, ja-JP and es-ES translations for the new and reworded text; the other locales fall back to English for it.
+  
+  - `@objectstack/rest`: the doc of `META_LIST_OBJECT_FILTER_UNRULED` now notes that an agent states `writeBack.object` on the item and why `agent` stays unruled for `?object=` (its skills still reach other objects). No behaviour change.
+  
+  No runtime writes an answer into `writeBack` yet; the run that does is a later slice.
+- b2c2d2a: feat(spec,lint,metadata-protocol,cloud-connection)!: an admin can create, publish and roll back their own agent, within the customer-agent bounds
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered customer-agent-bounds-refused -->
+  
+  ADR-0164 D1 opens the `agent` metadata type to authoring. The `agent` row of the metadata type registry now declares `allowRuntimeCreate: true`, so an admin with metadata authoring permission can create a new agent through `PUT /api/v1/meta/agent/NAME`, Studio or the MCP draft door, publish it, and roll it back from its history like other runtime metadata. It stays `allowEnvironmentOverlay: false`, and the customization-package classification now excludes it on the `skill` row's basis (behavioural switch first, ADR-0146 D9): no package's agent overrides a platform agent. To change a platform agent's behaviour, create your own agent under a new name.
+  
+  **BREAKING** accept-set narrowing of the package build and of the local marketplace install. A customer package that declares an agent outside the bounds below built on `main` with a warning (`agent-authoring-withdrawn` warned on every declared agent) and installed through `POST /api/v1/marketplace/install-local`; it is now refused by `os build`, `os validate` and `os lint` with that rule at `error`, and by that install door with `422 VALIDATION_ERROR`. ADR-0164 point 1 rules the refusal in spite of packages that build today. No switch restores the warning. A package installed before keeps loading; its next install or upgrade is judged.
+  
+  A package's agent is refused when it:
+  
+  - takes a platform agent name (`ask`, `build`, `data_chat`, `metadata_assistant`);
+  - sets `surface: 'build'` (a package's agent is an `ask` agent);
+  - names a skill that does not exist, or a `build`-surface skill (a skill with `surface: 'ask'`, `'both'` or no surface is accepted).
+  
+  An agent that sets `access` or `permissions` is refused too, by the agent schema rather than by this rule: both keys are retired from the agent in the same release (see the `@objectstack/spec` entry on their retirement), because a run acts as the person who started it, so they grant nothing. The install-local door refuses an agent that carries either key when its package declares a floor of 19.1.0 or later, or declares no `engines.protocol` range, `422 VALIDATION_ERROR` with the retirement's own message.
+  
+  Migration, FROM → TO, one line each:
+  
+  - an agent named `ask` / `build` / `data_chat` / `metadata_assistant` → rename it, for example `name: 'case_triage'`, and update whatever names it;
+  - `surface: 'build'` → remove `surface` (it defaults to `'ask'`) or write `surface: 'ask'`;
+  - `access: [...]` and `permissions: [...]` → remove both keys, as their retirement prescribes; who may run the agent is decided by the person's own permissions;
+  - `skills: ['some_build_skill']` → name an `ask`-surface skill, or set that skill's `surface` to `'ask'` or `'both'`.
+  
+  Where each refusal is made, as one rule, `agent-authoring-withdrawn`, now at `error`:
+  
+  - **`os validate`, `os lint` and `os build`.** A package whose manifest `scope` is `system` or `cloud` is the platform's own and is exempt. The build cannot see skills the platform registers at runtime, so it refuses a `build`-surface skill the stack itself declares but does not refuse a skill name it cannot find.
+  - **The publish door** (`saveMetaItem`, `publishMetaItem` and `publishPackageDrafts`). Skill existence is judged against every skill the environment holds, registered and stored, plus the skills drafted in the same batch. A host whose registry cannot list skills does not judge skill existence.
+  - **The install-local door** (`POST /api/v1/marketplace/install-local`, managed and unmanaged, dry run included). Every agent the install would register is judged before anything is registered or written, whatever the manifest's `scope` (a platform package loads in-process and never arrives at this door): each package body's agents, the agents of each entry of a body's `plugins[]`, and the top-level agents of a multi-package artifact that no package body declares, each under the name it registers under (`name`, else `id`). The answer is `422 VALIDATION_ERROR` with one row per broken bound in `details.refusals` (`rule`, `agent`, `path` — where the agent sits in the posted artifact, e.g. `packages[1].manifest.agents[0].surface` — `message`, `hint`, and `packageId` on a multi-package artifact). Skill existence is judged against the environment's skills (the protocol's listing) plus the skills the install delivers; on an upgrade, a listed skill of the version being replaced does not count. With no listing, or a listing that fails (logged at `warn`), a name the install does not deliver is not judged.
+  
+  `app.defaultAgent` naming an agent outside the platform roster stays a warning (`default-agent-outside-roster`).
+  
+  Exports: `validateAiAgentAuthoring` no longer reports declared agents; it carries the `app.defaultAgent` limb only, and the declaration limb moved to the new gating rule `validateAgentDeclarations`. `AiAgentAuthoringSeverity` widens to `'error' | 'warning'`. New exports from `@objectstack/lint`: `validateAgentDeclarations`, `customerAgentBoundViolations` (also from `@objectstack/lint/runtime`, with `AGENT_AUTHORING_WITHDRAWN`), and the types `AgentSkillCatalog`, `AgentDeclarationOptions` and `CustomerAgentBoundViolation`. `@objectstack/cloud-connection` now declares `@objectstack/lint` as a runtime dependency (it was a devDependency).
+- 5c30fb5: feat(spec): an agent may carry a record trigger, handed to a background runner after the save commits
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Second slice of customer-built agents (ADR-0165 D1–D3):
+  
+  - `AgentSchema.trigger` (optional, closed shape): `{ on: 'create' | 'update' | 'write', condition? }`. It starts the agent in the background after a record of its `writeBack.object` is created, updated or either, when the optional CEL `condition` over `record` and `previous` holds. `condition` is an evaluated slot like every other predicate slot (`EvaluatedExpressionInputSchema`): a bare non-blank CEL string or a `{ dialect: 'cel', source }` envelope (a `P` literal); a blank or whitespace-only condition is refused. Exports `AGENT_TRIGGER_EVENTS`.
+  - Two bounds join `customerAgentBoundViolations` (`@objectstack/lint`), the judgement `os validate` / `build` / `lint`, the runtime publish door for `agent` writes and the install-local door share (rule `agent-authoring-withdrawn`): a `trigger` on an agent with no `writeBack` (path `agents[i].trigger`), and a `trigger.condition` that is not a valid CEL predicate, judged by the validator a flow's start condition goes through (`validateExpression('predicate', …)`, path `agents[i].trigger.condition`).
+  - New contract `IAgentRunDispatcher` in `@objectstack/spec/contracts`, registered under `AGENT_RUN_DISPATCHER_SERVICE` (`'agent-run-dispatcher'`) by the host that runs agents. A message (`AgentRunDispatch`) carries the agent, the object, the record id, the event (`create` / `update`), the organization and, once the agent chain lands, the chain (`AgentRunChain`, opaque for now). Only this message half is declared: the refusal a chain bound hands over, and the spelling of a skipped run's reasons, arrive with the changes that build them. A host registers its dispatcher before `kernel:ready`, where the reader resolves it once.
+  - `@objectstack/trigger-record-change`: `AgentRecordTrigger` binds each published, active agent's trigger, but only where a dispatcher is registered; with none (the open edition) nothing is bound and the server says so once. A save hands over after its unit of work commits (never for a rolled-back unit), at most once, and never fails because of the dispatcher. `skipTriggers` / `skipAutomations`, a disabled object package, an update that changed only the write-back field (only the fields the write names are compared with the pre-image, so a `formula` the engine hydrates onto the after-row is never a change; `formula` / `summary` / `autonumber` and stamped `readonly` + `system` fields are not counted), a condition that does not hold or cannot be evaluated, and an agent switched off in the activation ledger all hand nothing over. The condition goes through the automation engine's `evaluateCondition`, over the roots a record-change flow's start condition reads (`RecordChangeTrigger.conditionRoots`). The plugin re-reads the published agents on an `agent` metadata mutation and on `metadata:reloaded`.
+  - The Studio agent form offers `trigger` in a new "Background trigger" section. The metadata-form translation bundles in `@objectstack/platform-objects` are regenerated, with zh-CN, ja-JP and es-ES translations for the new text; the other locales fall back to English for it.
+  - Not built here: the runner itself, the identity a background run takes (ADR-0165 D4 decides the agent's AI service account for the runner), and the chain bounds of ADR-0165 D6, so nothing yet stops one agent's answer from starting another. The trigger is read by the record-change trigger plugin, so a stack needs the `triggers` capability for any agent trigger to bind.
+- bdda6cc: fix(metadata-protocol)!: "Publish all" and a package-bound object draft's verdict refuse an object edit that newly leaves a stored dataset's record-mode total ungrouped
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered dataset-record-mode-measure-ungrouped-refused) that entry registers the object save that newly leaves a stored dataset's record-mode total ungrouped as refused 422 naming the dataset; this change carries that same refusal to a package's "Publish all" and the package-bound draft verdict, and the entry's reason is edited to name them among the doors that refuse -->
+  
+  An object edit that makes a field some stored dataset totals ungrouped a `record`-mode amount or quantity (`currencyConfig.currencyMode: 'record'`, `unitConfig.unitMode: 'record'`), or re-points its code or unit field, is now refused at a package's "Publish all" too, and the draft verdict of a package-bound object draft reports it (`publishable: false`). The batch answers `outcome: 'refused'` with `INVALID_METADATA` on the object, the issue `measure-record-mode-ungrouped-refused` (or `measure-derived-unit-mixed-refused`) located on the dataset, and nothing publishes.
+  
+  Until now those two doors judged the edit against the package's drafts with the edited object among them, so the dataset already read as ungrouped and the edit published; the dataset then stopped compiling (`400 DATASET_INVALID`) and every widget on it stopped. The object's active save, its per-item publish and the draft verdict of an object outside a package already refused it.
+  
+  Still accepted: a "Publish all" that carries the dataset's grouping dimension beside the object edit, and an unrelated object edit beside a dataset that was already ungrouped before it. A draft that breaks a live sibling under any other rule publishes exactly as before.
+  
+  Fix: add a dimension over the code or unit field to the dataset in the same package publish (or before it), or point the measure at the amount's home field (`currencyConfig.homeAmount.field`). Stored metadata is not rewritten or refused at boot.
+- e7d8393: fix(lint)!: judge a field an extension adds as a declared one, the `_sync_` columns at the rule sites, and reads through an injected lookup
+  
+  Clause-②: no (narrowing only; one contract-review-tier review owed before the queue)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no skills/** text teaches an extension field's predicate, a `_sync_` column in a validation rule or requiredWhen, or a read through an injected lookup
+  
+  <!-- adr-0087: registered object-extension-field-rules-judged, injected-lookup-hop-judged -->
+  
+  Three author-time refusals, each of a predicate the runtime already refuses or answers wrongly on every write it faults on, now given by `os validate` / `build` and by the runtime publish gate alike:
+  
+  - **A field an `objectExtensions` entry adds gets the field-rule verdicts a declared field gets.** Its `requiredWhen`, `readonlyWhen`, `visibleWhen`, `settledWhen`, `uiReadonlyWhen`, each option `visibleWhen` and `conditionalFormatting` condition are judged as on a field the object declares: a bare field reference, an unknown field, a root the slot does not bind, a `parent` read on an object without exactly one master, a read through a reference in `requiredWhen` / `readonlyWhen`, and an unguarded ordering or arithmetic over a nullable column in `requiredWhen`. Located at `object 'T' · objectExtensions[i] · field 'F' requiredWhen`, and refused at the `object_extension` publish door with `INVALID_METADATA` / 422. The registry folds such a field into its target, so the write path evaluated `requiredWhen: 'record.amount > 1000'` with `amount` empty and refused the write, while both doors accepted it.
+  - **The five `_sync_` provenance columns of a `managedBy: 'synced'` object are judged at the validation-rule and `requiredWhen` sites**, as the flow and hook sites already judged them: a system-context write is not the pull and the engine refuses a `_sync_` column in any write but the pull's, so a row it creates holds `null` in all five; `_sync_run_id` is `null` on a pull no ledger keeps the run of, and `_sync_deleted_at` on every row no delete has marked. An unguarded ordering over one of them refused that write at run time.
+  - **A validation rule or a formula reading through an injected lookup** (`owner_id`, `created_by`, `updated_by`, `organization_id`, `owning_business_unit_id`) is judged as through a declared lookup: a leaf the target does not declare (`record.owner_id.nmae`, where `sys_user` is in the stack or among the door's objects), and the reference read both through the hop and as a plain value (`record.owner_id != null && record.owner_id.name == 'x'`) or more than one hop deep. The engine serves the hop over the served schema, so the rule refused every write and the formula read null on every row.
+  
+  Fix: correct the predicate as on a declared field — spell the read `record.FIELD`, guard a nullable column in the same branch (`record.amount != null && record.amount > 1000`), move a read through a reference out of a field rule into a `validations[]` `script` rule, read a field the hop's target declares, and to skip a rule while a reference is empty make it the `then` of a `conditional` rule whose `when` is `record.owner_id != null`. Stored metadata is not rewritten or refused at boot; the next publish of an object or extension carrying such a predicate is refused with the fix named.
+- 52779b6: fix(lint): a `beforeFind` / `afterFind` hook condition on a named object may read `record.options` / `record.ast`
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Widening of the accept set of `os validate`, `os build`, `os lint` and the `hook` publish door. On a hook whose every event is `beforeFind` or `afterFind`, a condition that reads the read's request (`record.options.limit == 5`, `has(record.options.limit)`, `record.ast.object == 'crm_task'`) is now accepted on a named target (`object: 'crm_task'`, or a list of objects), as it already was on `object: '*'`. The condition gate binds the request as `record` on a read event, so these reads evaluate at run time; before, the field-existence check refused them as `unknown field options on crm_task`, while the read-event finding told the same author that only `record.ast` and `record.options` are readable.
+  
+  - **Own column of the same name.** On a hook whose every event is a read event, the request wins even when the object declares an `options` or `ast` field: the gate reads the request there, so that column's type and list-valued verdicts no longer apply to `record.options` / `record.ast`.
+  - **Unchanged.** A hook that also lists a write event keeps the field-existence verdict: on the write event `record.options` reads the row, which faults when the object does not declare that field. Every other record field read, and any `previous` read, is still refused on a read event. A misspelt request member (`record.optoins`) is still an unknown field, now with `did you mean options?`.
+- a8e3037: feat(spec): an `action:menu` / `action:group` member takes an inline locale map for its texts, as an `element:button` action does
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  A member of `action:menu` or `action:group` now accepts an inline locale map (`{ en: 'Leave organization', 'zh-CN': '离开此组织' }`) on `label` and `description`, and on `confirmText`, `successMessage` and `errorMessage` beside their template string and envelope. A member also declares `disabledReason`, the reason its greyed item shows while `disabled` holds: a string or a locale map, a blank one refused, the slot a registered action's `disabledReason` uses. The menu's and the group's own trigger `label` take a locale map too. Every string that parsed before still parses the same way, and a value that is neither a string nor a map is refused at its own key.
+  
+  A changed meaning, which is why this is declared `semantic`: a member's plain string used to be drawn as written, and a named member now reads the translation bundle first. On upgrade, a page menu or group member whose `name` matches a translated action (`globalActions.NAME`, or `objects.OBJECT._actions.NAME` when the member declares `objectName`) draws the bundle's `label`, and its `confirmText`, `successMessage` and `disabledReason` where the member declares them. To keep the authored text, rename the member or remove the bundle entry.
+  
+  `objectstack validate`, `compile` and the publish gate judge every value of a member's `confirmText`, `successMessage` and `errorMessage` map as the template sentence it is, as they do for an `element:button` inline action: a `${…}` token, a bad hole or a blank value is refused at its locale.
+  
+  The metadata authoring lint's unknown-key walk no longer reports the locale tags of a map in a copy slot (a union of a template envelope, a string and a locale map) as undeclared keys, at `os validate`, `defineStack` and the page save: the parse keeps them. This also clears that false finding on a registered action's and an `element:button` inline action's `confirmText`, `successMessage` and `description` map. An envelope with an extra key is still reported.
+- 049557b: feat(ui): a `row-table` row action runs an action an object declares
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `row-table` row action takes `type: 'object_action'`: `{ name, type: 'object_action', object: 'sys_invitation', action: 'copy_invitation_link', recordId: 'id' }`, with an optional `label` and `visible`. It runs the named action on the `object` record whose id the row holds at `recordId`, with the confirmation, inputs, result dialog, success message, `variant` and `requiredPermissions` the object declares. Before, a page wrote an `api` row action for the same endpoint and lost all of them.
+  
+  The entry is offered to a caller who holds the action's `requiredPermissions`, on a row that `visible` admits and that holds an id. The record is read when the action is chosen, and the action's own `visible` and `disabled` are judged on it: when either says no, a toast says so and nothing runs. The keys of a `url` or `api` action are refused on this type, because the declared action already says them.
+  
+  `os validate`, `os build` and `os lint` refuse an `action` the named object does not declare (`action-name-undefined`). Saving a page over the metadata API reports the same miss as a warning. An object the stack does not define is not judged.
+  
+  `@object-ui/react` exports `useElementApiReread()`, the page's re-read signal, for a block that runs a write itself.
+  
+  In `@object-ui/types`, `RowTableRowAction` was an interface and is now a union of `RowTableRequestRowAction`, the shape it had, and `RowTableObjectRowAction`, the new one. TypeScript code that reads `target` from a `RowTableRowAction` checks `type` first, and an interface that extended it extends `RowTableRequestRowAction` instead.
+- 5cebb41: feat(plugin-form): a placed child's rows are edited in a grid unless its relationship writes `inlineEdit: 'form'`
+  
+  Clause-②: yes (an absent key's meaning changes: auto-pick → grid)
+  Metadata-protocol: semantic
+  
+  A child that a field group of its parent places in the parent's form (`fieldGroups[].relatedList`) is edited in that form as an editable line-item grid or as a list whose rows open the child's full form. The relationship's `inlineEdit` chooses: `'grid'` or `'form'`.
+  
+  Until now, with `inlineEdit` left out, the console picked the form factor from the child's fields: one long-text, JSON or address field, two file or image fields, or more than eight editable fields switched the parent's entry grid to the per-row form. Adding a ninth field or a notes field to a child changed the parent's form with nothing in the metadata saying so. Now a placed child with no `inlineEdit` is always the grid, and the per-row form is drawn only where `inlineEdit: 'form'` is written. A `textarea` is a grid cell, and a grid row still opens the child's full form when that form has fields the cells leave out (rich text, JSON), so no field becomes uneditable.
+  
+  To keep the per-row form for a child that used to get it without a declaration, write `inlineEdit: 'form'` on its relationship field. `os lint` now suggests a declaration (`relationship/placed-child-form-factor`, a suggestion that never fails a run) on a placed child with long-text or JSON fields and no `inlineEdit`. The same holds where a page's `object-master-detail-form` block names the child in `details[]` without an `inlineMode`: it reads the relationship's `inlineEdit`, and absent is the grid. Every child the shipped examples place declares its form factor and is unchanged: the line-item children (invoice, expense and opportunity lines) declare `inlineEdit: 'grid'`, and the showcase's task, which the "New Project + Tasks" page drew as the per-row form without a declaration, now declares `inlineEdit: 'form'`.
+  
+  The Studio field form's help text for `inlineEdit`, the refusal a boolean `inlineEdit` meets, the `os migrate meta --from 18` guidance and the field reference docs now all say the same thing: left out, `inlineEdit` is `'grid'`, whatever the child's fields. `@objectstack/platform-objects` ships the Studio's translated `inlineEdit` help text, which changes the same way in every locale.
+- da53019: feat(objectql): a list placement's label and columns fill the parent's own entry, and a package that adds a child's lookup places that list
+  
+  Clause-②: yes (widening: `place[].list` accepts `child.field`; semantic: a placement's `label` / `columns` now apply where they were dropped)
+  Metadata-protocol: semantic
+  
+  An object extension's `place: [{ list, after | before, label?, columns? }]` entry changes in two ways.
+  
+  - **The parent names the list itself.** Where the extended object's `relatedLists` names the list by the same name (bare or `{ list }`), the registry merge used to drop the placement's `label` and `columns`. Now the parent's entry keeps its position and its own `label` / `columns`, and takes the placement's for a key it leaves out. A bare name becomes `{ list, label, columns }` on the served object. An entry that only covers the placed list (the bare child for a `child.field` placement, or one relationship of the child for a bare-child placement) keeps its position and display as written: the placement's `label` / `columns` are not applied, and the boot log names it.
+  - **A package that only adds the lookup.** A list placement may name `child.field` where the placing package's own extension of another package's child adds that lookup (a `lookup` / `master_detail` to the extended object that the child's owner does not declare). `defineStack` accepts it and the registry merge places it; both check that the added field is such a lookup. The bare child stays its owner's, and a group's `relatedList` is judged as before.
+  
+  Where the extended object declares no `relatedLists`, nothing changes: the list keeps the automatic tab order and the placement's `label` / `columns` are not applied either. The boot note, the `extension-placement-not-applied` hint of `os validate` and the `place` description now name the fix as the parent's own `relatedLists` (`['*']` keeps every other list in the automatic order and places this one first among them, with its label and columns). The `os explain extension-placement-not-applied` text and the object-extensions docs page say the same. None of them points at `relatedListTitle` / `relatedListColumns` on the child's lookup field any more.
+- 476ab74: feat(ui): a type scale and light status colours as design tokens, in both theme sheets and the SDUI token table
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  - Type scale 30 / 24 / 16 / 14 / 12 / 11 / 10 px. The first five are Tailwind's own `text-3xl`, `text-2xl`,
+    `text-base`, `text-sm` and `text-xs`; the two steps below now have names, `text-2xs` (11px, 14px line) and
+    `text-3xs` (10px, 14px line), in place of `text-[11px]` / `text-[10px]`. `text-3xs` is for dense framework UI only.
+  - Two prose line heights for 14px and 12px text that wraps to two or more lines (descriptions, callouts, help text),
+    where Chinese reads dense at the single-line 20px / 16px: `leading-sm-prose` (22px) and `leading-xs-prose` (18px),
+    written as `text-sm leading-sm-prose` / `text-xs leading-xs-prose`. Single-line UI keeps 20 / 16; the seven sizes
+    and their own line heights are unchanged.
+  - Status pairs, one per tone (`neutral`, `info`, `success`, `warning`, `danger`): `--TONE-subtle` (background) and
+    `--TONE-subtle-foreground` (text), a pale tint with dark text in the light theme and a deep tint with light text in
+    the dark theme; the classes are `bg-TONE-subtle` and `text-TONE-subtle-foreground`. Every pair's text clears 4.5:1
+    on its background and on the page and card surfaces, in both themes.
+  - An `--info` / `--info-foreground` fill beside `--success` and `--warning`, and `@object-ui/components`' own sheet
+    now carries `--success` / `--warning` too, so `bg-success`, `bg-warning` and `bg-info` draw where only the library
+    sheet is loaded. The existing `--success` / `--warning` values are unchanged.
+  - Page metadata (`responsiveStyles`) may now write `var(--font-size-3xl)` … `var(--font-size-2xs)` with their
+    `var(--line-height-…)` pairs, `var(--line-height-sm-prose)` / `var(--line-height-xs-prose)`,
+    `hsl(var(--TONE-subtle))`, `hsl(var(--TONE-subtle-foreground))` and `hsl(var(--info))` without an unknown-token warning. The 10px step is not offered to page metadata.
+  - `@objectstack/lint` exports the token table as `SDUI_DESIGN_TOKENS`; a test holds it and both theme sheets equal.
+  - `@object-ui/cli`: the generated app's `src/index.css` declares the same new `@theme` tokens (status fills,
+    status pairs, `text-2xs` / `text-3xs`, `leading-sm-prose` / `leading-xs-prose`) and their light and dark values,
+    so those classes compile in a generated app.
+  - Nothing existing is restyled: no current usage moves to the new tokens.
+- 7949539: feat(spec): an agent's write-back can name up to five fields of its object
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #42580
+  
+  `writeBack` takes `fields` beside the single `field` it took before: one to five entries of `{ field, allowedValues? }`, one value written into each. A target names exactly one of the two spellings. Every agent written with `writeBack: { object, field }` parses, publishes and runs as before.
+  
+  ```ts
+  writeBack: {
+    object: 'support_case',
+    fields: [
+      { field: 'ai_summary' },
+      { field: 'category', allowedValues: ['billing', 'bug'] },
+      { field: 'risk_score' },
+      { field: 'needs_callback' },
+    ],
+  },
+  ```
+  
+  - **Field types.** A write-back field may be `text`, `textarea`, `markdown`, `number`, `boolean` or `select`, for both spellings. `AGENT_WRITE_BACK_FIELD_TYPES` lists the six.
+  - **Refused at publish, and by `os validate` / `os build` for an object they can see.** A field named twice (`agent-write-back-field-duplicate`), a `select` with `multiple: true` (`agent-write-back-select-multiple`), a `select` that takes its options from a picklist instead of declaring its own (`agent-write-back-select-no-inline-options`), a `number` without both `min` and `max`, or with `min` above `max` (`agent-write-back-number-unbounded`), and `allowedValues` that are not option values of the field (a number or boolean option is matched by its string form) or sit on a field that is not a `select` (`agent-write-back-allowed-values`). A sixth entry, or `field` and `fields` together, is refused when the definition parses. The existing rule ids keep their meaning.
+  - **`agentWriteBackTargets(writeBack)`**, exported from `@objectstack/spec/ai`, reads either spelling as a list of `{ field, allowedValues? }`. The lint rules, the record trigger and Studio all read targets through it; a host runner should too.
+  - **Background trigger.** An edit that changes only write-back fields, any of them, starts no run. `agentTriggerBindingOf` keeps `field` (the first write-back field) and adds `fields` when there are several; `agentTriggerBindingFields(binding)` reads the whole set either way.
+  - **Run contract.** `POST /api/v1/ai/agents/:name/run` answers may carry `run.fields` (every write-back field, in order; `run.field` stays the first) and `values` (one value per field: string, number or boolean). Both are additive and optional.
+  - **Studio.** The agent form's Write-back section lists Fields as rows, each with a field picker and optional allowed values. An agent saved with the older single `field` keeps that row until it is cleared. The test panel shows one value per field when the run answers `values`, and its write warnings and the background panel name every field.
+  
+  The open edition still runs no agent. A hosted runner that writes several fields ships separately; until then a runner that reads only `writeBack.field` will not see the `fields` of a new definition.
+- 808b276: fix(lint)!: refuse a hook condition that reads through a reference field
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no skill or doc teaches a hook condition that reads through a reference field, and the finding carries its own repair
+  
+  <!-- adr-0087: registered hook-condition-reference-traversal-refused -->
+  
+  A hook whose `condition` reads THROUGH a reference field of its object (`record.parent.name` on a `lookup`, `record.owner_id.name` on the injected `owner_id`; a `master_detail`, `user` or `tree` field, and the injected `created_by`, `updated_by`, `organization_id` and `owning_business_unit_id`, too), on the `record` or `previous` root and in any spelling (`.?`, `[]`, `has()`), is now an error finding (`expression-invalid` at `hooks[N].condition`) in `os validate` / `os build` / `os lint`, and the runtime publish gate refuses the `hook` write with 422 `INVALID_METADATA`, in a single-item publish and in a `publish-drafts` batch alike. The finding names the hop and the field type.
+  
+  Until now the hook published and then refused every create and update that set the reference with `HookConditionError` "No such key": the condition gate binds the record alone and loads no related record (only a `validations[]` rule's `condition` and a formula field read one hop through a reference), so the read faulted, and a hook condition that cannot be evaluated aborts the write.
+  
+  Still accepted: a read of the reference as a value (`record.parent == 'acc_1'`, `record.parent != null`), and a hook on read events only (the read-event rule judges it). A hook on `object: '*'` is judged against the injected reference columns every object carries (`record.owner_id.name` there is refused the same way); its read through a reference only some object declares is still accepted.
+  
+  Fix: gate on a column the object declares, or compare the reference itself (it holds the id); to decide on the related record, drop the condition and read the record in the hook's handler, returning early when it does not match. Stored metadata is not rewritten or refused at boot; the next publish of such a hook is refused with the fix named.
+- b376cc8: fix(lint)!: refuse a validation rule that reads through a nullable reference with no guard the engine honours
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #41888
+  
+  <!-- adr-0087: registered validation-rule-nullable-reference-hop-refused -->
+  
+  A validation rule whose `condition` or `when` (nested `conditional` branches and `objectExtensions` rules included) reads through a reference the object does not declare `required` — `record.parent.name`, or an injected reference a write can leave empty such as `record.owner_id.name` or `record.organization_id.name` — is now refused as `expression-invalid` unless an enclosing `conditional` rule's `when` proves the reference set on that branch: in `os validate` / `build`, at the runtime publish gate on an `object` write and on an `object_extension` write, and by the MCP `validate_expression` tool at a validation site. Until now all of them accepted the rule, and every write that left the reference empty was refused at run time: the engine resolves each one-hop read before it evaluates the predicate, so with the reference empty there is no related record to read and the write is refused ("no single related record") whichever operator reads it, `==` included (an advisory rule is skipped instead).
+  
+  Fix: make the rule the `then` of a `conditional` rule whose `when` is `record.parent != null`, which skips it while `parent` is empty, or make the reference `required: true`, which refuses an empty one at the field. A test inside the same predicate is no guard: `record.parent != null && record.parent.name > 'a'` reads `parent` both as a value and through the relationship, which is refused on every write. A field rule (`requiredWhen` and its siblings) is not affected: a read through a reference there was already refused. Stored metadata is not rewritten or refused at boot; the next publish of an object carrying such a rule is refused with the fix named. No example app or first-party object is affected.
+- 11cb717: fix(lint)!: os build refuses arithmetic and `previous.` reads on `created_at` / `updated_at` at every flow and hook condition, as the publish gate does
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no skills/** text teaches a null guard on `created_at` / `updated_at`; the two docs pages that do (`automation/hooks.mdx`, `automation/flows.mdx`) are updated here, and the finding names its own repair
+  
+  <!-- adr-0087: registered flow-hook-condition-stamped-column-null-guard-at-build -->
+  
+  `os build` / `os validate` / `os lint` now judge `created_at` and `updated_at` at every hook condition (any event) and every record-triggered flow condition (start, edge, decision branch), not only at a hook whose events include `beforeInsert`. Arithmetic on either column (`record.updated_at - record.created_at > duration('1h')`) and an ordering or arithmetic on `previous.created_at` / `previous.updated_at` with no `!= null` guard are now an `expression-invalid` error at the build, with the same null-guard finding the runtime publish gate already gave. The publish gate's verdicts do not change.
+  
+  Until now an author whose build was clean was refused only at publish for these conditions on an `afterInsert`, `afterUpdate`, `afterDelete`, `beforeUpdate` or `beforeDelete` hook and on a record-triggered flow.
+  
+  Still accepted at both: an ordering comparison (`<`, `<=`, `>`, `>=`) over the current row's `record.created_at` / `record.updated_at` where every event reads a stamped row, which a stored row never holds `null` in. A hook that also lists a read event keeps the ordering verdict at both, and so does an object the platform provisions no storage for.
+  
+  Fix: guard each operand in the same branch (`previous != null && previous.created_at != null && …`). Stored metadata is not rewritten or refused at boot.
+- f0f255d: fix(metadata-protocol,lint)!: a record of an upsert or update seed that repeats the key of an earlier record of its dataset is refused, at load and at publish
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered seed-key-repeated-record-refused -->
+  
+  Two records of one `upsert` seed dataset with the same value for every field of the dataset's `externalId` (`name` when it names none) used to load as two rows for one key, reported as a success. The load reads the object's rows once, before the dataset, so both records found nothing and both were inserted. Every later boot, install, upgrade or publish then wrote both records over the one row the key finds, so its values flipped between the two records and every replay wrote a row. An `update` dataset wrote both records over that row on every load.
+  
+  - **The load.** In `upsert` and `update` datasets the seed load keeps the first record of a key and refuses each later one before anything of it is written, in a dry run too. The load result carries one error per refused record, naming the object, both record indexes, the key and its value, and the boot log says it once per dataset. Every other record loads. An unchanged replay of such a seed writes nothing. The key is read as authored, as the blank-key refusal reads it.
+  - **The publish door and the CLI.** A new gating author-time rule, `seed-record-key-repeated`, refuses an `upsert` or `update` seed whose records repeat a key when it is published through the runtime door, and `os validate`, `os build` and `os lint` report it. It compares each key field's literal value as text, so `1` and `'1'` are one key. A blank key field, or a key that holds an expression or a file reference, is left to the load. `os explain seed-record-key-repeated` describes it.
+  - **`ignore` is unchanged.** An `ignore` dataset (the default mode) never writes a row it matched, so two records with one key still land as two rows and every replay leaves both alone. Neither the load nor the rule judges it.
+  
+  Stored seeds are not rewritten or refused at boot. Rows that earlier loads duplicated are data, not metadata, and stay as they are: delete the extra row by hand.
+  
+  Fix: remove one of the two records, or give the later one a key value of its own. When the records are meant to be different rows, key the dataset on a field, or a list of fields, whose values differ.
+- 6b56f3e: fix(lint): a dashboard date filter bound to a field that is not a date or datetime field is refused at publish; Studio's Date row offers date fields only, and every filter row stores the field publish reads
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered ui-dashboard-date-filter-field-not-date-refused -->
+  
+  A dashboard date filter compares its field against a date window. Bound to a select, number or relationship field, the widget's query matched no row, so the tile read zero with no error, and save and publish both accepted it. A `text` field holding fixed-width ISO date text (`2026-09-19`) counts the right rows today, because that text orders like the calendar; it is refused from this release too, because the rule reads the declared type.
+  
+  - **Refused by `dashboard-filter-field-unknown`.** The rule already refused a filter field that does not exist. It now also refuses a date filter (the built-in `dateRange`, or a `globalFilters` entry of `type: 'date'`) whose effective field has a declared type other than `date` or `datetime`. The effective field is the dashboard's `dateRange.field` (or `created_at`) or the widget's `filterBindings` re-target. Publish answers `422 INVALID_METADATA` with the rule id; a draft save still saves and its diagnostics report the same verdict; `os validate` reports it as an error finding under the rule id. A field with no declared type is not judged.
+  - **Studio's filter rows.** In a widget's Filter Bindings section, the field picker of the Date row (and of any date-typed global filter) lists only the dataset's `type: 'date'` dimensions; other rows still list every dimension. Every row now stores the object field a dimension reads (its `field`, else its name), not the dimension's name, so a value Studio offers is one publish accepts: before, a dimension named apart from its field (`close_quarter` over `close_date`) was stored by name and publish refused it as an unknown field. Two dimensions over one field are one option.
+  
+  To fix a refused dashboard, point the binding at a date or datetime field (`filterBindings: { dateRange: 'signed_on' }`), re-type a `text` field that holds ISO date text to `date` (or `datetime`; saving the object with the new type answers 409 `destructive_change` until the save is forced, and `os migrate plan` lists no column change for it, so the column stays textual), or opt the widget out (`filterBindings: { dateRange: false }`). A refused `dateRange.field` on the dashboard takes the same fix: name a date or datetime field there.
+- c245405: fix(spec, lint)!: an empty `amountField` is refused, and the JSX `ObjectForm.subforms` entries are held to the master-detail total rule
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered master-detail-amount-field-defaulted) the existing conversion now also covers an empty amountField -->
+  
+  **BREAKING** accept-set narrowing of the `record:line_items` props and of an `object-master-detail-form` detail entry (`details[]`): `amountField` must name a column, so an empty string is refused at parse on both, and the published JSON Schema carries the same rule (`minLength`). The renderers read `amountField` only when it names a column, so an entry with `amountField: ''` beside `totalField` passed the presence rule and then saved no parent total, and one with `amountField: ''` alone drew no running total.
+  
+  - **Conversion.** The ADR-0087 conversion `master-detail-amount-field-defaulted` now also rewrites an empty `amountField`. Beside `totalField` it writes the column the renderer summed: on `record:line_items` as for a missing one, and on a detail entry `amount`, since the master-detail renderer kept the empty string and so never read the child's declared `inlineAmountField`. On an entry that saves no parent total it is deleted where that is lossless: always on `record:line_items`, and on a detail entry only where the entry is kept as authored or the stack proves the child's relationship field declares no `inlineAmountField`. Otherwise deleting it could start a running total that was never drawn, so the entry is left as stored and reported as a TODO. It also no longer proves a detail entry's column from the child object as authored when an object extension of the child in the same stack adds or replaces the relationship field, or adds a field referencing the parent where the relationship is derived: such an entry is left as stored and reported as a TODO, because the extension can change the column the renderer summed.
+  - **React pages.** `@objectstack/lint`'s react-page props check now refuses a static `<ObjectForm subforms>` entry that sets `totalField` with no (or an empty) `amountField` (`react-prop-missing-required`, at the entry's `totalField`); an empty `totalField` saves no parent total and is not judged. That prop reaches the master-detail renderer with no parse, so such an entry saved a parent total of 0.
+  
+  Fix: set `amountField` to the numeric child column to sum, or delete it (and `totalField`, which needs it) to draw no total. `os migrate meta --from 19.0` lists the entry `master-detail-amount-field-defaulted`.
+- c3a8421: fix(lint)!: judge a wildcard hook's condition that reads through an injected reference column
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no skill or doc teaches a wildcard hook condition that reads through a reference column, and the finding carries its own repair
+  
+  <!-- adr-0087: not-required (already-registered hook-condition-reference-traversal-refused) the entry carries this refusal, its fix and its acceptance check; this change extends it to the wildcard target -->
+  
+  A hook bound to every object (`object: '*'`, alone or listed beside named targets) whose `condition` reads THROUGH one of the reference columns the platform injects (`record.owner_id.name`, and the same through `created_by`, `updated_by`, `organization_id` or `owning_business_unit_id`, on the `record` or `previous` root, in any spelling) is now refused the way the same read on a named object already is: an error finding (`expression-invalid` at `hooks[N].condition`, located `hook 'H' (*) condition`) in `os validate` / `os build` / `os lint`, and 422 `INVALID_METADATA` from the runtime publish gate, in a single-item `hook` publish and in a `publish-drafts` batch alike.
+  
+  Until now the wildcard hook published, and then its condition faulted on every object carrying the column wherever the column was set: the condition gate binds the record alone and loads no related record, so a hook condition that cannot be evaluated aborted the write.
+  
+  Still accepted on a wildcard hook: the object's own columns, a reference column read as a value (`record.owner_id != null`, `record.owner_id == 'usr_1'`), and a read through a reference only some object declares (no single object speaks for all).
+  
+  Fix: compare the reference itself (it holds the id), or bind the hook to the objects it is meant for and gate on a column they declare; to decide on the related record, drop the condition and read that record in the hook's handler, returning early when it does not match. Stored metadata is not rewritten or refused at boot; the next publish of such a hook is refused with the fix named.
+- 76a5e67: fix(lint)!: `os build` types the columns the platform injects, so date arithmetic on `created_at` / `updated_at` is refused before publish
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — `skills/objectstack-formula/SKILL.md` already teaches that the build refuses date arithmetic and a date ordered against a number, with no exception for the injected columns
+  
+  <!-- adr-0087: registered injected-column-field-type-judged -->
+  
+  **BREAKING** accept-set narrowing of CEL expressions over a system column the object does not declare itself (`created_at`, `updated_at`, `owner_id`, `created_by`, `updated_by`, `organization_id`, `owning_business_unit_id`, `queue`, and the `_sync_` columns of a synced object). `os validate` / `build` knew the names of these columns and not their types. They now carry the type the registry gives them, and a use a declared field of that type is refused for is `expression-invalid` here too.
+  
+  What is refused:
+  
+  1. **Never evaluated.** Date arithmetic (`updated_at - created_at`, `created_at + 1`), a date ordered against a number (`created_at > 5`), a date method (`created_at.getFullYear()`).
+  2. **Evaluates today: a date column ordered against text that is computed or held in a field** (`created_at < isoDate(today())`, `created_at < record.name`). It compares the stored text. A quoted date (`created_at > '2026-01-01'`) stays accepted.
+  3. **Evaluates today on some rows: a text column (`queue`, `_sync_source`, `_sync_external_id`, `_sync_run_id`) in arithmetic or ordered against a number** (`queue > 5`, `_sync_external_id + 1`). It answers on a row whose text is numeric and fails on any other. At a validation rule, a field rule, a hook and a record-triggered flow it was already refused without a `!= null` guard; the guarded spelling is refused now too. At a time-relative flow that sweeps its own object, `os build` accepted both spellings and now refuses both.
+  4. **A `requiredWhen`, `readonlyWhen` or option `visibleWhen` that reads a related record through an injected reference** (`record.owner_id.name`).
+  
+  Families 2 and 3 are an error where a fault refuses a write or fails a run (a validation rule, `requiredWhen` / `readonlyWhen`, an option `visibleWhen`, a hook condition, the condition of a record-triggered flow or of a time-relative flow that sweeps its own object) and a warning elsewhere (a formula, a field's `visibleWhen`, a display predicate, an action). A required field's own `visibleWhen` that reads through an injected reference gets a new warning.
+  
+  Where:
+  
+  - **A flow condition or value expression, a hook condition, a standalone action's predicates.** `os build` now gives the findings of families 1 to 3; the publish gate already gave them.
+  - **An object's own body, and a field or rule an `objectExtensions` entry adds** (a validation rule, a formula, a field rule, an option `visibleWhen`, `conditionalFormatting`, a field group's `visibleWhen`, an object action's predicates). `os build` **and the object and `object_extension` publish doors** now give them; both accepted these before. An object that already carries a refused expression cannot be saved again until it is rewritten. Stored metadata is not rewritten or refused at boot.
+  
+  FROM → TO:
+  
+  - `updated_at - created_at > duration('48h')` → `(datetime(updated_at) - datetime(created_at)).getHours() > 48`, which counts whole hours, or `datetime(updated_at) - datetime(created_at) > duration('48h')`. `daysBetween(created_at, updated_at)` rounds to whole days.
+  - `created_at + 7 > today()` → `addDays(created_at, 7) > today()`
+  - `created_at > 5` → compare with a date: `created_at < daysAgo(5)`
+  - `created_at.getFullYear() == 2026` → `date(created_at).getFullYear() == 2026`
+  - `created_at < isoDate(today())` → `created_at < today()`; where text is really wanted, `isoDate(date(created_at)) < isoDate(today())`
+  - `record._sync_external_id > 1000` → `record._sync_external_id != null && double(record._sync_external_id) > 1000`, only where every value is numeric: `double()` fails on other text
+  - `record.owner_id.name == 'Ann'` in a field rule → `record.owner_id == 'usr_1'`
+  
+  A validation rule that reads an injected reference both through it and as a value is now reported once by the MCP `validate_expression` tool, not twice. On a column name two packages tie on, that conflict is no longer reported: which definition is served is not stated, so the name has no type.
+- ecacb34: fix(metadata-protocol,lint)!: a seed record whose key another upsert or update dataset of the same object and package already writes, with a value for a column both name that never settles, is refused, at load and at author time, one package at a time
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered seed-key-repeated-record-refused) same rule id and same refusal family; the entry's text still describes two records of one dataset and does not yet cover two datasets of one object or this refusal's fixes; the amended entry is owed on #42063 -->
+  
+  Two `upsert` or `update` seed datasets of one object in one package that both named a record with the same key never settled when the two records set a column both name to different values. The load reads the object's rows once per dataset, so each dataset found the row and wrote it: every boot, install, upgrade and publish wrote the row twice, once with each value, the later dataset's value won, and nothing said so.
+  
+  - **The load.** The later record is refused before anything of it is written. A dry run reports it too where the earlier record is an `upsert`; a dry run reads no rows, so where the earlier record is an `update` only the real load reports it. The load result carries one error per refused record, naming both datasets (`data[n]`, each one's position in the load's list of datasets, which for one package's own load is its index in the package's `data`, and its mode), both record indexes, the key and its value, and every column the two set differently. The boot log says it once per dataset. The earlier record and every other record load, and an unchanged replay writes nothing.
+  - **One package at a time.** The load judges two datasets against each other only when they come from one source: the same `_packageId`, or neither stamped with one. Measured through real registration: two config apps, and the packages of a `manifest: 'preserve'` composition that carries no flattened top level, reach the load stamped with their own package ids. The additive shape (top-level `data` beside `packages[]`, which a `manifest: 'preserve'` composition emits whenever an input has no manifest or the bodies do not reproduce the flattened half) splits by how it boots: booted from source, the flattened copies are the very objects registration stamps with their package; booted from its built artifact, every package seeds from the separate, unstamped top-level copies, so the load reads its packages as one source and refuses a clash between two of them. A top-level dataset no package body carries is unstamped at either boot.
+  - **Not moved:** a clash between two stamped packages (two config apps, two packages of a `manifest: 'preserve'` composition, or two packages of an additive one booted from source) is not refused, at the load or at author time, and that row is still written twice, once with each value, on every load, as before.
+  - **Author time.** The rule `seed-record-key-repeated` now also judges the datasets of one package against each other, and `os validate`, `os build`, `os verify` and `os lint` answer alike for one stack. On a stack with no `packages[]` every dataset is judged together. On a stack composed of several packages each package body is judged in its own run, never two bodies together, naming the dataset by its index in that package's `data`. On the additive shape, a top-level dataset that is a copy of a body's dataset (matched by content) is judged in that package's run only, and the top-level datasets no body carries are judged together as one source, named by their index in the top-level `data` (the flattened list, the copies included). That is the load of the composition booted from source; a boot of the built additive artifact also refuses a clash between two packages' copies, or between a copy and a dataset no body carries, so there author time is the looser door until those copies are stamped (#42071). The runtime door publishes one `seed` item at a time and sees no second dataset, so there the load is the judge.
+  - **What stays legal, because it settles or does not load together.** The same key in two datasets whose records name no column in common besides the key, or set the columns they share to values the load stores as one; any pair where one dataset is `ignore` (the default mode), which never writes a row it matched; datasets whose `env` lists share no environment, or whose `locale` lists share no tag (left alone by the load and at author time alike, also where the load cannot tell the environment or locale and loads both; there the row is still rewritten on every load).
+  - **How values are compared.** The key is read as the repeated-key refusal within one dataset reads it, its fields in sorted order, so a composite key listed in another field order is one key. At the load, every other column both records name is compared by the load's own replay compare, only where both are literals (a string, a number, a boolean or `null`) of one type: a `date`, `datetime` or `time` value in its stored form, so two spellings of one value are one value, and a blank in the form the write door stores it. Never compared: `id`, a roll-up (`summary`) column, a column the read path masks (`secret`, `password`), a reference column or a pointer column (a `text` field with `referenceVia`), a column either dataset writes on create only (`applyOn: 'create'`), and an expression, a file reference, a list or an object on either side. A masked column's value is never printed in the refusal. Never compared is not settled: two datasets that name two different targets in one reference column or one pointer column, or set a masked column to two values or blank it in one, still rewrite the row on every load. At author time the rule is no stricter: it compares only fields the object declares, leaves `date`, `datetime` and `time` fields to the load, compares two values only where they are of one type or one is `null` (so a blank string against a number or a boolean is not compared, as at the load), and on a number or boolean field reads a whitespace-only value as the blank the write door stores.
+  
+  Stored seeds are not rewritten. A row the two datasets wrote in turn keeps the value the last load gave it until the next load writes the earlier dataset's value once. A record holds its key only once the load wrote or matched its row: an `update` record that finds no row, or a record dropped for another reason, does not stop a later dataset's record from loading.
+  
+  Fix: keep one value for the column. Set it in one of the two records only, give both records the same value, or make one of the two datasets `ignore`. When the two records are meant to be different rows, give them different key values.
+- f15fe5b: fix(lint)!: refuse an insert-time `previous` read the null-guard rule leaves unjudged, on a hook condition and on a validation rule
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #42113 — `skills/objectstack-data/rules/validation.md` says the prior row is `previous.<field>` on update, but not that `previous` is null on an insert rule or that build and publish refuse an unguarded read there; `skills/objectstack-data/references/data-hooks.md` already says build and publish refuse it on a hook with an insert event, which this change makes true of an ordering operand too
+  
+  <!-- adr-0087: registered insert-previous-read-the-null-guard-leaves-refused -->
+  
+  Two insert-time `previous` reads are now error findings (`expression-invalid`) in `os validate` / `os build` / `os lint`, and the runtime publish gate refuses the write with 422 `INVALID_METADATA`:
+  
+  - at `hooks[N].condition`, on a hook whose `events` include `beforeInsert` or `afterInsert` (and no read event): a `previous.<field>` or `previous[<key>]` that is an operand of an ordering, arithmetic or unary-minus operator, outside a guard proving `previous` a row, where the null-guard rule does not refuse it: a `required` or defaulted column, or any column on a hook whose `object` is `'*'` or an object the stack does not declare, where the null guard has no column index. Until now only the other `previous` reads were judged there;
+  - at `objects[N].validations[M]` (and an `objectExtensions` entry's), on a rule whose `events` include `insert` (the default): a `previous.<field>` or `previous[<key>]` read in its `condition`, a conditional rule's `when`, or a nested branch, outside a guard proving `previous` a row (`previous != null` or `has(previous.<field>)` as either operand of `&&`, `previous == null` as either operand of `||`, the matching branch of `?:`, or an enclosing conditional whose `when` proves it on the branch taken). `previous.<field> != null` is not a guard.
+  
+  Until now both published and then faulted at run time: the hook condition gate and the rule validator bind `previous` to `null` on an insert, so the read fails with `No such key`; a hook condition that cannot be evaluated aborts the insert, an `error` rule rejects it as unevaluable, and an advisory rule is skipped on every insert.
+  
+  One finding per read: an ordering operand the null-guard rule already refuses (a column the object leaves nullable) keeps that finding alone, which names the `previous != null && previous.<field> != null` guard. Still accepted: an optional read (`previous.?<field>.orValue(…)`), a test of `previous` itself, and the same read on a hook or rule that runs on update (or delete) alone.
+  
+  Fix: on a hook or rule that also runs on update, guard the read (`previous != null && …`, or `previous == null || …` to let inserts through); on one that runs on insert alone, test `record` alone, or move the rule to `events: ['update']` and the hook to `beforeUpdate` / `afterUpdate`. Stored metadata is not rewritten or refused at boot; the next publish of such a hook or object is refused with the fix named.
+- cc8a0d8: feat(spec,approvals,lint,console): a `notIn` lookup filter may read a list off the record, and the Reassign picker no longer offers a person who is already a pending approver
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up owed — skills/objectstack-data/rules/field-types.md, skills/objectstack-ui/rules/actions.md
+  
+  The approval request row now serves `viewer.reassign_refused_user_ids`: every user id the reassign door refuses as a target for this viewer. It holds each person already waiting on the request, and the submitter where `viewer.reassign_refused_user_id` names them; it is empty once the request is no longer pending. The Reassign action's picker leaves all of them out. The door's refusals are unchanged, and `viewer.reassign_refused_user_id` is still served as before.
+  
+  Two declarations widen to carry it, on `FieldSchema.lookupFilters` and `ActionParamSchema.lookupFilters` alike, and on `attachedOnRead`:
+  
+  - A `{ $record: 'path' }` value now pairs with `notIn` as well, where the path names a list: a multi-valued field, or an `attachedOnRead` leaf declared as a list. The picker leaves out every candidate the list holds. An empty list leaves the entry out. `in` still takes no reference, and `orEmpty` still pairs only with the six one-value operators.
+  - An `attachedOnRead` leaf may be declared `'tags'`, a list of text values, beside the four one-value types.
+  
+  ```ts
+  params: [
+    {
+      field: 'submitter_id',
+      name: 'to',
+      lookupFilters: [
+        { field: 'id', operator: 'notIn', value: { $record: 'viewer.reassign_refused_user_ids' } },
+      ],
+    },
+  ],
+  ```
+  
+  `os validate` checks the pairing: a list under a one-value operator is refused, as before, and so is one value under `notIn`. For an action param it now reads the declared type of an `attachedOnRead` leaf too. Nothing to migrate.
+- 3403d33: fix(metadata-protocol,runtime,cloud-connection,lint,cli)!: a seed record whose key a package earlier in the environment's load order writes with a value that never settles is refused, naming both packages, and the earlier package's value stays
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered seed-key-repeated-record-refused) same rule id and same refusal family; the entry's text still describes two records of one dataset and does not yet cover two datasets of one object or two packages; the amended entry is owed on #42063 -->
+  
+  Two packages whose `upsert` or `update` seed datasets of one object named a record with the same key, and set a column both name to different values, never settled: every boot, install, upgrade and new organization wrote the row once with each package's value, and nothing said so. Inside one package that shape was refused already (#41986); between two packages it is refused now.
+  
+  - **Which value stays: the load order.** The package that stands earlier in the running environment's load order keeps its value; the later package's record is refused before anything of it is written. The load order is the shared seed list: the configured apps in their configured order, then the installed packages in the order they were installed (an upgrade keeps its place; after an uninstall a package arrives last again until the next restart). After a restart the installed packages are registered in the order the boot registers them, and a configuration reorder changes the configured order, so **the kept value follows the load order and can change once after a restart or a configuration reorder** that puts the two packages the other way round: the row is written once with the other package's value, and stays.
+  - **Every door.** A boot seeds one app per load, an install one package, a publish one package's seed items; each of those loads is now handed the seed datasets of the packages ahead of it, so the boot of the second app onward, the hot-reload seeder, the install, upgrade and reseed of `install-local`, and draft publish (which names the seeds' package from the drafts' binding) all refuse the clash. The per-organization replay loads every package in one load and refuses it in list order. Not yet: the package-apply door (`applyPublishedSeeds` in `@objectstack/runtime`'s packages domain) still writes such a record; it is #42142. The install preview (`dryRun`, answered from the upgrade plan) and `SeedLoaderService.validate` are handed no packages ahead, so they do not report the clash; the real install does.
+  - **The refusal names both packages:** the later package, its dataset's position in the load and its mode, the earlier package and its record, the key, and every column the two set differently, with this load's value only: the other package's values are not printed. A dataset with no package stamped on it is named as such.
+  - **Masked columns** (`secret`, `password`): a later package's record that sets a masked column on a key an earlier package's record also sets is refused without comparing the two values, and the column is named alone, never with a value, in the message or the error's `attemptedValue`. Inside one package a masked column is still not compared, as before.
+  - **Author time.** `seed-record-key-repeated` judges two package bodies of one composed stack once, in the union run, in the load order (a package after the packages it depends on, then `packages[]` order), naming both packages; each package's own run still judges only that package. `os validate`, `os build`, `os verify` and `os lint` answer alike. A top-level dataset no package body carries is not judged against a body at author time; the load judges it.
+  - **What stays legal:** every shape that settles, as inside one package: records whose shared columns hold one stored value, columns the two do not share, any pair with an `ignore` side (HotCRM's sales-order pair is one), datasets whose `env` or `locale` lists never meet, and the columns the load does not compare (`id`, roll-ups, references, pointer columns, create-only columns, expressions).
+  
+  Known limits, left as they are: a record of a package ahead holds its key even where its own load refused it, found no row (`update`), or never seeded the organization being seeded, so such a later record is refused where the per-organization replay would load it; and in development, when two configured apps' hot-reload seeders both see a reloaded object as new, the earlier app's seeder can write the later app's value once until the next boot writes the earlier value back.
+  
+  Stored rows are not rewritten by this change: a row two packages wrote in turn keeps the value the last load gave it until the next load writes the earlier package's value once.
+  
+  Fix: one of the two packages stops setting the column on that record, sets the same value (not for a masked column), or makes its dataset `ignore`.
+- 4bfc1f4: fix(lint): a dashboard number filter bound to a non-numeric field, and a text filter bound to a field that holds no text, are refused at publish; Studio's filter rows offer the fields their filter type can compare, judged on the object field's declared type
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered ui-dashboard-number-filter-field-not-numeric-refused, ui-dashboard-text-filter-field-holds-no-text-refused -->
+  
+  A dashboard `globalFilters` entry of `type: 'number'` sends an equality with the number typed, and one of `type: 'text'` searches its field for the text typed. Save, publish and `os validate` judged only that the bound field exists, so both were accepted on a field they cannot compare.
+  
+  - **A number filter on a non-numeric field is refused by `dashboard-filter-field-unknown`.** Over a text or option field the engine compared the number as text, so `5` matched the stored `"5"` and never `"5.0"`; over a boolean field the widget's query was refused; over a date, time, relationship, autonumber or JSON field it compared a value the field never holds. The numeric types are `number`, `currency`, `percent`, `rating`, `slider`, `progress` and `summary`.
+  - **A text filter on a field that holds no text is refused by the same rule.** The engine refuses a text search (`INVALID_FILTER` 400) on a numeric, boolean, date, datetime, time or structured-JSON field, so the widget failed to load whenever the filter held a value. A text, option, relationship, autonumber or file field passes; the judgement is the engine door's own (`filterOperatorFieldTypeFit`).
+  - Both are judged on the effective field: the filter's `field`, or the widget's `filterBindings` re-target, dotted paths included. Publish answers `422 INVALID_METADATA` with the rule id; a draft still saves and its diagnostics report the same verdict; `os validate` reports an error finding. A `formula` field, a field with no declared type, a `select` or `lookup` filter and a filter with no `type` are not judged.
+  - **A date filter on a `textarea` (or any other text-stored) field** no longer says the widget reads zero: like a `text` field, it may hold ISO date text that the window matches by text order. The verdict is unchanged.
+  - **Studio's filter rows.** In a widget's Filter Bindings section, each row offers the dataset dimensions whose object field its filter type can compare: the Date row date and datetime fields, a number row numeric fields, a text row fields that hold text; a select or lookup row every dimension. The type is the object field's declared type, which is what publish reads, so a dimension with no declared type over a date field is now offered on the Date row, and a dimension declared `date` over a `time` field is not. Until the object's fields load, the dimension's own type decides.
+  
+  To fix a refused dashboard, point the binding (or the filter's `field`) at a field of the right type (`filterBindings: { amount: 'revenue' }`), give the filter the type that compares its field (`type: 'text'` over a text field, `type: 'number'` over a numeric one), or opt the widget out (`filterBindings: { amount: false }`).
+- d6c2382: fix(lint)!: an object extension's placing groups are judged at the object_extension save door, and an artifact reports each extension group once
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — skills/ and content/docs teach an extension's placing group only in its valid shape (a `relatedList` naming a child with a lookup to the extended object, columns naming its fields), which the refusal accepts; no doc says the save door skipped the check
+  
+  <!-- adr-0087: registered object-extension-placing-group-judged-at-save -->
+  
+  **BREAKING** accept-set narrowing at the `object_extension` metadata write door.
+  
+  - **The save door judges an extension's placing groups.** An `object_extension` write (Studio's layout editor on a `.custom` extension, REST, MCP) now runs `related-list-ref-unknown` and `related-list-column-unknown` on its `fieldGroups[]` and each `place[].group`, with the extended object as the parent, as an object write does for its own groups. A group whose `relatedList` names no inbound relationship of the extended object, or whose `tableColumns`, `formColumns[].name` or `amountField` name no field of the child, is refused `422 INVALID_METADATA` at `objectExtensions[0].fieldGroups[i].relatedList` (or `.tableColumns[j]`, `.formColumns[j].name`, `.amountField`; the same under `place[k].group`). Before, this door ran no reference check, and such a group saved and drew nothing. Under a package scope the door judges a child of the writing package's closure; a child outside it is left unjudged.
+  - **The CLI judges the group's `relatedList` name too.** `os validate`, `os build` and `os lint` now report `related-list-ref-unknown` on an extension placing group's `relatedList`, as they do on an object's.
+  - **One finding per extension group on a built artifact.** An artifact's top level repeats its package bodies' collections, and `related-list-column-unknown`, `related-list-ref-unknown`, `extension-placement-not-applied` and `extension-placement-anchor-missing` read both, so each extension finding was reported twice. They now read the package bodies when the stack has `packages[]`, and the top level otherwise.
+  - **Stored metadata:** a stored `object_extension` row carrying such a group still loads and registers unchanged. Its next save is refused, even for an unrelated edit, until the group is fixed.
+  
+  | Before (refused at save now) | After |
+  |:--|:--|
+  | `fieldGroups: [{ key: 'tasks', relatedList: 'leave_task' }]` where `leave_task` has no lookup to the extended object | `relatedList` naming a child with a lookup or master_detail field to it, or `child.field` |
+  | `tableColumns: ['nope']` on an extension placing group | `tableColumns` naming fields of that child, or the key removed so the columns derive |
+  
+  FROM → TO: an extension placing group naming no inbound relationship, or columns no child field carries → a child that points at the extended object, and fields of that child. Fix: name the child (or `child.field`) and its fields, or remove the column key.
+- 7206756: fix(lint)!: an object extension's placing group naming a list it cannot place is refused with related-list-group-not-body
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — skills/ teach a placing group only in its valid shape, and the generated object reference already says a group naming a list its FK suppresses is refused where the child's fields are known; this change makes that sentence true for an extension's groups too
+  
+  <!-- adr-0087: registered object-extension-placing-group-not-body-refused -->
+  
+  **BREAKING** accept-set narrowing at the `object_extension` metadata write door and on the CLI.
+  
+  - **An extension's placing group is judged for what it places.** `objectExtensions[].fieldGroups[i]` and `objectExtensions[].place[k].group` whose `relatedList` names a relationship of the extended object that no group can place (a `lookup` / `master_detail` FK declaring `relatedList: false`, or record pointers only) are now `related-list-group-not-body` at `error`, with the extended object as the parent, as the object's own group already was. `os validate`, `os build` and `os lint` report it, and a save of the `object_extension` through the metadata write door (Studio's layout editor on a `.custom` extension, REST, MCP) is refused `422 INVALID_METADATA` at `objectExtensions[0].fieldGroups[i].relatedList` (or `.place[k].group.relatedList`). Before, such a group saved and drew nothing.
+  - **The sentence is the object's.** It reads `Object extension of 'x' fieldGroups[i].relatedList '…'` (or `place[k].group.relatedList`) where the object's reads `Object 'x' fieldGroups[i].relatedList '…'`, and the rest is word for word the same. The object's own sentence does not change. `@objectstack/spec/data` exports `extensionGroupNotBodyRefusal` (and its answer type `ExtensionGroupNotBodyRefusal`), which writes it.
+  - **Stored metadata:** a stored `object_extension` row carrying such a group still loads and registers unchanged. Its next save is refused, even for an unrelated edit of that extension, until the group is fixed. A save of another item (the extended object, the child, another package's extension) is not charged with it.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `fieldGroups: [{ key: 'tasks', relatedList: 'leave_task' }]` on an extension of `leave_request`, where `leave_task.request_id` declares `relatedList: false` | remove `relatedList: false` from that FK, or name only a placeable list as `object.field`, or remove the group's `relatedList` |
+  | `place: [{ group: { key: 'memos', relatedList: 'leave_memo' } }]` where `leave_memo` points at records only through a text field declaring `referenceVia` | remove the group's `relatedList`, and name the list in the object's `relatedLists` to show it as a tab |
+  
+  FROM → TO: an extension placing group naming a suppressed FK list or a record pointer list → a group naming a list its FK derives, or no `relatedList`. Fix: remove `relatedList: false` from the child's FK, name a placeable `object.field`, or remove the group's `relatedList`.
+  
+  `os migrate meta` lists the entry `object-extension-placing-group-not-body-refused`.
+- fea154e: fix(lint, metadata-protocol)!: an object extension that newly leaves a stored dataset's record-mode total ungrouped is refused at save and publish
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered dataset-record-mode-measure-ungrouped-refused) that entry registers the object save that newly leaves a stored dataset's record-mode total ungrouped as refused 422 naming the dataset; this change carries that same refusal to an object extension write, and the entry's reason is edited to name it -->
+  
+  An `object_extension` write that makes a field some stored dataset totals ungrouped a `record`-mode amount or quantity (`currencyConfig.currencyMode: 'record'`, `unitConfig.unitMode: 'record'`), or re-points its code or unit field, is now refused, as the same edit on an object is. An active save and the per-item publish answer `422 INVALID_METADATA`; a package's "Publish all" answers `outcome: 'refused'` and publishes nothing; the draft verdict reports `publishable: false`. The issue, `measure-record-mode-ungrouped-refused` or `measure-derived-unit-mixed-refused`, names the dataset.
+  
+  Until now an extension write never ran this rule, so it published; the dataset then stopped compiling (`400 DATASET_INVALID`) and every dashboard widget on it showed that error, a plain record count included.
+  
+  Still accepted: an extension that leaves the currency or unit mode alone, a "Publish all" that carries the dataset's grouping dimension beside the extension, and an unrelated extension edit beside a dataset that was already ungrouped before it. For the same reason, an extension edit is no longer refused for a Change Owner cascade on another object that already could not run before the edit.
+  
+  Fix: add a dimension over the code or unit field to the dataset in the same package publish (or before it), or point the measure at the amount's home field (`currencyConfig.homeAmount.field`). Stored metadata is not rewritten or refused at boot.
+- 03e7db2: feat(lint)!: an action or hook body that hands `update` its fields as the second argument is refused with body-update-fields-as-options
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: updated here — content/docs/automation/hook-bodies.mdx, content/docs/deployment/validating-metadata.mdx; the pages under skills/ already teach `update({ id, … })` and `updateById(id, { … })`
+  
+  <!-- adr-0087: registered body-update-fields-as-options-refused -->
+  
+  **BREAKING** accept-set narrowing at the metadata write doors and on the CLI.
+  
+  - **A body whose `update` can never write is refused.** `ctx.api.object(X).update(data, options)` takes the record to write first and its options second, so `update(id, { stage: 'won' })` hands the engine an option named `stage`, and the engine refuses that call each time it runs. Such a call in an L2 action body (an object's inline `actions[]` included) or an L2 hook body is now `body-update-fields-as-options` at `error`. `os validate`, `os build` and `os lint` report it, the draft verdict answers `publishable: false` with the finding, and a publish of the action, hook or object, or a save that goes live without a draft, is refused `422 INVALID_METADATA`. A draft holding such a body still saves, and its verdict names the fix. Before, those doors accepted the body and the draft verdict read `publishable: true`.
+  - **Which calls are reported.** A two-argument `update` on a `ctx.api` object handle whose second argument is an object literal with a key that is not an `update` option, when that key's value can never be null or undefined, or when the first argument is a record id and the literal carries neither `where` nor `multi`. A record id is an id literal, a path whose last name is `id`, `…Id` or `…_id` (`ctx.recordId`, `row.id`; what the path holds is not checked), or a plain name spelled that way; a plain name the body binds to an object, or to anything else that does not read as an id, is not one, so `const withId = { id, stage: 'won' }; update(withId, { note })` is not reported. A binding made inside a template literal's `${…}`, by a `with` block, or on the global object in any spelling but `globalThis.NAME` and `this.NAME`, is not seen. A second argument held in a variable, and a literal with a spread, a computed key or a method, are not judged; neither is `update({ id, stage: 'won' }, { note })`, which writes when `note` is null.
+  - **Stored metadata:** a stored action, hook or object with such a body still loads. Its next publish, or save that goes live, is refused until the call is corrected.
+  - `@objectstack/lint` exports the rule id as `BODY_UPDATE_FIELDS_AS_OPTIONS`, and `os explain body-update-fields-as-options` answers for it.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `await ctx.api.object('deal').update(ctx.recordId, { stage: 'won' })` | `await ctx.api.object('deal').updateById(ctx.recordId, { stage: 'won' })` |
+  | `await ctx.api.object('deal').update(id, { stage })` | `await ctx.api.object('deal').update({ id, stage })` |
+  
+  FROM → TO: `update(id, { …fields })` → `update({ id, …fields })` or `updateById(id, { …fields })`. Fix: move the fields into the first argument with the record's id, or call `updateById`.
+  
+  `os migrate meta` lists the entry `body-update-fields-as-options-refused`.
+- b1824e5: feat(lint)!: an action or hook body whose `delete` can never delete, such as `delete(id)`, is refused with body-delete-options-invalid
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: updated here — content/docs/automation/hook-bodies.mdx, content/docs/deployment/validating-metadata.mdx; the pages under skills/ already teach `delete({ where: { id } })`
+  
+  <!-- adr-0087: registered body-delete-options-invalid-refused -->
+  
+  **BREAKING** accept-set narrowing at the metadata write doors and on the CLI.
+  
+  - **A body whose `delete` can never delete is refused.** `ctx.api.object(X).delete(options)` takes its options as its one argument and finds the record inside `where`, so `delete(id)`, `delete(id, { … })` and `delete({ id })` name no record, and the engine refuses the call each time it runs. Such a call in an L2 action body (an object's inline `actions[]` included) or an L2 hook body is now `body-delete-options-invalid` at `error`. `os validate`, `os build` and `os lint` report it, the draft verdict answers `publishable: false` with the finding, and a publish of the action, hook or object, or a save that goes live without a draft, is refused `422 INVALID_METADATA`. A draft holding such a body still saves, and its verdict names the fix. Before, those doors accepted the body and the draft verdict read `publishable: true`.
+  - **Which calls are reported.** A `delete` on a `ctx.api` object handle whose first argument is missing, a record id or an array literal, or is an object literal that has neither `where` nor `multi`, that holds a key which is not a `delete` option with a value that can never be null or undefined, or whose `where` is an object literal with no `id` while `multi` is absent.
+  - **What reads as a record id.** An id literal, a plain name spelled `id`, `…Id` or `…_id` unless the body binds it to anything that does not read as an id, and a path whose last name is spelled that way (`ctx.recordId`, `row.leave_id`) unless the body puts something else in a member of that name. A path that ends in `id` or `_id` (`row.id`) always reads as one. So `const byId = { where: { id } }; delete(byId)` and `delete(filters.byId)` over `const filters = { byId: { where: { id } } }` are not reported. A whole options object is reported although that call deletes when it is held in a member named `id` or `_id`, in a class field, or in something the body did not build, such as `ctx.input.byId`: rename the member or write the options in the call.
+  - **Not judged:** any other variable, a loop variable or a parameter included, and an object with a spread, a computed key or a method; `delete({ id, multi: true })`, which the engine refuses when it runs, also when `id` is null.
+  - **Stored metadata:** a stored action, hook or object with such a body still loads. Its next publish, or save that goes live, is refused until the call is corrected.
+  - `@objectstack/lint` exports the rule id as `BODY_DELETE_OPTIONS_INVALID`, and `os explain body-delete-options-invalid` answers for it.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `await ctx.api.object('deal').delete(ctx.recordId)` | `await ctx.api.object('deal').delete({ where: { id: ctx.recordId } })` |
+  | `await ctx.api.object('deal').delete({ id })` | `await ctx.api.object('deal').delete({ where: { id } })` |
+  | `await ctx.api.object('deal').delete([a, b])` | `await ctx.api.object('deal').delete({ where: { id: { $in: [a, b] } }, multi: true })` |
+  
+  FROM → TO: `delete(id)` → `delete({ where: { id } })`. Fix: name the record inside `where`; a list of ids, or any other filter, also needs `multi: true`.
+  
+  `os migrate meta` lists the entry `body-delete-options-invalid-refused`.
+- 4bf052c: feat(spec,plugin-detail): a `record:details` section accepts `{ group: '*' }`, which draws the fields no other section of the block draws
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — `skills/objectstack-ui` (rules/pages.md, rules/navigation.md) teaches `record:details` without a section list or as the last resort, and nothing it says changes; `content/docs/data-modeling/object-extensions.mdx` teaches the key
+  
+  An authored record page lists its fields, so a field another package adds to the object was never on it. A page can now ask for the rest:
+  
+  ```ts
+  { type: 'record:details', properties: { sections: [
+    { name: 'identity', label: 'Identity', fields: ['name', 'email'] },
+    { group: '*' },
+  ] } }
+  ```
+  
+  `'*'` draws, at its place, every declared field group no other section names, each under its own heading, then the ungrouped fields. A field another section lists by name is not drawn again, and `hideFields`, field permissions and a group's `visibleWhen` apply as to any section. A section of the rest whose fields are all empty is named in the line that closes the body, as with `hideEmpty: false`.
+  
+  It follows `'*'` in `relatedLists`: any position, at most once, and with no other key beside it. A second one, or a key beside it, is refused at that key with what to write instead. A form section does not take it. `page-section-group-unknown` accepts it. `@objectstack/spec/ui` exports `SECTION_GROUPS_REMAINDER` and `isSectionGroupsRemainder`.
+  
+  A block that holds `'*'` and has no field left to draw for the reader takes no space on the page, unless `showHeader` is on or the record has an approval status to show. A page without `'*'` is drawn as before.
+- 8c5666a: feat(lint)!: `objectstack validate`, `compile` and the publish of a page refuse a `row-table` row action whose `confirmText` or `successMessage` names a value it cannot show
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — the holes each of these keys reads are already taught in `skills/objectstack-ui/rules/actions.md`, and they are the same here
+  
+  <!-- adr-0087: registered row-table-row-action-copy-templates-refused -->
+  
+  **BREAKING** narrowing of `objectstack validate`, `compile` and the publish of a page. The console fills `confirmText` and `successMessage` on a `row-table` block's `properties.rowActions[]` entry as `{{ }}` templates, but no check read them. A page could be published with a hole over a value the console does not have, and the person who clicked read a question or a success message with a blank in it. The same sentence on an object's action, an `action:button` or an `action:menu` member was already refused. The same check now reads these entries too, wherever the block sits on the page.
+  
+  - FROM: the page passed with no finding. TO: an error at the key, such as `page 'P'.regions[0].components[1] (row-table) · rowActions[0] confirmText` (`… successMessage.zh-CN` for one value of a locale map). Both commands fail, and publishing the page answers `422 INVALID_METADATA`.
+  - **What is judged.** `confirmText` on an entry of `type: 'url'` or `'api'`, and `successMessage` on one of `type: 'api'`. An `object_action` entry holds neither text.
+  - **What each may name.** `confirmText`: `record`, the clicked row, and `params`, the entry's `values`, when it declares `values`. `successMessage`: `result`, the endpoint's answer, and `record`.
+  - **What is refused.**
+    - A hole over any other root: `{{ user.name }}` in either; `{{ result.id }}` in a `confirmText`; `{{ params.reason }}` in a `successMessage`, or in a `confirmText` whose entry declares no `values` (what the person types in the entry's `params` inputs does not exist yet when the question shows).
+    - A `${…}` token or a single-brace `{x}` token. This includes `${record.name}` in the `confirmText` of an `api` entry with `params` inputs, which the console still fills today: write `{{ record.name }}`.
+    - A hole holding logic (`{{ record.count * 2 }}`) or an unknown formatter.
+    - A blank text, or a blank value of a locale map.
+  
+  Fix: name a value the text can read (`Remove ${record.name}?` becomes `Remove {{ record.name }}?`), reword the sentence without the hole, or remove a blank key.
+  
+  A stored page keeps loading and is judged at its next publish. `OS_ALLOW_UNLINTED_METADATA_WRITES=1` turns the refusal of a publish into a logged write, as for every rule of that gate. `@objectstack/spec` changes no schema: it carries the upgrade note `row-table-row-action-copy-templates-refused`, which `os migrate meta --from 18` lists.
+- f0f18a8: feat(lint)!: an action or hook body that calls `upsert`, `updateMany`, `deleteMany` or `deleteById` on `ctx.api.object(…)` is refused with body-unrunnable-write
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #43490 — skills/objectstack-data/references/data-hooks.md; content/docs/automation/hook-bodies.mdx and content/docs/deployment/validating-metadata.mdx are updated here
+  
+  <!-- adr-0087: registered body-unrunnable-writes-refused -->
+  
+  **BREAKING** accept-set narrowing at the metadata write doors and on the CLI.
+  
+  - **A body that calls a write method no script can run is refused.** The sandbox offered `upsert`, `updateMany` and `deleteMany` on `ctx.api.object(X)`, but nothing implements them, and `deleteById` is not there at all. Such a call in an L2 action body (an object's inline `actions[]` included) or an L2 hook body is now `body-unrunnable-write` at `error`. `os validate`, `os build` and `os lint` report it, the draft verdict answers `publishable: false` with the finding, and a publish of the action, hook or object, or a save that goes live without a draft, is refused `422 INVALID_METADATA`. A draft holding such a body still saves, and its verdict names the fix. Before, those doors accepted the body, and the call threw each time it ran.
+  - **Which calls are reported.** A call on `ctx.api.object(…)`, on a local bound once to `ctx.api`, or on a handle bound once to `.object(…)`. A method of the same name on another object is not reported, and neither is one in a comment or a string. The source is read, not parsed, so there are exceptions: a function parameter that has the same name as such a local is read as that local, and text in a template literal nested inside another is read as code. A call that is caught or guarded (`try`, `.catch`, `if (repo.deleteById)`) is refused too, also where the body completes today. A call on the `tx` handle of `ctx.api.transaction` is not reported either; the sandbox still refuses it.
+  - **An inline `handler` or `target` that `os build` lowers to a body is judged as that body.** `deleteById` works in a hook handler that runs in process: under `os serve` on a config that was not built, and in a test that boots such a config. There it deletes today, and `os validate`, `os build` and `os lint` now refuse that handler. The built artifact runs the body, where the call never worked. Write `delete({ where: { id } })`, which works in both.
+  - **At run time** `upsert`, `updateMany` and `deleteMany` answer `VALIDATION_ERROR` with status 400 and the form to write. Before, the error had no code and no status. `deleteById` still answers `TypeError: not a function`. Over a host engine that has neither `createContext` nor `object`, `upsert` used to insert a record; it is now refused too.
+  - **Stored metadata:** a stored action, hook or object with such a body still loads. Its next publish, or save that goes live, is refused until the call is replaced.
+  - `@objectstack/lint` exports the rule id as `BODY_UNRUNNABLE_WRITE`, and `os explain body-unrunnable-write` answers for it. The build's refusal of `.create()` and Studio's capability list no longer name the methods.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `await ctx.api.object('deal').updateMany({ stage: 'won' }, { where })` | `await ctx.api.object('deal').update({ stage: 'won' }, { where, multi: true })` |
+  | `await ctx.api.object('deal').deleteMany({ where })` | `await ctx.api.object('deal').delete({ where, multi: true })` |
+  | `await ctx.api.object('deal').deleteById(id)` | `await ctx.api.object('deal').delete({ where: { id } })` |
+  | `await ctx.api.object('deal').upsert({ code, stage })` | `const deal = await ctx.api.object('deal').findOne({ where: { code } });` then `update({ id: deal.id, stage })` when there is one, or `insert({ code, stage })` when there is none |
+  
+  FROM → TO: `updateMany(data, { where })` → `update(data, { where, multi: true })`. Fix: use `update` or `delete` with `multi: true`; for `upsert`, read first (this needs `api.read`), then write, and declare the field you match on `unique: true`.
+  
+  `os migrate meta` lists the entry `body-unrunnable-writes-refused`.
+- 9d3f04e: fix(lint)!: refuse a validation rule that compares or computes with a nullable field of the referenced record without a null test
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up owed — skills/objectstack-formula/SKILL.md
+  
+  <!-- adr-0087: registered validation-rule-nullable-related-field-operand-refused -->
+  
+  **BREAKING.** A validation rule whose `condition` or `when` applies an ordering or arithmetic operator to a field of the referenced record (`record.amount > record.invoice.amount`) is now refused as `expression-invalid` when the referenced object declares that field neither `required` nor with a default and nothing tests it for null. The same comparison on the record's own nullable field was already refused. `os validate`, `os lint` and `os build`, the publish gate on an `object` and on an `object_extension` write, and the MCP `validate_expression` tool at a validation site give the same verdict. Until now all of them accepted the rule, and a save was refused as unevaluable whenever the related field was empty (an advisory rule was skipped).
+  
+  FROM `record.amount > record.invoice.amount` TO `record.invoice.amount != null && record.amount > record.invoice.amount`.
+  
+  `has(record.invoice.amount)` is no guard. Where `invoice` itself is optional, the rule still also needs the `conditional` whose `when` is `record.invoice != null`; the finding names both. Equality, a formula, and a reference whose target object the build or the door cannot see are not judged. A read of more than one hop was already refused. Stored metadata is not rewritten or refused at boot; the next publish of an object carrying such a rule is refused with the guard named. No example app or first-party object is affected.
+- 885d761: fix(lint)!: refuse an unguarded read of an optional request member in a `beforeFind` / `afterFind` hook condition
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #44237
+  
+  **BREAKING** accept-set narrowing of `os validate`, `os build`, `os lint` and the `hook` publish door. A hook whose `events` include `beforeFind` or `afterFind` and whose `condition` reads an optional member of the read's request with no test that it is set is now an error finding (`expression-invalid`, at `hooks[N].condition`), on a named object and on `object: '*'` alike. The finding names each read and the `has(...)` form. No switch restores the old behaviour.
+  
+  - **Why.** `record` is the read's request there, and a member the read did not set is absent, not null. The condition faulted with `No such key: limit` and rejected the read, so a hook that validated and published made ordinary reads of its object fail. A `!= null` test faults the same way.
+  - **Which members are optional.** Every member of `record.ast` that the query schema does not require (all but `object`), `record.options` itself (absent on a read made with no options), and everything nested in one.
+  - **Still accepted.** A read behind `has(...)`, `'limit' in record.ast` or `!has(...) || …`, in either order; an optional read (`record.ast.?limit.orValue(0)`); a condition on a write event.
+  
+  FROM → TO:
+  
+  - `record.ast.limit > 1000` → `has(record.ast.limit) && record.ast.limit > 1000`
+  - `record.ast.limit != null && record.ast.limit > 1000` → `has(record.ast.limit) && record.ast.limit > 1000`
+  - `has(record.options.limit) && record.options.limit > 1000` → `has(record.options) && has(record.options.limit) && record.options.limit > 1000`
+  
+  Fix: put one `has(...)` before the read for each optional step the finding names.
+  
+  <!-- adr-0087: registered hook-read-event-condition-optional-request-member-unguarded-refused -->
+- cfa291a: feat(lint)!: a flow variable name no text can read is refused where it is written, and Studio's name boxes take only readable characters
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: updated here — content/docs/automation/flows.mdx; the pages under skills/ name every flow variable with letters, digits and `_`
+  
+  <!-- adr-0087: registered flow-variable-name-unreadable-refused -->
+  
+  **BREAKING** accept-set narrowing at the metadata write doors and on the CLI.
+  
+  A flow variable named `金额` or `a b` saved and published, and no `{{ }}` hole could read it. `@objectstack/spec` 19.0.0 and earlier accepted any name that did not start with `$`. Such a name is now refused with `flow-variable-name-unreadable` by `os validate`, `os build` and `os lint`, and by the save and the publish, wherever a flow names a variable: a declared variable, an `assignment` target, `outputVariable`, `errorVariable`, `iteratorVariable`, `indexVariable`, a `screen` node's `idVariable` and a `screen` field's `name`. The refusal names the variable and gives an example. A name a hole does read is accepted as before, `1a`, `a.b` and `a$b` included.
+  
+  **What to change:** FROM `variables: [{ name: '金额' }]` TO `variables: [{ name: 'total_amount' }]`, together with everything that reads or sets the old name: `{{ }}` holes, conditions and CEL values (`vars["金额"]`), script functions, the inputs callers pass and the outputs they read.
+  
+  A flow already published with such a name still loads, runs and resumes. Saving or publishing an edit of it reports the names the live flow already has as warnings and refuses only a new one. Once a rename is published the old name counts as new: a rollback to a version that holds it is refused, and so is writing it back. Change everything that reads the name in the same release, and try the rename as a draft first.
+  
+  In Studio, the boxes that name a flow variable take letters, digits and `_`, and a step's boxes the dots of a name like `cfg.mode`. A space becomes `_`, other characters and leading digits do not enter, and text from an input method is filtered when its composition ends. A line under the box says what a name may hold. An unreadable name already stored is shown as it is, with the reason.
+  
+  `@objectstack/formula` exports `isTemplateReadableName`, `toTemplateReadableName` and `exampleTemplateReadableName`, the one reading the rule and Studio share. `@objectstack/lint` exports `validateFlowVariableNames`, `flowVariableNameSites`, `unreadableFlowVariableNameSites` and `FLOW_VARIABLE_NAME_UNREADABLE`.
+- 40cd543: fix(metadata-protocol)!: an active webhook with no trigger event is refused at save
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none (no published skill says such a webhook saves; `content/docs/automation/webhooks.mdx` carries the rule and is updated here)
+  
+  **BREAKING** The metadata doors refuse a `webhook` that is active and has no `triggers`, or an empty list, with the `webhook/without-triggers` finding `os validate` already reports. Before, it saved, read as live and never sent anything.
+  
+  FROM `{ name: 'order_hook', url: 'https://…' }` TO `{ name: 'order_hook', url: 'https://…', object: 'order', triggers: ['create'] }`. To keep it off instead, add `isActive: false`.
+  
+  Refused:
+  
+  - with `422 INVALID_METADATA`: a live save of a new one, and a save that switches one on without a trigger;
+  - with the same `422`: the publish of one draft whose webhook is not live. A package publish names it in `failed[]` and publishes nothing;
+  - with the same `422`: a rollback to an active version without triggers, where the live one is not itself active without a trigger (it was repaired or switched off since);
+  - with the same `422`: an unmanaged package install, which is rolled back whole;
+  - a package duplicate, which answers `200` with `success: false`, names the webhook in `failed[]` and makes the copy without it;
+  - a move into a package, which answers `outcome: 'refused'` and moves nothing. Its dry run still answers `would_move`: a dry run does not ask the save door.
+  
+  Not refused:
+  
+  - a draft save. The read of the draft itself lists the finding in `_diagnostics.errors`, so its author sees it before publishing;
+  - a webhook that was already live without a trigger. It is still read, repaired, switched off and deleted, and saving or publishing over it without a trigger succeeds with the finding as an advisory;
+  - a webhook that is switched off, a managed package install and a restart.
+  
+  `os validate`, `os build` and `os lint` judge what they judged before. `validateFunctionalCompleteness` of `@objectstack/lint` gains an optional second parameter, `{ activeWebhooksOnly }`, which skips a switched-off webhook; without it the function answers as before. `OS_ALLOW_UNLINTED_METADATA_WRITES=1` lets such a save through with a log line while a deployment migrates.
+  
+  <!-- adr-0087: registered webhook-without-triggers-refused-at-save -->
+- f0a3d3e: feat(lint): a list column may show a field of the related record, written `<lookup>.<field>`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up owed — skills/objectstack-ui/rules/list-views.md
+  
+  `columns: ['name', { field: 'account.industry' }]` on a deal list now passes `os validate` / `build` and the publish gate. Before, `list-view-field-dotted` refused every dotted column. The console asks for the lookup, selected and expanded, and never sends the dotted name; the data API still refuses a dotted `select`.
+  
+  **Declare the platform version.** An app package that uses this form must require this release, `engines: { protocol: '^19.1.0' }`: on an older 19.x console such a list does not open. The check at install compares major versions only, so a 19.0 platform still installs the package. Upgrade the platform before the package.
+  
+  The head is a `lookup` or `master_detail` that holds one record, and the tail is a declared field of the object it points at. Still refused under the same id, each naming the column and the way out:
+  
+  - a head that holds several records, points at a user, or is no such reference (a scalar, a `tree`, a structured JSON value);
+  - two hops (`account.region.name`), a tail the related object does not declare, and a tail that is itself a reference;
+  - `sortable: true`, a `summary` or `link: true` on a related column.
+  
+  A related object that another package declares is not known to the check, so its field names are not judged.
+  
+  Two new warnings, same id, for a dotted name in a place that cannot use one: `sort`, where the server answers `400 INVALID_SORT` on every load of the list, and `rowColor.field`, where no row is coloured. Name a field of the list's own object. No list that was accepted is refused.
+- 3af3191: feat(lint): a list view's filter may name a field of the related record, written `<lookup>.<field>`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #44896 — skills/objectstack-ui/rules/list-views.md
+  
+  `filter: [{ field: 'account.industry', operator: 'in', value: ['technology'] }]` on a contact list now passes `os validate` / `build` and the publish gate. Before, `list-view-field-dotted` refused every dotted filter key on a lookup. The list sends the condition as one on the related record and never sends the dotted name; the data API still refuses a dotted filter key.
+  
+  **Declare the platform version.** An app package that uses this form must require this release, `engines: { protocol: '^19.1.0' }`: on an older 19.x console such a list does not open. The check at install compares major versions only, so a 19.0 platform still installs the package. Upgrade the platform before the package.
+  
+  The rule is that of a related column: one hop, over a `lookup` or `master_detail` that holds one record, to a declared field that is not itself a reference. A formula field of the related object stays refused. So does a field of an object the data API does not list (`enable.apiEnabled: false`, or `enable.apiMethods` without `list`): the server refuses such a condition, and the whole list with it. The sentence names the object and the setting. An object this stack does not hold is not judged. A wrong name now gets the sentence of its own mistake, such as `names no field of "crm_account". Did you mean "industry"?`, where every dotted key got the same one.
+  
+  Still refused under the same id, because another reader sends the stored filter as it is written:
+  
+  - a view of `type: 'calendar'`, whose subscription feed queries the filter on the server;
+  - a view of `sys_audit_log`, which the audit log page reads itself;
+  - a view that a page of the same stack names anywhere but in a `list-view` block: another block's `dataSource`, a related list's `parentDataSource`, the page's own `record`, or the source of a page written as code;
+  - a preset of `userFilters.tabs`, and a field of `userFilters.fields`.
+  
+  A view saved on its own is judged without the pages that name it. A page written as code that names its view through a constant (`view: VIEW`) is not seen either.
+  
+  No list view that was accepted is refused.
+- a22879d: fix(lint)!: a sort by a related record's field, and a page block's sort by a field its object lacks, are refused at save
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — `skills/objectstack-ui/rules/list-views.md` already says that `sort` takes no dotted name; `content/docs/deployment/validating-metadata.mdx` carries the rule
+  
+  <!-- adr-0087: registered sort-by-a-dotted-path-refused, page-block-sort-judged-by-data-object -->
+  
+  **BREAKING** accept-set narrowing, in `os validate`, `os lint` and `os build` and where a view, object or page is saved live or published. The metadata loads as before; its next save or publish is refused.
+  
+  - **A `sort` by a field of a related record** (`account.name`) is an error, `list-view-field-dotted`, on every list view and every stored page sort. The server sorts by the object's own columns only and answers `400 INVALID_SORT`: a page block showed an error in place of its records, and a list opened in another order while its toolbar named the sort. A list view had a warning; a page had nothing. On a page, a path whose first part is no field of the object is `page-field-unknown`.
+  - **The `sort` of an `object-grid`, `object-gantt` or `object-map` that names its object in `data.object`** is checked against that object. A field it lacks is `page-field-unknown`, as it already was in the block's `columns`.
+  - **`staticData` a block does not read** no longer switches its checks off: a grid, gantt, map or tree reads an object named in `data` before it.
+  
+  A dotted `rowColor.field` stays a warning: the list opens, and only its colours are missing.
+  
+  Fix: sort by a field of the object the list shows. To order by a value of the related record, store that value in a field of the object and sort by it. `os migrate meta --from 18` lists both entries.
+- 9427c0e: fix(lint)!: a page block whose column or filter names a field its object lacks is refused by `os validate` and at the page save, and a block setting only the renderer looks up is a warning (`page-field-unknown`)
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #44217
+  
+  <!-- adr-0087: registered page-block-field-unknown-refused -->
+  
+  **BREAKING** accept-set narrowing at the page save (Studio, REST `PUT /api/v1/meta/page/NAME`, MCP) and in `os validate` / `os build` / `os lint`.
+  
+  - **Before.** A page with a grid column, a list filter or a metric field that its object does not have saved without a word, and the block then showed an error in place of its records.
+  - **Refused now** (`page-field-unknown`, error; the save answers `422 INVALID_METADATA`), because the server refuses the block's read:
+    - `object-grid`: `columns`, `fields`, `filter`, `searchableFields`, `grouping`, a total in `aggregations` under a grouping, a column's `summary.field`
+    - `object-metric`: `aggregate.field`, `aggregate.groupBy`, `filter`, `drillDown.columns`
+    - `list-view`: `columns`, `filter`, and what its own layout reads by: `grouping` (grid), `kanban.groupByField`, `calendar.startDateField` / `endDateField`, `timesheet.dateField`, `searchableFields` and the tab filters
+    - `filter` on `object-kanban`, `object-calendar`, `object-gantt`, `object-map`, `object-tree` and `object-timeline`; `element:number` `field`
+    - `record:related_list` `columns`, `filter`, `relationshipField`, the picker's `filter` and `parentDataSource.filter`; `record:line_items` `filter`, `relationshipField`; `record:reference_rail` `relationshipField`
+    - a node's `dataSource.filter`, a list page's `interfaceConfig` `columns`, `filterBy` and tab filters, and an app page's `record.filter`
+  - **A warning now**, because the block still draws: board lanes and card fields, calendar, gantt, map, tree and timeline bindings, form fields and prefill values, line columns, highlights and the like. A page save returns these as advisories, in the reader's language. The warnings `os validate` already gave for `record:highlights`, `record:details` and `record:path` come back at the save too.
+  - **A section heading's count never stops a save.** A `record:details` section whose `count.field` names a field the object lacks (`page-field-unknown`), or one that holds a single value (`page-section-count-not-multi-value`), still draws, with 0 or 1 in its heading. `os validate`, `os lint` and `os build` keep both as errors; the page save returns them as advisories.
+  - **A field of a package that is switched off still counts as a field.** A page that names one in a column, a filter or a sort saves while the package is off, as a view does, so the page can be renamed or edited; the field is back once the package is enabled again. A page `sort` on such a field was refused before. A misspelt name is refused either way.
+  - **A page and its new field in one "Publish all"** publish together. A page published on its own before the object that gets the new field is refused: publish the object first, or both at once.
+  - **Not judged.** A relationship path (`account.name`), a system column such as `created_at`, rows written into the page or read from an API, a control a form defines inline, an object the stack or the package does not carry, a block whose object declares no field list (a table read from an external database), and a `list-view` block that names its object only in `objectName`, which that block does not read (write `data.object` or `dataSource.object`).
+  - **Not changed.** A stored page keeps loading; only its next save is judged. A `kind: 'react'` page's blocks keep the grades they had.
+  
+  **What an author does.** FROM `columns: ['title', 'statsu']` TO `columns: ['title', 'status']`: name a field the object declares (the message names the nearest one), or add the field to the object.
+- d7d4a4d: feat(lint)!: a page whose block shows an object its package may not use is refused at the page save, and an object that exists nowhere is refused by `os validate` too (`page-object-outside-closure`, `page-object-unknown`)
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: updated here
+  
+  <!-- adr-0087: registered page-block-object-unresolved-refused -->
+  
+  **BREAKING** accept-set narrowing at the page save (Studio, REST `PUT /api/v1/meta/page/NAME`, MCP) and in `os validate` / `os build` / `os lint`. A publish, a rollback, a move into a package, a package copy and an unmanaged import store a page through the same check.
+  
+  - **Before.** A page in package A with a grid on an object of package B, which A does not declare, saved without a word, and none of the grid's columns, filters or sorts were checked. A wrong sort on it then failed each time the page was opened. A list view, a form, a flow trigger and a dataset were already refused for the same reference.
+  - **Refused now at the save** (`422 INVALID_METADATA`):
+    - a save or publish into a package, when the object is not the package's own, not from a package its manifest declares in `dependencies`, and not a platform object: `page-object-outside-closure`. The message says which dependency to declare.
+    - a save that names no package, when the object exists nowhere in the deployment: `page-object-unknown`.
+  - **One exception at the save, on a record page.** A related list, or an entry of a reference rail, on an object that no installed package holds still saves there, because the Console leaves it out of a record page. The whole list is left out, so the object of its Add picker and its `parentDataSource.object` are not checked then either. So the record page of an app can list an object of a module you have not installed. On any other page the same list is refused.
+  - **`os validate`, `os build` and `os lint`** report:
+    - an error for an object that neither the stack, the platform nor any declared package can hold;
+    - a warning when another package of the same artifact holds the object and the page's package does not declare it, because the next save of the page may be refused;
+    - information only when the object may come from a package or plugin the command does not load. That never fails `--strict`.
+  - **Which names are checked.** The object of each block the field check knows; a line panel's `childObject` and `parentObject`; the Add picker's `object`; a related list's `parentDataSource.object`; a reference rail's entries; the page's own `object`; a list page's `interfaceConfig.source`; an app page's `record.object`. Each block gets one message for an object, and so do the page's own keys together: a list page made in Studio names its object at two of them. A block's fields are checked once its object is right.
+  - **Not judged.** A component type the check does not know, rows written into the page, a block that reads an API and names no object, a name filled in at render time (`{…}`), the blocks inside a `kind: 'html'` or `kind: 'react'` page's source, and, for the three commands, a stack that declares no object at all.
+  - **Copying a package.** The copy now writes the pages after the objects, so a page made before an object it shows is copied too.
+  - **Not changed.** What a package may use is the same. A customization package can name whatever its base package can. A stored page keeps loading and a draft still saves; only the next time it is written as active is it judged.
+  
+  **What an author does.** FROM a manifest without the dependency TO `dependencies: { 'com.example.b': '^1.0.0' }`, when the page is right to show that object. Otherwise point the block at an object the package can use. In Studio, open the package's overview, its menu, "Edit package info", and add the package under "Dependencies"; then save the page again.
+  
+  New exports of `@objectstack/lint`: `validatePageObjectBindings`, `PAGE_OBJECT_OUTSIDE_CLOSURE`, `PAGE_OBJECT_UNKNOWN`, and the types `PageObjectFinding` and `PageObjectBindingOptions`.
+- 481226f: fix(lint)!: `field-label-duplicate` compares the labels an extension's `fieldPatches` leave on the object
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no skill text names this rule; the two docs pages are updated here
+  
+  **BREAKING** accept-set narrowing of `os validate`, `os lint`, `os build` and the `object_extension` publish door. An object extension whose `fieldPatches` give a field of the object it extends a label that another visible field of that object already shows is now refused as `field-label-duplicate`. Before, it was accepted, and the object was served with two fields of one name. No switch restores the old behaviour.
+  
+  - **Newly accepted.** An extension that adds a field under a label and patches the field that held the label away from it, in the same entry, was refused although the object it leaves has no clash. It now validates, builds and publishes.
+  - **Which label counts.** The one the object is served with: patches apply in `priority` order, a patch reaches the owner's own fields only, and a patched label is read in the patching package's own translation. A label that two packages patch at the deciding priority is not judged.
+  - **At the publish door** a write is refused only for a clash its own entry creates. Another package's patch that outranks the entry's decides there too.
+  - An extension already installed or stored keeps being served; its next build or publish is judged.
+  
+  FROM → TO:
+  
+  - `fieldPatches: { stage: { label: 'Status' } }` on an object whose `status` field reads "Status" → `fieldPatches: { stage: { label: 'Lead status' } }`, or patch both: `fieldPatches: { stage: { label: 'Status' }, status: { label: 'Vendor status' } }`
+  
+  Fix: give the patched field a label no other visible field of the object shows.
+  
+  <!-- adr-0087: registered object-extension-patched-label-clash-judged -->
+- 98fcd6b: fix(lint): accept a validation rule whose enclosing `conditional` already tests the record's own field for null
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `conditional` validation rule with `when: record.amount != null` and `then: record.amount < 1` was refused at `os validate`, `os build` and publish: the check asked for a null test inside `then` as well. The server only runs `then` when `when` is true, so `amount` is never empty there and the rule always worked. It is now accepted, and you no longer need to repeat the test.
+  
+  This covers `then` under `!= null` or `!isBlank(...)`, `otherwise` under `== null`, tests joined with `&&`, and nested conditionals. Still refused, because the server can reach the comparison with an empty value: a `when` that tests another field, the other branch, a test joined with `||`, and `has(...)`, which is true for an empty field. A test of `record.amount` says nothing about `previous.amount`, or the reverse.
+  
+  No change is needed in rules that repeat the test.
+- 9890078: feat(objectql,runtime,lint,spec)!: change many rows of one object in one call, each with its own values and its own condition
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #44628
+  
+  <!-- adr-0087: registered body-update-each-write-refused -->
+  
+  **BREAKING** for four kinds of body that call `updateEach`: a save, a publish, `os validate`, `defineStack` or `defineJob` now refuses them where it already refused the same write spelled any other way:
+  
+  | FROM | TO |
+  |:--|:--|
+  | a `type: 'script'` action whose body calls `ctx.api.object(X).updateEach(…)` without `api.write` in `body.capabilities`: saved, then threw at every run | refused as `action-body-write-capability-undeclared`; declare `api.write` in the action's `body.capabilities` |
+  | a hook whose body calls `ctx.api.object(X).updateEach(…)` without `api.write` in `body.capabilities`: saved, then threw at every run | refused as `hook-body-capability-undeclared`; declare `api.write` in the hook's `body.capabilities` |
+  | a `runAs: 'system'` hook, or a `type: 'script'` action, whose body calls `ctx.api.object('sys_user_position' \| 'sys_user_permission_set' \| 'sys_invitation' \| 'sys_member').updateEach(…)`: saved, then threw at every run | refused at `body.source` with the existing prescription (a `runAs: 'user'` hook or flow, or the organization endpoints) |
+  | a job (`jobs[]`) whose body calls `updateEach` on one of those four objects: accepted, then threw at every run | refused at `body.source` by `JobSchema`, with the prescription it has for the other write calls (a person makes the grant, or the organization endpoints) |
+  
+  None of the four ever worked: before this change each threw `TypeError: not a function`, because the sandbox had no `updateEach`. Stored metadata is not rewritten or refused at boot; the next save of such a body is refused with the fix named.
+  
+  **BREAKING** for code that implements `IScopedObjectRepository` or `HookObjectApi` itself, a test double for example: both have a new required member, `updateEach(entries)`. FROM an object without it TO the same object with `updateEach`, which may throw where the double does not need it. Code that only calls these interfaces changes nothing.
+  
+  A document that posts many lines updated its rows one call at a time, and each call is several round trips to the database. `updateEach` takes the whole list:
+  
+  ```ts
+  const { changed, unchanged } = await engine.updateEach('stock', [
+    { where: { id: 'a', on_hand: 100 }, data: { on_hand: 97 } },
+    { where: { id: 'b', on_hand: 40 }, data: { on_hand: 43 } },
+  ], { context });
+  ```
+  
+  - Each entry names one row by `id` and may add conditions beside it. It is the conditional update `update(data, { where, multi: true })` of that row: the same permissions, hooks, validation, audit entries and events, and the same refusals.
+  - `unchanged` holds the positions of the entries that changed nothing: the row is gone, the caller may not change it, it does not meet the entry's conditions, or every field of `data` was dropped as read-only. A refused entry fails the call.
+  - All or nothing needs a transaction. With none open, the call opens one, where the object is on the default datasource and its driver has transactions; elsewhere the entries before a refused one stay written. In an open transaction, a caller that catches the refusal and commits keeps what was written before it.
+  - In a transaction of the object's own datasource, on a driver that declares `supports.lockRows` (SQLite, PostgreSQL, MySQL), the rows of a list are read together: all before hooks run first, then the write, then all after hooks, in list order. So a before hook does not see the new values of an earlier entry, as in a `multi` update. Two entries for one row run one after the other. On PostgreSQL the rows are also written in one statement, unless a hook or an audit entry wrote in between.
+  - Elsewhere (MongoDB, the in-memory driver, a remote Turso database, an object on another datasource than the transaction, or with no transaction) the entries run one by one, hooks and write of one before those of the next, so a before hook sees what earlier entries wrote. So does every list on an object with a reference to itself (`lookup`, `master_detail` or `tree`), on an object whose own records are added up in a roll-up of it, directly or through the roll-ups of other objects, on an object with a validation rule that reads a related record (`record.account.status`), with a `readonlyWhen`, a `requiredWhen` or the `visibleWhen` of a required field that reads `parent`, or with a stored computed field whose `expression` reads a related record, and on a platform object (`sys_*`, or `isSystem: true`). So does a list with a condition on a related record (`{ id, account: { tier: 'gold' } }`). So does a list in which one entry spells the `id` of a row that was read unlike the row does (`07` for `7`, upper case for lower case): the whole list, or, where a row is named twice, the part between two such repeats. Two spellings of one `id` are not put in order when neither entry met its conditions at that read. If a hook then makes the first one's conditions hold, the second is read before the first has written. It is left in `unchanged`, or, where its own conditions hold before and after that write, it is written, and its hooks were handed the earlier row. Pass each `id` as it was read.
+  
+  A hook, action or job body calls it as `ctx.api.object('stock').updateEach([...])` and needs `api.write`. No REST route, flow node or AI tool takes it.
+  
+  New in `@objectstack/spec`: `IDataEngine.updateEach` (optional), `IScopedObjectRepository.updateEach`, `HookObjectApi.updateEach`, `BodyObjectApi.updateEach`, and the types `EngineUpdateEachEntry` and `EngineUpdateEachResult`.
+- 78bdff6: feat(lint)!: a dataset, measure, widget, dashboard or report filter on a formula field is refused at build and publish
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered dataset-filter-on-formula-field-refused -->
+  
+  **BREAKING** accept-set narrowing of `os validate` / `os build` and of the publish door for datasets, dashboards and reports. No schema changes; stored metadata still loads, and only its next publish is judged. No switch restores the old behaviour.
+  
+  A `formula` field is computed when a record is read and has no stored column, so the dataset query already answers `400 INVALID_FIELD` when a filter names one. Such a filter still saved, passed `os validate` and published, and every report and widget that carried it showed the error instead of numbers. It is now an error where it is written, under one id per place:
+  
+  - `dataset-filter-field-virtual`: a dataset's own `filter`, or a measure's `filter`;
+  - `widget-filter-field-virtual`: a dashboard widget's own `filter`;
+  - `dashboard-filter-field-virtual`: the effective field of the dashboard `dateRange` or of a `globalFilters` entry on a bound widget, `filterBindings` included, whatever the filter's type. A date filter on a formula was reported as `dashboard-filter-field-unknown` before; it now has this id;
+  - `report-filter-field-virtual`: a report's `runtimeFilter`, or a joined block's.
+  
+  A path such as `batch.expires_on` is judged on the related object's field it ends on, so a path to a stored field passes. Not judged: a formula on an object of another package that the stack does not carry, a field that two packages define at the same priority, and the report a page metric tile opens (`drillDown.report`).
+  
+  Fix: filter on the stored fields the formula reads, or keep the value in a stored field written when its sources change and filter on that. When a formula and a dimension share a name, the bare key means the formula: write the dimension's path as the key. A widget can leave a dashboard filter with `filterBindings: { NAME: false }`. `os explain <id>` prints each rule, and `os migrate meta --from 18` lists the entry `dataset-filter-on-formula-field-refused`.
+- 7fa69ef: feat(spec,ui): a dashboard widget can say what its empty list means
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #44628
+  
+  A dashboard widget takes `emptyState`, the shape a list view has: `{ title, message, icon, link }`. A list where empty is the good answer, such as goods to be counted again, can now say so in place of the platform's default text.
+  
+  - It shows on a table, a pivot or a chart whose query returned no rows. A failed query still shows its error.
+  - Every part is optional. A title alone draws no second line; a message alone keeps the default title.
+  - The title, the message and the link's label are translated under `dashboards.<name>.widgets.<id>.emptyState`, or as an inline locale map. `os i18n extract` writes the keys and `os i18n check` counts them.
+  - It is refused where the widget draws one number and so is never empty: on `metric`, `kpi`, `gauge`, `solid-gauge` and `bullet`, and on a widget with no `dimensions`. Two or more `values` with no `dimensions` on a `table`, a `pivot` or a bar, line, area or combo chart take it. `checkDashboardWidgetEmptyState` is exported for a schema that is built from the widget's fields.
+  - Studio's dashboard form has the field on each widget.
+  
+  Nothing to change on upgrade.
+- 1325e14: fix(objectql): a roll-up on Users that names no relationship field counts the records that point at the person, not the ones the person created
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  A `summary` field that names no `relationshipField` takes the child's field that points back to the parent. The platform gives every business object lookups of its own (`created_by`, `updated_by` and `owner_id` to Users, `owning_business_unit_id` to business units, `organization_id` to organizations), and the search met those first. So such a roll-up on Users, on a business unit or on an organization always counted through the platform's column, whatever the author declared: a badge created for Ann by an administrator was counted on the administrator.
+  
+  - **What an absent `relationshipField` means now.** The child's first authored `lookup` or `master_detail` to the parent that holds one record. With none, a roll-up on Users takes the child's first authored `user` field that holds one person. The platform's column is taken only when the child has neither, and of several the first by name, so `created_by` before `owner_id`. A column the platform stamps (`created_by`, `updated_by`, `organization_id`, `owning_business_unit_id`) stays the platform's when the object gives it a label of its own; an `owner_id` the object declares is the author's. A lookup that holds several records is taken last, as no child row can be matched to one parent by it.
+  - **`@objectstack/spec`.** `summaryRelationOf(child, parent)` answers that field, from `@objectstack/spec/data`. The engine, the publish check and the check of a landed build all ask it.
+  - **`@object-ui/plugin-detail`.** The totals row of a related table draws the parent's stored total only for a roll-up that names its `relationshipField`. For one that names none it asks the server for the total of the listed rows, because the child's definition a reader is served may lack the field the roll-up reads through. An amount in its parent's currency keeps the stored total, as its definition names that field; where the stored total is not the list's, that column draws none, because the server refuses such a sum.
+  - **`@objectstack/lint`.** `os validate`, `os build`, `os lint` and the publish check warn when the platform's column is the one taken (`rollup/platform-column-as-parent-reference`), and `relationshipField` should name the field that is meant. It is a warning, so nothing that passed is refused.
+  - **Accepted now, refused before.** A roll-up on Users over a child whose only link to Users is a `user` field that holds one person, and which carries no platform columns (`systemFields: false`): it was refused with `rollup/child-without-parent-reference`. And an unnamed roll-up on Users, a business unit or an organization over an amount in a record's own currency, where the amount follows the authored `master_detail` to that parent: it was refused `INVALID_METADATA` because it was read through the platform's column.
+  
+  A roll-up that names its `relationshipField` answers as before, and so does one on any other object, with two exceptions. A child that declares a lookup holding several records before one holding a single record is read through the single one. And a field named like an audit column (`updated_by`) on a child without audit columns gives way to any other link. To keep counting through a platform column on a child that also has an authored link, name it: `relationshipField: 'created_by'`.
+  
+  Totals already stored are not recomputed by the upgrade, and no command recomputes them. A parent's total is corrected when a child that points at it is next created, updated in a field the roll-up reads, or deleted. A person whom no child points at keeps the total counted from the records they created, until a child names them.
+- 8f83b2e: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A translation bundle can now translate a queue the app declares: `queues.NAME.label` and `queues.NAME.description`, beside `positions` and `permissions`. Before, the bundle had no slot for queues, so every reader saw the queue's name in the language the app was written in.
+  
+  - `@objectstack/spec`: the bundle schema accepts the `queues` group, and `translateQueue` applies it. `GET /meta/queue`, list and item, answers in the reader's language, and so does every queue picker that reads it. A bundle without the group changes nothing. The refusal of `settings` in an app bundle names every group the bundle may carry; it left out `packages`.
+  - `@objectstack/plugin-approvals`: a request's `pending_approver_origin_labels` names the queue a pending slot came from in the reader's language. When two installed packages declare a queue of that name, or the queue is one an administrator created in Setup, the recorded label is served as before.
+  - `@objectstack/lint`: the translation walk visits declared queues, and a `queues` key that names no declared queue is reported as `translation-target-unknown`, as a `positions` key is.
+  - `@objectstack/cli`: `os i18n check` reports a declared queue without a translation. `os i18n extract --no-objects-only` writes its slot.
+  - `@object-ui/i18n`, `@object-ui/app-shell`: Studio's translation editor lists the package's queues, and the translation preview draws the group.
+- 6434c8a: fix(lint)!: a misspelt view name in a menu entry on another package's object is reported
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no skill text says that `requiresObject` exempts a menu entry's `viewName`
+  
+  **BREAKING** accept-set narrowing of `os validate`, `os build`, `os lint` and `os verify`. No switch restores the old behaviour.
+  
+  A menu entry on an object of another package, such as `sys_approval_request`, has to carry `requiresObject`. That key also switched off the check of the entry's `viewName`. So a misspelt name passed every command, and the person who opened the entry saw the object's default list, without the filter the entry was written for.
+  
+  The name is now judged (`view-ref-nav-view-missing`) when your stack gives the object a list view, or declares the object:
+  
+  - **On an object the open platform provides, or one your stack declares: an error.** The platform's own list views of the object count, so `viewName: 'my_pending'` on `sys_approval_request` passes beside a view of yours.
+  - **On an object of any other package: a warning**, which fails only a `--strict` run. The check cannot read that package, and it may declare the view itself. Then there is nothing to change.
+  - **On an object your stack gives no list view and does not declare: nothing is reported**, as before.
+  
+  FROM → TO:
+  
+  - `{ objectName: 'sys_approval_request', requiresObject: 'sys_approval_request', viewName: 'waiting_on_mee' }` → `viewName: 'waiting_on_me'`, a list view the object has; or drop `viewName` to open the default list.
+  - An entry on a view that a user saved in the running app, or that a package outside your stack gives a platform object, is reported too, although it opens that view today: the check cannot see either. Declare the view in your stack's `views`, or drop `viewName`.
+  
+  An app already built or installed keeps running as it is; its next build is judged.
+  
+  <!-- adr-0087: registered menu-entry-view-on-another-packages-object-judged -->
+- 5810116: feat(automation): a `create_record` step creates one record per item of a list
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #45288 — skills/objectstack-automation/SKILL.md
+  
+  A `create_record` node takes an optional `collection`, a CEL value envelope or an inline array, and creates one record per item in one step. `fields` is computed once per item, with the item bound to `iteratorVariable` (`item` when absent) and its position to an optional `indexVariable`. A list holds at most 10,000 items. A node without `collection` is unchanged.
+  
+  - **Every record passes what a record created alone passes**: permissions, field security, hooks, validation, reference checks and audit. On the default datasource, where that is a database with savepoints (SQLite, PostgreSQL, MySQL, a local Turso file), they are written in groups, which took about a third of the time of a `loop` around a `create_record` when measured with 1,000 records. Elsewhere they are written one by one.
+  - **`outputVariable` holds the result**: `{ total, created, refused, ids, refusals }`. `refusals` lists the first 200 refused records as `{ index, message, code? }`, with `refusalsTruncated: true` when there were more. The node id carries the three counts.
+  - **A refused record does not fail the step**, also when all are refused; the run's log then carries a warning. A run that may not create the object at all, a value that cannot be computed, and a fault do fail it. The records created before a fault stay, and a `fault` path can read `outputVariable`, except after a `timeoutMs` on the step, which does not stop the writing.
+  - **A group that is refused is undone and written one by one**, so both kinds of hook can run twice for a record of that group.
+  - A dry run reports one write with the first 200 rows and makes none.
+  - **`@objectstack/spec`**: `CreateRecordConfigSchema` declares `collection`, `iteratorVariable` and `indexVariable`, and refuses either name without a list, at save too (published as `dependentRequired`). `IDataEngine` declares the optional `insertMany`, with its outcome type `InsertManyOutcome`. `FlowDryRunWriteStep` gains `rows` and `rowsTruncated`.
+  - **`@objectstack/objectql`** exports `canRunInSavepoint(engine)`: would `runInSavepoint` run a write in a savepoint now.
+  - **`@objectstack/metadata-protocol`** exports `StoredRows`.
+  - **`@objectstack/lint`**: the item and index names are known inside that node's `fields` and refused elsewhere. The new rule `flow-template-list-create-record` (error) refuses a `{{ node.id }}` or `{{ node.record.x }}` hole that reads the single record of a node that creates a list; it is exported as `FLOW_TEMPLATE_LIST_CREATE_RECORD`.
+  - **Studio**: the node's form has the three keys, the variable picker offers the item names in that node and the parts of the result after it, and the Debug run answers a list result.
+- 9d3cc77: fix(lint,cli)!: a check of one package resolves the names the whole app declares
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no skill text states what a check of one package reads; the docs page that does is updated here
+  
+  An app split into packages is no longer refused for a name another part of the same app defines.
+  
+  With `packages[]`, `os validate`, `os build`, `os lint` and `os verify` also judge each package by itself. That run knew too little of the rest of the app, so two stacks that work in the running app were refused, with a message that told you to correct a name that was right:
+  
+  - **A menu entry on a list that a sibling package gives the same object.** `view-ref-nav-view-missing` named only the lists of the entry's own package. It now reads the lists of every package. The same holds for a `type: 'form'` action whose `target` is a sibling package's form, which was the warning `view-ref-form-target-missing`.
+  - **A view on an object that only the top level of the stack declares.** `object-reference-unknown` said no object of that name is defined. A package's view, lookup, seed, dataset and flow step now resolve such an object, and so do its translations (`translation-target-unknown`). A menu entry resolves a list the top level gives an object.
+  
+  If you added `requiresObject` to a menu entry only to pass this check, you can remove it.
+  
+  **BREAKING** accept-set narrowing of `os validate`, `os build`, `os lint` and `os verify` for a stack with `packages[]`. The run sees more, so it also finds more. These stacks passed, or only warned, and are refused now. No switch restores the old behaviour.
+  
+  1. **A menu entry with a list name nothing in the app declares**, where the top level of the stack declares `views`, `apps` or `objects` of its own (`view-ref-nav-view-missing`). In the running app such an entry opens the object's default list with a notice, not a dead page.
+     - A menu entry that names a view a user saved in the running app is judged missing too, although it opens that view today. The check reads what the app declares and cannot see a saved view. That limit is not new: it already applied where the entry's own package gives the object a list, and it now also applies to the stacks above.
+  2. **Two seed datasets of one package that set one record of a top-level object to different values** (`seed-record-key-repeated`). The seed load refuses the later record already.
+  3. **A `type: 'form'` action whose `target` names a list view of another part of the app**, where the top level declares `views`, `actions` or `objects` of its own (`view-ref-form-target-kind`). It was the warning `view-ref-form-target-missing`. The action opens a blank form.
+  4. **A knowledge source, an agent `writeBack` or a mapping with a source, on a top-level object that cannot serve it** (a field the object does not have, an object that is not `managedBy: 'synced'`), where the top level declares a collection of that kind of its own: `knowledgeSources`, `agents` or `mappings`. The object is read as the running app serves it: a field that an `objectExtensions` entry adds, in a package or at the top level, counts.
+  
+  FROM → TO:
+  
+  - menu entry: `viewName: 'mnie'` → `viewName: 'mine'`, a list view the object has; or drop `viewName` to open the default list. For a view saved in the running app: declare it in the package's `views`, or drop `viewName`
+  - seed data: `records: [{ name: 'A', status: 'new' }]` in one dataset and `records: [{ name: 'A', status: 'done' }]` in the other → `status` in one of the two only, or the same value in both
+  - form action: `target: 'pp_order.mine'`, a list view → the name of a `forms` item
+  - the other three: the field or object the finding names → one the object has, or one that takes the use
+  
+  An app already built or installed keeps running as it is; its next build is judged. A name that nothing in the app defines is still refused, and a finding about one package is still reported once.
+  
+  <!-- adr-0087: registered package-run-resolves-the-whole-artifact -->
+- 81f6e74: fix(rest,lint)!: an import whose match key no row can carry is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered mapping-upsert-key-unmatchable-refused -->
+  
+  **BREAKING** accept-set narrowing of `POST /data/:object/import`, of the import job, and of `os validate` / `os build` for `mappings`. No schema changes, and stored mappings still load. No switch restores the old behaviour.
+  
+  An `upsert` import finds the stored record by its match key: the request's `matchFields`, or the saved mapping's `upsertKey`. When the key was misspelled, or no column filled it, it was blank on every row, so every row was created again on every run and the answer was `200` with no error.
+  
+  - **The import** answers `400 INVALID_REQUEST` before any row, on the dry run and the commit alike, in `update` and `upsert` mode, when the key names no field of the object, or a field that the file has no column for or the saved mapping does not write. A saved mapping that writes it with a blank `constant`, or that joins, splits or maps it from columns the file does not have, does not fill it. The sentence names the field.
+  - **`os validate` and `os build`** report the same key on a mapping in `update` or `upsert` mode as `mapping-upsert-key-unmatchable`, and also one that holds a list or a structured value, which the import already refused.
+  
+  Unchanged: a row that leaves its key blank is still created (or skipped, in `update` mode and with `skipBlankMatchKey`), also when every row does and the column is there; so is a JSON row that leaves out the field, or the source its saved mapping reads. A field that the mapping's `blankKeyFields` lists may be filled by a blank `constant`, as long as something fills another field of the key. With ordered key sets, a set that no column fills is still passed over, but a misspelled name in any set is refused.
+  
+  **Who moves:** an import with such a key. Fix: name a field that holds one value and that the file fills, such as a code or an email. Records that earlier imports duplicated stay as they are. `os explain mapping-upsert-key-unmatchable` prints the rule, and `os migrate meta --from 18` lists the entry `mapping-upsert-key-unmatchable-refused`.
+- b689ef7: feat(setup): changing a permission set or a position in Setup warns when it breaks an approval flow
+  
+  Taking a right away from an installed app's permission set, or a permission set away from its position, could leave an approver unable to make the write of the step after the approval. The change saved in silence, and the flow failed at the next approval. Setup now says so when the change is saved: it names the flow, the step and the person (`flow-decider-write-ungranted`), as saving the flow itself does.
+  
+  - The flows of every package are judged, and only what this change breaks is reported: a step that already failed for the same people is not reported again. When two administrators save at the same moment, the warning may also name what the other one changed.
+  - It also warns when an adjusted position or permission set is set back to the app's own, and when an upgrade notice is resolved by such a change.
+  - It is a warning. The change is saved first and is never refused, undone or failed by the judgement. If the flows cannot be judged, the answer reports nothing and the server log carries one warning.
+  
+  `PUT /api/v1/security/permission-sets/:name/adjustment` and `PUT /api/v1/security/positions/:name/adjustment` answer the findings as `advisories`, the key and the shape a metadata save answers. The key is absent when there is nothing to report. A dry run judges no flow. `@objectstack/lint` exports `addedDeciderWriteFindings(before, after)`, the comparison behind it.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — the lint rule table in skills/ states what the rule judges, which has not changed; the two doors are Setup's own and are taught nowhere in skills/
+- 17b8548: fix(lint)!: a flow whose returned requests could not be submitted again is refused at publish, and Studio offers the right branch
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up owed — `skills/objectstack-automation/references/state-machines-and-approvals.md` shows the label `resubmit` but does not say that publish refuses another one; `content/docs/automation/approvals.mdx` is updated here
+  
+  <!-- adr-0087: registered revise-window-way-back-label-refused -->
+  
+  **BREAKING** accept-set narrowing of `os validate`, `os build`, `os lint` and the publish door. An `approval_revise` step (the window a returned request waits in) whose out-edges carry labels and none of them is exactly `resubmit` is now an error of the existing rule `flow-approval-decision-unrouted`; the publish door answers `422 INVALID_METADATA`. Before, the flow published, and the submitter's resubmit was refused `400 VALIDATION_FAILED`.
+  
+  - **Still accepted.** The label `resubmit`, a window whose out-edges carry no label, and `fault` edges: exactly what a resubmit takes.
+  - **Fix.** FROM `label: 'Resubmit'` (or `重新提交`, or any other wording) TO `label: 'resubmit'` on the edge that leads from the window back to the approval step.
+  
+  A stored flow is not rewritten or refused at boot; the next publish of such a flow is refused with the fix named.
+  
+  In Studio, the connection panel offers the branch of a revise window as a choice, as it does for an approval step. The canvas and that panel show the translated word only for a label the engine takes: `Resubmit`, `Approve` or ` reject ` is drawn as it was typed, and the panel reads it as custom.
+- 30fc2db: An app can name an approval step's approver groups in each language.
+  
+  On a step that needs approval from every group (`behavior: 'per_group'`), the approval request showed each group's key, such as `finance`, in every language. The flow translations now take a name for it:
+  
+  ```ts
+  flows: { expense_signoff: { approvals: { signoff: { label: '签批', groups: { finance: '财务' } } } } }
+  ```
+  
+  The request then shows that name on the group's tally and beside each approver. The server serves it as `decision_progress.groups[].label`; `group` and `pending_approver_groups` keep the key, and a group with no translation shows as the flow writes it. `os validate` refuses a name for a group the step's approvers and fallback approvers do not carry, and `os i18n check` lists the groups still to translate. The groups an `expression` approver forms from departments, positions or teams (`resolveAs`) are known only when the request opens, so they have no key and show as before.
+  
+  Studio's list of views names each view's type in the reader's language, where it showed the stored word, such as `grid`.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+- eff7a8b: feat(spec,lint): a view's filter can compare two fields of the record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #44628
+  
+  A filter rule's `value` can name another stored field of the same record, so a list shows the records where the two differ in the way the rule says. The query engine already compares two columns; the rule had no way to ask for it, and an app kept a third field in step by an automation instead.
+  
+  ```ts
+  // more is left to deliver than is already on order
+  filter: [{ field: 'left_to_deliver', operator: 'greater_than', value: { $field: 'on_order' } }]
+  ```
+  
+  - **`@objectstack/spec`.** Accepted with `equals`, `not_equals`, `greater_than`, `less_than`, `greater_than_or_equal`, `less_than_or_equal`, `before` and `after`, wherever a view filter rule is written: a list view's `filter`, an any-of group, a preset tab, a page block's filter. A view of an AI solution blueprint (`BlueprintView.filters`) is the exception and refuses it. A page filter stored in the old condition form that compares two fields is now rewritten into this rule by the protocol 18 conversion, with the same meaning; it used to be left as stored and reported. The name is a bare field name; a dotted path, a list of fields and `addDays` are refused with a sentence of their own. New exports: `ViewFilterFieldReferenceSchema`, `ViewFilterFieldReference`, `VIEW_FILTER_FIELD_COMPARISON_OPERATORS` and `isViewFilterFieldReference`.
+  - **`@objectstack/lint`.** The named field is judged like every filter field (`list-view-field-unknown`, `page-field-unknown`). `filter-field-comparison-refused` (error) refuses two fields the query engine cannot compare (a number with a text, a formula on either side), two amounts that are not in one currency and two quantities that are not in one unit: the comparison converts nothing. For an amount or a quantity kept in each record's own currency or unit, the hint names `currencyConfig.homeAmount` or `unitConfig.baseQuantity`; for two fixed codes, or a fixed currency against the organization's, it says to declare both the same way or to store one side converted.
+  - **`@objectstack/metadata-protocol`.** A preset tab that names a second field the object lacks is reported on the served view. A field removal or type change names the filter rules that compare the field with another; on a type change such an entry of `stillShownBy` carries no `operator`, because the pair is what stops comparing.
+  - **`@object-ui/core`.** A list held in memory no longer matches an ordering between two fields when either is empty, as the server answers (`null` used to count as 0). A filter that names a field of a disabled package as its second field is left out of the read, as one that names it first already was.
+  - **`@object-ui/components`, `@object-ui/plugin-list`.** The filter bar's pickers read such a value as nothing picked. An amount kept in each record's own currency gets no "currency is" condition beside such a rule.
+  - **`@object-ui/app-shell`.** A filter read from a link, from the list's draft or from a personal view is judged by the second field too, as it already was by the first.
+  
+  A record where either field is empty never matches an ordering, so give a number that starts empty a default of 0. A user who may not read either field is refused the list, as with any filter. The Console's filter panel shows such a rule and does not offer to write one. Nothing that was accepted before is refused, and nothing needs migrating.
+- f413c43: A declared refusal can name a unit of measure: `{{ units | unit }}`
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up owed — content/docs/automation/hooks.mdx, content/docs/automation/hook-bodies.mdx, content/docs/ui/actions.mdx, skills/objectstack-ui/rules/actions.md
+  
+  A hook or an action that refuses a unit could only print its code, so the user read "Choose one of
+  these: H87, KGM" while every screen shows "piece" and "kilogram". The sentence of a `refusals` entry,
+  and its translations, may now write the `unit` formatter over a param that holds one code or a list
+  of codes:
+  
+  ```ts
+  refusals: {
+    UNIT_NOT_ON_ITEM: {
+      message: '{{ unit | unit }} is not a unit of this item. Choose one of these: {{ units | unit }}.',
+      params: ['unit', 'units'],
+    },
+  },
+  ```
+  
+  - A standard unit takes the platform's name in the caller's language. The organization's own unit
+    takes its label from `sys_unit`. A list is joined with commas.
+  - The label is read with the caller's own access. A caller who may not read the unit reads its code.
+    So does a write or an action that no user made, and a unit that is retired or not registered.
+  - A refusal waits for the labels one second at most, and never past the `timeoutMs` of its hook. Then
+    it prints the codes. Its code and its status stay the same.
+  - `unit` takes no argument, and it is only for `refusals`. `os validate`, `compile` and the publish
+    gate refuse it in `texts`, in email templates and in every other template.
+  
+  A sentence that does not use the formatter reads as before, and no unit is read for it.
+- 3775622: fix(book)!: a public book reaches only the docs it owns, or names
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered book-public-reaches-own-docs-or-names -->
+  
+  **BREAKING** narrowing of what a book with `audience: 'public'` claims (ADR-0046 §6.7). `BookSchema` is unchanged, and a stored book still loads.
+  
+  - A public book's group rules (a name pattern, a tag include, a `...` rest) and a doc's own `group` placement reach only the docs owned as the book is owned: the book's own package's docs, or, for a book bound to no package, the docs bound to none. A group's `package` scope does not widen that. Any other doc enters a public book only where a group pins its exact name in `pages`. Books of every other audience read their rules and placements as before.
+  - A doc a public book stops carrying keeps the audience the other books that claim it give it: every signed-in member (`org`) when none does, that gate's holders when a gated book does. `resolveBookPlacement` lists each such doc in the new `unreached` field (with the group that named it and how), and the `GET /meta/book/:name/tree` read logs one warning per doc and environment, naming the environment, the book, the doc and the fix.
+  - New error `book-public-catch-all-include`: `os validate`, `os lint`, `os build` and the runtime save door refuse a public book whose group claims docs with `include: '*'` (any pattern made of `*` alone), as `book-gated-catch-all-include` already does for a gated book.
+  
+  Fix: claim a public book's own pages by name (a namespace glob such as `include: 'acme_guide_*'`, a tag include or pinned `pages`), and pin the exact name of each doc of another package, or bound to no package, that the book means to carry, and keep `'...'` in that group's `pages` to keep the group's rule members (a group with `pages` keeps its rule members only through `'...'`). `os migrate meta --from 18` lists the entry `book-public-reaches-own-docs-or-names`.
+- 0b23774: feat(metadata)!: the publish door judges a customer agent's skills by the rule its hosted run uses
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up — skills/objectstack-ai/references/agents.md, the `skills` bullet (it says only that a name no skill carries is refused)
+  
+  A customer agent's `skills[]` names skills by name, and the hosted run resolves each name for the agent's package (ADR-0150 D3): the agent's own package (or its customization pair, which for a module is its App's pair, ADR-0146 D3) first, then a skill held by exactly one package its package declares as a dependency, then a built-in skill. Until now the publish door only asked whether a skill of that name existed anywhere, so an agent could publish with a skill its every run then refused. The two now ask one function, `resolveAgentSkillName` in `@objectstack/metadata-core`, and the door refuses at publish what the run would refuse:
+  
+  - a skill only a package outside the agent package's declared dependencies holds;
+  - a name more than one package in reach holds, or a built-in skill beside a package holder in reach;
+  - a skill the agent's own package (or its pair) holds but has switched off (`active: false`). It still holds the name, so no other skill of that name takes its place, and the run fails with "skill switched off";
+  - a name that resolves to a skill of another surface (a customer agent takes `ask`-surface skills only).
+  
+  The door also stops refusing in one case: it now judges the skill a name RESOLVES to, where it used to judge the first catalog row of that name. An agent whose resolved skill is `ask` (for example its own package's) while another holder's same-named `build` skill lists first was refused before and is admitted now, as its run already resolved it.
+  
+  Each refusal is one finding at `agents[i].skills[j]`, naming the skill, the reason and the packages involved. A skill drafted in the same publish counts as the written package's own. An agent bound to no package is judged environment-wide, as its run resolves it: a name exactly one active holder carries is admitted, a name two package holders carry is refused. For such an agent the environment is its home, so an environment skill of the name that is switched off is refused as `inactive`, the same way as a packaged agent's own skill (a decided case, not left to fall through to a package's or the built-in skill). A registry that cannot produce a package (no `getPackage`) answers "could not be checked" for a name held outside the agent's group, never "outside the dependencies". The door reads the platform's own skill rows beside the served skill list, because that list folds a stored built-in skill into the slot of a package that ships the same name, where the run still reads the built-in one.
+  
+  New exports of `@objectstack/metadata-core`: `resolveAgentSkillName`, `resolveAgentSkillNames`, `agentSkillCallerScope`, `agentSkillHoldersFromRows`, `agentSkillPackageOf`, `agentSkillUnresolvedSentence`, `agentSkillUnresolvedHint` and their types. `AgentSkillCatalog` of `@objectstack/lint` gains an optional `packages` (the caller's package and the package registry); without it the check is unchanged.
+  
+  Migration: an agent the door now refuses was already failing every run. Fix the named skill: declare the holding package as a dependency of the agent's package, rename one of two same-named skills, switch the own skill back on, or remove the name from `skills[]`.
+  
+  <!-- adr-0087: registered customer-agent-skill-unresolved-refused -->
+- 0e91235: feat(plugin-sharing)!: an external member reads a record without an owner only by a row rule
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up owed — skills/objectstack-data/rules/security.md, skills/objectstack-data/rules/relationships.md, skills/objectstack-data/references/examples-objects.md
+  
+  <!-- adr-0087: registered external-member-record-without-owner-needs-row-rule, private-object-without-owner-refused -->
+  
+  **BREAKING**, two narrowings of one rule. Members of the organization keep exactly what they have.
+  
+  **1. An external member (organization role `external`: portal customers, partners) reads and writes a record without an owner only by a row rule** in a permission set or position they hold. A record has no owner when its object has no `owner_id` column: `ownership: 'org'`, `'none'` or `'business_unit'`, `managedBy: 'synced'` or another managed value, or `systemFields: false`, with no `owner_id` field of its own. The rule holds on `private`, `public_read` and `public_read_write` alike, and on every door: lists, records by id, related lists, search, counts and sums, analytics, export, MCP and the access explanation, and for editing and deleting, one record or many. A `controlled_by_parent` detail follows its master. Platform objects (a name that starts with `sys_`, or `isSystem: true`) are outside the rule and as before.
+  
+  What an administrator of a portal does on upgrade: for each such object the portal shows, add a row rule to the permission set the portal users hold.
+  
+  ```ts
+  objects: { crm_product: { allowRead: true } },
+  rowLevelSecurity: [
+    // Every product. For some of them, write a condition: "status == 'published'".
+    { name: 'portal_products', object: 'crm_product', operation: 'select', using: '1 == 1' },
+  ],
+  ```
+  
+  A rule on `object: '*'` opens every object the external member's sets grant, those whose records have an owner included. On a `public_read_write` object the rule beside `allowEdit` also lets the external member edit the rows it opens, so leave `allowEdit` out of a read-only portal. View All, Modify All and the access depth `org` open every record of the object where a set the person holds declares them for that object or for `'*'`: View All and `readScope: 'org'` for reading only, Modify All for both, `writeScope: 'org'` for editing and deleting. The set the platform gives an external member by default declares none of them. A `bypassObjects` entry opens the object too.
+  
+  Creating is unchanged. An external member who creates a record without an owner can neither read, edit nor delete it afterwards without a row rule, also where `created_by` names them, so a portal form on such an object needs a rule such as `using: 'created_by == current_user.id'`. The server names, in one warning at start, each object without an owner that an external member holds read on with no row rule.
+  
+  **2. `sharingModel: 'private'` is refused on an object whose records have no owner**, as it is for `ownership: 'business_unit'`: a private object needs an owner the platform can read. `os validate`, `os build` and `os lint` report `security-private-no-readable-owner`, and a save to the live object or a publish answers `422 INVALID_METADATA`. A draft still saves. An object already stored or installed that way still loads, and the server names it in a warning at start. `security-owd-unset` no longer recommends `'private'` for such an object, and `security-synced-private-unreadable` now judges only a synced object that declares its own `owner_id`.
+  
+  Fix: change `sharingModel: 'private'` to `'public_read'` or `'public_read_write'`, or change `ownership` to `'user'` to give each record an owner. A synced or other managed object that must stay private declares an `owner_id` field of its own (a lookup to `sys_user`).
+  
+  `os migrate meta --from 18` lists both entries. New exports: `isUnownedBusinessObject` and `externalNeedsRowRule` from `@objectstack/core`, `privateObjectOwnerWayOut` from `@objectstack/spec/data`.
+- f981e0e: fix(lint)!: an action param's own `lookupFilters` are checked like a field's
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — the skills do not teach an action param's lookupFilters, and each refusal names its fix
+  
+  An action param may carry its own `lookupFilters` (`ActionParamSchema.lookupFilters`), but no check read them: a misspelt path or field parsed and validated clean, and the action dialog's picker was silently unfiltered. Rule `object-field-ref-unknown` now refuses, at error, in `os validate` / `os build` / `os lint` and at the object save and publish doors:
+  
+  - a `value.$record` path that names no field of the action's object (its `objectName`, or the object that declares the action), nor one relationship hop from it, nor `BLOCK.LEAF` of a block the object declares under `attachedOnRead`, and a path that reads a multi-valued field under a one-value operator, or a structured field;
+  - a `field` that names no field of the object the param's picker searches: the param's own `reference`, else the target of the field it borrows;
+  - `lookupFilters` on a field-backed param that states no `type` and borrows a field that is not a `lookup`, `master_detail`, `user` or `tree` field: it draws no picker, so nothing reads the filters.
+  
+  To fix a refused param, correct the path or field name the message names (it suggests the nearest one), or drop `lookupFilters` from a param that draws no picker. An action with no object, an object or target outside the stack, and a borrowed field the object does not have are not judged.
+  
+  The `lookupFilters` descriptions in `@objectstack/spec` no longer say that no lint reads an action param's entries. The ADR-0087 ledger gains the semantic entry `action-param-lookup-filter-ref-unknown-refused` in `@objectstack/spec`.
+  
+  <!-- adr-0087: registered action-param-lookup-filter-ref-unknown-refused -->
+- 46015a9: fix(lint)!: a field group that places a child now has its tableColumns, formColumns and amountField names checked against that child
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no skill or doc teaches a placing group's entry or total column that names no child field; the docs already name the child field in `formColumns[].name` and the numeric child field in `amountField`
+  
+  <!-- adr-0087: not-required (already-registered placing-group-entry-and-total-columns-plain-child-field) this changeset widens that entry to the unknown-name half of the same rule's refusal on the same keys, in the same diff -->
+  
+  **BREAKING** accept-set narrowing of `related-list-column-unknown`.
+  
+  `related-list-column-unknown` already refused a `relatedLists[].columns` name that is no field of the child. It now also judges a placing field group's (`fieldGroups[].relatedList`) `tableColumns`, each `formColumns[].name` and `amountField` the same way, with the same dotted-path resolution. The message names the parent object, the group key and the bad name, so a misspelt column no longer surfaces only as a missing column or total on the record page or form.
+  
+  - **Where it is refused.** `os validate`, `os build` and `os lint` report it as an error, and a save of the object through the metadata write door (Studio, REST, MCP) is refused `422 INVALID_METADATA` at `fieldGroups[i].formColumns[j].name` or `fieldGroups[i].amountField`.
+  - **What 19.0.0 accepted.** On 19.0.0 these values sat on the child's relationship field as `inlineColumns[].name` and `inlineAmountField`, and nothing judged them against the child. A typed computed column naming no child field, with the total over it, parsed and validated: the form drew a live read-only column and a footer total, and the save dropped the value. The 18-to-19 conversion copies both values onto the placing group unchanged, so `os migrate meta` moves such a column into a group this rule refuses.
+  - **Stored metadata:** a stored object carrying the shape still loads and registers unchanged. Its next save is refused, even for an unrelated edit, until the column names a field of the child.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `formColumns: [{ name: 'qty' }]` where the child's field is `quantity` | `formColumns: [{ name: 'quantity' }]` |
+  | `formColumns: [{ name: 'line_total', type: 'number', computed: true, expr: 'quantity * unit_price' }]`, `amountField: 'line_total'`, with no `line_total` field on the child | a child field `line_total: Field.number({ expression: F\`record.quantity * record.unit_price\` })`, then `formColumns: [{ name: 'line_total' }]` and `amountField: 'line_total'`; or remove the column and `amountField` |
+  
+  FROM → TO: a placing group's `formColumns[].name` / `amountField` naming no field of the child → a field of the child the group places. Fix: correct a misspelt name to the child field; for a display-only computed column, declare it as a number or currency field of the child with an `expression` (the server stores it, the grid still computes it live) and name that field, or remove the column and its total. Moving it to `tableColumns` does not keep it: read columns name child fields too.
+- 3965282: fix(lint)!: a placing group's entry and total columns must be plain child fields, and an object extension's placing groups are checked too
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no skill or doc teaches a dotted entry or total column on a placing group; the docs already name a plain child field for `formColumns[].name` and `amountField`
+  
+  <!-- adr-0087: registered placing-group-entry-and-total-columns-plain-child-field -->
+  
+  **BREAKING** accept-set narrowing of `related-list-column-unknown`, in two parts.
+  
+  - **Entry and total columns of an object's placing group.** A field group that places a child (its `relatedList`) and writes `formColumns[].name` or `amountField` as a dotted path (`lead_id.name`) is now refused, even where the path resolves: an entry cell writes a field of the child row itself and the total sums a field of the child row, so a dotted one gave a cell that is never saved and no total. `os validate`, `os build` and `os lint` report it as an error, and a save of the object through the metadata write door (Studio, REST, MCP) is refused `422 INVALID_METADATA` at `fieldGroups[i].formColumns[j].name` or `fieldGroups[i].amountField`. The group's `tableColumns` are read columns and keep accepting a dotted path that resolves.
+  - **An object extension's placing groups.** `objectExtensions[].fieldGroups[]` and each `objectExtensions[].place[].group` now have their `tableColumns`, `formColumns[].name` and `amountField` judged against the child the same way, with the extended object as the parent. `os validate`, `os build` and `os lint` report it, and a save of an `object_extension` through the metadata write door is refused `422 INVALID_METADATA` with `related-list-ref-unknown` or `related-list-column-unknown`. An artifact is read from the package bodies when `packages[]` exists, else from the top level, once per group.
+  - **Stored metadata:** a stored object carrying the shape still loads and registers unchanged. Its next save is refused, even for an unrelated edit, until the column names a plain child field. A value the 18-to-19 conversion moved from a field's `inlineAmountField` / `inlineColumns[].name` onto the placing group is copied verbatim, so a dotted value there is refused the same way.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `fieldGroups: [{ key: 'lines', relatedList: 'order_line', amountField: 'product_id.price' }]` | `amountField: 'line_total'` (a number or currency field of `order_line`) |
+  | `formColumns: [{ name: 'product_id.name' }]` on a placing group | `formColumns: [{ name: 'product_id' }]`, with the read value in `tableColumns: ['product_id.name']` |
+  
+  FROM → TO: a dotted `formColumns[].name` / `amountField` on a placing group → a plain field of the child the group places. Fix: name the child field the cell writes or the grid totals; keep a value read through a relationship in `tableColumns`.
+- 9f96835: feat(lint)!: a private object owned by a business unit is refused at save and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — the published skills name `ownership: 'business_unit'` once, in a list of the four values, and teach no pairing with `sharingModel`; `content/docs/permissions/sharing-rules.mdx` carries the rule
+  
+  <!-- adr-0087: registered private-object-unit-owned-refused -->
+  
+  **BREAKING** accept-set narrowing: a private object needs an owner the platform can read, and the owning unit of a record is not one yet (ADR-0117 D1). An object that declares `sharingModel: 'private'` together with `ownership: 'business_unit'` is now an error, `security-private-no-readable-owner`:
+  
+  - in `os validate`, `os build` and `os lint`;
+  - where an object is saved live or published at runtime (Studio, `PUT /api/v1/meta/object/NAME`, a package publish, MCP), as `422 INVALID_METADATA`. A draft still saves, and its publish is refused.
+  
+  The pair is accepted again when the platform can read the owning unit of a record. `ownership: 'business_unit'` with every other `sharingModel` is accepted as before. The fix line of `security-owd-unset` offers a unit-owned object the same choices.
+  
+  An object already stored or installed with the pair still loads, and the server names it in one warning at start; its next publish is refused.
+  
+  Fix: change `ownership: 'business_unit'` to `ownership: 'user'` to keep the object private to each record's owner, or change `sharingModel: 'private'` to `'public_read'`, `'public_read_write'` or `'controlled_by_parent'` (a master-detail child). `os explain security-private-no-readable-owner` says how to choose, and `os migrate meta --from 18` lists the entry `private-object-unit-owned-refused`.
+  
+  `@objectstack/spec/data` exports the test, `isPrivateObjectWithoutReadableOwner`, and the fix sentence, `PRIVATE_OBJECT_OWNER_WAY_OUT`.
+- 101f479: fix(lint)!: a sharing rule's condition is judged with the types of the columns the platform adds
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — `skills/objectstack-formula/SKILL.md` already teaches that the build refuses a date ordered against a number, with no exception for a column the platform adds
+  
+  <!-- adr-0087: registered sharing-rule-condition-injected-column-type-judged -->
+  
+  **BREAKING** accept-set narrowing of `sharingRules[].condition` at `os validate`, `os lint` and `os build`. The check knew the names of the columns the platform adds to an object and not their types. It now reads them with the type the platform gives them, as every other condition already does, so a rule gets the finding a declared field of the same type gets.
+  
+  - **Refused now (`expression-invalid`):** a date column the platform adds (`created_at`, `updated_at`, and `_sync_pulled_at` / `_sync_deleted_at` on a synced object) ordered with `<`, `<=`, `>` or `>=` against a number.
+  - **A warning now:** a text column the platform adds (`queue`, and the text `_sync_` columns of a synced object) ordered against a number. Also a date column the platform adds ordered against a text field (`record.created_at > record.name`): the rule check already refused that shape, and the warning now stands beside the refusal.
+  - **Unchanged:** a condition over declared fields, a date column ordered against a date written as text, and equality. A condition the rule check already refused stays refused, and can carry this finding beside that one.
+  
+  No stored rule is rewritten, and an artifact that is already built boots as it did. A command that runs the build check on the source refuses the rule as `os build` does: `os dev`, `os verify`, `os deploy`, and `os start` when it compiles the config.
+  
+  FROM → TO:
+  
+  - `record.created_at > 5` → `record.created_at > '2026-01-01'`. A sharing rule's condition takes no function call, so write the date itself. A number that stood for an instant is written as that instant's text: `1767225600000`, in epoch milliseconds, is `'2026-01-01T00:00:00Z'`.
+  - `record.queue > 5` → `record.queue == 'support'`, the queue's machine name.
+  
+  Fix: write the date as text on the side that holds the number.
+- 0186f13: feat(ai): a skill says where the text its answers rest on is stored (`answersFrom`)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  For an assistant whose subject is documents (policies, manuals, contracts), not the app's records:
+  
+  ```ts
+  defineSkill({
+    name: 'handbook_qa',
+    label: 'Handbook',
+    instructions: 'Answer from the handbook, citing its sections.',
+    tools: ['search_knowledge', 'query_records', 'get_record'],
+    answersFrom: [{ object: 'acme_handbook', fields: ['body'] }],
+  });
+  ```
+  
+  - **`@objectstack/spec`.** `SkillSchema.answersFrom?: { object, fields[] }[]`. The in-product ask agent then gives no answer until the turn has searched the knowledge base or read one of those fields. It is a rule about evidence, never access. A skill that declares it must bind `search_knowledge`; without the binding it is refused at parse, located on `tools`. Read by the cloud agent runtime only. Absent: as before.
+  - **`@objectstack/lint`.** `ai-skill-answers-from-unknown` (warning): an entry names an object or a field the stack does not define.
+- 5b83b84: fix(objectql)!: a state machine without initialStates refuses emptying a set state; publish check requires initialStates for a clearable state
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered state-machine-clear-needs-initial-states -->
+  
+  **BREAKING** accept-set narrowing of the update write and of the publish check, for a `state_machine` validation rule that declares no `initialStates` (or an empty list).
+  
+  - **Server (by-id update and bulk update, per row, every caller):** such a rule now refuses a write that empties a set state, written as `null`, `''` or a present `undefined`, with `VALIDATION_FAILED` / 400 and the field code `invalid_transition` (`constraint: { from: STATE, to: '' }`). The refusal holds even where the transitions list `''` as a target, and whatever the stored state. A record whose state is already empty can still be set. A rule that declares `initialStates` is unchanged: a clear it lists lands, and the state set afterwards must be one of `initialStates`. Seed replay and the system historical import (`treatAsHistorical`) stay exempt.
+  - **Publish check (`os validate`, `os build`, `os lint`, the metadata publish door on an `object` write):** `state-machine-no-initial-states` now also refuses a machine without `initialStates` whose transitions list `''` as a target, whatever its `events`, an update-only machine included. An update-only machine with no `''` target is still not reported.
+  
+  FROM → TO:
+  
+  | Before | After |
+  |:--|:--|
+  | `{ type: 'state_machine', field: 'status', events: ['update'], transitions: { paused: ['open', ''] } }` | `{ type: 'state_machine', field: 'status', events: ['update'], initialStates: ['open'], transitions: { paused: ['open', ''] } }` |
+  
+  Fix: declare `initialStates` on a machine whose state may be cleared, listing the states a record may be created in and set to again once emptied; or remove `''` from the transitions when the state is not meant to be cleared. A stored object carrying such a machine still loads; its next publish is refused until it declares `initialStates` or drops the `''` target. The upgrade guide entry is `state-machine-clear-needs-initial-states`.
+
+### Patch Changes
+
+- e460caf: fix(lint): a lookup into another package's object is refused with the route that builds
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A package whose child object looks up an object another package defines (an extension package's child list on `crm_account`, say) is refused by `os validate`, `os build` and `os lint` with `object-reference-unknown` when it is built on its own. The verdict is unchanged. Its fix line used to offer only "point it at one of this stack's objects, or at a platform object", which is no fix for a lookup that is meant to cross packages.
+  
+  - **`@objectstack/lint`.** On a build, the fix line of a `lookup` or `master_detail` target that resolves to no object now also names the route that builds: both packages composed into one artifact with `composeStacks(stacks, { manifest: 'preserve' })`. It says that a manifest `dependencies` entry does not resolve the name at build. Every other site of the rule, the publish doors and a platform-shaped miss keep their fix lines.
+  - **`@objectstack/skills`.** `objectstack-data` § Object Extension Model says the same of `os validate` / `os build` beside its `place` example, whose child list `acme_contract` sits on another package's `crm_account`.
+  
+  No build that passed fails, and none that failed passes.
+- da8d751: feat(lint): a translation bundle's `packages` key that names no package of the stack is reported
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A translation bundle's `packages.ID.name` / `.description` rows translate a package's display name in Setup's package list and Studio's package switcher, looked up by the package's `manifest.id`. A well-formed id that names no package (a misspelt id, a renamed package, a row copied from another app) used to pass every check while the package kept its source-locale name. `validateTranslationReferences` now reports such a key as `translation-package-key-unknown`, a **warning** from `os validate`, `os lint` and `os compile`, naming the key, the locale and the closest declared id when there is one.
+  
+  - A key resolves when it is the stack's own `manifest.id` or the `manifest.id` of a package composed into the same artifact (`packages[]`).
+  - A key under `com.objectstack.` names one of the platform's own packages, which Setup lists and translates by the same key, so it is never reported.
+  - A warning rather than an error: the served translation document merges every installed package's rows, so a row for a package installed beside the stack is read, and the validator cannot tell it from a typo. The fix line keeps that case open.
+  - Not judged on a stack that declares no package id, nor on a `translation` item saved through the metadata API, whose snapshot carries no manifest.
+  
+  A stack whose keys all match sees no new output. By default nothing is refused that was admitted before: the finding is a warning and the run still exits 0. Under `os validate --strict` and `os lint --strict` a warning fails the run (exit 1), so a stack with a mismatched or side-installed `packages` key (an `app.objectstack.*` id included), which passed those commands before, now fails them until the key is renamed to a known manifest id or dropped.
+- 7dd7de8: feat(lint): warn when an action writes as the caller on an object no permission set its invokers hold lets them write
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `os validate` now warns `action-caller-write-ungranted` when an action performs a record write under the invoking user's own identity and no permission set that can invoke the action grants that write. Two action shapes are judged: the declarative `operation: 'update'` action, which updates the current record as the caller, and a `type: 'flow'` action whose target flow runs `runAs: 'user'` (the default), through its `create_record`, `update_record` and `delete_record` nodes. Before, the pair passed every check and every invocation by those users was refused permission-denied at run time.
+  
+  The invoking sets are the ones whose `systemPermissions` cover the action's `requiredPermissions` (a flow action adds its flow's own list), or, when the action declares none, the sets that read the action's object. A script action and a flow declared `runAs: 'system'` run elevated and are not judged. It is a warning, never a refusal, because a grant can come from another installed package. `os explain action-caller-write-ungranted` gives the full reasoning.
+  
+  The package exports `validateCallerWriteUngranted`, `ACTION_CALLER_WRITE_UNGRANTED` and the finding types.
+- a7abd48: Clause-②: no
+  Metadata-protocol: none
+  
+  Two refusals at the metadata save and publish doors now speak to the author of the write that was refused. Both concern a field with `transferBehavior: 'cascade'` that the write stops from working:
+  
+  - Saving a parent object, or an extension of it, so that it no longer offers Change Owner: the message said the parent does not offer it, as if it never had. It now says that this change causes it, and the hint says to change the field first, or to draft both and publish them together.
+  - Saving an extension that makes the owner of an object read-only, when that object declares the cascade itself: the message said the field came from an extension. It no longer does, and the hint names both places the field can be declared.
+  
+  What is refused, the rule ids and the paths are unchanged, and so are the messages of `os validate` and `os build`.
+- 776182d: fix: area:build sweep — an interrupted `os skills` write is undone on the next run; count-named-lookup stays silent on a lookup named after its target; the console's last reads of the retired view `columnState` key go
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `os skills install` / `update`: a run killed while it swaps skill directories (SIGKILL, power loss, Ctrl+C) no longer leaves a mix of versions that only `--force` repairs. The swap journals its renames before the first one, and the next write undoes an interrupted swap before it plans, restoring the moved-aside copies instead of deleting them; a plain `os skills update` then lands the new version whole.
+  - `field/count-named-lookup` (an advisory) no longer fires on a `lookup` / `master_detail` whose quantity word is also in the target object's name (`own_total` → object `own_total`).
+  - Console: the list renderer reads the reader's own column layout only, and `VIEW_OVERLAY_OWNED_KEYS` no longer lists `columnState`, which a stored view row has not carried since protocol 19. No behaviour change against a server on this protocol.
+- dc639a1: fix(lint): an action that writes `objectName: 'global'` is told to remove the key
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `global` is the key the runtime files an action without an object under, not an object. Written out it is refused by `object-reference-unknown`, as before, but the fix line asked for one of the stack's objects. It now says to remove `objectName`, which is how an action that belongs to no object is written. Nothing else is accepted or refused than before.
+- 1173b82: fix(lint): `field/reference-on-non-reference-type` mentions the record picker only on types where the record page draws one
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The rule refuses a `reference` on a type that links no record. On most types its message also says that the record page edits the field with a record picker, which writes a record id into the field. That clause was also added for eight types where the record page shows no picker. `html` and `richtext` open the multi-line text editor before the page reads `reference`. `password`, `secret`, `vector`, `composite`, `record` and `repeater` have no inline editor on the record page. On these types the message now says only that the key links no record. The rule still fires, at the same severity and path, with the same fix.
+- 019209c: fix(lint): `field/select-missing-options` counts only `options` and `picklist` as a choice field's options source
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `os lint`'s data-model rule `field/select-missing-options` treated three more keys as an options source on a `select`, `multiselect` or `radio` field: `optionsFrom` and `dataSource`, which the field schema does not declare, and `reference`, which supplies no options on a choice field (and which `field/reference-on-non-reference-type` already refuses there). A choice field carrying only one of them was reported as having options. It now gets the same "has no options" warning as a choice field with no source at all. Nothing that `os validate`, `os build` or publish accepts or refuses changes: the field schema already refuses each of these shapes.
+- f5090f7: fix(runtime,lint): cloning a permission set whose name in the path is not valid URL encoding answers 400, and `os explain seed-record-key-repeated` offers no fix that is refused again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **`POST /security/permission-sets/:name/clone`, on a host built with `createHonoApp`:** a broken escape in the name, such as `%zz`, answered `500 INTERNAL_ERROR` ("URI malformed"). It answers `400 VALIDATION_ERROR` now: "The permission set name in the path is not a valid URL-encoded segment." Nothing was written in either case. A caller who is not signed in, or who may not clone, gets the same `401` or `403` as before, and a valid name is cloned as before. The standalone server never answered `500` here and is unchanged.
+  - **`os explain seed-record-key-repeated`:** the fix it gives for two datasets that clash was "give it the same value in both". It now says that this does not settle a masked column (`secret`, `password`) that two packages both set. That is refused whatever the values are, so one of the two packages stops setting the column, or makes its dataset `ignore`.
+- 262f3d2: fix(lint): the `seed-record-key-repeated` hint between two packages no longer offers "the same value" for a masked column
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Text only; no finding is added or removed.
+  
+  When two packages of one composition seed the same record and both set a masked column (`secret`, `password`) on it, the rule refuses the later record without comparing the two values. The hint still offered "gives it the same value" as a way out, and an author who followed it got the same finding again. The hint now says what the seed load's refusal says:
+  
+  - **Only masked columns clash:** one of the two packages stops setting the column on this record, or makes its dataset `ignore`.
+  - **A masked and a plain column clash together:** the same two remedies, and the hint names the plain columns the same value would settle.
+  - **Only plain columns clash:** the hint is unchanged.
+- b9e92a9: docs(lint): `os explain ai-skill-tool-wildcard` says a legacy spelling that is a tool's own name is listed too
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `os explain ai-skill-tool-wildcard` described the fix line as listing, for a match on the old `action_<action>` spelling, the qualified name of each object-bound action it aliases. It now also says what the rule already does when that spelling is a tool's own name (a top-level action, a tool record or a platform tool): the fix line lists that name beside the actions it aliases. Explanation text only; the rule, its verdict and its fix line are unchanged.
+- df9fddd: feat(approvals,lint): `validate` reports a `restorePriorValues` that cannot act and a restoring reject that leads to another approval; a refused restore names its cause; the record's activity names the fields a restore put back
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - **Two flow-lint findings, both warnings that refuse nothing** (ADR-0019 amendment R6). `flow-approval-restore-cannot-act`: an approval node that writes `restorePriorValues: true` in a flow whose start is not a record update; the finding names the start. A node that leaves the key out is not reported. `flow-approval-restore-reject-reapproves`: an approval node whose restore is on (written or by default), in a flow a record update starts, whose `reject` edge reaches an approval node, itself included; the finding names the two ways out, a `revise` edge into an `approval_revise` node, or `restorePriorValues: false` on that node. Both rule ids are exported from `@objectstack/lint`, and `os explain` has an entry for each.
+  - **A refused restore names its cause.** The administrators' notice, the trail row's fixed sentence and the record's activity entry now tell a refusal by a rule or a hook of the app apart from the platform's three causes: the record could not be read, it kept changing through three attempts, or, on an object without `updated_at`, a value to put back was a list or an object the platform does not write without a condition. Each has its own sentence in every locale the plugin ships.
+  - **The record's activity entry of a restore, as served, names the restored fields narrowed per reader** (ADR-0019 amendment R5). The restored field names are never stored where a predicate can reach them: the stored entry names no field, and a read resolves them from the restore's own outcome. A reader is served, in the entry's metadata, `restored_fields`, the names (never the values) of the fields put back that they may read, and a reader with a locale reads the line naming them by their labels in that locale, as `GET /meta/object` serves the object's fields ("Restored to the values before submission: Amount, Note", 「已恢复为提交前的值：金额、备注」). A reader who may read none of them reads the plain line, and a field they may not read is absent the way a field never recorded is. A refused entry and one that put back no field name none.
+  - **An approval that put back no field is not drawn as restored.** Its activity entry reads "No value was put back to before submission".
+  - **A list's order counts outside multi-value fields.** A `json` or `text` value that differs from its value before submission only in order is now put back; a multi-select, checkboxes, tags or a `multiple: true` field still compares without regard to order.
+  - **Side-by-side steps whose revise windows overlap** put back the reading taken earliest, not the reading of the request that opened first. A send-back now stamps when its reading was taken (`send_back_read_at`, beside `send_back_reading` in `prior_values_json`).
+  - **An empty set outside the revise window is decided before the record is read**: no trail row, no answer, no notice, even where the record cannot be read.
+  - **`ScriptContext.provenance`** (`@objectstack/runtime`) declares `approvalRestoreRequestId` and `approvalRestoreFlowName`, which lowered hook bodies were already handed.
+  - The approvals door logs a warning where a restore row's fields cannot be read, instead of serving the row without them silently.
+  - `@objectstack/spec`: the contract's jsdoc names the three platform causes and the refused row's comment; the upgrade note of the changed default no longer lists a value already there among the skipped fields (it counts as put back).
+- ec9d781: feat(lint): two more tool-record advisories, at `os validate` and at publish
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two warnings join the tool-record binding rule. Neither refuses anything: `os validate`, `os lint` and `os build` print them, and the publish verdict of a record saved in an environment carries them on its successful response.
+  
+  - `ai-tool-binding-mcp-unnarrowed` now also fires when a record declares `requiresConfirmation: true` on an action that declares `ai.exposed`. The MCP action tools run the action itself, so the record's confirmation does not apply there and a call over MCP runs unconfirmed. It is not reported when the action declares its own `ai.requiresConfirmation: true`, which MCP asks too. The fixed-input warning is unchanged; a record with both gets one warning for each.
+  - `ai-tool-effect-read-flow-writes` is new: a record declares `effect: 'read'` on a flow that holds an `update_record` or `create_record` node, regions included. A `read` call of a flow of the record's own package runs without asking the person to confirm. Fix: declare `effect: 'write'`, or bind a flow that only reads.
+  
+  The `os explain` text for `ai-tool-binding-target-unknown` and the AI tools guide now say that a pair's base app reads as unreadable at both doors: when the artifact does not carry it, or when the environment has not installed it.
+- ad6f17c: fix(lint): the unread-base hint of `ai-tool-binding-target-unknown` reads right at the publish door
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a tool record in an app's `.custom` pair names a target its package does not declare and the base app cannot be read, the finding is a warning, and its hint said "the artifact does not carry the base app". The publish door gives the same warning for a record saved in an environment whose base app is not installed, where there is no artifact. The hint now names both cases: the artifact does not carry the base app, or the environment has not installed it. Text only: no verdict changes.
+- 4f13eb9: Clause-②: yes
+  Metadata-protocol: none
+  
+  `ai-tool-binding-target-unknown` no longer refuses a tool record bound to a top-level action that the tool-record door runs. Lint (`os validate`, `os lint`, `os build`) and the publish verdict now match owner keys the way the door does:
+  
+  - A `binding` with no `objectName` names an action declared with no `objectName`, with `objectName: 'global'`, or with the legacy `objectName: '*'`. Before, only the first resolved, and the other two were refused as "the record's package does not declare" the action.
+  - A `binding` with `objectName: 'global'` names a top-level action that declares no `objectName`, because the runtime registers such an action under `'global'`.
+  
+  A name that no action has is still refused, as is an owner key the door does not match exactly (`binding.objectName: 'global'` does not name an action declared under `'*'`). An object-bound action still needs its `objectName` in the binding.
+- 2616903: fix(lint): `os validate` accepts a translation for a field group an object extension places
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A package that extends another package's object and adds a field group to it through `place` (`objectExtensions[].place[].group`) can now translate that group's heading at `objects.OBJECT._sections.GROUP`. The registry already serves the placed group and the console already reads that key for its heading, but `os validate` refused the translation as pointing at a section nothing declares, so the author had to drop it or ship with a red validate. A section key that neither the object nor any of its extensions declares is still refused. The v19 forms move no longer lists such a translation as a leftover of a deleted record form either. No metadata changed. Nothing to migrate.
+- f00e443: fix(skills): objectstack-ui and objectstack-data teach three refusals the platform already makes; `form-required-in-gated-section` says what a hidden user cannot do
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Text only. Nothing an author can write changes, and no rule accepts or refuses anything it did not before.
+  
+  **Skills.**
+  
+  - **A related tab's bulk delete needs `bulk`.** The bulk delete on a related tab is one batch write, offered only when the child object serves `bulk`, exactly as the tab's Add is. `objectstack-data` `rules/relationships.md` names it beside Add, says each row's own delete stays, and says an object declaring no `apiMethods` keeps both. `objectstack-ui` `rules/list-views.md` names the lost bulk delete beside the lost Add.
+  - **A dotted grouping path on a kanban or a gallery.** `list-view-field-dotted` refuses a dotted path at a gallery's grouping levels and at a kanban's first level (its swimlane), as it does on a grid. `rules/list-views.md` says so and gives the way out: group by the lookup itself, one group per related record under its title.
+  - **A required field hidden from some users on a form.** `rules/list-views.md` teaches `form-required-in-gated-section`: a field the object requires with no default must not sit under a `visibleWhen` that reads the acting user (`current_user`, `user`, `ctx`, `os`), on its section or on its own `{ field, visibleWhen }` member entry. It names the four remedies and says why `requiredWhen` is not one.
+  
+  Each sentence is paid for by deleting restatement in the same file, so no token ceiling moves.
+  
+  **`@objectstack/lint`.** The `form-required-in-gated-section` message and its `os explain` text said a user the predicate hides the field from "cannot submit" the form. That was wider than the hazard: such a user cannot create a record with the form, while an edit of a record that already holds the value is not refused, because an update may leave a required field alone. Both texts now say that. The refusal, its location and its remedies are unchanged.
+  
+  **Docs.** `content/docs/ui/forms.mdx` no longer says that any placement in a section not gated on the user clears the refusal: the placement counts only when its own member entry is not gated on the user either, and the `{ field, visibleWhen }` entry is described as a refused shape with its remedies. The `form-required-in-gated-section` row of `content/docs/deployment/validating-metadata.mdx` names the member-entry shape.
+- c979ba5: feat(spec): `relatedLists` accepts the bare entry `'*'`, "the remaining lists here, in default order", so naming one list no longer takes over the record page's tab list
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An object's `relatedLists` may now hold `'*'` once. Every related list the page would show with no `relatedLists` that no other entry names is drawn at `'*'`, in the order and the way it is drawn with the key absent: a group-placed table keeps its tab, and a list another package brings and does not place lands there. A built-in tab no entry names keeps its absent-key place (attachments still only where the object enables files). A record pointer list still shows only where an entry names it, and `relatedList: false` on the FK still hides a list.
+  
+  - `['*']` draws the page an absent `relatedLists` draws, except that a list another package places with its extension's `place` entry is placed (placement applies only to a declared `relatedLists`): right before `'*'` when it has no anchor or a missing one, with the entry's `label` / `columns`.
+  - `[{ list: 'opportunity', label: 'Deals' }, '*']` titles one list and puts it first without hiding the others, also a list a child adds later.
+  
+  `'*'` is written only bare, only in an object's own `relatedLists`, at most once. A second `'*'`, `{ list: '*' }`, `'*'` as a field group's `relatedList`, as an extension's `place` anchor, or in the paired `.custom` package's `relatedLists` is refused, naming its location.
+  
+  Readers: the record page's derivation and tab row, the server folds (an extension's unanchored list placement goes right before `'*'`; the `.custom` arrangement carries the owner's `'*'`), Studio's object settings (a 「Remaining lists」 row) and record-tabs editor (keeps `'*'` unless the draft hides a tab), whose hint strings now spell out the default order.
+- 0aaa3a4: feat(spec)!: a field group may place a lookup child; the FK's `relatedList: 'primary'` and `true` retire, so `relatedList` only says `false`
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #41416 — skills/objectstack-data/rules/validation.md (its line on a `relatedList: 'primary'` lookup's `inlineColumns`)
+  
+  <!-- adr-0087: registered field-related-list-placement-removed, field-related-list-placement-retired -->
+  
+  **BREAKING** FROM `field.relatedList: false | true | 'primary'` TO `field.relatedList: false`. Where a child's table sits is the parent's layout (ruling 7732150933 on #41407), so the FK's two layout values leave and a parent field group now places any inbound `lookup` or `master_detail` list. No switch restores the old values.
+  
+  - **Placement.** `isGroupPlaceableRelationship` is true for every `lookup` / `master_detail` FK not declaring `relatedList: false`, and `isBodyTableRelationship` only where a field group of the parent names the list (`fieldGroups[].relatedList`). A group naming a plain lookup child draws its table at the group on the record page and inlines it in the parent's create and edit forms, as a `master_detail` child already was. A group-placed table keeps its tab, also on a parent that declares no `relatedLists`.
+  - **Refused.** `relatedList: 'primary'` and `relatedList: true` fail `tsc` and the parse with a prescription: delete the key, and for a table in the record's body add `{ key, label, relatedList: '<child object>.<field>' }` to the parent's `fieldGroups`. `relatedList: false` keeps its meaning: this relationship derives no related list (not a permission switch); a group naming such a list is refused as before, with the refusal text now naming `relatedList: false`.
+  - **Conversion** (protocol 19, `field-related-list-placement-removed`, `os migrate meta --from 19.0`): `true` is deleted; `'primary'` is deleted, and where the parent is in the same stack and no group of it names the child, a group `{ key, label, relatedList: 'child.field' }` is inserted into the parent's `fieldGroups`, before its trailing run of collapsed groups. Either value on a field that is not a relationship is deleted too, since the parse refuses it on every field type. Where the parent is not in the stack the key stays and a TODO is reported.
+  - **What else changes at a converted `'primary'` site** (the added group's notice says it): the table keeps a tab; the child is inlined in the parent's New and Edit forms; and on a parent with fields no group holds, the table now draws above those fields (they draw after every group), where the `'primary'` table drew after them. Add a group for those fields to keep them first.
+  - **Stored rows.** The stored-row door converts each row alone, so a runtime-authored child's `'primary'` is deleted with no group even when its parent lives in the same environment: the list shows as a tab until a field group of the parent names it. The notice says so and names that group.
+  - **Studio.** The field inspector's related-list control offers two modes, shown and hidden (`relatedList: false`); a stored retired value reads as shown and is cleared on the next pick. The group inspector offers every lookup and master-detail list the FK does not hide.
+  - **Lint.** The line grid's parent-header checks judge a lookup child only where a field group of the target object places it.
+  - **Comment- and test-only packages.** `@object-ui/plugin-detail` and `@objectstack/platform-objects` change doc comments only; `@objectstack/metadata-protocol` and `@objectstack/scenarios` change tests only. No behaviour of theirs changes.
+- 0d1ff1d: feat(spec)!: a relationship field's `inlineEdit`, `inlineColumns` and `inlineAmountField` retire; the parent's placing field group carries them as `inlineEdit`, `formColumns` and `amountField`
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: #42177
+  
+  <!-- adr-0087: registered field-inline-grid-keys-to-placing-group, field-inline-grid-keys-to-placing-group-retired -->
+  
+  **BREAKING** FROM `field.inlineEdit` / `field.inlineColumns` / `field.inlineAmountField` on a `lookup` or `master_detail` field TO `fieldGroups[].inlineEdit` / `fieldGroups[].formColumns` / `fieldGroups[].amountField` on the parent's field group that places the child (`relatedList`). How the parent's form edits a child is the parent's layout, not the relationship's (ruling 7732150933 on #41407), and since 19.0 a child reaches the parent's form only through such a group, so the three keys move there. Each value moves unchanged. No switch restores the field keys.
+  
+  - **Refused.** The three field keys are `retiredKey()` tombstones: authoring one fails `tsc` and the parse, with a prescription naming the group key, at `os validate`, `os build` and `os lint`. They were removed in `@objectstack/spec` 19.1.0.
+  - **Conversion** (protocol 19, `field-inline-grid-keys-to-placing-group`, applied after `master-detail-amount-field-defaulted` so that entry still reads a child's `inlineAmountField`; `os migrate meta --from 19.0`, stored rows and built artifacts): on a relationship whose parent is in the stack, each value moves onto the group the served parent draws for the child (a `.custom` extension's `fieldGroups`, else the parent's own, else an extension's `place[].group`). Where that group already declares the key, the field's value is deleted and the group's stands. Where no group places the child, the form never inlined it, so the key is deleted with a notice that names the group to add. Where the parent is not in the stack, a source keeps the key and reports a TODO; a built artifact deletes it with a notice naming the group key to write. On a field that is not a relationship, the keys are deleted.
+  - **Stored rows** (`applyConversionsToStoredItems`, new in `@objectstack/spec`): the doors that read every stored object row together convert them as one batch, so a stored child row's values land on its stored parent row's placing group (same environment, same state, any package). The boot hydration (`@objectstack/metadata-protocol` `loadMetaFromDb`) and the metadata service's plural read (`@objectstack/metadata` `DatabaseLoader`) serve the moved values without writing; `os migrate meta --stored --apply` re-saves both rows. A one-row read (a single item's read, a Studio edit) still deletes the child's keys with a notice, so run the stored pass before editing such a child in Studio. Where the parent has no placing group, or is not a stored row, the keys are deleted with a notice. Where a bare `relatedList: '<child>'` names two relationships of the child, the first one's values move and the second one's notice names both.
+  - **Readers.** `attachInlineSubforms` (app shell), `deriveDetail` / `MasterDetailForm` / `RecordBodyTableEditor` (plugin-form), `defineStack`'s identity-only column check and the lint's field-consumer, option-label and form-factor rules read the placing group only. A stored field value is no longer read beside a group. `MasterDetailForm` reads the parent's field groups off the schema its header form already loads.
+  - **Studio.** The field form no longer offers the three keys; the object form's field-group repeater offers `formColumns`, `inlineEdit` and `amountField`, and their help no longer names a relationship-field fallback (all 11 locales).
+  - **Lint.** `columns` on a field names the placing group's `formColumns` in its hint. A placing group's `formColumns` and `amountField` are judged and credited against the child.
+  - **Tests and comments only.** `@object-ui/types` retypes the grid field's `columns` to the spec's `InlineGridColumn`; `@object-ui/fields`, `@objectstack/metadata-core` and `@objectstack/platform-objects` change comments, translations and tests; `@objectstack/cli` and `@objectstack/scenarios` change tests and the lint corpus only. The FLS classification and the SQL driver's column map keep the three keys, because a stored body may still carry them until it is converted.
+  
+  Fix: move each value onto the parent's field group whose `relatedList` names the child:
+  
+  ```ts
+  // FROM — on the child object
+  fields: { invoice: { type: 'master_detail', reference: 'invoice', inlineEdit: 'grid', inlineColumns: [{ name: 'product' }, { name: 'quantity' }], inlineAmountField: 'amount' } }
+  // TO — on the parent object
+  fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line', inlineEdit: 'grid', formColumns: [{ name: 'product' }, { name: 'quantity' }], amountField: 'amount' }]
+  ```
+  
+  `os migrate meta --from 19.0` lists the entry `field-inline-grid-keys-to-placing-group`.
+- 9c40ffc: feat(spec)!: a relationship field's `relatedListTitle` and `inlineTitle` retire; the titles are the parent's `relatedLists` entry `label` and the placing field group's `label`
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: #42177
+  
+  <!-- adr-0087: registered field-title-keys-to-parent, field-title-keys-to-parent-retired -->
+  
+  **BREAKING** FROM `field.relatedListTitle` / `field.inlineTitle` on a `lookup` or `master_detail` field TO the parent's layout: the `label` of the parent's `relatedLists` entry `{ list, label }` titles the related list, and the `label` of the parent's field group that places the child (`relatedList`) heads the placed table. A child's title on the parent's page is the parent's layout, not the relationship's (ruling 7732150933 on #41407). The translation keys move with them: `objects.<child>.fields.<field>.relatedListTitle` → `objects.<parent>._relatedLists.<list>.label`, and `.inlineTitle` → `objects.<parent>._sections.<group>.label`. No switch restores the field keys.
+  
+  - **Refused.** Both field keys, and both `FieldTranslationSchema` keys, are `retiredKey()` tombstones: authoring one fails `tsc` and the parse, with a prescription naming the parent key, at `os validate`, `os build` and `os lint`. They were removed in `@objectstack/spec` 19.1.0.
+  - **Conversion** (protocol 19, `field-title-keys-to-parent`; `os migrate meta --from 19.0`, stored rows and built artifacts):
+    - `relatedListTitle` becomes the `label` of the parent's entry for the list (`list` is the child, or `<child>.<field>` when the child has several relationships to the parent). Where the parent declares no `relatedLists`, the entry is written with `'*'` after it, so every other list keeps its place. A bare entry becomes `{ list, label }`; an entry that already has a `label` keeps it. Where the parent lists other entries but no `'*'` and not this list, the list shows no tab: a source keeps the key and reports a TODO (list it or drop the title), and a built artifact or stored row deletes it with a notice. Two such lists still draw without a tab, and both lose the title, headed by the child's plural label instead: a table a field group of the parent places, and a list another package brings.
+    - `inlineTitle` becomes the `label` of the field group that places the child **only when that group holds the table alone**. When the group also holds fields, its label heads those fields and the table, so it stands and the `inlineTitle` is dropped with a notice. Where no group places the child, the form never inlined it, and the key is deleted.
+    - A translation string moves to the parent key, unless that key already holds a string of its own (which stands). Where `inlineTitle` replaced a group's label, the group's old string translated the old label, so the moved string replaces it. A string whose title was deleted is deleted. In sources, a parent outside the stack keeps the key and reports a TODO; a built artifact deletes it with a notice.
+  - **Stored rows** (`applyConversionsToStoredItems`): object rows convert as one batch, as in 19.1's grid-key move. A stored translation row now converts with the stored object rows of its `state` beside it, so its strings land on the parent's keys. The boot hydration (`@objectstack/metadata-protocol` `loadMetaFromDb`) and the metadata service's plural read (`@objectstack/metadata` `DatabaseLoader`) serve the moved strings without writing. `os migrate meta --stored --apply` re-saves the rows. A one-row read or save of a translation row still deletes the strings with a notice, so run the stored pass first.
+  - **Paired `.custom` arrangement** (`@objectstack/objectql` `applyCustomArrangement`, ADR-0146 D10 amended): a `.custom` `relatedLists` entry that shows a list and has no `label` of its own now keeps the `label` the replaced entry for that exact list had (the owner's, or a placement's), so a title the conversion moved onto the owner's entry still shows under the arrangement. Only `label` is carried; a hidden entry carries nothing, and a bare child name over an owner `child.field` entry carries nothing (the served list would not be the translated one), so that case still loses the title. This also keeps an owner label authored before 19.1, which a bare arrangement entry used to drop. The lint's `_relatedLists` orphan rule and `os i18n extract` fold the same way.
+  - **Readers.** The i18n resolver no longer overlays either field key. The record page reads a related list's title from the parent's entry (`deriveRelatedLists`), and the app shell no longer copies the FK's `inlineTitle` onto a placed table (`MetadataProvider`): the placing group's section heads it. `os i18n extract` / `os i18n check` walk neither field key, and the save door's translated-echo restore no longer treats them as field slots.
+  - **Studio.** The field form no longer offers the two keys (all 11 locales). The object form's `relatedLists` entries and field-group repeater carry the titles.
+  - **Tests and comments only.** `@object-ui/plugin-form` changes a comment. `@objectstack/cli` changes tests and the lint corpus. `@objectstack/platform-objects` drops the two form rows' translations. The FLS classification and the SQL driver's column map keep both keys, because a stored body may still carry them until it is converted.
+  
+  Fix: move each title onto the parent:
+  
+  ```ts
+  // FROM — on the child objects
+  fields: { account: { type: 'lookup', reference: 'account', relatedListTitle: 'Open Invoices' } }       // invoice
+  fields: { invoice: { type: 'master_detail', reference: 'invoice', inlineTitle: 'Line Items' } }        // invoice_line
+  // TO — on the parents
+  relatedLists: [{ list: 'invoice', label: 'Open Invoices' }, '*']                                       // account
+  fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line', inlineEdit: 'grid' }]  // invoice
+  ```
+- 171530a: feat(spec)!: a relationship field's `relatedListColumns` retires; a related list's columns are the parent's `relatedLists` entry `columns`, the placing field group's `tableColumns`, or the bringing package's `place` entry
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #41416
+  
+  <!-- adr-0087: registered field-related-list-columns-to-parent, field-related-list-columns-retired -->
+  
+  **BREAKING** FROM `field.relatedListColumns` on a `lookup` or `master_detail` field TO the parent's layout: the `columns` of the parent's `relatedLists` entry `{ list, columns }` (the list's tab, and the body table a field group places), the `tableColumns` of the parent's field group that places the child (a table with no tab), or, when the parent is in another package, `place: [{ list, columns }]` on the child package's `objectExtensions` entry for the parent. Which columns a child's list shows on the parent's page is the parent's layout, not the relationship's (ruling on #41407). The field names are unchanged. No switch restores the field key.
+  
+  - **Refused.** `relatedListColumns` is a `retiredKey()` tombstone: authoring it fails `tsc` and the parse, with a prescription naming the three parent keys, at `os validate`, `os build` and `os lint`. It was removed in `@objectstack/spec` 19.1.0.
+  - **Conversion** (protocol 19, `field-related-list-columns-to-parent`; `os migrate meta --from 19.0` and built artifacts):
+    - Columns equal to the child's `highlightFields`, led by its name field (the columns the list derives anyway), are deleted: the list draws the same columns without them.
+    - Parent in the same package: the columns go on the parent's entry for the list (`list` is the child, or `<child>.<field>` when the child has several relationships to the parent). Where the parent declares no `relatedLists`, or declares `'*'`, the entries are written in front of `'*'` in the default order, with the lists around them named bare, so none of the lists the package carries moves. Other packages' tabs can still move, and the notice names how: a list placement another package writes on the parent with no anchor stands right before `'*'`, so it now comes after the lists named there; a parent that declared no `relatedLists` now declares them, so the list placements other packages write on it start to apply; and a list of another package's child that this package does not carry stays at `'*'`, after the lists named ahead of it, even where that package registers first. A bare entry becomes `{ list, columns }`; an entry that already has `columns` keeps them. A bare entry that names several lists of one child, one of which carries columns, is split into one `<child>.<field>` entry per list, in field order, at its position, so each list keeps its own columns. Where the stack's own extension of a child it defines redeclares one of its relationship fields, the extension's definition is the one served, at the place the child declares the field: its columns move, the list keeps that place among the child's lists, and the columns on the replaced definition, which never showed, are deleted with a notice.
+    - Where the parent lists other entries but no `'*'` and not this list: a table a field group of the parent places takes the columns as that group's `tableColumns` (unless it declares its own), since naming it would add a tab; a list another package brings gets an entry where the record page draws it, after the named tabs and before a trailing approvals / activity-stream run, with the other such lists ahead of it named bare; any other list is not drawn, so its columns are deleted with a notice.
+    - Parent in another package: the columns go on the child package's `objectExtensions` entry for the parent as `place: [{ list, columns }]` (on the extension that already places the list, else the first one, created when missing; a new placement has no anchor, so it stands at the end of the parent's named tabs, ahead of other packages' lists no entry names; an existing placement's own `columns` stand; a bare placement naming several lists of a child the package defines is split the same way; one naming another package's child, to which the package's extension adds the lookup, is refused at `defineStack` and not applied, so it is left as it is (its own `columns` too, which never apply) and the columns go on a `<child>.<field>` placement of their own, written before it). They apply where the parent declares `relatedLists` and no entry there only covers the list (an entry naming the bare child, for a `<child>.<field>` placement, keeps its own display and leaves the placement's columns unapplied); where it declares none, its tab draws the child's derived columns. The notice says both.
+    - Stored object rows read together convert as one batch, so a stored child row's columns land on the stored parent row by the rules above. A built artifact, or a stored row whose parent is not read beside it, deletes the key with a notice. Until the stored pass has run, the metadata save door refuses a save of a stored child row that still carries the key (`409 RESOURCE_CONFLICT`), as it does for the other keys the pass moves off a child; only two shapes, judged from the child row alone, do not hold the save: columns equal to the derived set, and a relationship that derives no list. Every other one holds it, whether the pass then moves the columns or deletes them because of the parent (a code-defined parent, a parent `relatedLists` that does not draw the list or is not a list, a parent entry or placing group with its own columns, a draft child whose parent has only an active row). A malformed parent `relatedLists` keeps the key in sources with a TODO.
+  - **Readers.** The record page no longer reads the FK key (`deriveRelatedLists`): a list's columns are its parent entry's, else derived. The lint's object-field-refs rule no longer walks the retired position; `related-list-column-unknown` keeps judging the parent entry's columns.
+  - **Studio.** The field form no longer offers the key (all 11 locales). The object form's `relatedLists` entries and field-group repeater carry the columns.
+  - **Platform objects.** `sys_team_member`'s two lookups lose their columns; `sys_team` and `sys_user` declare them on their `relatedLists` entries instead. `sys_user`'s entry is written as the conversion writes it: the lists the user page draws before Teams are named ahead of it and `'*'` closes the list, so no tab of a page that derives the user's lists moves.
+  - **Webhooks.** `sys_webhook`'s Recent deliveries list declares its columns (event, status, response code, attempts, last update) on its `relatedLists` entry, and the delivery's `webhook_id` lookup no longer carries them. The list shows the same columns.
+  - **Served object schema.** A `relatedLists` entry's `columns` are read on the child object the entry names, as a placing field group's `tableColumns` are, so column names a caller can't read stay withheld, as before. Where the caller's access to the child can't be determined, the entry is served without `columns` and its tab shows the child's derived columns.
+  - **Comments and tests only.** `@object-ui/plugin-detail`, `@object-ui/plugin-grid` and `@object-ui/types` change comments. `@objectstack/metadata-core`'s FLS classification and the SQL driver's column map keep the key, because a stored body may still carry it until it is converted.
+  
+  Fix: move the columns onto the parent:
+  
+  ```ts
+  // FROM — on the child object
+  fields: { account: { type: 'lookup', reference: 'account', relatedListColumns: ['name', 'status', 'total'] } }  // invoice
+  // TO — on the parent
+  relatedLists: [{ list: 'invoice', columns: ['name', 'status', 'total'] }, '*']                                  // account
+  ```
+- bf49cae: feat(lint): the SDUI style rule holds page metadata to the type scale and the status tokens
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `validateResponsiveStyles` gains two rules, both warnings, so no page that validates today stops validating in a run without `--strict`. Under `os validate --strict` or `os lint --strict` they fail the run like any other warning, so a project whose CI passes either flag and writes an off-scale literal such as `fontSize: '13px'` fails after this release until the value moves onto the scale:
+  
+  - **`style-font-size-off-scale`.** A `fontSize` in `responsiveStyles` written as a number, `px` or `rem` that is not one of the type scale's steps (30 / 24 / 16 / 14 / 12 / 11 px; 10px is flagged too). The hint names the nearest step's token, for example `var(--font-size-3xl)`. Tokens, `em`, `%`, keywords and `calc()` / `clamp()` are not judged.
+  - **`style-raw-status-color`.** A colour written as the raw hex of a status-pair token (light or dark theme), such as `#dcfce7` for `--success-subtle`. A raw hex does not follow the theme switch; the hint names the token, for example `hsl(var(--success-subtle))`.
+  
+  A caller judging the platform's own pages can make both errors with `validateResponsiveStyles(stack, { strict: true })`. `os validate` and every authoring surface run the rule without it, and the rule still runs at the command line only: saving a page in Studio, over REST or over MCP shows none of these findings.
+  
+  New exports: `STYLE_FONT_SIZE_OFF_SCALE`, `STYLE_RAW_STATUS_COLOR`, `SDUI_FONT_SIZE_SCALE`, `SDUI_STATUS_HEX` and the `ResponsiveStyleOptions` type.
+- 439bde1: fix(docs,lint): the record-trigger example and lint hint are null-safe on the create leg
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The hint shown when an agent's `trigger.condition` is not a valid CEL predicate suggested `record.status == 'open' && previous.status != 'open'`, and the record-trigger example in the AI agents docs used the same condition under `on: 'write'`. After an insert `previous` is null, so that condition fails to evaluate on a create, the server logs it, and the agent never runs for a record created as open. The hint and the example now read `record.status == 'open' && (previous == null || previous.status != 'open')`, which starts a run when a record is created as open or moved to open, and not when it was already open.
+- 3b060da: fix(spec): an inline grid offers its row form when a form field is missing from the columns, compared by name
+  
+  Clause-②: yes (semantic: the exported `isInlineRowFormOffered` answers by field name, not count; no accept set or signature changes)
+  Metadata-protocol: semantic
+  
+  `isInlineRowFormOffered` (`@objectstack/spec/data`) decided whether an inline child's rows get an expand control by counting: the form was offered in the grid form factor only when it had more fields than the grid had columns. A grid column the row form leaves out, such as a computed one, could make the counts equal while a form field was still missing from the grid, and that field could not be entered from the row. With columns `qty`, `price` and a computed `total`, and row-form fields `qty`, `price` and `notes`, no expand control was offered and `notes` was unreachable.
+  
+  The predicate now offers the form when the form factor is `form`, or when any row-form field's name is missing from the columns' names. This is what an authored `object-master-detail-form` `details[]` entry (one naming `relationshipField` and at least one column) now draws: its `formFields` offer the row form when they name a field its `columns` lack, whatever the two lists' lengths, and the `details[].inlineMode` description says so. An entry of either list is read as a field name: a string is the name, an object is read by its `name` key. Its signature is unchanged. A grid whose columns already draw every form field still shows no expand control.
+  
+  `@objectstack/lint`'s field-consumer rule feeds the same predicate, so an authored `formFields` list it credits follows the same comparison: a listed field that no grid column draws is now credited as drawn by the row form, even when the list is not longer than the grid.
+- 6f8b480: fix(lint): a grid with authored `inlineColumns` credits the fields its row form draws
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `field-no-consumers` now reads a placed relationship with authored `inlineColumns` the way the Console renders it. When the relationship's form factor is the grid (`inlineEdit: 'grid'`, or no `inlineEdit`), the Console still offers each row a form. That form draws the child's row-form fields (`deriveInlineRowFormFields`), and the Console offers it when one of those fields is missing from the authored columns, compared by field name (`isInlineRowFormOffered`). The lint now credits those fields as drawn under the same condition. Before, it counted only the authored columns, so a child field shown only in the row form was reported as shown nowhere.
+  
+  Unchanged: a relationship with no `inlineColumns` (or an empty list) still credits the derived grid and its row form. `inlineEdit: 'form'` with authored `inlineColumns` still credits only the columns, because that row form opens with no field list. When the columns name every row-form field, the form is not offered and nothing beyond the columns is credited.
+- 6231c90: fix(objectql): a `child.field` list placement reads the lookup's owner off the child's served fold; `defineStack` and `os validate` name the two cases the boot log named alone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three follow-ups on an object extension's list placement (`place: [{ list: 'child.field' }]`, where the placing package's own extension of `child` adds the lookup):
+  
+  - **The registry fold.** Which package adds a child's lookup is now read off the child's contributors as the child's served fold keeps them: a disabled package's extension is left out. Before, when a disabled package and an enabled one both added the same field to the child and the disabled one folded first, the enabled package's placement was skipped (and named in the boot log), although the field the child serves was its own. The packaged object base (`getPackagedObjectBase`) reads it the same way.
+  - **`defineStack`.** A `child.field` placement accepted through a lookup the body's own extension adds now prints a warning when another body of the stack also adds that field to the child: the registry serves the field from the first of them in fold order, and only that package's placement applies. A warning, never a refusal; the stack still loads.
+  - **`os validate`.** `extension-placement-not-applied` now also names a list placement whose `label` / `columns` meet an entry of the extended object's `relatedLists` that covers the list without naming it (the bare child for `child.field`, or a relationship of the child for a bare child placement): that entry's position and display stand. A list the object names or covers keeps that entry's position, so `extension-placement-anchor-missing` no longer judges the placement's anchor there.
+  
+  Nothing an author writes changes meaning. Nothing to migrate.
+- 6231c90: fix(lint): rules that ask whether a parent's field group places a child list read the groups the parent is served with
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Follow-ups on the group placement of a child list (after the parent's field groups became the only thing that draws a child's table at a group):
+  
+  - An unplaced `master_detail` child no longer counts as drawing a line grid. The option-label check (`display-rule-option-label`) used to judge such a field's `inlineColumns` predicates, and a field `uiReadonlyWhen` reading `parent.F`, as if the record page drew the grid. It now judges them only where a field group of the parent places the child, as it already did for a lookup.
+  - The rules that ask "does a group of the parent place this child" now read the groups the registry serves the parent with: its own `fieldGroups`, a group an extension adds with `place` (where the parent declares `fieldGroups`), or the whole arrangement its `.custom` package writes. Before, they read only the parent's own `fieldGroups`. This covers the line-items and association inline-edit advice and `inline-edit-needs-bulk`, `field-no-consumers` (inline grid columns), `approval-detail-editable-while-pending` and the option-label check above. `os lint` hands the data-model sweep the whole stack for the same reason. `lintDataModel` and `lintInlineEditBulk` take an optional `{ stack }` second argument; without it, the objects are read as a stack of their own, as before.
+  - The `display-rule-option-label` explanation (`os explain display-rule-option-label`) now says where a line grid comes from as the check reads it: the `inlineColumns` of a `master_detail` or `lookup` field whose list a field group the parent is served with places. It used to say any `master_detail` field or a `relatedList: 'primary'` lookup, which no longer draws a grid on its own.
+  
+  Nothing an author writes changes meaning. Nothing to migrate.
+- e684348: fix(lint): the nullable-reference refusal says which repair keeps today's behaviour, and `os explain object-reference-unknown` names the one-artifact route
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The finding on a validation rule that reads through a nullable reference, and the upgrade-guide entry `validation-rule-nullable-reference-hop-refused`, now say how the two repairs differ. For a blocking rule, `required: true` keeps today's refusal of an empty reference, while the `conditional` starts accepting that write with the rule skipped. For an advisory rule (`severity: 'warning'` or `'info'`) the `conditional` keeps today's behaviour, while `required: true` starts refusing that write. Both texts also say that `required: true` is judged at the field, not by the rule, so it refuses an insert that leaves the reference empty, or an update that clears it, where the rule does not run (another event, a branch its `when` does not pick, an inactive rule). The upgrade-guide entry no longer offers `required: true` for a reference the platform injects (`owner_id`, `created_by`, `updated_by`, `organization_id`), as the finding already did not.
+  - `os explain object-reference-unknown` now says that a `lookup` or `master_detail` whose target another app package defines resolves on `os validate`, `os build` and `os lint` only when the two packages are built as one artifact with `composeStacks(stacks, { manifest: 'preserve' })`, and that a `dependencies` entry does not resolve it there.
+  
+  What is refused does not change.
+- 6e3ab95: feat(lint): warn when an AI-exposed action's button condition is its only guard on a record's state
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An action's `visible` and `disabled` conditions hide or grey its button in the console. No door that runs the action reads them: an agent calling `run_action` over MCP, or a client calling the REST action route, runs the action whatever the condition answers. So an action exposed to AI with `visible: record.status == 'open'` still runs on a paid invoice. The behaviour of `visible`, `disabled` and `uiReadonly` does not change.
+  
+  - **`@objectstack/lint`.** A new warning, `action-visible-only-guard`, from `os validate`, `os build` and `os lint`. It is reported for an action with `ai.exposed: true` whose `visible` or `disabled` condition reads `record.FIELD` when no validation of the action's object names any of those fields. A validation counts if it names the field in `field` or `fields`, or reads it in its `condition` or `when`, including the `then` and `otherwise` of a `conditional` rule and validations added by object extensions. Any hook on the object counts as a guard, because a hook's body cannot be read without running it. Add a validation rule over the field when the action must be refused in that state. `os explain action-visible-only-guard` gives the full reasoning. The package entry also exports the rule as `validateActionVisibleOnlyGuard`, its rule id as `ACTION_VISIBLE_ONLY_GUARD` and the finding type `ActionVisibleOnlyGuardFinding`, as it does for its other authoring rules. The warning is not given when metadata is saved: the saved snapshot carries no hooks.
+  - **`@objectstack/mcp`.** `list_actions`' description now tells an agent that an action's `visible` / `disabled` condition only hides or greys its button, that `run_action` does not check it, and that the object's validations (listed by `describe_object`), its hooks or the action's own body are what refuse a call on a record's state. The `tools/list` response grows by 5 bytes (39,503 to 39,508).
+  
+  By default nothing is refused that was admitted before: the finding is a warning and the run still exits 0. Under `os validate --strict` and `os lint --strict` a warning fails the run (exit 1), so a stack with an AI-exposed action guarded only by its button condition, which passed those commands before, now fails them until a validation or hook covers the field.
+- 78eeb8f: feat(mcp): `list_actions` says on an action's own row that its button condition is display-only
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An action's `visible` / `disabled` condition only hides or greys its button; `run_action` does not check it. Only the `list_actions` description said so, once for all actions.
+  
+  - **`list_actions`.** The row of an action that declares a condition now carries `displayOnlyConditions`: `['visible']`, `['disabled']` or `['visible', 'disabled']`. An agent should read the record, or ask its user, before running such an action on it. The expression itself is not listed, because it can read fields the caller is not shown. An action with no condition, or with a plain `true` / `false`, has no such member. The type is `McpActionSummary.displayOnlyConditions` (optional), and the tool's description names it. No run changes: the same calls are accepted and refused as before.
+  - **`action-visible-only-guard`.** When both `visible` and `disabled` of an action read record fields, the warning's `path` is now the action's own path (`objects[0].actions[1]`). It named only `visible` before. With one condition the path is unchanged.
+- f12bc7b: fix(runtime)!: the publish-drafts door's own seed apply refuses a seed record that clashes with a package earlier in the environment's load order, naming both packages, and the earlier package's value stays
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (already-registered seed-key-repeated-record-refused) the same refusal of the same loader, now also reached from the route-level apply; no authored key, accepted value or stored row changes -->
+  
+  `POST /packages/:id/publish-drafts` applies the published seeds itself when the host's protocol service does not report `seedApplied`. That apply loaded them without the packages the environment loads ahead of the published one, so an `upsert` or `update` record whose key an earlier package also writes, with a different value for a column both set, was written with the later package's value; the next boot then refused it and wrote the earlier value back. It is refused now, in the words every other seed door uses (install, boot, new organization, hot reload, the shipping protocol's own publish): `seedApplied.errors[]` names both packages, the record is not written, and the earlier package's value stays.
+  
+  This closes the gap the #42086 note lists as not yet done: the package-apply door (`applyPublishedSeeds`) no longer writes such a record.
+  
+  - **Who meets it.** Only a host whose protocol service leaves `seedApplied` out of its `publishPackageDrafts` answer. The shipping protocol applies its own seeds and already refused the clash.
+  - **Masked columns.** A masked column (`secret`, `password`) that both packages set on one record is refused at this door too, whatever the two values are, and is named by its column alone.
+  - **What stays legal.** A package's own changed seed is never judged against its earlier version on the list, a package behind the published one refuses nothing, and a host with no shared seed list loads as before.
+  - **A body served without a package stamp** is loaded as the published package's, so the refusal names it.
+  - **`os explain seed-record-key-repeated`** (`@objectstack/lint`) no longer says that the package-apply door does not refuse the clash yet; every door does.
+  
+  Fix: one of the two packages stops setting the column on that record, sets the same value (not for a masked column), or makes its dataset `ignore`.
+- cc2adeb: docs(lint): the `seed-record-key-repeated` texts say that a clash between two packages is refused
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The validating-metadata page and the comment on this rule in the shipped rule list still said that two packages' seeds are never judged against each other. They now say what the rule and the seed load do: two packages of a composed stack are judged once, in load order, the error names both, and the value of the package earlier in the load order stays. Text only: no rule, verdict or message changes.
+- c356c04: docs(workflow): comments in lint, metadata-protocol and metadata-core name the module that now owns each engine member they cite
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Comments still named `AutomationEngine` members that the engine state split moved off the class. Each now names the module that holds the member: `FlowCatalogModule` (`validateApiTriggerSecret`, `detectCycles`), `ExtensionsModule` (`resolveTriggerBinding`) and `FlowEvaluation` (`celScope`, `seedRunVariables`, `valueEnvelopeRefusals`). `registerFlow` is still an `AutomationEngine` method and its citations stay. Documentation only; no behaviour changes.
+- ec4d1bc: fix(lint)!: os i18n extract and os i18n check propose the heading of a field group an extension places on another package's object
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the coverage report, which now expects the _sections key os validate already accepts for a placed group, and a translator fills it by adding one bundle entry, which no metadata migration writes -->
+  
+  A package can place a field group on another package's object (`objectExtensions[].place[].group`), and since #40925 `os validate` accepts a translation for its heading under `objects.<object>._sections.<key>.label`. `os i18n extract` and `os i18n check` read only the object's own `fieldGroups`, so they never proposed that key and never reported it missing: the heading stayed in the source language unless the author already knew the key.
+  
+  Both commands now read the object's sections as the registry serves them: the owner's groups, then the groups extensions place (top-level `objectExtensions` and `packages[]` alike), or a `.custom` arrangement that replaces them. A placement the registry does not apply (the target declares no `fieldGroups`, or the owner already declares the key) adds no key. A field placement (`{ field, group }`) counts toward its group only where the registry applies it: a field the extension owns, into a group present before any `.custom` arrangement that places no related list.
+  
+  **BREAKING** for a stack that runs `os i18n check --strict` (or `--threshold`) and places a field group on another package's object. The coverage gate now expects `objects.<object>._sections.<key>.label` for that group's heading, with the group's `label` as the source text, so a stack that passed before without that translation now reports it missing. Two more moves of the expected set follow from reading the object as served: an owner group whose only visible members are fields an extension adds is now expected, and under a paired `.custom` package's `fieldGroups` arrangement the arrangement's groups are expected and the owner groups it drops are not. Add the translation to clear a new report.
+- c6f33b8: fix(lint)!: `os i18n extract` and `os i18n check` ask for the headings a placed field group draws
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the coverage report, which now expects the heading keys of placed field groups it missed, and a translator fills them by adding bundle entries, which no metadata migration writes -->
+  
+  Two cases where the translation tools and the record page disagreed about section headings:
+  
+  - A field group that an object extension places on an object the project does not define (a module adding a group to another package's object) had no translation key, so its heading stayed in the source language with no warning. The tools now ask for `objects.<target>._sections.<group>.label`, as they already ask for the fields the extension adds there. Only the groups the project places are asked for, never the target's own.
+  - A field that a group's `fields` list already names is not moved by a `{ field, group }` placement at run time, but the tools moved it. Where a `.custom` package then arranged the groups, they could ask for a heading the page does not draw, or miss the one it does. They now follow the page.
+  
+  **BREAKING** for a project in one of these cases that runs `os i18n check --strict`, `os i18n check --threshold`, `os lint --i18n-strict` or `os i18n extract --check`: a run that passed before can now fail. The first three name the missing heading; `os i18n extract --check` fails because the generated bundles are out of date, either because a heading is missing from them or because they still hold one that is no longer expected. The remedy is to run `os i18n extract`, then translate the new `_sections` entries. `os i18n check` without those flags still exits 0 and lists the gap as a warning; `os validate` is unchanged.
+  
+  Three limits, all because the tools cannot see an object outside the project. They ask for the heading of a placed group that the page may not draw where that object declares no `fieldGroups` (the platform then does not apply the placed group, and the boot log says so), already declares a group with the placed key, or already declares a field that the extension declares again. Translate the heading, or remove the group from the extension.
+- 707d8ae: fix(lint)!: `os i18n extract` and `os i18n check` read the fields an object extension adds
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the coverage report, which now expects the translation keys of a field an object extension adds, and a translator fills them by adding bundle entries, which no metadata migration writes -->
+  
+  A field added to an object through `objectExtensions`, the stack's own object or another package's, was never extracted, so its label, help, placeholder and option labels stayed in the source language in every locale. The shared walk now reads those fields as it reads an object's own, under the target object (`objects.<target>.fields.<field>.…`), whether or not the stack defines that object. For another package's object it asks for the added fields only, never for that object's own label.
+  
+  **BREAKING** for a stack that adds a field through `objectExtensions`, to an object of its own or another package's, and runs `os i18n check --strict`, `os i18n check --threshold`, `os lint --i18n-strict` or `os i18n extract --check`. The coverage report now expects that field's `label`, `help`, `placeholder` and option labels in every supported locale, so a run that passed before without those translations can now fail and name the missing keys. The remedy is to add the translation: run `os i18n extract`, then translate the new `objects.<target>.fields.<field>` entries. `os i18n extract --check` fails on bundles generated before the upgrade, naming the files that are out of date, until you regenerate them by running the same command without `--check` (and without `--json`). `os i18n check` without those flags still exits 0 and lists the gap as a warning; `os validate` is unchanged.
+  
+  Two platform fields now read in all 11 console languages: Webhook on an HTTP delivery (`sys_http_delivery.webhook_id`) and OIDC Client Secret on an SSO provider (`sys_sso_provider.oidc_client_secret`).
+- 1b37ab0: fix(lint): an object save that adds a lookup to a parent whose stored related list names nothing is no longer refused for that old entry
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A save of an object through the metadata write door (Studio's object form, a REST `/meta` author, an MCP author) that adds a lookup or a record pointer to another object no longer fails with `related-list-ref-unknown` on that other object's stored `relatedLists` or `fieldGroups[].relatedList` entry, when the entry already named no inbound relationship before the save. The finding's sentence lists the parent's inbound relationships, so the new lookup changed its wording, and the door read the stored entry as a new problem of this save. The door now compares that finding without the listed relationships.
+  
+  A save that makes another object's entry stop resolving is still refused, and so is a dangling entry the saved object writes itself. Nothing an author can write changes.
+- 589d701: fix(lint): the publish door now refuses an agent write-back to a picklist-backed select, as `os validate` and `os build` already do
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `agent-write-back-select-no-inline-options` refuses a select field that takes its options from a shared `picklist`: the values a run may write must be on the field itself. The runtime publish door judges the agent against the objects as the host serves them, and every served object carries a picklist field with the list's options written beside `picklist`. The rule read those options as the field's own, so a write-back naming such a field, in the one-field or the several-field form, published at the door while `os validate` and `os build` refused it.
+  
+  A field that names a `picklist` now counts as declaring no options of its own whether or not served options sit beside it, so both doors give the same verdict. A select with inline options and no `picklist` is judged as before, including the `allowedValues` check against its options. Nothing an author can write changes.
+- 172cf26: fix(lint): an object save that adds a lookup is no longer refused because the parent it points at already stores a field group naming a hidden related list
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A save of an object through the metadata write door (Studio's object form, a REST `/meta` author, an MCP author) no longer fails with `related-list-group-not-body` on another object's stored `fieldGroups[].relatedList` when that group already named a list it could not place before the save. The finding's sentence lists the lookups the group names, so adding, hiding or showing one of them on the child changed its wording, and the door read the stored group as a new problem of this save. The door now compares that finding by the group and the name it writes, not by the listed lookups.
+  
+  A save that makes a group unplaceable when it could be placed before is still refused, and so is such a group written on the saved object itself. The sentence shown to the author is the same. Nothing an author can write changes.
+- e9dba30: feat(lint): warn when an action that deletes is open to AI and does not ask a person first
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A new advisory, `action-delete-unconfirmed`. An agent's `run_action` call is held for a person only when the action declares `ai.requiresConfirmation: true`. `confirmText` is the console's own dialog and gates no AI call, so an action with a delete confirmation in the console and `ai.exposed: true` runs for an agent without the platform asking anyone.
+  
+  - **What it reports.** An action with `ai.exposed: true` that the server can run for an agent, that deletes, and that does not declare `ai.requiresConfirmation: true`. It deletes when its script body calls `delete` or `deleteMany` on `ctx.api.object(…)`, when it is an `api` action with `method: 'DELETE'`, or when it declares `mode: 'delete'`.
+  - **Where.** `os validate`, `os build` and `os lint`; the verdict on an `action` or `object` draft saved over MCP; and the answer to that draft's publish.
+  - **Severity.** A warning when the key is not declared. An info note when the author declared `ai.requiresConfirmation: false`, which states that the action is safe without a person. It refuses no save, publish or build. `os validate --strict` and `os lint --strict` fail on a warning, so a stack with such an action, which passed them before, now fails them until the action declares the key either way.
+  - **Not covered.** A cancel, a void or a close by status change, a flow the action starts, an endpoint that deletes on a `POST`, and a named handler whose code is not in the metadata. `mode: 'delete'` on such an action brings it under the rule. `os explain action-delete-unconfirmed` gives the full reasoning.
+  
+  The package entry exports the rule as `validateActionDeleteConfirmation`, its rule id as `ACTION_DELETE_UNCONFIRMED` and the finding type as `ActionDeleteConfirmationFinding`.
+- 97aae87: fix(lint)!: `os i18n extract` and `os i18n check` ask for the heading a field group gives a child table, and for a tab title an arrangement writes on another package's object
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the coverage report, which now expects two families of keys it missed, and a translator fills them by adding bundle entries, which no metadata migration writes -->
+  
+  Two texts a page translates that the translation tools never asked for:
+  
+  - The heading of a child table. A field group that places a child table (`fieldGroups[].relatedList`) heads the child's grid on the parent's create and edit form with its label. The tools now ask for `objects.<parent>._sections.<group>.label`, on the project's own objects and for a group an extension of the project places on another package's object.
+  - A tab title a `.custom` arrangement writes. Where the object extension of a `.custom` package gives a related list a `label` (`relatedLists: [{ list, label }]`) on an object the project does not define, the tools now ask for `objects.<object>._relatedLists.<list>.label`. A list it only names, reorders or hides is not asked for.
+  
+  A heading no page draws is not asked for: the group has no label, the child has no `lookup` or `master_detail` to the object (or that field says `relatedList: false`), an earlier group already places the same table, or the object offers neither a create nor an edit form (its API may be closed, `enable.apiEnabled: false`) and the group titles no field tab, unless a page's `object-master-detail-form` block draws the heading.
+  
+  **BREAKING** for a project with one of these texts untranslated that runs `os i18n check --strict`, `os i18n check --threshold`, `os lint --i18n-strict` or `os i18n extract --check`: a run that passed before can now fail and name the missing key. The remedy is to run `os i18n extract`, then translate the new `_sections` and `_relatedLists` entries. `os i18n check` without those flags still exits 0 and lists the gap as a warning; `os validate` is unchanged.
+  
+  Limits, all on an object the project does not define: the tools cannot see it, so they may ask for the heading of a placed group it does not draw (it declares no `fieldGroups`, it already declares that group's key, or it offers no form). Translate the heading, or remove the group from the extension. The heading of a group that only a `.custom` arrangement introduces there is not asked for, because it cannot be told from a group of the object the arrangement restates. A tab title the arrangement writes again with the owner's own label is asked for too, although the page already shows the owner's translation: translate it, or leave the `label` out.
+- 0caacc9: fix(pages): a mistyped block name is caught at the save, and users of the page no longer see a red box with JSON
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Saving a page that holds a block named `object-metirc` now answers with a warning: no component has this name, did you mean `object-metric`? The page is still saved. `os validate`, `os lint` and `os build` print the same warning. A name that resembles no component, such as `acme-weather`, is a custom block and gets no message.
+  
+  In Studio, the block's Type field is now a list you can search by the block's name in your language or by its technical name. A block that is not in the list keeps its name, and a custom name can still be typed. When the name is close to a known block, one line under the field names that block.
+  
+  A user of the published app who meets such a block now reads one sentence, in their own language, that this part of the page can't be shown. Before, they saw a red box in English with the block's JSON. The person building the page still sees the details in Studio's design canvas and preview, and in a development build.
+  
+  New text key `element.component.unavailable` in all eleven languages. No metadata changed. Nothing to migrate.
+- 80c88bc: fix(ui,spec): a tree view draws its records in the view's sort order
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A tree view ignored its sort: the grid of the same view was in order, the tree was in stored order, and the Sort control in the toolbar changed nothing. Records under one parent, and the top-level records, are now each drawn in the view's order, in the console and in Studio's view preview. A child stays under its parent. A tree with no sort reads as before.
+  
+  - `object-tree` takes `sort`, the `[{ field, order }]` array that `object-grid`, `object-gantt` and the other data blocks take. It was refused as an unknown key. It orders fetched and inline rows alike.
+  - A page whose `object-tree` sorts by a field that the object does not have, or that cannot be sorted, is refused at save and by `os validate`, as on the other blocks that take a sort. The object is the one the tree reads: a tree that shows inline rows may sort by a key that only its rows have.
+  - A sort on a field that a disabled package withholds is left out of the read, and the notice above the tree names the field.
+- 693f29e: feat(spec,ui)!: the chat draws where the assistant's view of a conversation starts, and `search_conversation` is a platform tool name
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered tool-record-binding-required) that entry's surface already names a tool record named like a platform tool as refused at parse, and this change grows the platform tool list it reads by one name -->
+  
+  The console's chat draws one line above the first message the assistant sees directly: "The assistant sees the conversation from here on, and looks up earlier parts when needed" (「从这里往后助手直接看得到，更早的内容需要时会去翻查」). It reads the window from a turn's stream (the `data-conversation-window` part) and from the read of the conversation (`conversationWindow`). The newest turn that ran decides: its window replaces the earlier one, and a turn that cut nothing takes the line away. What a turn's stream said stands until a read holds that turn's end, so the line does not jump back after a Stop while the store is still behind. A conversation without a window looks as before, and a shared conversation never shows the line. No server sends the window yet.
+  
+  `useObjectChat` takes the host's last read as the new option `conversationRead`. A chat message may carry two new fields: `rowIds`, the ids of the stored rows it was folded from, and `windowStart`, which marks the message the line is drawn above.
+  
+  The platform tool list (`PLATFORM_TOOLS_BY_PACKAGE`) gains `search_conversation`, the tool the assistant looks earlier parts up with, and every locale pack labels its step: "Look back in this conversation" (「翻查这个对话」).
+  
+  `os validate`, `os lint` and `os build` now warn about a skill offered over MCP that binds `search_conversation`, because no MCP connection serves the tool.
+  
+  **BREAKING** accept-set narrowing for anyone who authors tool records (`stack.tools`, `*.tool.ts`, a `defineTool` call, a `tool` item saved in an environment): every name in the platform tool list is a reserved tool-record name, so an authored tool record named `search_conversation` is now refused at parse, at `name`. Fix: rename that tool record, and the name in every skill that grants it.
+- c28930c: fix(lint)!: `os i18n extract` and `os i18n check` ask for the child-table heading a master-detail form on a page draws
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the coverage report, which now expects the heading keys an `object-master-detail-form` page block draws, and a translator fills them by adding bundle entries, which no metadata migration writes -->
+  
+  An `object-master-detail-form` block on a page heads each child collection it lists with the label of the parent's field group that places the child (`fieldGroups[].relatedList`), whatever create and edit the object offers. The translation tools asked for that heading only where the object itself offers a form, a flow screen opens one, or the group titles a field tab. They now also ask for `objects.<parent>._sections.<group>.label` where a page block draws the label. A project whose object offers a form anyway is asked once, as before.
+  
+  Only the groups the block draws are asked for: the first group that places the child of a `details` entry. An entry with a `title` of its own is headed by that title; the group is then asked for only where its label still names the collection's tab, or its stop in the form's section navigation.
+  
+  **BREAKING** for a project with such a heading untranslated that runs `os i18n check --strict`, `os i18n check --threshold`, `os lint --i18n-strict` or `os i18n extract --check`: a run that passed before can now fail and name the missing key. The remedy is to run `os i18n extract`, then translate the new `_sections` entries. `os i18n check` without those flags still exits 0 and lists the gap as a warning; `os validate` is unchanged.
+  
+  Limit: a page authored as source (`kind: 'html'` or `'react'`) is not read for these blocks.
+- efe7db5: fix(lint)!: `os i18n extract` and `os i18n check` ask for the child-table heading the page actually draws when two groups place one table — the form and a master-detail block head it with the group placed first, a field tab with the group its own list leads with
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the coverage report, which now names the first-placed group's existing `_sections` heading key, and a translator fills it by adding a bundle entry, which no metadata migration writes -->
+  
+  Two field groups can place the same child table (`fieldGroups[].relatedList`): the parent's own group and a group another extension places with an `after` / `before` anchor. Where they collide, the create and edit form — and a master-detail block on a page, which is the same `MasterDetailForm` — heads the table with whichever of the two it places FIRST (`collectionHeading.ts` in `@object-ui/plugin-form`), reading that group's `objects.<parent>._sections.<group>.label`. The record page is different: it heads the table with the LIST's title, and draws the group's label only inside a field tab the group leads — and that tab is titled by the group its OWN `groups` list leads with (`fieldTabTitleGroup` in `@object-ui/plugin-detail`), which need not be the first-placed group.
+  
+  The i18n walk behind `os i18n extract` and `os i18n check` computed no positions: it read the groups in served order (the parent's own first, the placed group after), so it always asked for the first SERVED group's heading. When an extension's anchor put its own group first, the walk asked for the OTHER group's key — so a missing translation of the key the page actually reads went unreported, and the wrong key was demanded. The walk now derives the page's placement order from the pure splice `@objectstack/metadata-core` shares (`inPlacementOrder` / `placeInRounds` / `placementAnchorOf`, moved there by #44306 so lint reuses the rule instead of importing a runtime), applies it to the form and the master-detail block alike, and asks a field tab for the key of the group the tab itself leads with.
+  
+  **BREAKING** for a project with this heading untranslated that runs `os i18n check --strict`, `os i18n check --threshold`, `os lint --i18n-strict` or `os i18n extract --check`: where an extension's anchor places its group ahead of the owner's, the check now names the group the page actually heads the table with instead of the other, so a run that passed before (because the key it demanded was translated) can newly fail (because the key it now demands is not). The remedy is to run `os i18n extract`, then translate the new `_sections` entry. `os i18n check` without those flags still exits 0 and lists the gap as a warning; `os validate` is unchanged. This completes the child-table heading work shape 1 began in PR #44161.
+  
+  The maintainer ruled on #43379 (comment 7968801353, Yibo Wang, 2026-12-22) that a missing translation of this heading must be REPORTED by the strict checks, choosing to report it at both the places a group's label is drawn:
+  
+  > Ruled: A — both cases · #43379 · maintainer Yibo Wang
+  >
+  > Option chosen, verbatim: 「两处都补（推荐）」 — 「子表标题和定制包给的页签名漏译时会报出；默认只是警告，开了严格检查的项目可能不通过，需补翻译。」
+  
+  That ruling names the child-table heading and a customization package's tab name; it does not name the form-vs-two-groups shapes this PR narrows between. The narrowing here — which of two colliding groups the strict check demands — is a stricter, more accurate report of the same heading; please have the maintainer approve this narrowing on this pull request.
+- cfb48f8: feat(lint): warn when a screen field lists options its `type` does not take
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A `screen` field that lists `options` is drawn as a picker whatever its `type` says, and the picker submits the option's own `value`. The resume then checks that value against the `type`, so a `number` field offering `'low'` and `'high'`, or a `text` field offering `1` and `2`, refused every choice: the flow validated, saved and published, and nobody could get past the screen.
+  
+  `os validate`, `os build`, `os lint` and the publish door's advisories now report it as `flow-screen-option-type-mismatch`, a **warning**: one per field, naming the field, its type and the option values that do not fit. Fix it with `type: 'select'`, which accepts any option value, or by giving every option a value of the field's kind: a number for `number`, `currency` and `percent`; a string for `text`, `textarea`, `email`, `url` and `phone`.
+  
+  Nothing is refused that was accepted before. A field whose options all fit its type stays quiet, and so does every other type. Like every warning, it makes `os validate --strict` exit 1.
+  
+  The package exports the rule's id as `FLOW_SCREEN_OPTION_TYPE_MISMATCH`.
+- 73c5566: **A new record names the company it belongs to, and an object can say which related record gives it.** BREAKING for an app that declares its own field named `owning_company_id`.
+  
+  **A new system column.** The platform adds `owning_company_id`, a lookup to business units, to every object whose records have a user owner, beside `owning_business_unit_id`, which is unchanged: nothing writes it, and a field or a value of yours in it stays as it is. An existing database gets the column empty.
+  
+  **What a create stores.** On such an object, a person's, an API caller's and an action's create now writes a business unit of kind Company into `owning_company_id`. The first answer wins: the company the write names; the first lookup in the object's `owningCompany.inheritFrom` that is filled and whose record has a company; for a master-detail detail that declares no list, the company of its master; the nearest company above the owner's primary business unit (the acting person's, where the record has no owner); else empty. The top unit of a group with companies below it is never used. The value is read once, at create: changing the owner, the master or the source document later leaves it. No permission reads it, so nobody's access changes. Records that already exist are not filled, and other system writes store what they send.
+  
+  **New key.** `owningCompany: { inheritFrom: ['sales_order', 'contract'] }` on an object: single-value lookups of that object, asked in order. An object extension adds lookups of its own at a place in the list: `owningCompany: { inheritFrom: [{ field: 'quote', before: 'contract' }] }`. `os explain object` lists it.
+  
+  **Refused.** A create or a system update that names a unit which is not a company, or the top unit of a group, answers `400 VALIDATION_FAILED` on `owning_company_id`. A unit is looked up inside the organization of the write only, so another organization's unit answers as one that does not exist; a write with no organization is asked only about units that have none. An update that sends the value the record already holds is not refused.
+  
+  **BREAKING, FROM → TO, the field.** An app's own field named `owning_company_id`, on an object whose records have a user owner or in an object extension, is refused at `defineStack`, `os build`, `os validate`, on save and at registration.
+  
+  - FROM `fields: { owning_company_id: { type: 'lookup', reference: 'sys_business_unit' } }`
+  - TO `fields: { selling_company: { type: 'lookup', reference: 'sys_business_unit' } }`, with its data copied across
+  
+  One-line fix: rename the field, and once the data is copied empty the old column: `owning_company_id` is the platform's from then on, and the platform does not check values that were stored before. Where the field said which company a record belongs to, delete it and let the platform write it. An object with `ownership: 'business_unit'`, `'org'` or `'none'`, or an external object, may keep its field.
+  
+  **BREAKING, public forms.** A field named `owning_company_id` that such an object keeps is no longer offered on a public form: the anonymous form leaves the name out on every object, as it does `owner_id` and `owning_business_unit_id`. The form does not show the field, a value sent for it is not stored, and the form does not ask for it where it is required. Nothing refuses this at build. One-line fix: rename the field if a visitor has to fill it in.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered owning-company-column-reserved -->
+- 22b9932: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `os lint --item FILE --type TYPE` gives the verdict of more rules on one item. A rule that goes through every collection and judges each entry by itself (filter tokens, empty filter combinators, visibility predicates, action and hook bodies, the reserved word "role", properties nothing reads) now judges the item; before, one look at another collection put the whole rule under "not run". A rule made of parts is judged part by part: the reference-integrity suite member by member, and the expression rule for the passes that the save door runs on one view or page. For one plain item of each type, an object goes from 7 to 24 judged rules, a view from 1 to 7, a dashboard from 1 to 4, an app from 0 to 4 and a page from 9 to 13.
+  
+  A rule that needs the rest of the app is still named and its findings are still not reported. That includes a rule that reads only the item's own type but needs another item of it, such as the object that this object's tree view shows; it is listed with `otherItems: true`.
+  
+  A view body that only the metadata door takes (a standalone view item or a flattened list overlay) is judged as that. A rule that would say something else of the same list view inside a container, where an app holds it, is listed with `placement: true`, and the naming and label conventions of a container are listed as not run. Before, those conventions failed such a body for its dotted name and for the missing `list.label`.
+  
+  `--json` gains `judgedParts` (`rule`, `part`), and an entry of `notJudged` may carry `parts` (each part that could not judge the item, with what it read), `otherItems: true` and `placement: true`. `judged`, `notJudged[].rule` and `notJudged[].reads` keep their meaning; `reads` no longer lists a collection the rule only went through.
+  
+  `@objectstack/lint` exports `recordStackReads` (it returns a `RecordingStack`) and `EVERY_STACK_KEY`, and an `AuthoringRule` may name its `members` or `passes` (`AuthoringRulePart`). What `os lint`, `os validate`, `os build` and the save door report on a whole app does not change.
+- 9ed97b4: feat(objectql): one update can change a number by an amount, with a bound ("take 3 if there are 3")
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added — `supports.atomicIncrement` is a new key a driver author can write on `DriverCapabilities`, recorded in `packages/spec/authorable-surface/data.json`.
+  Skills-docs: none: the option is taught in `objectstack-data` once every driver has an answer for it; until then this note and the type's doc comment are the reference.
+  
+  `engine.update` by id takes `increment`, beside `expect`:
+  
+  ```ts
+  await engine.update('stock', { id }, { context, increment: { qty: { by: -3, min: 0 } } });
+  ```
+  
+  Reading the number, subtracting and writing it back sells more than there is when two people buy at once. With `increment` the row is locked, the new number is judged on it, and the database adds the amount and checks the bound.
+  
+  - `min` and `max` are optional and inclusive. Past one, nothing is written and the answer is `409 INCREMENT_OUT_OF_BOUNDS`, a new code, naming the field, the bound and the amount.
+  - Hooks, field rules, validation rules, roll-ups and permissions see the new number as they see any written value. A caller who cannot read or cannot edit the field gets 403.
+  - An empty field is refused, never read as 0. A read-only field is refused, never dropped. A `beforeUpdate` hook may refuse the write but not change the number.
+  - PostgreSQL, MySQL and SQLite only. Other drivers, remote Turso, a field stored in a 4-byte float column, and an object outside the default datasource with no transaction open on its own answer `501 NOT_IMPLEMENTED` and write nothing.
+  - The write runs in a transaction, so the row stays locked until its hooks and roll-ups are done.
+  
+  An update without `increment` runs as before. A driver declares the new capability bit `supports.atomicIncrement`; without it the option is refused. New exported type in `@objectstack/spec/contracts`: `UpdateIncrementOptions`.
+- b741593: fix(lint)!: `os i18n extract` and `os i18n check` read the texts an object extension's `fieldPatches` write
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the coverage report, which now expects the translation keys of a text an object extension patches onto a base field, and a translator fills them by adding bundle entries, which no metadata migration writes -->
+  
+  A package that relabels another package's field through `objectExtensions[].fieldPatches` translates the new text itself, under the field's own key (`objects.<target>.fields.<field>.…`). The translation tools never asked for it, so a patched label, help text or option label stayed in the source language in every other locale and no check said so. They now ask for the `label`, the `help` (from `inlineHelpText`) and each option label a patch writes, whether or not the stack defines the target object. For an object the stack does define, the source text extracted under such a key is now the patched one, which is the one readers see.
+  
+  A patch the registry does not apply gets no key, nor does a patched `placeholder`, which no read translates. A patched `description` is asked for under `help` only where the stack defines the field and the field has no `inlineHelpText`, because then the description is what `help` translates. An extension's own `label` and `pluralLabel` still get no key of their own: the object is served with them as written in every locale.
+  
+  **BREAKING** for a stack that patches a base field's texts through `objectExtensions` and runs `os i18n check --strict`, `os i18n check --threshold`, `os lint --i18n-strict` or `os i18n extract --check`. The coverage report now expects those texts in every supported locale, so a run that passed before can fail and name the missing keys. The remedy is to add the translations: run `os i18n extract`, then translate the new `objects.<target>.fields.<field>` entries. `os i18n extract --check` fails on bundles generated before the upgrade until you regenerate them by running the same command without `--check`. `os i18n check` without those flags still exits 0 and lists the gap as a warning; `os validate` is unchanged.
+- c8334ee: feat(service-automation): a flow's notify step can send a notification once per key
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `notify` node takes an optional `dedupKey`, a text rendered on each run, such as `low-stock-{{ record.id }}`. The step sends one notification per key. A later run whose key renders the same text sends nothing on any channel, and neither does a run that overlaps the first. The skipped step succeeds, and its warning in the run history says it was skipped as a duplicate key. Without a `dedupKey` every run sends, as before.
+  
+  A key counts within its step, its flow and the notification's organization, whoever the recipients are, for as long as the notification that used it is kept (90 days by default). A key that renders no text fails the step. A blank one, or one with a single-brace `{token}`, is refused when the flow is saved.
+  
+  In Studio, the notify step has the field as "Send once per".
+- f3b7d2e: fix(lint): a list column of the related record counts as a reader of its lookup and of the related field
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A list column written `<lookup>.<field>` (`account.industry` on a deal list) reads the lookup `account` on the listed object and `industry` on the object it points at. `os validate` still warned `field-no-consumers` on both when that column was their only use, and advised removing a field the column needs. It now credits both, in either spelling, wherever a list takes such a column: views, an object's `listViews` and `relatedLists`, a list page, the `object-grid`, `list-view` and `record:related_list` page blocks, and kanban and gallery cards.
+  
+  Two list surfaces also credit their plain columns to the right object now: a list page's `interfaceConfig` reads its columns against its `source`, and a placing field group's `tableColumns` name fields of the child whose rows the table lists.
+  
+  The warning can newly appear on a field that was only covered by accident: a related column used to credit a field of the same name on the listed object. A lookup or a field that nothing names is still reported. The rule stays a warning, and nothing new is refused.
+- ec2bc88: fix(lint): `os validate` warns when a board, a gallery, a tree or another layout names a related record's field it cannot show
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Only a grid draws a field of a related record (`account.industry`). The same name on a kanban card, on a gallery card or in a tree was accepted without a word and then showed nothing. `list-view-field-dotted` now warns at each place that shows a field but cannot follow such a name: `kanban.columns`, `gallery.visibleFields`, `tree.fields`, the title of a kanban, gallery, calendar, timeline or map view, `tree.labelField`, `gallery.coverField` and `map.descriptionField`.
+  
+  A view's own `columns` warn too, but only when nobody can open that view as a grid. Give the view a grid in `appearance.allowedVisualizations`, name the whole lookup, or copy the value onto the listed object.
+  
+  It is a warning everywhere: nothing that saved or built before is refused now.
+- f530f22: feat(automation): a sync mapping can read the last stretch again, so a record that shows up late is not missed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An incremental sync reads on from the position the last run stored. A record that is stamped before that position and becomes visible only later was missed by every later run, and nothing said so: a long transaction that commits late, a sequence number handed out early, a source clock behind the server's.
+  
+  `watermark` now takes one of two optional keys, on a `connectorSource` and on a `datasourceSource`:
+  
+  - `rereadSeconds`, for a date or date-time position: `rereadSeconds: 600` starts each run ten minutes below the stored position (whole days on a date, rounded up).
+  - `rereadAmount`, for a position that is a number: `rereadAmount: 500` starts each run 500 of that number's own units below it.
+  
+  The stored position never moves back, and a record read again updates its one copy through `upsertKey`. A run that wrote only rows below the position it resumed from stores none. `sys_sync_run.watermark_from` says where the read began. Each run then reads and writes every record of the stretch again and runs the target's automations for it, so set it no longer than the delay you expect. A full pull remains the repair for anything older.
+  
+  A stretch no pull could honour is refused, by the build, at a save and by the pull (`reread_unhonourable`): both keys together, either beside `full: true`, the key of the other kind of position, or either on a position that is kept as text. A mapping that states neither key behaves as before.
+- 8cfc319: feat(lint): warn when a delete that clears a reference will be refused by a validation rule that reads through a reference
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A new advisory, `cleared-reference-rule-reads`. Deleting a record clears the `set_null` references to it with an update of the records that hold them, and that update gives their validation rules no related record. A rule that reads through a reference (`record.contract.status`) then cannot be evaluated, and the delete is refused. Until now the person deleting was the first to hear of it.
+  
+  - **What it reports.** A reference that a delete clears (a `lookup` or `tree` with `deleteBehavior: 'set_null'`, which is their default, or a `user` field that declares it), on an object with an error rule that runs on update and can reach a read through any reference once that one is empty. One finding for each cleared reference; it names the reference, the rules and what they read. Fields and rules added by another package's extension count.
+  - **Not reported.** A rule guarded on the cleared reference being set, on the change of another field (`record.stage != previous.stage`), on a transition of one (`record.stage == 'won' && previous.stage != 'won'`) or on an insert (`previous == null`), a read behind `has()`, a reference with `deleteBehavior: 'cascade'` or `'restrict'`, a required single reference, a `master_detail`, the column that scopes the record to its organization, and a rule that is switched off, does not run on update, or is a `warning` or `info`.
+  - **Severity.** A warning, on `os validate`, `os build` and `os lint`; it does not run when an object is saved in Studio. `os validate --strict` and `os lint --strict` fail on a warning, so a stack with such a pair, which passed them before, now fails them until the author changes `deleteBehavior` or guards the rule.
+  
+  `os explain cleared-reference-rule-reads` gives the reasoning and the repairs. The package entry exports the rule as `validateClearedReferenceRuleReads`, its rule id as `CLEARED_REFERENCE_RULE_READS` and the finding type as `ClearedReferenceRuleReadsFinding`.
+- 7e50461: fix(lint): a sort by a linked field gets a warning, and a page block that shows inline rows may sort by their keys
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  **A new warning, `sort-field-by-record-id`.** A `lookup`, `master_detail`, `user` or `tree` field stores the id of the record it points at, and a list sorted by it follows that id. The column shows a name, so the list looks unsorted. `os validate`, `os lint` and `os build` now say so for a list view and for every stored page sort, and saving the view, object or page returns it as advice in the reader's language. Sort by a value stored on the object itself, or group by the field in a grid, a gallery or a kanban board. Nothing is refused, and such a view that already groups by the field is not warned.
+  
+  **A page block with inline rows is no longer refused for sorting by them.** An `object-grid`, `object-gantt`, `object-map`, `object-calendar` or `object-timeline` that carries its own rows and also names an `objectName` was refused (`page-field-unknown`, 422 at the page save) when it sorted by a key only the rows have. The same held for a grid, gantt or map that reads another object through `data.object`. Its sort is no longer judged against an object it does not read.
+- 633a5fe: feat(lint): saving an approval flow says when a step may not be allowed to write
+  
+  An approval flow that runs as the user changes whose rights it has as it goes: the steps before the first approval run as the person who started it, and the steps after an approval run as the approver. When the last approver may read a record but not edit it, the step that writes the decision back is refused, and the record stays in approval. Nothing said so at save.
+  
+  - New advisory `flow-decider-write-ungranted`, on `os validate`, `os build`, `os lint` and when a flow is saved. It names the step, whose rights it runs with, and the two fixes: set Run as to System, or grant the right in a permission set. It reads object permissions and field permissions.
+  - Saving a permission set returns the same advisory for each live flow of its package that the change breaks. A flow that already had the problem is not reported again.
+  - It is always a warning. No save, build or publish is refused.
+  - An approver named by position is read through the position's `permissionSets`, with the sets everybody holds: those of the `everyone` position, or on the command line the first set marked `isDefault`. A position that names a permission set from elsewhere is not judged. For any other approver the check cannot tell which sets the person holds, and it warns only when no set that reads the object allows the write.
+  
+  `@objectstack/lint` exports `validateDeciderWriteUngranted` and `FLOW_DECIDER_WRITE_UNGRANTED`. `runRuntimeAuthoringRules` accepts `servedPositions` and `subjectPermissions`, both optional.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- 84366d7: fix(lint): a wrong setting on a page block inside a card or a tab is reported
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A page component directly in a region is refused for a misspelled or retired key of its own. The same component inside a card, a tab or another container was never checked, so `clasName` or the retired `responsive` was saved without a word and the page did not do what its author wrote.
+  
+  - **`@objectstack/lint`.** New rule `component-node-invalid`, a **warning** in `os validate`, `os build` and `os lint`, and in the answer to a page save. It judges the nested component with the same schema, and names the path, the nearest known key or the retired key's prescription. Nothing is refused that was accepted before. A widget of your own that reads a key straight off a nested node gets the warning too: write that key inside `properties`, which reaches the widget at every position. `os explain component-node-invalid` says more.
+  - **`@objectstack/spec`.** `responsive` written inside a block's `properties` was answered with "move it to the component node", where it is refused again. The answer now names `responsiveStyles`, which is what applies per breakpoint.
+- cee3b79: fix(lint): `action-delete-unconfirmed` also reports a deleting action that a tool record opens to AI
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The advisory counted an action as open to AI by its own `ai.exposed` only. A tool record (`binding.type: 'action'`) opens the action it binds as well, so `os validate`, `os lint` and `os build` now also warn about a record that binds a deleting action of its own package when neither the record declares `requiresConfirmation: true` nor the action `ai.requiresConfirmation: true`. The message names the tool record. It drops to an info note when the action declares `ai.requiresConfirmation: false`. Nothing is refused, and a finding on an `ai.exposed` action is unchanged.
+  
+  Fix: add `requiresConfirmation: true` to the tool record, or to the action's `ai` block.
+- 6756695: fix(metadata-protocol): the approver warning reads an app's rights as they were changed in Setup
+  
+  Saving a flow warns when a step after an approval writes something the approver may not write (`flow-decider-write-ungranted`). It read an installed app's permission sets and positions as the app ships them, and not the changes an administrator made to them in Setup, which a run does read. So after a right was added in Setup the warning still asked for it, and after one was taken away the save said nothing although the flow would fail.
+  
+  - Saving a flow or a permission set now judges the rights in force: the app's own set or position with the changes made to it in Setup, the app's default set included. A position from which Setup removed the only permission set gives its holders nothing more than everybody has.
+  - A change that cannot be read counts as it does in a run: the set or the position then grants nothing.
+  - Changing a set or a position in Setup does not warn yet. Save the flow again after such a change.
+  - In an app of several packages, `os validate`, `os build` and `os lint` report a step once, judged by the whole app and its first permission set marked `isDefault`. They judged it by the flow's own package alone as well, and so could ask for a right the app's default set already gives.
+  
+  It stays a warning: no save, build or publish is refused. A save reads the database no more often than before. `os validate` judges the app as it ships.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 4ed816a: fix(objectql): a write that is stored says so, or answers its record, when a hook spoils its answer
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  An `after*` hook can leave a `ctx.result` that the operation cannot answer with. The caller then gets an error, although the record may be stored or deleted. That error now says so.
+  
+  - **Update and delete.** `UPDATE_HOOK_RESULT_NOT_WRITE_SHAPE` and `DELETE_HOOK_RESULT_NOT_WRITE_SHAPE` keep their code and the status 500. When the write is stored, the message says it, and the answer carries `userMessage` in the caller's language: do not send the write again. A write that was rolled back, or that is still open in the caller's own transaction, says nothing of the kind.
+  - **A stored write is finished before the error reaches the caller.** The other rows of a batch, the roll-up recompute, the realtime event and, on a delete, the release of secret handles run as after any write. When something after the refusal fails as well, the caller still gets the refusal, and the other error is in the log.
+  - **Import.** A row that is stored although its write answered such an error now counts as created or updated, with `ok: true`. Its `error` says that the row is stored, and its `code` is the code of the write's error. It carries the id of the record, also where the database makes the id, and an undo of the import covers it. The one exception is a row created in a batch to which a `beforeInsert` hook gave an id of its own: its `id` is then the one the import sent, and an undo does not delete the record. The import never sends such a row again, so the in-memory driver no longer stores it twice. If your code treats every row with an `error` as failed, read `ok` instead.
+  - **Insert.** When the `afterInsert` hooks leave a value on `ctx.result` that is no record, the insert now answers the record it stored, and logs one warning that names the object and says what was left. This holds for `null` and `undefined`, for a text, a number, a boolean, a list and a `Date`, and in a batch for each row on its own. With `null`, `POST /data/OBJECT` answered `500` and now answers `201`; a batch create reported such a row as failed and now reports it as created; a create of many rows and `engine.insert` answered `null` in place of the record. Any other such value was answered as the hook left it. A record of another shape, also one without an `id`, is answered as the hook left it, as before. To keep a field out of the answer, remove it from the record the hook is given (`delete ctx.result.field`): setting `ctx.result` to `null` or to a text no longer replaces the answer.
+  - **Lint.** `os validate`, `os build` and `os lint` warn about an `afterInsert` body that sets `ctx.result` to such a value, with the new rule `hook-insert-result-not-record`. It judges only a value written out in the assignment. It stays silent for a hook that also runs on another event which can be answered with the value, when the body tells the events apart.
+  - **An update that found its row gone** does not say that it is stored, also when the hook's change to `ctx.result` could not be carried back.
+  
+  New exports: `HOOK_INSERT_RESULT_NOT_RECORD` (`@objectstack/lint`), `sayStoredWrite` and the type `StoredWriteWords` (`@objectstack/objectql`), and `storedWriteOf` (`@objectstack/types`).
+- f729e62: fix(lint,cli): a field an extension adds to another package's object is no longer refused as unknown
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In an app split into `packages[]`, a package may add a field to another package's object with `objectExtensions`, and so may the top level of the stack. The running app has the field. `os validate`, `os build`, `os lint` and `os verify` still refused a right app that used it, and told the author that the object does not define it:
+  
+  - a knowledge source or a mapping with a source, on another package's object, that names a field any package or the top level adds (`knowledge-source-field-unknown`, `knowledge-source-where-field-unknown`, `sourced-mapping-refused`);
+  - an agent `writeBack`, or a mapping's `target`, that names a field the top level adds (`agent-write-back-field-unknown`, `mapping-target-field-unknown`).
+  
+  All of them now count those fields. A field that nothing in the app defines is refused with the same message as before, and no app that passed is refused: a field that an extension declares a second time is still judged as before.
+  
+  If you removed a source or a mapping, or copied the field into the owner's object, only to pass this check, you can write it as you meant it.
+- 6b80675: Clause-②: no
+  Metadata-protocol: none
+  
+  `visibility-root-mislayered` no longer warns on `visibleWhen: "data.…"` where `data` is bound: on a page element whose `dataSource` is `{ provider: 'api', … }`, and on every element nested in it. There `data` is the answer that the source read, and the predicate works in the console. With `--strict` (`os lint`, `os validate`) this warning failed the run. An element beside such a source, or with an object data source, still gets the warning.
+  
+  The rule now reads the root from the parsed predicate, not from its text. So the same warning also comes for `(data).total > 0`, `data['total'] > 0` and `data.?total` on an element where nothing binds `data`, and for the same spellings of `record` on a form that edits metadata. These were silent before, and they never worked. If you wrote one of them, read the page's row through `record.`, or put the `api` data source on the element or around it. The finding is a warning: it refuses no save, and it fails `os lint` or `os validate` only with `--strict`.
+  
+  A `data.x` inside a string, and a loop variable named `data` (`record.lines.exists(data, data.qty > 1)`), no longer count as the root.
+- be3fde5: feat(jobs): an administrator runs a failed background job again from Setup
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A job run that failed, timed out or left work behind has a **Run Again** button under Setup → Audit & Data → Job Runs, and so has a job (`sys_job`) whose last run ended so. The message about a job that keeps failing leads there. Before, only code could do it, with `replay()`.
+  
+  - The job runs as of now, not for the day of the failed run. A flow that goes through records by date leaves out the records it has already done; any other job starts from the beginning and may repeat what it did before it failed. The button says so before it starts.
+  - Only a job whose last run failed is started, and never beside a scheduled run of it or another press: the press takes the lock of the job's timer and keeps it until the run ends. A run that code started with `trigger()` or `replay()` takes no lock, so a press beside it starts a second run. A press that starts nothing says why, in the reader's language.
+  - The button and its door, `POST /api/v1/jobs/run-again`, are for a signed-in person who holds `manage_platform_settings`. An API key or an agent is refused. The audit log names who pressed and the job, also when nothing was started (`job_name`, and `job_run_id` for a run that started, in the row's `metadata`), and the new run has `trigger` `replay`.
+  
+  `IJobService` gains an optional `runAgain(target)`, which answers with the new run as soon as it is on record, or with the reason nothing was started. `DbJobAdapter` implements it, and both timer adapters gain `holdRun(name)`, which keeps a job to one run. A job service without the member keeps working; the door then answers 501. `replay()` and `trigger()` are unchanged and take no lock.
+  
+  A replay guard that allows a run (`ReplayGuardDecision`) can now also carry `abandon()`, which the job service calls when that run does not start after all. `ActionInvocationAuditEvent` gains an optional `job`.
+  
+  The note on a run of a date-based flow that left failed records behind now names the button instead of a developer.
+- 8b34a70: feat(objectql,spec,runtime): a hook or action body can hold a record until its transaction ends, without writing to it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `ctx.api.object(name).find()` and `.findOne()` take `lockRows: true`. The read waits for a transaction that is changing one of the records, answers what it stored, and makes every later writer of them wait until the body's transaction ends. Nothing is written: no update hook runs, `updated_at` does not move and the history shows no entry. A body that sent an empty `update` only to hold a record can use this instead.
+  - Several records are held in id order, whatever the query's order is, so two bodies that hold the same records do not deadlock. One call holds at most 500.
+  - Refused, never answered unlocked: without a transaction (`428 PRECONDITION_REQUIRED`), on an object outside the default datasource (`501 NOT_IMPLEMENTED`), and on a driver without row locks (the same: MongoDB, the in-memory driver, Turso's remote transport). SQLite runs the same body.
+  - A body needs `api.write` beside `api.read` for it (`403 INSUFFICIENT_PRIVILEGES` otherwise), and the user it runs for must be allowed to edit the record (`403 PERMISSION_DENIED` otherwise). Either way no record is held. `os build` infers the grant, and the authoring check warns when it is missing.
+  - In-process callers pass it to the engine as the third argument of `find` / `findOne` (`ReadLockOptions`). It is not a query key, so no request can carry it.
+- 04a9123: Clause-②: no
+  Metadata-protocol: none
+  
+  docs(spec,lint,types): `runAction` wording states the address rule
+  
+  The words around a nav item's `runAction` now state one rule everywhere: an address opens an action's own dialog (its params or its declared confirmation), never runs it, and an action with no dialog of its own is neither opened nor run. Updated: the `runAction` description and docblock in `@objectstack/spec` and the generated reference, the message refusing `runAction` with `recordId` (it now says the action would never open, not "auto-run"), the `@object-ui/types` mirror, and the lint surface label, now "Navigation deep-link open". What `runAction` does is unchanged: no key, type, accepted value or behaviour moved, and nothing to migrate.
+- d312da9: fix: the retired agent `access` and `permissions` keys have one prescription, the agent schema's own
+  
+  Clause-②: no
+  
+  Metadata-protocol: none
+  
+  `agent.access` and `agent.permissions` are retired from the agent (`@objectstack/spec`). What follows from that outside the spec:
+  
+  - **`@objectstack/lint`.** `agent-authoring-withdrawn` no longer reports `access` or `permissions` on a package's agent, and `customerAgentBoundViolations` no longer returns them. The agent parse refuses both keys before the rule reads the agent, with the retirement's own message, so the rule's second refusal of the same keys is gone. Its other bounds are unchanged: no platform agent name, no `surface: 'build'`, and only `ask`-surface skills that exist. `os explain agent-authoring-withdrawn` says so.
+  - **`@objectstack/cloud-connection`.** The install-local door (`POST /api/v1/marketplace/install-local`, managed and unmanaged) judges a package's agents on the body converted forward, the body that registers. A package built before the keys were retired (its `engines.protocol` floor below 19.1.0) whose agent carries `access` or `permissions` installs with both keys deleted; in 19.0.0 it installed with both keys kept on the agent. One shape is refused at such a floor instead: an agent under a body's `plugins[].agents` (the conversion does not reach `plugins[]`, so it is refused like the next case). An agent that still carries one after the conversion (a floor of 19.1.0 or later, or no declared range) is refused, `422 VALIDATION_ERROR`, one row per key in `details.refusals` with the retirement's own message and no rule; nothing is installed or written. Fix: delete the keys from the agent and rebuild the package.
+  - **`@objectstack/platform-objects`.** The title of the agent form's safeguards section reads "Safety" ("Safeguards and content policies the agent applies on every run.") instead of "Access & Security", in English and in each of the ten translated locales.
+  - **Studio.** The agent preview no longer shows a `permissions` list in its side rail.
+- 8fdd228: fix(lint): an app published with an empty menu is told so in the publisher's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `app-navigation-empty` now carries a user-facing sentence in every platform locale. The rule's finding sets `userTextParams.app` (the app's stored label, else its API name), and a new sibling catalog, `validate-app-shell-reach.user-text.ts`, is merged into `FINDING_USER_TEXT_CATALOG`, so the publish door's `userMessage` for an app with an empty menu reads in the request's language, with no rule id and no code. The rule id, `message` and `hint` are unchanged.
+- d0ecc3b: fix(approvals)!: an out-of-office delegation is managed by its delegator; anyone else may only end it early or delete it
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill states who may change a delegation; `content/docs/automation/approvals.mdx` carries the rule and is updated here
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is which data update of `sys_approval_delegation` is accepted from a caller who is not its delegator -->
+  
+  **BREAKING** accept-set narrowing of an update to `sys_approval_delegation`, through every data door. On a delegation whose stored `delegator_id` is not the caller, an update may only move `valid_until` to an earlier moment. An update that changes any other column, moves the end later, clears it or gives one that cannot be read is refused whole with `403 FORBIDDEN`, and nothing is written. An update by a predicate that reaches several delegations is judged for each of them, and one refused row refuses it whole. A data import a user runs is judged row by row the same way.
+  
+  Unchanged: a delegator's own delegations, creating one, deleting one, and writes the platform makes in a system context.
+  
+  What to do: the delegator changes their own delegation. Someone else who has to stop it sets an earlier end, or deletes it. To hand over approvals that are already waiting, use `reassign` on the request.
+  
+  The refusal carries a `userMessage` in the caller's language, `approval_delegation_not_delegator` in `BUILTIN_OPERATION_MESSAGES`. In the console, Edit is offered on the caller's own delegation, and a new action, End Delegation, on anyone else's that has not ended (`@objectstack/lint` knows it by name: a row table that names it is not warned about).
+- 7591791: fix(book): a doc-name pattern matches only what its `*` wildcards spell
+  
+  A book group's `include` pattern treats `*` as its only wildcard, as the book docs state;
+  every other character is read literally, so no pattern fails to resolve. The
+  `book-gated-catch-all-include` rule refuses exactly the patterns that match every doc name.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 6856c69: Clause-②: no
+  Metadata-protocol: none
+  
+  `flow-node-type-no-executor`: the refusal message now says publishing the flow is refused (it used to say "the flow publishes", left over from when the rule was a warning, while the save answered 422 `INVALID_METADATA`). The hint names both repairs: change the node's type to one the deployment runs, or register an executor or descriptor for the type by installing or enabling the plugin that contributes it. The verdict, rule id, severity and path are unchanged.
+- bc14365: feat(types)!: the `group` tenancy posture is no longer available
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING** narrowing of what a deployment can request. `OS_TENANCY_POSTURE=group` refuses the boot. `resolveTenancyPosture()` throws on it, so the refusal is the same under `os serve`, in a composed or embedded kernel, and with `OS_ALLOW_DEGRADED_TENANCY=1`. `os serve` and `os doctor` name the variable and the value to set. `@objectstack/organizations` declares `supportedPostures: ['isolated']`. No switch restores the posture. (ADR-0105 D1, as amended.)
+  
+  A deployment that sets `single`, `isolated`, `multi` or nothing is not affected.
+  
+  FROM → TO: `OS_TENANCY_POSTURE=group` → `OS_TENANCY_POSTURE=isolated`
+  
+  Fix: set `OS_TENANCY_POSTURE=isolated` and start the server. The stored data and the memberships stay as they are, and no migration runs. Then:
+  
+  - Each person works in one organization at a time and reaches the records of another by switching to it.
+  - Declare `organization` on every time-triggered flow and packaged job; one that declares none does not run under `isolated`.
+  - Replace an API key that carries no organization with one minted in the organization it should reach.
+  - Remove `organization` from the approvers of an approval node; `isolated` refuses it.
+  - Check records that point at a record of another organization. The stored value stays and other edits are saved, but a person in the record's organization cannot open the target, a new or changed link to it is refused (`reference_not_found`), and the integrity audit reports the record as a dangling reference. When every organization shares the target records and the object is your own app's, declare it `tenancy: { enabled: false }`. That opens every record of the object to every organization, not only the linked ones, so use it only where every organization may see the whole list. Then drop its old organization column with `os migrate apply --allow-destructive`, which also applies every other pending destructive change: read `os migrate plan` first, try both on a copy of the database, and take a backup. If the command names `os migrate organization-ownership`, run that first. A link to a record that must stay closed to the other organizations cannot be kept under `isolated`. Such a deployment needs its companies in one organization with business units; no command moves records from one organization to another, so plan that move before the upgrade.
+  - Review an app's installation-wide unique constraints. `os doctor` and `os migrate plan` list them, and the next install of such a package stops until they are confirmed.
+  
+  Do not set `single` on a deployment that holds several organizations: it draws no line between them. To run several companies as one organization, model them as business units under `single`, on a deployment that holds one organization.
+  
+  `@objectstack/types` adds `REQUESTABLE_TENANCY_POSTURES`, `GROUP_POSTURE_REFUSAL` and `isGroupPostureRequest`. The upgrade guide lists the change as `group-tenancy-posture-refused`.
+  
+  <!-- adr-0087: registered group-tenancy-posture-refused -->
+- 67f673c: fix(runtime): a hook body's change to `ctx.result` reaches the caller
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  Skills-docs: none — `skills/objectstack-data/references/data-hooks.md` already lists `ctx.result` as mutable on an `after*` event and says nothing of a body that ends after its `timeoutMs`, so nothing in it becomes false
+  
+  A hook on an `after*` event may change `ctx.result`: edit a record in place, drop or add rows, remove a key, assign a new list or record, answer `null` on a single read or an update, or answer `false` on a delete. The change reaches the caller from a `body` as it does from source. It applies to every body: lowered by the build, or authored as `body`. An app built before this release needs no rebuild.
+  
+  **What a built app answers changes.** Before you upgrade, look for hooks on `afterFind`, `afterInsert`, `afterUpdate` or `afterDelete` that change `ctx.result`. Check that the change each of them makes is the one you want in the answer. `afterFind` also runs for a single record, where `ctx.result` is that record and not a list, and for the records a lookup expands. What a hook leaves is checked against what the operation can answer with, as it is from source: `FIND_HOOK_RESULT_NOT_ARRAY` on a list read, `FIND_ONE_HOOK_RESULT_NOT_RECORD` on a single read, `UPDATE_HOOK_RESULT_NOT_WRITE_SHAPE` and `DELETE_HOOK_RESULT_NOT_WRITE_SHAPE` on an update and a delete. An insert is not refused: a value that is no record, such as `null`, a text or a list, is answered with the record that was stored. The answer to a wrong shape on an update or delete says when the write is stored.
+  
+  - A value the body did not change keeps the engine's own type: a date stays a date, bytes stay bytes. That holds in a rebuilt record (`{ ...row, title }`) for every value left under its own key.
+  - All of the change arrives, or the hook's read or write fails. A result that holds a function, a symbol, a cycle, an un-awaited promise or a class instance is refused with an error that names the hook and the key, under `onError: 'log'` too, and it is not retried. When the refused read is the one a lookup expands, the field keeps its bare ids and the read around it answers.
+  - A write refused that way is rolled back where it can be: under `'abort'`, beside another hook that can abort the operation (one with a `condition` and a `before*` hook count), and inside a transaction its caller rolls back. Where nothing rolls it back, as for an object whose one hook declares `onError: 'log'`, the record is stored, and the error says so in its message and in `userMessage`: do not send the write again. The answers of the data API and of an action carry `userMessage`. The code is `INTERNAL_ERROR` and the status 500.
+  - A stored write is finished before that error reaches the caller: the later hooks, the other rows of a batch, the roll-up recompute, the realtime event and, on a delete, the release of secret handles run as after any write. Where the write can still roll back, the error stops it at once.
+  - The stored row is not changed, and the roll-up recompute and the realtime event are made from it, so the change reaches neither. Every later hook on the event reads what the hook left as `ctx.result`. The audit log and the activity timeline record the stored values, whatever a hook left. To change the answer after all the other hooks, give the hook a high `priority`, such as `1000`: a lower number runs first, and the default is `100`.
+  - When a body ends after the hook's own `timeoutMs`, its change to `ctx.input` or `ctx.result` is not used. A body that throws changes neither. Under `onError: 'log'` the operation goes on with the input, and answers with the result, as it was before that hook.
+  - A key that holds `undefined`, and an object the result holds in two places (one related record under two rows), are visible to the body as they are to a handler.
+  - The change of an `async: true` hook is not used, because the caller does not wait for it. `os validate`, `os build` and `os lint` warn about one with the new rule `hook-async-result-write`, and the runtime logs one warning per hook when a run did change the result.
+  - On a `before*` event a change to `ctx.result` is still not used: the operation sets its own result.
+  
+  New exports: `HOOK_ASYNC_RESULT_WRITE` (`@objectstack/lint`), and three optional members on the script-runner types of `@objectstack/runtime`: `ScriptRunOptions.resultChange`, `ScriptResult.resultChange` and `ScriptResult.resultChanged`. The operation-message catalog of `@objectstack/spec` has four new keys an app can translate: `record_saved_unanswered`, `record_saved_unanswered_opaque`, `record_deleted_unanswered` and `record_deleted_unanswered_opaque`.
+- 548a8d0: fix(lint): the CSS properties that say where a printed sheet may end are no longer reported as a typo
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `breakInside`, `breakBefore`, `breakAfter`, `orphans` and `widows` inside `responsiveStyles` were reported as `style-unknown-css-property`, although the console applies them. A page with `print` that keeps one block on one sheet with `responsiveStyles: { large: { breakInside: 'avoid' } }` therefore failed `os lint --strict`. The rule now knows the five properties; a misspelt one is still reported.
+- c17103c: fix(lint): `os validate` reports a wrong action name that a `row-table` row action runs on a platform object
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A `row-table` row action of `type: 'object_action'` names an object and one of its actions. When the stack does not define that object, `os validate`, `os build` and `os lint` said nothing, so a wrong name on `sys_invitation` passed and no row offered the entry.
+  
+  - **A platform object** (`sys_invitation`, `sys_member`, `sys_user` and the rest): the name is judged against the actions the platform declares on the object and those the stack binds to it with `objectName`. A miss is an `action-name-undefined` **warning** with the nearest name, not an error, because another installed package may bind an action to the object. `os validate --strict` and `os lint --strict` fail on it, as on every warning.
+  - **Any other object the stack does not define**, one the cloud runtime provides included: one information line says the action name was not checked. It fails no run, `--strict` included.
+  - **Unchanged:** a miss on an object the stack defines is still an error, and saving a page over the metadata API answers what it did.
+  
+  The exported `ReferenceIntegritySeverity` gains `'info'`, so `ReferenceIntegrityFinding` and its aliases `NavTargetRefFinding` and `NavObjectServabilityFinding` can carry it; the two navigation rules never report it. `validateRowTableActionRefs` can report it as well: its result is no longer `ActionNameRefFinding[]`, and code that names the type can use `ReferenceIntegrityFinding`, which has the same members.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [31b4f79]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [76ea6ac]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [1645420]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [e616fe4]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [7501e72]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [c356c04]
+- Updated dependencies [a186d68]
+- Updated dependencies [9b3088c]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [a03b7e8]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [0dcfc43]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [87a283c]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [648304f]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [e3af294]
+- Updated dependencies [110d6b7]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [7d3594d]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [6c463cc]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [1b80e58]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [2481f9e]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [5810116]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [b689ef7]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [23b7133]
+- Updated dependencies [f413c43]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [2f93895]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [13d304a]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [9f96835]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [e7c29eb]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [ee0802f]
+  - @objectstack/spec@19.1.0
+  - @objectstack/metadata-core@19.1.0
+  - @objectstack/formula@19.1.0
+  - @objectstack/sdui-parser@19.1.0
+
 ## 19.0.0
 
 ### Major Changes

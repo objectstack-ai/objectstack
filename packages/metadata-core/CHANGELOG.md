@@ -1,5 +1,1000 @@
 # @objectstack/metadata-core
 
+## 19.1.0
+
+### Minor Changes
+
+- e4763ed: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  The deployment's one organization customization package (ADR-0146 D3) can now be created, and is held as the ADR says.
+  
+  - **Its ensure door.** `POST /api/v1/packages/ensure-organization-customization` creates the package on the first ask (`201`, `created: true`) and answers it unchanged after (`200`): id `com.objectstack.organization-customization`, namespace `org_customization` (declared, never derived), name "Organization customization", a writable, authored package in the registry and in `sys_packages`. The door reads no body and no query. It is gated like the install door: `manage_metadata`, and under a wall the platform operator alone. A package already installed under the id with another namespace is refused `409` and never adopted. The namespace held by another package is refused `422 NAMESPACE_CONFLICT`. The protocol verb is `ensureOrganizationCustomizationPackage` (`@objectstack/metadata-protocol`), and the SDK method is `client.packages.ensureOrganizationCustomization()`.
+  - **Five refused acts.** The package is never disabled, never uninstalled or deleted, never the source of a duplicate, its manifest is never edited over the API, and it is never installed disabled. Each door refuses the act `409 RESOURCE_CONFLICT` before anything is written. The protocol's uninstall guards and the install primitive refuse it too, and a durable disable record for it is not replayed at boot.
+  - **A third served verdict.** Package rows (`GET /packages`, `GET /packages/:id`) now carry `uninstallable` beside `writable` and `disableable`. It is the uninstall door's own verdict: `true` for a writable package, and `false` for a read-only one and for the organization customization package, which is writable. Offer Delete from `uninstallable`, never from `writable`. `disableable` is now `false` for that package.
+  - **Which doors admit its id.** `POST /api/v1/packages`, the ensure door and the `sys_packages` boot hydration admit the id under `com.objectstack.` only with the namespace `org_customization`. `POST /api/v1/packages` also takes only the manifest the ensure door writes, unchanged: any other name, version, type, dependency or key is refused `400`, and an install over an installed package under the id (`overwrite: true`) is refused `409` as a manifest edit. The marketplace's local install admits it too, writing an export of the package into the deployment's own (see the type-gate changeset). The publish doors, `os doctor`, a duplicate's target and the unmanaged import still refuse it, and their refusal names the ensure door. `@objectstack/metadata-core` exports the predicates (`isOrganizationCustomizationManifest`, `isInstalledOrganizationCustomizationPackage`) and the refusal sentences. The reserved-marker predicate takes `admitOrganizationCustomization`.
+  
+  "The package" always means the id AND the namespace. A package installed by hand under the id with any other namespace keeps every act it had.
+- e3095d5: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  The organization customization package (ADR-0146 D3) is offered only for the types it takes, and every door that writes into it now asks the same type gate.
+  
+  - **Refused creates name it only for a position or a permission set.** A create naming no package is refused `422 WRITABLE_PACKAGE_REQUIRED` with the writable packages it may name (`writablePackages`). The organization customization package is in that list only when the item's type is one it takes, and there it is named first. The MCP `save_metadata_draft` refusal for a missing `package` follows the same rule: it names the organization customization package only for a type it takes, and first. The two answers differ in which other packages they list, in what order and in how many they name.
+  - **Move-in asks the type gate.** `POST /api/v1/packages/:id/move-in` into the package refuses an item of another type, `422 WRITABLE_PACKAGE_REQUIRED`, in the same judged answer as its other refusals, and moves nothing.
+  - **Rollback and revert ask it too.** Rolling an item back, or reverting a commit, into the package refuses an item of another type with the same code: "Cannot roll back {type} '{name}' into package … Nothing was restored." Such an item can still be deleted. `organizationCustomizationTypeRefusalMessage` takes the verb `'rollback'`.
+  - **`admittedTypes` is typed.** The package row's optional `admittedTypes` is an array of metadata type names (`MetadataTypeSchema`), no longer any string.
+  - **One verdict for every removal door.** The `uninstallable` docblock now says the duplicate-source and manifest-edit doors answer the same verdict as the uninstall door; a test pins all three.
+- d1e10d1: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  The organization customization package (ADR-0146 D3) now takes only what it is for, and moves between environments through the doors every package uses.
+  
+  - **Its type gate.** The package takes positions and permission sets only. A save into it of any other type, as a draft or published, is refused `422 WRITABLE_PACKAGE_REQUIRED` with a sentence naming the type, the item and the two types it takes. So is the publish of such a draft, and a save that names no package but would extend another type's rows already bound to it. Studio, Setup, the CLI, MCP, the in-app AI and move-in all reach this one gate in the save door. Items of another type already in the package can still be deleted.
+  - **The types it takes are served.** Package rows (`GET /packages`, `GET /packages/:id`) carry an optional `admittedTypes` on a package that restricts its types: `['position', 'permission']` on the organization customization package, absent on every other row. A create offers a package for a type only where it admits it.
+  - **Its export installs.** `POST /api/v1/marketplace/install-local` (and `os package install`) now admits the package's export and writes its permission sets and positions, through the save door, into the target deployment's own organization customization package, created by its ensure door when absent. It is never registered as code. An item the target package holds that the body does not carry is kept, and a body carrying any other type is refused whole (`422`) before anything is written. Every item is asked of the save door before the first is written: if any is refused, one `422 INVALID_METADATA` lists each refused item with the save's own code (`details.refused`) and no item is written, and a write that fails after that check answers failure with the save's own code. The package is kept, never deleted. An unmanaged copy, a dry run and a multi-package artifact carrying the package are refused. The manifest judge accepts the export's own shape (no `type`, no `scope`), and refuses any other name, version, dependency or describing key. `os package install` prints the package its items went into.
+  - **The install primitive holds the manifest too.** `installPackage` refuses an admitted install over the installed package (`409`, a manifest edit) and any manifest but the one the ensure door writes (`400`), as `POST /api/v1/packages` already did. `@objectstack/metadata-core` exports `ORGANIZATION_CUSTOMIZATION_ENSURED_VERSION` and `organizationCustomizationTypeRefusalMessage`, and `organizationCustomizationManifestRefusal` takes `{ shape: 'export' }`.
+- b2ba440: feat(packages)!: a package author's package can no longer declare a platform namespace, `scope: 'system'` or a `com.objectstack.` id
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered package-platform-reserved-markers-refused -->
+  
+  **BREAKING** accept-set narrowing of the package install and publish doors. Three manifest values mark a package as the platform's own: a namespace `ManifestSchema.namespace` reserves (`base`, `system`, `sys`), `scope: 'system'`, and an id under `com.objectstack.`. The platform's packages load with the runtime and never come through an install or publish door, but those doors accepted an author's package that carried one, and readers then took it for the platform's (the kernel's permission-set holders, actions kept in scope in every app).
+  
+  Each door now refuses such a package, naming every marker it carries, and installs or publishes nothing:
+  
+  - `POST /api/v1/packages` answers `400 INVALID_REQUEST` with the markers in `details.marker` / `details.markers`, judged on the namespace the package ends up holding (a `scope: 'system'` manifest was already refused there by the install manifest's own schema, `400 VALIDATION_ERROR`, before this check). The install primitive under it asks the same predicate, on the namespace the package ends up holding, so every caller of it does too;
+  - `POST /api/v1/packages/:id/duplicate`, for the copy's `targetPackageId` and `targetNamespace`, answers `400 INVALID_REQUEST` naming the marker in its message, before anything is copied;
+  - the unmanaged import, for its `targetPackageId`, is refused by the same install primitive before its base is written;
+  - the local marketplace install, for the package and every package it bundles, answers `400 INVALID_REQUEST` with the markers in `details` (`502` when the marketplace's own snapshot carries the marker);
+  - `POST /api/v1/packages/publish` answers `400 INVALID_REQUEST` with the markers in `details`, before the package service is asked;
+  - `os package publish` and `os plugin publish` print the same message and exit 1, before anything is uploaded.
+  
+  A platform app's paired customization package (`com.objectstack.workbench.custom`) is exempt at the install doors: the ensure door derives its id from the base, and it is how an administrator's customization of that app moves between environments. The exemption is read from the door's registry and holds only when the base is under `com.objectstack.` itself, installed, not authored, and not a kernel package (scope `system` or `cloud`); `com.objectstack.custom` is never exempt, and the publish doors and `os doctor`, which hold no registry, exempt nothing. The pair's namespace and scope are still judged. ADR-0146 D3 also fixes the organization customization package's id, `com.objectstack.organization-customization`; it is refused until its own ensure door (#40333) admits it. A kernel base's pair an earlier version's ensure door created stays installed and served, and the boot does not report it.
+  
+  A package that was installed before this change keeps loading; `os doctor` reports it under `Installed packages` with its markers and the remedy, and the boot logs one warning for each `sys_packages` row that carries a marker. The `os init --template plugin` scaffold now writes `com.example.plugin-<name>` instead of a `com.objectstack.` id, and the REST and client SDK docs use an author's id in their install examples.
+  
+  `@objectstack/metadata-core` exports `platformReservedMarkerRefusal(manifest, { packageId?, action?, installed? })`, the one predicate the doors, doctor and the boot hydration share, and `@objectstack/metadata-protocol` re-exports it; `platformReservedMarkerError(refusal)` and `isPlatformReservedMarkerError(err)` are its thrown carrier, which an HTTP door recognises to answer the markers in `details`. Fix: `namespace: 'sys'` (or `base`, `system`) → a namespace of your own; `scope: 'system'` → `scope: 'project'`; `id: 'com.objectstack.helpdesk'` → an id under your own reverse domain (`com.acme.helpdesk`). Rebuild the package and install or publish it again. `os migrate meta --from 18` lists the entry `package-platform-reserved-markers-refused`.
+- 88ea89f: feat(spec,ui): a field group that places a related list declares its table's columns, its form's columns, its form factor and its totals column
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  **The keys.** A `fieldGroups` entry with `relatedList` takes four new optional keys, each refused at `fieldGroups[i].<key>` on a group without `relatedList`:
+  
+  - `tableColumns`: the columns of the table the group places on the record page, as field names of the child (`['product', 'quantity', 'amount']`). The table draws them; the list's tab keeps the `relatedLists` entry's `columns`. They win over that entry's `columns` and the child relationship field's `relatedListColumns` for the table.
+  - `formColumns`: the columns of the grid the parent's create and edit forms draw for the child, the same strict, name-keyed columns the child relationship field's `inlineColumns` takes. They win over `inlineColumns`.
+  - `inlineEdit`: `'grid'` or `'form'`, how the parent's forms edit the child. It wins over the relationship field's `inlineEdit`; with neither, the grid.
+  - `amountField`: the child column the grid totals, on the parent's forms and on the record page's edit state. It wins over the relationship field's `inlineAmountField`; with neither, no total.
+  
+  A key the group leaves out falls back to the relationship field's key, so nothing changes for metadata that does not write the new keys. The layout `columns` refusal on a placing group now points at `tableColumns`.
+  
+  **Why on the group.** Where a child's table sits, and how it is shown and entered, is the parent's layout. The group is chosen over the `relatedLists` entry because naming a group-placed child in `relatedLists` also gives it a tab, so a table kept deliberately tab-less had no home for its columns. Entry columns and reading columns are two sets because order, quote and invoice lines are entered with other columns than they are read with.
+  
+  **Served schema.** The placing group's `tableColumns`, `formColumns` and `amountField` name fields of the child, so they are judged against what the caller may read on the child, not on the parent: a caller denied a field of the parent is still served a child column of the same name. A caller denied a field of the child is served the table and form columns without that field, without a form column computed from it, and without a column condition that reads it, and is not served an `amountField` naming it; a list left empty is not served at all, and when the caller's access to the child cannot be determined none of the three is served. Where a key is not served, the forms and the record page use the child relationship field's own key, which is served with the same field removed.
+  
+  **Studio.** The object metadata form's field-group repeater offers Table Columns, Form Columns, Inline Edit and Amount Field rows.
+  
+  The relationship-field keys these replace (`inlineColumns`, `inlineEdit`, `inlineAmountField`, and `relatedListColumns` for a placed table) are retired in this same release, so nothing in 19.1 falls back to them: the parse refuses them, and `os migrate meta --from 19.0` moves or deletes each value, as their own entries say.
+- 0d137ee: feat(spec): the organization customization package takes shared views
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A shared view of a platform object, such as Users, Organizations or Teams, can be saved into the organization customization package (`com.objectstack.organization-customization`), published, exported and installed into another environment. Before, a save of any view into it was refused with `422 WRITABLE_PACKAGE_REQUIRED`, and the only place left for such a view was a business app.
+  
+  The package's row now serves `admittedTypes: ['position', 'permission', 'view']`, and a refusal of another type names the three. When a create names no package, this package still comes first for a position or a permission set. For a view it is listed in its ordinary place, because it is a view's home only when the object is the platform's.
+  
+  A view in it follows the rules of a view in any package. A view of an app's object is refused at publish, because the package declares no dependency on the app, and a view never overrides one the platform ships. An install writes permission sets, then positions, then views. `os package install` names no item types in its success line any more.
+  
+  `@objectstack/spec/kernel` and `@objectstack/spec/browser-safe` export `isOrganizationCustomizationNamedFirst(type)`, true for the two types the package is named first for.
+- 960b871: feat(metadata-protocol): an administrator adds fields to Users and Organizations in the organization customization package
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An `object_extension` of `sys_user` or `sys_organization` can be saved into `com.objectstack.organization-customization` (REST, Studio's API, MCP, the in-app AI), published, restored, exported and installed into another environment. Before, the save answered `400 VALIDATION_ERROR` at `extend`.
+  
+  It takes what the paired `.custom` package of an installed app takes: any field type, a required field, validation rules, and new labels of shipped fields in `fieldPatches`. The names of its fields and rules end in `__c`, and a rule never takes the name of a package's rule. Into any other package the two objects are refused as before. This package takes them and nothing else: an extension of any other object, a platform object, an app's or one without a package, answers `400 VALIDATION_ERROR` at `extend`, where the package's type list answered `422 WRITABLE_PACKAGE_REQUIRED`.
+  
+  - The save, publish and restore doors now ask the sign-up judge of an object extension. A setting that would stop every sign-up, such as `required: true` with no default, is refused `400 VALIDATION_ERROR`, as a draft too. One that may stop only some people is saved, and the answer's `advisories` names it (`extension-sign-up-may-stop`).
+  - A formula, a default or a rule in this package is CEL that names each field it reads, as in `record.email`, and no column declared `internal: true`. Anything else, another dialect, a computed member name or the record used as a value, is refused `400 VALIDATION_ERROR` at that place.
+  - A roll-up names no column the platform never returns. One that could not be computed (a field or a filter key the child object does not have, a relationship field that does not refer to one record of the extended object, a function that does not take the field's type, an operator there is none of), or that is `unique` on the field or in an index, is refused too: each write of a child record would fail.
+  - An install of the package's export writes object extensions first, so a permission set or a view in it may name an added field.
+  - The package's row serves `admittedTypes: ['position', 'permission', 'view', 'object_extension']`.
+  
+  Writing a value into such a field follows in the next change; until then the identity write guard refuses it.
+  
+  New in `@objectstack/spec`: `EXTENSIBLE_IDENTITY_OBJECTS` and `isExtensibleIdentityObject` (`/system`), the one list of the sign-in tables that take added fields, and `isCustomerLayerPackage` (`/kernel`), true for a `.custom` pair and for this package. New in `@objectstack/objectql`: `SchemaRegistry.newRowRefusal`, what an insert of a row would be refused for, and `SchemaRegistry.rollUpRefusal`, what a roll-up field would be refused for.
+- 0b23774: feat(metadata)!: the publish door judges a customer agent's skills by the rule its hosted run uses
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up — skills/objectstack-ai/references/agents.md, the `skills` bullet (it says only that a name no skill carries is refused)
+  
+  A customer agent's `skills[]` names skills by name, and the hosted run resolves each name for the agent's package (ADR-0150 D3): the agent's own package (or its customization pair, which for a module is its App's pair, ADR-0146 D3) first, then a skill held by exactly one package its package declares as a dependency, then a built-in skill. Until now the publish door only asked whether a skill of that name existed anywhere, so an agent could publish with a skill its every run then refused. The two now ask one function, `resolveAgentSkillName` in `@objectstack/metadata-core`, and the door refuses at publish what the run would refuse:
+  
+  - a skill only a package outside the agent package's declared dependencies holds;
+  - a name more than one package in reach holds, or a built-in skill beside a package holder in reach;
+  - a skill the agent's own package (or its pair) holds but has switched off (`active: false`). It still holds the name, so no other skill of that name takes its place, and the run fails with "skill switched off";
+  - a name that resolves to a skill of another surface (a customer agent takes `ask`-surface skills only).
+  
+  The door also stops refusing in one case: it now judges the skill a name RESOLVES to, where it used to judge the first catalog row of that name. An agent whose resolved skill is `ask` (for example its own package's) while another holder's same-named `build` skill lists first was refused before and is admitted now, as its run already resolved it.
+  
+  Each refusal is one finding at `agents[i].skills[j]`, naming the skill, the reason and the packages involved. A skill drafted in the same publish counts as the written package's own. An agent bound to no package is judged environment-wide, as its run resolves it: a name exactly one active holder carries is admitted, a name two package holders carry is refused. For such an agent the environment is its home, so an environment skill of the name that is switched off is refused as `inactive`, the same way as a packaged agent's own skill (a decided case, not left to fall through to a package's or the built-in skill). A registry that cannot produce a package (no `getPackage`) answers "could not be checked" for a name held outside the agent's group, never "outside the dependencies". The door reads the platform's own skill rows beside the served skill list, because that list folds a stored built-in skill into the slot of a package that ships the same name, where the run still reads the built-in one.
+  
+  New exports of `@objectstack/metadata-core`: `resolveAgentSkillName`, `resolveAgentSkillNames`, `agentSkillCallerScope`, `agentSkillHoldersFromRows`, `agentSkillPackageOf`, `agentSkillUnresolvedSentence`, `agentSkillUnresolvedHint` and their types. `AgentSkillCatalog` of `@objectstack/lint` gains an optional `packages` (the caller's package and the package registry); without it the check is unchanged.
+  
+  Migration: an agent the door now refuses was already failing every run. Fix the named skill: declare the holding package as a dependency of the agent's package, rename one of two same-named skills, switch the own skill back on, or remove the name from `skills[]`.
+  
+  <!-- adr-0087: registered customer-agent-skill-unresolved-refused -->
+
+### Patch Changes
+
+- f21e44d: fix(metadata-protocol)!: a package's own item of a name another, unrelated package ships is read at its own address
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered stored-row-of-an-unrelated-package-is-its-own-item -->
+  
+  **BREAKING** accept-set narrowing of the read that names no package, for a name an installed package ships while an unrelated package stores an item of the same name. That read (`GET /api/v1/meta/TYPE/NAME`, `/layers`, `/published` and the in-process item and execution reads with no `packageId`) now answers `409 RESOURCE_CONFLICT` (reason `ambiguous-in-environment`), naming both packages in `details.candidates`, where it answered the shipper's item. No switch restores the old behaviour. The fix is to name the package: `GET /api/v1/meta/TYPE/NAME?package=SHIPPER` for the shipped item.
+  
+  Ruling 7666203447 on #34402 (ADR-0150 D2, ADR-0146 D2): outside a package's dependency closure, two packages each keep their item of a name under their own package id. For the 16 sealed package-scoped types a package can store (flow, action, hook, webhook, mapping, connector, app, page, dataset, analytics_cube, book, tool, skill, ai_context, knowledge_source, and `agent` since ADR-0164 D1 opened it to runtime authoring), the managed seal judged a stored row by its name alone. So package `hr`'s own item `X` was declined as an overlay of package `crm`'s shipped `X`: `?package=hr` served nothing, `hr`'s list left it out, and the boot census (`metadata_sealed_overlay_unserved`) told the operator to delete it.
+  
+  FROM → TO, for a row of such a package (it ships none of the name, is no shipper's `.custom` pair, declares a namespace that differs from every shipper's, is not a name the platform requests by its bare spelling, does not depend on a shipper when the type is one a declared override applies to, and its body declares no `overrides`), in both registration orders and after a restart:
+  
+  - `GET /api/v1/meta/TYPE/NAME?package=hr`, `/layers?package=hr` and the execution read at `hr`: `item: null` → the row.
+  - `GET /api/v1/meta/TYPE?package=hr`: not listed → listed. `GET /api/v1/meta/TYPE`: the shipper's item only → both items.
+  - The read naming no package: the shipper's item (or, for a type whose registry slot the row shadows, the row) → `409` naming both.
+  - The boot census: names the row for deletion → silent.
+  
+  Kept as before (the controls): a shipper's own row, its pair's row, a row of a package sharing the shipper's namespace, a row of a package that declares no namespace or that the registry does not list (or beside a shipper that declares none; an item a stack of several packages holds itself is judged in the namespace the stack declares, see the changeset `44079-own-item-beside-a-stacks-item`), a package-less row, a row declaring `overrides`, and a dependent's row of a type a declared override applies to are judged exactly as before by the reads, except a declined `flow` row bound to a package that neither ships the name nor is a shipper's pair: its own address served its body and now serves no item, and the read naming no package now serves the shipper's flow where it refused naming both (see the changeset `41341-declined-flow-row-no-holder`); for action, hook, webhook, connector, analytics_cube, tool, skill, ai_context, knowledge_source and agent, the registry no longer holds the ones they decline that are bound to a package which neither ships the name nor is a shipper's pair; a shipper's own row and its pair's row stay registered (see the changeset `34402-own-package-item-slot`). `permission` was already read per package (#34224).
+  
+  The registry slot is judged the same way: see the changeset `34402-own-package-item-slot`. The save, publish and delete doors, and the item's face, are judged the same way too: see the changeset `34402-own-package-item-seal`.
+  
+  The migration entry `stored-row-of-an-unrelated-package-is-its-own-item` supersedes the first arm of `stored-row-of-a-non-holder-under-two-holders` for such a row: keep it, do not delete it.
+- 31b4f79: fix(metadata-protocol): a package saves, publishes, rolls back and deletes its own flow, page, app and other sealed items beside an unrelated package's same-named item
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A package `hr` that saves its own item `X` of a sealed package-scoped type (a flow, action, hook, webhook, mapping, connector, app, page, dataset, analytics cube, book, tool, skill, agent, context pack or knowledge source) while a package `crm` it has no claim on ships `X` was refused `403 NOT_OVERRIDABLE`, "provided by a managed package and is sealed", as if it edited `crm`'s item. The reads already serve `hr`'s item at its own address (see the changeset `34402-own-package-item-reads`). Now the save, the draft save and the draft's publish land as `hr`'s own `X`, and `crm`'s `X` is unchanged and still sealed. Rolling it back, undoing it when a batch publish is refused, reverting the package commit that created it, deleting it and uninstalling `hr` judge it the same way: a delete removes it and says so, never "reset to artifact default", and an uninstall no longer leaves it behind with `PACKAGE_DELETE_PARTIAL` on a type with no overlay channel (flow, action, hook, webhook, mapping, connector, analytics cube, agent). A `_lock` still binds: `hr`'s own item stored with `no-delete` is refused `ITEM_LOCKED` at its delete, and a lock `crm` ships on its `X` binds `hr`'s `X` too. An item read at `hr`'s address no longer reports itself locked: its `editable` and `deletable` are the verdicts a save and a delete addressed to `hr` get, a permission set's included (its save already landed, #34226).
+  
+  One verdict judges every door: the reads', the registry slot's and now the writes'. A write is `hr`'s own item when `hr` ships none of the name, is no shipper's customization pair, does not meet a shipper under the type's holders-meet rule (a package of the shipper's namespace, a package with no namespace), and, on a type a declared override applies to, does not depend on a shipper (ADR-0146 D2). A stored row whose body declares `overrides` is never an item of its own, so its removal keeps the seal. Every package that ships the name is judged.
+  
+  Kept as before: every write that reaches a shipped item (one naming no package, one addressed to a shipper, to its customization pair, to a package of its namespace, to a package with no namespace or one the registry does not list, or a dependent's write on a type a declared override applies to; where a stack of several packages holds the shipped item itself, the namespace it is judged in is the one the stack declares, see the changeset `44079-own-item-beside-a-stacks-item`), and the code-only types (`job`, `sharing_rule`, `queue`, `assignment_rule`, `picklist`, `api`), which keep refusing such a save `NOT_OVERRIDABLE`.
+  
+  The platform's own agents (`ask`, `build`, and the retired `data_chat` and `metadata_assistant`) keep one holder of their name in the own-item verdict: a package's stored row of one of those names is not a second holder, so a read of the platform agent naming no package serves it instead of refusing as ambiguous. `@objectstack/metadata-core` lists them in the new `PLATFORM_REQUESTED_READ_NAMES_BY_TYPE` (with `isPlatformRequestedReadName`), which only that verdict reads: two namespaces' packages that ship one of those agent names register as before, and a read from a caller package resolves them as before.
+  
+  `@objectstack/objectql`: `SchemaRegistry#packagelessActionsAsideOf(name)` reads the package-less actions of a name kept on other owner keys, which the stored-row heal now asks instead of listing every action. Keep `@objectstack/objectql` and `@objectstack/metadata-protocol` at the same release: beside an older registry without the method, the heal skips the owner-key copies.
+- ba0b78a: docs(spec, metadata-core): the organization customization type gate's docblocks name every door that asks it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The docblocks of the organization customization package's type gate now name every door that asks it. `ORGANIZATION_CUSTOMIZATION_METADATA_TYPES` (`@objectstack/spec/kernel`) and `organizationCustomizationTypeRefusalMessage` (`@objectstack/metadata-core`) named the save, publish, move-in and install doors, or fewer; they now also name an item rollback and a commit revert, which ask it too. Comments only: no behaviour changes.
+- b3f4664: feat(spec): a field declares the field its value is suggested from on a create form (`suggestFrom`)
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A field can now declare `suggestFrom: { field, transform }`: a record create form may suggest this field's value from another field of the same object, through a transform from a closed set. A Setup object's machine `name` declares `suggestFrom: { field: 'label', transform: 'slugify' }`, so typing the display name fills the API name, the way Studio's own create doors already do.
+  
+  - **The transform set is closed** and opens with `slugify` only: Chinese characters romanised as pinyin first, accents dropped, lowercased, every run of other characters one `_`, no leading or trailing `_`, a leading digit prefixed `n_`, at most 64 characters (`Sales Order` → `sales_order`).
+  - **A suggestion, not a rule.** The form stops suggesting once the person edits the field, it never runs when a record is edited, and no server door reads it. An import, an API write or a flow that omits the field gets nothing, and the object's own validations still judge the value saved.
+  - **Refused at parse** (every door: `defineStack`, `os validate`, the metadata save): an unknown transform or key; the key on a field a person does not write (`readonly`, `uiReadonly`, or computed: `formula`, `summary`, `autonumber`, or a field with an `expression`) or on any field type but `text`; a source that is the field itself or no declared field of the same object.
+  - **Field-level security:** a served object schema drops a field's `suggestFrom` when the caller cannot read its source field (`@objectstack/metadata-core`). `@objectstack/driver-sql` classifies the key as presentation: no column changes.
+  
+  No create form reads the key yet; the console half ships in a follow-up. Until then the declaration is checked and stored, and suggests nothing. Nothing to do for existing metadata.
+- 0d1ff1d: feat(spec)!: a relationship field's `inlineEdit`, `inlineColumns` and `inlineAmountField` retire; the parent's placing field group carries them as `inlineEdit`, `formColumns` and `amountField`
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: #42177
+  
+  <!-- adr-0087: registered field-inline-grid-keys-to-placing-group, field-inline-grid-keys-to-placing-group-retired -->
+  
+  **BREAKING** FROM `field.inlineEdit` / `field.inlineColumns` / `field.inlineAmountField` on a `lookup` or `master_detail` field TO `fieldGroups[].inlineEdit` / `fieldGroups[].formColumns` / `fieldGroups[].amountField` on the parent's field group that places the child (`relatedList`). How the parent's form edits a child is the parent's layout, not the relationship's (ruling 7732150933 on #41407), and since 19.0 a child reaches the parent's form only through such a group, so the three keys move there. Each value moves unchanged. No switch restores the field keys.
+  
+  - **Refused.** The three field keys are `retiredKey()` tombstones: authoring one fails `tsc` and the parse, with a prescription naming the group key, at `os validate`, `os build` and `os lint`. They were removed in `@objectstack/spec` 19.1.0.
+  - **Conversion** (protocol 19, `field-inline-grid-keys-to-placing-group`, applied after `master-detail-amount-field-defaulted` so that entry still reads a child's `inlineAmountField`; `os migrate meta --from 19.0`, stored rows and built artifacts): on a relationship whose parent is in the stack, each value moves onto the group the served parent draws for the child (a `.custom` extension's `fieldGroups`, else the parent's own, else an extension's `place[].group`). Where that group already declares the key, the field's value is deleted and the group's stands. Where no group places the child, the form never inlined it, so the key is deleted with a notice that names the group to add. Where the parent is not in the stack, a source keeps the key and reports a TODO; a built artifact deletes it with a notice naming the group key to write. On a field that is not a relationship, the keys are deleted.
+  - **Stored rows** (`applyConversionsToStoredItems`, new in `@objectstack/spec`): the doors that read every stored object row together convert them as one batch, so a stored child row's values land on its stored parent row's placing group (same environment, same state, any package). The boot hydration (`@objectstack/metadata-protocol` `loadMetaFromDb`) and the metadata service's plural read (`@objectstack/metadata` `DatabaseLoader`) serve the moved values without writing; `os migrate meta --stored --apply` re-saves both rows. A one-row read (a single item's read, a Studio edit) still deletes the child's keys with a notice, so run the stored pass before editing such a child in Studio. Where the parent has no placing group, or is not a stored row, the keys are deleted with a notice. Where a bare `relatedList: '<child>'` names two relationships of the child, the first one's values move and the second one's notice names both.
+  - **Readers.** `attachInlineSubforms` (app shell), `deriveDetail` / `MasterDetailForm` / `RecordBodyTableEditor` (plugin-form), `defineStack`'s identity-only column check and the lint's field-consumer, option-label and form-factor rules read the placing group only. A stored field value is no longer read beside a group. `MasterDetailForm` reads the parent's field groups off the schema its header form already loads.
+  - **Studio.** The field form no longer offers the three keys; the object form's field-group repeater offers `formColumns`, `inlineEdit` and `amountField`, and their help no longer names a relationship-field fallback (all 11 locales).
+  - **Lint.** `columns` on a field names the placing group's `formColumns` in its hint. A placing group's `formColumns` and `amountField` are judged and credited against the child.
+  - **Tests and comments only.** `@object-ui/types` retypes the grid field's `columns` to the spec's `InlineGridColumn`; `@object-ui/fields`, `@objectstack/metadata-core` and `@objectstack/platform-objects` change comments, translations and tests; `@objectstack/cli` and `@objectstack/scenarios` change tests and the lint corpus only. The FLS classification and the SQL driver's column map keep the three keys, because a stored body may still carry them until it is converted.
+  
+  Fix: move each value onto the parent's field group whose `relatedList` names the child:
+  
+  ```ts
+  // FROM — on the child object
+  fields: { invoice: { type: 'master_detail', reference: 'invoice', inlineEdit: 'grid', inlineColumns: [{ name: 'product' }, { name: 'quantity' }], inlineAmountField: 'amount' } }
+  // TO — on the parent object
+  fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line', inlineEdit: 'grid', formColumns: [{ name: 'product' }, { name: 'quantity' }], amountField: 'amount' }]
+  ```
+  
+  `os migrate meta --from 19.0` lists the entry `field-inline-grid-keys-to-placing-group`.
+- 171530a: feat(spec)!: a relationship field's `relatedListColumns` retires; a related list's columns are the parent's `relatedLists` entry `columns`, the placing field group's `tableColumns`, or the bringing package's `place` entry
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #41416
+  
+  <!-- adr-0087: registered field-related-list-columns-to-parent, field-related-list-columns-retired -->
+  
+  **BREAKING** FROM `field.relatedListColumns` on a `lookup` or `master_detail` field TO the parent's layout: the `columns` of the parent's `relatedLists` entry `{ list, columns }` (the list's tab, and the body table a field group places), the `tableColumns` of the parent's field group that places the child (a table with no tab), or, when the parent is in another package, `place: [{ list, columns }]` on the child package's `objectExtensions` entry for the parent. Which columns a child's list shows on the parent's page is the parent's layout, not the relationship's (ruling on #41407). The field names are unchanged. No switch restores the field key.
+  
+  - **Refused.** `relatedListColumns` is a `retiredKey()` tombstone: authoring it fails `tsc` and the parse, with a prescription naming the three parent keys, at `os validate`, `os build` and `os lint`. It was removed in `@objectstack/spec` 19.1.0.
+  - **Conversion** (protocol 19, `field-related-list-columns-to-parent`; `os migrate meta --from 19.0` and built artifacts):
+    - Columns equal to the child's `highlightFields`, led by its name field (the columns the list derives anyway), are deleted: the list draws the same columns without them.
+    - Parent in the same package: the columns go on the parent's entry for the list (`list` is the child, or `<child>.<field>` when the child has several relationships to the parent). Where the parent declares no `relatedLists`, or declares `'*'`, the entries are written in front of `'*'` in the default order, with the lists around them named bare, so none of the lists the package carries moves. Other packages' tabs can still move, and the notice names how: a list placement another package writes on the parent with no anchor stands right before `'*'`, so it now comes after the lists named there; a parent that declared no `relatedLists` now declares them, so the list placements other packages write on it start to apply; and a list of another package's child that this package does not carry stays at `'*'`, after the lists named ahead of it, even where that package registers first. A bare entry becomes `{ list, columns }`; an entry that already has `columns` keeps them. A bare entry that names several lists of one child, one of which carries columns, is split into one `<child>.<field>` entry per list, in field order, at its position, so each list keeps its own columns. Where the stack's own extension of a child it defines redeclares one of its relationship fields, the extension's definition is the one served, at the place the child declares the field: its columns move, the list keeps that place among the child's lists, and the columns on the replaced definition, which never showed, are deleted with a notice.
+    - Where the parent lists other entries but no `'*'` and not this list: a table a field group of the parent places takes the columns as that group's `tableColumns` (unless it declares its own), since naming it would add a tab; a list another package brings gets an entry where the record page draws it, after the named tabs and before a trailing approvals / activity-stream run, with the other such lists ahead of it named bare; any other list is not drawn, so its columns are deleted with a notice.
+    - Parent in another package: the columns go on the child package's `objectExtensions` entry for the parent as `place: [{ list, columns }]` (on the extension that already places the list, else the first one, created when missing; a new placement has no anchor, so it stands at the end of the parent's named tabs, ahead of other packages' lists no entry names; an existing placement's own `columns` stand; a bare placement naming several lists of a child the package defines is split the same way; one naming another package's child, to which the package's extension adds the lookup, is refused at `defineStack` and not applied, so it is left as it is (its own `columns` too, which never apply) and the columns go on a `<child>.<field>` placement of their own, written before it). They apply where the parent declares `relatedLists` and no entry there only covers the list (an entry naming the bare child, for a `<child>.<field>` placement, keeps its own display and leaves the placement's columns unapplied); where it declares none, its tab draws the child's derived columns. The notice says both.
+    - Stored object rows read together convert as one batch, so a stored child row's columns land on the stored parent row by the rules above. A built artifact, or a stored row whose parent is not read beside it, deletes the key with a notice. Until the stored pass has run, the metadata save door refuses a save of a stored child row that still carries the key (`409 RESOURCE_CONFLICT`), as it does for the other keys the pass moves off a child; only two shapes, judged from the child row alone, do not hold the save: columns equal to the derived set, and a relationship that derives no list. Every other one holds it, whether the pass then moves the columns or deletes them because of the parent (a code-defined parent, a parent `relatedLists` that does not draw the list or is not a list, a parent entry or placing group with its own columns, a draft child whose parent has only an active row). A malformed parent `relatedLists` keeps the key in sources with a TODO.
+  - **Readers.** The record page no longer reads the FK key (`deriveRelatedLists`): a list's columns are its parent entry's, else derived. The lint's object-field-refs rule no longer walks the retired position; `related-list-column-unknown` keeps judging the parent entry's columns.
+  - **Studio.** The field form no longer offers the key (all 11 locales). The object form's `relatedLists` entries and field-group repeater carry the columns.
+  - **Platform objects.** `sys_team_member`'s two lookups lose their columns; `sys_team` and `sys_user` declare them on their `relatedLists` entries instead. `sys_user`'s entry is written as the conversion writes it: the lists the user page draws before Teams are named ahead of it and `'*'` closes the list, so no tab of a page that derives the user's lists moves.
+  - **Webhooks.** `sys_webhook`'s Recent deliveries list declares its columns (event, status, response code, attempts, last update) on its `relatedLists` entry, and the delivery's `webhook_id` lookup no longer carries them. The list shows the same columns.
+  - **Served object schema.** A `relatedLists` entry's `columns` are read on the child object the entry names, as a placing field group's `tableColumns` are, so column names a caller can't read stay withheld, as before. Where the caller's access to the child can't be determined, the entry is served without `columns` and its tab shows the child's derived columns.
+  - **Comments and tests only.** `@object-ui/plugin-detail`, `@object-ui/plugin-grid` and `@object-ui/types` change comments. `@objectstack/metadata-core`'s FLS classification and the SQL driver's column map keep the key, because a stored body may still carry it until it is converted.
+  
+  Fix: move the columns onto the parent:
+  
+  ```ts
+  // FROM — on the child object
+  fields: { account: { type: 'lookup', reference: 'account', relatedListColumns: ['name', 'status', 'total'] } }  // invoice
+  // TO — on the parent
+  relatedLists: [{ list: 'invoice', columns: ['name', 'status', 'total'] }, '*']                                  // account
+  ```
+- c356c04: docs(workflow): comments in lint, metadata-protocol and metadata-core name the module that now owns each engine member they cite
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Comments still named `AutomationEngine` members that the engine state split moved off the class. Each now names the module that holds the member: `FlowCatalogModule` (`validateApiTriggerSecret`, `detectCycles`), `ExtensionsModule` (`resolveTriggerBinding`) and `FlowEvaluation` (`celScope`, `seedRunVariables`, `valueEnvelopeRefusals`). `registerFlow` is still an `AutomationEngine` method and its citations stay. Documentation only; no behaviour changes.
+- a03b7e8: fix(rest, runtime): a caller who cannot read a field does not receive its name from an object_extension read
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A caller who cannot read a field does not receive its name from an `object_extension` read, as with the object document (ADR-0106 D1). Each name an extension item carries is judged against the caller's readable fields on the object it belongs to: the extended object for the fields the extension adds or patches, its rules, field groups and field placements; the list's child object for the `columns` of a list placement or a `relatedLists` entry. Where the caller's readable fields on that object cannot be determined, the names are withheld.
+  
+  Every `/meta` read of an `object_extension` applies it, on both transports: the item read (whether or not it is served from the shared item cache), the list, the `/layers` read and the `/published` read. A caller who can read every field is served the item unchanged, and so is a caller exempt from field projection (a metadata author). `applyObjectExtensionMask`, `relateObjectExtensionMaskPosture` and `objectExtensionChildReads` (`@objectstack/metadata-core`) and `projectMetaObjectExtensionForCaller` and `projectMetaObjectExtensionItem` (`@objectstack/rest`) are new exports.
+- 0dcfc43: fix(rest, runtime): an object_extension read follows the read of the object it extends
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An `object_extension` item is served only to a caller the extended object's own read serves (ADR-0106, the object-level read rule). For a caller the object read answers as a name that names no object, every `/meta` read of an extension of that object answers the same way, on both transports: the item read (whether or not it is served from the shared item cache) answers as a name with nothing behind it, the list leaves the extension out, the `/layers` read answers as absent, and the `/published` read answers as a name with nothing published. The decision is the object read's own, so a caller it admits is served the extension as before, shaped by the per-caller field-name rule; a caller exempt from field projection (a metadata author) is served it unchanged; an object read decision that cannot be evaluated is answered as the field-visibility fault, never the item.
+  
+  The validator of a projected `object_extension` read now changes whenever its served body does: list and `relatedLists` columns the projection removes for every projected caller (an entry naming no child, `columns` that is not a list, a column that is not a string) enter the fingerprint folded into the validator, so such a body is never handed the stored validator. `applyObjectExtensionMask` (`@objectstack/metadata-core`) answers `hidden: true` for a hidden posture, and `projectMetaObjectExtensionForCaller` / `projectMetaObjectExtensionItem` (`@objectstack/rest`) answer `withhold` for it. Both are public-surface widenings: `MetaObjectExtensionProjection` (the return type of those two `@objectstack/rest` root exports) gains a `withhold` member, and `ObjectExtensionMaskResult` (`@objectstack/metadata-core` root, via `export *`) gains a required `hidden` field.
+- bb80438: fix(spec,rest,metadata-protocol,service-datasource,service-settings)!: five doors refuse a mistake they answered 200 to
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key or stored row changes; what narrows is what five request doors accept, and each request refused now was answered without doing what it asked, so there is no rewritten form to prescribe -->
+  
+  **BREAKING** accept-set narrowing of five request doors. Each of these requests answered 200 and did something other than what it said. No switch restores the old behaviour.
+  
+  - **`GET` and `POST /api/v1/security/explain`**: a key the request does not have, and an empty `recordId`, answer `400 VALIDATION_FAILED`. They were dropped, so `{ "operations": ["update"] }` was answered about `read`. Fix: send `object`, `operation`, `recordId`, `recordIds`, `userId` only, and leave `recordId` out to ask about the object.
+  - **`PATCH /api/v1/datasources/:name`**: another `name`, `origin` or `external.credentialsRef` than the datasource holds answers `400 DATASOURCE_ADMIN_ERROR` with `details.reason: 'not_editable'`. Nothing was changed before either. Sending back the stored value is still accepted. Fix: leave the key out; to replace a credential, send `secret`.
+  - **Analytics queries and dataset selections**: a `timezone` that is no IANA time zone answers `400 VALIDATION_FAILED`. It was read as UTC. Fix: correct the name, or leave `timezone` out to use the workspace's.
+  - **`PUT /api/settings/:namespace`**: a blank string on a `select`, `radio` or `multiselect` setting answers `400 SETTINGS_VALIDATION` (`invalid_option`) unless the setting offers a blank option. The blank was stored and became the value in effect. Fix: send `null` to clear the setting. A blank already stored is read as before, but a save of the setting its visibility depends on judges it: with a blank `auth.mfa_required` stored, turning email sign-in on is refused until `mfa_required` is cleared.
+  - **`PUT /api/v1/security/permission-sets/:name/adjustment`**: a grant added on an object nothing defines answers `422 INVALID_METADATA`, as an ordinary permission-set save does, on a dry run too. Fix: correct the object's name. A grant the stored adjustment already carries is kept.
+  
+  Also, the `409` for switching a queue, sharing rule or assignment rule that two packages declare no longer says to address it by its package, which that door refuses. It says to rename one of them, or to disable a package that declares it.
+- 395e6f6: fix(metadata-protocol)!: a per-item rollback naming no package is refused beside another package's own item, never written over it; seven more types name the package on rollback, history and diff
+  
+  Clause-②: yes (narrowing) — a rollback naming no package is refused 409 beside another package's item, where it restored a version over it; and, widening, rollback, history and diff accept `?package=` for seven types that answered 400
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered own-item-bare-rollback-refused -->
+  
+  **BREAKING** accept-set narrowing of the per-item rollback door (`POST /api/v1/meta/:type/:name/rollback`, in process `rollbackMetaItem`), and for seven types of the history and diff doors, for a request that names no package only. No switch restores the old behaviour.
+  
+  **Rollback.** Package `crm` ships item X in code, and package `hr` of another namespace holds its own stored item X of the same type. Two packages hold the name, so a rollback naming no package now answers `409 RESOURCE_CONFLICT` naming both packages and writes nothing, as the read, the save, the delete and the publish naming no package already answer. Before, it answered success and wrote an earlier version over `hr`'s current item.
+  
+  **`dashboard`, `report`, `app`, `page`, `hook`, `book` and `analytics_cube`.**
+  
+  - Rollback, history and diff accept `?package=<id>` (in process, `packageId`), where they answered `400 VALIDATION_ERROR`. They address that package's versions, as for a `flow`. The console's history panel names the package an item is opened under.
+  - Named bare, all three answer `409` naming every holder while two rows are stored under the name: two packages', or a package's beside the environment's. Before, history and diff mixed both holders' versions, and a rollback could write one package's body into the other's row.
+  - Named bare, the history of a name only disabled packages hold answers `404 RESOURCE_NOT_FOUND`, as the by-name read does, until the package is enabled.
+  - Each version saved through the `/meta` doors from now on records the package that wrote it. A version saved before records none and is not back-filled: it is restorable while one stored row holds the name, and answers `404 VERSION_NOT_FOUND` while two do.
+  
+  The fix for a caller: name the package whose item is meant, `POST /api/v1/meta/:type/:name/rollback?package=<id>`, and the same on `/history` and `/diff`.
+  
+  Unchanged for a request naming no package: a name one enabled package alone holds is read and rolled back, a locked item answers `403 ITEM_LOCKED`, and the history and the diff of those seven types still answer where one row is stored under a name another package ships in code.
+  
+  `@objectstack/spec` exports `PACKAGE_ADDRESSED_HISTORY_META_TYPES` and `isPackageAddressedHistoryMetaType` (also from `@objectstack/spec/browser-safe`): the types whose history, diff and rollback doors take `?package=`. `PACKAGE_SLOTTED_METADATA_TYPES` and `isPackageSlottedMetaType` keep their values.
+- b85dbe4: fix(spec,metadata-protocol)!: a doc's history, diff and rollback address one package's versions; naming no package is refused where two packages hold the doc
+  
+  Clause-②: yes (narrowing) — a history, diff or rollback of a `doc` naming no package is refused 409 where two packages hold it, and a rollback to a version another package saved is refused 404, where it wrote that package's text; and, widening, the three doors accept `?package=` for a `doc`, which answered 400
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered doc-history-addressed-by-package -->
+  
+  **BREAKING** accept-set narrowing of three doors of a `doc`, for a request that names no package or a version of another package. No switch restores the old behaviour. `doc` joins `PACKAGE_ADDRESSED_HISTORY_META_TYPES` (`@objectstack/spec`), so `isPackageAddressedHistoryMetaType('doc')` answers `true`.
+  
+  Duplicating a package copies its docs under their own names, so two packages each hold a row of one doc. A doc's versions recorded no package: the original's history listed the copy's versions, and a rollback to one of them put the copy's text live in the original.
+  
+  FROM → TO, for a `doc`:
+  
+  - **History** (`GET /api/v1/meta/doc/:name/history`, in process `historyMetaItem`). Naming no package, two rows stored: FROM the versions of every holder, mixed, TO `409 RESOURCE_CONFLICT` naming each holder. `?package=<id>`: FROM `400 VALIDATION_ERROR` TO that package's versions alone.
+  - **Diff** (`GET /api/v1/meta/doc/:name/diff`, `diffMetaItem`). Naming no package, two rows stored: FROM a comparison across holders TO the same `409`. A version another package saved: FROM compared TO `404 VERSION_NOT_FOUND` naming that package. `?package=<id>`: FROM `400` TO that package's versions compared.
+  - **Rollback** (`POST /api/v1/meta/doc/:name/rollback`, `rollbackMetaItem`). Naming no package, two rows stored: FROM success, one package's text written into another's doc, TO the same `409`, nothing written. A version another package saved, its own row deleted since: FROM success, that text live, TO `404 VERSION_NOT_FOUND` naming that package, nothing written. `?package=<id>`: FROM `400` TO that package's version restored.
+  
+  The fix for a caller: name the package whose doc is meant, `POST /api/v1/meta/doc/:name/rollback?package=<id>`, and the same on `/history` and `/diff`. The console's History page names the package a doc is opened under.
+  
+  **Versions saved before this release are not repaired.** They record no package and are not back-filled. While one row holds the name they count as that row's own: the old versions of a copy deleted since stay in the original's history, and a rollback to one still writes the copy's text. While two rows hold the name they are nobody's: no package's history lists them, and a rollback to one answers `404 VERSION_NOT_FOUND`. To bring such a text back, save it naming the package it is for. Each version saved through the `/meta` doors from this release on records its package.
+  
+  Unchanged for a request naming no package: a doc one package alone holds is read, compared and rolled back, its older versions included; its history lists the name's whole log. A rollback beside a doc another package ships in code answers `403 NOT_OVERRIDABLE`.
+- 5d83780: fix(spec,metadata-protocol)!: the history, diff and rollback of a view, form, datasource, seed, translation, position or external catalog address one package's versions; naming no package is refused where two packages hold the item
+  
+  Clause-②: yes (narrowing) — a history, diff or rollback of a `view`, `form`, `datasource`, `seed`, `translation`, `position` or `external_catalog` naming no package is refused 409 where two packages hold it, and a rollback to a version another package saved is refused 404, where it wrote that package's content; and, widening, the three doors accept `?package=` for these types, which answered 400
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered view-history-addressed-by-package -->
+  
+  **BREAKING** accept-set narrowing of three doors of these seven types, for a request that names no package or a version of another package. No switch restores the old behaviour. The seven join `PACKAGE_ADDRESSED_HISTORY_META_TYPES` (`@objectstack/spec`), so `isPackageAddressedHistoryMetaType('view')` answers `true`.
+  
+  Two packages can each store an item of one name of these types. Its versions recorded no package, so one package's history listed the other's versions, and a rollback to one of them put the other's content live.
+  
+  FROM → TO, for each of the seven types. "Two rows" are two packages' rows, or a package's beside one of no package; a `.custom` package's declared override beside what it overrides is one item, under "Unchanged" below.
+  
+  - **History** (`GET /api/v1/meta/:type/:name/history`, in process `historyMetaItem`). Naming no package, two rows stored: FROM the versions of every holder, mixed, TO `409 RESOURCE_CONFLICT` naming each holder. `?package=<id>`: FROM `400 VALIDATION_ERROR` TO that package's versions alone.
+  - **Diff** (`GET /api/v1/meta/:type/:name/diff`, `diffMetaItem`). Naming no package, two rows stored: FROM a comparison across holders TO the same `409`. A version another package saved: FROM compared TO `404 VERSION_NOT_FOUND` naming that package. `?package=<id>`: FROM `400` TO that package's versions compared.
+  - **Rollback** (`POST /api/v1/meta/:type/:name/rollback`, `rollbackMetaItem`). Naming no package, two rows stored: FROM success, one package's content written into another's item, TO the same `409`, nothing written. A version another package saved, its own row deleted since: FROM success, that content live, TO `404 VERSION_NOT_FOUND` naming that package, nothing written. `?package=<id>`: FROM `400` TO that package's version restored.
+  - **Rollback of a deleted item.** FROM a row bound to no package, missing from its package's list, TO a row of the package its version records, whether the request names it or not, while that package is installed, enabled and writable, and otherwise into no package, as before.
+  
+  The fix for a caller: name the package whose item is meant, `POST /api/v1/meta/:type/:name/rollback?package=<id>`, and the same on `/history` and `/diff`. The SDK's `client.meta.rollbackItem` and `client.meta.diffItem` send no package, so for an item two packages hold send the request to the REST door. The console's History page names the package an item is opened under.
+  
+  **Versions saved before this release are not repaired.** They record no package and are not back-filled. While one row holds the name they count as that row's own, so a rollback to one that a since deleted item of another package saved still writes that content. While two rows hold the name they are nobody's: no package's history lists them, and a rollback to one answers `404 VERSION_NOT_FOUND`. A deleted item whose versions record no package still comes back bound to none. To bring such content back, save it naming the package it is for. Each version saved through the `/meta` doors from this release on records its package.
+  
+  The history cleanup's version limit (`maxVersions`) counts per package for these types too, so one package's saves no longer evict another's versions.
+  
+  Unchanged for a request naming no package: an item one package alone holds is read, compared and rolled back, its older versions included; its history lists the name's whole log. So is a `view`, `form` or `translation`, and a `doc`, whose base package's own row, or a row of no package, stands beside the row of the base's `.custom` package that declares an override of it: those rows are one item, the three doors address the `.custom` package's row, its older versions included, and naming that package or the base answers the same. A rollback of a `form`, `datasource`, `seed`, `position` or `external_catalog` beside one another package ships in code answers `403 NOT_OVERRIDABLE`.
+- 73c5566: **A new record names the company it belongs to, and an object can say which related record gives it.** BREAKING for an app that declares its own field named `owning_company_id`.
+  
+  **A new system column.** The platform adds `owning_company_id`, a lookup to business units, to every object whose records have a user owner, beside `owning_business_unit_id`, which is unchanged: nothing writes it, and a field or a value of yours in it stays as it is. An existing database gets the column empty.
+  
+  **What a create stores.** On such an object, a person's, an API caller's and an action's create now writes a business unit of kind Company into `owning_company_id`. The first answer wins: the company the write names; the first lookup in the object's `owningCompany.inheritFrom` that is filled and whose record has a company; for a master-detail detail that declares no list, the company of its master; the nearest company above the owner's primary business unit (the acting person's, where the record has no owner); else empty. The top unit of a group with companies below it is never used. The value is read once, at create: changing the owner, the master or the source document later leaves it. No permission reads it, so nobody's access changes. Records that already exist are not filled, and other system writes store what they send.
+  
+  **New key.** `owningCompany: { inheritFrom: ['sales_order', 'contract'] }` on an object: single-value lookups of that object, asked in order. An object extension adds lookups of its own at a place in the list: `owningCompany: { inheritFrom: [{ field: 'quote', before: 'contract' }] }`. `os explain object` lists it.
+  
+  **Refused.** A create or a system update that names a unit which is not a company, or the top unit of a group, answers `400 VALIDATION_FAILED` on `owning_company_id`. A unit is looked up inside the organization of the write only, so another organization's unit answers as one that does not exist; a write with no organization is asked only about units that have none. An update that sends the value the record already holds is not refused.
+  
+  **BREAKING, FROM → TO, the field.** An app's own field named `owning_company_id`, on an object whose records have a user owner or in an object extension, is refused at `defineStack`, `os build`, `os validate`, on save and at registration.
+  
+  - FROM `fields: { owning_company_id: { type: 'lookup', reference: 'sys_business_unit' } }`
+  - TO `fields: { selling_company: { type: 'lookup', reference: 'sys_business_unit' } }`, with its data copied across
+  
+  One-line fix: rename the field, and once the data is copied empty the old column: `owning_company_id` is the platform's from then on, and the platform does not check values that were stored before. Where the field said which company a record belongs to, delete it and let the platform write it. An object with `ownership: 'business_unit'`, `'org'` or `'none'`, or an external object, may keep its field.
+  
+  **BREAKING, public forms.** A field named `owning_company_id` that such an object keeps is no longer offered on a public form: the anonymous form leaves the name out on every object, as it does `owner_id` and `owning_business_unit_id`. The form does not show the field, a value sent for it is not stored, and the form does not ask for it where it is required. Nothing refuses this at build. One-line fix: rename the field if a visitor has to fill it in.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered owning-company-column-reserved -->
+- 7d3594d: refactor(objectql): the pure ordering of extension placements moves to `@objectstack/metadata-core` so the checks can import it
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  The order in which an extension's groups and lists stand on an object — the rounds-based anchor splice and the placement-order sort — was computed only inside `applyExtensionPlacements` in `@objectstack/objectql` (`registry-extension-placement.ts`). `@objectstack/lint` may not import a runtime, so its translation check could not reproduce which of two groups or lists with the same child table a page takes (ordered by their anchors, e.g. `after: main`, `before: lines`, `before: main`): it drew the extension's heading while the check asked for the owner's.
+  
+  The PURE part of that ordering (no registry, no engine) now lives in `@objectstack/metadata-core`, which both `objectql` and `lint` already depend on. `placeInRounds`, `inPlacementOrder`, `placementAnchorOf` and the `PlacementSlot` / `PlacementJob` types are a new public export of `@objectstack/metadata-core` (`extension-placement-order.ts`), exported by name — a code-API widening, no metadata-author surface moves. The `splice` helper and the note-prose helper are not published: `splice` stays module-internal to `extension-placement-order.ts` (only `placeInRounds` and the package's own unit test call it) and the note prose stays in `objectql`, since no second package needs either. `objectql`'s `applyExtensionPlacements` imports the exported rule and keeps the registry/engine-touching wrapper, so the runtime no longer carries its own copy of the ordering. The structurally-similar helper in the frozen protocol-19.1 conversion (`packages/spec/src/conversions/entries/19/field-inline-grid-keys-to-placing-group.ts`) is deliberately left alone: `@objectstack/spec` sits below `@objectstack/metadata-core` and cannot import it, and a version-frozen conversion must not track the living rule. No behaviour changes: the objectql placement tests pass unchanged, and a new metadata-core unit test pins the moved rule directly.
+- 3da872c: fix(spec): a namespace derived from a long package id ends on a whole word
+  
+  Clause-②: yes
+  Metadata-protocol: semantic
+  
+  - **The default of `manifest.namespace` changes for a long id.** A package that declares no namespace takes one from the last segment of its id (`deriveNamespaceFromPackageId`). A segment over 20 characters was cut at the 20th character, often inside a word, and every object of the app then carried that prefix. The cut now goes back to the end of the last whole word: `com.example.qa1224-ceshi-yingyong` gives `qa1224_ceshi`, not `qa1224_ceshi_yingyon`. A segment of 20 characters or fewer is unchanged.
+  - **The cut at 20 characters stays when the whole words cannot be a package's namespace:** one long word, a first word of one letter, a platform-reserved namespace, or a literal of the address grammar. `com.acme.system-administration` still gives `system_administratio`, not `system`, and still installs.
+  - **Installed packages keep their namespace.** Installing over an installed package with a manifest that declares no namespace used to derive it again. It now keeps the namespace the installed package holds. A declared namespace still wins.
+  - **More long ids meet.** Two long ids that share the leading words that fit in 20 characters now derive the same namespace, and the second install is refused with `422 NAMESPACE_CONFLICT`. Declare `manifest.namespace` on one of them.
+  - **Duplicating a package under the suggested id, `ID-copy`, is refused in more cases.** When the package's namespace has 16 to 19 characters, `copy` no longer fits, so the copy derives the package's own namespace and is refused with `422 NAMESPACE_CONFLICT`, as one of 20 characters always was. Give the copy a shorter id, or send `targetNamespace`.
+  - **`@objectstack/spec/kernel` exports `PLATFORM_RESERVED_NAMESPACES`** (`base`, `system`, `sys`), moved from `@objectstack/metadata-core`, which still exports it.
+- e3edde2: feat(spec): an address field can name the parts that must be filled in
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up #45435
+  
+  An `address` field takes `requiredParts`, a list of the parts that must be filled in: any of `street`, `city`, `state`, `postalCode` and `country`.
+  
+  ```ts
+  ship_to: Field.address({ label: 'Ship to', required: true, requiredParts: ['street', 'city'] })
+  ```
+  
+  - An address with nothing filled in is still accepted, unless the field is `required`. Once any part is filled in, every listed part must be.
+  - A create, an import row, a public form submission, and an update that sends the address, are refused when a listed part is missing or blank: `400 VALIDATION_FAILED`, field code `required`, `constraint.missingParts`, and a message that names the part ("Ship to must include City") in English, Chinese, Japanese or Spanish.
+  - An update that leaves the address out is not checked, so a record stored before the setting was added stays editable.
+  - The record form puts a star on the listed inputs (on an optional address, once any part is filled in) and writes the error under the one left blank. Studio's field panel has a checkbox for each part. The import template says which columns a row must fill.
+  - `requiredParts` on any other field type, an empty list, and a part listed twice are refused. So are `countryCode` and `formatted`, which the address form has no input for.
+  
+  An address field that does not use the setting behaves as before.
+  
+  `@objectstack/core` and `@object-ui/core` export `missingRequiredParts`, the rule behind it.
+- 0b23774: feat(studio): the agent form's Skills row offers only the skills the agent's runs can use
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Skills row of Studio's AI agent form was a free tag box. It is now a picker (`widget: 'ref-multi:skill'`) that offers the skills resolving for the agent's package by the same rule the publish door and the hosted run use (`resolveAgentSkillName`): the agent's own package, a skill held by exactly one declared dependency, or a built-in skill. Each offer says where it comes from ("From Acme Base", "Built-in skill"). A name already stored that does not resolve stays listed, with its label, and is flagged in plain words: switched off, not available to this app, several skills share this name, not for agents, not found. Under the list, each flagged skill gets one line saying what to do about it (switch it back on, add the app that ships it as a dependency, keep one of the same-named skills, pick another skill). With no skill list (or a failed read) the row still takes typed names, which the publish door judges. The row's help text now describes the picker in every shipped locale. English and Chinese text.
+  
+  The picker loads the rule from `@objectstack/metadata-core` lazily. That import now also links in a browser dev server: the package's `node:module` import is a namespace import, so the empty stand-in a dev server serves for it no longer fails the module at link time.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [7501e72]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [9b3088c]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [87a283c]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [648304f]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [e3af294]
+- Updated dependencies [110d6b7]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [6c463cc]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [1b80e58]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [2481f9e]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [5810116]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [b689ef7]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [23b7133]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [13d304a]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [9f96835]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [ee0802f]
+  - @objectstack/spec@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

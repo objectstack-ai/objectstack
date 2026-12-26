@@ -1,5 +1,1107 @@
 # @objectstack/driver-turso
 
+## 19.1.0
+
+### Minor Changes
+
+- 21b4e54: feat(objectql)!: a list sorted by a select or radio field follows the order its options are declared in
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: follow-up #44474
+  
+  <!-- adr-0087: registered option-field-sorts-in-declared-order -->
+  
+  **Behaviour change for every sort by a single-choice field.** `orderBy` on a `select` or `radio` field used to compare the stored codes, so a priority sorted high, low, normal. It now follows the declared options, the field's own or its shared picklist's: `asc` is the order of the dropdown and `desc` its reverse. A code the options no longer list comes after every listed one, and an empty value after those, in both directions and on every built-in driver.
+  
+  It holds for every caller of `find` and `findOne`: list views, the Data API, MCP, flows and hooks, and the order that picks each group's row in a latest-per read. On a datasource served by a plugin driver with `schemaMode: 'external'`, the engine orders the rows itself. With `schemaMode: 'managed'` it does not, and a plugin driver that does not know the declared order keeps the order of the stored codes.
+  
+  Unchanged: `$gt`, `$lt` and `$between`, which compare the stored code; a sort by a multi-value choice field; a dashboard's `sortBy`; and the order of an aggregation.
+  
+  **BREAKING**, one sort is refused: on a plugin OData datasource whose `schemaMode` is `managed` (the default when the key is left out), a sort by an option field answers `400 INVALID_SORT`, because the service can only sort by the stored code. The documented setup, `schemaMode: 'external'`, refuses nothing.
+  
+  ## Migration
+  
+  - A list in the wrong order: reorder the field's options. The options' order is the sort order.
+  - A client that pages such a sort by `where: { priority: { $gt: last.priority } }`: page by `limit` and `offset` instead.
+  - An OData datasource that answers `INVALID_SORT`: FROM `schemaMode: 'managed'` TO `schemaMode: 'external'`.
+  - A database index on the field no longer serves the sort. On a large object, combine the sort with a filter.
+- e28c864: feat: a document and its lines are saved whole or not at all on a remote Turso database
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  `new TursoDriver({ url, authToken, shortTransactions: true })` lets the engine open a short write transaction for three kinds of save on a remote database: `POST /batch`, `POST /data/:object/batch` with `options.atomic`, and `ctx.api.transaction()` in an action, a hook or a job. The option is off by default, and with it off nothing changes.
+  
+  Everything else keeps its answer on such a database: `engine.transaction()` still runs without a transaction or refuses, and `updateMany` and `deleteMany` with `options.atomic` still answer 501.
+  
+  - `DriverCapabilities.shortTransactions`, `IDataDriver.beginShortTransaction?()` and `driverSupportsShortTransactions()` are how a driver offers it. A driver that offers nothing is unaffected.
+  - A save that did not get its turn, took more than 5 seconds or lost its transaction answers 409 with `ERR_TRANSACTION_BUSY`, `ERR_TRANSACTION_TIME_LIMIT` or `ERR_TRANSACTION_ENDED`. Nothing was stored, and it can be sent again.
+  - When the answer to `COMMIT` is lost, the save answers 500 with `ERR_TRANSACTION_OUTCOME_UNKNOWN`: it may be stored.
+  - `RemoteUnitError` of `@objectstack/driver-turso` carries these four codes instead of `SERVICE_UNAVAILABLE`, `LOCK_CONFLICT` and `TIMEOUT`.
+  - The `@objectstack/core` exports `saveUnitOf`, `isForOneSave`, `engineCanSaveWhole` and `isSaveUnitOver` are for the platform's own batch doors. A plugin keeps calling `engine.transaction()`, which never opens a short transaction.
+
+### Patch Changes
+
+- bf2ce07: fix(driver-turso): a remote Turso connection no longer declares a row lock it cannot take
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `TursoDriver` inherited `supports.lockRows: true` from the SQL driver in every mode. Its remote mode has no transactions and its `find()` receives no driver options, so a `lockRows` request sent straight to the driver came back with unlocked rows. Remote mode now declares `lockRows: false`. Local and embedded-replica modes keep `true`.
+  
+  Through the engine, a read on a remote Turso object that asks for `lockRows` was already refused, because no transaction can reach that driver. The refusal now names the driver instead. FROM: `428 PRECONDITION_REQUIRED` (no transaction). TO: `501 NOT_IMPLEMENTED` (the driver cannot lock). Nothing that was served is refused, and a predicate delete behaves as before.
+  
+  `@objectstack/service-messaging`: comments only. They no longer say the hook that keeps an unset notification digest empty can be removed; it is still needed on a self-hosted database that carries the old column default.
+- c36375a: feat(driver-sql): `os migrate plan` lists MySQL and MariaDB tables that still compare text loosely, with the statement that converts each
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `@objectstack/driver-sql` publishes two additions, and an author writes nothing new: the barrel now exports `detectTextCollationDriftEntries`, so the CLI reads `sys_packages` through the same reader the driver uses for object tables, and the exported `DriftOp` union gains the report-only member `convert_text_collation`.
+  
+  On MySQL and MariaDB, tables created before exact text comparison shipped keep a collation that ignores case, accents and trailing spaces, while tables created since compare text exactly. `os migrate plan` now lists each such table as a `convert_text_collation` change, together with the one `ALTER TABLE` statement that converts it. That covers the object tables and the package registry's `sys_packages`. An artifact-pinned boot lists the same tables as "schema change not applied" and still starts.
+  
+  ObjectStack never runs that statement: not at boot and not through `os migrate apply`, which reports the change as not applied. To convert a table, take a backup and run the shown statement against the database yourself. The stored values and the indexes stay as they are, and a later plan no longer lists the table. A table with a foreign key on one of its text columns is listed as BLOCKED and names the key: drop the key, convert both tables, then add it back. The steps are in the ObjectQL query syntax page, under "Converting an existing MySQL or MariaDB table".
+  
+  Not changed: PostgreSQL, SQLite and Turso report nothing new. A MySQL-family database that is not `utf8mb4`, or a server that does not have the exact collation, reports nothing either, because tables created there keep the default too. New `sys_packages` tables are still created at the database default.
+- b08b869: fix(service-package): a new `sys_packages` on MySQL and MariaDB compares text exactly, like every table the SQL driver creates
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `@objectstack/driver-sql` publishes one addition, and an author writes nothing new: `SqlDriver` gains the public method `textCollationForNewTables()`, which answers the collation the driver names on a table it creates now (`utf8mb4_0900_bin` on MySQL 8.0.17+, `utf8mb4_nopad_bin` on MariaDB 10.2.2+, on a `utf8mb4` database), and `null` off the MySQL family or where it names none.
+  
+  The package service reads it and creates `sys_packages` with that collation on its key columns and as the table default. Before, a new `sys_packages` took the database default on its payload columns and the PAD SPACE `utf8mb4_bin` on `id` and `version`, so `os migrate plan` listed it as a table to convert right after it was created. Where the driver names no exact collation, the table is created exactly as before. An existing `sys_packages` is not touched: `os migrate plan` still lists it with the statement that converts it, which you run yourself.
+- 4ada480: fix(driver-memory, driver-turso): a read through a `controlled_by_parent` master in the legacy `namespace__name` form returns its rows on the in-memory driver and on Turso's remote face
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A composed `ReadableIds` leaf names its parent object. An object in the legacy `namespace__name` form is stored without the namespace (`crm__account` is stored in `account`), and the engine hands the driver that storage name for every other read of it. The in-memory driver read the parent's rows by the object's name, found none, and a member listing the details of such a master got an empty page with no error. Turso's remote face named the object as the table, so the whole statement failed with `no such table`.
+  
+  Both now address the parent by its storage name, as the SQL driver already does: the in-memory driver reads its rows and judges its scope against its declared fields there, and the remote face builds the subquery on its table, walls it with the read's tenant, and compiles its scope against its declared columns. Objects whose name is their storage name answer exactly as before.
+- feee648: Clause-②: no
+  Metadata-protocol: none
+  
+  The refusal of a key retired on the 18.x line now names the release that last accepted it, `os migrate meta --from 18.0` or `--from 18.2`, instead of `--from 17`. An app already on 18 that started from 17 also replayed the 17 to 18 step it had taken: a flow decision with no `mode`, which takes the first true branch on 18, was written `mode: 'inclusive'`, and then ran every true branch.
+  
+  `--from 18.0` is now named for `addRecord.mode`, `addRecord.formView`, an `addRecord` block without `enabled`, and a turso datasource's `encryptionKey`. `--from 18.2` is now named for the retired `navigation.mode` values and `interfaceConfig.recordAction: 'modal'`, a list view's `options` bag, `view.scope: 'personal'` and `view.list.sharing.type`, the retired form view `type` values with their split, drawer and `pane` keys, `buttons.reset`, the `object-form` split keys, `page.slots.tabs`, `packaging: 'manifest-deps'`, and `variant: 'destructive'` on an action block.
+  
+  An app still on 17.x starts from 17, and each of these refusals now says so. What is accepted and what is refused does not change, and neither does any conversion.
+- 46a5cbc: fix(driver-turso)!: on a remote Turso datasource a key text the database would round no longer reaches the neighbouring row, and integers past 2^53 can be read
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a request that spells an integer key with a fraction, an exponent or more than 64 bits, and the caller sends the digits instead -->
+  
+  **BREAKING** for a caller that writes the integer key of an external table on a remote Turso datasource with a fraction or an exponent.
+  
+  The remote transport compiles its own statements, so the refusal the other SQL databases gained did not cover it. On an external object that declares `id` as text over an integer key, an update or a delete by `"9007199254740993.0"` changed or removed row `9007199254740992` and reported success.
+  
+  - FROM an id with a fraction, an exponent, or more digits than 64 bits hold reaching a row of a remote Turso table whose key column is an integer, TO `400`, with nothing read or written: `INVALID_FILTER` from a filter, and `VALIDATION_FAILED` naming `id` where a row is created or the driver is called by id. The fix is to send the key as its digits.
+  - `"1.0"` and `"1e0"` are refused there too, and a filter on a lookup whose remote column is an integer follows the same rule.
+  - FROM a read that meets an integer past 2^53 failing with a 500, TO the row, with that integer as a string of its digits. One such key failed the whole list, and an update by it wrote the row and then failed. A count, a total, and a `min` or `max` of a number field past 2^53 answer a rounded number instead, as on the other SQL databases.
+  - When the column's type cannot be read from the remote database, a request with such a key text fails with a 500 and runs no statement.
+  - A table whose key is really text is unchanged, and so are the platform's own tables.
+  
+  A host that hands the driver its own `client` gets the refusals. To read integers past 2^53 it must create that client with `intMode: 'bigint'`. A client the driver creates is set up for it, and `getLibsqlClient()` answers such an integer as text where it used to throw. Neither answers a `bigint` through the driver.
+  
+  `@objectstack/driver-sql` exports the rule for a subclass with a transport of its own: `assertExactKeyText`, `assertExactKeys`, `primeKeyColumnTypes`, `integerTextAsRead`, and the types `KeyCatalog`, `KeyColumnHost` and `KeyTextFilterHost`.
+- 69ee0df: fix(driver-turso)!: a Turso datasource keeps the `schemaMode` it is given
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key or accepted metadata value changes: `schemaMode` was always accepted on a datasource, and the driver now does what it says -->
+  
+  **BREAKING** for a host that asks a Turso driver to create, change or drop a table on a datasource declared `external` or `validate-only`.
+  
+  The driver dropped `schemaMode`, so it treated every datasource as one it manages. On a local file with an external table keyed past 2^53, a list answered row `9007199254740993` with the id `9007199254740992`, and a delete by that listed id removed the other row and reported success.
+  
+  - FROM a list over an external table in a local or embedded-replica file rounding an integer past 2^53, TO that integer as a string of its digits. An update or a delete by a listed id reaches the listed row.
+  - FROM `initObjects`, `syncSchema`, `syncSchemasBatch` and `dropTable` changing the database on such a datasource, TO `403 EXTERNAL_SCHEMA_MODE_VIOLATION` with nothing run, in local, replica and remote mode. The fix is to change the table with the remote system's own tools, or to declare the datasource `managed` if ObjectStack owns its tables.
+  - A datasource that declares `managed`, or no `schemaMode`, is unchanged.
+  
+  `TursoDriverConfig` now declares `schemaMode`.
+- 8188bbf: On a remote Turso datasource, an object saved again without its `external` block no longer reads and writes the old external table when creating its own table fails. The three remote schema doors now bind the object to its own table before their DDL, as the local face already did, so a failed sync leaves reads and writes on the object's own name (where the database refuses a write that has no table) instead of putting new records in the external table with no error.
+- 9453dfe: fix(driver-sql): a `rating` field changed to a number type stores decimals
+  
+  Clause-②: yes (widening) — a new `widen_integer_to_numeric` drift op
+  Metadata-protocol: none
+  
+  Changing a published field from `rating` to `number`, `currency`, `percent`, `slider` or `progress` left its database column an integer. On MySQL, 3.5 was then stored as 4 and the save answered success. On PostgreSQL the save was refused, and a report filtered by "greater than 3.5" answered a server error. `os migrate plan` said the schema was in sync.
+  
+  Publishing the change now widens the column on PostgreSQL and MySQL, and keeps every stored value, the NOT NULL and the default. The publish waits at most 5 seconds for the table. If the table is busy for longer, or the database refuses the change, the publish still succeeds and its answer lists the column as not applied. Once it has the table, the database rewrites it and keeps it locked until that is done, about 1 to 2 seconds per million rows.
+  
+  A database that is already in this state is now listed by `os migrate plan` and repaired by `os migrate apply`, or by the next publish of the object, whatever that publish changes. The check reads the column and the field's type as they are now, so an integer column made by hand under one of these types, or under a `summary`, is widened too. For an object that a package provides, `os migrate apply` is the way to widen the column. You choose when to run it, so a large table can be locked at a quiet time. Decimals that MySQL has already rounded cannot be restored.
+- e14e2ff: perf(driver-turso): a row write on a remote Turso database takes half the round trips
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a remote database (`libsql://`, `https://`, `wss://`) each `create`, `update` and `upsert` sent the write, waited, and then sent a second statement to read the stored row back. The two now go out together as one libSQL `write` batch: one round trip for each stored row, and one transaction on the server. `bulkCreate` and `bulkUpdate` write row by row, so they gain the same for every row.
+  
+  The statements are the same ones, so the answer is still the stored row, with its defaults, its generated columns and what a trigger wrote, and a refused write still gives the error it gave before. One answer is now right where it could be wrong: when two callers update the same row at the same moment, each gets the row as its own write left it. Before, the second trip could read what the other caller had just written.
+  
+  If you pass your own `client` to `TursoDriver`, it must serve `batch()` for row writes too. Every `@libsql/client` client does; a hand-written stand-in that only has `execute()` needs it added.
+  
+  Local databases and embedded replicas are not affected.
+- 5c8aa9c: refactor(driver-turso): one place decides which connection a remote statement is sent on
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a remote Turso database every data door of `TursoDriver`, and every statement the driver sends on a door's behalf (key column types, the record-number counter and its collision check), now asks one internal method for its connection. The answer is the same connection as before, so nothing changes for an app: the same statements are sent, and a transaction handle is still refused with `NOT_IMPLEMENTED`. It prepares short transactions on a remote database.
+- 183c84f: feat(driver-turso): short transactions on a remote database
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A remote Turso database can now store one save whole or not at all. `TursoDriver.beginShortTransaction()` opens a short write transaction, its handle goes into `options.transaction` of the row calls, and `commit()` or `rollback()` ends it. `handle.transaction()` runs a part that can be undone by itself.
+  
+  The database has one write lock, so the transaction ends by itself after 5 seconds, and `maxWaitMs` limits how long a caller waits for the lock. A refusal is a `RemoteUnitError`; when the answer to `COMMIT` is lost it says that the outcome is unknown, never that the save was undone.
+  
+  Nothing changes for an app: `beginTransaction()` stays refused in remote mode, `supports.transactionsUnsupported` stays `true`, and no engine or REST call opens a short transaction yet.
+- 9357e4a: perf(driver-turso): on a remote Turso database a batch of rows is inserted in one request
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `bulkCreate()` on the remote connection sent one request per row, so a batch of 100 rows waited for 100 round trips. All its rows now go in one. The rows and their record numbers come back in the order given, as before.
+  
+  - **A document saved with ten lines, with auditing on, now takes 43 requests where it took 63** (57 and 77 for the first save after a start), counted with the check that refuses transactions on this connection lifted in the test. `POST /batch` still answers 501 on a remote Turso database.
+  - **A batch that is refused stores nothing.** A row the driver itself refuses did that already. A row the database refused, such as a duplicate, left the rows before it stored; now none are. A caller that sent the rest again after such a refusal sends the whole batch.
+  - **More than 500 rows, or more than 4 MB of row data, goes as several requests**, because a libSQL server refuses an answer above 10 MB by default. Each request is stored whole or not at all. When a later one is refused, the rows of the ones before it stay. Send at most 500 rows and 4 MB per call where that matters.
+  - **Record numbers** (`autonumber`) are still issued one request each, before the rows are sent. When the counter was behind the table, the counter is set again and the batch is sent again with new numbers.
+- 5793467: feat(drivers): a SQL driver can change a number by an amount, with a bound, in one statement
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none: only a driver's own caller can reach this. The option an app writes comes with the engine's half, and is taught then.
+  
+  `IDataDriver` gains an optional member, `incrementById(object, id, change, options?)`. "Take 3 if there are 3" is one statement: `driver.incrementById('stock', id, { increment: { qty: { by: -3, min: 0 } } })`. The database adds and checks, so 20 buyers of 10 units get 10 sales, where reading the number and writing it back sells more than there is.
+  
+  - `min` and `max` are optional and inclusive. Several fields, and ordinary values in `set`, are written together or not at all. `where` adds a condition on the stored row.
+  - It answers the row it wrote, or `null` when nothing was written: no such row, a bound, an empty field (never read as 0), or the condition.
+  - Decimals come out as decimals: taking 0.1 three times from 0.3 leaves 0 on every database. Whole numbers are exact up to 2^53.
+  
+  `@objectstack/driver-sql` implements it on PostgreSQL, MySQL and SQLite (`@objectstack/driver-sqlite-wasm` inherits it). SQL Server, Oracle and remote Turso answer `NOT_IMPLEMENTED` / 501 and write nothing. So does a 4-byte float column (PostgreSQL `real`, MySQL `FLOAT`), which old tables may still hold: it keeps about 7 digits, so 20000000 less 1 would be stored as 20000000. Convert the column to a decimal type first. A driver that does not have the member is unaffected.
+  
+  New exported types in `@objectstack/spec/contracts`: `DriverIncrement`, `DriverIncrementChange`.
+- 9ed97b4: feat(objectql): one update can change a number by an amount, with a bound ("take 3 if there are 3")
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added — `supports.atomicIncrement` is a new key a driver author can write on `DriverCapabilities`, recorded in `packages/spec/authorable-surface/data.json`.
+  Skills-docs: none: the option is taught in `objectstack-data` once every driver has an answer for it; until then this note and the type's doc comment are the reference.
+  
+  `engine.update` by id takes `increment`, beside `expect`:
+  
+  ```ts
+  await engine.update('stock', { id }, { context, increment: { qty: { by: -3, min: 0 } } });
+  ```
+  
+  Reading the number, subtracting and writing it back sells more than there is when two people buy at once. With `increment` the row is locked, the new number is judged on it, and the database adds the amount and checks the bound.
+  
+  - `min` and `max` are optional and inclusive. Past one, nothing is written and the answer is `409 INCREMENT_OUT_OF_BOUNDS`, a new code, naming the field, the bound and the amount.
+  - Hooks, field rules, validation rules, roll-ups and permissions see the new number as they see any written value. A caller who cannot read or cannot edit the field gets 403.
+  - An empty field is refused, never read as 0. A read-only field is refused, never dropped. A `beforeUpdate` hook may refuse the write but not change the number.
+  - PostgreSQL, MySQL and SQLite only. Other drivers, remote Turso, a field stored in a 4-byte float column, and an object outside the default datasource with no transaction open on its own answer `501 NOT_IMPLEMENTED` and write nothing.
+  - The write runs in a transaction, so the row stays locked until its hooks and roll-ups are done.
+  
+  An update without `increment` runs as before. A driver declares the new capability bit `supports.atomicIncrement`; without it the option is refused. New exported type in `@objectstack/spec/contracts`: `UpdateIncrementOptions`.
+- 8d14ae9: feat(objectql,driver-turso): "take 3 if there are 3" works on a remote Turso database and on a second datasource
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none: the option is taught in `objectstack-data` once every driver has an answer for it; until then this note and the type's doc comment are the reference.
+  
+  `engine.update` with `increment` answered `501 NOT_IMPLEMENTED` on a remote Turso database, and for an object outside the default datasource with no transaction open. It now works in both, with the same bounds and the same `409 INCREMENT_OUT_OF_BOUNDS`.
+  
+  No row lock can be held there, so the write has the database compare the number with the one that was judged, in the statement that changes it.
+  
+  - Nothing is sold twice, with one server process or with several.
+  - A caller whose number another writer moved in between gets `409 CONCURRENT_UPDATE`, with nothing written. Repeating the call helps.
+  - To make that rare, calls with `increment` on the same record in one server process wait for each other first, each at most 10 seconds. Other server processes, and writes without `increment`, are not waited for.
+  - Only the number is guarded. Another field that a validation rule reads can move between the read and the write, as in any update without a lock; name it in `expect` to guard it as well.
+  - A system log object may be written from inside a transaction of another datasource, outside that transaction. With `increment` it answered `428 PRECONDITION_REQUIRED` there, and is now written by the same compare, without waiting for others first.
+  - A `beforeUpdate` hook that writes the same number itself gets that answer too, and its own write stays, because there is no transaction to take it back.
+  
+  `TursoDriver` answers `incrementById()` in remote mode and declares `supports.atomicIncrement` there. Nothing changes on PostgreSQL, MySQL and SQLite as the default datasource, where the row is locked.
+- 3f21ce3: fix(driver-sql): a record number counter that is behind the stored numbers no longer refuses saves made inside a transaction
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An import that keeps its record numbers, or any other write that brings its own, leaves the object's number counter behind the numbers already stored. A save outside a transaction repaired the counter and went through. A save inside one was refused with a 409 that blamed a number nobody had typed, and so was every further try: `POST /batch` (a document with its lines), `engine.transaction`, and a plain insert on an object with an `afterInsert` hook that can abort.
+  
+  Inside a transaction the driver now looks up whether the number it drew is already stored, before the write. If it is, the counter moves to the highest stored number on that same transaction and draws again. This holds for `create`, `bulkCreate`, `upsert` and `issueAutonumbers`, on SQLite, PostgreSQL and MySQL. It costs one more statement per number, only inside a transaction and only where a unique key covers the number.
+  
+  One case is still refused once on MySQL: numbers imported while the caller's transaction is already open are not visible to it. The next save goes through.
+- 295d24c: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  fix(objectql): a delete and a save that names the deleted record no longer pass each other
+  
+  On PostgreSQL and SQLite, a record that was saved at the moment the record it names was deleted could keep a link to nothing: `restrict` let the delete through, `cascade` left the new line behind, and `set_null` left the link. A delete now locks its record before it looks for what refers to it, and a save locks the records its links name in the transaction of its write. The two then end as if one had come after the other: the delete finds the new record, or the save is refused with `reference_not_found`, the answer a link to a missing record always gets.
+  
+  - The lock of a save asks only that the record stays. Any number of saves share it, and an update of that record goes on beside them, unless it changes a value that must be unique.
+  - A save that sends no link locks nothing and opens no transaction. An update that sends an unchanged link back does lock it, because a delete may have cleared that link since the form was read.
+  - An update that locks its own row before it writes (an `increment`, or a stored field calculated from the row) locks the records its links name first, and an update of one record that moves a total of its header inside a transaction locks the header first; a link is checked before the record it names is held, and one that a hook sets on an `increment` is locked after the row. That is the order a delete takes them in, so the two do not wait for each other.
+  - Two records that one multi-value link names, deleted at the same moment: before, both deletes succeeded and the link could keep a deleted record. On PostgreSQL one of the two can now be refused with `LOCK_CONFLICT` (409), and can be sent again.
+  - MySQL, SQL Server, Oracle, MongoDB, the memory driver and remote libSQL behave as before. A delete and a save can also still pass each other for objects outside the default datasource, external objects, rotated tables, a link changed through `updateEach`, a restore from the recycle bin, and system writes other than a flow's.
+  
+  `IDataDriver` gains one optional member, `rowHoldFor(object, hold)`, and `@objectstack/spec/contracts` the type `DriverRowHold` (`keep`, `change`, `remove`). A driver that leaves it out keeps today's behaviour, so an existing driver needs no change.
+- 493297b: feat(driver-sql,driver-turso): the SQL drivers evaluate the unit-grant leaf, and a MySQL count reads the grants once
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **`supports.fixedReadLeaves` lists `UnitSharedRecordIds`** beside `SharedRecordIds` on `driver-sql` and on the drivers built on it: `driver-sqlite-wasm`, and `driver-turso` in local, embedded-replica and remote mode. The engine now passes the leaf to them. Nothing in the platform writes the leaf yet, so no answer changes.
+  - **On MySQL, a read whose condition holds a share-grant leaf states an optimizer hint**, `SET_VAR(max_heap_table_size=…)`, on its own `SELECT`. MySQL priced a list of more than about 40,000 grants as if it went to disk, and looked the grants up again for every record of a count. Measured on MySQL 8.0 with 1,000,000 records and 100,000 grants, a count goes from 8.4 s to 1.2 s; a read of a few records is unchanged. The hint holds for one statement and reserves no memory. Today's sharing scopes gain it too.
+  - **Analytics statements state the same hint**, and `/analytics/sql` prints it. The text is `MYSQL_FIXED_READ_LEAF_PLAN_HINT`, a new export of `@objectstack/core`.
+  
+  No app has to change.
+- f2bc30a: fix(driver-sql,objectql)!: a transaction runs at the isolation level it asks for, and the platform asks for read committed
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted metadata value or stored row changes. What is refused is an argument of a driver method that was ignored before, so there is nothing for a migration to rewrite. -->
+  
+  In a transaction the platform opens, a plain read after a row lock answers current data, on MySQL too. `beginTransaction({ isolationLevel })` was declared and ignored, so every transaction ran at the server's own default, which on MySQL is repeatable read.
+  
+  - Every transaction the platform opens now runs at read committed, whatever the server's or the session's default is. A PostgreSQL server whose default was raised to repeatable read or serializable gets the same. The one exception is the transaction the platform wraps around a single `multi: true` update or delete, which takes its lock first and keeps the server's default.
+  - On MySQL this costs one more round trip for each transaction. PostgreSQL, SQLite and MongoDB pay nothing.
+  - On MySQL a delete of records named by id now reads those records only, through the primary key, so it does not wait for records another save holds.
+  - On MySQL two deletes at the same moment, also of different records, can still end in `409 LOCK_CONFLICT` for one of them, and somewhat more often than before: when each takes more than 500 child records with it, or on MariaDB and on MySQL before 8.0.20 when a delete covers a large part of a table. Nothing of the refused call is stored; send it again.
+  - On every SQL database but remote Turso a `multi: true` delete of more than 500 records on an object with after hooks now deletes the records it locked, in groups of 500 ids. A record that comes to match the condition after that is left alone, where before it was deleted without its hooks. So the count can be lower.
+  
+  **BREAKING** for code that calls a driver's `beginTransaction` with a level:
+  
+  - The level asked for is the level the transaction runs at, or a stricter one where the database has only that (SQLite).
+  - A name that is no level, and a level the database does not have, is refused with `NOT_IMPLEMENTED` (501) before anything is opened. That is `snapshot` on PostgreSQL and MySQL, `serializable` on MongoDB, and everything above read committed on Oracle. Before, the request was ignored.
+  - `IDataDriver.beginTransaction` types the option as `IsolationLevel` instead of `string`. FROM `'read committed'` or `'READ COMMITTED'` TO `'read_committed'`.
+  
+  A driver of your own that reads `isolationLevel` now gets `'read_committed'` from the platform. One that cannot give it should refuse the call, or run at a stricter level.
+- 7e4b0e5: fix(driver-turso): a row created without a usable `id` in an external table on a remote Turso database gets the key its column holds
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A create that sent `id: null` or `id: ''` was stored under no key or under an empty text, and no id opened, changed or deleted the row afterwards. A create that sent no `id` was refused with a datatype mismatch where the key is an `INTEGER PRIMARY KEY`. The remote face now asks the table's column type and answers as the local one does.
+  
+  On an external object of a remote Turso database, for `create`, `bulkCreate` and `upsert`:
+  
+  - FROM `id: null` or `id: ''` being stored as sent, TO the same call without an `id`: the row gets a key. An `upsert` with `id: ''` therefore adds a row, and no longer reaches one stored under an empty text. Where the database makes the key and the conflict key is empty too, it is a plain insert, which never overwrites a stored row.
+  - FROM a row without an `id` being refused on an `INTEGER PRIMARY KEY`, TO the database's own number, read back into the answer.
+  - FROM the platform's text id on a key column declared `uuid`, TO a uuid.
+  - The column type is read once per table and connection, and only for a row that has no key. If that read fails, the call ends with that error (a `500`, or a `504` for a timeout) and nothing is written.
+  
+  The platform's own tables, and an `id` that is sent, are unchanged. `@objectstack/driver-sql` exports `assignInsertKeys` for a driver that sends its own INSERT.
+- 82b545b: fix(import): rows without an id import into an external table whose key the database makes
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An import of new rows into an external table keyed by an identity, a `serial`, an `AUTO_INCREMENT` or SQLite's `INTEGER PRIMARY KEY` failed for every row that brought no id, because the import gave each row a UUID that such a key cannot hold. The rows are now stored without an id, and the results name the ids the database gave. Every other table keeps the ids the import makes.
+  
+  - Such rows are sent one by one, so a large import into such a table takes longer than one into a table with a text or UUID key.
+  - When the database's answer to such a row is lost, the import does not send the row again, because nothing can tell whether it was stored. The row's result is `failed` with the code `IMPORT_ROW_OUTCOME_UNKNOWN`, and its text says to look for the record before importing the row again.
+  - On an object with an auto-number field, a new record whose answer was lost is no longer stored a second time under the next number when one of its values reads like a duplicate error (`duplicate entry`, `unique constraint failed`). This holds for every create, not only for imports.
+  - `IDataDriver.databaseMakesKey?(object, options?)` is how a driver says that the database makes the key. A driver that omits it is unaffected: its rows keep the ids the import makes. `@objectstack/driver-sql` and `@objectstack/driver-turso` answer it.
+- 0ebaa5e: fix(objectql,plugin-security,driver-turso): on Node 22, a kernel that was shut down no longer slows the process it ran in
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  On Node 22 an `AsyncLocalStorage` that was used once is copied onto every new promise of the process until it is switched off. The engine holds four of them, the security plugin one and the Turso driver one, and a shutdown switched off none. So a process that shut kernels down and built them again got slower with each one, on every save and every list, until it was restarted. They are now given back when the kernel shuts down. The Turso driver gives its own back in `disconnect()`, which the kernel calls when the datasource service opened the connection. A host that opened the driver itself, or mounted it with `DriverPlugin`, calls `disconnect()` as before.
+  
+  - **A write still running at shutdown keeps its transaction.** A storage goes only when the last call using it has ended, so such a write is stored whole or undone whole, as before.
+  - `@objectstack/core` has a new export, `ReleasableAsyncLocalStorage`: an `AsyncLocalStorage` with `release()`, for a plugin or driver that holds one in an instance field. Call `release()` in `destroy()` or `disconnect()`.
+  - `ObjectQL` has a new method, `releaseAmbientStores()`. `ObjectQLPlugin` and `ObjectQL#destroy()` call it. A host that builds an engine without the plugin and drops it without `destroy()` calls it itself.
+  
+  Kernels that run side by side in one Node 22 process still slow each other. Node 24 does not have this cost.
+- f5ef024: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  feat(driver-sql): a locked read can leave out the rows another transaction holds instead of waiting for them
+  
+  A driver's `find()` takes a new option, `skipLockedRows`, beside `lockRows`: a row that another transaction holds is left out of the answer, and every row that does come back is locked. A driver declares it with the new capability `supports.skipLockedRows`.
+  
+  `SqlDriver` keeps it on PostgreSQL, on MySQL from 8.0.1 and MariaDB from 10.6, and on SQLite, which has one write lock for the whole file: while another connection is writing, the answer is empty. A request that cannot be kept is refused and never waits: `NOT_IMPLEMENTED` (501) on SQL Server, Oracle, TiDB, older MySQL or MariaDB servers, SQLite through `node-sqlite3` and knex's CockroachDB client; `PRECONDITION_REQUIRED` (428) without `lockRows` or without a transaction. Turso declares it in local mode only; the WebAssembly SQLite driver declares it too, and has no second connection to skip for.
+  
+  The option is for code that calls a driver itself. The engine refuses it on every verb (501), because its own writes would take a skipped row for one that is gone.
+  
+  The line the sharing plugin logs at boot, on how it stores a rule's grant to a business unit, reads the new capability: on a database whose driver declares it, that line no longer names a lock that does not wait among its reasons. The answer is still one grant per person on every database.
+  
+  Nothing changes for a read that does not ask for it.
+- dcbc9a6: feat: a batch can be sent twice under one `Idempotency-Key`, and discovery says where
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  - **A key for a save.** `POST /batch`, and `POST /data/:object/batch` with `options.atomic: true`, read the header `Idempotency-Key` (8 to 128 visible ASCII characters, else 400; a request without a user is answered 400 too, because a key belongs to the user who saves). A repeat stores nothing: it answers the `id` of each record of the first save, in order, with the header `Idempotent-Replayed: true`. This holds where the driver runs a save in a short transaction (`shortTransactions: true`, off by default). Everywhere else the header is not read, as before.
+  - **Discovery.** The new capability `idempotentBatch` is `true` only where that holds. A client may repeat a save by itself only then. `transactionalBatch` is now also `true` where the driver has only short transactions; `updateMany` and `deleteMany` with `options.atomic` still answer 501 there.
+  - **SDK.** `data.batchTransaction(operations, { idempotencyKey })`, on the client and on an environment's client.
+  - **Refusals.** At the two batch doors, `409 ERR_TRANSACTION_BUSY` and `409 ERR_TRANSACTION_ENDED` carry `retryable: true` and `retryAfterSeconds`, and name no operation. There, a batch in a short transaction takes at most 50 operations; more is the existing `400 BATCH_TOO_LARGE`. An operation of `POST /batch` that would be refused with 404, 405 or 501 is answered 422 there, with its own `code`: a page that read discovery earlier would take those three as "no transactions here" and save the records one by one.
+  - **Fixed:** a save that ran into the time limit could be answered with what a check inside made of a refused read, such as "no order record has this id". It is now answered with `ERR_TRANSACTION_TIME_LIMIT`, in `ctx.api.transaction` too.
+  - **Receipts.** A short transaction is refused with 501 while the table `sys_write_receipt` is missing, also when that is found out only at the first save.
+  - **CORS.** The default lists of `@objectstack/plugin-hono-server` allow `Idempotency-Key` and expose `Idempotent-Replayed`, on every server.
+  - The new `@objectstack/core` exports `engineStoresSaveOnce`, `SHORT_SAVE_MAX_OPERATIONS` and `refusedSaveRetryAfter` are for the platform's own batch doors, like `saveUnitOf`.
+- 3306328: fix(driver-sql, driver-turso): a boolean filter on SQLite answers a cell stored as text by the boolean it reads as
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On SQLite (`SqlDriver`, both faces of `TursoDriver`, `SqliteWasmDriver`), every filter on a `Field.boolean` / `Field.toggle` now selects a cell holding the text `'true'`, `'false'`, `'1.0'` or `'0.0'` as the boolean that spelling names: `=`, `$ne`, `$in`, `$nin` and `$not`, on `find` and `count` alike. The row read (`find`, `distinct`, an aggregate group key) presents each of these cells as that same boolean, so a read and a filter always agree.
+  
+  Writes have stored these fields as `1` / `0` for some releases, and the local boot convergence rewrites older text cells. A cell could still hold the text where no convergence ran over it: the Turso remote face has none, and a boot that skips schema sync runs none on either face. Correctness no longer depends on a convergence having run (ADR-0053 D-B3, read for booleans); no stored row is rewritten by this change.
+  
+  A boolean column keeps its plain, indexable comparison once a boot proves it holds no such text: the local convergence proves it as before, and the remote face proves it with a read-only check at schema sync. Until then its filters read each cell as the boolean it spells. A numeric `1` / `0` comparand on a boolean field is bound like `true` / `false`, and selects the same rows as before. Nothing to migrate.
+- d338539: feat: a save on a remote Turso database is told apart from a lost one, and is not stored twice under one key
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  With `shortTransactions: true` (off by default), a save now stores a row of the new platform object `sys_write_receipt` in its own transaction.
+  
+  - When the answer to `COMMIT` is lost, the driver asks that row. The save is answered as stored, and the work that waits for the commit runs, or as 409 `ERR_TRANSACTION_ENDED` with nothing stored. `ERR_TRANSACTION_OUTCOME_UNKNOWN` is left for a database that cannot be asked for 15 seconds.
+  - `IDataDriver.beginShortTransaction?()` takes a `receipt`: one save is stored per `receipt.id`. A second one with the same content throws, as a rule before it runs, with the records of the first (`SaveAlreadyStoredError` in `@objectstack/driver-turso`; the contract's types are `SaveReceipt` and `StoredSaveRecord`); other content is refused with 422 `ERR_IDEMPOTENCY_KEY_REUSED`.
+  - `sys_write_receipt` holds hashes, ids and actions, no field values. It has no API, and rows are deleted after 7 days. Every database gets the table with its next schema sync, empty unless short transactions are on. While they are on and it is missing, the driver does not declare `shortTransactions` and logs an error.
+  - The new `@objectstack/core` exports `receiptOfSave`, `saveReceiptFor` and `storedSaveRecordsOf` are for the platform's own batch doors, like `saveUnitOf`.
+- 83101be: feat(driver-turso): the host is told how long each short transaction waited for the database, held its write lock, and how it ended
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `new TursoDriver({ …, shortTransactions: true, onShortTransaction: (reading) => … })` calls back once per short transaction with `waitedMs`, `heldMs`, `requests` and `outcome`, and no data of the save. Host code sets it; the `config` of a datasource does not take the key.
+- 3c2a8e2: perf(driver-turso): a short transaction does not send the same read twice
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  With `shortTransactions` on, a save on a remote Turso database repeats many reads while it holds the write lock: who owns the parent record, whether an approval is open on it, whether the product exists. The driver now answers a repeated read from what the same transaction has already read. In a measured sales quote with ten lines this took the requests of one save from 364 to 149.
+  
+  What a caller reads does not change. The transaction holds the write lock from its first answer to its end, so only its own writes can change a row, and a write forgets every answer that names its table. In a database with a trigger, a view, a virtual table, a foreign key or an `AUTOINCREMENT` column, every write forgets every answer. A refused statement and an undone part do too. A read that depends on the clock or on a random number is always sent.
+  
+  `onShortTransaction` reports in `requests` what was sent, so a read answered this way is not counted. Transactions of a local file, and databases without `shortTransactions`, are unchanged.
+- 3298f62: perf(driver-turso): a short transaction asks the reads that a write changes again in the request of that write
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  With `shortTransactions` on, a save on a remote Turso database reads its parent record and the lines so far again after every line it writes, because the write changed the answers. Each of these reads was a round trip while the save held the write lock. The driver now sends them along with the write that changes them, so their answers are there when the save asks. In a measured sales quote with ten lines this took the requests of one save from 149 to 63.
+  
+  What a caller reads does not change: every answer comes from the database, after that write. A read that the database refuses there does not refuse the write: the request is undone and sent once more without the reads.
+  
+  How many go along is limited: 24 reads and 400 rows for one request, and a read is left out when its answer was not wanted several times in a row. Nothing goes along in a database with a trigger, a view, a virtual table, a foreign key or an `AUTOINCREMENT` column, where a write still forgets every answer.
+  
+  `onShortTransaction` still counts in `requests` what was sent: a write and the reads behind it count once. Transactions of a local file, and databases without `shortTransactions`, are unchanged.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [f93438b]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [b781b5a]
+- Updated dependencies [3595d65]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [a22d4ee]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e2cda71]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [0a746e1]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [7501e72]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [03104b0]
+- Updated dependencies [55c682d]
+- Updated dependencies [c36375a]
+- Updated dependencies [b08b869]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [5ba042d]
+- Updated dependencies [bd6539f]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [092fcd5]
+- Updated dependencies [8e29d2d]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [d571c42]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [4a9b07e]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [3903b28]
+- Updated dependencies [9b3088c]
+- Updated dependencies [d343cb9]
+- Updated dependencies [6415a0f]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [b535805]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [4354e26]
+- Updated dependencies [9ba1bc0]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [94f9b12]
+- Updated dependencies [45eece5]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [77af6ee]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [5e79c27]
+- Updated dependencies [3e5f0cd]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [e356b87]
+- Updated dependencies [4d758c9]
+- Updated dependencies [cae9d21]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [f727a7c]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [dd19ff0]
+- Updated dependencies [2b3c8a3]
+- Updated dependencies [64d8a89]
+- Updated dependencies [2d64897]
+- Updated dependencies [58eb9f9]
+- Updated dependencies [016bb1a]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [32e0eac]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [c22b8cb]
+- Updated dependencies [1a44249]
+- Updated dependencies [0302694]
+- Updated dependencies [87a283c]
+- Updated dependencies [41a3b70]
+- Updated dependencies [c11aad6]
+- Updated dependencies [5214dbd]
+- Updated dependencies [50296b7]
+- Updated dependencies [70f63bc]
+- Updated dependencies [03e7db2]
+- Updated dependencies [2d64897]
+- Updated dependencies [fc720fa]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [d0d5baf]
+- Updated dependencies [b1824e5]
+- Updated dependencies [463ca7e]
+- Updated dependencies [4bf052c]
+- Updated dependencies [eab5d15]
+- Updated dependencies [dd9d238]
+- Updated dependencies [0307d66]
+- Updated dependencies [44a1375]
+- Updated dependencies [db673d7]
+- Updated dependencies [f95471f]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [5ad29d4]
+- Updated dependencies [1f93687]
+- Updated dependencies [1da04d6]
+- Updated dependencies [648304f]
+- Updated dependencies [1115352]
+- Updated dependencies [d4e6807]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [b7b0bb0]
+- Updated dependencies [5216d15]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [38a9327]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [e30cff2]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [f220baa]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [84c9001]
+- Updated dependencies [46a5cbc]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [35e4404]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [6ff326c]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [9453dfe]
+- Updated dependencies [0498a31]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [e3af294]
+- Updated dependencies [4b34e1a]
+- Updated dependencies [110d6b7]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [ee03ff8]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [266e3dd]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f70d090]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [fb7fd0c]
+- Updated dependencies [6c463cc]
+- Updated dependencies [3f21ce3]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [7808e32]
+- Updated dependencies [346fb90]
+- Updated dependencies [1b80e58]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [34b135b]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [6fc662d]
+- Updated dependencies [24eb2d4]
+- Updated dependencies [fe94a60]
+- Updated dependencies [2481f9e]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [7e4b0e5]
+- Updated dependencies [96b832f]
+- Updated dependencies [c24313a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [e0ee078]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [5810116]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [0ebaa5e]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [b689ef7]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [1d0dab4]
+- Updated dependencies [65d8358]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [be37e8f]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0dd18f3]
+- Updated dependencies [0089770]
+- Updated dependencies [596e851]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [bead039]
+- Updated dependencies [51afa61]
+- Updated dependencies [23b7133]
+- Updated dependencies [8b5b150]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [74ad094]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [3306328]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [6563856]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [2f44e88]
+- Updated dependencies [4799bcc]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [13d304a]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [37eb8d3]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [72c9d11]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [68d2158]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [4d4fe1c]
+- Updated dependencies [9f96835]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [fee01fb]
+- Updated dependencies [c06d999]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [012a02a]
+- Updated dependencies [b0396a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a60d89]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [f6708fb]
+- Updated dependencies [8b4251f]
+- Updated dependencies [4edaa5a]
+- Updated dependencies [ee0802f]
+- Updated dependencies [112a0d3]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/driver-sql@19.1.0
+  - @objectstack/observability@19.1.0
+
 ## 19.0.0
 
 ### Patch Changes

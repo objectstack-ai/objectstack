@@ -1,5 +1,1903 @@
 # @objectstack/cloud-connection
 
+## 19.1.0
+
+### Minor Changes
+
+- d1e10d1: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  The organization customization package (ADR-0146 D3) now takes only what it is for, and moves between environments through the doors every package uses.
+  
+  - **Its type gate.** The package takes positions and permission sets only. A save into it of any other type, as a draft or published, is refused `422 WRITABLE_PACKAGE_REQUIRED` with a sentence naming the type, the item and the two types it takes. So is the publish of such a draft, and a save that names no package but would extend another type's rows already bound to it. Studio, Setup, the CLI, MCP, the in-app AI and move-in all reach this one gate in the save door. Items of another type already in the package can still be deleted.
+  - **The types it takes are served.** Package rows (`GET /packages`, `GET /packages/:id`) carry an optional `admittedTypes` on a package that restricts its types: `['position', 'permission']` on the organization customization package, absent on every other row. A create offers a package for a type only where it admits it.
+  - **Its export installs.** `POST /api/v1/marketplace/install-local` (and `os package install`) now admits the package's export and writes its permission sets and positions, through the save door, into the target deployment's own organization customization package, created by its ensure door when absent. It is never registered as code. An item the target package holds that the body does not carry is kept, and a body carrying any other type is refused whole (`422`) before anything is written. Every item is asked of the save door before the first is written: if any is refused, one `422 INVALID_METADATA` lists each refused item with the save's own code (`details.refused`) and no item is written, and a write that fails after that check answers failure with the save's own code. The package is kept, never deleted. An unmanaged copy, a dry run and a multi-package artifact carrying the package are refused. The manifest judge accepts the export's own shape (no `type`, no `scope`), and refuses any other name, version, dependency or describing key. `os package install` prints the package its items went into.
+  - **The install primitive holds the manifest too.** `installPackage` refuses an admitted install over the installed package (`409`, a manifest edit) and any manifest but the one the ensure door writes (`400`), as `POST /api/v1/packages` already did. `@objectstack/metadata-core` exports `ORGANIZATION_CUSTOMIZATION_ENSURED_VERSION` and `organizationCustomizationTypeRefusalMessage`, and `organizationCustomizationManifestRefusal` takes `{ shape: 'export' }`.
+- b2ba440: feat(packages)!: a package author's package can no longer declare a platform namespace, `scope: 'system'` or a `com.objectstack.` id
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered package-platform-reserved-markers-refused -->
+  
+  **BREAKING** accept-set narrowing of the package install and publish doors. Three manifest values mark a package as the platform's own: a namespace `ManifestSchema.namespace` reserves (`base`, `system`, `sys`), `scope: 'system'`, and an id under `com.objectstack.`. The platform's packages load with the runtime and never come through an install or publish door, but those doors accepted an author's package that carried one, and readers then took it for the platform's (the kernel's permission-set holders, actions kept in scope in every app).
+  
+  Each door now refuses such a package, naming every marker it carries, and installs or publishes nothing:
+  
+  - `POST /api/v1/packages` answers `400 INVALID_REQUEST` with the markers in `details.marker` / `details.markers`, judged on the namespace the package ends up holding (a `scope: 'system'` manifest was already refused there by the install manifest's own schema, `400 VALIDATION_ERROR`, before this check). The install primitive under it asks the same predicate, on the namespace the package ends up holding, so every caller of it does too;
+  - `POST /api/v1/packages/:id/duplicate`, for the copy's `targetPackageId` and `targetNamespace`, answers `400 INVALID_REQUEST` naming the marker in its message, before anything is copied;
+  - the unmanaged import, for its `targetPackageId`, is refused by the same install primitive before its base is written;
+  - the local marketplace install, for the package and every package it bundles, answers `400 INVALID_REQUEST` with the markers in `details` (`502` when the marketplace's own snapshot carries the marker);
+  - `POST /api/v1/packages/publish` answers `400 INVALID_REQUEST` with the markers in `details`, before the package service is asked;
+  - `os package publish` and `os plugin publish` print the same message and exit 1, before anything is uploaded.
+  
+  A platform app's paired customization package (`com.objectstack.workbench.custom`) is exempt at the install doors: the ensure door derives its id from the base, and it is how an administrator's customization of that app moves between environments. The exemption is read from the door's registry and holds only when the base is under `com.objectstack.` itself, installed, not authored, and not a kernel package (scope `system` or `cloud`); `com.objectstack.custom` is never exempt, and the publish doors and `os doctor`, which hold no registry, exempt nothing. The pair's namespace and scope are still judged. ADR-0146 D3 also fixes the organization customization package's id, `com.objectstack.organization-customization`; it is refused until its own ensure door (#40333) admits it. A kernel base's pair an earlier version's ensure door created stays installed and served, and the boot does not report it.
+  
+  A package that was installed before this change keeps loading; `os doctor` reports it under `Installed packages` with its markers and the remedy, and the boot logs one warning for each `sys_packages` row that carries a marker. The `os init --template plugin` scaffold now writes `com.example.plugin-<name>` instead of a `com.objectstack.` id, and the REST and client SDK docs use an author's id in their install examples.
+  
+  `@objectstack/metadata-core` exports `platformReservedMarkerRefusal(manifest, { packageId?, action?, installed? })`, the one predicate the doors, doctor and the boot hydration share, and `@objectstack/metadata-protocol` re-exports it; `platformReservedMarkerError(refusal)` and `isPlatformReservedMarkerError(err)` are its thrown carrier, which an HTTP door recognises to answer the markers in `details`. Fix: `namespace: 'sys'` (or `base`, `system`) → a namespace of your own; `scope: 'system'` → `scope: 'project'`; `id: 'com.objectstack.helpdesk'` → an id under your own reverse domain (`com.acme.helpdesk`). Rebuild the package and install or publish it again. `os migrate meta --from 18` lists the entry `package-platform-reserved-markers-refused`.
+- b2c2d2a: feat(spec,lint,metadata-protocol,cloud-connection)!: an admin can create, publish and roll back their own agent, within the customer-agent bounds
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered customer-agent-bounds-refused -->
+  
+  ADR-0164 D1 opens the `agent` metadata type to authoring. The `agent` row of the metadata type registry now declares `allowRuntimeCreate: true`, so an admin with metadata authoring permission can create a new agent through `PUT /api/v1/meta/agent/NAME`, Studio or the MCP draft door, publish it, and roll it back from its history like other runtime metadata. It stays `allowEnvironmentOverlay: false`, and the customization-package classification now excludes it on the `skill` row's basis (behavioural switch first, ADR-0146 D9): no package's agent overrides a platform agent. To change a platform agent's behaviour, create your own agent under a new name.
+  
+  **BREAKING** accept-set narrowing of the package build and of the local marketplace install. A customer package that declares an agent outside the bounds below built on `main` with a warning (`agent-authoring-withdrawn` warned on every declared agent) and installed through `POST /api/v1/marketplace/install-local`; it is now refused by `os build`, `os validate` and `os lint` with that rule at `error`, and by that install door with `422 VALIDATION_ERROR`. ADR-0164 point 1 rules the refusal in spite of packages that build today. No switch restores the warning. A package installed before keeps loading; its next install or upgrade is judged.
+  
+  A package's agent is refused when it:
+  
+  - takes a platform agent name (`ask`, `build`, `data_chat`, `metadata_assistant`);
+  - sets `surface: 'build'` (a package's agent is an `ask` agent);
+  - names a skill that does not exist, or a `build`-surface skill (a skill with `surface: 'ask'`, `'both'` or no surface is accepted).
+  
+  An agent that sets `access` or `permissions` is refused too, by the agent schema rather than by this rule: both keys are retired from the agent in the same release (see the `@objectstack/spec` entry on their retirement), because a run acts as the person who started it, so they grant nothing. The install-local door refuses an agent that carries either key when its package declares a floor of 19.1.0 or later, or declares no `engines.protocol` range, `422 VALIDATION_ERROR` with the retirement's own message.
+  
+  Migration, FROM → TO, one line each:
+  
+  - an agent named `ask` / `build` / `data_chat` / `metadata_assistant` → rename it, for example `name: 'case_triage'`, and update whatever names it;
+  - `surface: 'build'` → remove `surface` (it defaults to `'ask'`) or write `surface: 'ask'`;
+  - `access: [...]` and `permissions: [...]` → remove both keys, as their retirement prescribes; who may run the agent is decided by the person's own permissions;
+  - `skills: ['some_build_skill']` → name an `ask`-surface skill, or set that skill's `surface` to `'ask'` or `'both'`.
+  
+  Where each refusal is made, as one rule, `agent-authoring-withdrawn`, now at `error`:
+  
+  - **`os validate`, `os lint` and `os build`.** A package whose manifest `scope` is `system` or `cloud` is the platform's own and is exempt. The build cannot see skills the platform registers at runtime, so it refuses a `build`-surface skill the stack itself declares but does not refuse a skill name it cannot find.
+  - **The publish door** (`saveMetaItem`, `publishMetaItem` and `publishPackageDrafts`). Skill existence is judged against every skill the environment holds, registered and stored, plus the skills drafted in the same batch. A host whose registry cannot list skills does not judge skill existence.
+  - **The install-local door** (`POST /api/v1/marketplace/install-local`, managed and unmanaged, dry run included). Every agent the install would register is judged before anything is registered or written, whatever the manifest's `scope` (a platform package loads in-process and never arrives at this door): each package body's agents, the agents of each entry of a body's `plugins[]`, and the top-level agents of a multi-package artifact that no package body declares, each under the name it registers under (`name`, else `id`). The answer is `422 VALIDATION_ERROR` with one row per broken bound in `details.refusals` (`rule`, `agent`, `path` — where the agent sits in the posted artifact, e.g. `packages[1].manifest.agents[0].surface` — `message`, `hint`, and `packageId` on a multi-package artifact). Skill existence is judged against the environment's skills (the protocol's listing) plus the skills the install delivers; on an upgrade, a listed skill of the version being replaced does not count. With no listing, or a listing that fails (logged at `warn`), a name the install does not deliver is not judged.
+  
+  `app.defaultAgent` naming an agent outside the platform roster stays a warning (`default-agent-outside-roster`).
+  
+  Exports: `validateAiAgentAuthoring` no longer reports declared agents; it carries the `app.defaultAgent` limb only, and the declaration limb moved to the new gating rule `validateAgentDeclarations`. `AiAgentAuthoringSeverity` widens to `'error' | 'warning'`. New exports from `@objectstack/lint`: `validateAgentDeclarations`, `customerAgentBoundViolations` (also from `@objectstack/lint/runtime`, with `AGENT_AUTHORING_WITHDRAWN`), and the types `AgentSkillCatalog`, `AgentDeclarationOptions` and `CustomerAgentBoundViolation`. `@objectstack/cloud-connection` now declares `@objectstack/lint` as a runtime dependency (it was a devDependency).
+- 092fcd5: feat(metadata-protocol): an installed app object's default visibility moves only through Setup
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: #41993 — the object default-visibility skills docs card; it now also says the key moves only through Setup
+  
+  <!-- adr-0087: registered object-extension-sharing-model-setup-door-only -->
+  
+  The `sharingModel` of an `object_extension` row in an app's paired `.custom` package (the customer's default visibility of the app's object, new in this release) now moves only through the Setup door, `PUT /security/object-default-visibility/:object` (Setup → Access overview), which confirms a wider value, records the change and reconciles the object's sharing rules.
+  
+  Every other door that writes or removes one such row refuses, `400 VALIDATION_ERROR` with `issues[0].path` `sharingModel`, a body whose `sharingModel` differs from the one the published row of the same package holds, and writes nothing:
+  
+  - the metadata save, draft and publish alike (a draft is compared with the published row);
+  - the draft publish (`publishMetaItem`, and the package publish that promotes drafts);
+  - a restore of an earlier version (rollback and revert);
+  - the delete of the published row;
+  - the revert of a package commit that created the row (`revertCommit`, and `rollbackToPackageCommit` through it): the item goes into `failed[]` with the same sentence, the row stays, and the revert answers `success: false`.
+  
+  Deleting the whole pair package is not one of these doors: it removes the customer's own package with every adjustment in it, rows included, as a deliberate removal. Whether that delete should confirm the objects it widens, or reconcile their sharing rules afterwards, is follow-up #42040.
+  
+  The question is equality: a body that leaves the key out removes it (a save replaces the row whole), and a tighter value is refused as well as a wider one. A body carrying the published value unchanged passes, which is what Studio sends when it saves the row it read; a buffer opened before a Setup change is refused with the instruction to reload.
+  
+  The pair install (`POST /api/v1/marketplace/install-local`) judges every object extension of the object's pair before it writes anything: an entry whose value differs from the value the pair installed here holds for the object refuses the whole install (`422 VALIDATION_ERROR`, one row per object in `details.refusals`), naming the objects. Fix: set each object's default visibility in Setup → Access overview to the value the package carries, then install it again.
+  
+  `ObjectStackProtocolImplementation#writeObjectDefaultVisibility` is the Setup door's one write of the key (the pair's pending draft and published row, deleted when left empty), through the save and delete doors, so each write leaves its history and audit rows.
+- 3403d33: fix(metadata-protocol,runtime,cloud-connection,lint,cli)!: a seed record whose key a package earlier in the environment's load order writes with a value that never settles is refused, naming both packages, and the earlier package's value stays
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered seed-key-repeated-record-refused) same rule id and same refusal family; the entry's text still describes two records of one dataset and does not yet cover two datasets of one object or two packages; the amended entry is owed on #42063 -->
+  
+  Two packages whose `upsert` or `update` seed datasets of one object named a record with the same key, and set a column both name to different values, never settled: every boot, install, upgrade and new organization wrote the row once with each package's value, and nothing said so. Inside one package that shape was refused already (#41986); between two packages it is refused now.
+  
+  - **Which value stays: the load order.** The package that stands earlier in the running environment's load order keeps its value; the later package's record is refused before anything of it is written. The load order is the shared seed list: the configured apps in their configured order, then the installed packages in the order they were installed (an upgrade keeps its place; after an uninstall a package arrives last again until the next restart). After a restart the installed packages are registered in the order the boot registers them, and a configuration reorder changes the configured order, so **the kept value follows the load order and can change once after a restart or a configuration reorder** that puts the two packages the other way round: the row is written once with the other package's value, and stays.
+  - **Every door.** A boot seeds one app per load, an install one package, a publish one package's seed items; each of those loads is now handed the seed datasets of the packages ahead of it, so the boot of the second app onward, the hot-reload seeder, the install, upgrade and reseed of `install-local`, and draft publish (which names the seeds' package from the drafts' binding) all refuse the clash. The per-organization replay loads every package in one load and refuses it in list order. Not yet: the package-apply door (`applyPublishedSeeds` in `@objectstack/runtime`'s packages domain) still writes such a record; it is #42142. The install preview (`dryRun`, answered from the upgrade plan) and `SeedLoaderService.validate` are handed no packages ahead, so they do not report the clash; the real install does.
+  - **The refusal names both packages:** the later package, its dataset's position in the load and its mode, the earlier package and its record, the key, and every column the two set differently, with this load's value only: the other package's values are not printed. A dataset with no package stamped on it is named as such.
+  - **Masked columns** (`secret`, `password`): a later package's record that sets a masked column on a key an earlier package's record also sets is refused without comparing the two values, and the column is named alone, never with a value, in the message or the error's `attemptedValue`. Inside one package a masked column is still not compared, as before.
+  - **Author time.** `seed-record-key-repeated` judges two package bodies of one composed stack once, in the union run, in the load order (a package after the packages it depends on, then `packages[]` order), naming both packages; each package's own run still judges only that package. `os validate`, `os build`, `os verify` and `os lint` answer alike. A top-level dataset no package body carries is not judged against a body at author time; the load judges it.
+  - **What stays legal:** every shape that settles, as inside one package: records whose shared columns hold one stored value, columns the two do not share, any pair with an `ignore` side (HotCRM's sales-order pair is one), datasets whose `env` or `locale` lists never meet, and the columns the load does not compare (`id`, roll-ups, references, pointer columns, create-only columns, expressions).
+  
+  Known limits, left as they are: a record of a package ahead holds its key even where its own load refused it, found no row (`update`), or never seeded the organization being seeded, so such a later record is refused where the per-organization replay would load it; and in development, when two configured apps' hot-reload seeders both see a reloaded object as new, the earlier app's seeder can write the later app's value once until the next boot writes the earlier value back.
+  
+  Stored rows are not rewritten by this change: a row two packages wrote in turn keeps the value the last load gave it until the next load writes the earlier package's value once.
+  
+  Fix: one of the two packages stops setting the column on that record, sets the same value (not for a masked column), or makes its dataset `ignore`.
+- cb8da87: feat(metadata-protocol): an app permission set's adjustment is written only through Setup
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none owed — no skill or guide teaches writing a `permission_extension` row through the metadata doors; the Setup door's reference (`set-adjustment-door.mdx`) stays true as written
+  
+  <!-- adr-0087: registered permission-extension-setup-door-only -->
+  
+  A `permission_extension` row (the adjustment of an installed app's permission set, ADR-0168 D3.3) now changes only through the Setup door, `PUT /security/permission-sets/:name/adjustment` (Setup → Permission sets), which refuses what the set's audience may not hold, asks to confirm a widening and records the change.
+  
+  Every other door that writes or removes such a row refuses, `400 VALIDATION_ERROR`, a body that differs from the published row of the same package, and writes nothing. The sentence names Setup → Permission sets:
+  
+  - the metadata save, draft and publish alike (a draft is compared with the published row, and refused at once);
+  - the draft publish (`POST /meta/:type/:name/publish`, and `POST /packages/:id/publish-drafts`, which lists the row in `failed[]`);
+  - a restore of an earlier version (rollback and revert);
+  - the delete of the published row;
+  - the revert of a package commit that created the row (`revertCommit`, and `rollbackToPackageCommit` through it): the item goes into `failed[]` with the same sentence, the row stays, and the revert answers `success: false`.
+  
+  Discarding a pending draft is not judged, so a draft an earlier release left can still be removed. A body equal to the published row passes (envelope keys aside), which is what Studio sends when it saves the row it read; a first row or any change is refused.
+  
+  Studio shows the type read-only: the item read answers `lock: 'full'`, `editable: false`, `deletable: false` and a `lockReason` that points to Setup → Permission sets.
+  
+  The pair install (`POST /api/v1/marketplace/install-local`) refuses a pair whose `permissionExtensions` is not empty, `422 VALIDATION_ERROR`, naming the sets, before it writes anything. Fix: install the package without `permissionExtensions`, then make the same adjustments in Setup → Permission sets.
+  
+  `ObjectStackProtocolImplementation#writePermissionSetAdjustment` is the Setup door's one write of the row (draft then publish, or the delete of the published row), through the save, publish and delete doors, so each write leaves its history and audit rows.
+- 91337af: feat(metadata-protocol): an app position's adjustment is written only through Setup
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none owed — no skill or guide teaches writing a `position_extension` row through the metadata doors
+  
+  <!-- adr-0087: registered position-extension-setup-door-only -->
+  
+  A `position_extension` row (the adjustment of an installed app's position, ADR-0168 D3.2: the permission sets an organization adds to the app's position or leaves out of it) now changes only through Setup → Positions, which shows who gains or loses access before the change is saved and records the change. Setup writes it through a new door, `PUT /security/positions/:name/adjustment`, with `{ addSets?, removeSets?, parentVersion?, note? }`: the difference as edited, whole. The door finds the app that ships the position, stores the difference in the app's paired `.custom` package with `basedOn` set to the app's version, and deletes the row when both lists are empty (Setup's 恢复应用默认). `parentVersion` pins the change to the row it was made against (`409 RESOURCE_CONFLICT` with `reason: 'changed_meanwhile'` when the row moved since, the code the permission-set door answers); a pending draft of the row is refused `409`; a position no adjustment targets is refused `400` (`reason: 'not_adjustable'`); an unknown position is `404`.
+  
+  Every other door that writes or removes such a row refuses, `400 VALIDATION_ERROR`, a body that differs from the published row of the same package, and writes nothing. The sentence names Setup → Positions:
+  
+  - the metadata save, draft and publish alike (a draft is compared with the published row, and refused at once);
+  - the draft publish (`POST /meta/:type/:name/publish`, and `POST /packages/:id/publish-drafts`, which lists the row in `failed[]`);
+  - a restore of an earlier version (rollback and revert);
+  - the delete of the published row;
+  - the revert of a package commit that created the row (`revertCommit`, and `rollbackToPackageCommit` through it): the item goes into `failed[]` with the same sentence, the row stays, and the revert answers `success: false`.
+  
+  Discarding a pending draft is not judged, so a draft an earlier release left can still be removed. A body equal to the published row passes (envelope keys aside), which is what Studio sends when it saves the row it read; a first row or any change is refused.
+  
+  Studio shows the type read-only: the item read answers `lock: 'full'`, `editable: false`, `deletable: false` and a `lockReason` that points to Setup → Positions.
+  
+  The pair install (`POST /api/v1/marketplace/install-local`) refuses a pair whose `positionExtensions` is not empty, `422 VALIDATION_ERROR`, naming the positions, before it writes anything. Fix: install the package without `positionExtensions`, then make the same adjustments in Setup → Positions.
+  
+  Setup's position page sends every adjustment (添加权限集, 移除, 恢复, 恢复应用默认, and the reference of 添加权限) to the new door, pinned to the row it read; it no longer writes the row through the item doors.
+  
+  `ObjectStackProtocolImplementation#writePositionAdjustment` is the Setup door's one write of the row (draft then publish, or the delete of the published row), through the save, publish and delete doors, so each write leaves its history and audit rows.
+  
+  Two refusal sentences that told the reader to delete an empty adjustment through `DELETE /api/v1/meta/...` now point to Setup instead: an empty `permission_extension` row (restore its cells in Setup → Permission sets) and an empty `position_extension` row (restore the app's default in Setup → Positions).
+- e0cb389: feat(runtime)!: a pull job declares its organization under a walled tenancy posture, or the boot and the install are refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none owed — no skill states the rule; `content/docs/automation/jobs.mdx` is updated here
+  
+  <!-- adr-0087: registered pull-job-organization-required-under-walled-posture -->
+  
+  **BREAKING.** Under the `isolated` and `group` tenancy postures, an enabled job whose `pull` names a mapping must declare `organization` (ADR-0153 D8). A scheduled pull has no session to inherit an organization from, so without one it could write no organization-owned row. A job that declares none is refused by name:
+  
+  - **Boot**, with package-authored scheduled work switched on (`OS_AUTOMATION_SCHEDULED_WORK_ENABLED`): the boot is refused before any job of the app is scheduled. Before, `group` scheduled the job and every run of it failed when it opened its `sys_sync_run` row, before anything was read, and `isolated` skipped it with an error line. With the switch off, or with no job or automation service to run a pull, nothing is judged and the boot is unchanged.
+  - **Package install** (`os package install`, the marketplace install route): `422 VALIDATION_ERROR`, before anything of the package lands, whether or not scheduled work is switched on.
+  - **Restart with a package an earlier release installed**: the server starts, the job is not scheduled, and one error line names it.
+  
+  `body` and `handler` jobs keep their rule (required under `isolated`, optional under `group`), and `single` requires nothing.
+  
+  Fix, on the job:
+  
+  ```diff
+   defineJob({
+     name: 'orders_pull_hourly',
+     schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' },
+  +  organization: '<sys_organization.id>',
+     pull: { mapping: 'orders_pull' },
+   });
+  ```
+  
+  Rows wanted in several organizations are one job per organization.
+  
+  `@objectstack/runtime` exports the judge every door reads: `judgePullJobOrganization`, `collectPullJobsWithoutOrganization` and `PullJobOrganizationMissingError`, and `scheduleAppArtifactJobs` takes `pullWithoutOrganization: 'report' | 'refuse'` (default `'report'`).
+- 0d137ee: feat(spec): the organization customization package takes shared views
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A shared view of a platform object, such as Users, Organizations or Teams, can be saved into the organization customization package (`com.objectstack.organization-customization`), published, exported and installed into another environment. Before, a save of any view into it was refused with `422 WRITABLE_PACKAGE_REQUIRED`, and the only place left for such a view was a business app.
+  
+  The package's row now serves `admittedTypes: ['position', 'permission', 'view']`, and a refusal of another type names the three. When a create names no package, this package still comes first for a position or a permission set. For a view it is listed in its ordinary place, because it is a view's home only when the object is the platform's.
+  
+  A view in it follows the rules of a view in any package. A view of an app's object is refused at publish, because the package declares no dependency on the app, and a view never overrides one the platform ships. An install writes permission sets, then positions, then views. `os package install` names no item types in its success line any more.
+  
+  `@objectstack/spec/kernel` and `@objectstack/spec/browser-safe` export `isOrganizationCustomizationNamedFirst(type)`, true for the two types the package is named first for.
+- a783a25: feat(cli, cloud-connection)!: an object extension that would stop people from signing up is refused at `os validate`, `os build` and install
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered object-extension-stops-sign-up-refused -->
+  
+  **BREAKING** accept-set narrowing of `os validate`, `os build` and the package install door (`POST /api/v1/marketplace/install-local`), for `objectExtensions` of the objects the sign-in library writes (`managedBy: 'better-auth'`: `sys_user`, `sys_account`, `sys_session`, `sys_member` and the rest). The library writes its own columns only. An app whose added field or index those writes cannot satisfy validated, installed and booted clean, and then nobody could sign up or be created. It is now refused, with the field or index, what it stops and the fix. The install door answers `422 VALIDATION_ERROR`, every finding in `details.refusals`, and writes nothing.
+  
+  Refused, with what to write instead:
+  
+  - `required: true` with no default, an empty default or `defaultValue: 'current_user'` → add a default that is not empty, or drop the setting;
+  - `storage.notNull: true` with no default or `defaultValue: 'current_user'` → add a default, or drop the setting;
+  - `requiredWhen` that is true for a new person, with no default → add a default, or change the condition;
+  - a default the field's own rules refuse, such as one below `min` → a default inside the bounds;
+  - `unique: true` with a fixed default, or a unique index whose fields hold the same value for every new person → drop the default, or add a field that differs per person, such as `email`;
+  - one of the object's own fields declared again with more than its display properties changed, such as a longer `maxLength` on `name`. This one is refused whether or not it stops a sign-up, and `os validate` and `os build` now say it before install does → change the display properties in `fieldPatches`, or add a field under a new name.
+  
+  **An app that works today can be refused.** If a `beforeInsert` hook that your code registers (`onEnable`, a plugin) fills the field, people sign up today, but no declaration shows that hook, so these doors refuse the field. Change one line: give the field a default. The hook still overwrites it.
+  
+  ```ts
+  // before
+  employee_code: { type: 'text', label: 'Employee code', required: true }
+  // after
+  employee_code: { type: 'text', label: 'Employee code', required: true, defaultValue: 'unset' }
+  ```
+  
+  A warning, not a refusal: the same missing or empty value where the package itself declares a `beforeInsert` hook on that object, and a condition or default that only a running server can evaluate.
+  
+  Unchanged: what the server does at boot, an app that is already installed, and every extension of any other object. `@objectstack/metadata-protocol` exports the judge as `judgeExtensionSignUp`, with `extensionSignUpInstallMessage` and `SIGN_UP_ROWS`.
+- 960b871: feat(metadata-protocol): an administrator adds fields to Users and Organizations in the organization customization package
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An `object_extension` of `sys_user` or `sys_organization` can be saved into `com.objectstack.organization-customization` (REST, Studio's API, MCP, the in-app AI), published, restored, exported and installed into another environment. Before, the save answered `400 VALIDATION_ERROR` at `extend`.
+  
+  It takes what the paired `.custom` package of an installed app takes: any field type, a required field, validation rules, and new labels of shipped fields in `fieldPatches`. The names of its fields and rules end in `__c`, and a rule never takes the name of a package's rule. Into any other package the two objects are refused as before. This package takes them and nothing else: an extension of any other object, a platform object, an app's or one without a package, answers `400 VALIDATION_ERROR` at `extend`, where the package's type list answered `422 WRITABLE_PACKAGE_REQUIRED`.
+  
+  - The save, publish and restore doors now ask the sign-up judge of an object extension. A setting that would stop every sign-up, such as `required: true` with no default, is refused `400 VALIDATION_ERROR`, as a draft too. One that may stop only some people is saved, and the answer's `advisories` names it (`extension-sign-up-may-stop`).
+  - A formula, a default or a rule in this package is CEL that names each field it reads, as in `record.email`, and no column declared `internal: true`. Anything else, another dialect, a computed member name or the record used as a value, is refused `400 VALIDATION_ERROR` at that place.
+  - A roll-up names no column the platform never returns. One that could not be computed (a field or a filter key the child object does not have, a relationship field that does not refer to one record of the extended object, a function that does not take the field's type, an operator there is none of), or that is `unique` on the field or in an index, is refused too: each write of a child record would fail.
+  - An install of the package's export writes object extensions first, so a permission set or a view in it may name an added field.
+  - The package's row serves `admittedTypes: ['position', 'permission', 'view', 'object_extension']`.
+  
+  Writing a value into such a field follows in the next change; until then the identity write guard refuses it.
+  
+  New in `@objectstack/spec`: `EXTENSIBLE_IDENTITY_OBJECTS` and `isExtensibleIdentityObject` (`/system`), the one list of the sign-in tables that take added fields, and `isCustomerLayerPackage` (`/kernel`), true for a `.custom` pair and for this package. New in `@objectstack/objectql`: `SchemaRegistry.newRowRefusal`, what an insert of a row would be refused for, and `SchemaRegistry.rollUpRefusal`, what a roll-up field would be refused for.
+- 77b9c1c: feat(cli, cloud-connection)!: a validation rule an object extension adds that would stop every sign-up is refused at `os validate`, `os build` and install
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — `skills/objectstack-data/references/examples-objects.md` already teaches that code adds only optional fields to `sys_user`
+  
+  <!-- adr-0087: registered object-extension-rule-stops-sign-up-refused -->
+  
+  **BREAKING** accept-set narrowing of `os validate`, `os build` and the package install door (`POST /api/v1/marketplace/install-local`), for the `validations` of an `objectExtensions` entry on an object the sign-in library writes (`managedBy: 'better-auth'`: `sys_user`, `sys_account`, `sys_session`, `sys_member` and the rest).
+  
+  The library writes its own columns only, so a rule that asks for a value of an added field refuses every row it creates. These doors judged the fields and indexes of such an extension and not its rules. The package installed, the rule was in force, and the library could create no row of that object: on `sys_user`, nobody could sign up. A restart lifted it on the four objects a sign-up writes (`sys_user`, `sys_account`, `sys_session`, `sys_member`). On any other, such as `sys_organization`, it stays in force until the package is fixed. Such a rule is now refused, with the rule, what it stops and the fix. The install door answers `422 VALIDATION_ERROR`, every finding in `details.refusals`, and writes nothing.
+  
+  A rule is refused when it runs on an insert with severity `error`, refuses the row the library writes, and reads only what is the same on every new row: fields the package adds, with a fixed default or none.
+  
+  ```ts
+  // before: refused, nobody could sign up
+  { type: 'script', name: 'code_given', message: 'Give the person a code.', condition: 'record.acme_code == null' }
+  // after: judged only when the person is edited
+  { type: 'script', name: 'code_given', message: 'Give the person a code.', condition: 'record.acme_code == null', events: ['update'] }
+  ```
+  
+  Or give the field a default the rule accepts, or write the rule so that an empty field passes.
+  
+  A warning, not a refusal: a rule that refuses that row and also reads something that differs between new rows (one of the object's own columns such as `email`, a record a field points to, the signed-in user, the time, a field another package adds), because it may be there to decide who can sign up; and a rule over a field that a `beforeInsert` hook the package declares may fill.
+  
+  **An app that works today can be refused**, in two cases: only a `beforeInsert` hook that your code registers (`onEnable`, a plugin) satisfies the rule, or only a hook that another package declares does. Your package's declarations show neither hook. Give the field a default the rule accepts. The hook still overwrites it, unless it fills the field only when it is empty.
+  
+  Unchanged: what the server does at boot, an app that is already installed, and every extension of any other object. In `@objectstack/metadata-protocol`, `judgeExtensionSignUp` takes one more key, `checkRules` (pass `evaluateValidationRules` of `@objectstack/objectql`), and the reading the judge and the boot share is exported as `readsOfExpression`, `readsOfValidationRule` and `extensionDefaultVaries`.
+- d5bf2dd: fix(cloud-connection)!: a package whose external object states no organization scope is refused at the install, not at the next boot
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — `skills/objectstack-data/rules/datasources.md` already teaches the three declarations and that the boot refuses an object stating none
+  
+  Under the `isolated` and `group` tenancy postures the boot refuses, by name, an external object that states no organization scope (ADR-0015 §10). Installing a package that carries one at runtime answered 200: every read of the object answered no rows, and the server refused its next start until somebody edited the package.
+  
+  **BREAKING** Where the posture in force is `isolated` or `group`, `POST /api/v1/marketplace/install-local` now refuses such a package with 422 `VALIDATION_ERROR` before anything is installed. `details.refusals` names each object and the rule `external-object-organization-scope-undeclared`. An upgrade of an installed package is judged the same way.
+  
+  Fix: declare one of three on the object in the package: its own `organization_id` field, when the remote rows carry the organization (map a column of another name with `external.columnMap: { <remote column>: 'organization_id' }`); `tenancy: { enabled: false }`, when every organization shares it; or `systemFields: { tenant: false }`, the same opt-out. An `organization_id` that an object extension adds counts, as it does at the boot. One from a disabled package does not, and the refusal then names that package.
+  
+  `SchemaRegistry.isPackageDisabled` (`@objectstack/objectql`) takes an optional second argument, `onInstall`: with it, a package that is not installed answers whether an install would leave it disabled, by the disable record the server read when it started.
+  
+  A package that is already installed is not judged when the server starts: the boot refusal names its object, as before. The `single` posture owes no declaration and is unchanged.
+  
+  <!-- adr-0087: not-required (already-registered external-object-organization-scope-declared) that entry names the same surface, the same three declarations and the same boot refusal; this change makes the install door refuse what the boot already refuses, and asks for no other rewrite -->
+
+### Patch Changes
+
+- 009162c: feat(cloud-connection)!: the empty `MARKETPLACE_INSTALLED_UI_BUNDLE` is no longer exported, and `MarketplaceInstallLocalPlugin` no longer registers it
+  
+  Clause-②: no (narrowing) — removes one published `@objectstack/cloud-connection` runtime export, `MARKETPLACE_INSTALLED_UI_BUNDLE`; no metadata key is added or narrowed
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-export-retired @objectstack/cloud-connection#MARKETPLACE_INSTALLED_UI_BUNDLE) A published runtime export of `@objectstack/cloud-connection` with no metadata surface of its own: an in-memory plugin manifest, registered by `MarketplaceInstallLocalPlugin` at `kernel:ready`, never a stored row. It had carried no page and no navigation entry since the Installed Apps entry retired. No spec key, authorable spelling, object definition or stored shape is added, removed, renamed or re-shaped, so there is nothing for `objectstack migrate meta` to rewrite; the compiler carries the break. -->
+  
+  - `MARKETPLACE_INSTALLED_UI_BUNDLE` -> delete (the bundle was empty; nothing replaces it)
+  
+  The bundle `com.objectstack.cloud-connection.marketplace-installed-ui` carried no page and an empty `navigationContributions` since Setup's "Installed Apps" entry moved to Setup › Packages. It stayed exported so that hosts which imported and registered it kept compiling; cloud no longer imports it (cloud#5883); hotcrm never did.
+  
+  - **What changes.** `@objectstack/cloud-connection` no longer exports `MARKETPLACE_INSTALLED_UI_BUNDLE`, and `MarketplaceInstallLocalPlugin` no longer registers a manifest with that id at `kernel:ready`, so the engine no longer lists a package `com.objectstack.cloud-connection.marketplace-installed-ui`.
+  - **Visible effect.** The bundle's row leaves `GET /api/v1/packages` (the registry listed it as a package named "Marketplace Installed UI", `scope: 'system'`, `type: 'plugin'`), so the Studio developer package list loses its "Marketplace Installed UI" (System) row.
+  - **Precedent.** The same kind of retirement, one member of this export, shipped in 18.0.0 (a237d7f, #24200): `MARKETPLACE_INSTALLED_UI_BUNDLE.pages` was deleted with the same `runtime-export-retired` note.
+  - **Unchanged.** No page and no Setup entry: the bundle added neither. "Browse Marketplace" (`MARKETPLACE_BROWSE_UI_BUNDLE`) and Setup › Packages are not touched.
+  
+  **BREAKING** for code that imported `MARKETPLACE_INSTALLED_UI_BUNDLE` from `@objectstack/cloud-connection`. No metadata changes.
+  
+  - FROM `MARKETPLACE_INSTALLED_UI_BUNDLE` TO nothing: delete its import and the register call it was passed to. The bundle registered nothing visible.
+- 312b9ef: fix(setup): first-run Setup wording — purpose empty states, the regrouped menu names, one page title
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup reads more plainly to a first-time administrator:
+  
+  - Business Units, Work Queues, Queue Members and Assignment Rules say what they are for when they are empty, in all 11 locales, instead of the generic "no data yet".
+  - Teams opens on the All view, not on a view sorted by the organization id.
+  - The API key's organization column reads Organization (所属组织) instead of Active Organization (当前组织): the organization is fixed when the key is created.
+  - In Chinese the unit field 量纲 reads 计量类别.
+  - Cloud Connection and Connect an AI Assistant no longer show their name twice. The pages carry a `description` instead of a `page:header` that repeated the page label; the console's page header draws the label and the description. The translation key for that line is now `pages.<page>.description` (it was `pages.<page>.subtitle`).
+  - The settings hub's Branding card reads 品牌外观 in Chinese, as its menu entry does.
+  - The Setup menu takes the names from the navigation regrouping. English: Position Members, Permission Set Grants, Sharing Details and Work Queues, with the former names kept as search words. The Work Queues and Sharing Details pages are headed by the same names. Chinese: 应用市场, 品牌外观 and 审批委派.
+  - The retired Approvals Inbox entry's translation keys are removed from every locale, and the id is recorded among the removed Setup entries.
+  
+  The Setup manual pages name the menu by the new labels.
+  
+  Nothing to migrate. An app that searched the menu for a former name still finds the entry.
+- 9f815db: fix: reinstalling a marketplace app over the sample rows an earlier install left no longer fails them, and a restart no longer seeds a restored app
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Seed loader.** Under `upsert` or `ignore`, a record whose insert is refused as a unique violation on a single column other than the dataset's `externalId` (a product seeded again in another language, its `sku` unique) is now matched to the row that holds that value, when that row was not written by the same dataset: it is counted as `skipped`, the row is left as it is, and this load's references to the record resolve to that row. A refusal that names no single column (a composite key, an index name), two records of one dataset that share a unique value (an authoring error), and an `update` dataset are unchanged.
+  - **Install (`POST /api/v1/marketplace/install-local`).** A managed install accepts `earlierSampleData: 'ask' | 'keep'`. Absent, or `keep`, loads the package's sample data beside any rows an earlier install left, as before. With `ask`, a first install that finds such rows holds its sample load and answers `seeded: { mode: 'skipped', reason: 'earlier-sample-data', earlierSampleData: { count, locales } }`, so the installer can keep them and load (the reseed door), clear them (the purge door) and load, or have no sample data. Any other value, or the key beside `installMode: 'unmanaged'`, answers `400 INVALID_REQUEST` before anything is written.
+  - **Restart.** A package the install ledger restores into a database that holds none of its rows (`os dev --fresh`, a deleted database) is restored without its sample data; it is no longer seeded at boot. The listing answers `sampleDataNotLoaded: { reason }` for such an install while the caller's scope holds none of its rows (the same holds for an install that held its load), and the reseed door loads the sample data in the organization's language and clears it.
+  - **Console (marketplace package page).** A first managed install sends `earlierSampleData: 'ask'`. When rows from an earlier install are found, a dialog names their count and languages and offers: keep them and load the new sample data, delete them and load (the button names the count it deletes), or no sample data. A restored install whose sample data was not loaded shows "Sample data not loaded" with a one-click load in the organization's language. The strings are in the `marketplace` namespace of every locale pack.
+- 3660fd5: Clause-②: no
+  Metadata-protocol: none
+  
+  `POST /api/v1/meta/:type/:name/publish` and `GET /api/v1/meta/:type/:name/diff` now answer a type name such as `constructor`, `toString` or `__proto__` exactly as they answer any other unknown word: the publish answers `404 NO_DRAFT` instead of `503 SERVICE_UNAVAILABLE`, and the diff answers `200` with an empty diff instead of `500 INTERNAL_ERROR`. The metadata save, publish, delete, package and migration paths, the REST type normalizer, the database loader, the history snapshot, the upgrade impact report, `os lint` and the marketplace pair install now read the plural and singular type spelling maps by own key, and `getMetadataTypeRedactor` / `getMetadataTypeCarryForwardRetirement` read their built-in tables the same way. Nothing changes for a real type name or for any other word.
+- 12105d8: fix(cloud-connection): the sample-data doors say why an app started from the server's configuration has no reload
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `POST /api/v1/marketplace/install-local/:manifestId/reseed-sample-data`, `…/purge-sample-data` and `GET …/:manifestId/sample-data` answered an app the server starts from its own configuration (`os dev`, `os serve` on a project) with `404 RESOURCE_NOT_FOUND` "No marketplace install for …", which reads as "not installed" and points a script or an agent at installing the app over the one already running.
+  
+  For an id the running registry holds as a package the server's own code registered, the three doors keep the same status and code and now say that the server starts the app from its own configuration, that its seed data loads when the server starts, that the action applies only to an app installed from the marketplace, and that starting the server on an empty database loads the seed again. Every other id, a marketplace row whose install record is gone and an authored base included, keeps "No marketplace install for …". The console is unchanged: it offers no sample-data action for these apps.
+- d4ffd37: feat(marketplace): a local package install says which step it is on while it runs
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A local package install (`POST /api/v1/marketplace/install-local`) can now be followed while it runs. The request may carry a `progressId` the caller makes (8 to 64 letters, digits, `-` or `_`; a UUID fits). While the install is running, `GET /api/v1/marketplace/install-local/progress/:progressId` returns `{ phase, step, total }`. The phases, in order, are `fetch`, `check`, then `register` for a managed install or `copy` for an unmanaged one, then `migrate`, `seed` and `finish` (only the steps that install takes). The progress is kept in memory on the runtime, is shown only to the user who started the install (anyone else gets `404`, the same as an unknown id) and is removed when the install answers. A malformed `progressId` is ignored and the install runs as before. The route takes no query parameters and needs the same `manage_metadata` capability as the install.
+  
+  While a local install runs, the Console package page now shows "Step N of M: phase" next to the elapsed time, and the busy button shows the phase name. If the runtime has no progress route, the page shows what it showed before. An install into another environment through the control plane still shows only the elapsed time. Nothing to migrate.
+- 6ac6bc0: fix(i18n): a reinstall, upgrade or uninstall of a running package takes its removed translations out at once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Reinstalling or upgrading a package over a running server (`os package install`, `POST /api/v1/marketplace/install-local`) deep-merged the new version's translations over the old ones, so a key the new version dropped, such as a field's `help`, an option label or a view name, was still served until the runtime restarted. Uninstalling a package left all of its translations served.
+  
+  Both built-in i18n engines, `FileI18nAdapter` (`@objectstack/service-i18n`) and the core in-memory fallback (`createMemoryI18n`), now have `replacePackageTranslations(packageId, byLocale)`. It takes out every row that package loaded earlier, puts the new ones in, and leaves the rows of other packages and platform plugins as they were. An empty `byLocale` withdraws the package. The install door calls it under the install's id on install, upgrade, reinstall, reseed and the restart rehydrate, also when the new version ships no translations, and calls it with nothing when the package is uninstalled. `AppPlugin` loads a boot-time app's bundles the same way under the app's id, so an app started with the server and then reinstalled over it serves only the new version's text.
+  
+  A third-party i18n engine without the method keeps today's behaviour: the door loads the bundles with `loadTranslations` and logs one warning that removed keys stay served until a restart. The method is not yet part of `II18nService`; adding it there is #41419.
+- 16d12a6: feat(studio): on a deployment started from a code project, Studio says a package it creates lives in this database and leaves through `os package export`
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A developer running `os dev` (or `os start` / `os serve`) in a project could create a package in Studio and build objects and apps in it with nothing saying where that work lives. It is stored in this deployment's database only: it is not in the project's `src/`, not in the `os build` artifact, and it reaches another deployment only through `os package export`. The developer found out when the deploy came up without it.
+  
+  Studio now says so in one persistent line, in two places: the New package dialog, and the header of a package's Overview page for a package created in Studio. A package that comes from the project's source, or from the marketplace, shows no line. On a hosted environment the package is the deliverable, and nothing is shown.
+  
+  The Console learns which deployment it is on from a new top-level field of `GET /api/v1/runtime/config`, `codeProject: boolean`. `RuntimeConfigPlugin` serves it from what the boot did, not from an option: the CLI's serve boot registers the `deployment.code-project` kernel service (`CODE_PROJECT_SERVICE`, exported from `@objectstack/cloud-connection` with `isCodeProjectDeployment`) when the project's `objectstack.config.ts` takes part in the boot and the boot is not the cloud distribution's host kernel. Every other boot, and every runtime older than this release, serves no `true`, and the Console then shows nothing. A host policy hook (`resolveFeatures`) cannot set it.
+  
+  The new sentence is the `preview.changes.packageEnvironment` key, in every shipped locale; the command is always the literal `os package export`. No metadata changed. Nothing to migrate.
+- 1fd9f3a: fix(cloud-connection)!: a managed install-local parses each agent with the save door's schema
+  
+  Clause-②: no (narrowing) — a managed install-local (and its `dryRun`) refuses `422 INVALID_METADATA` a package whose agent the agent schema refuses: the removed `tenantId` or `knowledge`, any key the schema does not declare, a value it refuses, an `agents` entry that is not an object, an agent written with `id` and no `name`, and, on a body the registration does not convert (no declared `engines.protocol` range, or a floor past the retirement), a key retired by a forward conversion (`lifecycle`, `memory.longTerm.store`, a refused `structuredOutput` member, a written `model.provider`); each used to register as written.
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the install-local door's answer to a managed install whose agent the agent schema already refuses, a request with no rewritten form -->
+  
+  **BREAKING** accept-set narrowing of `POST /api/v1/marketplace/install-local` with `installMode: 'managed'` (the default), shipped as `patch`: no key an author writes changes (`Metadata-protocol: none`). No switch restores the old behaviour.
+  
+  The managed registration stored each agent of the package unparsed, so an agent carrying a key the agent schema refuses (the removed `tenantId` or `knowledge`, or any key the schema does not declare) or a value it refuses was registered as written, while the same package installed with `installMode: 'unmanaged'` was refused `422 INVALID_METADATA` and rolled back by the save door. One class is refused here that the unmanaged copy still installs: a key a forward conversion retires (`lifecycle`, `memory.longTerm.store`, a refused `structuredOutput` member, a written `model.provider`), carried by a body the managed registration does not convert, because it declares no `engines.protocol` range or a floor past that retirement. The unmanaged copy converts each item whatever the floor and installs it with the key deleted; the managed install refuses it, as it already refused `access` / `permissions` on such a body. A managed install, and its `dryRun: true` preview, now parse every agent the install would register (each body's `agents`, each body's `plugins[].agents`, each `packages[]` entry's, and a multi-package artifact's top-level agents), after the forward conversion of an older package, with the schema the save door judges an agent by. The first agent it refuses stops the install before anything is registered or written: `422 INVALID_METADATA`, the message naming the agent and the schema's findings (the first three, as the unmanaged refusal words them), `details.failedItem` (`type: 'agent'`, `name`), `details.path` (where the agent sits in the artifact) and, on a multi-package artifact, `details.packageId`.
+  
+  FROM: an agent such as `{ name: 'ticket_triage', label: …, instructions: …, tenantId: 'tenant_1' }` installed managed and registered with `tenantId` kept. TO: `422 INVALID_METADATA`, "agent 'ticket_triage' failed spec validation: <root>: Unrecognized key(s) on this agent: `tenantId`. …". An agent written with `id` and no `name`, which the registration took under its `id`, is refused the same way (the schema requires `name` and does not declare `id`); the unmanaged copy refuses it `400 INVALID_REQUEST`. The fix is the finding's own: delete the key, or write the value as the schema states, and rebuild; `os validate` reports the same findings before packaging.
+  
+  A package already installed keeps loading at boot: the rehydrate of the install ledger does not run this parse, so only a new install or an upgrade through this door is refused.
+  
+  Not moved: an agent still carrying the retired `access` or `permissions` after the conversion is refused first, as before, `422 VALIDATION_ERROR` with the retirement's rows; so is an agent outside the customer-agent bounds. An older package whose conversion deletes `access` / `permissions` installs as before. The unmanaged branch is unchanged: its save door refuses such an agent as it did.
+  
+  The error-code ledger (`ERROR_CODE_LEDGER`, `@objectstack/spec/api`) records `INVALID_METADATA` under `@objectstack/cloud-connection` as well, as the install-local door's provenance for that existing code; no code is added.
+- 5ea6c4c: feat(spec): `II18nService` declares the whole-set translation replace (`replacePackageTranslations?`, `replaceAuthoredTranslations?`)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `II18nService` (`@objectstack/spec/contracts`) gains two optional methods, both documented as "replace, not merge: a key absent from the new set is removed":
+  
+  - `replacePackageTranslations?(packageId, bundles)` replaces everything one package contributed to the static translation layer. `bundles` is one `locale → data` record or the package's list of them; an empty set withdraws the package (the uninstall, and a version that ships no translations).
+  - `replaceAuthoredTranslations?(byLocale)` replaces the whole Studio-authored translation layer, which sits over the static bundles.
+  
+  Both type methods the built-in engines already have: `FileI18nAdapter.replacePackageTranslations` / `replaceAuthoredTranslations` (`@objectstack/service-i18n`) and the matching members of `createMemoryI18n()` (`@objectstack/core`), the first added in the previous release's install-replace fix. The runtime app plugin, the marketplace install door and the authored-translation sync now call the declared methods instead of probing an undeclared shape. Nothing changes at runtime: a third-party engine without `replacePackageTranslations` still has its package bundles merged through `loadTranslations`, with the one warning that removed keys stay served until a restart, and an engine without `replaceAuthoredTranslations` still serves no Studio-authored layer.
+- edbdd0e: feat(cloud-connection): a host can answer the default logo per request
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `RuntimeConfigPlugin` takes a new optional `resolveDefaultLogoUrl(c)`. A host that serves many environments from one plugin can now show each one its own logo in the console, on the sign-in page and in link previews, where the static `logoUrl` option could name only one.
+  
+  `GET /api/v1/runtime/config` serves `branding.logoUrl` from the first of these that has one: the logo saved in Setup → Branding, `resolveDefaultLogoUrl`, the `logoUrl` option, `OS_LOGO_URL`. The resolver is asked only when no Branding logo is served.
+  
+  Only an absolute `https:` URL is taken from it. Any other address is refused and a throw is caught: the deployment's own logo is served, and each of the two is logged once per process. `undefined` means no logo for this request and is not logged. The route is anonymous, so the resolver must answer only a logo anyone may see.
+  
+  A host that passes no resolver serves what it served before.
+- 0f1587e: fix(cloud-connection): Setup's Browse Marketplace entry is shown only to an administrator who may install
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Browse Marketplace entry in Setup's Apps & AI group now requires `manage_metadata`, the capability every other way into the marketplace page already asks for: Home's Install from Marketplace button and the Add app menu, and the local install itself. Before, the entry had no requirement of its own, so an administrator holding only Setup access (an auditor, an organization administrator) saw the Apps & AI group, and the page it opened then told them they had no access. Administrators who hold `manage_metadata`, including the platform administrator, see the entry as before. Nothing an author can write changes.
+- 78608f8: feat: an admin adjusts the permission sets of an installed app's position — `position_extension` (ADR-0168 D3.2)
+  
+  Clause-②: yes — new published type `position_extension` and stack collection `positionExtensions`; contract L2 at CONTRACT_REVIEW_TIER via the seat
+  Metadata-protocol: added
+  
+  A customer can now keep a difference on a position an installed app declares, without forking the app: a `position_extension` item in the app's paired `.custom` package names the position (`extend`), the permission sets it distributes in addition (`addSets`, each `{ name, package? }`), and the app's own sets it no longer distributes (`removeSets`). Deleting the item returns exactly the app's declaration, and a set the app adds in a later version arrives on the adjusted position with no customer action.
+  
+  - **Who may write it.** Only the app's pair (`<app id>.custom`). `os validate`, `os build`, `defineStack`, the install and the item doors refuse `positionExtensions` on any other package. The built-in audience anchors (`everyone`, `guest`), the reserved built-in identities and positions the platform ships are not adjustable.
+  - **What the item doors judge** (save, draft publish, restore): the position is the app's; each added set resolves to exactly one set, is not one the app already declares, is not also removed, and is not an agent ceiling set; each removed set is one the app's position declares; an item that adds and removes nothing is refused with the prescription to delete it.
+  - **One reading of what a position grants.** `positionGrantedSets` (`@objectstack/core`) answers the app's sets less the removed ones, then the added ones, each read where it belongs: the app's sets from the app's package (a same-named set of another package never stands in), an added set from the package it names, or the environment's reference when it names none. The authorization resolver, the explain engine, the delegated-administration gate, the agent-account and agent-ceiling assignment gates, the access upgrade report and the boot reference report all read it.
+  - **Fail closed.** A stored item the schema cannot read makes the position distribute no set at all, the app's included, and a delegated administrator's assignment writes on that position are refused (503) until it is repaired or deleted. A delegated administrator whose allowlist does not cover an added set cannot assign the position (403 `DELEGATION_SCOPE_VIOLATION`). An added set whose package was uninstalled grants nothing and is named by the boot reference report.
+  - **Setup's position list.** `GET /api/v1/meta/position?include=grants` adds `_adjustment` per position: `status`, `adjusted`, `addedSets`, `removedSets` and the app's own list (`appPermissionSets`).
+  - **Studio.** The type has a translated label and description in the metadata forms, and Studio's draft changes panel counts pending position extensions in every shipped locale.
+- 5cfa297: feat: an admin changes cells of an installed app's permission set, and authorization enforces the changed set everywhere — `permission_extension` (ADR-0168 D3.3)
+  
+  Clause-②: yes — new published type `permission_extension` and stack collection `permissionExtensions`; contract L2 at CONTRACT_REVIEW_TIER via the seat
+  Metadata-protocol: added
+  
+  A customer can now keep a difference on a permission set an installed app ships, without cloning it: a `permission_extension` item in the app's paired `.custom` package names the set (`extend`) and the app (`package`), and carries only the cells it changes — `objects` (the eleven object bits and `readScope` / `writeScope`), `fields` keyed `object.field` (`readable` / `editable`), `systemPermissions` (`add` / `remove`) and `tabPermissions`. Per cell, the customer's value where the item names the cell, the app's current value everywhere else: a later app version that adds an object or a field arrives on the adjusted set, and the item is never rewritten. Deleting the item returns exactly the app's set.
+  
+  - **Who may write it.** Only the app's pair (`<app id>.custom`), and `package` must be the pair's base. `os validate`, `os build`, `defineStack`, the install and the item doors (save, draft publish, restore) refuse `permissionExtensions` on any other package. A platform set is not adjustable, and the target must be a set the app ships. An item that changes no cell is refused with the prescription to delete it.
+  - **One composition point.** The security catalog (`createSecurityCatalogReader`, `@objectstack/core`) composes the app's set with its pair's item at every read — by-name resolution, a holder's sets and the list — keeping the app's address (`_packageId`). Every door reads it there: query, export, field masking, the effective object map and `/me/apps` (system permissions and tabs), explain, the agent ceiling (applied after composition, so an item cannot lift it), a personal exception, and the `everyone` suggestion acceptance (an item that adds a high-privilege bit makes the set unacceptable). An app's default set handed to the security plugin as its baseline is judged on its composed body too.
+  - **Fail closed.** An item the schema cannot read, an unknown cell, or a composed set that fails the set's own shape check makes the set grant NOTHING — never the app's value; the closed set keeps the app's row policies — until the item is repaired or deleted. The boot reference report names each such set with the pair, and lists items written by another package (skipped) or naming a set the app no longer ships (orphan).
+  - **Setup's permission-set list.** `GET /api/v1/meta/permission?include=usage` adds `_adjustment` per set: `status` (`none` / `adjusted` / `unreadable`), the set in force (`composed`) and every cell with its source (`app` / `adjusted` / `added`) and, adjusted, the app's value. The item itself stays the app's original, as Studio reads it.
+  - **For the floor check.** `isGuestDoorRequestedPermissionSet` (`@objectstack/core`) recognises the set a public form door requests by name.
+  - **Studio.** The type has a translated label and description in the metadata forms, and Studio's draft changes panel counts pending permission set extensions in every shipped locale.
+- 68a7275: fix(cloud-connection): the marketplace install door gives the exact way out when two installs hold one package, and its dry run says when the install will ask for a confirmation
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - When two installs already hold one package, the refusal (`409 MANIFEST_CONFLICT`) says which install to remove. It now names the three things that block that uninstall: a customization package of the package itself, another package that extends its objects, and an active validation rule of another package that reads a field it adds. It no longer says that a customization package of the app the package belongs to blocks it, because it does not.
+  - The same message now covers the case where the package that extends the objects is part of the other install: uninstall that whole install first, and install it again afterwards. When both installs are multi-package artifacts, the message says that the uninstall removes every package of that install.
+  - A dry run of an install whose packages are still running here, but whose install record is gone, no longer says that it is not installed. It says that the plan is against no installed version, and what the install will do. For a package installed on its own, the install compares it with the version still in force, and asks for a confirmation if it finds something to confirm. For an artifact of several packages with an id of its own, the install asks you to confirm that the upgrade could not be checked against the installed version (`installed_record_missing`).
+  
+  Nothing new is accepted or refused, and the answers keep their shape.
+- 21b1e80: fix(cloud-connection): the organization customization package installs whole or not at all, and one answer names everything in its way
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Installing the export of an organization's positions and permission sets into another environment (`POST /api/v1/marketplace/install-local`) saved the items one by one. The first item refused ended the install: the sets before it stayed published, the rest were missing, and the answer named that one item only.
+  
+  - **Checked first.** Every position and permission set is now asked of the save door before the first one is written. If any is refused, the answer is one `422 INVALID_METADATA` and no position or permission set is written. `error.details.refused` lists every refused item with its own code and sentence, and for a permission set every object it grants on that this environment does not have (`missingObjects`). The message names them too, with both ways out: install the app those objects belong to and install again, or take the named sets, or their grants, out of the file. When the environment had no organization customization package, the refused install leaves an empty one, and the answer says so.
+  - **Copies of a built-in permission set install.** A copy of `member_default` carries the platform's own grants on objects of optional services (`sys_comment`, for example), and was refused in an environment identical to the one it came from. A grant on a missing object is now accepted when a permission set the platform ships in that environment grants on the same object. A grant on any other missing object is still refused, unless the environment's organization customization package already holds a published set of the same name that grants on that object (the save's own rule, as before), and no other set made in the environment adds to what is accepted.
+  
+  `error.details.written` and `notWritten` remain for one case: a write that fails after the check passed, because something changed in between or the store failed.
+  
+  `@objectstack/metadata-protocol` exports `judgeMetaItemSave`, which answers what `saveMetaItem` would answer for one item and writes nothing.
+- b595f37: A deployment with no AI service now says which AI agents will not run on it.
+  
+  An agent installs and publishes on any deployment, but only the AI service of ObjectOS Cloud or Enterprise runs one. On a deployment without it, nothing said so.
+  
+  - **At boot**, the server logs one warning that names every published agent (with its package) that will not run, and the missing AI service.
+  - **At install**, `POST /api/v1/marketplace/install-local` logs one warning that names the agents the package delivers. A managed install also answers one `agent-without-ai-service` element in `advisories`, which `os package install` prints.
+  
+  It is a warning only: no install, boot, validation or publish is refused, and nothing is said on a deployment that has an AI service. An agent with `active: false` is not named.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- e1f47ae: fix(security): after an app upgrade, access adjustments the app did not touch are no longer reported as something the upgrade changed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An administrator who added a permission set to an app's position, or a permission to an app's set, saw it reported as "wider" after every upgrade, even when the new version did not touch that position or set. The real changes were hidden among them.
+  
+  - **Upgrade dry run** (`os package install --dry-run`, `os deploy --dry-run`): adjustments the upgrade leaves as they are stay listed, in a group of their own that asks for no acknowledgement and no longer says "the app's value becomes". Only new or changed ones are under "need your acknowledgement", as the real install already asked.
+  - **Setup → Upgrade Notices**, and the banners that read it, leave out an adjustment the app's upgrades did not touch. A change nobody has dealt with stays listed through later upgrades. An app upgraded before this release, or not through the runtime's install door, has no record of what changed, so everything is listed there as before.
+  
+  New, all optional: `unchanged` on a finding of the upgrade plan, of the install door's `accessAdjustments` and of `GET /security/access-adjustment-findings`; `basedOn` and `installedVersion` beside it on the install door's. `@objectstack/core` exports `classifyAccessUpgradeAdjustments`, `accessAdjustmentsToAcknowledge` and the type `AccessUpgradeSides`.
+- 171236a: fix(cli): `os package export` no longer prints an install line for a package an install refuses as it is
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `os package export` writes every package as the runtime served it, and its closing lines printed an `os package install` line for each one. A package carrying access adjustments of an installed app (usually a `.custom` pair) was listed like the rest, and installing it in another environment was then refused.
+  
+  - **The exporter.** Each file is still written exactly as served. A package that carries such adjustments gets no install line. A warning names the file and each key with the permission sets, positions or objects it adjusts:
+    - a non-empty `permissionExtensions` or `positionExtensions` is refused by every install;
+    - an `objectExtensions` row carrying a `sharingModel` is refused unless the target environment already holds the same value.
+  
+    The warning says to remove those keys before installing the file, then make the same adjustments in Setup in the target environment (Permission sets, Positions, Access overview).
+  - **`@objectstack/cloud-connection`.** Exports `pairCarriedAccessAdjustments(body)`, the pure answer of which adjustments a package body carries. The pair install door's two refusals now read the same answer, so the door and the exporter cannot drift. The refusal text is unchanged.
+- c2033b3: feat(marketplace): a hosted install can carry the acknowledgement of an upgrade's access findings
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `POST /api/v1/cloud-connection/install` accepts `confirm_access_upgrade` and forwards it to the control plane beside `confirm_schema_upgrade`: the finding set's token from an `ACCESS_UPGRADE_CONFIRMATION_REQUIRED` refusal. A value that is no token (`true`, an empty string, a number) answers 400 `INVALID_REQUEST` and nothing is forwarded. Before, the key was dropped.
+  
+  The Console's hosted marketplace installs, the package page's dialog and the organization card, now show the access findings such a refusal lists, in the same list and sentences as a self-hosted install, and the button sends their token. A later schema confirmation keeps the access one. They say the control plane asks, in all 11 languages.
+  
+  `@objectstack/cloud-connection` exports `describeAccessFindings`, the sentences the install-local door writes for those findings, so a host's own install door words them the same way.
+  
+  An install that no one refuses sends the request it always sent.
+- 0cb15ae: feat(marketplace): the access findings of an upgrade are said in the reader's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An administrator who upgrades a package from the Marketplace now reads its access findings in their own language: the sentence the notice after an upgrade gives, in each of the ten languages the platform ships beside English, with the app's translated labels. Before, the confirm dialog listed them in English for everyone. `POST /api/v1/marketplace/install-local` takes the language from the request's `Accept-Language`, which the Console already sends.
+  
+  An English reader, a request that names no language and one that names a language with no pack get the English wording, unchanged. So does `os package install`, which names none.
+  
+  The token that acknowledges the findings (`findingSet`, sent back as `confirmAccessUpgrade`) does not depend on the language.
+  
+  `security.accessUpgradeCheck` takes an optional `locale` and then says each finding in `describe`; `describeAccessFindings` keeps a sentence it is given. `POST /api/v1/cloud-connection/install` forwards the reader's `Accept-Language` to the control plane.
+- 5f34098: fix(cloud-connection): purging sample data no longer deletes records people added under a sample record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  **What earlier versions did.** "Purge sample data" on an app installed from the marketplace deleted every sample record, and the database then deleted whatever hung off it: a line item somebody had added to a sample order went with the order. The confirm said such records would not be touched, and the result did not mention them. This happened wherever the added record points at the sample record by a `master_detail` relation or by one with `deleteBehavior: 'cascade'`. This version does not bring back records that were deleted this way. They are in the recycle bin entry of the sample record they went with: restoring that entry brings them back, until the bin's retention (30 days by default) removes it. After that, or on a version without the recycle bin, take them from a backup.
+  
+  **What it does now.** A purge never deletes a record the package's seed did not create. A sample record stays when deleting it would delete an added record, when an added record requires it, or when another sample record that stays requires it. The rest is deleted as before. An optional link from an added record to a deleted sample record is emptied, and the confirm now says so. Comments and attachments on a sample record do not keep it: they are not deleted, but the record they were shown on is gone.
+  
+  **What you see.** The confirm says how many records the purge will delete and how many stay, and the result says it again. The count is now the number the purge really deletes; it used to include sample records whose delete was then refused. The question an install asks about sample records an earlier install left behind does the same: its delete button names the number that will be deleted, a line says how many stay, and when all of them would stay no delete is offered.
+  
+  **For callers of the two addresses.** `POST …/purge-sample-data` and `GET …/sample-data` answer an added member `kept: { count, holdingRecords, needed }` when records stay, and none when nothing does. `withSampleData` in the purge answer and in the install list stays `true` while records stay, so the purge can be run again once the added records are gone. An install sent with `earlierSampleData: 'ask'` answers the same `kept` in `seeded.earlierSampleData`, and `count` there is the number a purge would delete, no longer every sample record found; the two together are the records found.
+  
+  The same action on a hosted environment, run by the control plane, still deletes records added under a sample record. Its confirm now says that.
+- 8890abb: feat(cloud-connection): an app's addresses that need no sign-in open at its install, and the install lists them
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator who installs or upgrades an app on a running server, and the author of an app that declares an endpoint with `authRequired: false`.
+  
+  - **Such an endpoint works from the install on.** An installed app's endpoint that needs no sign-in is served like the app's other endpoints: from the install, through an upgrade, until the app is uninstalled. Its rate limit applies, a caller who is not signed in reads and writes only what your permissions grant such callers, and a package the server booted with keeps its route.
+  - **The install says so.** When an app opens such addresses, the result lists them: "This app opens 1 address that anyone can call without signing in:" and the address. `os package install`, the app's marketplace page, an install from your organization's list and the package import in Setup all show it. An upgrade lists them again and marks the ones it adds as new. An app that opens none shows nothing. When the server cannot read the list at that moment, the result says that instead: the app is installed, it may open some, and where to look.
+  - **The list stays with the app.** For as long as the app is installed, its marketplace page shows the addresses it opens now.
+  - **After you upgrade the server.** An app that is already installed opens such addresses at the next start. The server log names them, and the app's marketplace page lists them from then on. To keep an address closed, uninstall the app.
+  - **If you embed the runtime** and install packages without the install-local ledger, your server serves these addresses too, and it must list them for the installer itself: call `openAddressesOfPackages(metadata, registry, packageIds)` from `@objectstack/cloud-connection` once the packages are registered. It throws when the list cannot be read, which is not the same as none. The types `InstalledOpenAddress` and `AnsweredOpenAddress` are exported with it.
+  
+  New and optional: `openAddresses` on the answer of `POST /marketplace/install-local` (each with `kind`, `method`, `path`, `name`, `packageId`, and `new` on the ones an upgrade adds), on each app `GET /marketplace/install-local` lists, and on the install record. No key: the app opens none. `null`: the list could not be read.
+- 42ee699: feat(cloud-connection): `deleteSampleRows`, the sample-data purge for a host that already holds the rows' ids
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `deleteSampleRows({ engine, rows, warn })` deletes a package's sample rows through the data engine and never deletes a record outside them, except rows the platform writes itself, such as logs. A sample row stays when deleting it would delete such a record, or when a record that stays requires it. It answers `{ deleted, skipped, errors, kept? }`, the counts `POST …/install-local/:manifestId/purge-sample-data` answers. That route now runs through it, so the two cannot differ. Pass every sample row of the package, parents first: a row left out counts as somebody's record. The types `DeleteSampleRowsInput`, `RowRef`, `SeedRowGuardEngine`, `SamplePurgeOutcome` and `KeptSampleRows` are exported with it.
+  
+  Two answers of the install-local purge change with this. A sample row that disappears while the purge runs is counted in `skipped`, where it was counted in `errors`. And sample rows of an object registered under a prefixed name (`crm__account`) are recognised under its short name too, where they were read as added records and kept.
+- ef2bcaa: feat(cloud-connection): an install also names the public forms an app opens
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator who installs or upgrades an app on a running server, and the author of an app that ships a public form.
+  
+  - **The list of open addresses names the app's public forms.** An install already listed the endpoints an app opens to anyone without signing in. It now also lists each form that anyone can fill in without signing in, as "Public form" and the address of its page, `/_console/f/` and the form's slug: the address that Setup's Public forms page copies. You see it in the same places: `os package install`, the app's marketplace page, an install from your organization's list and the package import in Setup. An upgrade marks a form it opens as new.
+  - **Only a form that is really open is listed.** The list asks the same rule that serves the form to a visitor. A form that is switched off, by the app or by you in Setup, is not on it. Neither is one that has expired, one whose address another form already holds, or one that cannot take submissions because your server keeps organizations apart.
+  - **Apps you installed earlier.** At the next start the server adds their open forms to their install records and names them in its log. These forms were open before; nothing new opens.
+  - **Inbound webhooks are not on the list.** A webhook of an app does not take calls from anyone: every call must carry a signature made with the app's secret, and one without a secret set takes none.
+  - **If you embed the runtime** and call `openAddressesOfPackages(metadata, registry, packageIds)`, the call works as before and names the endpoints alone. Pass `{ protocol, tenancy }`, your kernel's two services, as a fourth argument to have the forms listed as well. The type `PublicFormServices` is exported with it. `@objectstack/rest` exports `publicFormsOf`, the rule both public form addresses are served by.
+  
+  An element of `openAddresses` can now have `kind: 'form'`, on the answer of `POST /marketplace/install-local`, on `GET /marketplace/install-local` and on the install record. Its `method` is `GET` and its `path` is the page of the form. If the forms cannot be read, `openAddresses` is `null`, as it is when the endpoints cannot be read.
+- 87ff483: fix(i18n): one English translation no longer turns an app written in another language English for its own readers
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  An app whose text is written in Chinese, and that never said so, showed English to its Chinese readers as soon as somebody added one English translation: a text with no Chinese translation was looked up in the deployment's fallback language before the text the author wrote.
+  
+  The languages a label is looked up in now depend on what the package that owns it declared:
+  
+  - **The package has no `i18n` block of its own.** Its labels read in the reader's own language, else as the author wrote them. Another app's `i18n`, or the fallback language the deployment assumes, no longer counts for it. An item that belongs to no package reads the same way.
+  - **The package declares `i18n`.** Nothing changes: the reader's language, then the deployment's fallback, then the authored text.
+  
+  This holds everywhere a label is read: `GET /api/v1/meta/...`, write refusals, notifications, emails, approvals, activity summaries, analytics labels, upload and share pages, and the sentences of flows, hooks and actions.
+  
+  **What else changes for a package without `i18n`:** a reader whose language has no translation now sees the authored text where the English translation used to answer, so a Japanese reader of that Chinese app reads Chinese. To keep the fallback, declare the language the app is written in: `i18n: { defaultLocale: 'zh-CN', supportedLocales: ['zh-CN', 'en'], fallbackLocale: 'en' }` in `objectstack.config.ts`. List every language you translate into: only the listed ones are offered. The platform's own packages declare none and are written in English, so their object labels answer English, not the deployment's fallback, to a reader whose language they do not ship.
+  
+  In the console, switching the interface language without a reload now shows the same labels as after a reload. Before, column headers and options could stay in the language used earlier in the page.
+  
+  New for code that reads labels: `II18nService.getPackageSourceLocale` and `setPackageSourceLocale` (optional; a provider without them keeps the old lookup), `itemTranslateOptions` and its companions in `@objectstack/spec/system`, `recordPackageSourceLocales` in `@objectstack/core`, and the optional `fallbackFlows` in the answer of `GET /api/v1/i18n/locales`.
+- c2620dc: fix(app-shell, cloud-connection): an app installed into a hosted environment shows the addresses it opens without a sign-in
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator who installs or updates an app in a hosted environment from the console.
+  
+  - **The install result lists them.** When the app opens addresses that anyone can call without signing in, the install dialog on its marketplace page and the install of a package from your organization's list name each one. An update marks the ones it adds as new, when its answer carries the list; a list that is read later, once the environment serves the app, carries no marks. A self-hosted server already did this.
+  - **The app's page keeps them.** For as long as the app is installed in that environment, its marketplace page lists the addresses it opens.
+  - **Not read yet is not "none".** While the environment is still loading the new version, the page says that the addresses are not known yet and that the app may open some. Once the environment serves the app, the page reads them again and lists them.
+  - An app that opens none shows nothing.
+  
+  The console draws what the control plane answers as `openAddresses`. An environment's `GET /api/v1/cloud-connection/installation` now passes that key on as the control plane sent it: the list, `null` for "not read", or no key. A control plane that does not send it yet shows nothing, as before.
+- 8c59b43: feat(cloud-connection): a host that serves several environments can show each one its own saved Branding
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `RuntimeConfigPlugin` takes a new optional `resolveBrandingServices(c)`. A host whose one plugin serves many environments names, per request, the `settings` service and the logo door (`settings.branding-logo-door`) that `GET /api/v1/runtime/config` reads the saved Branding from. Until now both came from the kernel the plugin is mounted on, so a name, logo or colour saved in an environment that runs on its own kernel was never shown.
+  
+  With the option given, the mounting kernel's own Branding settings are never read. `undefined`, an answer without `settings`, or a throw means nothing is saved for that request, and the deployment's branding is served. A throw and a failed settings read are each logged once per process. The order of sources does not change: the saved value, then `resolveDefaultLogoUrl` for the logo, then the plugin option, then the environment variable.
+  
+  `@objectstack/service-settings` now exports `brandingLogoDoorOptions`, so a host can mount `registerBrandingLogoDoor` for an environment whose kernel has no HTTP server of its own, without its own copy of which saved row and which file the door may serve. The door does not look at the hostname: each mount needs a server, or a routed app, that only that environment's hostname reaches. `brandingLogoDoorOptions` needs only the kernel's `getService`; a `logger` is used when there is one.
+  
+  A host that passes no `resolveBrandingServices` serves what it served before.
+- 4b34e1a: fix(cloud-connection): a refused install of an app's customization package changes nothing
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Installing an app's customization package from a file (`<app>.custom`, by `os package install` or `POST /api/v1/marketplace/install-local`) saved its items one by one and stopped at the first one it refused. The items before it had already replaced your own adjustments and stayed live, although the answer said the package was not installed, and the next problem in the file only showed on the next try.
+  
+  **What happens now**
+  
+  - **Every item is checked before the first one is written.** If any of them cannot be saved, nothing is changed.
+  - **One answer names every item that has to be corrected**, in the message and in `error.details.refused`: its type, name, place in the file, code, message and findings. `error.details.failed` is still the first of them, and the status and code are still that item's own.
+  - **Items of one file may need each other**, as before: an item is checked with the file's earlier items counted as there. A file that installed before still installs.
+  - **If a write still fails after the check**, for example because two items of the file conflict with each other or the database fails, everything this install had written is put back. `error.details.undone` lists what was restored, what was removed and what was not put back.
+  - **People who held a position under an earlier name keep it.** When the file renames a position and the install fails later, the undo also moves the holders back, also when the new position has to stay because it is in use. A new position that stays no longer lists the earlier name, so that no later restart or install moves anybody from there to it again. The undo leaves the holders where they are when the old name is in use again; the answer says so (`inUse`).
+  - **What cannot be put back is named, never passed over**, with the reason and what to do. An item somebody else changed in the meantime is left as they left it and named.
+  - A customization package that did not exist before the install is removed again in both cases. It stays when somebody changed one of its items or added one in the meantime, or when people already hold a new position or permission set of it. It also stays when its content cannot be read at that moment. Then what somebody changed or added stays as they left it, and a new position or permission set that people already hold stays with the file's content, live. The answer names each of them (`error.details.addedMeanwhile` lists the added items).
+  
+  **What an undo does not take back**
+  
+  After a late failure, `error.details.undone.leftBehind` lists these, and the message names each one with its item:
+  
+  - **A stored credential of a flow** that the file's version removed or replaced. It cannot be put back, also when the flow itself was the item that failed: enter it again. A credential the file added to a flow that had none is cleared.
+  - **Holders of a renamed position** whose assignment, or whose new position, somebody changed in the meantime, or whose old name is in use again. They stay as they are now. Everyone else moves back.
+  - **The table of a new object, and the columns and indexes the file added to or changed in a table.** The object or field itself is gone. A package that is removed whole takes the tables of its own objects along.
+  
+  The file's content was also live for a short time, so a flow or a hook may have run on it.
+  
+  `error.details.written` is now empty when the check refuses the file. After a late failure it lists what the install had written before it was put back, not items that are live.
+  
+  For code that uses `@objectstack/metadata-protocol`: `judgeMetaItemSave` takes the items a request writes before the judged one, answers for a flow without storing its credential instead of throwing, and says with `leftToWrite` when only the write itself can judge an item. `undoableMetaItemSaves` is new: it saves items through the save door, can put all of them back, and answers what it left. `@objectstack/core` has the optional `recordPositionMoves` beside the holder counts of `bindCatalogNameHolderReaders`, which `@objectstack/plugin-security` binds, so that an undo can move the holders of a renamed position back.
+- f6322df: perf(install): installing an app with sample data no longer goes over its rows a second time
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An install, a reseed and the replay into a new organization used to insert each sample row without an owner and then go over all of them again to write one. The owner and the creator are now written with the row. An app with 619 sample rows installs in a third fewer round trips to the database, which on a remote database is a third less waiting.
+  
+  The rows end the same: only rows the load creates, only where the seed, a field default, a `beforeInsert` hook or an assignment rule left the owner or the creator empty, and never on a row that was already there. A row that one of your validation rules refuses with an owner is still loaded, without one, as before. It is inserted a second time for that, so its `beforeInsert` hooks and assignment rules run again.
+  
+  An object that declares a unique index with the owner or the creator in it keeps the old way for that column: its rows go in first, and the column is written afterwards.
+  
+  What you will see differently:
+  
+  - In the audit trail and the activity feed, the line that says a sample row was created names its owner and its creator. There is no separate line "owner was empty, now X" for each sample row any more, except on an object that declares a unique index with the owner in it.
+  - A webhook on a created record, and an `afterInsert` hook of the app, see the sample row's owner. Before, they saw it empty, and on an object with such an index they still do. A hook that fills the owner only where it is empty now leaves the installer in it.
+  - If a load is cut off, the rows already in keep their owner; loading the sample data again adds the rows that are missing. A row that a rule refused with an owner has none, and its creator is written after the load, so a cut-off load leaves that empty too. On an object with such an index a cut-off load leaves the owner empty.
+  
+  `SeedLoaderService` takes a new option, `ownerUserId`, for a host that loads seeds on a person's behalf, and `insertsWithoutOwner()` names the rows of the last load that still lack an owner or a creator.
+- 51b042c: fix(plugin-sharing, plugin-security, cloud-connection): four more system objects read in the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The permission matrix and Studio's object pickers list every system object by name, and `sys_assignment_cursor`, `sys_audience_binding_suggestion`, `sys_cloud_binding_credential` and `sys_unmanaged_copy` were English there in every language. Their names, fields, options and help texts are now in Arabic, German, Spanish, French, Japanese, Korean, Brazilian Portuguese, Russian, Simplified Chinese and Traditional Chinese.
+- 53d3fcb: fix(metadata-protocol,cloud-connection): the organization customization package installs when a roll-up on one table reads a field added to the other
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The export of the organization customization package installs in another environment when a roll-up on Organizations reads a field the package adds to Users, or the other way round. Before, the install judged the two extensions one at a time and refused the file with `422 INVALID_METADATA`.
+  - A save, a publish or a restore of such an extension is refused `400 VALIDATION_ERROR` when it takes away a field that a roll-up of the package on the other table reads, or changes the field so that it no longer fits. The message names the roll-up. Take the roll-up away or correct it first.
+  - `saveMetaItem` takes `requestObjectExtensions`, the object extensions one request writes together. Server code states it; no HTTP door forwards it.
+- 11a7f80: fix(metadata-protocol)!: a save that removes or retypes a live field of an object extension asks first, as an object save does
+  
+  Clause-②: yes (narrowing: a save of an object_extension that removes or retypes a live field is refused 409 DESTRUCTIVE_CHANGE without `force`)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill describes this refusal
+  
+  **BREAKING** A field added to an installed app's object is stored in the `object_extension` of the app's paired package. A write that left such a field out, or changed its type, was stored without a word, and the field's values were no longer served. It now answers `409 DESTRUCTIVE_CHANGE` with the same `issues` an object save gives, the items that still show the field included. This holds for `PUT /meta/object_extension/:name`, the runtime dispatcher, the metadata authoring tools of MCP, and draft saves.
+  
+  - The save is compared with the live extension the same package holds, never with the merged object. A field the app itself or another package still declares with the same type is not a loss.
+  - Only a removed field and a changed type are asked about. A save that loses neither answers as before.
+  - To go ahead over REST, send the same save with `?force=true`. The dispatcher and MCP accept no `force`, as for an object.
+  - Duplicating a package again into a package that holds its own extension of the same object reports such an extension in `failed[]` and leaves the held one as it is, as it does for an object. That door accepts no `force`: duplicate into another package, or reconcile the held extension first.
+  - Studio asks the person before the Save of an installed app's object, and now sends `force` when they agree, so they are asked once.
+  - Installing a paired customization package or the organization customization package is not asked, as before: the file replaces the extensions the package holds.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the save door's answer to an extension save that loses a live field, which the same save with `force` still makes -->
+- d312da9: fix: the retired agent `access` and `permissions` keys have one prescription, the agent schema's own
+  
+  Clause-②: no
+  
+  Metadata-protocol: none
+  
+  `agent.access` and `agent.permissions` are retired from the agent (`@objectstack/spec`). What follows from that outside the spec:
+  
+  - **`@objectstack/lint`.** `agent-authoring-withdrawn` no longer reports `access` or `permissions` on a package's agent, and `customerAgentBoundViolations` no longer returns them. The agent parse refuses both keys before the rule reads the agent, with the retirement's own message, so the rule's second refusal of the same keys is gone. Its other bounds are unchanged: no platform agent name, no `surface: 'build'`, and only `ask`-surface skills that exist. `os explain agent-authoring-withdrawn` says so.
+  - **`@objectstack/cloud-connection`.** The install-local door (`POST /api/v1/marketplace/install-local`, managed and unmanaged) judges a package's agents on the body converted forward, the body that registers. A package built before the keys were retired (its `engines.protocol` floor below 19.1.0) whose agent carries `access` or `permissions` installs with both keys deleted; in 19.0.0 it installed with both keys kept on the agent. One shape is refused at such a floor instead: an agent under a body's `plugins[].agents` (the conversion does not reach `plugins[]`, so it is refused like the next case). An agent that still carries one after the conversion (a floor of 19.1.0 or later, or no declared range) is refused, `422 VALIDATION_ERROR`, one row per key in `details.refusals` with the retirement's own message and no rule; nothing is installed or written. Fix: delete the keys from the agent and rebuild the package.
+  - **`@objectstack/platform-objects`.** The title of the agent form's safeguards section reads "Safety" ("Safeguards and content policies the agent applies on every run.") instead of "Access & Security", in English and in each of the ten translated locales.
+  - **Studio.** The agent preview no longer shows a `permissions` list in its side rail.
+- d4d9c92: fix(cloud-connection)!: the marketplace install door admits `manage_metadata` holders only
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is which signed-in callers POST /api/v1/cloud-connection/install admits, a request answer with no rewritten form -->
+  
+  **BREAKING** accept-set narrowing of `POST /api/v1/cloud-connection/install`. No switch restores the old behaviour.
+  
+  Before, the door admitted any signed-in session of the environment that the authentication policy did not hold. Now it admits the callers the install-local doors admit for a package install:
+  
+  - a session that holds the `manage_metadata` capability, read through the platform's authorization resolver as the install-local doors read it;
+  - under a walled tenancy posture, the platform operator only, judged by the same predicate the install-local doors and every other environment-metadata write door ask.
+  
+  Every other caller, an organization administrator and a `manage_platform_settings` holder included, gets `403 PERMISSION_DENIED` naming the capability, before the runtime's cloud connection is consulted, before the request body is read, and with nothing sent to the control plane. A permission store that cannot be read is still `503`, never a `403`. The read doors beside it (`installation`, `install-namespace`, `installed`) answer as before.
+  
+  Who needs to act: a person who installed apps from the marketplace without holding `manage_metadata`. Give them a permission set that carries `manage_metadata` (the shipped `admin_full_access` set does; `organization_admin` does not). Under a walled posture, installs are the platform operator's.
+- b3b8eb0: fix(cloud-connection): the install door judges the manifest it installs
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `POST /api/v1/marketplace/install-local` now judges a package on exactly the manifest it installs. A package body declares its manifest once, either flat or nested once under `manifest:` beside its collections, as `os build` writes it. A body that declares its manifest a second time is refused with `PLUGIN_MANIFEST_INVALID` (400 for an inline manifest, 502 for a marketplace snapshot) before anything is installed or written. `manifest` was never a package-manifest key, so no package built by `os build` is affected. Nothing to migrate.
+- 75281fe: fix(cloud-connection): install-local judges a composed artifact's package entries as converted, so an older entry with a retired key installs
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `POST /api/v1/marketplace/install-local` converts the posted artifact forward once (ADR-0087 D2), and that conversion reaches every `packages[i].manifest` body of a composed artifact (ADR-0130 D4). Three of its pre-write steps still read the entries as posted, through the artifact reader, which parses each entry whole: the unrunnable-code judgements, the datasource-name check and the installation-wide unique gate of an `isolated` deployment. An older composed artifact whose entry still carried a key a later release retired, such as an agent's `access` or `permissions`, was refused `422 INVALID_ARTIFACT_PACKAGE_ENTRY` before it could install, although the same body as a single-package artifact installed.
+  
+  Those three steps now read the converted artifact, the body that registers. Such an artifact installs managed, with the retired keys removed by the conversion. The install ledger keeps the artifact as posted, and the sample-data count, the sample-data purge and the installed-apps listing now read that entry converted, as the reseed and every boot already do; before, an entry carrying a retired key answered the count and the purge `500 MARKETPLACE_STORAGE_FAILED` and the listing `withSampleData: false`. With `installMode: 'unmanaged'` a composed artifact is still refused `422 UNMANAGED_INSTALL_UNCOPYABLE`, as every composed artifact already is: install each package body on its own, or install it managed. An entry that is malformed after the conversion is still refused `422 INVALID_ARTIFACT_PACKAGE_ENTRY`, and an artifact that declares no protocol range, or a floor past the retirement, is not converted and is judged as before.
+- 57a3c0e: fix(cloud-connection): a customization package install names each field it removes or retypes
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Installing an exported customization package saves each object extension whole over the one held here. A field the file does not carry was gone from the screens after the install, and the answer did not say so.
+  
+  `POST /api/v1/marketplace/install-local` now answers `replacedFields` and `replacedFieldsNote`: per object, each field the file removes, and each one it retypes with both types. The log carries the same sentence. This holds for an app's `.custom` package and for the organization customization package. When an organization customization install stops half way, `error.details` names the fields of the extensions that were already written.
+  
+  The install still goes ahead without asking. The values already stored stay in the table. A field another package or the object itself still declares is not named, unless its type changes. Both keys are left out when there is nothing to name.
+- e7eedf7: feat(security)!: an upgrade through the marketplace install door asks the administrator to acknowledge each access adjustment needing review that the upgrade changes
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, value or stored row changes and nothing is rewritten; what narrows is that a re-install changing a customer access adjustment of the two review classes is refused until the same request carries the refusal's confirmation token, which a caller sends rather than migrates -->
+  
+  BREAKING: a re-install through `POST /api/v1/marketplace/install-local` that changes, compared with the installed version, an access adjustment made in this system that needs review (class `orphan_tightening_lost` or `in_force_wider_than_app`) is now refused with `409 ACCESS_UPGRADE_CONFIRMATION_REQUIRED` until it is acknowledged. To upgrade, send the same request again with `confirmAccessUpgrade` set to the refusal's `details.findingSet` (`os package install --confirm-access-upgrade <finding-set>`). A token issued before the adjustments changed is refused again with the fresh set.
+  
+  BREAKING: the same door now refuses, with `409 MANIFEST_CONFLICT` and before any write, an artifact that delivers as a `packages[]` member, or as its own id when no install record of its own holds it, a package something else holds here: another install record (as its own id or a member of its artifact), this runtime's local code, a registered package no install record accounts for, or an install record file named after the package that cannot be read. (An artifact's own id defined by local code keeps its earlier refusal.) `details.heldElsewhere` names each package and its holder's `kind` (`install`, `local-code`, `unrecorded` or `unreadable`), with the install's id for `install` and the file's name for `unreadable`, and the message gives the remedy for each kind. A package this same artifact registered earlier in the running process, whose install record is gone, is its own: delivering it again is an upgrade, so the access and schema checks run (with no installed body for the artifact, the schema check asks its `installed_record_missing` finding). The refusal holds one request at a time, so an upgrade through the door compares a package with the body its own install recorded. The Console shows this refusal as the door words it, without its local-code tip. Known limit (ruling 2026-12-21): a runtime where two installs already hold one package (an earlier version allowed this, and two concurrent installs can still reach it) can upgrade neither with a version that still delivers the package; the refusal names both (`details.heldElsewhere[].alsoHeldBy`). The way out is to remove the standalone install of the package: uninstall it, then install the carrying artifact again, or, when the standalone install is the one being upgraded, uninstall it and upgrade the package through the carrying install from then on. That uninstall is refused, naming what blocks it, while a customization package of that package is installed, another package extends its objects, or an active validation rule of another package reads a field it adds; a customization package must be deleted first, and the customizations made in it are lost. When the package that extends its objects is part of the carrying install, that whole install is uninstalled first and installed again afterwards, which revokes the grants that name the permission sets of every package in it: those must be made again too. The uninstall also withdraws the package from the running runtime and revokes the grants that name its permission sets; the package is served again once the carrying install is upgraded or the runtime restarts, and those grants must be made again.
+  
+  - **Every adjustment is still listed; only the changed ones are asked.** The door keeps listing every standing adjustment of the app's paired `.custom` package (`details.adjustments`, `accessAdjustments`). An adjustment of those two classes is asked when the upgrade makes it new at its cell, or changes its class or the app's value it is judged against. One that reads the same against the installed version is listed with no acknowledgement, and no other class is ever asked. With no installed version to compare, every adjustment of those two classes is asked. A multi-package artifact is read member by member, as the upgrade plan reads it: the pair of every package it carries, each judged against its own body before and after.
+  - **One confirmation, one token.** The asked adjustments are findings of the existing access upgrade confirmation: they appear in `details.findings` as `kind: 'access-adjustment'`, and the `confirmAccessUpgrade` token covers them with the other findings. The refusal names each one, and names the listed ones that are unchanged and need no acknowledgement.
+  - **Each listed adjustment of those two classes says which it is.** In `@objectstack/plugin-security`, a listed finding of `AccessUpgradeCheckResult` carries `acknowledgement: { required, key, describe }`, where `key` is a message key of the access upgrade notice in every locale. A read of the adjustment rows that fails now stops the check (`503`) instead of listing `null`.
+- e7eedf7: feat(security): the marketplace install door lists the customer access adjustments an upgrade meets, and the boot report replays the permission sets an upgrade added to an adjusted position; a customization pair install names each adjustment it replaces
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, value or stored row changes and nothing is rewritten; what narrows is that a re-install changing a customer access adjustment of the two review classes is refused until the same request carries the refusal's confirmation token, which a caller sends rather than migrates -->
+  
+  Widened published surface (additive, no metadata-protocol change, so both bumps stay `patch`; the narrowing is the acknowledgement in `marketplace-door-access-acknowledgement.md`): in `@objectstack/plugin-security`, `AccessUpgradeCheckResult` gains `adjustments` on its `clean` and `findings` outcomes (each finding of `classifyAccessAdjustments` with a `describe` sentence, or `null` when the rows could not be read). In `@objectstack/cloud-connection`, `POST /api/v1/marketplace/install-local` answers a managed re-install with `accessAdjustments`, and its `409 ACCESS_UPGRADE_CONFIRMATION_REQUIRED` refusal with `details.adjustments`; a paired customization package install answers `replacedAdjustments` and `replacedAdjustmentsNote`. Each key is omitted when it has nothing to say, so existing answers keep their key set. The install ledger entry (`InstalledManifestEntry`) gains `accessUpgradeVendorAddedSets`, the door registers the read-only `marketplace.accessUpgradeRecord` service over it, and the access upgrade notification gains one information message (`securityAccessUpgradeItemAdjustmentVendorAddedSet`, in every locale).
+  
+  - **The upgrade the administrator confirms at the door lists the adjustments.** On a re-install over an installed app, the access upgrade check now reads the app's paired `.custom` adjustment rows the way the upgrade plan does, against the incoming version with the installed one as the previous: every standing adjustment, the two fail-open classes (`orphan_tightening_lost`, `in_force_wider_than_app`) first, and the information line for a permission set the app adds to an adjusted position. Listing one asks for nothing; the ones an upgrade changes need an acknowledgement (`marketplace-door-access-acknowledgement.md`).
+  - **A pair install says what it replaces.** Installing a pair writes each item whole over the pair's row of the same name, never merged, and keeps every row the body does not carry. So an object extension in the body can replace a default-visibility (`sharingModel`) adjustment the environment holds. Each such replacement is logged before the first write and listed in the answer.
+  - **The boot report lists the permission set an upgrade added to a position you adjusted.** Only the upgrade plan can see that the app added a set, because it needs the previous version. At a managed upgrade the marketplace door now records those findings in the app's install ledger entry, and the access upgrade report at boot replays them as an information line, inside the same one notification per finding set. The line stands until the app's next install replaces the entry. For an app loaded from code, which the door never installed, the boot log says once that only the upgrade plan (`os package install --dry-run`) lists it. No adjustment row is written or changed.
+  - **A pair install that points at what the installed app lacks says to upgrade first.** A paired customization package made on a newer version of the app can name a permission set, position, object or field that the version installed here does not have. It is still refused, as before. The refusal now names the installed version, the version the adjustment was made on when it records one (`basedOn`), and what is missing, and it says to upgrade the app first. `details.versionGap` carries the same sentence with its message key (`securityPairInstallVersionGapNewer` or `securityPairInstallVersionGapMissing`, in every locale) and the gaps.
+- a3dc3c7: fix(metadata-protocol, cloud-connection): the default-visibility refusal names the app's declared default
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The refusal of an `object_extension` write that would change an object's default visibility (`sharingModel`) now names the app's declared default, read the same way Setup → Access overview reads it (for example "from the app's default ('public_read_write') to 'public_read'"), instead of "the app's default (no value)". This applies at every door that refuses it: save, draft, publish of a draft, restore, delete and commit revert. The marketplace install-local refusal of a pair package that would change an object's default visibility names the app's default the same way.
+- 02c0ef4: fix(cli): `os migrate record-depth` reads the packages installed on the deployment, and names the ones it could not read
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `os migrate record-depth` composed the deployment without the packages installed on it (`os package install`, Setup), so it did not know the permission sets they bring and could end with `Nobody's reach changes` where an installed app's people do change. It now registers them as the served boot does, from the install records under `OS_HOME` (or, where no ledger is there yet, the project's own `.objectstack/installed-packages`), and lists what their permission sets change. It writes no record and copies none. Every run prints the directory it read; when no package is there, it says to run the check with the `OS_HOME` the deployment runs with, which `os start` prints as `Home`.
+  
+  An installed package the release would not load is named with the reason: one built for another protocol major, one whose metadata was refused, or an install record that cannot be read. The command then says that the list is incomplete, and no longer answers "nobody". The exit status is unchanged: `0` when the list was made.
+  
+  `--json` gains `installedPackages`: the directory read (`ledger`), the packages read (`read`) and the ones that were not (`notRead`, each with `file`, `id`, `version`, `reason` and `message`). It is `null` where the composition cannot install packages. `notCovered` names the latter too.
+  
+  `@objectstack/cloud-connection`: `MarketplaceInstallLocalPlugin.registerInstalledPackagesForReading(ctx)` registers the install ledger on a boot that only reads the deployment, and `LocalManifestSource.listWithoutAdopting()` lists what the next boot would load without copying an earlier ledger.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [90e67df]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [31b4f79]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [43b8028]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [9d43f98]
+- Updated dependencies [1d6694e]
+- Updated dependencies [49ebb32]
+- Updated dependencies [49ebb32]
+- Updated dependencies [e460caf]
+- Updated dependencies [0c7959c]
+- Updated dependencies [587d859]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [da8d751]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [f1b64bb]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [9558a2c]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [2586315]
+- Updated dependencies [312b9ef]
+- Updated dependencies [af9ccf7]
+- Updated dependencies [334088b]
+- Updated dependencies [85e8fbf]
+- Updated dependencies [c4da115]
+- Updated dependencies [7dd7de8]
+- Updated dependencies [3c0db9d]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [a950bde]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [f4c6c63]
+- Updated dependencies [1bd5051]
+- Updated dependencies [a7abd48]
+- Updated dependencies [776182d]
+- Updated dependencies [8863221]
+- Updated dependencies [dc639a1]
+- Updated dependencies [1173b82]
+- Updated dependencies [019209c]
+- Updated dependencies [306f882]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [083506e]
+- Updated dependencies [a937aa7]
+- Updated dependencies [f5090f7]
+- Updated dependencies [262f3d2]
+- Updated dependencies [62c7d13]
+- Updated dependencies [20a0f20]
+- Updated dependencies [262f3d2]
+- Updated dependencies [8aa4747]
+- Updated dependencies [1a53139]
+- Updated dependencies [1fd335d]
+- Updated dependencies [b41e4e2]
+- Updated dependencies [0c7bad4]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [cacbc0f]
+- Updated dependencies [c8142d6]
+- Updated dependencies [bf96088]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [76ea6ac]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [bf52b7a]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [1d9ccc4]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [5a715a8]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [bd1e8a0]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [86b723c]
+- Updated dependencies [c1e522c]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [61864b9]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [b9e92a9]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [ec9d781]
+- Updated dependencies [b943379]
+- Updated dependencies [ad6f17c]
+- Updated dependencies [5c58b30]
+- Updated dependencies [3660fd5]
+- Updated dependencies [ddffa67]
+- Updated dependencies [cbb9c39]
+- Updated dependencies [e351710]
+- Updated dependencies [36d4659]
+- Updated dependencies [bee9299]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [4f13eb9]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [cafae93]
+- Updated dependencies [b6832cf]
+- Updated dependencies [23997ba]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [a22d4ee]
+- Updated dependencies [66b503e]
+- Updated dependencies [7d1970f]
+- Updated dependencies [8115364]
+- Updated dependencies [103c54b]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [db2d3b2]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [b79fa53]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [4c861da]
+- Updated dependencies [5d5ecd3]
+- Updated dependencies [6cb499d]
+- Updated dependencies [ba7f411]
+- Updated dependencies [990ea57]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [52779b6]
+- Updated dependencies [5133021]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [ab638f6]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [4cd75c6]
+- Updated dependencies [3f451de]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [0edc6b8]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [f00e443]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [331a258]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [969f716]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [b041ccd]
+- Updated dependencies [29f54dd]
+- Updated dependencies [91bfc3d]
+- Updated dependencies [833cac3]
+- Updated dependencies [91158f3]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [049557b]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [476ab74]
+- Updated dependencies [94650e7]
+- Updated dependencies [bf49cae]
+- Updated dependencies [d6991bd]
+- Updated dependencies [5e170d4]
+- Updated dependencies [b03a7df]
+- Updated dependencies [84915fe]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [b478fd6]
+- Updated dependencies [63c5587]
+- Updated dependencies [439bde1]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [6f8b480]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [c40cc3d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [0d58aee]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [b041cea]
+- Updated dependencies [6231c90]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [bb3f4c3]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [c659531]
+- Updated dependencies [585275d]
+- Updated dependencies [ce0c0e2]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [c596704]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [2441a7a]
+- Updated dependencies [774f1f8]
+- Updated dependencies [aae9bdb]
+- Updated dependencies [9e0685d]
+- Updated dependencies [d7aa411]
+- Updated dependencies [9619945]
+- Updated dependencies [7501e72]
+- Updated dependencies [8750ca1]
+- Updated dependencies [d7b6513]
+- Updated dependencies [61f5eee]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [9b9b123]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [41ff86e]
+- Updated dependencies [103b16a]
+- Updated dependencies [5d5271b]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [dfadfc2]
+- Updated dependencies [eeccdaf]
+- Updated dependencies [7097146]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [b90bb6c]
+- Updated dependencies [c3a8421]
+- Updated dependencies [76a5e67]
+- Updated dependencies [ecacb34]
+- Updated dependencies [e5ab6d9]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [f11d6df]
+- Updated dependencies [945a6b7]
+- Updated dependencies [6e3ab95]
+- Updated dependencies [78eeb8f]
+- Updated dependencies [833cac3]
+- Updated dependencies [1b09139]
+- Updated dependencies [44b4480]
+- Updated dependencies [7a7d3b2]
+- Updated dependencies [60f8e95]
+- Updated dependencies [045a0b9]
+- Updated dependencies [746a64b]
+- Updated dependencies [18bd119]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [3403d33]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [4a9b07e]
+- Updated dependencies [d802299]
+- Updated dependencies [3ebd694]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [f12bc7b]
+- Updated dependencies [cc2adeb]
+- Updated dependencies [37fee99]
+- Updated dependencies [1b82e13]
+- Updated dependencies [96546b0]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [903cdb8]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [98dfead]
+- Updated dependencies [d0e97dc]
+- Updated dependencies [5db01f4]
+- Updated dependencies [c356c04]
+- Updated dependencies [a186d68]
+- Updated dependencies [3903b28]
+- Updated dependencies [290090f]
+- Updated dependencies [83f8957]
+- Updated dependencies [9b3088c]
+- Updated dependencies [506a279]
+- Updated dependencies [d343cb9]
+- Updated dependencies [ec4d1bc]
+- Updated dependencies [1acd044]
+- Updated dependencies [3e8be7e]
+- Updated dependencies [496d06a]
+- Updated dependencies [54a348d]
+- Updated dependencies [54a348d]
+- Updated dependencies [52555a2]
+- Updated dependencies [8f98dda]
+- Updated dependencies [c6f33b8]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [08f94ea]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [707d8ae]
+- Updated dependencies [2ee1d2a]
+- Updated dependencies [b535805]
+- Updated dependencies [f2eaa80]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [4354e26]
+- Updated dependencies [9ba1bc0]
+- Updated dependencies [1b37ab0]
+- Updated dependencies [3cec4b3]
+- Updated dependencies [a03b7e8]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [98b265b]
+- Updated dependencies [a24493b]
+- Updated dependencies [6a80e41]
+- Updated dependencies [0dcfc43]
+- Updated dependencies [21b1e80]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [eb5aa6b]
+- Updated dependencies [fea154e]
+- Updated dependencies [b595f37]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [94f9b12]
+- Updated dependencies [6d3fb10]
+- Updated dependencies [e7d9e67]
+- Updated dependencies [45eece5]
+- Updated dependencies [e32ed74]
+- Updated dependencies [35f08b1]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [8036882]
+- Updated dependencies [e88bc4e]
+- Updated dependencies [f887ed7]
+- Updated dependencies [66abe4e]
+- Updated dependencies [d7e803b]
+- Updated dependencies [1e5f496]
+- Updated dependencies [dc975f3]
+- Updated dependencies [e72f157]
+- Updated dependencies [77af6ee]
+- Updated dependencies [cc81214]
+- Updated dependencies [7da6df8]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [92f4374]
+- Updated dependencies [deffbf0]
+- Updated dependencies [6932803]
+- Updated dependencies [863ee04]
+- Updated dependencies [589d701]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [46a4a37]
+- Updated dependencies [5e79c27]
+- Updated dependencies [3e5f0cd]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [0d4831a]
+- Updated dependencies [8fa6d4d]
+- Updated dependencies [2cf0be6]
+- Updated dependencies [9e3a14f]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [adbcc00]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [f71e270]
+- Updated dependencies [51f1c12]
+- Updated dependencies [ae8bb53]
+- Updated dependencies [2769681]
+- Updated dependencies [e356b87]
+- Updated dependencies [e21af03]
+- Updated dependencies [180bb1f]
+- Updated dependencies [64108f3]
+- Updated dependencies [b31aa29]
+- Updated dependencies [bb80438]
+- Updated dependencies [b31205a]
+- Updated dependencies [7e8e1cc]
+- Updated dependencies [84f3cac]
+- Updated dependencies [1c32ef5]
+- Updated dependencies [ada6154]
+- Updated dependencies [8399286]
+- Updated dependencies [69ac64e]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [64d8a89]
+- Updated dependencies [1962b32]
+- Updated dependencies [f578e5a]
+- Updated dependencies [b3d35b1]
+- Updated dependencies [6ebf7ec]
+- Updated dependencies [395e6f6]
+- Updated dependencies [8678e46]
+- Updated dependencies [208f4e7]
+- Updated dependencies [172cf26]
+- Updated dependencies [64e6432]
+- Updated dependencies [feee648]
+- Updated dependencies [a0a5ba3]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [ee23720]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [1a44249]
+- Updated dependencies [f1f1e20]
+- Updated dependencies [87a283c]
+- Updated dependencies [41a3b70]
+- Updated dependencies [03e7db2]
+- Updated dependencies [e9dba30]
+- Updated dependencies [32e225c]
+- Updated dependencies [222cfeb]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [0606056]
+- Updated dependencies [1e6c3e8]
+- Updated dependencies [f95471f]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [c028a68]
+- Updated dependencies [80822f1]
+- Updated dependencies [f60197b]
+- Updated dependencies [1488b8e]
+- Updated dependencies [c986559]
+- Updated dependencies [3e650db]
+- Updated dependencies [e09b596]
+- Updated dependencies [5fd46bb]
+- Updated dependencies [eca6f7c]
+- Updated dependencies [97aae87]
+- Updated dependencies [648304f]
+- Updated dependencies [1115352]
+- Updated dependencies [f679a85]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [1bfdf93]
+- Updated dependencies [161af62]
+- Updated dependencies [8890abb]
+- Updated dependencies [a7d4a70]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [30bb8f6]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [dcf452f]
+- Updated dependencies [bc721c9]
+- Updated dependencies [b1330f6]
+- Updated dependencies [0a435e1]
+- Updated dependencies [b7e8892]
+- Updated dependencies [dce67e5]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [0caacc9]
+- Updated dependencies [11090b8]
+- Updated dependencies [a6861cc]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [9da3cbb]
+- Updated dependencies [c043a79]
+- Updated dependencies [182aafa]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [b064398]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [ef2bcaa]
+- Updated dependencies [20ff6ac]
+- Updated dependencies [d76de01]
+- Updated dependencies [eab7341]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [c28930c]
+- Updated dependencies [efe7db5]
+- Updated dependencies [c3d0188]
+- Updated dependencies [e585d33]
+- Updated dependencies [e30cff2]
+- Updated dependencies [21b4e54]
+- Updated dependencies [d466a15]
+- Updated dependencies [5d83780]
+- Updated dependencies [4f8503d]
+- Updated dependencies [362f7cf]
+- Updated dependencies [71704b6]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [f0a3d3e]
+- Updated dependencies [4d55b0a]
+- Updated dependencies [3af3191]
+- Updated dependencies [85bd679]
+- Updated dependencies [97702d7]
+- Updated dependencies [35e4404]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [6ff326c]
+- Updated dependencies [cfb48f8]
+- Updated dependencies [1347fcd]
+- Updated dependencies [6edf3fd]
+- Updated dependencies [baa7130]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [c2b1503]
+- Updated dependencies [0498a31]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [34b7990]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [c254c01]
+- Updated dependencies [5b1e697]
+- Updated dependencies [e3af294]
+- Updated dependencies [90bd287]
+- Updated dependencies [4b34e1a]
+- Updated dependencies [110d6b7]
+- Updated dependencies [1160477]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [22b9932]
+- Updated dependencies [bca2629]
+- Updated dependencies [be565f7]
+- Updated dependencies [2a41584]
+- Updated dependencies [f6322df]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [19f2f4e]
+- Updated dependencies [166fd66]
+- Updated dependencies [5955173]
+- Updated dependencies [273dd8e]
+- Updated dependencies [08b775b]
+- Updated dependencies [8a93c36]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [7d3594d]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [36852d6]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [98fcd6b]
+- Updated dependencies [b741593]
+- Updated dependencies [8929521]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [60f248b]
+- Updated dependencies [6c6b627]
+- Updated dependencies [649db08]
+- Updated dependencies [349cb3b]
+- Updated dependencies [8b9cd06]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [051b187]
+- Updated dependencies [3d4f3c2]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [ea27faf]
+- Updated dependencies [822c535]
+- Updated dependencies [266e3dd]
+- Updated dependencies [8182e94]
+- Updated dependencies [c14ca05]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f70d090]
+- Updated dependencies [61343a3]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [2b668d8]
+- Updated dependencies [e3ee4b9]
+- Updated dependencies [383c7f2]
+- Updated dependencies [97935af]
+- Updated dependencies [c8334ee]
+- Updated dependencies [343e5e2]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [502fe49]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [5c21b38]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [f3b7d2e]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [1106e5b]
+- Updated dependencies [b6976f8]
+- Updated dependencies [d5bf2dd]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [fb7fd0c]
+- Updated dependencies [6c463cc]
+- Updated dependencies [ec2bc88]
+- Updated dependencies [ed5d1b5]
+- Updated dependencies [636929d]
+- Updated dependencies [27d33fd]
+- Updated dependencies [f530f22]
+- Updated dependencies [3a0d234]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [3185502]
+- Updated dependencies [4c6936e]
+- Updated dependencies [c2e58b6]
+- Updated dependencies [87c4dab]
+- Updated dependencies [b7fa96f]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [7808e32]
+- Updated dependencies [346fb90]
+- Updated dependencies [1b80e58]
+- Updated dependencies [fc0f669]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [8cfc319]
+- Updated dependencies [90b2f7c]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [5da2912]
+- Updated dependencies [7c0b57c]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [e3edde2]
+- Updated dependencies [e388e6e]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [dbf386a]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [1ccd5c8]
+- Updated dependencies [6fc662d]
+- Updated dependencies [65c6cc7]
+- Updated dependencies [2051878]
+- Updated dependencies [24eb2d4]
+- Updated dependencies [fe94a60]
+- Updated dependencies [48389d9]
+- Updated dependencies [2481f9e]
+- Updated dependencies [346fb90]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [7e50461]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [51fd1ca]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [a1fd383]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [ea61347]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [0b5944f]
+- Updated dependencies [5810116]
+- Updated dependencies [09ad21f]
+- Updated dependencies [633a5fe]
+- Updated dependencies [e4e1730]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [37e9738]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [03d28e4]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [cee3b79]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [d2b2ffb]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [a19eb90]
+- Updated dependencies [ba52057]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [6dc38fb]
+- Updated dependencies [53d3fcb]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [0ebaa5e]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [6756695]
+- Updated dependencies [b689ef7]
+- Updated dependencies [441e6ff]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [61af9e4]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [8815893]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3666405]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [ae4490d]
+- Updated dependencies [0acf8ae]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [53d74a3]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [bcd97e5]
+- Updated dependencies [7259f2a]
+- Updated dependencies [be37e8f]
+- Updated dependencies [af0356e]
+- Updated dependencies [a0a380c]
+- Updated dependencies [afdbeac]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [f729e62]
+- Updated dependencies [e766a5c]
+- Updated dependencies [e766a5c]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [b6a8577]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [596e851]
+- Updated dependencies [6b80675]
+- Updated dependencies [0538da3]
+- Updated dependencies [4b8f7b6]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [1b41573]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [d5bed1b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [4a5e3c4]
+- Updated dependencies [23b7133]
+- Updated dependencies [f413c43]
+- Updated dependencies [b8ab7bb]
+- Updated dependencies [8b5b150]
+- Updated dependencies [040773e]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [490bf6f]
+- Updated dependencies [7ba7692]
+- Updated dependencies [8fdd228]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [74ad094]
+- Updated dependencies [ef2d465]
+- Updated dependencies [99cfd3c]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [b24f51f]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [6563856]
+- Updated dependencies [3bebc0f]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [adfbca4]
+- Updated dependencies [133cfb0]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [5a53ada]
+- Updated dependencies [79231db]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [bf6ae59]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [35f3285]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [28c924f]
+- Updated dependencies [e5cd574]
+- Updated dependencies [8365b9f]
+- Updated dependencies [6856c69]
+- Updated dependencies [9714a4d]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [7514e6b]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [3ac0107]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [56dc79e]
+- Updated dependencies [d4c984e]
+- Updated dependencies [27342ed]
+- Updated dependencies [40bbd9b]
+- Updated dependencies [f981e0e]
+- Updated dependencies [0b0e31f]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [2c126c1]
+- Updated dependencies [ebb175a]
+- Updated dependencies [82d20a8]
+- Updated dependencies [12a5f19]
+- Updated dependencies [adcf39b]
+- Updated dependencies [f740ce0]
+- Updated dependencies [842a169]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [a3dc3c7]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [c868d22]
+- Updated dependencies [c9f9536]
+- Updated dependencies [29fe7b4]
+- Updated dependencies [72c9d11]
+- Updated dependencies [c7b090c]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [202afe1]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [2ea54c2]
+- Updated dependencies [7ec651c]
+- Updated dependencies [160f4db]
+- Updated dependencies [68d2158]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [03fdce3]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [4d4fe1c]
+- Updated dependencies [548a8d0]
+- Updated dependencies [9f96835]
+- Updated dependencies [8069d8b]
+- Updated dependencies [6f97086]
+- Updated dependencies [d769a66]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [fee01fb]
+- Updated dependencies [c06d999]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [4f9d413]
+- Updated dependencies [b7a139a]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9ee5116]
+- Updated dependencies [ba0d567]
+- Updated dependencies [14f572c]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c17103c]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [012a02a]
+- Updated dependencies [b0396a2]
+- Updated dependencies [b0396a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a09e09]
+- Updated dependencies [2a60d89]
+- Updated dependencies [11e584a]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [808781b]
+- Updated dependencies [557de0e]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [e506e3a]
+- Updated dependencies [f6708fb]
+- Updated dependencies [8b4251f]
+- Updated dependencies [69eef86]
+- Updated dependencies [4edaa5a]
+- Updated dependencies [ee0802f]
+- Updated dependencies [112a0d3]
+  - @objectstack/spec@19.1.0
+  - @objectstack/objectql@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/runtime@19.1.0
+  - @objectstack/lint@19.1.0
+  - @objectstack/metadata-protocol@19.1.0
+  - @objectstack/metadata@19.1.0
+  - @objectstack/metadata-core@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/rest@19.1.0
+  - @objectstack/service-cluster@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/observability@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

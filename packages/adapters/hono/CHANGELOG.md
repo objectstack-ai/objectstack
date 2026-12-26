@@ -1,5 +1,300 @@
 # @objectstack/hono
 
+## 19.1.0
+
+### Minor Changes
+
+- 63e4a8c: feat(spec)!: `server.trustProxy` names the trusted proxy networks; the bare `true` form is refused at boot, and a trusted range wider than `/8` (IPv4) or `/7` (IPv6) is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no skill under `skills/**` teaches `server.trustProxy`; `content/docs/deployment/production-readiness.mdx`, `content/docs/permissions/authentication.mdx`, `content/docs/ui/forms.mdx`, `content/docs/protocol/kernel/http-protocol.mdx` and `docs/HARDENING.md` drop the `true` form in this change and say it is refused at boot; all but `content/docs/ui/forms.mdx` also state the trusted-range floor.
+  Ruling-ref: maintainer decision of 2026-12-13 (04:36Z, the security seat's project thread), 「全按推荐,19.x 拒收」: `true` is refused within the 19 line, not at the next major; and maintainer decision of 2026-12-14 (06:27Z): a trusted range is no wider than `/8` for IPv4, under an IPv6 floor that keeps `fc00::/7`, `fe80::/10` and `::1` accepted (`/7` chosen).
+  
+  <!-- adr-0087: registered trust-proxy-true-refused, trust-proxy-range-floor -->
+  
+  **BREAKING** accept-set narrowing: `server.trustProxy` takes `false` (the default) or the trusted-network form `{ networks, header }`. The bare `true` is refused. No switch restores it.
+  
+  **This reverses a published timing.** 19.0.0's notes said `true` would be refused at boot "from the next major". By the maintainer's decision it is refused in this 19 minor instead, so a `^19` range meets the refusal on a routine update.
+  
+  - **Where it is refused.** `os validate` and `defineStack` refuse `server.trustProxy: true` at the key, with a sentence naming the trusted-network form. At boot, `readTrustProxy` (`@objectstack/plugin-auth/client-address`) refuses it, so a host handing `true` to `AuthPlugin`'s `trustProxy` option, to `createDispatcherPlugin`'s `rateLimit.trustProxy` or to `createHonoApp`'s `rateLimit.trustProxy`, does not start. `objectstack serve` no longer registers the dispatcher inside a catch, so the refusal fails the boot there too, where the server previously started with no dispatcher.
+  - **FROM → TO.** FROM: `server: { trustProxy: true }`. TO: `server: { trustProxy: { networks: ['10.20.0.0/28'] } }`, listing the addresses or CIDR ranges of the reverse proxies the deployment runs (add `header: 'x-real-ip'` when they set that header instead of `X-Forwarded-For`). A deployment with no reverse proxy deletes the key.
+  - **Types and exports.** `ClientAddressTrust` is `false | TrustedProxyNetworks`. `LEGACY_TRUST_PROXY_WARNING` is removed from `@objectstack/plugin-auth/client-address`, with the `warn` option of `resolveClientAddress` and of the runtime's `resolveRateLimitKey`: nothing is left for them to say.
+    - A `true` handed directly to `resolveClientAddress` or `resolveRateLimitKey`, without `readTrustProxy`, is not refused: it is read as believing no forwarded header, the connection's own peer address.
+  - **A trusted range is no wider than the floor.** This narrows 19.0.0's trusted-network form, which accepted any prefix length (1–32 for IPv4, 1–128 for IPv6). In that form, a range wider than `/8` (IPv4) or `/7` (IPv6) is refused, by `os validate` and `defineStack` at the entry and by `readTrustProxy` at boot; an IPv4-mapped IPv6 range (`::ffff:10.0.0.0/8`) takes the IPv4 rule, and a mapped range with a prefix length past 32 is refused as naming no range. A bare address, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `fe80::/10` and `::1` are accepted. FROM: a wider range. TO: the proxies' own addresses or the ranges they sit in, each within the floor. `os migrate meta --from 19.0` lists the entry `trust-proxy-range-floor`; there is no mechanical rewrite.
+  - **Unchanged.** `false`, an absent key and every trusted-network form within the floor read as before.
+  - **`@objectstack/hono` runtime support, stated.** Its README and package description say what is tested: Node is supported; Bun and Deno are untested; Cloudflare Workers and Vercel Edge are not supported by this package. The per-runtime `transportPeerAddress` table stays, as guidance for a host, not as a support statement. The statement changes no code.
+  - **Upgrading with an IP allow-list set.** Clear `allowed_ip_ranges` before upgrading a deployment that declares `true`, write the trusted-network form naming every proxy, check the address the server establishes (the client-address read of the auth settings), then set the allow-list again: a form that leaves out a proxy makes the allow-list judge that proxy's address.
+  
+  Fix: replace `trustProxy: true` with `trustProxy: { networks: [...] }` naming your proxies, or delete it. `os migrate meta --from N.m`, given the release the app is on (for example `--from 19.0`, or `--from 18` from the 18 line), lists the entry `trust-proxy-true-refused`; there is no mechanical rewrite, because only the operator knows the proxies' addresses.
+
+### Patch Changes
+
+- 7608045: docs(hono): the README's "Embed into an existing Hono app" example now serves the API
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The README embedded ObjectStack into an existing Hono app with `app.use('/api/*', objectStackMiddleware(kernel))`. That middleware only puts the kernel on the request context and answers no request, so an app copied from the example answered 404 to every API call. The example now mounts the app `createHonoApp` builds with `app.route('/', createHonoApp({ kernel, prefix: '/api' }))`, after any middleware of your own, and the Key Exports table describes `objectStackMiddleware` as what it is. The same correction is made to the per-class rate-limit recipe in `docs/HARDENING.md`. No code changes.
+- e5cc244: fix(rest,runtime,client): an environment that is still starting answers the same retry signal at every door
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A host that throws `{ statusCode: 503, retryAfterSeconds: 15 }` while an environment is still starting used to reach callers as a plain `503`, or as a `500` at some routes, with nothing to say that waiting would help. The answer is now a `503` whose body carries `retryable: true`, `retryStrategy: 'retry_after'` and `retryAfterSeconds`, with the same number in the standard `Retry-After` header. The fields sit beside `code`: at the top level of the flat `/data` envelope, inside `error` in the nested one.
+  
+  These fields on a `503` mean the request was not executed, so a write may be sent again too. That is the producer's promise: do not throw this shape from code that may already have written something. A `503` for a store that cannot be read carries none of the fields, as before, and there is no new error code.
+  
+  `ApiErrorSchema` declares the three fields as optional, with no default; `retryAfterSeconds` is a whole number above zero. A body that already used one of these names with another kind of value used to parse with the key dropped, and now fails to parse. `@objectstack/client` errors carry `retryable` and `retryAfterSeconds` from either envelope. Nothing to migrate.
+- b642f36: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(hono): every door into the auth service carries the transport peer
+  
+  `createHonoApp` reads the connecting peer with one reader: the host's
+  `transportPeerAddress` when it supplied one, else the Node socket. The
+  `/auth/*` mount already handed that peer to the auth service. The dispatcher
+  catch-all (`${prefix}/*`) and the mount's dispatcher fallback now hand the
+  dispatcher the same peer, as `IHttpRequest.remoteAddress` on the request,
+  which is where its `/auth` domain and its identity step read it. With no peer
+  reported the request carries none. No new option; no change for a host that
+  reads no peer.
+- b9f0b6e: feat(hono): `createHonoApp` takes a host-supplied transport peer reader
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `createHonoApp` gains a `transportPeerAddress` option: a function that returns the connecting peer's address for a request. A host on a runtime without a Node socket (Bun, Deno, Cloudflare Workers, Vercel and other edge runtimes) supplies the transport peer here, in code, typically from its runtime's Hono `getConnInfo` helper:
+  
+  ```ts
+  import { getConnInfo } from 'hono/deno';
+  
+  const app = createHonoApp({ kernel, transportPeerAddress: (c) => getConnInfo(c).remote.address });
+  ```
+  
+  Supplied, it is the only source of the peer this app hands the auth service. An answer that is not a non-empty string, or a throw, means "no peer"; a value that is not a function makes `createHonoApp` throw. Unset, the peer is the Node socket, read exactly as before, so a Node host changes nothing. The package README maps each runtime to its helper.
+- 4b50c2e: feat(hono): `createHonoApp` gains the same inbound rate-limit lane as the main server
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `createHonoApp` takes an optional `rateLimit` option in the shape `createDispatcherPlugin({ rateLimit })` takes, the budget as `server.security.rateLimit` declares it:
+  
+  ```ts
+  const app = createHonoApp({
+    kernel,
+    rateLimit: { budget: { enabled: true, windowMs: 60_000, maxRequests: 300 }, trustProxy: false },
+  });
+  ```
+  
+  Armed, it installs the main server's limiter on the app: a caller over budget is answered `429 RATE_LIMIT_EXCEEDED` with `Retry-After`, after CORS (the answer carries the CORS headers) and before every route the app registers, `/auth/*` included; `OPTIONS` is never metered. Callers are keyed by principal, else by the peer `transportPeerAddress` reports; counts live in the kernel `cache` service when one is registered. An armed budget the limiter cannot honour, a missing `budget` or a malformed trusted-network form of `trustProxy` (armed budget or not, as `createDispatcherPlugin` refuses it) makes `createHonoApp` throw. Without the option, or with `budget.enabled` not `true`, nothing is installed, as before.
+  
+  `@objectstack/runtime` exports `createKernelInboundRateLimitMiddleware`, the one composition of that limiter over a kernel's services, which the dispatcher plugin now uses too, and `readTrustProxy` with its `ClientAddressTrust` type, the one reader of `server.trustProxy`; `rateLimit.trustProxy` is typed `ClientAddressTrust` on both doors. The dispatcher's warning for a budget on a kernel with no `http.server` names the `createHonoApp` option as the remedy. The `server.security.rateLimit` description names the option.
+- Updated dependencies [3342d36]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3c36c35]
+- Updated dependencies [9558a2c]
+- Updated dependencies [2586315]
+- Updated dependencies [3c0db9d]
+- Updated dependencies [65a3ada]
+- Updated dependencies [f5090f7]
+- Updated dependencies [262f3d2]
+- Updated dependencies [20a0f20]
+- Updated dependencies [8aa4747]
+- Updated dependencies [cacbc0f]
+- Updated dependencies [35b28d6]
+- Updated dependencies [bf52b7a]
+- Updated dependencies [52311bb]
+- Updated dependencies [465d011]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [61864b9]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [36d4659]
+- Updated dependencies [b2ba440]
+- Updated dependencies [896a77f]
+- Updated dependencies [23997ba]
+- Updated dependencies [83697e6]
+- Updated dependencies [0302b6c]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [3918944]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [a509018]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [91158f3]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [5e170d4]
+- Updated dependencies [c40cc3d]
+- Updated dependencies [0d58aee]
+- Updated dependencies [bb3f4c3]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [c596704]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [774f1f8]
+- Updated dependencies [aae9bdb]
+- Updated dependencies [9e0685d]
+- Updated dependencies [d7aa411]
+- Updated dependencies [9619945]
+- Updated dependencies [5d5271b]
+- Updated dependencies [dfadfc2]
+- Updated dependencies [092fcd5]
+- Updated dependencies [78eeb8f]
+- Updated dependencies [7a7d3b2]
+- Updated dependencies [18bd119]
+- Updated dependencies [d7f7290]
+- Updated dependencies [3403d33]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [d802299]
+- Updated dependencies [da69403]
+- Updated dependencies [f12bc7b]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [1acd044]
+- Updated dependencies [8f98dda]
+- Updated dependencies [17500a7]
+- Updated dependencies [3cec4b3]
+- Updated dependencies [a03b7e8]
+- Updated dependencies [6a80e41]
+- Updated dependencies [0dcfc43]
+- Updated dependencies [b595f37]
+- Updated dependencies [8674aba]
+- Updated dependencies [e7d9e67]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [8036882]
+- Updated dependencies [f887ed7]
+- Updated dependencies [e0cb389]
+- Updated dependencies [0d137ee]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [64108f3]
+- Updated dependencies [b31aa29]
+- Updated dependencies [bb80438]
+- Updated dependencies [b31205a]
+- Updated dependencies [1c32ef5]
+- Updated dependencies [ada6154]
+- Updated dependencies [69ac64e]
+- Updated dependencies [6ebf7ec]
+- Updated dependencies [a0a5ba3]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [1e6c3e8]
+- Updated dependencies [e5cc244]
+- Updated dependencies [cc0f275]
+- Updated dependencies [c028a68]
+- Updated dependencies [c986559]
+- Updated dependencies [acf5afc]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [1bfdf93]
+- Updated dependencies [e4f4935]
+- Updated dependencies [4f8503d]
+- Updated dependencies [71704b6]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [0855a71]
+- Updated dependencies [0498a31]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [273dd8e]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [791d80c]
+- Updated dependencies [9890078]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [822c535]
+- Updated dependencies [61343a3]
+- Updated dependencies [383c7f2]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [502fe49]
+- Updated dependencies [94b3081]
+- Updated dependencies [1106e5b]
+- Updated dependencies [b6976f8]
+- Updated dependencies [ed5d1b5]
+- Updated dependencies [c23098c]
+- Updated dependencies [c2e58b6]
+- Updated dependencies [87c4dab]
+- Updated dependencies [fc0f669]
+- Updated dependencies [90b2f7c]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [6fc662d]
+- Updated dependencies [2051878]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [0b5944f]
+- Updated dependencies [09ad21f]
+- Updated dependencies [37e9738]
+- Updated dependencies [993031a]
+- Updated dependencies [93afcf2]
+- Updated dependencies [a19eb90]
+- Updated dependencies [6dc38fb]
+- Updated dependencies [0b65c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [b689ef7]
+- Updated dependencies [4ed816a]
+- Updated dependencies [3666405]
+- Updated dependencies [53d74a3]
+- Updated dependencies [a0a380c]
+- Updated dependencies [afdbeac]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [d5bed1b]
+- Updated dependencies [9a8401c]
+- Updated dependencies [4a5e3c4]
+- Updated dependencies [f413c43]
+- Updated dependencies [b8ab7bb]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [490bf6f]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [3775622]
+- Updated dependencies [a775911]
+- Updated dependencies [3bebc0f]
+- Updated dependencies [617d557]
+- Updated dependencies [bf6ae59]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [8365b9f]
+- Updated dependencies [bc14365]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [67f673c]
+- Updated dependencies [27342ed]
+- Updated dependencies [40bbd9b]
+- Updated dependencies [3af3191]
+- Updated dependencies [33e8b13]
+- Updated dependencies [2c126c1]
+- Updated dependencies [ebb175a]
+- Updated dependencies [adcf39b]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [43e8d62]
+- Updated dependencies [7ec651c]
+- Updated dependencies [160f4db]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [6f97086]
+- Updated dependencies [89315ce]
+- Updated dependencies [ba0d567]
+- Updated dependencies [15428bd]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [b0396a2]
+- Updated dependencies [fe2471e]
+- Updated dependencies [15428bd]
+- Updated dependencies [63e4a8c]
+  - @objectstack/runtime@19.1.0
+  - @objectstack/plugin-hono-server@19.1.0
+  - @objectstack/types@19.1.0
+
 ## 19.0.0
 
 ### Patch Changes

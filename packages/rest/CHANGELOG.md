@@ -1,5 +1,1950 @@
 # @objectstack/rest
 
+## 19.1.0
+
+### Minor Changes
+
+- b2ba440: feat(packages)!: a package author's package can no longer declare a platform namespace, `scope: 'system'` or a `com.objectstack.` id
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered package-platform-reserved-markers-refused -->
+  
+  **BREAKING** accept-set narrowing of the package install and publish doors. Three manifest values mark a package as the platform's own: a namespace `ManifestSchema.namespace` reserves (`base`, `system`, `sys`), `scope: 'system'`, and an id under `com.objectstack.`. The platform's packages load with the runtime and never come through an install or publish door, but those doors accepted an author's package that carried one, and readers then took it for the platform's (the kernel's permission-set holders, actions kept in scope in every app).
+  
+  Each door now refuses such a package, naming every marker it carries, and installs or publishes nothing:
+  
+  - `POST /api/v1/packages` answers `400 INVALID_REQUEST` with the markers in `details.marker` / `details.markers`, judged on the namespace the package ends up holding (a `scope: 'system'` manifest was already refused there by the install manifest's own schema, `400 VALIDATION_ERROR`, before this check). The install primitive under it asks the same predicate, on the namespace the package ends up holding, so every caller of it does too;
+  - `POST /api/v1/packages/:id/duplicate`, for the copy's `targetPackageId` and `targetNamespace`, answers `400 INVALID_REQUEST` naming the marker in its message, before anything is copied;
+  - the unmanaged import, for its `targetPackageId`, is refused by the same install primitive before its base is written;
+  - the local marketplace install, for the package and every package it bundles, answers `400 INVALID_REQUEST` with the markers in `details` (`502` when the marketplace's own snapshot carries the marker);
+  - `POST /api/v1/packages/publish` answers `400 INVALID_REQUEST` with the markers in `details`, before the package service is asked;
+  - `os package publish` and `os plugin publish` print the same message and exit 1, before anything is uploaded.
+  
+  A platform app's paired customization package (`com.objectstack.workbench.custom`) is exempt at the install doors: the ensure door derives its id from the base, and it is how an administrator's customization of that app moves between environments. The exemption is read from the door's registry and holds only when the base is under `com.objectstack.` itself, installed, not authored, and not a kernel package (scope `system` or `cloud`); `com.objectstack.custom` is never exempt, and the publish doors and `os doctor`, which hold no registry, exempt nothing. The pair's namespace and scope are still judged. ADR-0146 D3 also fixes the organization customization package's id, `com.objectstack.organization-customization`; it is refused until its own ensure door (#40333) admits it. A kernel base's pair an earlier version's ensure door created stays installed and served, and the boot does not report it.
+  
+  A package that was installed before this change keeps loading; `os doctor` reports it under `Installed packages` with its markers and the remedy, and the boot logs one warning for each `sys_packages` row that carries a marker. The `os init --template plugin` scaffold now writes `com.example.plugin-<name>` instead of a `com.objectstack.` id, and the REST and client SDK docs use an author's id in their install examples.
+  
+  `@objectstack/metadata-core` exports `platformReservedMarkerRefusal(manifest, { packageId?, action?, installed? })`, the one predicate the doors, doctor and the boot hydration share, and `@objectstack/metadata-protocol` re-exports it; `platformReservedMarkerError(refusal)` and `isPlatformReservedMarkerError(err)` are its thrown carrier, which an HTTP door recognises to answer the markers in `details`. Fix: `namespace: 'sys'` (or `base`, `system`) → a namespace of your own; `scope: 'system'` → `scope: 'project'`; `id: 'com.objectstack.helpdesk'` → an id under your own reverse domain (`com.acme.helpdesk`). Rebuild the package and install or publish it again. `os migrate meta --from 18` lists the entry `package-platform-reserved-markers-refused`.
+- 2f0afd3: feat(agents): an agent started by a record change stops before it loops (ADR-0165 D6)
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up #41531 — skills/objectstack-ai/references/agents.md (chain bounds: same agent, cap 5, a session or action-link decision restarts the count; replaces the "no chain bound exists yet" sentence from PR #41515)
+  
+  An agent whose trigger watches a record can now no longer start itself again, directly or through other agents and flows, without end. Every write an agent run makes carries an **agent chain**: which run started the series (`rootRunId`), the run that made this write (`runId`, `agentId`) and how many agent runs the series holds (`length`). A run started by a record-change trigger continues the chain of the write that started it; any other run starts a new chain of length 1.
+  
+  The chain rides the write wherever it goes: on the record hook's `provenance.agentChain` (a hook body built to run in the sandbox reads it there too, frozen, when it is a well-formed chain), into a record-change flow's run context, through a pause and a cold resume, into `subflow` children and `map` items, and onto every data operation the flow makes, whether it runs as the user or as the system. An approval step the flow pauses at keeps the chain with its request, and the approval's own writes to the record carry it: the approval status field it sets when the step opens, is decided, recalled or sent back, and the values it puts back after a reject or a recall. Jobs, outbound calls and scheduled flows carry none.
+  
+  Before an agent trigger starts a run off a write, it asks two bounds, after every other check:
+  
+  1. **Not the same agent.** If the write's chain says the nearest run was this same agent, no run starts. Only the nearest run counts, so agent A, then B, then A again is a hand-over back and is allowed.
+  2. **At most 5 runs.** If the chain already holds 5 runs (`AGENT_CHAIN_MAX_RUNS`), no run starts.
+  
+  When a bound stops a run, the trigger hands the host's agent-run dispatcher a **refusal** in place of the run, after the write commits: the same message, plus the chain and which bound stopped it (`'same_agent'` or `'chain_cap'`). `IAgentRunDispatcher` gains a required `refuse(refusal)` member for it. A chain that is present but unreadable starts nothing and is logged; it is never read as no chain.
+  
+  A person's decision ends the chain. When a paused flow resumes on an approval decision, the steps after it, and the approval's own writes for that decision, carry no chain if the decision was admitted in person: a signed-in session at the REST approve or reject route, or an action link redeemed from a notification. A decision admitted by an API key keeps the chain, and so do automatic, timed-out and delegated decisions, and any decision whose door did not say how it was admitted. The admitting door states this on the decision itself, server-set (`ResumeSignal.deciderCredential`); a request body cannot set it. The rule is one function, `decisionEndsAgentChain` in `@objectstack/core`, which the flow engine and the approvals service both ask.
+  
+  ```ts
+  // A host's dispatcher answers both hand-overs.
+  const dispatcher: IAgentRunDispatcher = {
+    async dispatch(message) {
+      // message.chain is the triggering write's chain, when there is one.
+    },
+    async refuse(refusal) {
+      // refusal.bound is 'same_agent' or 'chain_cap'; record it where people can see it.
+    },
+  };
+  ```
+  
+  Nothing an author writes changes: the chain is stamped by the platform and cannot be set by a request.
+- 29f54dd: feat(data): a saved import mapping may declare `trim`, `uppercase` and `lowercase`, as an inline mapping entry already could
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A mapping a package ships (`defineMapping`, `fieldMapping[].transform`) accepted `none`, `constant`, `lookup`, `split`, `join`, `javascript` and `map`, while the import screen's inline mapping entry also accepted `trim`, `uppercase` and `lowercase`. A package therefore had no way to lower-case its key column: an import keyed on an email the object stores lower-cased failed or created a duplicate on every row typed in another letter case, and `transform: 'lowercase'` was refused at `fieldMapping[N].transform`.
+  
+  `TransformType` now accepts the three text transforms, and the import path (and the connector sync that applies a mapping) runs them before the `upsertKey` match, with the implementation the inline entry uses (`IMPORT_TEXT_TRANSFORMS` and its key type `ImportTextTransform`, both exported by `@objectstack/core`). A blank cell, `nullValues` included, is left as it is, and a value that is not text passes through.
+  
+  ```ts
+  fieldMapping: [{ source: 'Email', target: 'email', transform: 'lowercase' }],
+  mode: 'upsert',
+  upsertKey: ['email'],
+  ```
+  
+  Nothing that parsed before parses differently.
+- 78608f8: feat: an admin adjusts the permission sets of an installed app's position — `position_extension` (ADR-0168 D3.2)
+  
+  Clause-②: yes — new published type `position_extension` and stack collection `positionExtensions`; contract L2 at CONTRACT_REVIEW_TIER via the seat
+  Metadata-protocol: added
+  
+  A customer can now keep a difference on a position an installed app declares, without forking the app: a `position_extension` item in the app's paired `.custom` package names the position (`extend`), the permission sets it distributes in addition (`addSets`, each `{ name, package? }`), and the app's own sets it no longer distributes (`removeSets`). Deleting the item returns exactly the app's declaration, and a set the app adds in a later version arrives on the adjusted position with no customer action.
+  
+  - **Who may write it.** Only the app's pair (`<app id>.custom`). `os validate`, `os build`, `defineStack`, the install and the item doors refuse `positionExtensions` on any other package. The built-in audience anchors (`everyone`, `guest`), the reserved built-in identities and positions the platform ships are not adjustable.
+  - **What the item doors judge** (save, draft publish, restore): the position is the app's; each added set resolves to exactly one set, is not one the app already declares, is not also removed, and is not an agent ceiling set; each removed set is one the app's position declares; an item that adds and removes nothing is refused with the prescription to delete it.
+  - **One reading of what a position grants.** `positionGrantedSets` (`@objectstack/core`) answers the app's sets less the removed ones, then the added ones, each read where it belongs: the app's sets from the app's package (a same-named set of another package never stands in), an added set from the package it names, or the environment's reference when it names none. The authorization resolver, the explain engine, the delegated-administration gate, the agent-account and agent-ceiling assignment gates, the access upgrade report and the boot reference report all read it.
+  - **Fail closed.** A stored item the schema cannot read makes the position distribute no set at all, the app's included, and a delegated administrator's assignment writes on that position are refused (503) until it is repaired or deleted. A delegated administrator whose allowlist does not cover an added set cannot assign the position (403 `DELEGATION_SCOPE_VIOLATION`). An added set whose package was uninstalled grants nothing and is named by the boot reference report.
+  - **Setup's position list.** `GET /api/v1/meta/position?include=grants` adds `_adjustment` per position: `status`, `adjusted`, `addedSets`, `removedSets` and the app's own list (`appPermissionSets`).
+  - **Studio.** The type has a translated label and description in the metadata forms, and Studio's draft changes panel counts pending position extensions in every shipped locale.
+- 5cfa297: feat: an admin changes cells of an installed app's permission set, and authorization enforces the changed set everywhere — `permission_extension` (ADR-0168 D3.3)
+  
+  Clause-②: yes — new published type `permission_extension` and stack collection `permissionExtensions`; contract L2 at CONTRACT_REVIEW_TIER via the seat
+  Metadata-protocol: added
+  
+  A customer can now keep a difference on a permission set an installed app ships, without cloning it: a `permission_extension` item in the app's paired `.custom` package names the set (`extend`) and the app (`package`), and carries only the cells it changes — `objects` (the eleven object bits and `readScope` / `writeScope`), `fields` keyed `object.field` (`readable` / `editable`), `systemPermissions` (`add` / `remove`) and `tabPermissions`. Per cell, the customer's value where the item names the cell, the app's current value everywhere else: a later app version that adds an object or a field arrives on the adjusted set, and the item is never rewritten. Deleting the item returns exactly the app's set.
+  
+  - **Who may write it.** Only the app's pair (`<app id>.custom`), and `package` must be the pair's base. `os validate`, `os build`, `defineStack`, the install and the item doors (save, draft publish, restore) refuse `permissionExtensions` on any other package. A platform set is not adjustable, and the target must be a set the app ships. An item that changes no cell is refused with the prescription to delete it.
+  - **One composition point.** The security catalog (`createSecurityCatalogReader`, `@objectstack/core`) composes the app's set with its pair's item at every read — by-name resolution, a holder's sets and the list — keeping the app's address (`_packageId`). Every door reads it there: query, export, field masking, the effective object map and `/me/apps` (system permissions and tabs), explain, the agent ceiling (applied after composition, so an item cannot lift it), a personal exception, and the `everyone` suggestion acceptance (an item that adds a high-privilege bit makes the set unacceptable). An app's default set handed to the security plugin as its baseline is judged on its composed body too.
+  - **Fail closed.** An item the schema cannot read, an unknown cell, or a composed set that fails the set's own shape check makes the set grant NOTHING — never the app's value; the closed set keeps the app's row policies — until the item is repaired or deleted. The boot reference report names each such set with the pair, and lists items written by another package (skipped) or naming a set the app no longer ships (orphan).
+  - **Setup's permission-set list.** `GET /api/v1/meta/permission?include=usage` adds `_adjustment` per set: `status` (`none` / `adjusted` / `unreadable`), the set in force (`composed`) and every cell with its source (`app` / `adjusted` / `added`) and, adjusted, the app's value. The item itself stays the app's original, as Studio reads it.
+  - **For the floor check.** `isGuestDoorRequestedPermissionSet` (`@objectstack/core`) recognises the set a public form door requests by name.
+  - **Studio.** The type has a translated label and description in the metadata forms, and Studio's draft changes panel counts pending permission set extensions in every shipped locale.
+- dc975f3: perf(console): Setup's installed-apps page asks the server how many items belong to no package, instead of downloading every writable metadata type whole
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A new read, `GET /api/v1/meta/_loose-counts`, answers per metadata type how many items belong to no package: `counts` holds one `{ type, count }` for every type that takes a runtime write, a zero included, and `uncounted` names each type whose list could not be built or that the caller may not list. It is declared as `GetLooseItemCountsResponseSchema` in `@objectstack/spec/api`, mounted by the REST server behind `metadata.endpoints.maintenance`, and answered in the shared `{ success, data }` envelope. A count is the number of rows the caller's own `GET /api/v1/meta/:type` list holds that are bound to no package and are not a record the platform registered, so an item the caller may not open is not in it. The read has the admission of every `/meta` route and refuses any query parameter `400 VALIDATION_ERROR`. A metadata store that is down answers `503`, never a zero.
+  
+  `isLooseMetadataItem` and `isPackageLessMetadataItem`, the reading of one served item the counts and the console's "Loose" lists share, are exported from `@objectstack/spec/api` and `@objectstack/spec/browser-safe`.
+  
+  The "N items belong to no package" banner on Setup's installed-apps page now asks this read once, after the page's own list has loaded. It used to read the type list and then one whole list per writable type. The banner, its numbers and its links are unchanged. A type the console hides rows of (`view`) is still read as a list when it has a loose item.
+  
+  Nothing to do on upgrade.
+- e3edde2: feat(spec): an address field can name the parts that must be filled in
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up #45435
+  
+  An `address` field takes `requiredParts`, a list of the parts that must be filled in: any of `street`, `city`, `state`, `postalCode` and `country`.
+  
+  ```ts
+  ship_to: Field.address({ label: 'Ship to', required: true, requiredParts: ['street', 'city'] })
+  ```
+  
+  - An address with nothing filled in is still accepted, unless the field is `required`. Once any part is filled in, every listed part must be.
+  - A create, an import row, a public form submission, and an update that sends the address, are refused when a listed part is missing or blank: `400 VALIDATION_FAILED`, field code `required`, `constraint.missingParts`, and a message that names the part ("Ship to must include City") in English, Chinese, Japanese or Spanish.
+  - An update that leaves the address out is not checked, so a record stored before the setting was added stays editable.
+  - The record form puts a star on the listed inputs (on an optional address, once any part is filled in) and writes the error under the one left blank. Studio's field panel has a checkbox for each part. The import template says which columns a row must fill.
+  - `requiredParts` on any other field type, an empty list, and a part listed twice are refused. So are `countryCode` and `formatted`, which the address form has no input for.
+  
+  An address field that does not use the setting behaves as before.
+  
+  `@objectstack/core` and `@object-ui/core` export `missingRequiredParts`, the rule behind it.
+- 33c3a35: feat(import): a saved mapping can name the key fields a row may leave blank
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  `mapping.blankKeyFields` lists fields of `upsertKey` that a row may leave blank. Such a row matches only a record where the field is empty too, so a price list with one price for everybody beside the prices of single customers can be imported again: `upsertKey: ['item', 'customer', 'valid_from'], blankKeyFields: ['customer']`. Until now a row blank in one key field had no key, and every import created it again.
+  
+  Without the key nothing changes. The import refuses it, before any row, for a file that does not have the column, and on an upsert for a field the object fills itself when a record is created without it (a `defaultValue`, an option marked `default: true`, an `autonumber`, a `count` or `sum` roll-up, or a column the platform sets, such as `owner_id` or `created_by`), because a record the import creates is never blank there. The parse refuses a name outside `upsertKey`, and the key on a mapping with a `connectorSource` or a `datasourceSource`.
+  
+  The name follows words the import already has: "blank" as in `skipBlankMatchKey` and `BLANK_MATCH_KEY`, and `…Fields` for a list of field names, as in `matchFields`.
+  
+  The published description of `matchFields` now also says that a part of an address field is refused as a match key, as the import does, and the descriptions of `matchFields` and `skipBlankMatchKey` name `blankKeyFields`. Text only.
+- b4b3fb8: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  One import file can bring a document together with its lines, such as an order with its products (objectstack#44963).
+  
+  - A `mapping` takes `children`: one child object, with the columns of a line. Each row of the file is one line, and the columns of the mapping's own `fieldMapping` name the document it belongs to. The file may repeat the document on each row, or write it once above its lines.
+  - A document and its lines are written in one transaction, whole or not at all. When a row is wrong, nothing of its document is written, the other rows of the document name the row at fault, and the import goes on with the next document.
+  - In `upsert` and `update` mode a stored document is found by its `upsertKey`, and the lines of the file replace its stored lines (`absentLines: 'delete'`). A document the app has closed for changes is refused and stays as it is.
+  - The report of such an import has two more counts, `documents` and `lines`, on the response, on the job and in `sys_import_job.document_counts`.
+  - `defineStack` refuses a mapping whose lines object is not a `master_detail` of the document, or whose columns do not exist. A database that cannot undo a write answers `501 NOT_IMPLEMENTED`.
+  
+  A mapping without `children` imports as before.
+- 81f6e74: fix(rest,lint)!: an import whose match key no row can carry is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered mapping-upsert-key-unmatchable-refused -->
+  
+  **BREAKING** accept-set narrowing of `POST /data/:object/import`, of the import job, and of `os validate` / `os build` for `mappings`. No schema changes, and stored mappings still load. No switch restores the old behaviour.
+  
+  An `upsert` import finds the stored record by its match key: the request's `matchFields`, or the saved mapping's `upsertKey`. When the key was misspelled, or no column filled it, it was blank on every row, so every row was created again on every run and the answer was `200` with no error.
+  
+  - **The import** answers `400 INVALID_REQUEST` before any row, on the dry run and the commit alike, in `update` and `upsert` mode, when the key names no field of the object, or a field that the file has no column for or the saved mapping does not write. A saved mapping that writes it with a blank `constant`, or that joins, splits or maps it from columns the file does not have, does not fill it. The sentence names the field.
+  - **`os validate` and `os build`** report the same key on a mapping in `update` or `upsert` mode as `mapping-upsert-key-unmatchable`, and also one that holds a list or a structured value, which the import already refused.
+  
+  Unchanged: a row that leaves its key blank is still created (or skipped, in `update` mode and with `skipBlankMatchKey`), also when every row does and the column is there; so is a JSON row that leaves out the field, or the source its saved mapping reads. A field that the mapping's `blankKeyFields` lists may be filled by a blank `constant`, as long as something fills another field of the key. With ordered key sets, a set that no column fills is still passed over, but a misspelled name in any set is refused.
+  
+  **Who moves:** an import with such a key. Fix: name a field that holds one value and that the file fills, such as a code or an email. Records that earlier imports duplicated stay as they are. `os explain mapping-upsert-key-unmatchable` prints the rule, and `os migrate meta --from 18` lists the entry `mapping-upsert-key-unmatchable-refused`.
+- dcbc9a6: feat: a batch can be sent twice under one `Idempotency-Key`, and discovery says where
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  - **A key for a save.** `POST /batch`, and `POST /data/:object/batch` with `options.atomic: true`, read the header `Idempotency-Key` (8 to 128 visible ASCII characters, else 400; a request without a user is answered 400 too, because a key belongs to the user who saves). A repeat stores nothing: it answers the `id` of each record of the first save, in order, with the header `Idempotent-Replayed: true`. This holds where the driver runs a save in a short transaction (`shortTransactions: true`, off by default). Everywhere else the header is not read, as before.
+  - **Discovery.** The new capability `idempotentBatch` is `true` only where that holds. A client may repeat a save by itself only then. `transactionalBatch` is now also `true` where the driver has only short transactions; `updateMany` and `deleteMany` with `options.atomic` still answer 501 there.
+  - **SDK.** `data.batchTransaction(operations, { idempotencyKey })`, on the client and on an environment's client.
+  - **Refusals.** At the two batch doors, `409 ERR_TRANSACTION_BUSY` and `409 ERR_TRANSACTION_ENDED` carry `retryable: true` and `retryAfterSeconds`, and name no operation. There, a batch in a short transaction takes at most 50 operations; more is the existing `400 BATCH_TOO_LARGE`. An operation of `POST /batch` that would be refused with 404, 405 or 501 is answered 422 there, with its own `code`: a page that read discovery earlier would take those three as "no transactions here" and save the records one by one.
+  - **Fixed:** a save that ran into the time limit could be answered with what a check inside made of a refused read, such as "no order record has this id". It is now answered with `ERR_TRANSACTION_TIME_LIMIT`, in `ctx.api.transaction` too.
+  - **Receipts.** A short transaction is refused with 501 while the table `sys_write_receipt` is missing, also when that is found out only at the first save.
+  - **CORS.** The default lists of `@objectstack/plugin-hono-server` allow `Idempotency-Key` and expose `Idempotent-Replayed`, on every server.
+  - The new `@objectstack/core` exports `engineStoresSaveOnce`, `SHORT_SAVE_MAX_OPERATIONS` and `refusedSaveRetryAfter` are for the platform's own batch doors, like `saveUnitOf`.
+- 3775622: fix(book)!: a public book reaches only the docs it owns, or names
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered book-public-reaches-own-docs-or-names -->
+  
+  **BREAKING** narrowing of what a book with `audience: 'public'` claims (ADR-0046 §6.7). `BookSchema` is unchanged, and a stored book still loads.
+  
+  - A public book's group rules (a name pattern, a tag include, a `...` rest) and a doc's own `group` placement reach only the docs owned as the book is owned: the book's own package's docs, or, for a book bound to no package, the docs bound to none. A group's `package` scope does not widen that. Any other doc enters a public book only where a group pins its exact name in `pages`. Books of every other audience read their rules and placements as before.
+  - A doc a public book stops carrying keeps the audience the other books that claim it give it: every signed-in member (`org`) when none does, that gate's holders when a gated book does. `resolveBookPlacement` lists each such doc in the new `unreached` field (with the group that named it and how), and the `GET /meta/book/:name/tree` read logs one warning per doc and environment, naming the environment, the book, the doc and the fix.
+  - New error `book-public-catch-all-include`: `os validate`, `os lint`, `os build` and the runtime save door refuse a public book whose group claims docs with `include: '*'` (any pattern made of `*` alone), as `book-gated-catch-all-include` already does for a gated book.
+  
+  Fix: claim a public book's own pages by name (a namespace glob such as `include: 'acme_guide_*'`, a tag include or pinned `pages`), and pin the exact name of each doc of another package, or bound to no package, that the book means to carry, and keep `'...'` in that group's `pages` to keep the group's rule members (a group with `pages` keeps its rule members only through `'...'`). `os migrate meta --from 18` lists the entry `book-public-reaches-own-docs-or-names`.
+- b9bcc37: fix(spec): a doc's readers are decided by its governing books; a book that lists a doc it does not govern never opens it
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: registered doc-audience-decided-by-governing-books -->
+  
+  Who sees it: a reader of package documentation (`/meta/doc`, `/meta/doc/NAME`, `/meta/book/NAME/tree`, an app's `doc` and `book` navigation entries, and the MCP package-doc tools) in an environment where a book lists a doc it does not govern: a doc of another package (a customization package and its base are two packages), or, for a package's book, a doc bound to no package.
+  
+  **BREAKING** for a doc listed by a book that does not govern it: that book no longer decides who reads it (ADR-0046 §6.7).
+  
+  - A doc's readers are decided by its governing books: the books of the package that ships it and the environment's own books (bound to no package). Wherever one of those books claims the doc, any other book that lists it no longer counts toward its audience.
+  - Where none of its governing books claims the doc, another book may still restrict it, but never opens it: its claim reads as `org`, the default the doc already has. A page bound to no package and claimed by no environment book therefore reads as `org` under a package's `public` manual.
+  - A `'public'` book's exact-name pin of a doc it does not govern lists the doc in the book's tree and does not publish it: anonymous readers are refused it, and signed-in members read it as its governing books say. This replaces the pin as the way to publish another package's page, or a page bound to no package, that the public-book reach change in this release describes.
+  - Placement is unchanged: a book may still place another package's doc in its tree. That entry is listed and read by the doc's own audience. Every docs door reads it this way.
+  - The `GET /meta/book/:name/tree` read logs one warning per environment, book and doc for each page a `'public'` book lists but does not open to anonymous readers, and each page an `'org'` book lists but does not open to every member, naming the three routes below.
+  - A name's audience is the union over every reading of its docs, whatever order a book's groups place them in.
+  
+  Migration, FROM → TO: FROM a book deciding who reads a doc it does not govern (another package's page, or a page bound to no package; a public book's exact-name pin included) → TO claiming the page with that audience from a book of its own package; for a page bound to no package, moving it into a package you own (Studio's package menu) and claiming it from that package's book; for a page of a package you customize, declaring an override of that package's book in its customization package. A declared override is served as the base package's own item. `os migrate meta --from 18` lists the entry `doc-audience-decided-by-governing-books`.
+- e28c864: feat: a document and its lines are saved whole or not at all on a remote Turso database
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  `new TursoDriver({ url, authToken, shortTransactions: true })` lets the engine open a short write transaction for three kinds of save on a remote database: `POST /batch`, `POST /data/:object/batch` with `options.atomic`, and `ctx.api.transaction()` in an action, a hook or a job. The option is off by default, and with it off nothing changes.
+  
+  Everything else keeps its answer on such a database: `engine.transaction()` still runs without a transaction or refuses, and `updateMany` and `deleteMany` with `options.atomic` still answer 501.
+  
+  - `DriverCapabilities.shortTransactions`, `IDataDriver.beginShortTransaction?()` and `driverSupportsShortTransactions()` are how a driver offers it. A driver that offers nothing is unaffected.
+  - A save that did not get its turn, took more than 5 seconds or lost its transaction answers 409 with `ERR_TRANSACTION_BUSY`, `ERR_TRANSACTION_TIME_LIMIT` or `ERR_TRANSACTION_ENDED`. Nothing was stored, and it can be sent again.
+  - When the answer to `COMMIT` is lost, the save answers 500 with `ERR_TRANSACTION_OUTCOME_UNKNOWN`: it may be stored.
+  - `RemoteUnitError` of `@objectstack/driver-turso` carries these four codes instead of `SERVICE_UNAVAILABLE`, `LOCK_CONFLICT` and `TIMEOUT`.
+  - The `@objectstack/core` exports `saveUnitOf`, `isForOneSave`, `engineCanSaveWhole` and `isSaveUnitOver` are for the platform's own batch doors. A plugin keeps calling `engine.transaction()`, which never opens a short transaction.
+
+### Patch Changes
+
+- c26b3c6: The approvals-family record-lock read is deprecated in favour of the data layer's lock read
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `GET /api/v1/approvals/records/:object/:recordId/lock`, `POST /api/v1/approvals/records/:object/locks` and the contract members `IApprovalService.getRecordLock` / `getRecordLocks` are deprecated. They answer for a pending approval request only, so a page that asks them offers edits on a closed record, and the server refuses the save. The next protocol major (20) removes them.
+  
+  Nothing they answer changes: every status and body is as before. Each answer of the two routes, refusals included, now also carries `Deprecation: true` and a `Link` header with `rel="successor-version"` naming the data layer's read of the same record or records.
+  
+  FROM: `GET /api/v1/approvals/records/:object/:recordId/lock`. TO: `GET /api/v1/data/:object/:id/lock`, `client.data.getRecordLock(object, id)`.
+  FROM: `POST /api/v1/approvals/records/:object/locks`. TO: `POST /api/v1/data/:object/locks`, `client.data.getRecordLocks(object, recordIds)`, with the same `{ "recordIds": [...] }` body.
+  
+  When you move, read `lockReason`. `"approval"` is the lock the deprecated read answers for, plus the hold between two steps of an approval. `"closed_state"` is a lock it never reported; under it a record with `lockSource: "record"` may not be deleted either.
+- 65a3ada: fix(spec): a query refusal inside an aliased filter names the key the caller sent, with the right code
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A data query that sends its filter under one of the `where` slot's transport spellings (`$filter`, `filter` or `filters`) and carries a wrong-kind value inside it is still refused `400 VALIDATION_FAILED`. Two things in the refusal's `fields[]` entry change:
+  
+  - `field` names the key the caller sent, not the canonical `where` slot it folds onto. FROM: `query.where.$and` for `{ $filter: { $and: 42 } }`. TO: `query.$filter.$and`. Nested paths follow (`query.$filter.$and.1`).
+  - `code` is `invalid_type` where the value is present but of the wrong kind. FROM: `required`. TO: `invalid_type`. An entry with another code moves its `field` and keeps its code (`{ $filter: { name: { $in: 5 } } }`: `query.where.name.$in invalid_value` becomes `query.$filter.name.$in invalid_value`). The same body under `where` already answered `invalid_type` at `query.where.$and`, and still does.
+  
+  No other spelling changes. A wrong-kind value under `$expand`, `populate`, `$top`, `top`, `$skip`, `skip`, `$select`, `select`, `$orderby`, `sort`, `$search`, `$searchFields` or `$count` is answered, exactly as before, either by that key's own transport-member declaration before the fold (already at the key the caller sent) or by the fold itself. A refusal the fold raises itself (two spellings in conflict, a page-window string that is no count, a filter array that cannot be lowered) still sits at the canonical slot and quotes the sent spelling in its message: `{ $top: 'abc' }` still answers `query.limit invalid_value`. A filter value the transport lowering reshapes first (the `FilterArray` sugar) keeps its canonical path, because the rest of the path describes the lowered value. A caller parsing `QueryWithTransportSchema` or `FindDataRequestSchema` directly sees the same move on `issue.path`. The accept set does not change: every body that parsed still parses, and every body that was refused is still refused.
+  
+  `@objectstack/rest` and `@objectstack/runtime`: tests only. Four work-calendar organization rules are pinned at the data doors, and the query door's aliased-slot refusal is pinned on both doors. Nothing these packages publish changes.
+- 306f882: fix(fields,components,rest,service-storage): a full line of long text stops before the character counter, and a failing i18n service behind a refusal is logged
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A long text box, an HTML box and the rich text and Markdown editors with a length limit keep room at the end of each line for the character counter, also where no full-screen button is drawn. A line that filled the box ran under the counter. The room is set by the limit, never by what is typed, so nothing moves while a person types, and a box with no limit is unchanged.
+  - When the i18n service fails while a public form or an anonymous file write is refused, the server logs one warning that says so. The refusal the visitor gets is unchanged. The warning names no language tag, header or submitted value.
+- 3660fd5: Clause-②: no
+  Metadata-protocol: none
+  
+  `POST /api/v1/meta/:type/:name/publish` and `GET /api/v1/meta/:type/:name/diff` now answer a type name such as `constructor`, `toString` or `__proto__` exactly as they answer any other unknown word: the publish answers `404 NO_DRAFT` instead of `503 SERVICE_UNAVAILABLE`, and the diff answers `200` with an empty diff instead of `500 INTERNAL_ERROR`. The metadata save, publish, delete, package and migration paths, the REST type normalizer, the database loader, the history snapshot, the upgrade impact report, `os lint` and the marketplace pair install now read the plural and singular type spelling maps by own key, and `getMetadataTypeRedactor` / `getMetadataTypeCarryForwardRetirement` read their built-in tables the same way. Nothing changes for a real type name or for any other word.
+- 590963f: feat(spec): an agent may carry a description and a write-back target, and need not write a role
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  First slice of customer-built agents (cloud#5023):
+  
+  - `AgentSchema.description` (optional): what the agent does, for the administrators who choose, review or switch it off. Display text; never part of the prompt.
+  - `AgentSchema.writeBack` (optional): `{ object, field }`, where a run writes its final answer on the record it ran against. Closed shape; both keys required.
+  - `AgentSchema.role` is no longer required. An agent that leaves it out reads as `"A helpful assistant."` (`AGENT_DEFAULT_ROLE`), the wording the Studio create seed always pre-filled. Every agent that parsed before already writes a role and keeps it.
+  - New gating rule `validateAgentWriteBack` in `@objectstack/lint`, run by `os validate` / `build` / `lint` and at the runtime publish door for `agent` writes. It refuses a `writeBack` whose object the stack or host does not have (`agent-write-back-object-unknown`), whose field the object does not declare (`agent-write-back-field-unknown`), or whose field is not `text`, `textarea` or `markdown` (`agent-write-back-field-not-text`), each with the reason. A text field one package adds to another package's object through `objectExtensions` is a valid target.
+  - The Studio agent form offers `description` and `writeBack`, no longer offers `surface`, `access` or `permissions` (the keys themselves are unchanged), and no longer requires `role`. The create seed no longer writes `role`. The metadata-form translation bundles in `@objectstack/platform-objects` are regenerated to match, with zh-CN, ja-JP and es-ES translations for the new and reworded text; the other locales fall back to English for it.
+  
+  - `@objectstack/rest`: the doc of `META_LIST_OBJECT_FILTER_UNRULED` now notes that an agent states `writeBack.object` on the item and why `agent` stays unruled for `?object=` (its skills still reach other objects). No behaviour change.
+  
+  No runtime writes an answer into `writeBack` yet; the run that does is a later slice.
+- 4c861da: feat(rest): the `/meta` reads serve a skill's `instructions` only to callers who may author metadata
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `/meta` reads served every skill whole to every member, so the text a skill puts in front of the model (internal policy, approval thresholds, and the platform's own `ask` instructions) was readable by anyone in the environment. On the `/meta` reads, over both transports, a caller that holds neither `manage_metadata` nor `studio.access` now gets each skill without its `instructions` key. This covers `GET /api/v1/meta/skill`, `GET /api/v1/meta/skill/NAME` (cached and uncached), the qualified read, `?state=draft`, `?preview=draft`, `/layers`, `?layers=true`, `/published`, and the runtime dispatcher's `/meta` reads. All other keys are served as before, and no other metadata type changes. Two other read paths are not changed by this release, by decision. First, a skill offered over MCP is public to whoever connects: the model runs in the MCP client, so `prompts/get` serves the full `instructions` to any signed-in caller whose connection is offered the skill. A skill whose instructions should stay private sets `mcpPrompt: false`, and it is then never listed by `prompts/list` and unknown to `prompts/get` on any connection. Second, the package export (`GET /api/v1/packages/ID/export` and `GET /api/v1/packages/export`) still carries every skill's `instructions` to its read group, callers holding `setup.access` or `studio.access`. This is a known exception: an organization administrator who holds `setup.access` alone is served a skill without its `instructions` on the `/meta` reads and with them in an export.
+  
+  Callers holding `manage_metadata` or `studio.access` still read and edit skills whole. Because every caller the save door admits is in that group, a skill loaded in Studio and saved back keeps its instructions. Holding `setup.access` alone does not admit a caller. The stored skill is unchanged, and the runtime that loads skills (the `ask` prompt and package skills) reads the store directly, so it behaves the same. On the cached item read, the `ETag` now differs between a member and an author, so neither is answered `304` for the other's body.
+- 43d8b41: feat(security): Setup's position page shows what holders of the position can do, per object, computed by the server
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A position's 能做什么 / "What they can do" tab in Setup now lists, for each object, whether its holders can read, create, edit, delete, export and transfer records, the record scope for viewing and for editing, and which permission sets each grant comes from. A 「包含全体成员的权限」 / "Include what every member has" checkbox adds the sets bound to everyone and the member baseline, marked as such.
+  
+  The numbers come from one new server read, so the page and the access overview that follows it cannot disagree:
+  
+  - **`ISecurityService.describePositionObjectAccess(position, { includeEveryone? }, context?)`** (optional member, `@objectstack/spec/contracts`, with the `PositionObjectAccess` types). It takes the position's sets in force exactly as `describePositionGrants` lists them, runs them through the one effective object-permission merge (`buildEffectiveObjectPermissions`, the map `/auth/me/permissions` serves), and reads the record depth and the per-set attribution from the permission evaluator, as `explain` does. Nothing in it is a second copy of an authorization rule, and nothing about who holds the position is read.
+  - **`GET /api/v1/security/positions/:name/object-access`**, closed query set `includeEveryone` (`true` / `false`; anything else is `400 VALIDATION_ERROR`). It admits only callers holding `studio.access`, the capability the Setup access pages already ask; anyone else, an organization administrator with `setup.access` alone included, is refused `403 PERMISSION_DENIED`, because the answer lists objects a caller's own registry read may withhold. It answers `501` when the security service lacks the member.
+  - **`client.security.describePositionObjectAccess(position, { includeEveryone })`** in `@objectstack/client`.
+  
+  A record scope no permission set declares reads 「按对象默认」 / "Object default": the object's own default record visibility decides. The department levels carry a note that they need the enterprise edition's hierarchy resolver.
+- a509018: feat(setup): permission sets get their own list and editor in Setup
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Setup → 访问 → 权限集 now opens a searchable list and a page for each set, in place of the generic list and Studio's matrix.
+  
+  - **List.** Each set shows its source, the positions that use it, how many people it reaches and how many hold it as a personal exception. Sets that hold system functions, view all or modify all, delete, transfer or export carry a 高权限 tag.
+  - **Set page.** It has tabs for object permissions (with record scopes and per-field limits), system functions, record access rules, app visibility and usage. An app's set is read-only and offers 新建相似, which saves an editable copy in the app's customization package (`<app>.custom`), where Studio's 另存为新权限集 puts it too. Your own sets are edited in place. One save bar covers every tab, says how many people the change reaches at once, and asks before you leave with unsaved changes.
+  - **High-privilege guard.** A set that 全体成员 or 访客 holds cannot be saved with something that audience may not have, and the bar says what to remove. Before, such a save went through and the runtime dropped the forbidden part with only a server warning.
+  - **Server.** `GET /meta/permission?include=usage` adds `_usedByPositions`, `_holderCount` and `_directHolderCount` to each set. The positions and people are counted where the authorization resolver counts them, and the counts are `null` for a caller who may not read who holds what. `ISecurityService.describePermissionSetUsage` is a new optional member. `@objectstack/spec/security` adds `highPrivilegeBitOf`, `anchorForbiddenBitOf` and `describeAnchorBit`, which return which bit made a set high privilege. The existing `describe…` functions still return the same English sentences.
+  - **Clone door.** `POST /security/permission-sets/:name/clone` accepts an optional `description` for the copy. An empty string leaves the copy with none.
+  
+  Studio's copy flow (objectstack#41215):
+  
+  - 另存为新权限集 asks for a description, so a copy no longer carries the source's description untranslated.
+  - The menu count now includes the items the customization package adds.
+  - An open customization package is named after its app, for example 「入门应用（定制）」.
+  - The lock and copy hints are rewritten for admins, without ADR numbers, HTTP statuses or key names.
+- da58113: feat(setup): personal exceptions on a permission set's usage tab
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A permission set's 使用情况 tab in Setup now lists 个人例外: the people the set is given to directly, not through a position, with the end date, the reason and who added it.
+  
+  - **给某个人单独开** gives the set to one person. An end date and a reason are both required, and a missing one is said in the dialog. A high-privilege set asks the admin to make sure it is needed.
+  - **补填到期** appears on an exception added earlier with no end date, which is marked. Nothing is cut off automatically.
+  - **提前结束** asks first, then ends the exception now. The record is kept with its end date, not deleted. Giving the same person the set again later replaces that ended record: it is deleted, because one grant per person and organization is a unique key, and the new record takes its place. An ended record the platform maintains is never replaced this way; that add is refused with a sentence.
+  - **Grants the platform maintains** (the first administrator's, the organization-administrator grants, seed data) are listed as 长期（系统授予）, offer no change and are not counted as exceptions. A grant reads as the platform's when it names no granter, or when it is an organization-administrator set whose reason carries the reconcile's marker (the marker typed on any other set is just text). A grant an administrator gave by hand before 18.0.0 may also name no granter; it reads as the platform's too. `@objectstack/spec/security` gains `isSystemPermissionSetGrant` and the `AUTO_ORG_ADMIN_GRANT_REASON_PREFIX` marker it reads; `@objectstack/plugin-security` still exports the marker.
+  - **Counts.** The personal-exception count Setup shows (`directHolderCount` of `describePermissionSetUsage`) now leaves those platform grants out. They still count in the people a set reaches.
+  - An admin who may add but not edit these rows (the organization administrator) keeps 给某个人单独开 and is told on the page that ending one or setting its end date needs the edit permission.
+  - An admin who may read but not write these rows sees the same list with every button gone and one line saying so. An admin who may not read them sees only the refusal.
+- 7a1efc8: feat(security): Setup's access overview shows, per object, who can use it and who sees its records by default
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A new Setup page, 访问总览 / "Access Overview", first under Access & Sharing, lists every object with the positions whose holders can read it (each with its people count), how many other people read it through a personal exception (「另有 N 人（个人例外）」), and its default record visibility, read-only. Objects no position reads are marked 「仅管理员」 / "Admins only" and have their own filter; what every member reads of the platform folds under 「另有 N 个系统对象」. 「按岗位查看」 and each position chip open that position's 能做什么 tab, with a crumb back to the overview, and 「查某个人能否访问」 opens the existing explain panel. The entry needs `studio.access`, as the positions directory does.
+  
+  The chips and counts come from one new server read, built on the computation behind the position page's tab, so a chip and the tab it opens cannot disagree:
+  
+  - **`ISecurityService.describeAccessOverview(context?)`** (optional member, `@objectstack/spec/contracts`, with the `AccessOverview` types). Each position's objects are `describePositionObjectAccess`'s `allowRead` rows for it. The holder counts are `describePositionGrants`' counts, served only to a caller who may read `sys_user_position`. The exception count covers people whose personal exceptions read the object while they hold none of its listed positions: the same hand-given grants the permission-set list's `directHolderCount` counts, by the same one rule (`isSystemPermissionSetGrant`), so a grant the platform maintains is in neither count. Members of the organization only, platform administrators and AI service accounts excluded, served only to a caller who may read `sys_user_permission_set`. Any count the caller may not see, or that could not be read whole, is `null`, never `0`.
+  - **`GET /api/v1/security/access-overview`**, with an empty closed query set. It admits only callers holding `studio.access`, as the per-position read does; anyone else, an organization administrator with `setup.access` alone included, is refused `403 PERMISSION_DENIED`. Each count is further served only to a caller who may read the rows it counts. It answers `501` when the security service lacks the member.
+  - **`client.security.describeAccessOverview()`** in `@objectstack/client`.
+  - **`describePermissionSetReach(ql, tenantId, { exceptionPeople: true })`** in `@objectstack/core` also answers, per person its `directHolders` counts who is a member, neither an AI service account nor a platform administrator, the positions they hold and the sets their personal exceptions confer, read for the whole organization in a fixed number of reads. The overview groups people by their exceptions and resolves each combination once.
+- 969f716: fix(rest): a public form's submission is refused in the visitor's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `POST /forms/:slug/submit` now hands the visitor's locale to the write, read the way `GET /forms/:slug` already reads it: the `Accept-Language` header, then `?locale=`, then the deployment's default locale. A validation rule whose message a package translates (`objects.OBJECT._validations.RULE.message`) is therefore refused in the visitor's language at the public form, as the record door already refuses it for a signed-in caller. Before, the refusal came back in the source language on a form whose labels were all in the visitor's.
+  
+  Nothing an author writes changes, and the submission is judged and written as before.
+- f28aecc: fix(rest): a public form's own required, file-field and option refusals answer in the visitor's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `POST /forms/:slug/submit` refuses a field the form requires but the submission left empty, a value in a file field (an anonymous submission carries no file), and a value outside the options a form entry offers, before anything is written. Those three sentences are now rendered in the visitor's locale, the one the same submission already hands the write (the `Accept-Language` header, then `?locale=`, then the deployment's default), negotiated against the locales the deployment's i18n service holds, as the engine negotiates before it renders the write's own refusals; a deployment's `validation.field.*` translation for that negotiated locale overrides the built-in sentence. A visitor sending `es-MX` to a deployment that holds `es` reads the `es` override, as the write's refusals do. Before, they came back in English on a form whose labels and rule refusals were in the visitor's language.
+  
+  The submit door now normalises the visitor locale: a tag it cannot use, one that is malformed or longer than 35 characters, reads the deployment's default language, for the door's refusals and the write's alike.
+  
+  The refusal codes, fields and status are unchanged, and nothing an author writes changes.
+  
+  The file-field sentence is a new entry of the built-in validation message catalog (`BUILTIN_VALIDATION_MESSAGES`, all four platform locales), `public_form_file_refused`, so a deployment can override it as `validation.field.public_form_file_refused`. Its English wording is unchanged.
+- d6991bd: fix(rest,service-storage): a public form's refusals name the field by the label the visitor's form shows
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The public form submit door (`POST /forms/:slug/submit`) refuses a missing required field, a value in a file field and a value outside an entry's `options` subset before anything is written, in the visitor's language. The field inside those sentences was still its authored label, so a visitor on a translated form read a sentence that mixed two languages (「Receipt不能在这里上传文件…」) while the form itself showed the translated label. The door now names each field by the label the form's `GET /forms/:slug` serves the same visitor: the label translated for the visitor's locale from the app's translation bundle, else the authored label, else the field name. With no translated label in the bundle, the sentence is unchanged.
+  
+  The storage service's refusal of a file in an anonymous write (any anonymous write door, wire code `invalid_value`) was a hard-coded English sentence. It is now worded by the validation message catalog under the new key `anonymous_write_file_refused`, in the caller's locale (`en`, `zh-CN`, `ja-JP`, `es-ES`), and names the field by its label translated for that locale from the deployment's translation bundle, else the authored label, else the field name; a deployment can override it at `validation.field.anonymous_write_file_refused`. With no locale on the write, the English sentence is unchanged.
+- 2db81e2: feat(approvals): a manager who sends an AI-drafted record back can have the drafting agent redraft it
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  ADR-0165 D6 says a person who sends a draft back may start the agent that wrote it. Before, a send-back (revise) kept the run's agent chain, so an agent that drafted a record and is started by the `returned` status was refused `same_agent`.
+  
+  Now a send-back made in a signed-in session ends the chain, as an approve or reject decision does (the engine also honours an action-link credential, but no send-back door marks one today):
+  
+  - The `returned` status write carries no agent chain, so the drafting agent starts as the first run of a new chain.
+  - The revise window's segment carries none either: the writes the run makes after the resubmission, and the resubmitted step's `pending` write, start agents afresh.
+  - The run keeps its identity: the segment still runs as the submitter, with the same grants.
+  - At the revision limit, such a send-back's automatic reject is read as the reject it records: the sender is its decider, and the chain ends.
+  
+  A send-back made with an API key, or by a caller no door marked, keeps the chain, as before. A recall is unchanged.
+  
+  `ResumeSignal` (`@objectstack/spec/contracts`) gains one optional member, `chainEndedBy` (a `DeciderCredential`): the credential of a person whose act ends the chain without naming a decider. The owning service sets it; it is read only on a signal that carries `RESUME_AUTHORITY_SERVICE` and names no `resumedBy`, so a value a caller supplies changes nothing. `decisionEndsAgentChain` (`@objectstack/core`) reads it the same way. The REST send-back route (`POST /api/v1/approvals/requests/ID/revise`) now marks the credential that admitted the caller, as the approve and reject routes do.
+  
+  The `HookContext.provenance.agentChain` description now says that a hook body run in the sandbox is handed a well-formed chain or none, never a malformed one.
+- c37597b: feat(data)!: batch upsert matches rows by the request's `matchFields`; the unread `records[].externalId` is retired
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered batch-record-external-id-retired -->
+  
+  **BREAKING** `POST /data/:object/batch` refuses a row that carries `externalId` (`400`, at `records[N].externalId`, naming `matchFields`). The key was accepted and never read: an `upsert` row without an `id` was always created, so a sync sending the same row twice made two records.
+  
+  **FROM → TO.** `{ "operation": "upsert", "records": [{ "externalId": "INV-0042", "data": { … } }] }` → `{ "operation": "upsert", "matchFields": ["erp_ref"], "records": [{ "data": { "erp_ref": "INV-0042", … } }] }`. Fix: delete the per-row key, name the field that identifies the record once on the request, and carry that field's value in each row's `data`.
+  
+  What `matchFields` does. A batch `upsert` with `matchFields` (the import door's shape: one list of fields forming a key, or a list of such lists tried in order) looks each row up by its key values, in the caller's organization and with the caller's own read access, inside the batch's transaction when `options.atomic` is set. One visible match is updated, no match is created; the create or the update is the engine's ordinary `insert` / `update` as the caller, so create and edit permission, field security and validation judge it as on the single-record routes, and the row's result is what that write returned. The match rule is the import's, now one shared module in `@objectstack/core` (`matchKeySetsOf`, `keySetOf`, `matchScopeOf`, `findExisting`, `rowsSharingKey`, `multiValueMatchKeyRefusal`, `matchRowRefusal`), and the import's behaviour is unchanged. In the batch, a row matching more than one visible record fails `409 AMBIGUOUS_MATCH`; rows of one request sharing a key fail `DUPLICATE_MATCH_KEY` and none of them is written (under `continueOnError` each fails; otherwise the first fails, naming the others, and the run stops); a row with an empty key fails `BLANK_MATCH_KEY`, with one key set as well, where the import creates such a row. Each key set must be declared unique on the object (a field with `unique` set, or exactly the fields of a unique index, in any order), or the request is refused `400 INVALID_REQUEST` before any row is written; the import does not require this, so a retried row can never create a second record. Matching needs read access to the object: a caller without it gets one `403 PERMISSION_DENIED` for the request, before the key is checked against the object and before any row runs, and nothing is written. The request is refused `400` when `matchFields` comes with any other operation, is empty, names a field the object does not declare or a field holding several values, and a row carrying both `matchFields` and an `id` is refused. An `upsert` without `matchFields` is keyed by `id` exactly as before.
+  
+  `MatchFieldsSchema` (and its type `MatchFields`) is exported from `@objectstack/spec/api`; `ImportRequestSchema.matchFields` reads the same schema, unchanged in shape.
+  
+  `@objectstack/skills`: `objectstack-api`'s derived-`upsert` sentence now names `/batch` `upsert` keyed by `matchFields`, where it said to query by the external ID and then create or update.
+  
+  `@objectstack/plugin-security` and `@objectstack/rest`: tests only. `plugin-security` gains the batch upsert's permission, row-level and field-level pins on a real engine; `rest`'s canonical-query pin follows the import's lookup, now built by the shared match rule. Nothing they ship changes.
+- e7b5f35: feat(rest): the record page asks its access verdicts together, and can answer them as verdicts alone
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: none — `skills/objectstack-automation` (references/state-machines-and-approvals.md, evals/flows-triggers-approvals.json) teaches `client.data.recordPage` only for its `dataLock` part; `explainForm` is optional and the default answer is unchanged, so nothing taught there changes; the generated reference page carries the new key and schema
+  
+  The `explain` part of the record page payload asked its operations (`update`, `delete`, `transfer`) one after another, so the part took the sum of three explains, the slowest part of the page. It now asks them together; each operation keeps its own answer and its own refusal.
+  
+  The request takes a new key, `explainForm`: `decision` (the default, today's answer) or `verdict`. With `verdict`, each operation answers `RecordPageExplainVerdictSchema`: `allowed`, `object`, `operation` and the record verdict (`record.visible`, `record.decidedBy`) as the whole decision carries them, without the principal, the per-layer trace or the read filter. On a `transfer` it also carries `queueClaim`: whether a layer's record attribution reports the `queue_claim` rule with effect `admits` (ADR-0142 D4), the one fact of the trace the console's Claim button reads.
+  
+  The console's record page now asks the verdict form. Edit, Delete, Change Owner and Claim read the same facts as before (`useRecordEditable` reads `allowed` and `record.visible`; the Claim button reads `queueClaim`, and still reads the trace from `POST /security/explain` where it asks on its own).
+- 61f5eee: Clause-②: yes
+  Metadata-protocol: none
+  
+  `@objectstack/rest` exports `forwardCredentialInFlight(presented, method, url): boolean`, a non-spending check that a request is the agent `api` forward in flight. It applies exactly `redeemForwardCredential`'s conditions (the forward's own handle in this async chain, not spent, not expired, same method, same route) through the same predicates, and changes nothing, so host middleware that runs ahead of a forward's target can ask without leaving the target nothing to redeem. A request arriving over the network always answers `false`.
+- eeccdaf: fix(rest): the metadata item read refuses a `?state=` value it does not understand instead of serving the active item
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) a request-side change on one read door: no metadata key, value or stored item changes, and the fix is a client sending `active` or `draft`, or leaving the parameter out, so there is nothing for an upgrader to migrate -->
+  
+  `GET /api/v1/meta/TYPE/NAME?state=` read only one value, `draft`, and answered every other value as if no `state` had been sent. A caller who mistyped the draft read (`?state=drafts`), sent a lifecycle word the read does not take (`?state=published`) or sent an empty `?state=` was given the active item, or a `404` that read as "no such item", with nothing saying the value had been ignored.
+  
+  Such a value is now refused with `400 VALIDATION_ERROR`, in the same nested `{ error: { code, message } }` body the read already answers for a query parameter it does not know, naming the accepted values: `active` and `draft`, the lifecycle vocabulary `GetMetaItemRequest.state` declares. They are matched in any case, as before (`?state=DRAFT` is still the draft read), and `?state=active` is still the live read. The refusal is one rule of the item read's shared query decision, so `RestServer` and the runtime dispatcher's item read (the `/meta` answer on a host that mounts only the `createHonoApp` catch-all) answer it alike.
+  
+  A caller who may not read pending drafts and sends `?state=draft` is still answered the published item, as before.
+  
+  **BREAKING** for a client that sends `GET /api/v1/meta/TYPE/NAME` (or the namespaced `/meta/TYPE/NS/NAME`) with a `state` value other than `active` or `draft` in any case, or an empty `?state=`: it answered `200` with the active item (or that item's `404`); it answers `400 VALIDATION_ERROR` and serves no item.
+  The fix for a client: send `?state=draft` for the pending draft, `?state=active` or no `state` for the live item.
+- 045a0b9: fix(rest): the metadata reset door refuses a `?state=` value it does not understand instead of resetting the active item, and every door that reads `?preview=` refuses a value other than `draft`
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) a request-side change on the reset door and the preview switch: no metadata key, value or stored item changes, and the fix is a client sending a value the door reads, or leaving the parameter out, so there is nothing for an upgrader to migrate -->
+  
+  `DELETE /api/v1/meta/TYPE/NAME` read one value of `?state=`, `draft` (discard the pending draft), and treated every other value as no `state` at all, which resets the published item. A caller who asked to discard a draft and mistyped the value (`?state=drafts`) reset the live item instead, and was answered `200`. Such a value is now refused with `400 VALIDATION_ERROR` before anything is reset, in the item read's words, naming the accepted values `active` and `draft` (the vocabulary `DeleteMetaItemRequest.state` declares). They are matched in any case, as before; `?state=active` and no `state` are still the full reset.
+  
+  `?preview=` (the draft overlay) is read the same way on `GET /api/v1/meta/TYPE/NAME`, the list `GET /api/v1/meta/TYPE`, the qualified `GET /api/v1/meta/TYPE/NS/NAME` and `POST /api/v1/analytics/dataset/query` (and its `/batch`). Any value other than `draft` was a plain published read; it is now `400 VALIDATION_ERROR` naming the accepted value. `draft` is matched in any case on every one of these doors: the dataset doors compared it case-sensitively before, so `?preview=DRAFT` there is now the preview it is on the `/meta` reads. The runtime dispatcher's item read and list (the `/meta` answer on a host that mounts only the `createHonoApp` catch-all) answer the same refusal. On the qualified route, a mistyped `?state=` or `?preview=` is now refused before the address is admitted, where it could answer a `409` first.
+  
+  A caller who may not read pending drafts and sends `?preview=draft` is still answered the published data, as before. The item read's existing `?state=` refusal now words its first sentence for both the read and the reset.
+  
+  **BREAKING** for a client that sends the reset door a `state` value other than `active` or `draft` in any case, or an empty `?state=`: it answered `200` and reset the active item; it answers `400 VALIDATION_ERROR` and resets nothing. **BREAKING** as well for a client that sends `?preview=` with any value other than `draft` (in any case), blank included, on the doors above: it answered `200` with published data; it answers `400 VALIDATION_ERROR`.
+  The fix for a client: send `?state=draft` to discard the draft and `?state=active` or no `state` for the full reset; send `?preview=draft` for the draft overlay, or leave `preview` out.
+- d7f7290: fix(metadata): a host's read advisory is composed in the reader's language on the active and layered reads too, not only on the draft read
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A host's read advisor (`IMetadataReadAdvisor`) adds warnings to `_diagnostics.warnings` on the served metadata reads. Until now only the draft read (`GET /meta/:type/:name?state=draft`) handed it the caller's languages, so on Studio's edit page the advisory showed in the host's default language whenever no draft was pending, and switched language when one appeared.
+  
+  The REST door and the runtime dispatcher now state the caller's user-text locales (the request's locale, then the workspace default) on every by-name read, the active one included, and on the layered read (`/meta/:type/:name/layers`). `GetMetaItemCachedRequestSchema` and `GetMetaItemLayeredRequestSchema` gain an optional `userTextLocales` member, and the cached read hands it to the by-name read it delegates to. The advisories ride the item the cached read hashes, so a body composed in another language answers another `ETag`, never a `304` for the first language's validator.
+  
+  The two added keys are request members the door states; no metadata item gains a key. A host with no advisor, and an in-process reader that states no locales, are served exactly as before.
+- da69403: feat(studio): an agent save or publish a host refuses for its plan is said in the user's language
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A host that refuses to save or publish a customer-built agent for its plan (the Free plan, on a hosted stack) can now name the reason instead of only an English sentence. `@objectstack/spec` exports `AiAgentSaveRefusalReasonSchema` (today `free_plan`, spelled as the background switch's refusal spells it) and `AiAgentSaveRefusalErrorSchema`, the 403 `PERMISSION_DENIED` envelope with `details.reason`.
+  
+  A host throws an error that declares `status: 403`, `code: 'PERMISSION_DENIED'` and `reason`; every metadata door now answers that reason as `details.reason` (`agentSaveRefusalReason` in `@objectstack/types`, read by the dispatcher's `resolveThrownHttpError` and the REST door alike). A reason outside the list stays off the wire. `MetadataClient` errors carry it as `reason`, and Studio's agent page words it in the reader's language (English and Chinese) on both the save and the publish, with the host's own sentence behind Details on the publish. A refusal that names no reason still shows the host's message. Nothing to migrate.
+- d0e97dc: fix(rest): the record-sharing routes refuse an object closed to the API, as every other `/data` route does
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  `GET` and `POST /api/v1/data/{object}/{id}/shares` and `DELETE /api/v1/data/{object}/{id}/shares/{shareId}` now ask the object's API exposure before they reach the sharing service. An object declaring `enable.apiEnabled: false` answers `404 OBJECT_API_DISABLED` on all three, and an object whose `enable.apiMethods` leaves the operation out answers `405 OBJECT_API_METHOD_NOT_ALLOWED`. Listing a record's grants asks `get`; granting and revoking ask `update`, the operation the change-owner routes ask. The same gate refuses a grant or revoke on `sys_api_key` from a caller an API key admitted with `403 PERMISSION_DENIED`, the answer every other `/data` write gives it. The refusals come in this family's nested error envelope (`error.code`, with `error.details.object` and, on a 405, `error.details.allowed`), like its other refusals. Before this, the three routes answered for a closed object while the object's own record routes refused it. `openapi.json` no longer documents the three routes for an object that refuses them.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, public export or stored row changes; what narrows is the record-sharing routes' answer for an object whose author already closed it to the API, a request with no rewritten form -->
+- a03b7e8: fix(rest, runtime): a caller who cannot read a field does not receive its name from an object_extension read
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A caller who cannot read a field does not receive its name from an `object_extension` read, as with the object document (ADR-0106 D1). Each name an extension item carries is judged against the caller's readable fields on the object it belongs to: the extended object for the fields the extension adds or patches, its rules, field groups and field placements; the list's child object for the `columns` of a list placement or a `relatedLists` entry. Where the caller's readable fields on that object cannot be determined, the names are withheld.
+  
+  Every `/meta` read of an `object_extension` applies it, on both transports: the item read (whether or not it is served from the shared item cache), the list, the `/layers` read and the `/published` read. A caller who can read every field is served the item unchanged, and so is a caller exempt from field projection (a metadata author). `applyObjectExtensionMask`, `relateObjectExtensionMaskPosture` and `objectExtensionChildReads` (`@objectstack/metadata-core`) and `projectMetaObjectExtensionForCaller` and `projectMetaObjectExtensionItem` (`@objectstack/rest`) are new exports.
+- 6a80e41: fix(rest, runtime): both `/meta` doors fold a type spelling by the protocol's own URL fold
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The REST server and the runtime dispatcher's `/meta` domain now fold a `/meta/:type` path segment once, with `canonicalMetaUrlType` — the function the metadata protocol resolves a URL type by — and every type-keyed check of the read reads that one result. Before, the doors folded with the manifest-collection map, which leaves some plural spellings the protocol serves as written (`object_extensions`, `knowledge_sources`, `translations`, `fields`, `seeds`, `sharing_rules`, `email_templates`, `external_catalogs`, the other `*_extensions` plurals and their camelCase forms).
+  
+  Every singular, and every plural both folds already agreed on, is answered exactly as before. For the plurals listed above, the doors now treat the request as the singular type the protocol serves, so a read by plural spelling is answered as the same read by the singular spelling.
+- 0dcfc43: fix(rest, runtime): an object_extension read follows the read of the object it extends
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An `object_extension` item is served only to a caller the extended object's own read serves (ADR-0106, the object-level read rule). For a caller the object read answers as a name that names no object, every `/meta` read of an extension of that object answers the same way, on both transports: the item read (whether or not it is served from the shared item cache) answers as a name with nothing behind it, the list leaves the extension out, the `/layers` read answers as absent, and the `/published` read answers as a name with nothing published. The decision is the object read's own, so a caller it admits is served the extension as before, shaped by the per-caller field-name rule; a caller exempt from field projection (a metadata author) is served it unchanged; an object read decision that cannot be evaluated is answered as the field-visibility fault, never the item.
+  
+  The validator of a projected `object_extension` read now changes whenever its served body does: list and `relatedLists` columns the projection removes for every projected caller (an entry naming no child, `columns` that is not a list, a column that is not a string) enter the fingerprint folded into the validator, so such a body is never handed the stored validator. `applyObjectExtensionMask` (`@objectstack/metadata-core`) answers `hidden: true` for a hidden posture, and `projectMetaObjectExtensionForCaller` / `projectMetaObjectExtensionItem` (`@objectstack/rest`) answer `withhold` for it. Both are public-surface widenings: `MetaObjectExtensionProjection` (the return type of those two `@objectstack/rest` root exports) gains a `withhold` member, and `ObjectExtensionMaskResult` (`@objectstack/metadata-core` root, via `export *`) gains a required `hidden` field.
+- afd853c: fix(spec, rest, ui): a form with child rows no longer overwrites a newer save without a version check
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An operation of the cross-object batch (`POST /api/v1/batch`) may now carry `expectedVersion`, the token the single-record door takes as `If-Match` or a body `expectedVersion` (typically the `updated_at` the client read). Update and delete only. Every token of the batch is compared the way that door compares it, before the first operation runs, against the record as it stood when the batch began, so a line write that recomputes its header's roll-up is never a conflict for the header written after it. A stale token refuses the whole batch with `409 CONCURRENT_UPDATE`, carrying `currentVersion`, `currentRecord` and `failedOperation`, and nothing in the batch is written. An empty or blank token, or one on an operation that addresses a record the same batch creates, is refused `400 VALIDATION_FAILED`, and a token on a create is refused by the schema. Each record the caller can read is locked from that comparison until the batch commits, so of concurrent batches holding the same version one commits and the others are refused; on a database without row locks (the in-memory and MongoDB drivers) the comparison is only a read before the write, and both may commit. Operations without a token run as before. A client that already sent an `expectedVersion` key on a batch operation, which the server used to strip and ignore, now has it judged; an older server still strips it and writes unguarded. A JSON `null` token is refused `400`, where the single-record door reads a body `null` as no token. The check is `ObjectStackProtocolImplementation.assertRecordVersion`, the version check of `updateData` / `deleteData` on its own; a protocol without it refuses a versioned batch `501` rather than write it unguarded.
+  
+  The master-detail form (a record with child rows, in every form layout) now sends each update and delete with the version of the record as the form read it, and the version its own last save returned once it has saved. A stale save opens the same "Save conflict" dialog the other record forms open: Keep editing leaves the form and its draft as they were; Overwrite sends the batch again with the version the 409 named. Before, the stale save answered 200 and replaced the other user's change, with a success toast. `BatchTransactionOperation` gains the optional `expectedVersion`, and the client-side batch emulation forwards it as each write's `ifMatch`.
+- bb80438: fix(spec,rest,metadata-protocol,service-datasource,service-settings)!: five doors refuse a mistake they answered 200 to
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key or stored row changes; what narrows is what five request doors accept, and each request refused now was answered without doing what it asked, so there is no rewritten form to prescribe -->
+  
+  **BREAKING** accept-set narrowing of five request doors. Each of these requests answered 200 and did something other than what it said. No switch restores the old behaviour.
+  
+  - **`GET` and `POST /api/v1/security/explain`**: a key the request does not have, and an empty `recordId`, answer `400 VALIDATION_FAILED`. They were dropped, so `{ "operations": ["update"] }` was answered about `read`. Fix: send `object`, `operation`, `recordId`, `recordIds`, `userId` only, and leave `recordId` out to ask about the object.
+  - **`PATCH /api/v1/datasources/:name`**: another `name`, `origin` or `external.credentialsRef` than the datasource holds answers `400 DATASOURCE_ADMIN_ERROR` with `details.reason: 'not_editable'`. Nothing was changed before either. Sending back the stored value is still accepted. Fix: leave the key out; to replace a credential, send `secret`.
+  - **Analytics queries and dataset selections**: a `timezone` that is no IANA time zone answers `400 VALIDATION_FAILED`. It was read as UTC. Fix: correct the name, or leave `timezone` out to use the workspace's.
+  - **`PUT /api/settings/:namespace`**: a blank string on a `select`, `radio` or `multiselect` setting answers `400 SETTINGS_VALIDATION` (`invalid_option`) unless the setting offers a blank option. The blank was stored and became the value in effect. Fix: send `null` to clear the setting. A blank already stored is read as before, but a save of the setting its visibility depends on judges it: with a blank `auth.mfa_required` stored, turning email sign-in on is refused until `mfa_required` is cleared.
+  - **`PUT /api/v1/security/permission-sets/:name/adjustment`**: a grant added on an object nothing defines answers `422 INVALID_METADATA`, as an ordinary permission-set save does, on a dry run too. Fix: correct the object's name. A grant the stored adjustment already carries is kept.
+  
+  Also, the `409` for switching a queue, sharing rule or assignment rule that two packages declare no longer says to address it by its package, which that door refuses. It says to rename one of them, or to disable a package that declares it.
+- 5ee600a: fix(rest): two batches that hold the same version of a record no longer both commit
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The cross-object batch (`POST /api/v1/batch`) judged each operation's `expectedVersion` with a plain read before its first write, so two batches sent at the same moment with the same version could both pass, and the later one overwrote the earlier with a 200. The batch now locks every record it judges that the caller can read (`SELECT … FOR UPDATE`) before the first comparison and holds the locks until it commits: one batch commits, and the other waits for it, then answers `409 CONCURRENT_UPDATE` with the version and record the first one left. The records are locked in one fixed order whatever order the operations came in, so two batches that both carry a version for the same records do not deadlock. A record that one batch versions and another writes without a version can still be part of a deadlock, and the write that loses it answers `409 LOCK_CONFLICT`. Measured on PostgreSQL and MySQL.
+  
+  Operations without `expectedVersion` take no lock and run as before. On a driver that does not declare `supports.lockRows` (the in-memory and MongoDB drivers) the comparison is still only a read. The `expectedVersion` description in the published schema and reference says so.
+- e5cc244: fix(rest,runtime,client): an environment that is still starting answers the same retry signal at every door
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A host that throws `{ statusCode: 503, retryAfterSeconds: 15 }` while an environment is still starting used to reach callers as a plain `503`, or as a `500` at some routes, with nothing to say that waiting would help. The answer is now a `503` whose body carries `retryable: true`, `retryStrategy: 'retry_after'` and `retryAfterSeconds`, with the same number in the standard `Retry-After` header. The fields sit beside `code`: at the top level of the flat `/data` envelope, inside `error` in the nested one.
+  
+  These fields on a `503` mean the request was not executed, so a write may be sent again too. That is the producer's promise: do not throw this shape from code that may already have written something. A `503` for a store that cannot be read carries none of the fields, as before, and there is no new error code.
+  
+  `ApiErrorSchema` declares the three fields as optional, with no default; `retryAfterSeconds` is a whole number above zero. A body that already used one of these names with another kind of value used to parse with the key dropped, and now fails to parse. `@objectstack/client` errors carry `retryable` and `retryAfterSeconds` from either envelope. Nothing to migrate.
+- 4b342a9: fix(rest): an app that shares a page or dashboard name with another installed app loads in one request again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The console loads an app with one request, `GET /api/v1/meta/app/{appId}/bundle`. When two enabled packages each shipped a page of one name for an object that the app opens, that request answered `409 RESOURCE_CONFLICT` for the whole app, and the console fell back to many separate requests. The same happened for a dashboard name in the app's navigation.
+  
+  - For a record page of an object that the app opens, the bundle now carries the page that the console draws for that app: the page the app's own package ships, then the one the object's package ships, then the first page of that name. Any other page, such as a list page or a home page, and any dashboard comes from the app's own package. If that package has none of that name, the item is left out of the bundle and the console reads it by itself, as it does for any item outside the bundle.
+  - In a bundle that holds a shared page name, the record pages of an object stand in the order of the page list, so a record opens on the same page as it does without the bundle.
+  - The request still answers `409` when no one page can stand for the name of a record page, so that the console reads the pages itself and draws the right ones: when the app needs two pages of that name, or when the page that it needs cannot be read from one package. For example, the app ships `document` for printing, and another app's page that is also named `document` is the object's default record page. If two apps each ship a record page of one name on one object, list the app in `apps` on each page: each app then opens its own page, and both bundles are served.
+  - A read that fails still fails the whole request. What a caller may see does not change.
+  - The reference for this response (`AppMetadataBundleResponseSchema` in `@objectstack/spec`) and the docs page now say which package's page or dashboard the bundle holds when several packages ship the name. Only descriptions change.
+- c986559: fix(rest,runtime,plugin-auth,plugin-approvals): published reads, calendar links and approval position labels follow the packages installed on a running server
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three readers took the metadata service's answer as the served one. That service holds what the server booted with, and installing, disabling, enabling or uninstalling a package does not change it. Each now answers what the plain read `GET /api/v1/meta/TYPE/NAME` answers, without a restart.
+  
+  - `GET /api/v1/meta/TYPE/NAME/published` (`meta.getPublished` in the client SDK) serves an item an installed package ships. It answered `404`.
+  - `POST /api/v1/calendar-feeds` makes a link for a calendar view an installed package ships. It answered `400`. A link stops serving while the package that ships its view is disabled, and serves again once the package is enabled; it went on serving. A link also follows a customization of its view saved on the running server, its filter and its `requiredPermissions` included.
+  - The approval timeline names a position nobody holds by the label an installed package gives it. It showed the machine name.
+  
+  A calendar link is still read as its owner. `requiredPermissions` is judged both on the view item and on the view it carries, as the plain read judges it.
+- 161af62: fix(metadata): the endpoints an app declares are served while it is installed and enabled, without a restart
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator who installs apps on a running server, and the author of an app that declares endpoints (`apis:`).
+  
+  - **An installed app's endpoints now answer.** Before, every one of them answered `404`, after the install and after a restart. Now they are served from the install on, follow an upgrade that adds, drops or moves one, and stop with the uninstall. `GET /api/v1/meta/api` and `GET /api/v1/openapi.json` list them for exactly that time. The caller needs the same sign-in and the same permissions as for any other endpoint. The modules of a server that boots from a configuration with `packages[]` are served too.
+  - **Disabling a package stops all its endpoints.** Before, an endpoint of a disabled package that reads another package's object went on answering. Every endpoint of a disabled package now answers `404 ENDPOINT_NOT_FOUND`, and enabling the package brings them back.
+  - **Two packages that declare one method and path.** This can happen only between packages that share a namespace. A package the server booted with keeps the route against an installed app, whatever the endpoints are called. Between two installed apps, or two booted packages, the endpoint whose `name` sorts first keeps it, as before. The server log names the one that is not served: give it another path.
+  - An installed app's declarations are judged by the same rules as at build. One that fails is left out and named in the server log with its package and the reason; the rest of the app is served.
+- c043a79: fix(rest): a record opens the same page from the app bundle as from the page list when the app's navigation names one of the object's record pages
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The console loads an app with one request, `GET /api/v1/meta/app/{appId}/bundle`. A record opens on the page that is declared for the app, then on the object's default page, then on the first record page that is not a print page. The bundle put the pages that the navigation names first. So when the navigation named a record page of an object, a record could open one page from the bundle and another one from the page list.
+  
+  - The record pages of the objects that a bundle holds now always stand in the order of the page list. No page is added or left out. Every other page that the navigation names, such as a home page or a list page, still comes first.
+  - **Records that open another page from now on:** those of an object for which the app's navigation names a record page that is not a print page, when another such page stands before it in the page list, and no page of the object is declared for the app or as the default. They open the first such page in the list, as they already did without the bundle.
+  - To choose the page yourself, list the app in `apps` on the page that its records should open, or set `isDefault: true` on the page that they should open in every app. Both already decide before the order does.
+  - An answer whose order changes gets a new `ETag`, so a console that holds the earlier answer downloads it once more. The answer for an app whose navigation names no record page of its objects does not change.
+  - `@object-ui/app-shell`: when an object lists a print page before its other record pages, and no page is declared for the app or as the default, the console loads the objects of the page it draws. Before, it loaded the objects of the print page, so a related list on the record could be missing. When the print page is the only record page, the standard record page now shows every related list too.
+  - `@objectstack/spec`: the reference of the bundle's answer says that the record pages of the objects it holds keep the page list's order. The schema does not change.
+- ef2bcaa: feat(cloud-connection): an install also names the public forms an app opens
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator who installs or upgrades an app on a running server, and the author of an app that ships a public form.
+  
+  - **The list of open addresses names the app's public forms.** An install already listed the endpoints an app opens to anyone without signing in. It now also lists each form that anyone can fill in without signing in, as "Public form" and the address of its page, `/_console/f/` and the form's slug: the address that Setup's Public forms page copies. You see it in the same places: `os package install`, the app's marketplace page, an install from your organization's list and the package import in Setup. An upgrade marks a form it opens as new.
+  - **Only a form that is really open is listed.** The list asks the same rule that serves the form to a visitor. A form that is switched off, by the app or by you in Setup, is not on it. Neither is one that has expired, one whose address another form already holds, or one that cannot take submissions because your server keeps organizations apart.
+  - **Apps you installed earlier.** At the next start the server adds their open forms to their install records and names them in its log. These forms were open before; nothing new opens.
+  - **Inbound webhooks are not on the list.** A webhook of an app does not take calls from anyone: every call must carry a signature made with the app's secret, and one without a secret set takes none.
+  - **If you embed the runtime** and call `openAddressesOfPackages(metadata, registry, packageIds)`, the call works as before and names the endpoints alone. Pass `{ protocol, tenancy }`, your kernel's two services, as a fourth argument to have the forms listed as well. The type `PublicFormServices` is exported with it. `@objectstack/rest` exports `publicFormsOf`, the rule both public form addresses are served by.
+  
+  An element of `openAddresses` can now have `kind: 'form'`, on the answer of `POST /marketplace/install-local`, on `GET /marketplace/install-local` and on the install record. Its `method` is `GET` and its `path` is the page of the form. If the forms cannot be read, `openAddresses` is `null`, as it is when the endpoints cannot be read.
+- 7ecd1bd: fix(spec, rest, metadata-protocol, client): a bulk update or delete no longer overwrites a newer edit when the row names the version it read
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A row of `POST /data/:object/batch` (update, upsert, delete) and of `POST /data/:object/updateMany` may now carry `expectedVersion`, the token the single-record door takes as `If-Match` or a body `expectedVersion` (typically the `updated_at` the client read). It is compared as that door compares it, in the write itself, so of concurrent requests holding one version one writes. A row whose token is stale is not written and fails with `errors[0].code` `CONCURRENT_UPDATE`, `httpStatus` 409 and the version it met in `errors[0].details.currentVersion`; the other rows follow `options.atomic` and `options.continueOnError` as for any failed row. A token is judged when its row is reached, so a second row on the same record with the same token conflicts with the first. An upsert that matches no record creates it with nothing to compare, a create ignores the token, and a row without the key runs as before. The `updateMany` types of `@objectstack/client` take the key.
+  
+  A client that already sent `expectedVersion` on these rows had it stripped and the row written; it is now judged. An empty or blank token (except on a create) is refused `400 VALIDATION_FAILED` before any row runs, as `POST /api/v1/batch` refuses it. So is a value that is not a string, a JSON `null` included, on every operation: a create that carried one used to be written. To keep an unguarded write, leave the key out. An older server still strips the key and writes unguarded.
+  
+  The single-record check is fixed for a caller inside a transaction too. On MySQL a stale `expectedVersion` could still overwrite the other user's edit when the transaction had read the record before that edit landed; it now answers `CONCURRENT_UPDATE`.
+- 4f8503d: fix(book): the package on a book's tree read picks the book, and no longer narrows its docs
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `GET /meta/book/:name/tree?package=P` read both the books and the docs of `P` alone, so a group that takes another package's docs (its `package` key, or a pinned page of another package) came back empty. The package now only picks which package's book of that name is read: the tree of one book is the same with and without it, on `RestServer` and on the runtime dispatcher. A group that names no package still takes the docs of the book's own package.
+  
+  - Who may read an entry is judged by every book of the environment on both addresses, as `GET /meta/doc/:name` judges it.
+  - A group that matches no doc is served empty to a signed-in reader who may read every entry of the book, also where some other book is gated. Before, one gated book anywhere left every empty group out of the tree.
+  - The `[REST] … is not in public book …` warning no longer names a doc whose own `group` places it in a book of its own package that shares the group key.
+  - Studio's book page lists the docs of such a group, and no longer says that they are not listed there.
+- 87ff483: fix(i18n): one English translation no longer turns an app written in another language English for its own readers
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  An app whose text is written in Chinese, and that never said so, showed English to its Chinese readers as soon as somebody added one English translation: a text with no Chinese translation was looked up in the deployment's fallback language before the text the author wrote.
+  
+  The languages a label is looked up in now depend on what the package that owns it declared:
+  
+  - **The package has no `i18n` block of its own.** Its labels read in the reader's own language, else as the author wrote them. Another app's `i18n`, or the fallback language the deployment assumes, no longer counts for it. An item that belongs to no package reads the same way.
+  - **The package declares `i18n`.** Nothing changes: the reader's language, then the deployment's fallback, then the authored text.
+  
+  This holds everywhere a label is read: `GET /api/v1/meta/...`, write refusals, notifications, emails, approvals, activity summaries, analytics labels, upload and share pages, and the sentences of flows, hooks and actions.
+  
+  **What else changes for a package without `i18n`:** a reader whose language has no translation now sees the authored text where the English translation used to answer, so a Japanese reader of that Chinese app reads Chinese. To keep the fallback, declare the language the app is written in: `i18n: { defaultLocale: 'zh-CN', supportedLocales: ['zh-CN', 'en'], fallbackLocale: 'en' }` in `objectstack.config.ts`. List every language you translate into: only the listed ones are offered. The platform's own packages declare none and are written in English, so their object labels answer English, not the deployment's fallback, to a reader whose language they do not ship.
+  
+  In the console, switching the interface language without a reload now shows the same labels as after a reload. Before, column headers and options could stay in the language used earlier in the page.
+  
+  New for code that reads labels: `II18nService.getPackageSourceLocale` and `setPackageSourceLocale` (optional; a provider without them keeps the old lookup), `itemTranslateOptions` and its companions in `@objectstack/spec/system`, `recordPackageSourceLocales` in `@objectstack/core`, and the optional `fallbackFlows` in the answer of `GET /api/v1/i18n/locales`.
+- 4d55b0a: feat(rest, ui)!: the export of a list carries its related columns
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key or stored row changes; what narrows is the `fields` parameter of one request door, and the names it refuses now gave a column that was empty in every row, so there is no rewritten form to prescribe -->
+  
+  **BREAKING** `/data/:object/export` refuses a dotted name in `fields` that is no related column, such as a misspelt field, a lookup of several records or a path of two relationships: `400 INVALID_FIELD`, which names it. It answered 200 with a column that was empty in every row. For a name that is not declared, the 400 goes to a caller who may read every field of the object it is looked up on (the related object for a field, the exported one for a lookup); everybody else gets an empty column. No switch restores the old behaviour. Fix: leave the name out of `fields`, or correct it to `<lookup>.<field>`.
+  
+  `GET` and `POST /data/:object/export` take `<lookup>.<field>` in `fields`: one field of the related record, such as `fields=name,account.industry`. The form is the one a list column takes: a `lookup` or `master_detail` that holds one record and does not point at a user, then a declared field of that record which is not itself a reference.
+  
+  - **csv and xlsx** head the column with both labels in the language of the request (`Account › Industry`) and write the value as the related field's own type is written: option labels, dates, yes / no words, and the option colour in xlsx. **json** carries it under its dotted name.
+  - **A related record the caller may not read leaves the cell empty**, exactly as an empty value does (`null` in json).
+  - **Any other dotted name answers `400 INVALID_FIELD`**, as above, before any row is written, and names it in `error.details.column`. So does `<lookup>.id`, unless the related object declares an `id` field of its own.
+  - **A name this caller may not see is answered like a name that is not there** (ADR-0106), a lookup and a related field alike: with an empty column. In csv and xlsx it is headed by the lookup's label, or its name in words where the caller may not read the lookup, then by the field's name in words (`account.tax_no` gives `Account › Tax no`); json carries the name as written. Where the security service gives no answer on what the caller may read, the name counts as one the caller may not see. Where the service raises a fault instead, the request fails, with `503 SERVICE_UNAVAILABLE` and no file; a fault that the service itself answers as a no gives the empty column.
+  - **A related column needs the export permission of its own object.** A caller who may read the related object but not export it is refused the whole file, before the first byte, with the door's own `403 EXPORT_NOT_PERMITTED`; the answer names the object and the column (`object`, `column`). The column it names is always one the caller may read. The lookup column itself, which writes the related record's name, needs nothing more than before.
+  - **An object whose own API settings switch its export off gives no related column either.** With `enable.apiEnabled: false`, or `enable.apiMethods` that leave the export out, the file is refused with the answer a direct export of that object gives (`404 OBJECT_API_DISABLED`, `405 OBJECT_API_METHOD_NOT_ALLOWED`), and the answer names the column.
+  
+  The data routes ask the API key rule of every object name in the address.
+  
+  The export button of a list and of a grid sends the related columns the list shows; before, the file carried the lookup in their place. An export that names no related column is unchanged. These columns are left out of the file, and a notice names them:
+  
+  - columns of an object the user may read but not export, or whose export is switched off;
+  - a column whose field the related object no longer declares, or whose field is a reference itself;
+  - a dotted column that is no related one: its first half is not declared, holds several records or points at a user, or it crosses two relationships. Such a column was sent and came back empty, or was dropped without a word.
+  
+  When no column is left, no file is made and the list says why. A column whose related object the list has not read yet is sent; the file then has it, empty when there is nothing to show, or a refusal of it is said in the reader's language.
+  
+  An export that fails after being run from the "Import / Export" menu of a list is now said on a toast: the menu has closed by then, so its message was not seen.
+  
+  `@object-ui/core` exports `columnExportFields`, the columns a list hands the export door and the ones it leaves out, by why; `columnsLeftOutText`, which says that in the reader's words; `relatedColumnRefused`, which reads it off the door's refusal; `EXPORT_NOTICE_MS`, how long the notice stays; and the types `RelatedExportPermissions`, `RelatedFieldKnown` and `RelatedColumnsLeftOut`.
+- 0855a71: fix(packages): a package export carries the menu entries it adds to other apps, and names every part it leaves out
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An app can add entries to the menu of another app. Move such an app to another server with `os package export` and `os package install`, and the entries are now in the other app's menu there too. Before, they were missing, and neither the export nor the install said so. If the other app is not installed on the target server, the install does not say it; the entries appear when that app is installed.
+  
+  The exported file now also keeps the app's type, scope, description, languages, default datasource name, install modes, metadata kinds, and the versions of the platform it supports. Before, an install of the file:
+  
+  - could load the starting data of every language, not only the app's own;
+  - could not check the app against the version of the server;
+  - was refused as an unmanaged install, until somebody added the install modes to the file by hand.
+  
+  The `leftOut` list now also names the parts of an app that are not items: its code (the functions by name), and the settings of the server that its project starts, such as the capabilities it needs. Two reasons are new, `code` and `deployment_settings`. No value is ever in the list: no setting, password, path or code. The closing lines of `os package export` show these entries too.
+  
+  No install rule changed, but a new file tells an install more, so an install can refuse it where the file of an older version said nothing. The answer says why:
+  
+  - The app states that it does not support that version of the platform.
+  - The app permits only an unmanaged install, and the install is a managed one.
+  - The app adds menu entries to another app, or registers metadata kinds, and the install is an unmanaged one. A copy cannot carry these; install such an app managed. (An unmanaged install refused the older files too, for their missing install modes.)
+  
+  The dialog that deletes a package lists only the package's own items. Since the `leftOut` list was added, it showed that list as one more kind of item.
+  
+  Nothing to migrate. Export a package again to get the complete file.
+- 5b1e697: fix(rest): the history and diff of a dashboard, app, book or doc two packages hold resolve the named package
+  
+  `GET /meta/:type/:name/history?package=ID` and `/diff?package=ID` of a
+  `dashboard`, `app`, `book` or `doc` that two packages hold answered `409`
+  (ambiguous — name the package) even when `package` WAS named. These types are
+  gated per caller, so the doors read the item's current document first, through
+  `fetchCurrentMetaDocument`, which asked for it by type and name alone — the
+  `package` selector was not passed through, so it could not choose between the
+  two holders, and the `409` fired before the versions read (which does take the
+  package) was reached. The selector is now threaded to that first read, as it
+  already is to the versions read: a named package resolves to one holder, and a
+  read naming no package of a two-holder name still refuses `409`.
+  
+  Threading the selector makes that first read a precise qualifier read, so where
+  the named package holds no item of the name while another holder does — a
+  package that stored then deleted the name while another ships it in code, or a
+  `view` addressed with `?package=` (a type gated per caller but not stored per
+  package) — it refuses `not-held-by-qualifier`. The name IS held, so that first
+  read is retried by name alone and the door carries on with what the by-name read
+  answers — exactly as it did before the selector reached the first read: the
+  holder's own log for a `dashboard`, `app`, `book` or `doc`, and the `400` ("drop
+  the `package` selector") a `view` answers. The by-name read's own refusals
+  stand, and a read naming no package of a two-holder name still refuses the
+  ambiguous `409`.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 088cf57: fix(rest,client,console): a list with a long filter exports its file
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  An export carried its whole filter in the request address. A filter that names several hundred people or records made the address longer than the server accepts, so the export answered `431 Request Header Fields Too Large` and the member got no file.
+  
+  `POST /api/v1/data/:object/export` now takes the export's parameters in a JSON body. It is the same export as the `GET`: the same file, permission checks, audit row and refusals. A parameter takes the text the `GET` takes or its plain JSON form (`filter` as an array or object, `limit` as a number, `fields` as a list), and a shape the `GET` could not carry is refused with `400 VALIDATION_ERROR`.
+  
+  The Console's export button and `client.data.export()` use the `POST` when the query is longer than 6,000 characters. A shorter export is still the `GET` it was. No call has to change.
+  
+  `@objectstack/spec` changes no schema: the `api/export` module's text now names both doors.
+- 23be5a2: Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) the bulk update judges a row as saving it alone already does; no metadata changes, and stored rows are untouched and stay editable, so there is nothing for an upgrader to migrate -->
+  
+  Saving a parent together with its lines (`POST /api/v1/batch`) now recomputes the parent's roll-up summaries once per batch, not once per line. Stored rows, answers, totals and who last changed the parent stay as they were, and a hook, a filter or a permission rule that reads the total in the middle of the batch still reads its current value.
+  
+  What you may notice: the parent's update hooks, validation, audit entry and live-update event run once per recompute, where they ran once per line; and when the recompute itself fails, the batch still rolls back with the same error, which no longer names an operation (`failedOperation`), since it belongs to none. A total that a validation rule or a stored calculated field reads is still recomputed after every line; the `visibleWhen` of a required field counts as such a rule. So is a total on an object that has a sharing rule, when record sharing limits what the saving user can see, because the rule may read the total.
+  
+  **BREAKING** for a bulk update (`updateMany`, a grid edit) of child rows, where a `required` field has a `visibleWhen` that reads the parent's roll-up. Two updates that were stored are now refused, as saving the rows one by one always refused them; ruling 6928862195 (B) promises the same answer in a bulk update.
+  
+  - The field is on the child object, and earlier rows of the update make the total show it: a later row that clears the field, or that moves to this parent with the field empty, is refused with `VALIDATION_FAILED`. A row whose field was already empty under the same parent is still accepted. The fix for a caller: fill the field in that row.
+  - The field is on the parent, is empty, and a total on the way through the update shows it, even if a later row hides it again: an atomic update is refused with `ERR_SUMMARY_RECOMPUTE`. The fix for a caller: fill the parent's field first.
+  
+  A hook registered in code that runs after a line is saved, and reads the total while earlier lines of the batch are waiting, finds its own line already in it. For the first line it does not.
+  
+  For hosts that call the engine: `deferSummaryRecompute(callback, { readsCurrent: true })` is the new option behind this. Without it the call works as before, except that deleting a parent inside the callback, after writing its lines, no longer fails.
+- 8929521: fix(rest)!: an export whose `filter` holds no filter is refused, as the list refuses it, instead of exporting every record
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) a request-side change on one read door: no metadata key, accepted metadata value, public export or stored row changes, and the fix is a client leaving `filter` out or sending a filter, so there is nothing for an upgrader to migrate -->
+  
+  `GET /api/v1/data/{object}/export?filter=null` answered `200` with a file of every record the caller may read, and so did `0`, `false` and `""` (a JSON empty string). They are valid JSON, but none is a filter: the export dropped them and read the object unfiltered, with nothing in the answer to say so. `GET /api/v1/data/{object}` has always refused the same text with `400 INVALID_FILTER`.
+  
+  The export now hands such a value to the list's own rule, so the two answer the same status, code and message, for `csv`, `json` and `xlsx`, on the `GET` and on `POST /api/v1/data/{object}/export` with the filter as text. Nothing is written before the refusal. The audit log records the request as a failed export, as it does for any query the read refuses.
+  
+  A filter encoded twice (JSON text inside a JSON string) is refused too, as on the list. `true`, a number and a non-empty string were already refused; the message now names `filter`, the parameter the caller sent, where it named `where`.
+  
+  Unchanged: no `filter`, an empty one, `[]` and `{}` mean "no filter", and every filter object or array selects what it did.
+  
+  **BREAKING** for a client that sends the export a `filter` of `null`, `0`, `false`, `""` or a twice-encoded filter: it was answered `200` with a file; it is answered `400 INVALID_FILTER` and no file. The client SDK's `data.export(object, { filter: null })` sends `null` and is refused the same way; `filter: undefined` sends none.
+  The fix for a client: leave `filter` out to export every record, or send the filter once-encoded, as an object or an array.
+- 8182e94: fix(rest)!: an import refuses a part of an address as its match key
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key or accepted metadata value changes and no stored row is rewritten; what narrows is the import request's answer to a match key that never matched a record -->
+  
+  **BREAKING** accept-set narrowing of `POST /data/:object/import` and of the import job. A match key that names a part of an address field (`mailing_address.street`), in the request's `matchFields` or in a saved mapping's `upsertKey`, is refused before any row with `400 INVALID_REQUEST`, on the dry run and the import alike. No switch restores the old behaviour.
+  
+  Such a key never matched. The parts of an address are assembled into one value before the match, so no row carried the key, and an upsert created every row again on each run and reported it as created. With ordered key sets, a set that names a part was never chosen and the import worked by its other sets; it is refused now too. The whole address field was already refused as a match key.
+  
+  **Who moves:** an import with `writeMode` `upsert` or `update` that names a part. Fix: match on a field that holds one value, such as a code or an email; with ordered key sets, drop the set that names the part. An import that only inserts is not affected, and a mapping may still write the parts.
+- c14ca05: fix(rest): the import template says what a unit, a currency and an address column accept
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The import template described a unit code, a currency code and an address column as "Text." and put the word "Sample" in the example row of the first two, which the import refuses. Now, in both languages of the template:
+  
+  - **A unit code column** asks for the code, not the unit's name, and shows one of its own dimension (`KGM` for mass, `H87` when no dimension is declared). A column bound to a dimension lists that dimension's standard codes. The text says where your organization's own units are listed.
+  - **A currency code column** asks for the three-letter ISO 4217 code and shows `USD`.
+  - **A code column beside a quantity or an amount** says that a row filling that value needs the code too.
+  - **An address column** says to leave the one cell blank, and names the parts (`mailing_address.street` and so on) that a saved import mapping can fill.
+  
+  What the import accepts is unchanged.
+- 6b79e2c: feat(core): an import cell may name a unit by its name or symbol
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A unit code column of an import took only the code: `H87` was stored and "piece" was refused, although a lookup column takes a record's name. Now a cell may hold the code, the unit's name or its symbol, and the code is what is stored: "piece" and `H87` store `H87`, "kg" and `KGM` store `KGM`.
+  
+  - **Names** are read in English and in the importing person's language, without regard to case. An organization's own unit is read by the label the organization gave it.
+  - **Symbols** are the published ones of the standard units (`STANDARD_UNIT_SYMBOLS`, new in `@objectstack/spec`), in their exact case.
+  - **A code wins** over a name. A name that fits two units the column can hold is refused, and the row names both codes. The field code is `unit_ambiguous`, new in `FieldErrorCode`.
+  - The organization's own units are those of the organization the rows are stored under. When the person may not read them (`sys_unit`), the import names no organization, or the host has no `sys_unit`, a cell is a code only, as before: a name could be one of those units.
+  - Names are read among the units the person may read. A unit of the organization that they may not read, or whose `code` they may not read, is reached by its code only: its label names nothing, and a cell with that text is judged by the other units alone, so it can be read as a standard unit of the same name.
+  - The dry run and the import give the same answer, and connector pulls follow the same rule.
+  
+  The write door is unchanged: a record saved through the API still takes a unit code only. The import template's instructions say what the column accepts, and offer a name only where that person's import reads names. When the units cannot be read, they offer codes only.
+  
+  `@objectstack/core` exports two functions for this: `readImportOrganizationUnits`, which answers the units an import reads names from, or `undefined` when it reads none, and `importUnitName`, a standard unit's name as an import reads it.
+- f70d090: feat(import): the import wizard offers the parts of an address
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A file holds an address in several columns, and only a saved mapping could send them to the parts of an address field. Now the wizard's column step lists the parts beside the field ("Mailing Address › City"), so a person can map each column by hand.
+  
+  - **Matched by itself** when a column is headed by the part (`mailing_address.city`, "Mailing Address City"), or by the part's own label ("City") where the object offers one address and no field takes the column.
+  - A field is mapped whole or by its parts, not both. A required address is satisfied by any of its parts.
+  - **The import API** takes the same keys without a saved mapping: a renamed column, a column header or a JSON row key `mailing_address.city`. The parts become one value by the rule a saved mapping follows. Before, each such row failed as an unknown field. An import that fills the address both whole and by part is refused before any row, and both columns are named.
+  - The import template's instructions give those column headings for an address.
+- 51016a3: fix(import): the import template can be imported through a saved mapping
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  The import template writes the header of a required column with a mark, `Code *`. A saved import mapping looks its source columns up by their exact names, so `Code` was not found in the platform's own template. The import door refused every row with "Code is required". In the import wizard the mapping was left out without a word, or, picked by hand, held Next with "no Code column".
+  
+  - A saved mapping now reads `Code *` as its source `Code` when the file has no column named `Code`. The exact name always wins, and a mapping whose own source ends in ` *` reads that column as before.
+  - The import wizard matches such a header the same way: it applies the only mapping to a filled template by itself, and a mapping picked by hand no longer holds Next.
+  - `IMPORT_REQUIRED_HEADER_MARK` in `@objectstack/spec/data` (and in `@objectstack/spec/browser-safe`) is the mark: the template writes it, and the import door and the wizard read it where a saved mapping is applied.
+  
+  A changed meaning, which is why this is declared `semantic`: `fieldMapping[].source` used to name one header only. On upgrade, an imported file that has `Qty *` and no `Qty` now fills the target of the source `Qty`, where the field was left unwritten before. To keep such a column out, rename it in the file. The same holds for a pulled record that has `Qty *` and no `Qty`, on a pull that is not already refused because its source has no `Qty` at all.
+  
+  Nothing to migrate. A mapping whose source names differ from the column labels is still not applied to the template; the wizard matches those columns by itself.
+- 7808e32: fix(core)!: an import no longer reads "0,755" as 755
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or published type changes and no stored row is converted; what narrows is which text an import cell may spell a number with -->
+  
+  **BREAKING** for a file whose text cells write a comma after a leading zero, shipped as `patch`: no key an author writes changes.
+  
+  A comma in a number cell groups thousands, and a group of thousands never begins with 0. `0,755`, `-0,755`, `00,755` and `012,345` were read as 755, -755, 755 and 12345, so a sheet with decimal commas stored a thousand times too much and nothing said so. Such a cell is now refused with `invalid_number`, as `12,5` already was. This holds for number, currency and percent fields, for an amount beside a unit or currency code, and for a number used as a match key or an `id`, on the dry run and on the import. The wizard's preview marks the same cells, and the import template's instructions say so.
+  
+  Unchanged: `1,250` is read as 1250, and a cell the spreadsheet stores as a number is read as that number.
+  
+  Fix: write `0.755` for a decimal, or `755` and `12345` without the leading zero.
+- 9aac550: feat(security): a delegated administrator is offered Remove wherever the server admits it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `GET /api/v1/security/my-delegable-scope` answers one more list, `removableAssignments`: which position assignments the caller may take away, by business unit and position. It names the units of a scope that are switched off too, where the caller may remove but not give. A position's members and holders lists in the console offer Remove from it, so a delegated administrator can clear up a business unit after it was switched off. The other lists keep their meaning, and what the server admits is unchanged.
+- 65c6cc7: perf(rest,metadata-protocol): an app opens faster after a metadata change, because its bundle reads the stored rows of all its members with two statements instead of one for each member
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened published surface (additive, so every bump stays `patch`): `ObjectStackProtocolImplementation` in `@objectstack/metadata-protocol` gains a public `primeItemRows({ items })`, which reads the stored rows of many items ahead of their own reads. It is in-process, answers nothing and is never sent on the wire.
+  
+  The first `GET /meta/app/:appId/bundle` after a publish, an install or a package delete, and the first one after the rows were not read for 30 seconds, sent one `sys_metadata` statement for each object, view, page and dashboard of the app. It now sends one for all the objects and one for all the views, pages and dashboards. The answer does not change, byte for byte. A member that has a stored row of its own still costs one more statement, for its `version`.
+  
+  Callers that ask for the same stored rows at the same time now share one statement. A read inside a transaction shares nothing, a failed read is reported to each caller and not kept, and a read older than the cache's time bound is not waited for.
+  
+  A read that starts after a save, a publish or a delete has committed never takes the answer of a read that started before the commit. Before, on a store with more than one connection, a read sent between the write and its commit left the old row in the cache, and it could be served for up to 30 seconds after the save was answered.
+  
+  With `OS_METADATA_OVERLAY_CACHE_TTL_MS=0` every read goes to the store by itself, as before.
+- 7a55063: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  fix(rest): a background import cut off by a server restart ends, and can be undone
+  
+  A background import whose server restarted in mid-run read `running` for good, kept the rows it had written and could not be undone. Now the import routes end such a job once a server has seen its row stand still for two minutes, or at the first read when it was last written 15 minutes ago: `status` is `failed`, `error` says how far it got, and the new optional `code` is `IMPORT_JOB_INTERRUPTED`, for a client that words the reason itself. A job that another server is still running is not ended, as long as the clocks of the two servers are less than 15 minutes apart. A worker whose write of the job row fails repeats it and imports no further row until it is stored, and stops by itself after 90 seconds.
+  
+  The undo log is written while the rows are, so an import that was interrupted, or that stopped on a fatal error, can be undone. After a hard stop, what the import changed in the up to 200 rows being written at that moment may be missing from the log, when it updates records or creates them under ids from the file. The undo then reverts what it knows, answers `success: false` with the new optional `unrecorded` (`fromRow`, `toRow`), and does not mark the job as undone; the import dialog names those rows. Records created under new ids are always in the log. The limit of 5,000 rows for an import that can be undone is unchanged.
+  
+  A cancelled job sets `completedAt`, and can be undone, once its worker has stopped, not at the moment of the cancel.
+  
+  `runImport` takes three new options: `undoLog`, the log to fill in, `onBeforeCreate`, called with the ids the import gives a batch of new records before it is written, and `shouldStop`, asked before each row.
+  
+  The audit log leaves out the changes of an import job's `undo_log`: the worker stores it again at every batch. The records an import writes, and the job's status and counts, are recorded as before.
+- adc8bc4: Clause-②: no
+  Metadata-protocol: none
+  
+  An import job that is cancelled right after it was accepted stays cancelled when the cancel reaches another server than the one running it (objectstack#44963). The running server reads the job before it starts it, so a job that was cancelled by then imports no row; before, it ran to its end. A cancel that comes later also stops the import of a person who may not read import jobs: at its next checkpoint, after at most 200 rows more.
+  
+  The descriptions of a job's `documents` and of `document_counts` now say which endings of a job carry the counts.
+- adc8bc4: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The import template can be asked for by mapping: `GET /data/:object/export?template=true&mappingName=<name>` (objectstack#44963).
+  
+  - The `xlsx` file has one column for each column the mapping reads, under the header the mapping expects, with an example, dropdowns and a sheet that says how to fill each column.
+  - For a mapping with `children` it shows the columns of the document and of its lines in two colours, and one document with two lines as the example.
+  - `mappingName` without `template=true`, or beside `fields`, is refused with `400 VALIDATION_ERROR`. Without `mappingName` the template is what it was.
+- 993031a: fix(rest): a refused manual says why in the reader's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A reader refused a manual (`GET /meta/book/:name`, its `/tree`, `GET /meta/doc/:name`, and the MCP `get_metadata_item` read of one) read the reason in English whatever language the request asked for. It is now worded in that language, in English, Simplified Chinese, Japanese and Spanish, for an anonymous reader too. A request that names no language, from a caller with no language of their own, reads the English sentences unchanged. Status and code are unchanged.
+  - The operation message catalog of `@objectstack/spec/system` has four new keys: `docs_sign_in_required`, `docs_permission_set_required`, `docs_capability_required` and `docs_permission_set_or_capability_required`. A deployment overrides a sentence with a `translation` entry `errors.KEY`, as it does for `permission_denied`.
+  - An app, a dashboard or a view the caller may not open is refused in the same way: the runtime dispatcher now reads `?locale=` for that sentence as the REST server does, and the MCP read words it in the language of its request instead of English.
+- 6022bc6: fix(rest,spec): one save takes a record and 500 lines
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  A line table loads 500 lines and all of them can be changed, but one save took at most 200, so a person who changed more
+  had to split the work by hand. The default of `batch.maxBatchSize` is now 501: a record and 500 lines, stored as one unit.
+  
+  The default is shared by every bulk route: `POST /batch`, and `batch`, `createMany`, `updateMany` and `deleteMany` of an
+  object. A request of 201 to 501 records, refused with `400 BATCH_TOO_LARGE` before, is now accepted.
+  
+  - On SQLite, which has one connection, everybody else waits until such a save is done: about 7 seconds for 500 plain lines
+    in our measurement, up to 13 for invoice lines with totals. On PostgreSQL others are not held up.
+  - A save in a short transaction on remote Turso still takes at most 50 operations.
+  - Only a host that constructs the REST server can write this key. To keep the old limit, pass
+    `createRestApiPlugin({ api: { batch: { maxBatchSize: 200 } } })`.
+- 7e4bd05: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  fix(rest,ui): the message a hook leaves with `ctx.notice(...)` is shown again when a form saves a record together with its lines (#45421).
+  
+  - **`POST /api/v1/batch` answers the notices of its writes.** The answer carries `notices: [{ index, notice }]` beside `results`, one entry for each operation whose write set one, in the shape `droppedFields` already has. A line's notice is answered as well as the parent's. The key is left out when no write set a notice, and a refused batch answers none. An answer replayed for an `Idempotency-Key` carries none. The per-object bulk routes still answer none.
+  - **The console shows the parent's notice on the save toast,** under "Invoice … updated", for the form's dialog, its full page and a new record. A line's notice comes up on a toast of its own, once for each sentence.
+  - **The same holds for a record saved alone.** Its notice, and the advisory warnings of a validation rule, came up on a second toast in the console, because the save form and the notice channel held two different objects for one connection to the server. They now find each other through any wrapper that forwards to that connection.
+  
+  New exports: `CrossObjectBatchNoticeSchema` and the type `CrossObjectBatchNotice` on `@objectstack/spec/api`.
+- ae4490d: fix(console): the docs portal says that something is missing only when it knows that it is (#45429)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The sidebar of the documentation pages said "No articles match" with nothing in its search field, for an app without documentation and when the list of documents had failed to load. It now says so only for a search. With no manual to list, it shows neither the sentence nor the search field.
+  - When the list of manuals, or the read of one name, failed, `/docs/NAME` said that no book or document with that name is installed, and the documentation page of an app without listed documents said that the app ships none. Both now say that the documentation could not be loaded, with the reason the server gave. Documents that were listed still open. A name that is really missing is still reported as not installed.
+  - `GET /meta/TYPE/NAME?layers=true` words the refusal of a manual in the language of the request for a reader without a session, as the plain read does.
+- 62d626a: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  fix(rest,ui): a warning of a validation rule is shown when a form saves a record together with its lines (#45523).
+  
+  - **`POST /api/v1/batch` answers the advisory rule hits of its writes.** A rule with `severity: 'warning'` or `'info'` lets a save through and says something about it. The answer now carries those as `warnings`, beside `results`: the entries `PATCH /api/v1/data/:object/:id` answers, each with the `index` of its operation, a parent's and a line's alike. The key is left out when no rule hit, and a refused batch answers none. An answer replayed for an `Idempotency-Key` carries none. The per-object bulk routes still answer none.
+  - **The console shows the parent's warning on the save toast,** as it does for a record saved alone. The warnings of the lines come up together on one toast, each sentence once, however many lines a rule hit.
+  
+  New exports: `CrossObjectBatchWarningSchema` and the type `CrossObjectBatchWarning` on `@objectstack/spec/api`.
+- 8b513a1: feat(rest,plugin-list,plugin-grid): an export holds every record of the list, up to 1,000,000, each of them once, and the list says so when it holds fewer
+  
+  Clause-②: yes (narrowing) — an export whose file would be larger than 150 MB, which `limit=50000` over wide records could be, is answered `413 PAYLOAD_TOO_LARGE` and no file is made; and on a deployment with a row budget (`OS_DATA_QUERY_ROW_BUDGET`) an export of more records than the budget, unless its `limit` is within the budget, is answered `400 QUERY_ROW_BUDGET_EXCEEDED`, where it could get its first 10,000 or 50,000 rows. The published surface also widens: an export without `limit` holds 1,000,000 rows where it stopped at 10,000, a larger `limit` counts up to that number, and the exports named at the end are new.
+  Metadata-protocol: none
+  Skills-docs: updated here — content/docs/api/data-api.mdx, content/docs/api/error-catalog.mdx, content/docs/protocol/kernel/error-handling.mdx, content/docs/ui/views.mdx; no file under skills/** teaches the size of an export
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no metadata an author writes changes and no stored row is rewritten: the limit bounds the file one export request makes, and the caller asks for fewer rows or columns -->
+  
+  **BREAKING** for a caller whose export makes a file larger than 150 MB: that request is now answered `413 PAYLOAD_TOO_LARGE` instead of a file.
+  
+  - **Who moves.** A person or a program that exports so many wide records: about 50,000 of 3 KB each. An explicit `limit` up to 50,000 got the whole file before. Without `limit` the file held the first 10,000 rows and nothing said that others were missing; now it is every row or the refusal. Export in parts, by a `filter` that matches fewer records, or name fewer columns in `fields`. The list and the grid of the Console say the same in the language of the user. There is no setting that raises the limit.
+  - **On a deployment that sets `OS_DATA_QUERY_ROW_BUDGET`**, an export of more records than the budget is now refused with `400 QUERY_ROW_BUDGET_EXCEEDED`, unless its `limit` is within the budget. Two such exports got a short file before, without a word: one without `limit`, on a budget of 10,000 or more, its first 10,000 rows; and one with a `limit` above 50,000, on a budget of 50,000 or more, its first 50,000. Export by a `filter`, or name a `limit` within the budget. A source that gives no count, such as some OData services, is also refused at exactly as many records as the budget; and when the first read of its export already reaches the budget, the file ends there and does not say that others are missing.
+  
+  A list of 12,000 records was exported as a file of 10,000 rows, and nothing said that 2,000 were missing.
+  
+  - **`GET` and `POST /api/v1/data/:object/export` without `limit`** now write every matching row, up to 1,000,000 (`EXPORT_MAX_ROWS`). They stopped at 10,000 before, and an explicit `limit` at 50,000. A caller of the API that relies on the old number writes `limit=10000`. A file of up to 10,000 rows is byte for byte the one of before; only its `X-Export-Limit` header says 1000000. A workbook of more rows has no option colours, as it had none with a larger `limit`.
+  - **One file holds at most 150 MB.** It waits in the memory of the server until it is complete, and a million rows of thirty columns with long texts are 3 GB. The door stops reading at the limit.
+  - **Records that are added while the file is written repeat no others.** After the first page the server lists the ids of all matching records once, in the order of the file, and then reads the records by id. It read them page by page before, and each record added in front moved the pages by one: 120,000 records read that way held 7,800 of them twice. A record that is deleted meanwhile, or no longer matches, is left out. Records that carry no `id` for the caller, and those of an object with an `external` binding, are read page by page as before.
+  - **A deployment with a maximum page size** keeps its exports: the reads stay within `OS_DATA_MAX_PAGE_SIZE`, also where it is below the 500 rows of one read, which refused every export before.
+  - A large export is faster where the ids are listed in one read, on a deployment without read limits: read the old way, 120,000 rows as csv take 23 seconds, and now 5.
+  - **The list and the grid say both numbers** after the download when the file holds fewer records than match, for example: "The exported file holds 500 of 12,000 records. To export the others, filter the list and export again." They say it for the 1,000,000, for a view's own `maxRecords`, and for `streaming: false`, which writes only the rows that are loaded.
+  - **A read that fails while the file is written answers its error.** The answer was a 200 with the rows so far that never ended, and the list went on exporting for ever. The server's log line for such an export names the status that was sent.
+  - **A grid that stands on a page of its own exports what it shows.** Its file held every record in the order of the view, also after a search in its own box or a click on a column header. Now the search and that order go with the export.
+  - The text of `exportOptions.maxRecords` says what 0 or absent means: every matching record, up to the most one file holds.
+  
+  New: `EXPORT_MAX_ROWS` in `@objectstack/spec/api` and `@objectstack/spec/browser-safe`; `exportRowLimit`, `exportedFewerText` and `exportTooLarge` in `@object-ui/core`; the texts `view.exportFewerRecords` and `view.exportTooLarge` in `@object-ui/i18n`.
+- a9cdefb: Clause-②: no
+  Metadata-protocol: none
+  
+  The anonymous form doors (`GET /api/v1/forms/:slug` and `POST /api/v1/forms/:slug/submit`) serve allow-listed form keys and honour the form's declared expiry.
+  
+  - The resolve answer's `form` carries only the keys a public renderer needs to draw and submit the form: `type`, `layout`, `columns`, `title`, `description`, `defaultTab`, `tabPosition`, `allowSkip`, `showStepIndicator`, `sections`, `submitBehavior`, `buttons` and `defaults`. The `sharing` block is no longer part of the answer. A client that read `form.sharing` from this answer reads the form's address from the answer's own `slug`.
+  - A form whose `sharing.expiresAt` has passed is closed on both doors: each answers `404 FORM_NOT_FOUND`, as for a form that is not public, and nothing is written. An `expiresAt` that is not a readable date closes the form too.
+- 490bf6f: feat(rest,runtime,service-analytics): a dashboard or report whose data a member may not read is no longer in that member's app menu
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  The app a member is served leaves out a `dashboard` entry, and a `report` entry that names its report, when the server refuses that member every dataset behind it. Before, every member of the app got the entry, and one who may read none of its data opened a page that said "You don't have access".
+  
+  - **What keeps the entry**: one part the member can read, and anything the server cannot decide: a missing or broken dashboard, report or dataset, no analytics service, or a gate that threw. A permission store that cannot be read answers "no", as it does for the data itself, so the entry is out until the store answers again and something is written or the kept answer ends. A group or an area left with nothing goes, as it already did.
+  - **What does not change**: the report index entry (`report` with no `reportName`), a direct link (the page still says there is no access), `visible` and `requiredPermissions` on the entry, and the stored app: Studio's app designer and the app's edit page read the stored version, and a save keeps the entry. The menu editor inside the running app starts from the served menu, so it does not show the entry to a builder who may read none of its data; saving there keeps it too.
+  - **Where**: `GET /api/v1/meta/app`, `GET /api/v1/meta/app/:name` and the app bundle, in `navigation` and in `areas[].navigation`, from `RestServer` and from the runtime dispatcher. A permission change is a new validator, so the next conditional request answers `200` with the new menu.
+  - **`AnalyticsService#isDatasetReadRefused(dataset, context)`** (`@objectstack/service-analytics`) is new: `true` only when the object read grant denies this caller an object behind the dataset; `false` for a dataset that is refused for everybody and for a gate that reached no verdict. A host that registers its own `analytics` service without it is served every entry, as before.
+  - **`MetaItemReadGateSources.navDatasetReads`** (`@objectstack/rest`) is a new optional member. A host that builds these sources itself gets the new rule when it supplies it.
+  
+  If your app hides such an entry with a hand-written `visible`, you can remove it. It still works.
+- b24f51f: perf(rest): the app bundle answers a still-valid revalidation 304 without building it (ADR-0156 D3 as amended)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened published surface (additive, so every bump stays `patch`): `ObjectStackProtocolImplementation` in `@objectstack/metadata-protocol` gains a public `readServedAnswerStamp()`, the change readings of every source its served reads read, and the compiled-answer cache's bound, or `undefined` when a source has no counter. It is in-process and never sent on the wire.
+  
+  A revalidation of the app metadata bundle (`GET /meta/app/:appId/bundle`) that still names the caller's current validator is answered `304` without building, masking or hashing the bundle. The door remembers, per caller and in process, the validator its last build issued and the change readings of every source that build read; a moved reading, another caller, an expired bound (the compiled-answer cache's, `OS_METADATA_COMPILE_CACHE_TTL_MS`) or a source with no counter means a build, exactly as before. No body is held, the validator on the wire is unchanged, and the caller is still resolved on every request.
+- adfbca4: `GET /api/v1/meta/diagnostics` answers faster, most of all where the database is a network hop away. The full sweep read the stored rows of each metadata type in turn, about 140 statements one after another; it now reads them all at once and lists each type from that. The same read serves a sweep scoped to a package that is not installed, which used to read every type before it refused. Answers, counts and refusals are unchanged. The route's time is now counted in the `meta` member of `Server-Timing`, as the other metadata reads are.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 5a53ada: Clause-②: no
+  Metadata-protocol: none
+  
+  A signed-in reader refused a book or a doc gated by `audience: { systemPermission }` (the Setup and Studio manuals ship gated this way) is now told the documentation "is limited to holders of a capability you do not have", instead of being told a permission set is missing; any of several permission sets can grant a capability, so the old text named the wrong remedy. A `{ permissionSet }` gate keeps its text, and a doc that both kinds of book claim, where either would open it, names both. Status and code are unchanged (`403 PERMISSION_DENIED`), and no text names the set or the capability itself.
+- 058ab49: feat(security): explain several operations of one object (and one record) in one call
+  
+  The security service gains an optional member, `explainOperations({ object, operations, userId?, recordId? })`, declared on `ISecurityService` with its request type `ExplainOperationsRequest`. It answers what one `explain` per operation answers, as one settled answer per operation (`answers[i]` answers `operations[i]`; an operation the caller may not ask about is its own rejection), and settles who is asking and who is explained once for the whole call, as fresh as the singular `explain` call's (in the self form the grants are the request's own context, as for `explain`). A refusal of the call itself (explaining another user without `manage_users`, an empty operation list) rejects the whole call, as it rejects each singular call. The member is optional: a security service without it is asked once per operation, as before.
+  
+  The record page payload (`POST /data/:object/:id/page`) asks its `explain` part through it when the service offers it and more than one operation is asked, so a record page that asks for `update`, `delete` and `transfer` resolves the caller's grants once instead of three times. Each operation keeps its own key, its own answer and its own refusal; the verdict form (`explainForm: 'verdict'`) is unchanged.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none — no metadata key, value or type changes; one optional service member and its request type are added.
+- 3ac0107: Clause-②: no
+  Metadata-protocol: none
+  
+  The import template now marks a required address with `*` when its default is an empty address, such as `{}` or `{ "street": "" }`.
+  
+  Before, the template left the mark off. A person who left the column blank then had the row refused with "is required". The template now asks the same rule of what is empty that the import asks. A required address whose default has a filled part still has no mark, because the default fills it.
+- c21e757: fix(rest): the undo of a background import runs in the background, shows its progress, and can be run again after it was cut off
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - **What was wrong.** `POST /data/import/jobs/:jobId/undo` reverted every row inside the request: 400 rows took almost three minutes on a remote database, with no sign of progress. When the request was cut off, each later undo reported the records already deleted as failures, and the job could never read as undone.
+  - **A long undo now answers before it ends.** The route waits about three seconds. An undo that has ended by then answers as before. A longer one answers `success: false, running: true` with the counts so far and goes on in the background. ⚠️ A caller that waited for the whole undo in one request now has to poll, whenever the undo takes longer than those three seconds: read `GET /data/import/jobs/:jobId` until `undo.state` is not `running`; `revertedAt` is set once every row is reverted.
+  - **New response keys, all optional.** `running` on the undo answer. `undo` on the job's progress, results and history rows: `state` (`running`, `interrupted`, `finished`), `startedAt`, `total`, `processed`, `deleted`, `restored`, `failed`; on progress and results also `failures` and `unrecorded` once the undo is not running.
+  - **One undo at a time.** While one runs the job is not `undoable`, and a second request starts nothing and answers how far it got.
+  - **An undo that was cut off can be run again.** What is reverted is recorded as it goes. An undo whose server went away reads `interrupted` once a caller has polled it for about two minutes, or at its first read after 15 minutes, and undoing again goes on with the rows that remain.
+  - **The server keeps answering while an undo runs.** On SQLite an undo used to hold every other request until its last row.
+  - **A created record that no longer exists counts as undone,** not as a failure. It is not counted in `deleted`.
+  - **Console.** The import history and the cancelled-import screen show how far an undo is, follow one started elsewhere, and say when one was cut off.
+  - Rows are still reverted one at a time, each under the object's hooks, permissions, record locks and recycle bin.
+- d4c984e: perf(rest): a metadata item answers a still-valid revalidation 304 without building it (ADR-0156 D3 as amended)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A revalidation of a metadata item (`GET /meta/:type/:name`) that still names the caller's current validator is answered `304` without reading, gating, masking, translating or hashing the item, as the app bundle's and the per-type list's doors already are. The door remembers, per caller, item and query, in process, the validator its last build issued and the change readings of every source that build read; a moved reading, another caller or query, an expired bound (the compiled-answer cache's, `OS_METADATA_COMPILE_CACHE_TTL_MS`) or a source with no counter means a build, exactly as before. A layered, draft, preview or member-scoped read, a `form` and a `flow` always build: what they add has no counter. No body is held, the validator on the wire is unchanged, and the caller is still resolved on every request.
+- 0b0e31f: perf(rest): a metadata list answers a still-valid revalidation 304 without building it (ADR-0156 D3 as amended)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A revalidation of a per-type metadata list (`GET /meta/:type`) that still names the caller's current validator is answered `304` without reading, gating, masking, translating or hashing the list, as the app bundle's door already is. The door remembers, per caller and per query, in process, the validator its last build issued and the change readings of every source that build read; a moved reading, another caller or query, an expired bound (the compiled-answer cache's, `OS_METADATA_COMPILE_CACHE_TTL_MS`) or a source with no counter means a build, exactly as before. An admitted `?preview=draft`, `position ?include=grants` and `permission ?include=usage` always build: what they add has no counter. No body is held, the validator on the wire is unchanged, and the caller is still resolved on every request.
+- 82d20a8: perf(rest): a metadata validator memo entry outlives its bound through the compiled-answer cache's confirmation (ADR-0156 D3 as amended, D5)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened published surface (additive, so every bump stays `patch`): the `ServedAnswerStamp` that `ObjectStackProtocolImplementation.readServedAnswerStamp()` in `@objectstack/metadata-protocol` returns gains `confirmedUntil` (until when the cache's last confirmation stands at these readings), `maxAgeMs` (the age cap) and, once the bound has passed, `confirm()` (runs the cache's own confirmation, shared with every reader crossing the bound). All three are in-process and never sent on the wire.
+  
+  A revalidation of the app bundle, a per-type metadata list or a metadata item after more than one bound (`OS_METADATA_COMPILE_CACHE_TTL_MS`, 30 s by default) of idle no longer builds the answer when nothing moved: the door first runs the compiled-answer cache's confirmation (one reading of the store per bound, however many requests cross it) and keeps its memo entry for another bound when that confirmation finds nothing moved. A confirmation that finds the store moved, or cannot read it, renews nothing, and no entry is kept past `META_COMPILE_CACHE_MAX_AGE_BOUNDS` bounds from its build. A lookup alone still never renews an entry, and the memo still holds no body.
+- 12a5f19: fix(rest): a `/meta` request made while the environment is starting answers 503, not 401
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A host whose environment kernel is still starting rejects with an error that declares its own 503. The REST server dropped that error and read the request as anonymous, so a person with a valid session was told that they are not signed in (`401 UNAUTHENTICATED`) on every `/meta` route and on `POST /packages/publish`, while `/data` answered 503 for the same moment. Those routes now answer the declared 5xx too. No other REST route answers 401 at that moment either: a route whose own error handler answers every failure as 500 (approvals, record shares, sharing rules, email, security explain) answers that 500. A request whose caller was checked and has no session still answers 401, and so does any fault that declares no 5xx.
+- c9f9536: fix(rest): `GET /api/v1/openapi.json` documents only the data operations an object's API-exposure gate serves. The `{object}` expansion used to copy every templated `/data/{object}…` operation onto every object, so the document listed operations the server refuses at request time: 404 `OBJECT_API_DISABLED` for an object with `enable.apiEnabled: false`, and 405 `OBJECT_API_METHOD_NOT_ALLOWED` for an operation outside its effective `enable.apiMethods`. Each object's copy now leaves out the operations the gate refuses (the same `apiAccessDenialFromEnable` verdict the data routes answer with, asked with the operation each route gates under), and a path left with no operation is not emitted. Objects without an `enable` block, and routes that ask no exposure question, are documented as before. SDKs, codegen and AI clients built from the document stop calling operations that always fail.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 202afe1: Clause-②: no
+  Metadata-protocol: none
+  
+  Each new record gets its own copy of a field's default value. An approval that is withdrawn writes its own copy of the status field's default value.
+- 43e8d62: fix(spec,rest,runtime)!: a package answer carries no credential, and each item inside it as that item's own door serves it
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export is removed and no stored row is rewritten; what narrows is the content of a served package, and a served answer has no stored form to convert -->
+  
+  **BREAKING** narrowing of every answer that carries an installed package: `GET /packages`, `GET /packages/:id`, the package that `POST /packages`, `PATCH /packages/:id` and its `enable` and `disable` answer, `GET /packages/export`, `GET /packages/:id/export`, `GET /meta/package` and the reads below it, and the MCP tools `list_metadata_items` and `get_metadata_item` for the type `package`. No switch restores the old answer.
+  
+  - **No credential, for any caller.** Each item in a package's manifest is served without the values its own type withholds. A value no schema describes is withheld whole: a manifest or record key that is not declared, the `config` of a datasource whose driver ships no contract here, and the `settings` an install was given. Seed records are left out too, and the seed keeps its object, key and mode; only an export carries them, to a caller the type `seed` is served to. Read an app's rows through the data API.
+  - **An item as its own door serves it.** A package holds an item for the caller as that type's own door serves its stored version to them: an item they may not open is left out, and a skill comes without its `instructions` to a caller who holds neither `manage_metadata` nor `studio.access`. An export follows the same rule, so export a package you mean to reinstall as a caller who holds `manage_metadata` beside `studio.access` or `setup.access`: only a caller who may save metadata gets each app with its whole menu, and any other caller's export carries an app with the menu that caller is served, without marking the entries it lacks. An export counts the items it leaves out for its caller in `leftOut`, by type, under the new reason `not_readable`, and never names them.
+  - **One audience.** `GET /meta/package`, the reads below it and the two MCP tools ask what `GET /packages` asks: `studio.access` or `setup.access`. Any other caller is refused `403 PERMISSION_DENIED`.
+  - **Saving an answer back keeps what it left out.** `POST /packages` with `overwrite` and `POST /packages/publish` keep the stored value wherever the manifest sent for the SAME id and version carries that place as it was served. Each item follows its own type's save: a value is given back only where the next read withholds it again, so a flow node that changed its kind or a datasource that names another driver does not get it, and a connector's undeclared `auth` keys are dropped. Nothing is completed inside a part this caller's own answer did not carry: what they send there is stored as sent. A list entry with no `id`, `name`, `key` or `object` of its own, or one it shares with another entry, keeps its withheld values only while it is sent exactly as it was served; of entries served alike but stored differently, none is given a value once their number changes. To remove a withheld value, publish a new version without it, or send the place with a new value.
+  
+  New in `@objectstack/spec/kernel`: `restoreWithheldPackageValues`, `PACKAGE_MANIFEST_SERVED_KEYS` and `PACKAGE_RECORD_SERVED_KEYS`. New in `@objectstack/rest`: `createPackageAnswer`, `manifestKeepingWithheld` and the type `PackageAnswerForm`. A host that serves packages from a door of its own passes them through `createPackageAnswer`.
+- 2ea54c2: fix(rest)!: publishing a package follows the walled-catalog rule every other package write follows
+  
+  Clause-②: no (narrowing) — under a walled tenancy posture (`isolated`, `group`) `POST /api/v1/packages/publish` asks, after the `manage_metadata` capability, the rule the other package write doors ask, so it admits the platform operator only. Nothing is widened: no export, error code or status is added.
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (already-registered walled-environment-metadata-writes-retired) The rule and its remedy are that registered entry's: under a walled posture a package write is the platform operator's. This door asks the same verdict; no key of any schema is added, removed, renamed or re-shaped. -->
+  
+  **BREAKING** accept-set narrowing on `POST /api/v1/packages/publish` (and its `/environments/:environmentId` mount), only under a walled tenancy posture.
+  
+  ADR-0131 D12 items 7–8 make every write to a walled environment's catalog the platform operator's. The publish door now asks that rule (`walledCatalogWriteVerdict`) after the `manage_metadata` capability, as the `/packages` and `/meta` write doors do, and answers any other caller `403 PERMISSION_DENIED` with the rule's own sentence. When the tenancy posture cannot be read, the door answers `503 SERVICE_UNAVAILABLE`.
+  
+  Unchanged: the platform operator under any posture, and every caller of a deployment that runs `single` or composes no `tenancy` service. A caller without `manage_metadata` is still told which capability the door requires.
+  
+  On a walled deployment, publish with the platform operator's account.
+- 03fdce3: fix(rest): ?object= on /meta/permission_extension filters by the keys of objects, like permission
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `GET /api/v1/meta/permission_extension?object=NAME` now narrows the list to the adjustments whose own `objects` entries name `NAME` (or the `'*'` wildcard), read exactly as the `permission` list reads a permission set. The set an adjustment names in `extend` is not read. Before, the parameter was admitted and ignored on this list, so it answered every adjustment.
+- 8069d8b: feat(rest): the anonymous form doors carry a per-form, per-address limit
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `GET /forms/SLUG` and `POST /forms/SLUG/submit` (and their `/environments/ENV` forms) now carry a built-in limit for each form and each client address: 20 requests per door in a 60-second window. Over the limit a door answers `429` in the platform's error envelope, `{ success: false, error: { code: 'RATE_LIMIT_EXCEEDED', message, httpStatus: 429, details: { retryAfterSeconds } } }`, with a `Retry-After` header carrying the same whole seconds.
+  
+  - One form has one budget per client address on the server, whichever mount or environment address the request arrives through.
+  - A request counts once its slug names an open form, before the door reads or validates what was sent, so a submission the door refuses spends the budget an accepted one does. A slug that names no open form spends nothing.
+  - The client address is the platform's one client-address rule: forwarded headers count only where the deployment declares a trusted proxy (`server.trustProxy`). Behind a reverse proxy, declare it in `server.trustProxy` so each visitor counts under its own address; a counted request carrying a forwarded-address header the rule did not believe is logged once, naming that setting. Requests whose address cannot be established share one key per form and door, and the server logs that once.
+  - The counters live in the kernel `cache` service when one is registered, so server processes sharing that cache share one limit; without one each process counts on its own, and the server logs that once.
+  - The limit is always on and has no metadata key or setting.
+  - The Console's `/forms/SLUG` redirect answers the door's `429` with its `Retry-After` instead of the not-found answer. A visit through that link spends two counts at the resolve door: the redirect asks the door, and the form page asks again when it loads.
+- b7a139a: The record page payload (`POST /data/:object/:id/page`) now times each part it reads as its own `Server-Timing` member (`page-record`, `page-related`, `page-field-access`, `page-explain`, `page-approvals`, `page-data-lock`, `page-discussion`, `page-activity`, `page-attachments`, `page-timeline`), so a reading of a slow record page names the part that held it instead of one total. The members appear only where request timing is already collected and disclosed (`OS_SERVER_TIMING`, or an administrator's `X-OS-Debug-Timing`).
+  
+  A read that asks for no rows (`limit: 0`, as a count-only list read, the record page's timeline count and the Console's footer probe send it) now answers without a driver round trip: every driver answers it with no rows, so the statement only ever cost its round trip. Hooks, the middleware chain and the boundary composition still run, and the count beside it is unchanged. On a store whose statements queue one after another, the record page's follow-up request issues 8 fewer statements.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- b0396a2: fix(rest)!: a book audience shape the docs gate does not know is judged, not skipped
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no skill under `skills/` teaches how the docs gate reads a book's `audience`, and `content/docs/ui/doc-pages.mdx` already lists the four forms and says the gate fails closed
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or export changes and no stored row is rewritten; the four declared audience forms read as before, and a stored value outside them never had a declared meaning to convert from -->
+  
+  **BREAKING** for a stored book whose `audience` is none of the four declared forms (`'org'`, `'public'`, `{ permissionSet }`, `{ systemPermission }`): no reader is admitted to the book or to a page only it claims.
+  
+  The docs doors (`GET /meta/doc`, `GET /meta/doc/:name`, `GET /meta/book/:name/tree`, an app's `doc` navigation entries, and the MCP tools `search_package_docs` and `read_package_doc`) now ask one question before they skip the per-page verdict: does every book's audience admit a signed-in reader who holds nothing? Only an absent, `'org'` or `'public'` audience does. Any other shape, one this server does not know included, is judged by the audience rule itself, and that rule denies a shape it does not know. Every save already refuses such a shape; a book that carries one opens again once it is saved with a declared audience.
+- 557de0e: Studio and Setup ask whether their metadata changed instead of downloading it again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `MetadataClient` read the type list, every type's list and every item with
+  `cache: 'no-store'`, so opening a list a second time downloaded it whole again.
+  Those three reads now use `cache: 'no-cache'`: the browser keeps the answer and
+  asks the server about it on every use, and an answer that did not change comes
+  back as a `304` with no body. Nothing is shown without asking. A save, a
+  draft, a publish, a delete, another user, another organization, a permission
+  change and another language are each answered in full.
+  
+  - One flow's own read and the reads the server gives no `ETag` (`_drafts`,
+    `layers`, `diagnostics`, `references`, `diff`, `history`, `audit`) keep
+    `no-store`.
+  - `GET /api/v1/meta/flow` no longer answers `304` after only the automation
+    engine's verdict on a flow changed. The list's shortcut did not look at that
+    verdict, so a client that sent the old `ETag` could be left with an old
+    status for up to about five minutes.
+  - An item (`GET /api/v1/meta/:type/:name`) served from the shared cache is
+    tagged with the hash the lists already use. The old one was a single 32-bit
+    hash that some small edits left as it was (a label `Aa` saved as `BB`), so a
+    client that sent the old `ETag` was told nothing had changed. Every item's
+    `ETag` changes once with this version, so a client downloads each item once
+    more.
+- 112a0d3: fix(core,objectql,rest,metadata-protocol): a check judges the row that is written
+  
+  **BREAKING**: `insert` and `update` now hand on only a row's own columns — a
+  column a row would present without being one of its own is removed, and it is
+  removed without being named. For an in-process caller that handed the engine
+  such a row, that column no longer reaches the write.
+  
+  A new `@objectstack/core` export, `defineOwnColumn`, builds a row's cells as
+  its own columns; it is re-exported from the package entry and used across the
+  package boundary by `@objectstack/rest` and `@objectstack/metadata-protocol`.
+  An import now builds each row, and hands each row to the engine, as its own
+  columns. The engine's write checks and
+  the record the driver stores therefore read one and the same image of the row:
+  a value a check reads is a value the written record carries, on the import path
+  exactly as on a plain create.
+  
+  An import refuses every column the object does not declare, whatever the column
+  is called, as a plain create does. An import that succeeds with declared
+  columns only answers as before. A clone is a create: it builds its new record
+  as its own columns too, so an override the object does not declare is refused,
+  as on a plain create, and a clone with declared overrides only answers as
+  before.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No stored record or declared metadata is altered, and the refused input was already an error on the ordinary create path, so an upgrading author has nothing to do and the ledger has nothing to teach. -->
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [31b4f79]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [49ebb32]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [334088b]
+- Updated dependencies [c4da115]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [083506e]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [bf96088]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [1d9ccc4]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [5a715a8]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [bd1e8a0]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [c1e522c]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [a22d4ee]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [103c54b]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [db2d3b2]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [b79fa53]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [ba7f411]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [3f451de]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [b041ccd]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [84915fe]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [b478fd6]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [c659531]
+- Updated dependencies [585275d]
+- Updated dependencies [ce0c0e2]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [d7aa411]
+- Updated dependencies [7501e72]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [b08b869]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [4a9b07e]
+- Updated dependencies [d802299]
+- Updated dependencies [3ebd694]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [96546b0]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [c356c04]
+- Updated dependencies [a186d68]
+- Updated dependencies [3903b28]
+- Updated dependencies [290090f]
+- Updated dependencies [83f8957]
+- Updated dependencies [9b3088c]
+- Updated dependencies [506a279]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [b535805]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [4354e26]
+- Updated dependencies [9ba1bc0]
+- Updated dependencies [a03b7e8]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [0dcfc43]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [94f9b12]
+- Updated dependencies [45eece5]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [77af6ee]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [6932803]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [8fa6d4d]
+- Updated dependencies [2cf0be6]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [51f1c12]
+- Updated dependencies [64108f3]
+- Updated dependencies [b31aa29]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [64d8a89]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [1a44249]
+- Updated dependencies [87a283c]
+- Updated dependencies [41a3b70]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [eca6f7c]
+- Updated dependencies [648304f]
+- Updated dependencies [1115352]
+- Updated dependencies [f679a85]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [161af62]
+- Updated dependencies [8890abb]
+- Updated dependencies [a7d4a70]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [dcf452f]
+- Updated dependencies [0a435e1]
+- Updated dependencies [b7e8892]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [d76de01]
+- Updated dependencies [eab7341]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [71704b6]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [35e4404]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [6ff326c]
+- Updated dependencies [baa7130]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [0498a31]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [e3af294]
+- Updated dependencies [90bd287]
+- Updated dependencies [4b34e1a]
+- Updated dependencies [110d6b7]
+- Updated dependencies [1160477]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [5955173]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [7d3594d]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [266e3dd]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f70d090]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [97935af]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [fb7fd0c]
+- Updated dependencies [6c463cc]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [b7fa96f]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [7808e32]
+- Updated dependencies [346fb90]
+- Updated dependencies [1b80e58]
+- Updated dependencies [fc0f669]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [5da2912]
+- Updated dependencies [7c0b57c]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [dbf386a]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [1ccd5c8]
+- Updated dependencies [6fc662d]
+- Updated dependencies [24eb2d4]
+- Updated dependencies [fe94a60]
+- Updated dependencies [2481f9e]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [0b5944f]
+- Updated dependencies [5810116]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [d2b2ffb]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [a19eb90]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [0ebaa5e]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [b689ef7]
+- Updated dependencies [441e6ff]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3666405]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [7259f2a]
+- Updated dependencies [be37e8f]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [596e851]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [1b41573]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [23b7133]
+- Updated dependencies [8b5b150]
+- Updated dependencies [040773e]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [74ad094]
+- Updated dependencies [99cfd3c]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [6563856]
+- Updated dependencies [3bebc0f]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [29fe7b4]
+- Updated dependencies [72c9d11]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [68d2158]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [4d4fe1c]
+- Updated dependencies [9f96835]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [fee01fb]
+- Updated dependencies [c06d999]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [4f9d413]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [b0396a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a09e09]
+- Updated dependencies [2a60d89]
+- Updated dependencies [11e584a]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [e506e3a]
+- Updated dependencies [f6708fb]
+- Updated dependencies [8b4251f]
+- Updated dependencies [4edaa5a]
+- Updated dependencies [ee0802f]
+- Updated dependencies [112a0d3]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/metadata@19.1.0
+  - @objectstack/metadata-core@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/service-package@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/observability@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

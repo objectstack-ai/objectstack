@@ -1,6 +1,6 @@
 {
   "name": "@object-ui/plugin-report",
-  "version": "19.0.0",
+  "version": "19.1.0",
   "type": "module",
   "main": "dist/index.umd.cjs",
   "module": "dist/index.js",

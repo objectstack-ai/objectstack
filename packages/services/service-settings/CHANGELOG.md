@@ -1,5 +1,1151 @@
 # @objectstack/service-settings
 
+## 19.1.0
+
+### Patch Changes
+
+- db00998: fix(service-settings)!: on a cloud-managed process, the settings service refuses a write naming a platform-managed key for every caller, the in-process one included
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, public export or stored row changes; what narrows is SettingsService.setMany's answer to a trusted in-process write of a storage key or a hidden ai key on a process with OS_CLOUD_MANAGED=1, a write with no rewritten form and, measured, no caller -->
+  
+  **BREAKING** accept-set narrowing of `SettingsService.setMany` (and so `set`, `resetNamespace` and the built-in `reset` action), on a cloud-managed process (`OS_CLOUD_MANAGED=1`) only. A write that names a key the hosting platform manages (all of `storage`, and the provider, model, credential, generation-default and embedder keys of `ai`) is now refused whole (an error named `SettingsCloudManagedError`, which the settings route answers as `409 RESOURCE_CONFLICT`), for a trusted in-process caller as well as for the HTTP route, which already refused it. A clear of such a key is refused too. `SettingsCloudManagedError` is not exported from the package entry, so an in-process caller recognises the refusal by `err.name === 'SettingsCloudManagedError'` and `err.details.managedBy === 'platform'`; exporting the class is carried by #41135. Nothing is stored and no history row is written: no settings audit row, no `config_change` row, no audit-mirror row, no change event. A self-hosted process answers exactly as before, and a hosted write of the served `ai` keys (titles, observability) is stored as before.
+  
+  - **Why.** On a hosted environment the platform configures these settings through environment variables, which store no row, so its configuration never enters the environment's audit trail. Refusing at the one write entry every stored value passes makes that hold for any writer added later: such a writer fails loudly instead of recording a platform-managed value where the environment's administrators read the audit trail.
+  - **Unchanged.** Every reader: the in-process storage and AI services keep reading every value. Rows already stored, including changes an environment's own administrators made before the platform managed these settings, stay in its audit trail as they are; nothing is deleted or filtered.
+  - **Who is affected.** Only code that runs inside a hosted kernel and writes these keys in process. None does today in either repository (measured); the hosted door already refused the AI service's `ai/reset` action before its handler ran.
+- e0afdad: fix(setup): the audit log opens on people's actions, the unused time zone field is hidden, and settings help leads with a plain sentence
+  
+  - Audit log: the default view is now "People's actions" (rows with a user). Rows a service or the system wrote are listed by "All, including system events", the view switcher being the toggle (ADR-0047 §3.4a). Nothing is deleted or hidden from the API.
+  - Business unit and Organization: the Timezone field is hidden from forms and lists. The column stays; the organization's working timezone is set under Settings → Localization.
+  - Authentication, Access policy and Localization: the help of five fields (allowed IP ranges twice, timezone, language, currency) opens with what the field does, and names the standard and its example after it.
+  
+  Clause-②: no
+- b75a578: fix(console): the owner the first-run wizard creates lands in Setup; the timezone help no longer names the hidden organization field
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The first-run wizard (`/setup` on a deployment with no owner yet) used to send the new owner to `/`, where the landing order opened a product app or the workbench. It now opens Setup, the first thing an administrator of a brand-new instance needs. Every other sign-in keeps the landing order.
+  - Settings → Localization → Default timezone: the help no longer says the Organization record's Timezone field does not change it. That field is hidden from every form, so the sentence named something the administrator cannot see. All eleven languages.
+- 312b9ef: fix(setup): first-run Setup wording — purpose empty states, the regrouped menu names, one page title
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup reads more plainly to a first-time administrator:
+  
+  - Business Units, Work Queues, Queue Members and Assignment Rules say what they are for when they are empty, in all 11 locales, instead of the generic "no data yet".
+  - Teams opens on the All view, not on a view sorted by the organization id.
+  - The API key's organization column reads Organization (所属组织) instead of Active Organization (当前组织): the organization is fixed when the key is created.
+  - In Chinese the unit field 量纲 reads 计量类别.
+  - Cloud Connection and Connect an AI Assistant no longer show their name twice. The pages carry a `description` instead of a `page:header` that repeated the page label; the console's page header draws the label and the description. The translation key for that line is now `pages.<page>.description` (it was `pages.<page>.subtitle`).
+  - The settings hub's Branding card reads 品牌外观 in Chinese, as its menu entry does.
+  - The Setup menu takes the names from the navigation regrouping. English: Position Members, Permission Set Grants, Sharing Details and Work Queues, with the former names kept as search words. The Work Queues and Sharing Details pages are headed by the same names. Chinese: 应用市场, 品牌外观 and 审批委派.
+  - The retired Approvals Inbox entry's translation keys are removed from every locale, and the id is recorded among the removed Setup entries.
+  
+  The Setup manual pages name the menu by the new labels.
+  
+  Nothing to migrate. An app that searched the menu for a former name still finds the entry.
+- 6cb5e03: fix(service-settings): a settings batch is announced once every row of it is written
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `SettingsService.setMany` used to fire `settings:changed`, and publish the change to peer replicas, after each row of a batch, while the rest of the batch was still being written. A subscriber that re-reads the namespace on each event (the auth plugin rebuilds its sign-up audience this way) could read a state nobody wrote: a batch of `audience_posture: 'open'` and a new permission set ran `open` with the old set until a later pass landed.
+  
+  The batch's events now go out after its last row is written: still one event per key, in the order of the patch, with the same event shape, so no subscriber changes. When a row fails part-way, the rows written before it are still announced before the error is thrown, so no subscriber keeps reading a value the store no longer holds. Nothing an author can write changes.
+- 82404a7: fix(settings): the default-currency lock says how to clear what holds it; two Traditional Chinese wording fixes
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Currency lock.** When exchange rates or an object's home-currency amount lock the default currency, the Localization page and the refused save said only that the lock lifts once neither exists. They now go on to say how to clear each kind of use that is present: exchange rates, sample rows included, are deleted under Currency & Units → Exchange Rates, and an object's home-currency amount is declared by the app that defines the object. This is in all eleven settings languages. What counts toward the lock is unchanged, and a currency pinned by the environment still names the pin.
+  - **Traditional Chinese.** The Cloudflare gateway help quotes `default` as 「default」, as the Simplified pack does. The "no such settings page" card asks the reader to check the 網址 (web address). The Simplified card now says 网址 as well.
+- 6a0b696: fix(settings): plain phone help, full-width punctuation in the Chinese settings pages, and a translated page for a settings address that does not exist
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Three things a Chinese administrator met on the settings pages of a fresh instance:
+  
+  - **Company phone help.** It opened with "E.164 recommended" although the field takes any text. It now says what the field is, that any format is accepted, and recommends the country code with an example, naming E.164 after that. In the manifest and all 11 settings packs.
+  - **Chinese punctuation.** The Simplified and Traditional Chinese settings packs used half-width commas, colons, semicolons, brackets and quotes inside Chinese sentences. They now use the full-width forms. Examples, codes and option labels such as `(UTC+08) 上海` are unchanged, and no wording changed.
+  - **A settings address that names no page.** Opening `/system/settings/organization` (or any other mistyped address) printed the server's English diagnostic, `No settings manifest registered for namespace 'organization'.` The console now shows a card in the reader's language saying no settings page has that name, with a way back. It reads the `404 UNKNOWN_NAMESPACE` answer by its status and code; any other failure still shows the server's sentence. New keys `console.settingsView.notFoundTitle` and `console.settingsView.notFoundBody` in every console language.
+- 35b28d6: feat(plugin-auth): private calendar subscription links for calendar views (iCal feed)
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A member can now subscribe to a calendar view from Apple Calendar, Google Calendar or Outlook through a private link (#39920). The link is a read-only iCal (`.ics`) feed of that one view, read with the link owner's access on every refresh.
+  
+  - **The doors** (`@objectstack/plugin-auth`). `POST /api/v1/calendar-feeds` makes the signed-in member's link for one calendar view (`{ object, view, recordUrlBase? }`; an interactive session only, never an API key) and answers the raw link once. `POST /api/v1/calendar-feeds/:id/reset` replaces the secret, so the old link stops working at once. `DELETE /api/v1/calendar-feeds/:id` deletes it (the own-row delete door). `GET /api/v1/calendar-feeds/:token/calendar.ics` is the feed a calendar app polls: no session and no key, the token is the credential. Only `sha256(token)` is stored.
+  - **What the feed holds.** The view's records from three months back to twelve months ahead (at most 1000), mapped by the view's existing calendar settings (`startDateField`, `endDateField`, `titleField`, `allDayField`). A date field gives an all-day event; a date-time is written in UTC so each calendar app shows it in its own time zone. Each event's id is the record's, so an edit updates the event instead of duplicating it, and its description links back to the record. The view's filter is applied as it is now, and rows and fields the owner cannot read are not in the feed.
+  - **When a link stops working.** Every read judges the link again, and every link that does not serve answers the same `404 RESOURCE_NOT_FOUND`: a deleted or reset link, an owner who is banned (a directory deactivation bans) or no longer a member of the link's organization, a view that is gone or no longer a calendar view, and an organization that switched calendar subscriptions off.
+  - **The organization switch** (`@objectstack/service-settings`). A new tenant-scoped settings namespace `calendar_feeds` with one key, `enabled`, default on, under Setup → Login & Security → Calendar subscriptions. Off, no link of the organization serves and none can be made; on again, the links that were not deleted serve again.
+  - **The links list** (`@objectstack/platform-objects`). A new system object `sys_calendar_feed`, owner-only, listed under Account → Security → Calendar Subscriptions with Reset Link and Delete Link actions. Create, reset and delete are row writes, so the audit trail records each. Members get read on their own rows only (`@objectstack/plugin-security`).
+  - **Hosted kernels** (`@objectstack/runtime`, `@objectstack/spec`). The dispatcher's new `/calendar-feeds` domain forwards the four doors to the request kernel's `calendar-feeds` slot (`ICalendarFeedDoorsService.handleCalendarFeedDoor`), the bridge the personal-view and task doors use; the membership gate skips the `.ics` read only. `OwnDoorShape.method` now also accepts `GET`.
+  - **A password reset ends the links.** Every reset that ends an account's API keys deletes its calendar links too, in every organization: the self-service reset (its notice, `auth.password_reset_notice`, counts them in the new `calendarLinkCount` variable, `@objectstack/plugin-email`), the administrator's forced reset with revocation on (`revoked.calendarLinks` on the response, `revokedCalendarLinks` on the ledger row) `os user set-password` (`calendarLinksDeleted`) and the retirement of a development-seed account outside development mode (`calendarLinks` on each retired account). A password change keeps them. A deleted SSO provider's suspension of a user it left with no sign-in method deletes them too: the owner restores the suspended API keys after signing in again, and makes new links, since a deleted link cannot be restored. A link made or reset on an impersonation session is written naming the administrator (`impersonatedBy`) beside the member.
+  - A calendar link counts as a standing grant for the one-step invitation acceptance (`calendar_feed`), as an API key does, and the organization-ownership census lists the new object (`@objectstack/cli`).
+  
+  Nothing an author writes changes: the mapping reuses the calendar view's existing settings.
+- f3eff5d: fix: the Setup test email and the administrator-message notification topic speak the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `plugin-email`: "Send test email" sent the subject `ObjectStack mail test` and an English body in every deployment. The mail is now written in the caller's display language (the same one the test's toast already uses, 11 languages) and names the brand it goes out under (the form's From name, else the Branding product name, else the deployment's name) instead of a fixed "ObjectStack" (#40302). With no provider chosen (the page's Provider select is empty and only the manifest default `smtp` answers), the test now asks for a provider first instead of an SMTP host.
+  - `service-messaging`: the `org.announcement` topic (messages an administrator sends from Setup) was registered with English fallbacks only, so the notification settings page showed "Message from an administrator" in every language. Its name and description are now keyed into the package's catalog in all 11 shipped languages (#40309).
+  - `service-settings`: the zh-CN Setup › Email page copy uses full-width punctuation.
+- 819c4d7: fix(branding): the brand colour is named for what it colours, and the sign-in pages follow it
+  
+  Clause-②: yes (widening: `@object-ui/app-shell` exports `getServedBrandColor`)
+  Metadata-protocol: none
+  
+  Setup › Branding's colour read 「主题色」 / "Accent colour", which an owner took for the system's colour; a save that changed nothing in the console then looked broken.
+  
+  - `@objectstack/service-settings`: the `accent_color` setting is labelled "Browser and sign-in colour" (「浏览器与登录页颜色」, and in every built-in language), its help says what it colours, and it sits after the logo. The key is unchanged, so stored values and the runtime config's `brandColor` keep working.
+  - `@object-ui/app-shell`: `getServedBrandColor()` answers the brand colour the runtime served, or `undefined` when it served none (`getBrandColor()` keeps its default).
+  - `@object-ui/console`: the sign-in, sign-up and password pages, which belong to no app, take the served brand colour as their primary colour (button, links, brand tile, glow), lifted for dark mode, with a contrasting text colour. Nothing else is re-coloured, and with no brand colour the pages are unchanged. A colour setting nobody saved now shows an empty swatch instead of black.
+- 80c4f2f: fix(auth): a fresh install no longer shows the API key policy start date as "modified", and Reset returns to the recorded date
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The date the API-key lifecycle policy took effect (the anchor of the one-year grace for keys created with no expiry, and of the inactivity clock for keys never used) is still recorded once, by the first boot that runs the policy. It is now kept in an internal settings record, not on the `auth.api_key_policy_started_at` setting's global rung, and the setting serves it as its default. So on a fresh install Setup → API key policy shows the date with no "modified" badge.
+  
+  An operator can still save another date, which wins and shows as modified. Resetting the setting now returns to the recorded date. Before, a reset deleted the date, the next boot recorded a new one, and the grace and inactivity dates of older keys moved.
+  
+  Installs whose first boot already wrote the date onto the global rung keep that row as it is, so their date does not move (the badge stays there); the date is copied into the internal record, so a later reset returns to it.
+  
+  `SettingsService.recordOnce(namespace, key, value)` is new: it records a deployment-wide value once across restarts and replicas (the `sys_platform_setting` unique index decides a race) and answers the value recorded. Its namespace must start with `internal:`, which no settings manifest can register, so the settings API and Setup can neither list nor write it.
+- b79fa53: fix(settings): a settings manifest under the reserved `internal:` prefix is refused in any letter case
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `SettingsService.registerManifest` already refused a namespace starting with `internal:`, where the platform keeps the records `recordOnce` writes (such as the API-key policy start date). It now refuses `Internal:`, `INTERNAL:` and every other casing as well. A database whose text comparison ignores case (MySQL's default collation) could otherwise let a manifest spelled `INTERNAL:auth` read and write the `internal:auth` record through the settings API. Shipped manifests are unaffected: the published manifest schema admits no colon in a namespace.
+  
+  The doc comment on `AuthManagerOptions.apiKeyPolicyStartedAt` now says how the API-key policy start date is recorded: once, by `AuthPlugin`, as an internal record under the `internal:auth` namespace (not a setting), and served as the `auth` setting's declared default.
+  
+  The `sys_platform_setting` doc comment now says the object also holds that internal record, written once by `SettingsService.recordOnce` under a prefix no settings manifest can register.
+- 8d04790: fix(service-settings)!: the home currency recorded in the database decides what amounts are converted into, and a differing `OS_LOCALIZATION_CURRENCY` pin refuses the boot
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key or accepted value changes and no stored row is rewritten; what narrows is the set of boots that go ahead, an environment variable with no metadata form the migration ledger could convert; the public additions are the optional SettingsServicePlugin option runPlatformMigrations and SettingsService.getCascade / registerRecordedValue -->
+  
+  **BREAKING** once a database has recorded its home currency, `localization.currency` answers that recorded value, above `OS_LOCALIZATION_CURRENCY` and the saved setting, and a boot whose `OS_LOCALIZATION_CURRENCY` pin differs from it is refused. Before, a changed pin silently relabelled every stored home amount. No setting restores the old behaviour.
+  
+  The home currency (`localization.currency`) is locked once an exchange rate or a home-currency amount uses it, but only a settings save met that lock. A change of `OS_LOCALIZATION_CURRENCY` between two restarts of the same database went through silently: every stored home amount and total kept its number under the new code, unconverted, and new amounts were converted with exchange rates stated against the old currency.
+  
+  Now the database decides:
+  
+  - **The record.** The first time an organization's home currency is used (its first exchange rate, or the first row of an object that declares a home amount), the currency in force then is recorded once, per organization; rows that belong to no organization are recorded for the deployment. A server boot that finds the currency used with nothing recorded records it then, and the boot log names it.
+  - **The record wins.** Every read of `localization.currency` answers the recorded currency where one exists: the conversion of a new amount when it is written, including writes made while the server is still starting and by one-shot CLI commands, the request localization, and the settings page. The settings answer is `locked`, with a `lockedReason` saying the amounts were converted into that currency and that `OS_LOCALIZATION_CURRENCY` and the saved setting no longer change it.
+  - **The boot comparison.** At boot, an `OS_LOCALIZATION_CURRENCY` pin is compared once with every record. A pin that differs stops the server before it serves, naming the organization, the recorded currency and the fix. Without a pin there is nothing to compare: the recorded currency applies.
+  - **The lift.** A record is dropped when the change that ends its use is made with nothing using the currency: the organization's last exchange rate deleted. Saving another currency in Settings does not drop it: while a record stands, that save is refused. The next use records the currency in force then.
+  - A fresh database, where nothing uses the currency, starts under any value, as before.
+  - A one-shot CLI command that starts the settings service refuses a differing pin the same way, and writes no record at boot. `os migrate plan`, `apply` and the other schema commands do not reach that check; their writes convert into the recorded currency.
+  - Known limits: a record written or dropped by another server process over the same database is seen here at the next boot; a database whose last package declaring a home amount was removed keeps its record; a host that replaced the built-in settings manifests, and so has no `localization.currency`, is not checked.
+  
+  Upgrading: on a database already in use, the first server boot after this release records the currency in force at that boot. A change made before that boot cannot be detected, and the amounts stay as they are.
+  
+  Migration: when `OS_LOCALIZATION_CURRENCY` does not match the home currency recorded in the database, the server exits at boot with a message naming the organization, the recorded currency and the pinned one. The one-line fix: set `OS_LOCALIZATION_CURRENCY` to the recorded currency (for example `OS_LOCALIZATION_CURRENCY=USD`), or remove it, and restart. Running in a different home currency needs a fresh database.
+- b6516c6: fix(service-settings): on a cloud-managed process, a stored row of a platform-managed settings key is no longer in force
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a hosted environment (`OS_CLOUD_MANAGED=1`) the platform provides file storage and the AI provider, and no door shows or changes those settings. A row an administrator saved before that still outranked what the platform provides, and nobody could see or clear it: an environment could keep running on its own AI provider, on a model chosen earlier, or under an old upload limit.
+  
+  Resolution now leaves such a row out. A key of `storage`, or a hidden key of `ai`, answers from its `OS_*` variable, else its default. The row is not deleted, and no history row is written or changed. An in-process reset of `ai` clears the served keys and leaves these rows alone; before, it was refused when one was stored. A write or clear that names such a key is still refused.
+  
+  A self-hosted process answers exactly as before, and a hosted environment keeps its stored values of the `ai` keys it still serves (conversation titles, observability).
+- 58bc56b: fix(service-settings): Company's legal name shows the organization's name until it is saved
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Setup › Company info, the legal name opened empty on an organization that had never saved its company settings, although the organization already has a name. While nothing is saved for it, the `company` namespace's `legal_name` now reads the caller organization's own name (the Name on its Organization record), served as the default (`source: 'default'`); nothing is written until an administrator saves. A saved value wins, and clearing it returns to the organization's name. A caller with no organization of its own reads the name of the organization the deployment derives for it, where one is derived (a single-organization deployment with no wall), and reads it empty where none is; an organization with no name reads it empty as before. If the organization's record cannot be read, the legal name reads empty as before and the service logs one warning naming the setting. No other Company key changes.
+- bb16b29: fix(settings): a blank string on a key that declares a value domain is refused at save, and `null` stays the clear
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `PUT /api/settings/localization` with `{"timezone": ""}` used to answer 200 and store the empty string as the effective value at its scope. The settings page then showed an empty zone as overriding the default, while every request still ran in `UTC`, because the localization context reads a blank zone as unset. The same held for `default_country`, `currency`, and Company's `country`: every key that declares a `valueDomain`.
+  
+  Such a key now refuses an empty or whitespace-only string with `400 SETTINGS_VALIDATION`. The field error is `value_domain` with `constraint.valueDomain`, the same answer a value outside the standard gets. Nothing is stored, and the previous value stays in force.
+  
+  To clear one of these keys, send `null` (or leave the key out). The Settings page already sends `null` when a box is emptied, and `null` falls back to the next layer of the cascade (for `timezone`, the `UTC` default). A blank `OS_*` override for such a key was already ignored, and still is.
+- acb4bab: fix(service-settings): uninstalling the last app that uses the home currency, with its data, frees the currency again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The home currency recorded in the database stayed after a running environment uninstalled the last package that declares home-currency amounts, even when the uninstall dropped that package's tables and nothing else used the currency. A later change of `OS_LOCALIZATION_CURRENCY` was then refused at boot, and the only way out was a fresh database.
+  
+  The record now follows the data. At the end of an uninstall that withdraws objects declaring a home amount, each recorded home currency is dropped when those objects' tables hold no rows any more and nothing else uses the currency (no exchange rate, no other object declaring a home amount). The next use records the currency in force then, and a changed pin boots.
+  
+  An uninstall that keeps the tables with their rows (`keepData`) keeps the record, and a pin that differs is still refused at boot, as before. An exchange rate still recorded keeps it too. Every uninstall door runs this step: `DELETE /api/v1/packages/:id`, the protocol's `deletePackage`, and the local marketplace uninstall.
+- 75b73e0: fix(service-settings): a blank already stored for a setting that declares a `valueDomain` reads as unset
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Saving an empty value for a setting whose key declares a `valueDomain` (the shipped ones are `localization.timezone`, `localization.default_country`, `localization.currency` and `company.country`) is already refused, but a row saved before that refusal still answered as the effective value: the settings page showed an override over an empty field while the runtime used the default. Such a stored blank, whitespace-only included, now reads as unset, so the next rung answers and finally the default, with `source: 'default'`. Its `cascadeChain` entry stays, holding `null`, as a cleared row's does, and a lock on the row still counts. No stored row is rewritten, and nothing has to be migrated. A key with no `valueDomain` still reads a stored `""` as its value.
+- bb80438: fix(spec,rest,metadata-protocol,service-datasource,service-settings)!: five doors refuse a mistake they answered 200 to
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key or stored row changes; what narrows is what five request doors accept, and each request refused now was answered without doing what it asked, so there is no rewritten form to prescribe -->
+  
+  **BREAKING** accept-set narrowing of five request doors. Each of these requests answered 200 and did something other than what it said. No switch restores the old behaviour.
+  
+  - **`GET` and `POST /api/v1/security/explain`**: a key the request does not have, and an empty `recordId`, answer `400 VALIDATION_FAILED`. They were dropped, so `{ "operations": ["update"] }` was answered about `read`. Fix: send `object`, `operation`, `recordId`, `recordIds`, `userId` only, and leave `recordId` out to ask about the object.
+  - **`PATCH /api/v1/datasources/:name`**: another `name`, `origin` or `external.credentialsRef` than the datasource holds answers `400 DATASOURCE_ADMIN_ERROR` with `details.reason: 'not_editable'`. Nothing was changed before either. Sending back the stored value is still accepted. Fix: leave the key out; to replace a credential, send `secret`.
+  - **Analytics queries and dataset selections**: a `timezone` that is no IANA time zone answers `400 VALIDATION_FAILED`. It was read as UTC. Fix: correct the name, or leave `timezone` out to use the workspace's.
+  - **`PUT /api/settings/:namespace`**: a blank string on a `select`, `radio` or `multiselect` setting answers `400 SETTINGS_VALIDATION` (`invalid_option`) unless the setting offers a blank option. The blank was stored and became the value in effect. Fix: send `null` to clear the setting. A blank already stored is read as before, but a save of the setting its visibility depends on judges it: with a blank `auth.mfa_required` stored, turning email sign-in on is refused until `mfa_required` is cleared.
+  - **`PUT /api/v1/security/permission-sets/:name/adjustment`**: a grant added on an object nothing defines answers `422 INVALID_METADATA`, as an ordinary permission-set save does, on a dry run too. Fix: correct the object's name. A grant the stored adjustment already carries is kept.
+  
+  Also, the `409` for switching a queue, sharing rule or assignment rule that two packages declare no longer says to address it by its package, which that door refuses. It says to rename one of them, or to disable a package that declares it.
+- 142e558: fix(service-settings)!: a recorded default currency refuses every change while its record stands, and the page says why
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key or accepted metadata value changes and no stored row is rewritten; what narrows is one settings save, a change of localization.currency while the database holds a home-currency record, which the migration ledger has no form to convert -->
+  
+  **BREAKING** once the database has recorded an organization's home currency, saving another default currency, or clearing it, is refused with `400 SETTINGS_VALIDATION`, even when no installed app and no exchange rate uses the currency any more. Before, that save was accepted. No setting restores the old behaviour.
+  
+  After an app that stores home-currency amounts was uninstalled with its data kept, Setup → Localization showed Default currency as "Locked by env" although no environment variable was set, while the settings API accepted another currency. Amounts already converted then read in the wrong currency once the app was installed again.
+  
+  Now the page and the save give one answer:
+  
+  - **The save** is refused with the reason: this database has recorded the currency its amounts were converted into. The field error carries `constraint: { lockedBy: 'recorded' }`. While something uses the currency, the refusal is `lockedBy: 'in_use'`, as before. Saving the value already in force still passes.
+  - **The page** states the same reason at its top, in all eleven settings languages, and the field no longer reads "Locked by env".
+  - **The way out it names is corrected.** Where an app's home-currency amount holds the lock, the page now says to uninstall that app together with its data once such amounts are stored.
+  
+  A record still ends by itself in two cases, as before: the last exchange rate is deleted, or an app is uninstalled together with its data, with nothing else using the currency.
+  
+  Migration: to run in another home currency while a record stands, start with a new database.
+- fac0952: fix(service-settings): the AI settings page prefills and names current models
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three models that the AI settings page prefilled were retired by their provider, and its help texts named more of them. The prefill of a provider's **Model** field changed as follows:
+  
+  | Provider | Before | Now |
+  |:---|:---|:---|
+  | Anthropic | `claude-sonnet-4-20250514` | `claude-sonnet-4-6` |
+  | Google | `gemini-2.0-flash` | `gemini-3.6-flash` |
+  | DeepSeek | `deepseek-chat` | `deepseek-flash` |
+  
+  The prefill of SiliconFlow is unchanged. The example models in the help texts are current ones in every language.
+  
+  **A saved model is kept.** Nothing stored is rewritten, and a value set through an `OS_AI_*_MODEL` variable stays in effect. If you saved one of the retired names, change it on the page.
+  
+  **A model that was never saved follows the new prefill**, because the page serves the prefill as the value until one is saved. If you want another model, save it.
+  
+  `deepseek-flash` thinks before it answers by default, which `deepseek-chat` did not.
+- 87ff483: fix(i18n): one English translation no longer turns an app written in another language English for its own readers
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  An app whose text is written in Chinese, and that never said so, showed English to its Chinese readers as soon as somebody added one English translation: a text with no Chinese translation was looked up in the deployment's fallback language before the text the author wrote.
+  
+  The languages a label is looked up in now depend on what the package that owns it declared:
+  
+  - **The package has no `i18n` block of its own.** Its labels read in the reader's own language, else as the author wrote them. Another app's `i18n`, or the fallback language the deployment assumes, no longer counts for it. An item that belongs to no package reads the same way.
+  - **The package declares `i18n`.** Nothing changes: the reader's language, then the deployment's fallback, then the authored text.
+  
+  This holds everywhere a label is read: `GET /api/v1/meta/...`, write refusals, notifications, emails, approvals, activity summaries, analytics labels, upload and share pages, and the sentences of flows, hooks and actions.
+  
+  **What else changes for a package without `i18n`:** a reader whose language has no translation now sees the authored text where the English translation used to answer, so a Japanese reader of that Chinese app reads Chinese. To keep the fallback, declare the language the app is written in: `i18n: { defaultLocale: 'zh-CN', supportedLocales: ['zh-CN', 'en'], fallbackLocale: 'en' }` in `objectstack.config.ts`. List every language you translate into: only the listed ones are offered. The platform's own packages declare none and are written in English, so their object labels answer English, not the deployment's fallback, to a reader whose language they do not ship.
+  
+  In the console, switching the interface language without a reload now shows the same labels as after a reload. Before, column headers and options could stay in the language used earlier in the page.
+  
+  New for code that reads labels: `II18nService.getPackageSourceLocale` and `setPackageSourceLocale` (optional; a provider without them keeps the old lookup), `itemTranslateOptions` and its companions in `@objectstack/spec/system`, `recordPackageSourceLocales` in `@objectstack/core`, and the optional `fallbackFlows` in the answer of `GET /api/v1/i18n/locales`.
+- 35e4404: perf(boot): the boot reports run after the boot, and a boot reads its default organization once
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A hosted environment that went idle is rebuilt while its next visitor waits, and every database round trip of that boot is part of the wait.
+  
+  - Reports that only read stored rows and log or notify what they found no longer hold the boot: the access upgrade, upgrade impact, catalog reference and metadata overlay reports, the shadowed queue, shadowed assignment rule and inert share grant reports, the SSO provider domain report, and the declared connector audit. They run one after another once the kernel is listening. Their content does not change. **What you may notice:** their log lines appear shortly after the boot, and a command that boots and exits at once may end before they are written; the next boot runs them again.
+  - Every check that can refuse a boot, change access, end a session or prepare data a request reads still runs before the kernel is ready.
+  - `@objectstack/core` gains `runAfterBoot(ctx, name, task)`, which hands such a report to the kernel's one after-boot queue, and `afterBootSettled(ctx)`, which waits for that queue. A task that fails is logged by name at `warn`, and the next one runs.
+  - Between `kernel:ready` and `kernel:listening`, the security and settings plugins read the default organization once instead of once per question (`armDefaultOrganizationBootMemo`, `readDefaultOrganizationOncePerBoot`). Any write through the engine to `sys_organization` in that window drops the answer.
+- 8c59b43: feat(cloud-connection): a host that serves several environments can show each one its own saved Branding
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `RuntimeConfigPlugin` takes a new optional `resolveBrandingServices(c)`. A host whose one plugin serves many environments names, per request, the `settings` service and the logo door (`settings.branding-logo-door`) that `GET /api/v1/runtime/config` reads the saved Branding from. Until now both came from the kernel the plugin is mounted on, so a name, logo or colour saved in an environment that runs on its own kernel was never shown.
+  
+  With the option given, the mounting kernel's own Branding settings are never read. `undefined`, an answer without `settings`, or a throw means nothing is saved for that request, and the deployment's branding is served. A throw and a failed settings read are each logged once per process. The order of sources does not change: the saved value, then `resolveDefaultLogoUrl` for the logo, then the plugin option, then the environment variable.
+  
+  `@objectstack/service-settings` now exports `brandingLogoDoorOptions`, so a host can mount `registerBrandingLogoDoor` for an environment whose kernel has no HTTP server of its own, without its own copy of which saved row and which file the door may serve. The door does not look at the hostname: each mount needs a server, or a routed app, that only that environment's hostname reaches. `brandingLogoDoorOptions` needs only the kernel's `getService`; a `logger` is used when there is one.
+  
+  A host that passes no `resolveBrandingServices` serves what it served before.
+- 9256dc9: fix(service-settings): the AI settings page no longer prefills OpenAI models that stop on 2027-01-14
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  OpenAI shuts down `gpt-4o` and `gpt-4o-mini` on 2027-01-14 and names `gpt-6-luna` as the replacement. The AI settings page prefilled them for three providers. The prefill of the **Model** field changed as follows:
+  
+  | Provider | Before | Now |
+  |:---|:---|:---|
+  | OpenAI | `gpt-4o` | `gpt-6-luna` |
+  | Cloudflare AI Gateway | `openai/gpt-4o-mini` | `openai/gpt-6-luna` |
+  | OpenRouter | `openai/gpt-4o-mini` | `openai/gpt-6-luna` |
+  
+  The example in the Cloudflare help text changed with it, in every language that gives one.
+  
+  **A saved model is kept.** Nothing stored is rewritten, and a value set through an `OS_AI_*_MODEL` variable stays in effect. If you saved `gpt-4o` or `gpt-4o-mini`, change it on the page before 2027-01-14.
+  
+  **A model that was never saved follows the new prefill**, because the page serves the prefill as the value until one is saved. If you want another model, save it.
+- d5b1962: fix(service-settings)!: the AI settings page drops the two recording switches, and its output and timeout limits are blank until somebody sets them
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, accepted metadata value or public export changes, and no stored row is rewritten; what narrows is the settings door's answer to a write naming two retired keys of the `ai` settings page, which had no effect and has no rewritten form -->
+  
+  Four settings on **Setup › AI** could be saved and nothing read them.
+  
+  **BREAKING**: **Record traces** (`ai.trace_enabled`) and **Log full prompts** (`ai.log_prompts`) are removed.
+  
+  - Neither switch ever changed what was recorded. Usage and cost records are written exactly as before, and they hold no prompt and no reply.
+  - `PUT /api/settings/ai` answers a body that names either key with `400 UNKNOWN_KEY` and saves nothing of that body, and `settings.get('ai', …)` refuses both keys. Fix: leave the two keys out.
+  - A value saved earlier stays stored and is not served. `OS_AI_TRACE_ENABLED` and `OS_AI_LOG_PROMPTS` are not read; remove them when convenient.
+  
+  **Max output tokens** (`ai.max_tokens`) and **Request timeout** (`ai.request_timeout_ms`) no longer declare a default.
+  
+  - The page showed 4096 and 60000, which nothing applied. Both rows are now blank until somebody sets them, and the help text says that blank means the model's own limit and the AI service's own limit. Unset, `settings.get` answers `null` with `source: 'default'`.
+  - A value somebody saved, or pins with `OS_AI_MAX_TOKENS` or `OS_AI_REQUEST_TIMEOUT_MS`, is what the AI runtime applies. **That needs the AI runtime release that reads these two keys**; with an earlier one they still have no effect.
+  - **Check this before you upgrade the AI runtime:** a value saved on this page long ago starts to act then. A low output limit cuts answers short, and a short timeout stops slow ones. Clear the row to go back to the runtime's own limits.
+  
+  An `OS_*` variable for a number setting that declares no default is now served as a number, not as text. It applies to the two keys above and to `OS_AI_EMBEDDER_DIMENSIONS`.
+- d93cd11: fix(service-settings): the Temperature help text on the AI settings page says who the setting applies to
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The text said only "0 = deterministic, 2 = highly creative." It now also says, in every language of the page, that the built-in assistant uses 0.2 until the setting is changed, that an agent or a request with its own temperature keeps it, and that some models ignore the setting.
+  
+  The setting itself is unchanged: 0 to 2, no enforced step, default 0.7.
+- 1d35a7c: fix(service-settings): the AI settings page no longer prefills the DashScope model that stops on 2027-03-01
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Alibaba takes `qwen-plus` offline on 2027-03-01 and names `qwen3.7-plus` as the replacement. The **Model** field of DashScope on the AI settings page prefilled `qwen-plus`; it now prefills `qwen3.7-plus`.
+  
+  **A saved model is kept.** Nothing stored is rewritten, and a value set through `OS_AI_DASHSCOPE_MODEL` stays in effect. If you saved `qwen-plus`, change it on the page before 2027-03-01.
+  
+  **A model that was never saved follows the new prefill**, because the page serves the prefill as the value until one is saved. If you want another model, save it.
+  
+  The new model costs more: Alibaba's list price rises from 0.8 to 2 yuan per million input tokens and from 2 to 8 yuan per million output tokens (Beijing region, smallest tier).
+- fb7fd0c: fix(objectql): a roll-up total, the realtime event and the platform's after-write handlers use the stored record, whatever an app's hook answers
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An app's `after*` hook may change what a write returns. When it changed the record in place, the stored roll-up total of the parent and the realtime event could be computed from the hook's answer. Both now come from the stored record, on a create, a batch create, an update, a bulk update, a delete and a bulk delete, for a hook at any priority: one that assigns `ctx.result`, edits it or `ctx.previous` in place (nested values included), changes `ctx.input`, leaves a field out, or answers another `id`, none, or `null`. What the hook answers to the caller is unchanged.
+  
+  The platform's own after-write handlers follow the same rule: they act on the stored row, and on the row as it was before the write, whatever an app's hook answers.
+  
+  The realtime event no longer carries `__search`, the internal search companion column, which the event of an update did. Every other column, and how each value is spelled, is as before.
+  
+  `@objectstack/core` exports the reader the handlers use, `storedHookRow(ctx)` with its type `StoredHookRow`, and `addStoredHookRowLookup(lookup)` with its type `StoredHookRowLookup`, by which an engine answers for the writes it runs. `@objectstack/objectql` (and `/core`) keeps exporting `storedHookRow` and `StoredHookRow`; both are the same function and type. A context no engine dispatched answers its own `result` and `previous`.
+  
+  `@objectstack/trigger-record-change`: the exported `changedBeyondWriteBack` takes an optional fourth parameter, the stored row to compare; left out, it reads that row from the context itself.
+- ee2b7c9: fix(service-settings): AI and SMS provider names no longer show Chinese outside the Chinese languages
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The AI Model Service page named some providers with Chinese characters in every language. Outside the Chinese languages they now read:
+  
+  - `Alibaba Cloud DashScope`
+  - `SiliconFlow`
+  - `Zhipu BigModel` and `Volcano Engine Doubao` (embedding provider list)
+  
+  The examples in the embedding help use the same Latin names, and so does the message shown when a save is refused. On the SMS Channel page, `Aliyun SMS`, the sign name and the default template code lost the Chinese text in brackets.
+  
+  Simplified and Traditional Chinese read as before. Stored provider values are unchanged.
+- 37e9738: fix(service-settings,runtime): a row an app seeds at boot is stamped with the organization's time zone and language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An app's seed loads while the server starts, and until now the settings service could not read its database yet at that moment. A hook on a seeded row was handed UTC as `ctx.timezone` and the default language in `ctx.text`, whatever Settings said, so the row could store the wrong day. A field default or a roll-up that reads the time zone was wrong in the same way. A seeded row now carries what a row added by hand in the same minute carries, and the boot no longer logs `Pre-bind READ of namespace 'localization'` for it. The seed still loads at the same moment. Rows already stored are not changed.
+  
+  - Settings writes are still refused with `SETTINGS_ENGINE_NOT_BOUND` until the server is ready, as before; only reads open earlier.
+  - On a database without the settings tables (schema sync turned off, migration not run), a seeded row whose hook reads the time zone is now refused and named in the server log, where it was stored with the UTC day; adding that row by hand is already refused there. The next start after the tables exist seeds it.
+  - A kernel built with `bootPhaseHooks: false` now answers the stored settings, where it answered the declared defaults. A settings write there is still refused, as before.
+- 9e9f361: fix(service-settings): the structured output provider list on the AI settings page is translated, and Traditional Chinese spells each provider one way
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On Setup › AI Model Service, the structured output provider list kept the remark `(OpenAI-compatible)` in English in every other language. It now reads the same as the default provider list in all of them.
+  
+  In Traditional Chinese the provider switches, the structured output list and the message shown when a save is refused used Simplified characters for two providers. They now read `阿里通義 DashScope` and `矽基流動 SiliconFlow`, as the rest of the page does.
+  
+  Stored provider values are unchanged.
+- 44dd89f: fix(service-settings,plugin-audit): the Localization page lists months, currencies and time zones in Spanish and Japanese
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On Setup › Localization, the fiscal year start, default currency and default time zone lists were in English for Spanish and Japanese readers, on a page that is otherwise translated. Every option now reads in those two languages, as it does in the others. Stored values are unchanged.
+  
+  In Simplified Chinese, the activity log's `Origin` field reads 来源. It read 来源代码, which means source code.
+- 040773e: fix(service-settings): a cloud-managed environment no longer offers the text message settings
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A cloud-managed environment (`OS_CLOUD_MANAGED=1`) sends no text messages, but Setup showed the SMS Channel page and its test said the configuration looked valid. The Setup entry is no longer drawn there, the `sms` settings are left out of `GET /api/settings`, and a read, a write or the test action of `sms` answers `404 UNKNOWN_NAMESPACE`. A self-hosted deployment is unchanged.
+- 16aa2a1: Clause-②: no
+  Metadata-protocol: none
+  
+  The Localization page's default-currency banner no longer says the currency "can no longer be changed". Once exchange rates or a home-currency amount use the currency, the banner now says what lifts the lock, in the same sentence the refused save already used: it can change again only once no exchange rate is recorded and no object declares a home-currency amount. When the server environment pins the currency, the banner now says the platform administrator pinned it and that it cannot be changed on this page, instead of naming only what uses it.
+- c2eaa7f: fix(knowledge-turso)!: the `turso_url` knowledge setting holds an address alone, and the token goes in its own field
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) `turso_url` is a setting an operator saves, not a metadata key; no authorable key, accepted metadata value or public export changes, and no stored row is rewritten -->
+  
+  **BREAKING** accept-set narrowing of the `knowledge.turso_url` setting. A URL with userinfo, a fragment, or a query parameter other than `tls` and `cache` is refused when it is saved, with `400 SETTINGS_VALIDATION` naming the Auth token field, `turso_auth_token`. "Test connection" refuses it too, and its answer does not repeat the URL.
+  
+  - **`OS_KNOWLEDGE_TURSO_URL`** is held to the same rule: such a value is not in force, and the knowledge store answers `SERVICE_UNAVAILABLE` saying so rather than open another database. Set `OS_KNOWLEDGE_TURSO_AUTH_TOKEN` for the token and leave the variable with the address.
+  - **A URL saved before this release** still opens. The boot logs one warning asking for both fields to be saved again.
+  - **`@objectstack/service-settings`**: the log line for an `OS_*` override that does not match its setting's declared `pattern` now gives the value's length and no longer prints the value.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [334088b]
+- Updated dependencies [c4da115]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [083506e]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [bf96088]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [1d9ccc4]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [5a715a8]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [bd1e8a0]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [c1e522c]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [a22d4ee]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [103c54b]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [db2d3b2]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [b79fa53]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [3f451de]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [b041ccd]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [84915fe]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [b478fd6]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [c659531]
+- Updated dependencies [585275d]
+- Updated dependencies [ce0c0e2]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [d7aa411]
+- Updated dependencies [7501e72]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [4a9b07e]
+- Updated dependencies [d802299]
+- Updated dependencies [3ebd694]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [96546b0]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [3903b28]
+- Updated dependencies [290090f]
+- Updated dependencies [83f8957]
+- Updated dependencies [9b3088c]
+- Updated dependencies [506a279]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [b535805]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [4354e26]
+- Updated dependencies [9ba1bc0]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [94f9b12]
+- Updated dependencies [45eece5]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [77af6ee]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [6932803]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [8fa6d4d]
+- Updated dependencies [2cf0be6]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [51f1c12]
+- Updated dependencies [b31aa29]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [64d8a89]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [1a44249]
+- Updated dependencies [87a283c]
+- Updated dependencies [41a3b70]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [648304f]
+- Updated dependencies [1115352]
+- Updated dependencies [f679a85]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [a7d4a70]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [dcf452f]
+- Updated dependencies [0a435e1]
+- Updated dependencies [b7e8892]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [d76de01]
+- Updated dependencies [eab7341]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [35e4404]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [6ff326c]
+- Updated dependencies [baa7130]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [0498a31]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [e3af294]
+- Updated dependencies [90bd287]
+- Updated dependencies [4b34e1a]
+- Updated dependencies [110d6b7]
+- Updated dependencies [1160477]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [5955173]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [266e3dd]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f70d090]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [97935af]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [fb7fd0c]
+- Updated dependencies [6c463cc]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [b7fa96f]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [7808e32]
+- Updated dependencies [346fb90]
+- Updated dependencies [1b80e58]
+- Updated dependencies [fc0f669]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [5da2912]
+- Updated dependencies [7c0b57c]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [dbf386a]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [1ccd5c8]
+- Updated dependencies [6fc662d]
+- Updated dependencies [24eb2d4]
+- Updated dependencies [fe94a60]
+- Updated dependencies [2481f9e]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [0b5944f]
+- Updated dependencies [5810116]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [d2b2ffb]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [a19eb90]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [0ebaa5e]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [b689ef7]
+- Updated dependencies [441e6ff]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3666405]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [7259f2a]
+- Updated dependencies [be37e8f]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [596e851]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [23b7133]
+- Updated dependencies [8b5b150]
+- Updated dependencies [040773e]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [74ad094]
+- Updated dependencies [99cfd3c]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [6563856]
+- Updated dependencies [3bebc0f]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [29fe7b4]
+- Updated dependencies [72c9d11]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [68d2158]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [4d4fe1c]
+- Updated dependencies [9f96835]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [fee01fb]
+- Updated dependencies [c06d999]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [4f9d413]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [b0396a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a09e09]
+- Updated dependencies [2a60d89]
+- Updated dependencies [11e584a]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [e506e3a]
+- Updated dependencies [f6708fb]
+- Updated dependencies [8b4251f]
+- Updated dependencies [4edaa5a]
+- Updated dependencies [ee0802f]
+- Updated dependencies [112a0d3]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/types@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

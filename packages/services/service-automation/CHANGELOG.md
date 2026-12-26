@@ -1,5 +1,2504 @@
 # @objectstack/service-automation
 
+## 19.1.0
+
+### Minor Changes
+
+- 11a513d: feat(service-automation)!: a connector pull reads every page and starts from the position it committed
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no published skill teaches a mapping's `connectorSource`; `content/docs/automation/jobs.mdx` and `packages/spec/docs/SYNC_ARCHITECTURE.md` carry the rules and are updated here
+  
+  A job's `pull` of a mapping with a `connectorSource` now follows the declared `paging` (`page`, `offset`, `cursor`) to the last page, where it read one response before. Each page is written as it is read, and one read position is committed after the last page, on the run's `sys_sync_run` row. The next pull starts there. A pull that is refused or stopped part-way commits nothing, so the next one reads the same records again and the upsert writes them again. A full pull (no `watermark`) that read to its last page also marks the rows the source no longer has, for every paging style.
+  
+  **The start of an incremental connector pull changed.** It was the highest value stored in the target field; it is now the position the latest committed pull of the mapping stored. No connector pull stored one before this release, so the first pull of each such mapping after the upgrade reads the source from its start, once. The upsert matches the rows it already has. On a `datetime` or `date` target the committed position is never past the moment the read began, so a record changed while the pages are read is read by the next pull.
+  
+  **Declare `paging` before you upgrade** if the source pages and its mapping does not say so. A mapping with no `paging`, over a source that lists oldest first and caps its response, kept up through the target's highest value. After the upgrade it starts again at the oldest page and advances one response per run, so new changes wait until it has caught up.
+  
+  **BREAKING** a connector pull now refuses, where it ran before:
+  
+  - **A record with no value in `watermark.field`** (`source_watermark_missing`, 502 `INTEGRATION_ERROR`): no later pull could be sure to read it. Fix: have the source fill the field on every record, or drop `watermark` and pull the full set.
+  - **`mode: 'insert'` beside a `watermark`, or beside a `paging` other than `none`** (`upsert_key_empty`, before the source is read). A repeated read would insert the same records twice. This one also meets a mapping already stored. Fix: set `mode: 'upsert'` with an `upsertKey`.
+  - **A `paging` block that cannot be honoured** (`paging_unhonourable`, 400 `VALIDATION_ERROR`): a stored block the schema would refuse, such as `cursor` with no `nextPath`, or one whose `param` is `watermark.param` too.
+  - **A source whose pages never end**: a cursor sent before (`paging_cursor_repeated`), a cursor that is neither text nor a number (`paging_cursor_invalid`), or a source that answers an earlier page again (`paging_not_advancing`), all 502 `INTEGRATION_ERROR`. An endpoint that repeats its last page past the end needs `paging.nextPath`, which says where the read stops.
+  
+  `connectorSource.paging` is `live` in the liveness ledger, so `os validate` and `os lint` no longer warn that nothing reads it.
+  
+  <!-- adr-0087: not-required (already-registered sourced-mapping-upserts-into-synced-object) the one refusal here that an authored key decides is `mode: 'insert'` on a mapping that pulls, which that entry already carries: `MappingSchema` has refused it at parse since, and the pull now refuses the same mapping when it was stored before and never parsed again. The other refusals answer what the source sent (a record with no watermark value, a page or a cursor sent again) or a `paging` block the schema never accepted, and name no key to rewrite. -->
+- 815d00e: fix(service-automation)!: a pull refuses when the field `deletedField` names is gone, instead of clearing the delete marks
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no published skill teaches a mapping's sources; `content/docs/automation/jobs.mdx` carries the rule and is updated here
+  
+  A pull reads which rows the source deleted from the field `deletedField` names. When the source no longer had that field, every row read as not deleted: the pull cleared `_sync_deleted_at` on each row it read, so deleted rows showed as live again, and the run ended `completed`. ADR-0153 D3, D6.
+  
+  **BREAKING** Where the source can tell that the field is gone, the pull now fails with `source_column_missing` (502 `INTEGRATION_ERROR`) before it writes, as it does for a mapped field: a `datasourceSource` whose remote table lacks the column, and an `openapi` connector whose document declares the record without the field. Fix: restore the field or declare it in the document, name another `deletedField`, or declare `deletePolicy: 'ignore'`.
+  
+  A `rest` connector cannot tell, because many sources send the flag on deleted records only. Its pull still clears the marks of the rows it reads. A run in which no record carried the field now says so on its `sys_sync_run` row: `deletes` reads `unjudged, deletedField not seen`. A new column, `cleared_deleted_count`, holds how many marks the run cleared, on every pull. To make a lost field visible, have the source send the flag on every record, `false` included.
+  
+  **Were marks cleared before the upgrade?** They were if the source lost the field while a mapping with a `deletedField` was pulled: compare the rows whose flag is set at the source with the copies whose `_sync_deleted_at` is empty. After the field is back, one full pull sets the marks again: `full: true` on a `datasourceSource`, or one run with `watermark` taken out of a `connectorSource`. An incremental pull sets them only on the rows it reads.
+  
+  <!-- adr-0087: not-required (already-registered mapping-source-field-gone-refuses-pull) that entry registers a sourced mapping naming a source field the source no longer has as refused before the first write; this change puts `deletedField` under that same refusal and edits the entry's surface and replacement to name it -->
+- b08059b: feat(service-automation)!: a pull refuses when a source field its mapping reads is gone
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no published skill teaches a mapping's sources; `content/docs/automation/jobs.mdx` and `packages/spec/docs/SYNC_ARCHITECTURE.md` carry the rule and are updated here
+  
+  **BREAKING** A job's `pull` checks every source field `fieldMapping` reads before it writes. One the source no longer has fails the whole pull with `source_column_missing` (502 `INTEGRATION_ERROR`), naming the field. No row is written or marked deleted, and the read position does not move. Before, the pull succeeded and every copied row kept its old value. ADR-0153 D6.
+  
+  - **`datasourceSource`**: checked against the remote table on every pull that reads a row, views included. A column that is empty on every row of the first batch costs one more one-row read. A plugin driver is asked for its table list instead, once per pull.
+  - **`openapi` connector**: checked against the response the document declares, before the call. A document that leaves the record's shape open (a `$ref`, `allOf`, `anyOf`, `oneOf` or `additionalProperties`) is checked by its records.
+  - **`rest` connector**: checked by the records of a full pull, where a field no record carries is gone. Pages are held in memory until every mapped field has been seen. An incremental pull is not checked.
+  
+  Fix: restore the field at the source, name the field that replaced it, or remove the `fieldMapping` entry. A dotted source name such as `owner.name` never read into the record, and now refuses. A `rest` source that leaves an empty field out of every record has to send `null`.
+  
+  **BREAKING** A pull of a `connectorSource` refuses a `targetObject` that is not declared `managedBy: 'synced'` with `mapping_target_refused` (400 `VALIDATION_ERROR`), before the connector is called. `defineStack` refuses such a mapping, and a pull of a `datasourceSource` already did. Before, a connector pull wrote the rows without their `_sync_` columns. ADR-0153 D4. Fix: declare `managedBy: 'synced'` and a `sharingModel` on the target object, as the migration entry `sourced-mapping-upserts-into-synced-object` describes.
+  
+  Each pull's `sys_sync_run` row has a new field, `drift`: `judged`, or `unjudged, …` with the reason. `@objectstack/core` exports `importMappingEntrySources`, the source names one `fieldMapping` entry reads.
+  
+  <!-- adr-0087: registered mapping-source-field-gone-refuses-pull, sourced-mapping-upserts-into-synced-object -->
+- 815d00e: feat(service-automation)!: a pull writes rows of its job's organization only
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no published skill teaches a mapping's sources; `content/docs/automation/jobs.mdx` carries the rule and is updated here
+  
+  **BREAKING** The job's organization is the one a pull writes into (ADR-0153 D8). Under the `isolated` tenancy posture, where a mapping gives another organization, that row is refused and listed: its row code is `ORGANIZATION_MISMATCH`, the other rows are written, and the run ends `degraded`. A row that gives the job's own organization, or none, is written. In such a deployment a pull names its organization: one that names none is refused (`400 VALIDATION_ERROR`, reason `job_organization_missing`). `single` has no such rule.
+  
+  Fix: declare one job for each organization, each reading its own rows, and remove the `fieldMapping` entry that writes the organization column. Code that calls `pullConnectorSource` itself passes the organization's id as `tenantId` of the context.
+  
+  <!-- adr-0087: registered pull-writes-its-jobs-organization-only -->
+- f2a3ef3: feat(service-automation): remove the rows one mapping wrote into a synced object
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill teaches a synced object's rows; `content/docs/automation/jobs.mdx` carries the rule and is updated here
+  
+  Nobody can delete a row of a `managedBy: 'synced'` object by hand, so an organization that held such rows could never be deleted. `POST /api/v1/automation/_sync-purge` (`client.automation.purgeSyncedRows`) removes the rows one mapping wrote into one object, in the caller's current organization. ADR-0153 D4.
+  
+  - **It cannot be undone.** The rows are removed for good, with no copy in the recycle bin.
+  - It needs `setup.write`, from a signed-in person. An agent, an OAuth token and an API key are refused.
+  - An object with no organization column, and one bound to an external table, are refused: only the platform's own rows of one organization can be purged.
+  - `mapping` and `package` are the rows' `_sync_source` and `_sync_source_package` (`_env` for the environment's mapping), so it also removes the rows of an uninstalled package's mapping. `withoutPackage: true` in place of `package` removes the rows of that name with no package, whichever package's mapping wrote them.
+  - `{ object, withoutSource: true }` removes the rows that name no mapping (`_sync_source` empty): rows pulled before the platform stamped rows, and rows a script or another system write created on the object. Nothing tells the two apart, so both go, and a pull brings back only what its source still sends. The other two answers count these rows in `withoutSource`. It is refused while any pull or purge into the object is running, and drops every read position on the object in the organization.
+  - It answers `202` and removes the rows in the background; the `sys_sync_run` row it names says how it goes. It is refused, with nothing removed, while a pull of the mapping is running or when a record references a row through `deleteBehavior: 'restrict'`.
+  - The mapping's read position is dropped, so its next pull reads from the start.
+  
+  **A pull is refused while a purge of its mapping runs**: `409 RESOURCE_CONFLICT`, reason `sync_purge_running`, before anything is read. The job's next run after the purge pulls again.
+  
+  A pull that fails while it is marking deletes now leaves the number of rows it had marked in its `sys_sync_run` row's `marked_deleted_count`, which was 0, and counts the batch it had written.
+  
+  The refusal to delete an organization that owns synced rows now says that a purge removes them, and which purge for each kind of row it counted.
+- 101585b: feat(spec)!: a mapping that names a source is refused when it is saved, in the words the build refuses it with
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none owed — no skill states the rule; `content/docs/automation/jobs.mdx` is updated here
+  
+  <!-- adr-0087: registered sourced-mapping-judged-at-the-door -->
+  
+  **BREAKING** what a mapping with a `connectorSource` or a `datasourceSource` may declare (ADR-0153 D1–D4). `PUT /api/v1/meta/mapping/<name>`, a publish, a package publish, a rollback and a move into a package answered `200` to a pull no run could honour, and the job's first run failed.
+  
+  - **At every one of those doors: FROM `200` TO `422 INVALID_METADATA`** for what `defineStack` already refuses: a target that is not `managedBy: 'synced'`, a source object that is not federated, `source_key_missing`, a watermark field no window can be halved on, `watermark_field_unmapped`, a `javascript` transform, and a `fieldMapping` target that is no field. A rollback also refuses a stored version whose `mode` is not `upsert` or that has no `upsertKey`.
+  - **A number key or watermark not declared exact is still saved, now with an advisory.** The build refuses `source_key_not_exact` and `watermark_not_exact` as before. A door answers `200` with `sourced-mapping-not-exact`, because such a pull copies correctly while its values are small, and a run stops at the first value that does not read back exactly. To clear it, declare `scale: 0` and a `precision` of 15 or fewer digits on the field of the source object.
+  - **New at the build as well, FROM accepted TO refused:** an `upsertKey` neither a `fieldMapping` entry nor the pull itself writes (every row of every run was refused), one query parameter for both `watermark.param` and `paging.param`, a source object that is the target, and a target with an `external` binding.
+  - **A pull never writes an `external` object.** The build, the doors and the run refuse it (`mapping_target_refused`). FROM rows written into the other system's database TO nothing written. FIX: pull into an object the platform stores.
+  
+  A stored mapping is not rewritten, and a package built before this still boots and installs. No switch restores the old behaviour.
+  
+  A door answers an advisory, not a refusal, for what it cannot settle: a target or source object that is not published yet or is outside the package's dependencies, and three declarations the build accepts and every run refuses. It also says when a delete mark cannot work because the `upsertKey` names a `_sync_` column. Saving a customization of a packaged mapping says that the package's own job keeps pulling through the packaged mapping. Saving a `job` names what is wrong with the mapping it pulls, a connector nothing registers included.
+  
+  `@objectstack/spec/data` exports `sourcedMappingFindings`, `sourcedMappingShapeRefusals` and `externalPullTargetRefusal`; `@objectstack/lint` exports `validateSourcedMapping` and its five rule ids.
+- 2f0afd3: feat(agents): an agent started by a record change stops before it loops (ADR-0165 D6)
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up #41531 — skills/objectstack-ai/references/agents.md (chain bounds: same agent, cap 5, a session or action-link decision restarts the count; replaces the "no chain bound exists yet" sentence from PR #41515)
+  
+  An agent whose trigger watches a record can now no longer start itself again, directly or through other agents and flows, without end. Every write an agent run makes carries an **agent chain**: which run started the series (`rootRunId`), the run that made this write (`runId`, `agentId`) and how many agent runs the series holds (`length`). A run started by a record-change trigger continues the chain of the write that started it; any other run starts a new chain of length 1.
+  
+  The chain rides the write wherever it goes: on the record hook's `provenance.agentChain` (a hook body built to run in the sandbox reads it there too, frozen, when it is a well-formed chain), into a record-change flow's run context, through a pause and a cold resume, into `subflow` children and `map` items, and onto every data operation the flow makes, whether it runs as the user or as the system. An approval step the flow pauses at keeps the chain with its request, and the approval's own writes to the record carry it: the approval status field it sets when the step opens, is decided, recalled or sent back, and the values it puts back after a reject or a recall. Jobs, outbound calls and scheduled flows carry none.
+  
+  Before an agent trigger starts a run off a write, it asks two bounds, after every other check:
+  
+  1. **Not the same agent.** If the write's chain says the nearest run was this same agent, no run starts. Only the nearest run counts, so agent A, then B, then A again is a hand-over back and is allowed.
+  2. **At most 5 runs.** If the chain already holds 5 runs (`AGENT_CHAIN_MAX_RUNS`), no run starts.
+  
+  When a bound stops a run, the trigger hands the host's agent-run dispatcher a **refusal** in place of the run, after the write commits: the same message, plus the chain and which bound stopped it (`'same_agent'` or `'chain_cap'`). `IAgentRunDispatcher` gains a required `refuse(refusal)` member for it. A chain that is present but unreadable starts nothing and is logged; it is never read as no chain.
+  
+  A person's decision ends the chain. When a paused flow resumes on an approval decision, the steps after it, and the approval's own writes for that decision, carry no chain if the decision was admitted in person: a signed-in session at the REST approve or reject route, or an action link redeemed from a notification. A decision admitted by an API key keeps the chain, and so do automatic, timed-out and delegated decisions, and any decision whose door did not say how it was admitted. The admitting door states this on the decision itself, server-set (`ResumeSignal.deciderCredential`); a request body cannot set it. The rule is one function, `decisionEndsAgentChain` in `@objectstack/core`, which the flow engine and the approvals service both ask.
+  
+  ```ts
+  // A host's dispatcher answers both hand-overs.
+  const dispatcher: IAgentRunDispatcher = {
+    async dispatch(message) {
+      // message.chain is the triggering write's chain, when there is one.
+    },
+    async refuse(refusal) {
+      // refusal.bound is 'same_agent' or 'chain_cap'; record it where people can see it.
+    },
+  };
+  ```
+  
+  Nothing an author writes changes: the chain is stamped by the platform and cannot be set by a request.
+- 4b8ffc9: fix(service-automation,metadata-protocol)!: a flow credential belongs to one flow of one package
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: registered flow-credential-of-a-shared-flow-name-saved-again -->
+  
+  **BREAKING** for a flow whose name two or more packages hold. A flow whose name another package uses got no working webhook. A flow credential (the secret of an inbound webhook, or the signing secret of an `http` step) now belongs to one flow of one package. No switch restores the old behaviour.
+  
+  Who has to act: every flow whose name two or more packages hold at the first boot after the upgrade, a disabled package included, when its credential was saved before. So too a flow whose name a package that has since been removed held when the credential was saved. **Save the credential again**, on each package's flow that uses one; for an installed package's flow, save it in its customization package. Save it empty where the flow needs none. While two or more packages hold the name, `os migrate stored-references bind` can also give a refused credential that names no package to one of them, but saving it again is preferred, and is the only way for any other; the command's help says what to check first, and its prompt now names the flow and its audit row says who ran it.
+  
+  How to find them: every boot logs one warning per such flow, starting `[Automation] flow 'NAME' of package`, until its credential is saved again. Uninstalling one of the two packages does not settle it.
+  
+  What you see until then:
+  
+  | Where | Before | After |
+  |:--|:--|:--|
+  | A post to the flow's webhook | Not working: often `401` | `503 SERVICE_UNAVAILABLE`, and a warning in the log |
+  | An `http` step with a signing secret | The request was sent | The request is not sent and the run fails, naming the flow |
+  | Saving or publishing the flow without the credential | Saved | `409 RESOURCE_CONFLICT`, asking to save the credential again |
+  
+  A flow whose name one package holds at that first boot keeps its credential, also when another package takes the name later. If its package was not loaded at that boot, or another package has a draft of a flow of that name, a warning says so: save the credential once to keep it in that case. The same goes for a stored flow that names no package and holds the name alone, but no warning says so: save its credential once too. If a package you have since removed once held the name too, save the credential once to be sure it is the right one. The first boot leaves the record `flow-credential-owners` in `sys_migration`.
+  
+  Unchanged: a flow whose name one package holds, and a webhook secret named by `secretRef`. The upgrade deletes no credential.
+- 11090b8: feat(spec)!: a screen field's `type` takes only the types a screen can render
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #43889 — skills/objectstack-automation/references/examples-flows.md
+  
+  <!-- adr-0087: registered screen-field-type-outside-set-removed, screen-field-type-closed -->
+  
+  **BREAKING** accept-set narrowing on a `screen` node's fields, `flows[].nodes[].config.fields[].type`. The key was an open string, so a display label (`文本`), a typo (`textt`) or an object field type no screen draws (`rating`, `slider`, `multiselect`) saved and published, and each drew a plain text input with nothing said.
+  
+  - **The set.** `text`, `textarea`, `email`, `url`, `phone`, `number`, `currency`, `percent`, `date`, `datetime`, `boolean`, `select`, `lookup`, `file`, `record_link`. `checkbox` and `markdown` stay accepted as second names of `boolean` and `textarea`, and Studio does not offer them. An absent `type` is still a plain text input. `@objectstack/spec/automation` exports the list as `SCREEN_FIELD_TYPES` (also on `/browser-safe`), with `SCREEN_FIELD_TYPE_SYNONYMS` and the type `ScreenFieldType`.
+  - **FROM → TO.** `{ name: 'purpose', type: '文本' }` → `{ name: 'purpose', type: 'text' }`. `{ name: 'score', type: 'rating' }` → `{ name: 'score', type: 'number', min: 1, max: 5 }`. `{ name: 'amount', type: 'Number' }` → `{ name: 'amount', type: 'number' }`.
+  - **The one-line fix.** Write a type from the list, or delete `type`. `os migrate meta --from 19.0` lists the edits for existing sources, and `--write` applies them.
+  - **Refused where.** `os validate`, `os build`, `os lint`, the metadata save door and `registerFlow()` for an authored flow. The message quotes the word, lists the types and names the last release that accepted any word.
+  - **A stored flow keeps running.** The conversion `screen-field-type-outside-set-removed` (protocol 19, retired from the load path) runs when a stored flow or a built artifact is read. A case variant of a member (`Number`) is lowercased and any other word is deleted, so the field draws the input it drew before. Each edit is reported with the word, the field, the screen and the flow. A `Lookup` whose `reference` is absent or blank and a case variant of `record_link` drew a text input, so those are deleted too. A field that lists `options` drew the option picker whatever its `type`, so there a case variant other than `Select`, `File` or a `Lookup` with a `reference` is deleted as well: the picker stays and its options keep submitting their own values. One thing tightens for a case variant: the resume reads the exact word, so the member's value check (a number for `Number`, a string for `Text`) now applies. What a user enters in the console's control passes that check. A `defaultValue` of the wrong kind that nobody touches does not: the screen submits it as declared, so `'5'` on a `Number` or `5` on a `Text` is now refused, as it already is under the lowercase spelling. Declare the default in the type's own kind.
+  - **A client of your own.** A host that draws screens itself and gave a control to a word outside the set (`signature`, say) no longer receives that word: a new flow naming it is refused, and a stored one is served without it. Key the control on the field's `name` instead, and set `type` to the listed type of the value it submits.
+  - **Studio.** The Type column of a screen node's fields is a picker over the list, and the field editor's other columns (options, default, placeholder, bounds, help text, target object) are translated in a Chinese session. A word outside the list, stored earlier or typed in the source view, is shown flagged as not found until a type is picked.
+  - **Editing a stored flow.** A re-save keeps a stored word only at the same place under the same field name. Inserting or deleting a field above it, or renaming the field, gets the refusal that asks for a type.
+  - **`list_actions` over MCP.** A flow input's JSON type is read from the screen field's `type` first, then from the variable it fills, so it follows the edit: over a `text` variable a `rating` field lists as `string` (was `number`), a `multiselect` as `string` (was `array`) and a `Number` with no `options` as `number` (was `string`).
+  - **Unchanged.** The value checks on resume (the numeric types, `file` and the string types), and every other key of a screen field.
+- 502e36c: feat(automation): a flow screen that holds only text stops and waits by default
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  Skills-docs: follow-up #44275
+  
+  A `screen` with no fields that has a `title` or a `description` now stops and waits for the user on a run a person started (from the app, the trigger route, or a `type: 'flow'` action over REST or MCP `run_action`), so a confirmation the author wrote is shown before the flow goes on. Before, it passed through unless the author set `waitForInput: true`, and the data was saved without the confirmation ever being shown.
+  
+  - A run with no person behind it keeps passing through: a record-change, schedule, time-relative or webhook run, a call to a declared `type: 'flow'` endpoint (signed-in or guest), and a run the system principal starts. A `subflow` or `map` child answers as its parent's run does.
+  - Screens with fields are unchanged. A field-less screen with neither a title nor a text still passes through. A screen the caller already answered still does not pause.
+  - The step counter counts such a screen ("Step 2 of 2"), and the screen before it says Next.
+  - MCP `run_action` answers with the run paused and the screen (`fields: []`); `resume_run` with `values: {}` continues it.
+  - A run started through a declared `type: 'flow'` endpoint now carries the webhook's `api` event instead of the trigger route's `manual` (its run log records `trigger.type: 'api'`, and a script step reads `event: 'api'`), so for an API caller, signed-in or a guest, a text-only screen with `waitForInput` unset passes through. A screen set to stop (`waitForInput: true`), unanswered fields, an object form, an approval or a wait still parks the run, and a guest cannot resume it. A request body's `event` does not change the event.
+  - In Studio the setting reads "Stop for the user to confirm" ("停下来等用户确认") and shows what the screen does in its flow: ticked in a flow a person starts, unticked in one a record change, schedule or webhook starts. Turning it back on after turning it off removes the key again rather than writing `true`. The Debug run stops on such a screen as the engine does, reading the flow's own `type` too. New keys `engine.inspector.flowNode.screenStopOwnHelp`, `screenStopUnattendedHelp` and `screenStopEmptyHelp` in the en and zh studio packs widen the published `@object-ui/i18n` `./namespaces/studio` key face.
+  
+  Upgrade note: existing flows now stop on such a screen when a person starts them; endpoint calls keep passing through. To keep one passing through, set `waitForInput: false` on it, or turn "Stop for the user to confirm" off in Studio.
+- 0f8e0ca: feat(service-automation): `today()` in a flow is the organization's day, not the UTC day
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: registered flow-cel-days-in-the-organization-zone -->
+  
+  **Behaviour change for an organization whose effective time zone is not UTC.** The effective zone is the organization's own `localization.timezone`, else the deployment's default. `today()`, `daysFromNow(n)` and `daysAgo(n)` in a flow's CEL used to name the UTC day. They now name the day in that zone, in a start condition, an edge or decision condition and every CEL value envelope. In Asia/Shanghai, a flow that runs at 01:00 no longer takes yesterday for today, and `isoDate(today())` names the same day as `{today}` in a filter of the same flow.
+  
+  - A run with no user (a schedule, a record change made by a system write) reads the organization's day too. A run that names no organization uses the deployment's default zone; under the `single` tenancy posture with exactly one organization, that organization's.
+  - The zone is read when a run starts and again each time it resumes, so a run parked while the setting changed reads the new one.
+  - The preview of which flows a record update would start (`POST /api/v1/automation/_record-starts`) judges the start condition in the caller's zone, as the save does.
+  
+  Unchanged: an effective zone of `UTC`, `now()`, `isoDate(now())`, `isoDatetime(now())`, and a flow variable named `timezone`, which stays an ordinary variable.
+  
+  ## Migration
+  
+  An expression that means the organization's own day needs no change. To keep the UTC day:
+  
+  | From | To |
+  |:---|:---|
+  | `isoDate(today())` | `isoDate(now())` |
+  | `isoDate(daysFromNow(7))` | `isoDate(addDays(now(), 7))` |
+  | `today()` compared as a timestamp | `date(isoDate(now()))` |
+  
+  Check first the flows whose `today()` replaced a `{TODAY()}` macro, which named the UTC day, and those that write the day into a record or send it to another system.
+  
+  A flow that runs daily in the hours where the organization's day is not the UTC day shows the change once, at its first run after the upgrade: ahead of UTC no run names one of the days, and behind UTC two runs name the same day, so check those records by hand. A later change of the organization's time zone has the same one-time effect.
+  
+  A flow's `schedule.timezone` decides when it runs, never which day `today()` names.
+  
+  New and optional: `AutomationContext.timezone`, set by the engine and never read from a request body; `RecordUpdateStartsInput.timezone`; and `AutomationEngine.setTimezoneResolver` with its type `FlowTimezoneResolver`, which the automation plugin wires.
+- c040c39: feat(automation): test a connector as a sync source before a mapping is saved
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill teaches a mapping's `connectorSource`; `content/docs/automation/jobs.mdx` and `connectors.mdx` do and are updated here
+  
+  - **A test read.** `POST /api/v1/automation/_source-trial` (SDK: `client.automation.trialConnectorSource`) reads the first page of a declared `rest` or `openapi` connector and tries its second. It answers the lists the answer holds, the fields with their types and what stops a sync from copying one, at most 20 sample records, candidates for the key and the change time, and whether every page can be read, with the `paging` block to save. With `watermark` it tests the "changed since" parameter instead. It sends reads only, at most two calls, and writes nothing but one log line. It needs a person's own session with `manage_metadata` and `setup.write`.
+  - **The connector list says more.** `GET /api/v1/automation/connectors` carries `provider` on a declared instance that is ready, and an `openapi` connector's `GET` and `HEAD` operations carry `effect: 'read'`. A flow run that calls such an operation therefore reports that the step changed nothing, where it said before that it could not count the effect.
+- ffb6be5: feat(automation): start one pull job now, outside its schedule
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill teaches when a pull runs; `content/docs/automation/jobs.mdx` carries the door and is updated here
+  
+  A new pull job showed no data until its next scheduled run, and none at all on a deployment that runs no packaged scheduled work, which is the default. `POST /api/v1/automation/_sync-run` (`client.automation.runPullJob`) starts one job, named by its package and name. ADR-0153 D7.
+  
+  - It answers `202` with the `sys_sync_run` id once every check before the first read of the source has passed; the read goes on in the background.
+  - It needs `setup.write`, from a signed-in person. An agent, an OAuth token and an API key are refused. The organization is judged first: the job must run in the caller's current one, else `403`.
+  - The deployment's schedule switch does not govern a run started by hand; to stop a sync, disable its job. Where the switch is off the answer says so (`scheduled: false`), and `GET /api/v1/automation/_status` says it in the new `scheduledWork: { enabled, reason?, hostDisabled? }`.
+  - Where a host turned scheduled work off for the kernel (`ScheduledWorkPolicy.hostDisabledReason`), nothing starts by hand either: `409 RESOURCE_CONFLICT` with the host's reason, `details.reason` `sync_off_by_host`.
+  - A mapping that is already being pulled or purged is refused `409 RESOURCE_CONFLICT`, with `details.reason` and the run in the way as `details.runId`. A job that is switched off is refused `409`, one that runs code `400`.
+  - The run's `sys_sync_run` row keeps who asked in `requested_by`, and `trigger: 'manual'`. No `sys_job_run` row is written, and the job's `retryPolicy` and `timeoutMs` do not apply.
+  
+  `POST /api/v1/automation/_sync-purge` answers its refusals the same way now. Its `409` carries two new fields: `details.reason`, and on `DELETE_RESTRICTED` `details.references`, the records that hold the rows, which reached no client before.
+  
+  `IAutomationService` gains two optional methods, `startConnectorSourcePull` and `getScheduledWorkState`. An automation service without the first answers this door `501`.
+- c8334ee: feat(service-automation): a flow's notify step can send a notification once per key
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `notify` node takes an optional `dedupKey`, a text rendered on each run, such as `low-stock-{{ record.id }}`. The step sends one notification per key. A later run whose key renders the same text sends nothing on any channel, and neither does a run that overlaps the first. The skipped step succeeds, and its warning in the run history says it was skipped as a duplicate key. Without a `dedupKey` every run sends, as before.
+  
+  A key counts within its step, its flow and the notification's organization, whoever the recipients are, for as long as the notification that used it is kept (90 days by default). A key that renders no text fails the step. A blank one, or one with a single-brace `{token}`, is refused when the flow is saved.
+  
+  In Studio, the notify step has the field as "Send once per".
+- 6c463cc: feat(service-automation): `today()` in a screen field's `visibleWhen` is the organization's day, in the browser and at the submit
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (already-registered flow-cel-days-in-the-organization-zone) this change extends that unreleased entry to a screen field's visibleWhen -->
+  
+  **Behaviour change for an organization whose effective time zone is not UTC.** The effective zone is the organization's own `localization.timezone`, else the deployment's default. In a flow screen field's `visibleWhen`, `today()`, `daysFromNow(n)` and `daysAgo(n)` still named the UTC day. They now name the day in that zone, as the rest of the flow does. In Asia/Shanghai, a field shown "from today" no longer appears eight hours late.
+  
+  The paused screen carries the zone as `screen.timezone`, the console shows and hides the fields in it, and the submit is judged in it. So the two read one calendar, a change of the setting while the run is parked included.
+  
+  Unchanged: an effective zone of `UTC`, a zone that cannot be read (UTC, and the log says so), and a run already parked when the server is upgraded: its screen carries no zone, so both sides keep the UTC day for it.
+  
+  **A client that draws flow screens itself** (not the console of the same release) should evaluate `visibleWhen` in `screen.timezone`: pass it as the last argument of `evalFieldPredicate`. One that does not keeps showing the fields of the UTC day. In the hours where the organization's day is another one, its submit can be refused with `INVALID_SCREEN_INPUT` naming a required field it did not show; nothing is applied and the run stays parked. The same holds for a console tab left open across the upgrade, until it is reloaded. A new client on an older server gets no zone and reads the UTC day, as that server does.
+  
+  ## Migration
+  
+  An expression that means the organization's own day needs no change. To keep the UTC day, compare `date(isoDate(now()))` in place of `today()`.
+  
+  New and optional: `ScreenSpec.timezone`, and a seventh argument, `timezone`, on `evalFieldPredicate`; without it the function names the UTC day, as before.
+- f530f22: feat(automation): a sync mapping can read the last stretch again, so a record that shows up late is not missed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An incremental sync reads on from the position the last run stored. A record that is stamped before that position and becomes visible only later was missed by every later run, and nothing said so: a long transaction that commits late, a sequence number handed out early, a source clock behind the server's.
+  
+  `watermark` now takes one of two optional keys, on a `connectorSource` and on a `datasourceSource`:
+  
+  - `rereadSeconds`, for a date or date-time position: `rereadSeconds: 600` starts each run ten minutes below the stored position (whole days on a date, rounded up).
+  - `rereadAmount`, for a position that is a number: `rereadAmount: 500` starts each run 500 of that number's own units below it.
+  
+  The stored position never moves back, and a record read again updates its one copy through `upsertKey`. A run that wrote only rows below the position it resumed from stores none. `sys_sync_run.watermark_from` says where the read began. Each run then reads and writes every record of the stretch again and runs the target's automations for it, so set it no longer than the delay you expect. A full pull remains the repair for anything older.
+  
+  A stretch no pull could honour is refused, by the build, at a save and by the pull (`reread_unhonourable`): both keys together, either beside `full: true`, the key of the other kind of position, or either on a position that is kept as text. A mapping that states neither key behaves as before.
+- 5810116: feat(automation): a `create_record` step creates one record per item of a list
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #45288 — skills/objectstack-automation/SKILL.md
+  
+  A `create_record` node takes an optional `collection`, a CEL value envelope or an inline array, and creates one record per item in one step. `fields` is computed once per item, with the item bound to `iteratorVariable` (`item` when absent) and its position to an optional `indexVariable`. A list holds at most 10,000 items. A node without `collection` is unchanged.
+  
+  - **Every record passes what a record created alone passes**: permissions, field security, hooks, validation, reference checks and audit. On the default datasource, where that is a database with savepoints (SQLite, PostgreSQL, MySQL, a local Turso file), they are written in groups, which took about a third of the time of a `loop` around a `create_record` when measured with 1,000 records. Elsewhere they are written one by one.
+  - **`outputVariable` holds the result**: `{ total, created, refused, ids, refusals }`. `refusals` lists the first 200 refused records as `{ index, message, code? }`, with `refusalsTruncated: true` when there were more. The node id carries the three counts.
+  - **A refused record does not fail the step**, also when all are refused; the run's log then carries a warning. A run that may not create the object at all, a value that cannot be computed, and a fault do fail it. The records created before a fault stay, and a `fault` path can read `outputVariable`, except after a `timeoutMs` on the step, which does not stop the writing.
+  - **A group that is refused is undone and written one by one**, so both kinds of hook can run twice for a record of that group.
+  - A dry run reports one write with the first 200 rows and makes none.
+  - **`@objectstack/spec`**: `CreateRecordConfigSchema` declares `collection`, `iteratorVariable` and `indexVariable`, and refuses either name without a list, at save too (published as `dependentRequired`). `IDataEngine` declares the optional `insertMany`, with its outcome type `InsertManyOutcome`. `FlowDryRunWriteStep` gains `rows` and `rowsTruncated`.
+  - **`@objectstack/objectql`** exports `canRunInSavepoint(engine)`: would `runInSavepoint` run a write in a savepoint now.
+  - **`@objectstack/metadata-protocol`** exports `StoredRows`.
+  - **`@objectstack/lint`**: the item and index names are known inside that node's `fields` and refused elsewhere. The new rule `flow-template-list-create-record` (error) refuses a `{{ node.id }}` or `{{ node.record.x }}` hole that reads the single record of a node that creates a list; it is exported as `FLOW_TEMPLATE_LIST_CREATE_RECORD`.
+  - **Studio**: the node's form has the three keys, the variable picker offers the item names in that node and the parts of the result after it, and the Debug run answers a list result.
+- 6d64f5b: fix(automation): a connector pull whose next-page marker is nowhere in the answer no longer marks unread records deleted
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic — no key and no accepted value changes, but an unchanged mapping whose source sends nothing at `paging.nextPath` on its first page now ends `degraded`, judges no deletion and stores no read position.
+  
+  A mapping that pulls from a web service says where the next page is found in `connectorSource.paging.nextPath`. When that path was misspelt, a full pull read the first page only, reported `completed`, and marked every record after that page deleted.
+  
+  Now, when the first page has records and the response holds nothing at all at `nextPath`, the rows it read are still written, but the run ends `degraded`, with a warning in the server log that names the path. It marks no row deleted for being absent (`sys_sync_run.deletes` reads `unjudged, next page marker not found`), and a pull with a `watermark` stores no read position, so the first pull after the path is corrected reads the records that were missed. A marker that is there and `null`, `false` or empty text ends the read as before, and so does a marker found on an earlier page and left out of the last one.
+  
+  A source that leaves the marker out whenever everything fits on one page gives the same answer as a misspelt path, so its full pulls also end `degraded` and mark no deletions until it has a second page. A pull that starts from a stored read position is not judged this way.
+  
+  A pull of a mapping that declares no `paging` still ends `completed` and marks no deletions, and now logs a warning when it read records, because the source may have more. Declare how the source pages, or `paging: { style: 'none' }` when one answer is the whole set.
+- 4c00cd9: feat(automation)!: a flow can go on after a failed step
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered flow-error-strategy-continue-removed, flow-error-strategy-continue-retired -->
+  
+  `errorHandling: { strategy: 'continue_on_error' }` records a failed node and goes on down its ordinary out-edges, instead of ending the run.
+  
+  **BREAKING** accept-set narrowing: `flow.errorHandling.strategy: 'continue'` is refused in new metadata. It was accepted and never read, so such a flow stopped at the failed node.
+  
+  - **FROM → TO.** `strategy: 'continue'` → `strategy: 'continue_on_error'` for a flow that should go on, or `strategy: 'fail'` for one that should stop, which is what it did.
+  - **The one-line fix.** Write one of the two. `os migrate meta --from 19.0` lists the affected flows, and `--write` writes `'fail'`, so nothing a flow does changes.
+  - **A stored flow keeps running, and keeps stopping.** The conversion `flow-error-strategy-continue-removed` (protocol 19, retired from the load path) reads the old word as `'fail'`, and its notice names the flow. The flow's settings in Studio say that the setting never took effect and ask for a choice. Saving another change to the flow does not switch it over and does not answer for its owner: the old word stays stored until someone chooses. `os migrate meta --stored --apply` writes `'fail'` and names each flow in its report. A package duplicate, or a package installed as an unmanaged copy, takes such a flow with `'fail'`, so Studio does not ask on the copy.
+  - **Before you choose to go on**, read the nodes that follow a possible failure. They have never run in that case, and they may write records or send messages.
+  - **Loops, branches and batches.** The other items of a `loop` or a `map` go on. In a `loop` or `parallel` body the failed item's remaining nodes run too. A failed `map` item's result is `{ $status: 'failed', $itemRunId }`, and the node's `count` leaves it out. A failure in the `try` region of a `try_catch` still goes to its `catch`.
+  - **What later nodes read.** `$error` and `{{ <nodeId>.error }}`, as on a `fault` path. The variable the failed node should have set is unset, also one with a declared `defaultValue`, so in a loop it never holds the previous item's record and no decision takes a default for an answer. A node whose formula or text needs that value fails too, so nothing is sent with a blank. The flow's own `successMessage` or `errorMessage`, and the message of an `end` that refuses, is left out when it names such a value.
+  - **What still ends the run.** A `decision` or an edge condition that cannot be evaluated; an approval, a screen, a wait or another pausing node that could not open; a failed node of any type with a `label` on an out-edge, since it picks the way; a guard refusal; an `end` that refuses; a node type no installed plugin provides; and a failure inside an open transaction. A `fault` edge is followed first in every case where it was before.
+  - **The run's status.** It is `completed`, and `summary.failed` counts the failed nodes. Studio's run list and the Flow Runs page now show "Completed, failed steps: 2" in amber. That applies to every completed run with failed nodes, those a `fault` edge or a `try_catch` handled included.
+  - **Unchanged.** `'fail'` (the default) and `'retry'`.
+- c33f31f: fix(automation)!: a run whose called run or batch item ended with no result is given none
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: updated here
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key is added, removed or re-shaped, every flow still parses and no stored row is converted; what moves at run time is which values of a resume request a waiting run takes, and that the output variable of a `subflow` step whose called run gave no result goes back to its declared default; which default a flow wants is the author's choice, made by hand -->
+  
+  **BREAKING** a run that waits for a called flow or a batch item that ended with no result is given none.
+  
+  - **A batch item.** A `map` step whose item run was cancelled goes on with the run's own values. The `variables`, `output` and `branchLabel` of the resume that moves it on (`inputs`, `output` and `branchLabel` of `POST /automation/:name/runs/:runId/resume`) are not taken. The item's slot holds the cancelled marker, as before.
+  - **A called flow.** A run paused at a `subflow` step whose called run ended with no result goes on along the way the flow has for no result. The same three are not taken. The step's output variable goes back to the `defaultValue` the flow declares for it, whatever it held: the result of an earlier call, also of the same step in a cycle, or a value an earlier step set. With no `defaultValue` it has no value.
+  - **How a flow tests for it.** For a called flow: declare a `defaultValue` for the output variable that no real result equals, and compare with it (for a flow whose output `decision` is `approved` or `rejected`: the output variable `signoff` with the default `{ decision: 'none' }`, tested as `signoff.decision == 'none'`). For a batch: `results[i]['$status'] == 'cancelled'`, where `results` is the step's `outputVariable`; its `count` leaves the item out.
+  - **After a recall.** A recall that goes on down the step's `reject` branch leaves a result, as any rejection does. A recall that cancels the run instead (from the revise window, or at a step with no `reject` branch) leaves no result: the `subflow` runs waiting on it end as cancelled with it, and a batch goes on to its next item with the cancelled marker in the slot. The person who recalled has nothing more to send. If a run that waits is still paused, whoever resumes it moves it on for no result, and the answer is the run's own: it does not list the values that were not taken.
+  - **What is still checked.** Before a called flow's caller goes on, an undeclared form key, a missing required form field, a branch the step does not have or a reserved name in the resume is refused, and the run stays paused.
+  
+  Migration, for callers: a resume that moves such a run on needs no values of its own, except the required fields of a form the call first paused at; what it sends is not taken.
+  
+  Migration, for flow authors: declare a `defaultValue` for the output variable of every `subflow` step whose result a later condition reads. A value an earlier step assigns as a fallback is not enough. With no `defaultValue`, a condition that reads the variable ends the run as failed. For a batch, read the cancelled marker in its results.
+- 33bc81f: fix(service-automation,trigger-record-change)!: at the record-change chain limit, the write is refused, not only the run
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: none — no skill teaches the record-change chain limit; the flows docs page does, and it is updated here
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key is added, removed or re-shaped, every flow still parses and no stored row is converted; what moves is that a write which would start a record-change run past the chain limit is refused at run time, and which start condition ends the chain is the author's choice, made by hand -->
+  
+  **BREAKING** inside a chain of record-change runs that is at its limit, a write that would start one more run is refused before anything is stored.
+  
+  - **What is refused.** A create, an update or a delete made by the last run the limit allows, or by a script or a hook inside it, when a record-change flow is armed on that object for that event, before-save and after-save alike. Also a write whose roll-up updates a parent that such a flow starts on. That is decided by object: every write of such a child counts, also one that changes no summed field, and so does a restore from the recycle bin, which may bring such records back. A record is never saved without the flow that should have run for it.
+  - **The start condition is not considered.** A flow whose condition would have been false counts too, because the record can still change before it is stored.
+  - **What the author sees.** The step that made the write fails with the limit's text, so the `failed` run is in the history of the flow that wrote. The text names the flow that did not start, its object and the newest flows of the chain. The flow that did not start has no run. The server log has a `warn` line for the refused write and an `error` line for the failed run.
+  - **What stands.** A row the platform writes itself (a run's history, an audit row, a delivery's status) is always stored, and so is the roll-up it causes. Only the run it would start is refused, and recorded as before.
+  - **Who moves, and the fix.** Only a chain of 16 runs or more within the hour. Give one of the flows the error names a start condition that is false once its work is done, or raise the limit with `maxRecordChangeChainDepth`.
+  - **For a custom trigger.** The `record_change` binding a trigger is started with carries `refuseWrite`, a function to ask ahead of a write. A returned text means the write must be refused with it. A trigger that does not ask lets the write stand, and the engine refuses the run alone.
+- 135bf33: fix(service-automation)!: a chain of record-change flows is limited to 16 runs
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: none — no skill teaches how many record-change runs may follow from one write; the flows docs page does, and it is updated here
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key is added, removed or re-shaped, every flow still parses and no stored row is converted; what moves is that a record-change run past the chain limit is refused at run time, and which start condition ends the chain is the author's choice, made by hand -->
+  
+  **BREAKING** a record-change run past the limit is refused; it ran before. No value turns the limit off.
+  
+  - **What is refused.** When a record-change flow writes a record that starts another record-change flow, the two runs belong to one chain. A chain can hold 16 runs. The next one is refused before its start condition is evaluated. The records already written stay, and the write that would start it is refused before anything is stored.
+  - **What the author sees.** A `failed` run in the history of the flow that made the write, whose error names the newest flows of the chain. The server log has a `warn` line for the refused write and an `error` line for the failed run.
+  - **What is not limited.** How many records one run writes: the limit counts the length of a chain, not its breadth. A write a person or an integration makes starts a new chain, a `subflow` or `map` child adds nothing to it, and once the newest run in the chain started an hour ago or more, the next run starts a new one.
+  - **Who moves, and the fix.** A flow that relied on more than 16 runs following one another within the hour: give one of the flows the error names a start condition that is false once its work is done. If the longer chain is intended, the host raises the limit with `maxRecordChangeChainDepth`, a new option of `AutomationServicePlugin` and `AutomationEngineOptions`: a whole number of at least 1. Any other value fails at construction.
+  - **New export:** `DEFAULT_MAX_RECORD_CHANGE_CHAIN_DEPTH`.
+- df50f34: fix(automation)!: a record-change run keeps the guest origin of the write that fired it
+  
+  Clause-②: yes (narrowing) — widened: the `'guest'` value of `RunIdentityContext.principalKind`, the optional `RunRecord.triggerOrigin` and `ExecutionLogEntry.trigger.metadata` members, and the read-only `sys_automation_run.trigger_origin` column; the guest value of the run-caller mark (`RunCallerGuest`, `RunCaller`, `runCallerGuest`, `isRunCallerGuest`, `@objectstack/core`)
+  Metadata-protocol: semantic
+  Skills-docs: follow-up owed — skills/objectstack-automation/SKILL.md (its `runAs` section: a `runAs: 'system'` record-change flow a guest's write fires stays inside that guest's organization before and after a human decision, and starts no `runAs: 'system'` child after one either); this change edits no `skills/**`
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key of any metadata schema is added, removed or re-shaped and no stored row is converted: the new members live on the server-set run context, the run record and the run log, and what moves is the organization boundary a runAs system record-change run fired by a guest's write is judged at, before and after a human decision; each fix is an author's choice made by hand -->
+  
+  **BREAKING** for an app whose record-change flow declared `runAs: 'system'` is fired by a guest's write (a public form submission, or a write through an anonymous door) and reads or writes records outside that guest's organization. No switch restores the old behaviour.
+  
+  - **The rule.** A record-change run started by a guest's write keeps the guest origin of that write, with the guest's organization facts, and keeps it through a pause and the resume after it. The run's own elevated steps are judged at the same organization boundary an elevated hook is judged at for that same write, before and after a human decision: after an approval or screen decision the decider is the run's attribution user and never widens that boundary. A run that a write of the run's elevated (`runAs: 'system'`) segments starts keeps the same guest origin and boundary; a segment that runs as its decider (`runAs: 'user'`) writes as the decider. On a walled tenancy posture a read returns only the guest's organization's records (none, for a guest with no organization), and a write naming another organization is refused with `PERMISSION_DENIED` (403). Elevation still lifts the guest's other business rules for those steps. The rule binds runs started on this version: a run already in flight at upgrade keeps the judgment it started with (operators may drain or cancel long-paused runs before upgrading).
+  - **Sub-flow and map steps.** Such a run is a guest-origin run at a `subflow` or `map` step: it starts no child declared `runAs: 'system'`, and the system mark never admits it, as before; it starts none after a human decision either, whoever decided.
+  - **The run shows its origin.** Run history carries `trigger.metadata.origin: 'guest'`, and the stored run row carries the new read-only `sys_automation_run.trigger_origin` column (`'guest'`, otherwise empty).
+  - **Reading the run-caller mark.** `runCallerOf` (`@objectstack/core`) can now answer the guest value, and a mark it cannot read answers as the guest with no organization facts.
+  - **Unchanged.** A member's write and a system write start their runs exactly as before.
+  - **Who moves, and the fix.** A guest-fired `runAs: 'system'` record-change flow that reads or writes another organization's records, before or after an approval or screen decision (including a record-change flow a write of its decided elevated segment fires): keep that work inside the guest's organization, or start it from a schedule. One that starts a sub-flow declared `runAs: 'system'` after an approval or screen decision: declare that sub-flow `runAs: 'user'`, so it runs as the decider.
+
+### Patch Changes
+
+- 3342d36: feat(service-automation): a starting server leaves the pulls and purges other servers run, and a pull holds at most 10,000 records in memory
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches a pull's run record; `content/docs/automation/jobs.mdx` does and is updated here
+  
+  - **Several servers on one database.** A server that starts closes the pulls and purges a stopped server left `running` in `sys_sync_run`. It now leaves those another server is still running, so no pull starts beside a purge that still removes rows. It tells them by the cluster lock each run holds, so this needs a cluster driver other than `memory`; with none, every such row is closed at start, as before. A server that restarts closes its own stopped ones within a minute.
+  - **Memory.** A full pull of a `rest` connector holds its pages until every mapped field has been seen. It now holds at most 10,000 records. Past them it logs one warning and reads on without keeping any, and if a later record carries the field it reads the source a second time from its start. A source that leaves out empty fields should send `null`.
+  - **Audit.** A `sys_sync_run` row is run telemetry like `sys_job_run`, and is itself the record of the run, so it does not go to `sys_audit_log` or `sys_activity`. Entries already written stay until their retention ends.
+  - **Refusal reason.** A mapping that writes in a mode its source cannot be pulled in is refused with the reason `write_mode_unhonourable` instead of `upsert_key_empty`, which now only means that the `upsertKey` is missing. The code and status are the same.
+  - **Plugin-driver conformance kit.** Nine `window` cases check the reads a pull makes from a plugin driver (`lo <= field < hi`, for an instant, a day and an integer). A driver that sends `>` for `>=` fails them. One that applies neither bound passes, with a message that a pull from it is refused past the row cap.
+  - **A table with no change-time column.** The description of `datasourceSource.watermark.field` and the docs say that with `full: true` an integer or date column that never changes works, the source's own integer key included. This worked already.
+  - **`setup.write`.** Its description names the purge, which it allows, in the capability list and in the UI language packs.
+  - **Text.** The reason of a `degraded` run says that a full pull of a `connectorSource` clears earlier refused rows only when the source declares `paging`.
+- c584bcc: fix(service-automation): a pull stamps which package's mapping wrote a row, so two packages' mappings of one name no longer mark each other's rows deleted
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the `_sync_` columns; `content/docs/automation/jobs.mdx` carries the rule and is updated here
+  
+  Every `managedBy: 'synced'` object has a sixth provenance column, `_sync_source_package`: the id of the package that holds the mapping in `_sync_source`, or `_env` for a mapping the environment holds. `_sync_source` keeps the mapping's name, as before. Two packages may each have a mapping of one name on one object, and every full pull of one marked the other's rows deleted. ADR-0153 D4, ADR-0150 D8.
+  
+  - **An existing table the platform provisions gets the column** by the schema sync that adds any new field. It is hidden and read-only, and only a pull writes it. A filter for one mapping's rows compares both columns where two packages hold the name.
+  - **Rows pulled before** have the column empty until a pull reads them again. Until then such a row belongs to the mapping whose holder ran the pull in its `_sync_run_id`, by that pull's `sys_sync_run` row. A pull that marks one fills the column.
+  - **Run records are kept 30 days.** After that, an old row the source has not sent again belongs to no mapping, and no pull marks it deleted. This reaches an incremental mapping most, also where one package holds the name: it stamps only the rows its source sends again, and an incremental pull stamps a row before it marks it, so the case shows when that mapping later runs in full. A full pull within 30 days of the upgrade fills the column on every row it reads.
+  - **`SyncRunLedger`** (`@objectstack/service-automation`) has a new optional method, `ownRuns`, which `ObjectStoreSyncRunLedger` has. Under a ledger without it, a row with no package belongs to no mapping until a pull reads it again.
+- 66e3236: feat(spec): `ISecurityService` declares `canWriteObject?`, and a flow dry run that cannot read the named user's grants says so
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **`ISecurityService.canWriteObject?(object, operation, context?, data?)`** (optional member, `@objectstack/spec/contracts`) is the write twin of `canReadObject?`: whether a caller may create or update records of an object at all. `@objectstack/plugin-security` already served it; the contract now says what `true`, `false` and an absent member mean. `true` means the checks the contract names did not refuse, never that the write will succeed. Its two callers, the flow dry run and the comment-thread resolution door, now read the contract's type. What each does when the member is absent is unchanged, and so is who may do what.
+  - **`IAutomationService.dryRun`** answers one message when it needs the named user's grants and they could not be read: "The named user's grants could not be read, so the dry run did not start." Before, a dry run given a `tenantId` said the user is not a member of the organization, and one of a flow naming `requiredPermissions` said the user is missing a capability, neither of which had been checked. The status (`'refused'`) and the code (`PERMISSION_DENIED`) are unchanged.
+  - **`@objectstack/plugin-audit`, `@objectstack/plugin-security`**: the comment-thread resolution door's gate type is now `ISecurityService['canWriteObject']`, the member plugin-security serves. Nothing callable changes.
+  
+  Nothing to migrate.
+- e616fe4: fix(service-automation): terminal runs of one flow that finish together run one run-history overflow prune, not one each
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When many runs of one flow finish at once (a bulk import firing a record-triggered flow per row, a map step's item runs), each terminal write used to read the same overflow and delete the same rows again: 202 writes ran 6888 deletes, 6785 of which found nothing to delete. A write that finishes while a prune of its flow runs now asks that prune for another pass, which reads again and so counts the newest rows. The per-flow history cap and the per-write delete bound are unchanged.
+- 00c70a4: fix(automation): a run the engine is resuming reports `running`, so the approvals reconciler does not read it as stopped
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  While a process resumes a parked run, `getRun` in that process (the default read and the strict read) now answers `running` for it, from the moment the resume takes the run's pause until the run parks again or ends. Before, such a run read as `paused` with no pause left, or as no row, because the resume deletes the pause row and nothing else is written until the next pause or the end. The approvals reconciler already reads `running` as "cannot tell" at any age, so two of its judgements that both fall inside one resume no longer place the approval as stopped. `running` was already a value of the run's published status type; no flow run reported it until now. The `running` entry carries the flow, start time, trigger and the steps logged up to the pause, and no variables.
+  
+  The mark is held in the process doing the resume and is never stored: another process reading the same run during that resume still sees what the stored rows say, and a process that dies mid-resume leaves no `running` behind.
+- a442d47: refactor(automation): the flow catalogue lives in one module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. The flows an engine holds and what each registration records beside them (the shadowing receipts, the refused registrations, where each armed body came from and what an at-rest arming loaded it past, the authoring-status disable, the version history, each body's content identity and the reader a pinned body is recovered through) now live in one flow catalogue module each engine builds, together with the registration doors that write them and the registration-time checks. Each engine still keeps its own flows and records. Every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- 62e3972: refactor(automation): the flow slots live in one module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. The `(package, name)` slot table and the records kept beside it (the shared-slot trigger declines already said, where each moved key went, the loader's readers and the defaults they answered, the flow and connector name resolvers and the boot's holder seal) now live in one flow slot module each engine builds, together with the slot, holder and name-resolution members that read them. The engine no longer builds a per-engine host for them, so `engine.ts` only wires its modules together. Each engine still keeps its own slots. Every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- 0507d7d: fix(automation): a restored run reads as parked on every replica, not as failed on the one that ran its failed resume
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `getRun` answered a `failed` entry in its own process's run log without asking the store. When an operator put a stranded run back (`restoreConsumedSuspension`) on another replica, the process that had run the failed resume kept reading the run as `failed`, on the default read and the strict read, for as long as it stayed parked; where that resume was a fan-out, with the steps a late branch logged after the end. Every reader in that process saw a live, resumable run as ended: the approvals dead-run and revise-window sweeps, the approval step's ended-run reading and the Runs surface.
+  
+  A `failed` entry in the process's own log is now checked against the store: a live pause answers (the run was put back after it ended), then a stored end other than the entry's and not before it (another process restored the run and finished or cancelled it), then the mark of a process resuming it when the marks are shared; otherwise the entry answers as before, late steps included. So `restoreConsumedSuspension` on that process now refuses a run another process restored and then cancelled with `RUN_CANCELLED`, as a process with no entry for the run already did, where it answered `NO_CONSUMED_SUSPENSION`. A store that cannot be read answers the entry on the default read, logged at `warn`, and throws on the strict read. Completed and cancelled entries still answer with no store read. The cost is one or two keyed store reads per `getRun` of a failed run held in the process's log.
+  
+  A process that holds no entry for the run at all (after a restart) still reads a restored run from its stored `failed` row, as before this change.
+- 85e8fbf: refactor(automation): a flow run's checksum drops provenance stamps with the metadata write door's own function
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `@objectstack/metadata-protocol` now exports `stripDerivedProvenance`, the function its write door uses to drop the server-derived `_packageId`, `_packageVersion` and `_provenance` keys before it stores a metadata body. `@objectstack/service-automation` calls it when it computes the content checksum a flow run records, instead of keeping its own copy of the key list. The two can no longer drift apart. No behaviour changes: every flow keeps the checksum it had.
+- 95aea0d: docs(spec,automation): the restore outcome, the resume refusals and the screen of a calling run say what holds
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Text only: no type, no export and no behaviour changes.
+  
+  - `ApprovalRestoreOutcome` (`@objectstack/spec/contracts`): where approvals overlap on one record, the one that ends last carries `restore` for the fields of all of them, also when it has nothing of its own to put back.
+  - `AutomationResult.code`: `RESUME_IN_PROGRESS` names its three cases and what the caller does in each; `RESUME_CHILD_PENDING` and `STORE_UNAVAILABLE` are told apart from them.
+  - `ResumeSignal`: `output`, `variables` and `branchLabel` are not taken where the run waits for a called run or a `map` item that ended without a result.
+  - `IAutomationService.getSuspendedScreen`: a run that waits for a run it called answers the screen that run is paused at, and `null` while that run waits on anything else.
+  - The `STORE_UNAVAILABLE` message of a resume whose claim did not answer says that a retry can answer `RESUME_IN_PROGRESS` where the result of a called run was not taken.
+  - The refusal of a resubmit whose run has no flow to resume on says that a recall ends the request.
+- 0bd4be1: fix(service-automation): a load of the flow credential index no longer asks the store about every stored flow at once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When the flow credential index loads, each flow whose credential names a package and that no package holds in the registry needs one "which packages store this flow" read. Those reads used to go out all at once, one per flow. They now go out at most four at a time. Each flow still gets one read per load, gets the same answer, and is still refused (never passed over) when its read fails.
+- 2e612cb: fix(approvals): a request whose run is waiting shows every step of its route from the flow body that run is on
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An approval run keeps the flow body it started on when a changed flow is published while it waits. A request of that run now shows its whole route (`flow_route` and `flow_steps`) from that body. Before, the steps the run had already reached carried the run's own names, while the steps still ahead carried the names, the order and the end of the newly published flow.
+  
+  - **The order of names is unchanged.** A label in the reader's language pack still comes first, then the label a request of the run stored, then the flow's own.
+  - **When the body cannot be read** the steps are drawn from the published flow, as before, and the request still opens. A run that has finished is drawn as before too, and whether an approval has "ended" is decided as before.
+  - **The read behind it.** The exported `AutomationEngine` gains `suspendedRunFlow(runId)`, the widening half of this change: the flow body a waiting run resumes on, or `undefined` when no run waits under that id or it can never resume. It changes nothing, and it throws when the run store or the metadata history cannot be read. For the steps and the route, only the single-request read asks it; lists do not.
+- ee0a46b: docs(automation): comments name the module that now owns each member the engine split moved
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Comments and TSDoc in `service-automation`, the `cli` flow generator and `verify` still named `AutomationEngine` members that the engine state split moved off the class. Each now names the module that holds the member: `ExtensionsModule` (trigger binding and arming), `RunModule` (retry), `FlowCatalogModule` (registration checks), `EnablementModule` (the enablement gate and subflow re-judging) and `FlowSlotsModule` (slot readers). Documentation only; no behaviour changes.
+- 292986b: refactor(automation): the suspension module hosts four modules, each owning its state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. The suspension module held four concerns in one file. Each now lives in its own module, which owns the state it reads: the parked runs with their durable store and rekeying, the resume authority gate with the advance claim, the consumed-suspension journal with its restore, and the bubble that carries a nested run's ending to the runs above it. The suspension module builds the four and keeps the continuation of a parked run. Every public `AutomationEngine` member keeps its signature and answers as before. The published declarations change only in internal types.
+- 08c65a1: refactor(automation): retire the engine's last two slot stubs
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. The engine no longer keeps private forwarders for the packaged-flow default reader and the unpackaged `defaultActive` refusal; the modules that use them reach the flow slot module directly. Behaviour, public members and the published declaration's public surface are unchanged.
+- cfcd65e: fix(service-automation): a run one process is resuming reads as running in every process of a multi-node deployment
+  
+  Clause-②: no
+  Metadata-protocol: none — no key, value, status or metadata type changes.
+  
+  While a process resumes a parked run, `getRun` in that process has reported it `running`. Another process of the same deployment read only the stored rows, which hold no pause and no newer row during the resume, so it read the run as gone; the approvals reconciler could then end a document's hold between two approval steps early. Where the cluster driver's state is shared by every process (any driver but `memory`), the resuming process now also keeps a mark for the run in the cluster key-value store, with a 30-second time-to-live renewed every ten seconds, and withdraws it when the run parks again or ends. `getRun` in another process answers `running` while the mark is live, unless the run's terminal row is already stored. A process that dies mid-resume stops renewing, and its mark lapses on its own; nothing is written to the run row. With the `memory` driver or no cluster service, nothing changes.
+- 20a7a30: feat(service-automation): export the vendor app-credential token exchange from the package entry
+  
+  Clause-②: yes (widening) — the package entry of @objectstack/service-automation now exports requestAppCredentialToken, APP_CREDENTIAL_EXCHANGES and the types AppCredentialExchange, AppCredentialToken, AppCredentialTokenRequest; nothing is removed or renamed
+  Metadata-protocol: none
+  
+  `@objectstack/service-automation` now exports `requestAppCredentialToken` and `APP_CREDENTIAL_EXCHANGES` (with the `AppCredentialExchange`, `AppCredentialToken` and `AppCredentialTokenRequest` types) from its package entry. They are the same functions the connector runtime already uses for the Feishu, DingTalk and WeCom app-credential exchange (ADR-0143 D2.2); a host that keeps its own token cache can now call the exchange directly instead of reimplementing it. Nothing changes in how they behave.
+- 331a258: fix(service-automation): a package's flow keeps running when an unrelated package stores its own flow of the same name
+  
+  Clause-②: yes (widening) — a package's own stored flow beside another package's shipped flow of the name is armed where nothing was, and @objectstack/metadata-protocol adds the export isOwnPackageItem
+  Metadata-protocol: none
+  
+  Package `crm` ships a flow `X`. Package `hr`, which ships no flow `X` and has no claim on `crm`, stores its own flow `X`. Under ruling A on #34402 that row is `hr`'s own item: the reads serve it at `hr`'s address and the registry holds it in `hr`'s own slot, so two packages hold `X`.
+  
+  FROM → TO, at the boot pull, at `kernel:ready` and after a `metadata:reloaded` re-sync, whichever package registers first:
+  
+  - Armed: neither flow (the bare name is refused for a caller with no package, so the one-owner precedence armed nothing, and `crm`'s shipped flow stopped running on its trigger) → each flow in its own `(package, name)` slot; a record change runs both, each its own body.
+  - The bare name `X` with no caller package (for example `getFlow('X')`): no flow → the two-holder refusal (`RESOURCE_CONFLICT`, 409) naming `crm` and `hr`, the answer every other two-holder flow name gives. Address a flow by its package.
+  
+  Judged as before: `crm` alone; a package-less row (shadowed by `crm`'s flow); and `crm`'s pair's row. A row the own-item verdict declines (a co-owner of `crm`'s namespace, a dependent of `crm`, a package with no namespace, an unlisted package, a row declaring `overrides`) is no holder of `X`: `crm`'s flow is armed alone and the row is not.
+  
+  `@objectstack/metadata-protocol` exports `isOwnPackageItem`, the own-item verdict the reads and the registry hydration ask, so the automation boot pull and re-syncs arm by the same verdict.
+- c7869c8: fix(automation): the refusal a guest-begun run meets when it starts a `runAs: 'system'` sub-flow no longer leads with a fix that fails before a decision
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A run that a guest began (a public web-to-lead form, say), or a run that names no user and that the server did not start as the system, is refused `PERMISSION_DENIED` (403) when a `subflow` or `map` step starts a sub-flow declared `runAs: 'system'`. The refusal told the author to declare the sub-flow `runAs: 'user'` first. Before a human decision such a run names no user, so that sub-flow's data steps are then refused too (`AUTOMATION_UNSCOPED_RUN_DATA_ACCESS`).
+  
+  The refusal now leads with the fixes that hold for every run it covers: put the elevated steps in the entry flow itself (a record-change flow declared `runAs: 'system'` runs them), or start them from an entry a signed-in user or a schedule reaches. It says a `runAs: 'user'` sub-flow does the work only after a human decision, when it runs as the decider. The first sentence, the code and the status are unchanged, and nothing is admitted or refused differently.
+- 2db81e2: feat(approvals): a manager who sends an AI-drafted record back can have the drafting agent redraft it
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  ADR-0165 D6 says a person who sends a draft back may start the agent that wrote it. Before, a send-back (revise) kept the run's agent chain, so an agent that drafted a record and is started by the `returned` status was refused `same_agent`.
+  
+  Now a send-back made in a signed-in session ends the chain, as an approve or reject decision does (the engine also honours an action-link credential, but no send-back door marks one today):
+  
+  - The `returned` status write carries no agent chain, so the drafting agent starts as the first run of a new chain.
+  - The revise window's segment carries none either: the writes the run makes after the resubmission, and the resubmitted step's `pending` write, start agents afresh.
+  - The run keeps its identity: the segment still runs as the submitter, with the same grants.
+  - At the revision limit, such a send-back's automatic reject is read as the reject it records: the sender is its decider, and the chain ends.
+  
+  A send-back made with an API key, or by a caller no door marked, keeps the chain, as before. A recall is unchanged.
+  
+  `ResumeSignal` (`@objectstack/spec/contracts`) gains one optional member, `chainEndedBy` (a `DeciderCredential`): the credential of a person whose act ends the chain without naming a decider. The owning service sets it; it is read only on a signal that carries `RESUME_AUTHORITY_SERVICE` and names no `resumedBy`, so a value a caller supplies changes nothing. `decisionEndsAgentChain` (`@objectstack/core`) reads it the same way. The REST send-back route (`POST /api/v1/approvals/requests/ID/revise`) now marks the credential that admitted the caller, as the approve and reject routes do.
+  
+  The `HookContext.provenance.agentChain` description now says that a hook body run in the sandbox is handed a well-formed chain or none, never a malformed one.
+- b9faaaf: fix(automation): an approval pending on a flow saved through the metadata door can be decided after a server restart
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A flow saved into a package that ships no flow of its name (a new flow in a `.custom` package, through Studio or `PUT /api/v1/meta/flow/NAME`) is armed under its bare name. A run it paused was stored naming no package, and the next boot bound the stored run to the package that holds the name in the registry. Reading the run back then looked for a package-qualified flow the engine never holds, so every approval pending on such a flow answered 409 `RESUME_TARGET_LOST` after every restart, and the SLA auto-decisions failed the same way. The stored run now resumes on the flow the engine holds for the name, but only when the registry's one holder of the name is the run's own package. A run of a package that no longer holds the name is still refused.
+  
+  The `RESUME_TARGET_LOST` refusal no longer adds "the flow was deleted or edited while the run was paused", a cause it never checked. It names what was not found and ends as before. The code and status are unchanged.
+- dfadfc2: fix(automation): the flow update and clone doors judge a flow, save it, and only then hand it to the engine
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `PUT /api/v1/automation/NAME` and `POST /api/v1/automation/NAME/clone` used to register the definition with the automation engine before the metadata store's save ran its publish gate. A definition the gate refused (for example `422 INVALID_METADATA` for a node type no executor runs) was therefore live for the length of the save: the engine logged its "these nodes fail at execution time" warning, added a version history entry and re-armed the flow's trigger, then the door put the previous definition back.
+  
+  The doors now ask the engine for its verdict without registering anything (`AutomationEngine.judgeFlowWrite`, engine-local), save, and register only once the save has succeeded. A refused update or clone leaves the engine exactly as it was: no warning, no history entry, no trigger re-armed. Error codes and the order in which refusals are answered are unchanged. An automation service without `judgeFlowWrite` keeps the old register-then-undo path.
+- db0bbc7: fix(service-automation): deleting a flow, or disabling its package, stops that flow and no other when another package holds a flow of the same name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When two packages held a flow of one name and an author deleted one of the two, the delete answered 200 and removed the stored row, but the deleted flow stayed registered and bound to its trigger, and went on running until a restart. The automation service now takes the deleted flow out as soon as the delete lands, and the other package's flow keeps running. A flow whose name no other package holds already stopped at once; that is unchanged.
+  
+  Disabling a package had the same cause and a worse effect: when another package held a flow of the same name, both flows stopped, the enabled package's included. Now only the disabled package's flow stops, and enabling the package brings it back beside the other.
+- 46a4a37: fix(service-automation,metadata-protocol)!: two writable packages' flows of one name both run
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (already-registered flow-by-name-read-shared-or-unreachable-refused) the same prescription for a shared flow name: address the flow by its namespace, or declare a dependency on the package that holds it; this change makes two writable packages count as the two holders the entry describes, and removes or renames no authorable key and rewrites no stored row -->
+  
+  **BREAKING** accept-set narrowing of a flow name that two writable packages each hold and no installed package ships. When two writable packages each saved a flow of one name, both saves answered 200 but only one flow ran: the one saved last, or after a reload another one. Now both run, each on its own triggers and with its own run history, as two installed packages' flows already do (ADR-0150 D3 to D5). No switch restores the old behaviour.
+  
+  FROM → TO, for such a name:
+  
+  | Where the name is used | Before | After |
+  |:--|:--|:--|
+  | A record change or a schedule both flows start on | One flow ran | Both run |
+  | `/api/v1/automation/NAME`: `trigger`, `runs`, `toggle`, `clone` | Answered for the one flow that was armed | `409 RESOURCE_CONFLICT` naming both packages |
+  | A `subflow` or `map` step, or a flow action, of a package holding the name | Ran the one flow that was armed | Runs its own package's flow |
+  | The same, of a package that depends on exactly one of the two | Ran the one flow that was armed | Runs that package's flow |
+  | The same, of a package that depends on neither or on both, or of no package | Ran the one flow that was armed | Refused, naming both packages |
+  
+  What to do:
+  
+  - Check that both flows are wanted. The one that never ran now starts. Delete it, or set its `status` to `obsolete`, if it is not.
+  - Look for a flow left by a package that is no longer installed: it holds the name too, so beside another package's flow both run and the bare name is refused. It takes no save, so its `status` cannot be changed; `DELETE /api/v1/meta/flow/NAME?package=PACKAGE_ID` removes it.
+  - Call the API by the package: `/api/v1/automation/NAMESPACE/NAME/trigger`. Two packages that declare no namespace have no such address, so rename one of the two flows.
+  - Declare a dependency on the package whose flow is meant, where the calling package has none. Where it depends on both, rename one of the two flows.
+  
+  Also fixed for a stored flow whose name a second package takes later:
+  
+  - It keeps its run history. The history moved to whichever package sorts first by id.
+  - A run paused before that resumes after a restart. The run was stored without its package, so it resumed on no flow. A run stored by an earlier version resumes too: the first boot after the upgrade records its package while one package holds the name. Where two already do, it resumes on the flow whose definition it started on. If that definition was edited since, or both packages hold an identical one, the run is refused and never resumed on a guess: an approval answers `409 RESUME_TARGET_LOST`, and an administrator can recall the request.
+  - A paused run resumes on the version it started on. Beside a second package's flow of the name, it resumed on the edited one.
+  
+  Also fixed: when moving a flow's draft into a package fails and is undone, the package's live flow keeps its credential.
+  
+  A name one package holds is unchanged.
+- 1f1b2db: feat(service-automation): the rows a pull refused stay listed, by key and reason, and the mapping stays degraded until they are written
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the pull's run record; `content/docs/automation/jobs.mdx` carries the rule and is updated here
+  
+  A pull that refused a row and wrote a newer one stored a read position past the refused row. The next pull did not ask for the row again and read `completed`, and nothing said which row was refused or why. The rule is ADR-0153 D2's; the run record now keeps it.
+  
+  - **`sys_sync_run` has three new columns.** `refused_rows` lists the first 50 rows a pull refused, each with its key in the source, the reason code and the field. `open_refused_rows` lists the rows refused and not written since, up to 200, on the run that holds the read position, which is never aged out. `open_refused_count` is how many were still not written when the run ended.
+  - **A mapping with such rows is `degraded`**, on `sys_sync_run` and as the job run's outcome, also when the pull itself refused nothing. An alert on `degraded` can now fire where the run read `completed`. The reason says how many rows, and what to do: fix the cause, then change the row at the source, or run a full pull.
+  - **A row leaves the list** when a pull writes it, or when a full pull ends without refusing it. A row the source deleted while it was refused leaves only with a full pull. A full pull of a `connectorSource` with no `paging` declared may have been answered a first page, so it removes only the rows it wrote. Rows refused before this version are not listed; one full pull finds them.
+  - **The two lists need the `setup.access` permission**, because a source key can be personal data. Other readers of the run see the counts and the status.
+  - **`ConnectorSourcePullResult`** (`@objectstack/spec/contracts`) has a new optional `openRefused`. `SyncRunLedger` has two new optional methods, `openRefusedSince` and `keepOpenRefused`, and `commit` takes the open rows as an optional last argument. Under a ledger without them, the list is stored only together with a read position.
+- 180bb1f: fix(service-automation, objectql): two opposite on/off switches of a flow or an action sent together leave the stored switch and the running server on the same state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A switch of a packaged flow or action writes its activation row and then moves the running state. Two switches sent together could be committed by the database in one order and answered in the other, so the stored row and the running server ended on different switches until the next switch or a restart; a flow stored as off could still run. Switches of one server process now take turns, and the later one decides both.
+  
+  Two more effects of the same change. Two switches of an item that had never been switched before no longer race to insert its first row, where one of them was refused as a duplicate. And switching a flow on while the subflow it calls is being switched off is refused as it is when the two arrive one after the other (409), instead of both passing.
+  
+  The order holds within one server process. Several replicas of one deployment still do not tell each other about a switch.
+- 64d8a89: fix(driver-sql,objectql)!: an external table's bigint key past 2^53 reaches its own row, never the neighbouring one
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the filter door's answer to a JavaScript number past 2^53 compared with a record key, whose digits were lost before the request arrived, so there is no rewritten form -->
+  
+  **BREAKING** for a caller that reads or filters by a numeric key past 2^53 as a JavaScript number.
+  
+  On an external object whose remote table is keyed by a `bigint`, a key past 2^53 was rounded to the nearest JavaScript number, which is another row's key. By the id `9007199254740993`, a GET answered row `9007199254740992`, a DELETE, `deleteMany` and a batch delete removed it, and `updateMany`, a batch update and an upsert changed it, all reporting success. A list answered both rows under the one id. Measured on SQLite, PostgreSQL 16 and MySQL 8.0.
+  
+  - FROM `id: 9007199254740992` (rounded) TO `id: "9007199254740993"` in every answer, for a key outside ±(2^53 − 1). A key inside that range is still a number. A lookup value on SQLite, MySQL and Oracle answers the same way. Code that types `id` as `number` should accept `number | string` and send back what it was given.
+  - FROM a filter `{ id: 9007199254740992 }` (a JSON number past 2^53) answering whichever row the rounding named TO `400 INVALID_FILTER`, on `id` and on a lookup. The fix is to send the digits as a string: `{ id: "9007199254740992" }`.
+  - FROM a key written with a fraction or an exponent that no JavaScript number holds (`"9007199254740993.0"`, `"9007199254740992.5"`) reaching the key the database rounds it to, on SQLite and for some spellings on MySQL, or answering 500 on PostgreSQL, TO `400 INVALID_FILTER`, where the object's `id` is declared a number or an external object declares none, and on a lookup to such an object. The fix is to send the digits alone. The rule goes by the declaration: a text key such as `7e22` on an external object that declares no `id` is refused too, so declare it with `type: 'text'`. An `id` declared as text over an integer key is not covered, and such a spelling can still reach a neighbouring row on SQLite and MySQL: declare it a number.
+  - FROM `PATCH` by such a key answering `400 UPDATE_ID_MISMATCH` TO the named row edited. The changeset `42789-number-key-federated-update` still says such a key is refused; it no longer is.
+  - FROM an in-process `engine.update(object, { id: 9007199254740992, ... })` writing whichever row the rounding named TO `VALIDATION_FAILED`, nothing written. The fix is the same: `id: "9007199254740992"`.
+  - An update by id of an external object with a number key that carries no column to write (`PATCH` with `{}`) answers the current record. On a PostgreSQL `GENERATED ALWAYS AS IDENTITY` key it answered 500.
+  - FROM a raw `driver.execute` result answering an integer past 2^53, in any column, as a rounded number TO its digits as text: on every MySQL connection (unless the host sets `supportBigNumbers` itself) and every Oracle fetch, and on SQLite where the datasource is not `managed`. Integers inside that range are still numbers.
+  - On MySQL, a filter list that mixes a number and a digit string is bound as one type. MySQL compares such a mixed list as doubles, so `id in (1, '9007199254740993')` also matched `9007199254740992`.
+  - FROM a `datasourceSource` pull refusing the whole run (`source_key_not_exact`) on a source row whose integer key is past 2^53, on SQLite, MySQL and Oracle, TO copying that row, its key digit for digit. The build still refuses an integer key that declares no `precision`, or more than 15 digits, so this is a source holding wider keys than it declares, or a mapping no build judged.
+  - FROM a pull rounding such a key into a number field of the target, where two source rows became one copy counted as success (a key the source sent as text), TO `source_key_not_exact`, that batch not written. The fix is to make the target field a text field.
+  - A declared number field that is not the key keeps its reading: one JavaScript number, rounded past 2^53.
+  
+  `@objectstack/core` exports `exactNumberOf` and `isInexactInteger`, the shared answer to whether a number names a decimal text exactly.
+- 71cd326: fix(service-automation): a stored flow calls its own package's flow when another package holds a flow of the same name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A flow saved in a writable package can call its own package's flow again when another package has a flow of the same name. Before, a `subflow` or `map` step naming it failed with "held by 2 packages in this environment and the caller names no package", although one of the two was the calling flow's own. Such a call now reaches the calling package's own flow, else the one flow of that name in the packages it depends on. A package that depends on neither is still refused, and the message now says to declare a dependency on the one whose flow is meant. A package that depends on both is refused too: the message names both holders and asks for the flow to be addressed by its package. A name only one package holds resolves as before.
+- 4b8ffc9: fix(runtime): "Save as new" copies the flow its address names when two packages hold the name
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When two packages each hold a flow of one name, `POST /api/v1/automation/NAMESPACE/NAME/clone` answered `409 RESOURCE_CONFLICT` and told the caller to address the flow by its package, which the caller had done. It now copies that package's own flow. Trigger, toggle, read and run history already worked at such an address.
+  
+  - The copy lands where a copy of that package's flow lands: in the package's customization package when it ships the flow, or in the package that `package` names. A flow stored in a writable package still needs `package`.
+  - A target package that does not depend on the package shipping the source is still refused, and so is a taken name.
+  - A source that holds a credential is still refused, judged on the flow the address names.
+  
+  The bare address of a shared name still answers `409`. It is now answered before the body is read, and it lists the packages in `details.candidates`, as the other bare addresses do. `PUT` and `DELETE` are unchanged.
+- ba30fe3: perf(approvals): an approver's inbox reads the flow runs behind its requests once per page, not once per request
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An inbox page answers `viewer.can_send_back` for every request the caller can decide, and that answer depends on the flow version the request's own run continues on. The service read that run from the run store once per request, so the page got slower as the inbox grew. It now reads all runs of the page in one query, and each stored flow version once. No answer changes. The single-request page and the approval actions read their one run as before.
+  
+  - **When the runs or a flow version cannot be read**, send-back is not offered on those requests, as before. The log now has one line for the page, with the number of runs, instead of one line per request.
+  - **`AutomationEngine`** (`@objectstack/service-automation`) has a new method, `suspendedRunFlows(runIds)`: `suspendedRunFlow` for many waiting runs in one read. Its answer type, `SuspendedRunFlowRead`, is exported.
+  - **`SuspendedRunStore`** has a new optional method, `loadMany(runIds)`, which both built-in stores have. A custom store without it keeps working and is asked run by run.
+- 1e6c3e8: fix(runtime)!: a record picked on a flow screen is refused when the person who sends it cannot read it
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the answer to a resume or a start that names a record its caller cannot read -->
+  
+  **BREAKING** for a caller that answers a flow's screen, at its pause or in the inputs that start the flow, naming a record it cannot read. The values reached the flow unread, so a flow declared `runAs: 'system'` acted on a record the person could not see. No switch restores the old behaviour.
+  
+  Widened: `AutomationEngine` gains an optional second argument to `getSuspendedScreen(runId, { strict })`, as `getRun` has. With `strict`, a store that cannot be read throws `STORE_UNAVAILABLE` with the store's failure as its `cause`; without it the method answers `null` as before.
+  
+  **Resuming a screen.** `POST /api/v1/automation/:name/runs/:runId/resume`, the MCP `resume_run` tool and a host's `dispatchActionResume` now load, in the caller's own scope, the id under each `lookup` field (from the field's `reference` object) and an object form's saved id (from the form's object).
+  
+  - FROM: the run continued with any id. TO: an id the caller cannot read, and one that names no record, answer `404 RECORD_NOT_FOUND`. A value that is no id answers `400 VALIDATION_FAILED`. A `lookup` field that names no object, on a run suspended before the platform required one, answers `503`.
+  - When the store that holds the paused run cannot say which screen it is on, no answer is taken and it can be sent again once the store is back. A caller the door's own checks admit is answered `503 STORE_UNAVAILABLE`. One they cannot admit without reading that store, as most people are, gets their refusal instead: `403 PERMISSION_DENIED` from the resume route, and usually the `404` of a run that cannot be resumed from `resume_run`.
+  - A refused resume changes nothing: the run stays paused on its screen, and the corrected answer still lands.
+  - The flow's `runAs` makes no difference, and no key exempts a field. An id the screen prefilled through `defaultValue` is read like any other.
+  - An object form saves its record before the run resumes. A person who cannot read the record they just saved is refused at that step: the record stays saved and the run stays paused.
+  
+  **Starting a flow with a screen already answered.** Every door that starts a flow by name hands the caller's inputs to the flow, and one named like a screen's field answers that screen before it is shown: a `type: 'flow'` action (REST and MCP `run_action`), both trigger routes and a declared `type: 'flow'` endpoint. The id under a screen's `lookup` field is now loaded the same way before the run exists, at each of them, whatever type an action's own param declares. FROM: the run started and could skip the screen with any id. TO: `404 RECORD_NOT_FOUND`, or `400 VALIDATION_FAILED` for a value that is no id, and no run is created. A list is read id by id. An action param that declares `checkAsCaller: false` keeps its exemption.
+  
+  **The fix for a caller:** send the id of a record the caller can read. **For a flow author** whose flow must carry a record the person may not see: look it up in the flow, or keep it in a variable that is not a screen field. A flow action can instead take it in a reference param that declares `checkAsCaller: false`. Use an object form only where its users can read what they create; otherwise collect the values on a flat screen and write the record with a `create_record` node. The system principal is not read, and a person who picks from the screen's own picker sees no change.
+- 40cf12a: fix(service-automation,app-shell): a package's emails keep going out after the package is duplicated
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Duplicating a package in Studio keeps the names of its email templates, so two packages then hold one template name. From that moment the flows of the original, and those of the copy, could not send it: the delivery failed with `409`, "held by 2 packages". The template's preview in Studio failed the same way.
+  
+  - **Sending.** A flow made in Studio now sends its own package's template when more than one package holds the name. This also covers a notification that was already waiting when the copy was made, if it was sent by this version. A notification that an earlier version put in the queue still carries no package: while two packages hold the name its delivery stays refused, so run the flow again for those.
+  - **Previewing.** The template page in Studio asks for the template of the package it is open on, its unpublished draft included.
+  
+  Nothing else changes: a flow that sends a template from another package, or one that belongs to no package, still sends it, and a flow that belongs to no package is still refused a name that two packages hold.
+- d32e1c0: fix(automation): a run restored twice at the same moment is restored once, across processes too
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `restoreConsumedSuspension` guarded a second restore of one run only inside one engine, so two replicas over one database that restored the same stranded run at the same moment both put it back and both answered `restored: true`. The pause is now written only if none is stored for the run yet, and the store decides between the two: one restore answers `restored: true`, the other answers the existing `RUN_SUSPENDED` refusal naming the run, and it writes nothing (no run-log entry, no restore trace). A single restore answers as before: the run is parked under the flow key it is filed under now, and the restoring process lists it among its suspended runs.
+  
+  The published surface widens by one method and the two type names that describe it: both exported stores, `ObjectStoreSuspendedRunStore` and `InMemorySuspendedRunStore`, gain a public `parkIfAbsent(run)`, which does this. The guarantee comes from the table's primary key. A host's own `SuspendedRunStore` that implements `parkIfAbsent` with this contract (`ParksSuspensionIfAbsent`, answering a `SuspensionParkOutcome`, both now exported by name) gets the same one-restore exclusion, because the engine calls it whenever it is present; one without it re-arms through `save` as before. Nothing an author or an API caller writes changes.
+- 87ff483: fix(i18n): one English translation no longer turns an app written in another language English for its own readers
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  An app whose text is written in Chinese, and that never said so, showed English to its Chinese readers as soon as somebody added one English translation: a text with no Chinese translation was looked up in the deployment's fallback language before the text the author wrote.
+  
+  The languages a label is looked up in now depend on what the package that owns it declared:
+  
+  - **The package has no `i18n` block of its own.** Its labels read in the reader's own language, else as the author wrote them. Another app's `i18n`, or the fallback language the deployment assumes, no longer counts for it. An item that belongs to no package reads the same way.
+  - **The package declares `i18n`.** Nothing changes: the reader's language, then the deployment's fallback, then the authored text.
+  
+  This holds everywhere a label is read: `GET /api/v1/meta/...`, write refusals, notifications, emails, approvals, activity summaries, analytics labels, upload and share pages, and the sentences of flows, hooks and actions.
+  
+  **What else changes for a package without `i18n`:** a reader whose language has no translation now sees the authored text where the English translation used to answer, so a Japanese reader of that Chinese app reads Chinese. To keep the fallback, declare the language the app is written in: `i18n: { defaultLocale: 'zh-CN', supportedLocales: ['zh-CN', 'en'], fallbackLocale: 'en' }` in `objectstack.config.ts`. List every language you translate into: only the listed ones are offered. The platform's own packages declare none and are written in English, so their object labels answer English, not the deployment's fallback, to a reader whose language they do not ship.
+  
+  In the console, switching the interface language without a reload now shows the same labels as after a reload. Before, column headers and options could stay in the language used earlier in the page.
+  
+  New for code that reads labels: `II18nService.getPackageSourceLocale` and `setPackageSourceLocale` (optional; a provider without them keeps the old lookup), `itemTranslateOptions` and its companions in `@objectstack/spec/system`, `recordPackageSourceLocales` in `@objectstack/core`, and the optional `fallbackFlows` in the answer of `GET /api/v1/i18n/locales`.
+- 35e4404: perf(boot): the boot reports run after the boot, and a boot reads its default organization once
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A hosted environment that went idle is rebuilt while its next visitor waits, and every database round trip of that boot is part of the wait.
+  
+  - Reports that only read stored rows and log or notify what they found no longer hold the boot: the access upgrade, upgrade impact, catalog reference and metadata overlay reports, the shadowed queue, shadowed assignment rule and inert share grant reports, the SSO provider domain report, and the declared connector audit. They run one after another once the kernel is listening. Their content does not change. **What you may notice:** their log lines appear shortly after the boot, and a command that boots and exits at once may end before they are written; the next boot runs them again.
+  - Every check that can refuse a boot, change access, end a session or prepare data a request reads still runs before the kernel is ready.
+  - `@objectstack/core` gains `runAfterBoot(ctx, name, task)`, which hands such a report to the kernel's one after-boot queue, and `afterBootSettled(ctx)`, which waits for that queue. A task that fails is logged by name at `warn`, and the next one runs.
+  - Between `kernel:ready` and `kernel:listening`, the security and settings plugins read the default organization once instead of once per question (`armDefaultOrganizationBootMemo`, `readDefaultOrganizationOncePerBoot`). Any write through the engine to `sys_organization` in that window drops the answer.
+- 221ff00: fix(service-automation): a boot no longer sends one database read per scheduled run of the last 30 days
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  At boot the automation service checks that every `sys_flow_dispatch` key inside the 30-day retention has its copy under the key that names the flow's package. It asked for each copy with a read of its own, on every boot, and each scheduled run leaves a key to check, so an environment with hourly flows waited for hundreds of reads before it answered. The copies are now looked up in one read per page of 500 keys. Which keys are copied, kept and claimed is unchanged.
+  
+  On a remote database with 20 ms per request and 800 scheduled runs, rebuilding a small hosted environment goes from 21.5 s to 4.4 s.
+- bca2629: fix(metadata-protocol)!: a package's own published email template, dashboard or report counts as a holder of its name beside a package that ships that name
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered overlay-type-own-item-holds-its-name -->
+  
+  **BREAKING** accept-set narrowing of an email template sent or rendered with no package named (`POST /api/v1/email/render`, and `sendTemplate` and `renderTemplate` in process). It applies only where two packages hold the name: an installed app ships the item, and another app, which does not depend on it, has published its own item of the same name. No switch restores the old behaviour.
+  
+  You install app `crm`, which ships an email template `welcome`. In Studio you publish your own `welcome` in app `hr`. Which template was sent, and which app a list named, depended on which app was loaded first.
+  
+  FROM → TO, now the same in every order and after a restart:
+  
+  - **A flow of `hr` sends `hr`'s `welcome`.** Before, it sent `crm`'s text, and the run looked fine. A flow of `crm` keeps sending `crm`'s. A flow of `crm` that you customized (in `crm.custom`) sends `crm`'s too.
+  - **`POST /api/v1/email/render` with `package: "hr"` renders `hr`'s template.** Before, `409`.
+  - **A send or render that names no package is refused**: `409 RESOURCE_CONFLICT`, naming both apps. Before, it sent `crm`'s template if `crm` was loaded first. The in-process layered read (`getMetaItemLayered`) of a `dashboard`, `report` or `email_template` is refused the same way, as `GET /api/v1/meta/:type/:name/layers` already was.
+  - **A send, render or read that still names an app you uninstalled is refused** with the same `409`, naming the app that holds the name now. Before, if the uninstalled app had been loaded first, a send used the other app's template and a read found nothing.
+  - **The lists show both items, each under its own app.** Before, `GET /api/v1/meta/dashboard` left out `hr`'s dashboard, and `?package=hr` returned it marked as `crm`'s.
+  - **In the console**, a menu entry without a label of its own is named after the dashboard or report of the open app, which is the one it opens.
+  
+  What to do: name the app you mean. That is `package` in the body of `POST /api/v1/email/render`, and `callerPackageId` in `sendTemplate` and `renderTemplate`. A flow's `notify` step does it by itself. If a caller has no app to name, for example a flow that belongs to no app, give one of the two templates another name.
+  
+  Unchanged: a name only one app holds, the sign-in, invitation and password mails the platform sends, a customization saved in `crm.custom`, and a `view`.
+- 94840c9: fix(service-automation)!: two pulls at the same moment no longer write a new row twice
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches when a pull runs; `content/docs/automation/jobs.mdx` carries the rule and is updated here
+  
+  <!-- adr-0087: registered overlapping-pull-refused -->
+  
+  Two pulls that wrote one `synced` object at the same moment could each create the source's new rows. Both runs read `completed`, and every later change of a doubled row was refused with `AMBIGUOUS_MATCH`. It happened with two jobs that pull one mapping, and with two mappings into one object, such as an hourly incremental one beside a nightly full one.
+  
+  **On a version without this fix, syncs that write one object should not run at the same moment.**
+  
+  **BREAKING** `pullConnectorSource` (`IAutomationService`) and a job's `pull` refuse a run they served before. FROM → TO:
+  
+  | Before | After |
+  |:--|:--|
+  | A second pull of a mapping in one organization ran beside the first | It is refused before it reads anything: `409 RESOURCE_CONFLICT`, reason `pull_running`, with the `sys_sync_run` id of the run in the way as `runId` where its row is known. A scheduled job is skipped: its run is `degraded` with a reason that starts `skipped:`, and is not retried |
+  | A job whose pull met a purge ended `failed` (reason `sync_purge_running`) and was retried | It is skipped the same way |
+  | A pull or purge ran whether or not the cluster lock answered | With a lock that does not answer, none starts. A run that loses its lock, or waits five minutes for its turn beside another mapping, stops before its next batch. All with `503 SERVICE_UNAVAILABLE`, reason `sync_lease_unavailable` |
+  
+  Fix: a job needs no change, its next run pulls. Code that calls `pullConnectorSource` treats `pull_running` and `sync_purge_running` as "not now" and calls again later.
+  
+  - Two mappings into one object both run, and take turns batch by batch.
+  - A deployment of several servers needs a shared cluster driver for this, as it does for its scheduled jobs. With no cluster service the lock is the server's own. Two environments that share one Redis are kept apart by `OS_ENVIRONMENT_ID`.
+  
+  Rows that are already doubled stay until they are repaired: purge the mapping's rows, then pull again. "Two runs at the same moment" in `content/docs/automation/jobs.mdx` says how to find them.
+- 0895e1c: fix(automation): a restore no longer re-arms a run another process is resuming
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `restoreConsumedSuspension` refused `RESUME_IN_PROGRESS` only for a resume in its own process. A run that had failed after a pause, was put back and was then being resumed on one replica could be put back again on another. The resume finished the run, the second pause outlived it, and resuming that pause ran every step after it a second time. The restore now also reads the mark the resuming replica keeps for the run in the cluster KV, and answers the same `RESUME_IN_PROGRESS` refusal and writes nothing. Once that resume has ended, a restore is judged on what the store holds then.
+  
+  If the cluster KV cannot be read, the restore answers the existing `STORE_UNAVAILABLE` refusal, because whether the run is being resumed is then unknown; issue it again once the KV is available. A deployment with no cluster service, or with the in-process `memory` driver, shares no mark and behaves as before.
+- 3ec2c60: fix(service-automation): the connector connection, connector credential and flow credential objects read in the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The permission matrix and Studio's object pickers list every system object by name, and `sys_connector_connection`, `sys_connector_credential` and `sys_flow_credential` were English there in every language. Their names, fields, options and help texts are now in Arabic, German, Spanish, French, Japanese, Korean, Brazilian Portuguese, Russian, Simplified Chinese and Traditional Chinese.
+- e7e82e5: fix(service-automation): the automation run and flow dispatch objects read in the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The permission matrix and Studio's object pickers list every system object by name, and `sys_automation_run` and `sys_flow_dispatch` were English there in every language. Their names, fields, options and help texts are now in Arabic, German, Spanish, French, Japanese, Korean, Brazilian Portuguese, Russian, Simplified Chinese and Traditional Chinese.
+  
+  Two corrections of wording. In Japanese, a dismissed audience binding suggestion (`sys_audience_binding_suggestion`) read as "rejected"; it now reads as "closed", the word of the Console's button. In French, a help text of `sys_connector_credential` uses the same word for a package as its label.
+- cb79b9b: fix(service-automation): the sync run object reads in the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The permission matrix and Studio's object pickers list every system object by name, and `sys_sync_run` was English there in every language. Its name, fields, options and help texts are now in Arabic, German, Spanish, French, Japanese, Korean, Brazilian Portuguese, Russian, Simplified Chinese and Traditional Chinese. With it, every object of the automation service is translated.
+- 6f2fa86: fix(service-automation): a connector its provider can never serve says so before an administrator connects it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A plugin can register a connector provider without saying that it asks the per-dispatch credential handle (`registerConnectorProvider(…, { credentialHandle: true })`). An `oauth2` `authorization_code` connector on such a provider is held degraded and never called, but the connection door still answered "not connected" and let an administrator sign in at the vendor for nothing.
+  
+  `GET` and `POST /api/v1/automation/connectors/:name/connection`, and the vendor's callback, now refuse such a connector with `400 VALIDATION_ERROR` and the same reason the connector is held with. A connection stored for it earlier is still read, and `DELETE` still removes it.
+  
+  The built-in `rest`, `openapi` and `mcp` providers ask the handle and are not affected. A plugin author whose provider reads `ConnectorProviderContext.credentialHandle` on every request registers it with `{ credentialHandle: true }`.
+- 58e4b2d: fix(service-automation): two flows of one name, each with its own webhook, both keep answering
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A package ships a flow with an inbound webhook, and somebody saves a flow of the same name, with a webhook and a secret of its own, in a package of another namespace. The save answered `200`, but the new flow was not registered, and from then on both webhooks answered `401` at every address, also after a restart. Deleting the second flow did not bring the first webhook back until the next restart.
+  
+  Both flows now register. Each webhook answers at its namespace address, `/api/v1/automation/hooks/NAMESPACE/FLOW/HOOK_ID`, with its own secret and refuses the other's, at once and after a restart, whichever flow was there first. Deleting the second flow leaves the first as it was.
+  
+  Two things stay as they were. The address without a namespace answers `401` while two packages have a flow of that name, so a sender that uses it has to move to the namespace address. A flow that has no secret of its own takes no post.
+- e6b25cb: fix(automation): restoring a stranded run puts the pause it consumed back at most once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A run whose resume failed after the pause was consumed keeps that pause as a snapshot on its history row in `sys_automation_run`, and `restoreConsumedSuspension` puts the pause back from it. The snapshot used to stay on the row until the run's next terminal write replaced the row. That write is not awaited and can fail, so a restore issued later could find the snapshot and park a run again that had gone on since.
+  
+  The restore now takes the snapshot off the row in the same decision as it parks the pause, and only while the row is still the record it read. The row keeps its status `failed` and its error. A restore that does not get the snapshot refuses with one of the existing codes (`NO_CONSUMED_SUSPENSION`, `RUN_SUSPENDED`, `RUN_COMPLETED` or `RUN_CANCELLED`) and leaves no pause behind. Every run of a nested chain follows the rule on its own row. When the store fails while the pause is being put back, the restore now refuses with `STORE_UNAVAILABLE` and can be issued again, where it used to keep the pause in the memory of one process.
+  
+  A run that was restored, and whose process stops in the middle of the resume that follows, has no snapshot any more: `restoreConsumedSuspension` and `inspectConsumedSuspension` answer `NO_CONSUMED_SUSPENSION` for it, as they do for a run that never stranded and whose process stops in the middle of a resume.
+  
+  The history row of a run that was started without an organization now takes the run's later ends too. The row is given an organization when it is inserted, and the next write, for a run that was restored and ended again, tried to clear it and was refused, so the row went on telling the earlier end.
+  
+  Suspended-run stores of your own need no change. A store without the new optional member is used as before.
+- c23098c: feat(sync): the platform says when two sync jobs write the same records (ADR-0153 D3)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Two pull jobs whose mappings fill one object by the same `upsertKey` write the same records. That is allowed, and while both run it is harmless: no record is doubled. When one of them stops, or its records are purged, records the other also uses can stay out of date or go missing. A duplicated package makes such a pair when its mapping fills an object outside the package and its job, which arrives switched off, is switched on. Until now nothing said so.
+  
+  Nothing is refused that was accepted before. What is new:
+  
+  - **Saving or publishing a job or a mapping** that makes such a pair answers a finding in `advisories`: `sync-records-shared`, or `sync-records-overwritten` (a warning) where the two sources are not set up alike and each run overwrites the other's values. Switching one of the two off, or pointing it elsewhere, answers `sync-records-left-shared`. Studio shows the sentence in the reader's language, with the name of the other job and its package. A save that changes none of this says nothing.
+  - **Duplicating a package**: the `job_switched_off` note carries `sharedObject` (name and label) when the copied job would write the original's records, and Studio's dialog says so and how to keep the copy's data apart.
+  - **Uninstalling a package**: `DELETE /packages/:id` answers `advisories` with `sync-records-left-shared` for each job whose records a job outside the package still writes. Studio and Setup show it with the message that the package was deleted.
+  - **Purging a mapping's rows**: `POST /automation/_sync-purge` answers `sharedWith`, the enabled jobs that write the same records through another mapping, and its message says that their next pull writes again the records their source still sends. The message also says whose next pull reads from the start: that of every mapping into the object.
+  
+  Two jobs on one mapping, and two jobs that name different organizations, are no such pair. Deleting a single job or a mapping, changing a connector, a rollback, enabling, disabling or installing a package, and uninstalling one that was installed from a file or the marketplace say nothing. Nor does a pair that ends because an `upsertKey` or a job's organization changed.
+  
+  New exports: `pullJobTargets`, `writesSameRecords`, `declaringPackageOf` and the types `PullJobTarget` and `ResolvedPullMapping` from `@objectstack/core`, and the type `SyncPurgeSharingJob` from `@objectstack/spec/contracts`. Every new response member is left out when there is nothing to say.
+- fc0f669: fix(service-automation,runtime): a hook that crashes in a flow's write is masked, and one that refuses on purpose is read in its own words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **A crash.** When a record hook crashes, or its sandbox stops it, a plain write answers "Internal server error". When a flow made the write, the answer carried the crash text, the hook's name and the node's id. The trigger route, a `type: 'flow'` action, a declared `type: 'flow'` endpoint and a resumed run now answer "Internal server error" too. The status (`400`), the code (`FLOW_FAILED`), `details.summary` and the flow's own `errorMessage` stay, and the full text stays in the run log and the server log.
+  - **A refusal on purpose.** `throw new Error('The note is closed for this month.')` in a hook body, with no status, now reaches the caller as `details.innerRefusal`, `{ code: 'HOOK_ABORTED', message }`, so the Console shows that sentence alone. A hook that did declare a status had the wrapper text (`hook '…' (object=…) threw: …`) in `innerRefusal.message`; it now has the sentence alone.
+  - **`create_record` over a list** goes on past the same records as before: those whose refusal declares a 4xx status.
+  - `@objectstack/types` exports `HOOK_FAULT_MARK`, `HookFaultMark` and `carriesHookFault`, the mark a failed run carries from the engine to the doors. It is a symbol key, so no JSON answer holds it.
+- 5fe6523: fix(automation): a batch goes on when an item is answered before the batch itself has parked
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An item of a `map` step stores its pause before the batch stores its own. An item answered in between, by a timer or a program, ended, and its result was dropped: the batch stayed parked at that item, the items after it never started, and every later resume of the batch was refused with `RESUME_CHILD_PENDING`.
+  
+  The result now waits until the batch has parked, and the next item starts. This holds for the first item, answered while the batch is still in its first run or in a retry of it, and for every later one. A flow called by a `subflow` step and answered while its caller is still in its first run lost its result the same way, and now delivers it too. An item that ends without pausing waits for nothing.
+  
+  The wait is at most 10 seconds and covers a batch that is running in the same process. When it runs out, the server log names the item, the batch and the way out: cancel the batch and start it again.
+- fe94a60: perf(metadata): saving or publishing a dashboard, a page or a view waits for the database fewer times
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  On a remote database every wait is a network round trip. Publishing an empty dashboard went from 53 waits to 41, and saving a draft of one that exists from 23 to 20.
+  
+  - **Publish.** A publish that changes only dashboards, datasets, forms, pages, reports or views no longer reads the authored translations, flows and connectors again. Every other publish still does, and so does a package that is installed, removed, enabled or disabled.
+  - **Activity rows.** On a deployment with one organization, the organization of an activity row whose record names none is no longer read from the database for every row. The row carries the same organization as before.
+  - **Checks on a publish.** The stored rows of a type are asked for under both spellings of its name at the same time, not one after the other.
+  
+  `@objectstack/core` exports three names for this: `reloadChangesOnlyDisplayMetadata` and `DISPLAY_METADATA_TYPES`, which tell a `metadata:reloaded` subscriber that a reload changed nothing but display metadata, and `memoisedDefaultOrganizationId`, the default organization the grants resolver keeps in memory.
+  
+  Nothing to migrate.
+- 32f87c3: fix(automation): a batch fails with its item when the item fails before the batch itself has parked
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An item of a `map` step stores its pause before the batch stores its own. An item that was answered in between and then failed at its next step lost its failure: the batch stayed parked at that item, the items after it never started, and every later resume of the batch was refused with `RESUME_CHILD_PENDING`.
+  
+  The failure now waits until the batch has parked, and the batch fails with it, as it does when an item fails later. This holds for the first item, while the batch is still in its first run or in a retry of it, and for every later one. A flow called by a `subflow` step lost its failure the same way, and its caller now fails with it too. An item that fails without pausing first waits for nothing.
+  
+  The wait is at most 10 seconds and covers a batch that is running in the same process. When it runs out, the server log names the failed run, the run that waits for it and the way out: cancel the waiting run and start it again.
+- 565684a: fix(automation): a batch gets the result of an item that another process answered before the batch itself had parked
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An item of a `map` step stores its pause before the batch stores its own. On a deployment with more than one process, an item answered in between by another process lost its result: the batch stayed parked at that item, and the items after it never started. A failure of the item was lost the same way.
+  
+  The process that runs the batch now stores a mark for it just before the item parks, and removes the mark once the batch has parked or ended. The process that answers the item reads the mark and hands the result, or the failure, over once the batch has parked. This holds in the first run of the batch, in a retry of it and in every later resume, and for a flow called by a `subflow` step.
+  
+  The mark is a row in `sys_automation_run` with status `running`, the kind already kept for a called flow that is being resumed; no column is new. A run writes one only when a run it started parks, and a run without one does nothing extra. Only a store that keeps these marks takes part: the built-in ones do.
+  
+  The wait is still at most 10 seconds. When it runs out, the server log names the ended run, the run that waits for it and the way out, also for a process that stopped before it could store the pause.
+- 4e5da5e: fix(automation): a trigger that throws when asked whether it is armed no longer makes the re-sync report its flow as failed
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  After a publish, the engine asks a trigger through `FlowTrigger.isArmed` whether an unchanged flow is still armed. A custom trigger that threw there made the re-sync log "failed to register flow" for a flow that was registered and well. The throw is now logged as the trigger's own, and the flow's trigger is stopped and started again, as for a trigger that answers `false`.
+  
+  The documentation of `registerFlow`'s `keepUnchanged` option now says which triggers stay armed. A trigger that answers `isArmed` with `true` does, which the schedule and time-relative triggers can. A trigger without `isArmed`, such as the record-change and API triggers, is stopped and started with every reload. It also says that a flow left armed keeps the acting-organization rules its trigger read when it was armed, so a host that changes them on a running kernel reaches that flow the next time it is armed.
+- 5b316e6: fix(automation): a nested run that fails while it is resumed by its own id fails the runs that wait for it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A flow can call a flow that calls a third one, which waits for an answer. When the answer was sent to the middle run by its own id and the third flow then failed, the middle run failed with it, but the run above stayed parked and nothing was logged. The next resume of that run completed it without the result.
+  
+  Every run above now fails too, as it does when the answer is sent to the run at the top. The same holds for a middle run whose flow no longer exists: a resume of it by its own id fails it, and now also the runs that wait for it. While the middle run is failing with the third flow, a resume of the run that called it is refused with `RESUME_IN_PROGRESS`, in every process.
+  
+  The runs that failed this way are repaired together: `restoreConsumedSuspension` on any of them parks them all again, except after a flow that no longer exists, which nothing can continue. A middle run that was cancelled while the third flow was still failing now stays recorded as cancelled.
+- 0b65c35: fix(automation): after one sync's rows are purged, another sync on the same object brings back what its source still sends
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two mappings that fill one object by the same `upsertKey` write the same rows, and a row carries the name of the one that wrote it last. A purge (`POST /automation/_sync-purge`) of one mapping's rows therefore also removes rows the other had pulled. It dropped only the purged mapping's read position, so an incremental pull of the other went on from its old position and never read those records again, while its runs read `completed`.
+  
+  A purge now drops the read position of every mapping that fills the object, in that organization. The next pull of each one reads its source from the start, once, and writes the records the source still sends. On a large source that pull takes as long as the first one did. Mappings that fill another object, and the same object in another organization, keep their positions.
+  
+  A pull of another mapping may run while the purge does. The position it reaches is recorded on its `sys_sync_run` row but not used (`holds_position` ends false), so its next pull reads from the start as well. Which purges ran beside a pull is told by their run records, not by the servers' clocks.
+  
+  **Before you purge: links are not restored.** A record that comes back is a new record with a new id, whichever mapping brings it. A lookup with `deleteBehavior: 'set_null'` that pointed at the removed record was emptied by the purge and stays empty; no pull fills it again. A record that the purge deleted along with it (`deleteBehavior: 'cascade'`) is gone too. The answer's `message` now says both.
+  
+  The `message` also says that the next pull of every mapping into the object reads from the start. For the jobs in `sharedWith` it says that their next pull writes their records again, where it used to say to purge their mappings too, and that they have to be disabled as well if the rows must stay gone. The hint of `sync-records-left-shared` asks for one purge where it asked for one per mapping.
+- 9822696: A form answer that is sent twice is no longer taken as the answer to the next form of the flow.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A repeated click, a retry after a lost response or a second browser tab can send one answer twice. The first moved the run on, and the second was taken by whatever form the run showed next: a field of the same name got the earlier form's value, and a confirmation with no fields was confirmed by nobody when the answer carried no values. An answer can now name the form it is for, and it is refused once the run has left that form.
+  
+  - **REST.** `POST /api/v1/automation/:name/runs/:runId/resume` takes an optional `screenNodeId`, the `nodeId` of the `screen` the run was answered with. When the run shows another screen, or none, the answer is `409 RESUME_IN_PROGRESS`, nothing is stored and the run stays where it is. A batch whose item is still paused answers `409 RESUME_CHILD_PENDING`, as before. An empty string, `null` or a value that is not text is `400 VALIDATION_FAILED`.
+  - **Console.** It sends the id with every step. A tab still on an old step shows the current one, empty, with a notice that the earlier submission went through.
+  - **`@objectstack/client`.** `automation.resume` takes `screenNodeId` beside `inputs`. Pass `screen.nodeId` with every answer: the client keeps no screen between calls, so it does not add the id itself.
+  - **MCP `resume_run`** takes `screenNodeId` and asks the agent for it on every call. A bridge of your own receives it in the second argument of `McpActionBridge.resumeRun`.
+  - **In process.** `ResumeSignal.screenNodeId`, for code that calls `resume` on the automation service.
+  
+  A resume without the id is accepted as before, so clients of your own keep working, and keep the old behaviour until they send it.
+  
+  A server older than this release refuses the new key as unknown (`400 VALIDATION_FAILED`) and leaves the run paused. Update the server before a client that sends it. While two releases of the server run side by side, a console page of the new one can meet that answer from the old one: it shows the refusal and keeps what was typed, and trying again works once the old one is gone.
+  
+  **The protection needs different node ids in a flow and in the flows it calls.** The id names a form by its node id alone, so a late answer is still taken by the next form where that form has the same id. Studio names the nodes of every flow `node_1`, `node_2` and so on, so two flows drawn there share ids until the author changes one: give such forms ids of their own. Also not covered: a flow that comes back to the same form, and the same flow called a second time.
+  
+  Not judged: a run whose pause was restored and which keeps the result of the flow it called. It goes on with that result as before, and stores nothing of the answer.
+- d04c090: Metadata-protocol: none
+  Clause-②: yes (widening)
+  
+  A scheduled flow whose run fails is now recorded as a failed job.
+  
+  Before, a scheduled flow could fail every night while the list of background jobs (`sys_job`) and the job run history (`sys_job_run`) said `success`, and running the failed run again was refused because it counted as delivered. Now:
+  
+  - the job run is `failed` and carries the flow's own error, the job's last status is `failed`, and its failure count goes up;
+  - for a flow with a `schedule`, `replay()` on the job service runs the failed window again without `force`, until the next tick begins a new window; once a run of that window succeeds, a further plain `replay()` is refused, as before;
+  - a flow that acts on records by date (a `timeRelative` start) still tries every matched record. If any of them failed, the job run is `failed` and says how many failed and why the first one did. A sweep whose query failed is a failed job run too. A later sweep of the same window does not try a failed record again; a plain `replay()` of the job in that window does, and runs no record that succeeded. The failed records are in the flow's run history (`sys_automation_run`, `status` `failed`, `trigger_record_id`).
+  
+  A run that completes or pauses is recorded as before, and so is a flow that is switched off. A run that is refused before it starts, for example because the flow's own definition is not valid, is a failed job run. These packages retry nothing by themselves, and the schedule goes on to its next tick. **Expect jobs that were failing unseen to show as failed after this upgrade.**
+  
+  For code that embeds these packages:
+  
+  - The callback the engine hands a `FlowTrigger` now answers a `FlowTriggerRunFailure` (`{ outcome: 'failed', error }`) when the run it fired failed, and nothing otherwise. It still does not throw, and a trigger that ignores the answer behaves as before. The type is exported from both packages. TypeScript code that takes the callback's type from `FlowTrigger` and then keeps, returns or hands on its answer as a `Promise<void>` or a `JobHandler` no longer compiles: type a kept callback `Parameters<FlowTrigger['start']>[1]`, and `await` the answer instead of returning it. A trigger that writes the old type on the parameter of its own `start` still compiles.
+  - The job handler these triggers register now rejects when the run failed, which is how the `JobHandler` contract says `failed`. The job services in `@objectstack/service-job` record it and keep the schedule; their `trigger()` and `replay()` still resolve, and the failure is in the run they record. A job service of your own gets a rejecting handler from a flow for the first time: it must catch it, as the contract has always asked. If it retries by its own default, the retry finds the window already claimed and runs nothing. For a flow with a `schedule` it reads as a success; for a date-based flow it is `degraded` and names the failed records.
+- a55f8a1: Metadata-protocol: none
+  Clause-②: yes (widening)
+  
+  A replay of a date-based flow now runs the records that failed.
+  
+  A flow that acts on records by date (a `timeRelative` start) runs once per matched record and day. When the run for one record failed, nothing ran it again that day: the next sweep and a `replay()` of the job both skipped it and were recorded `success`, which also cleared the job's count of failures in a row. Now each record's claim in `sys_flow_dispatch` carries how its run ended, and:
+  
+  - a plain `replay()` on the job service runs the failed records of the current window again, and no record that succeeded;
+  - a later sweep, or a `trigger()`, still leaves a failed record alone, but its job run is `degraded` and names the records. The count of failures in a row stays until a run succeeds;
+  - a record whose run left no result, because the process stopped during it or it is still going on another server, is named in the same way. A plain `replay()` leaves it alone, since it may have been handled; `replay()` with `force` runs it. Use `force` only while no sweep of the job is running, or that record is run twice;
+  - a `replay()` that finds nothing to run is recorded `degraded` and says so. It is not refused;
+  - when a record was run without a failure and its result could not be written, the job run is `degraded` and names the record. A further `replay()` runs it again: a plain one if the record had failed before, otherwise only one with `force`.
+  
+  **On the day of the upgrade, do not use `force` on such a job without looking first.** Claims written before the upgrade have no result, so `force` runs every record already handled that day once more and can send its reminder a second time. A plain `replay()` and the ordinary sweeps run none of them; for the rest of that day they are recorded `degraded` and name those records. From the next day on, every claim has a result.
+  
+  A sweep now also writes each record's result, which made the first sweep of 500 records on SQLite take about 8 seconds instead of 6. It reads the claims of its records together instead of one by one, so a sweep that finds them all done took 0.03 seconds instead of 0.2. A replay reaches only the window of the moment it is called: a record that failed yesterday is not in today's replay.
+  
+  For code that embeds these packages, all of it optional to implement:
+  
+  - `FlowDispatchClaimSurface` in `@objectstack/trigger-schedule` gains `settleDispatch` and `readDispatches`. An automation service of your own without them works as before: a `replay()` is then a plain sweep.
+  - `FlowDispatchStore` in `@objectstack/service-automation` gains `readMany`. A store without it is read one key at a time.
+  - `AutomationEngine` gains `readDispatches`, which answers `null` when the ledger cannot be read or keeps no outcomes.
+- a64ee51: fix(automation): a test read of a sync source without an id field is no longer misled by a field that changes on every request
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the test read; `content/docs/automation/jobs.mdx` does and is updated here
+  
+  A test read (`POST /api/v1/automation/_source-trial`, the sync wizard in Studio) tells records apart by the first of `keys`. Where the records had no id field and that one changed on every request, such as a link signed anew, a service that does not page could still answer `proven`, and one that pages well could answer `zero_based`. Links are now compared without what signs them (`sig`, `token`, `expires`, `X-Amz-…` and the like). And where the first key is not named as an id is, a second page whose other fields all read the same, in the same order, answers `repeated`.
+  
+  A signed link now comes last in `keys`, so the wizard no longer proposes it as the key while there is another: keyed on it, every sync would write every record anew.
+  
+  The descriptions of `proven`, `repeated` and `not_tried` name these cases, and `not_tried` also names a `watermark` test and any `outcome` but `records`.
+- 8b483f5: fix(automation): the test read of a sync source sees a service that counts its pages from 0
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the test read; `content/docs/automation/jobs.mdx` does and is updated here
+  
+  A sync asks a web service for page 1 first. A service that counts its pages from 0, and says so nowhere in its answer, was reported `proven` or `complete` by the test read (`POST /api/v1/automation/_source-trial`, **Test read** in Studio), and every sync then left out its first page, or read nothing, and ended as succeeded.
+  
+  Before it answers `proven` or `complete` for a service that pages by number, the test read now makes one more call, at most three in all, and compares page 1 with what the service sends when no page is named. Only a test without `paging` whose first answer says that it is everything still ends after one call; Studio then sends the test again with the `paging` it found, and that one is compared. Where the first records are not on page 1 it answers `zero_based`, also when the request names the `paging` itself, and Studio does not go on. An `offset` that the test found by itself is compared in the same way: `unknown` where offset 0 does not hold the first records, `second_page_failed` where the service refuses it. A cursor and an `offset` named in the request are tested as before.
+  
+  A sync that was set up on such a service before this fix still leaves out its first page: test its source again, and page it by `offset` if the service takes one.
+- f8bd78b: fix(automation): a test read of a sync source no longer takes a failed comparison as proof that pages count from 1
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the test read; `content/docs/automation/jobs.mdx` does and is updated here
+  
+  When a test read (`POST /api/v1/automation/_source-trial`, **Test again** in Studio) names how the service pages, its last call compares page 1 with what the service sends when no page is named. If that call ran into a timeout, a rate limit, a network failure or an error of the service, the test still answered `proven` or `complete`, so a service that counts its pages from 0 could be saved and every sync left out its first page. It now answers `second_page_failed`, with the service's status where there is one: test again. The named paging still stands where the service refuses a request without the parameter, or answers it with something other than the list.
+  
+  That last call may now take up to 15 seconds even when the first two used up the test's 30, so a test takes at most 45 seconds. A service that needs just under 15 seconds a call can still be tested to the end. For one that always fails without the parameter, add page 0 to the fixed parameters as well: the test then compares page 1 with page 0. Where page 0 fails too, add page 1 instead, after checking in the service's documentation that it counts its pages from 1.
+- 9a8401c: A restored flow run no longer shows a form it will not read, and a resume says when the values sent were not used.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  When a flow calls another flow with a form, and a step after that call fails, an operator can restore the run. It then holds the answers given before. It used to show the called flow's first form again, empty. A person who changed an answer there was told that all went well, and the change was lost.
+  
+  - **Screen read.** `GET /api/v1/automation/:name/runs/:runId/screen` shows no form for such a run. It answers `404` with `details.readyToContinue: true`: resume the run with an empty body. A caller who may not see the run's form gets the plain `404`, as for any run without one.
+  - **Resume.** It goes on with the answers kept, as before. When the request carried values, the answer lists the names of those that were not used in `unusedAnswer` (`variables`, `output`, `branchLabel`). The same is said when a run goes on past a called flow or a batch item that was cancelled. `unusedAnswer` is absent in every other case.
+  - **Console.** The form dialog says when what was entered was not used. "Continue run" on the Flow Runs page asks the server what the run waits for now: it opens that form, or continues the run when nothing is asked.
+  - **MCP `resume_run`** continues a restored batch too, under the same access checks as before. It used to refuse one with `409`.
+  - **An approval given on the called flow's form, for a run restored before the approval arrived,** continues the run as before when it is the form the call first showed, and the answer now names the approved values that were not used. An approval given on any other screen is refused with `409`, as before, and a restored batch refuses every resume that names a screen, approved or not.
+  - **In process.** `IAutomationService.getSuspendedScreen` answers `null` for such a run, and the new optional `isSuspendedRunReadyToContinue(runId, screenNodeId?)` tells it from a run that waits on something else, and with a screen's id also whether the called flow first showed that screen. The check a door hands along with a resume (`RESUME_SUPPLIED_ADMISSION`) is now asked when the resume carries no value too; it then gets empty `variables` and `output`.
+  
+  A run that waits for a real answer, restored or not, shows its form and takes the answer as before.
+  
+  To give another answer than the one kept, start the flow again.
+- e0e5926: fix(automation): a called flow that fails after its pause fails the node that called it, not every run above it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `subflow` or `map` node whose child paused (an approval, a screen, a wait) and failed after it was resumed now takes that failure as it takes one met inside the call. Before, every run above the child failed, whatever the node said.
+  
+  - **A `fault` edge on the node is followed**, under every strategy. A flow that drew one and never saw it run after a pause now runs it, so read what it does.
+  - **`strategy: 'continue_on_error'` goes on.** The caller continues past the node, and a `map` starts its next item. The failed item's result is `{ $status: 'failed', $itemRunId }`.
+  - **A flow with neither is unchanged.** It fails where it waited, and the run above it is asked the same.
+  - **The answer to whoever resumed the child** is still the child's failure.
+  - **Who the caller continues as** is what the child's ending step ran as, as after a child that completed: bounded when an agent's delegation ended it.
+  - **Repair.** Restoring a child whose failure was taken re-arms the child alone. The caller has gone on, and takes no result from it.
+- 1e267a5: fix(automation)!: a batch goes on only past an item it could read
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes and nothing is rewritten; what narrows is when a resume request is accepted, and a refused one can be sent again -->
+  
+  **BREAKING** accept-set narrowing of the run resume.
+  
+  - A batch goes on only past an item it could read. While the suspended-run store cannot be read, `AutomationEngine.resume` of a run paused at a `map` step is refused, no run changes, and the same resume can be sent again. The same holds for a resume of the run that called the batch: both stay paused.
+  - The answer is `STORE_UNAVAILABLE` or, for some reads, one of two other codes. `POST /automation/:name/runs/:runId/resume` answers `STORE_UNAVAILABLE` as `503`. It can answer `RESUME_CHILD_PENDING` (`409`) when only what the store holds of the item could not be read, and `RESUME_IN_PROGRESS` (`409`) when the calling run could not read the batch.
+  
+  Migration, for callers: on `STORE_UNAVAILABLE`, send the same resume again once the store answers. After a store outage, send it again on the two `409` codes too, before acting on what their message asks.
+- 89d1f39: fix(automation)!: a paused run goes on only when the pause it takes allows the caller, and a calling flow waits for the flow it called
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes and nothing is rewritten; what narrows is when a resume request is accepted, and a refused one can be sent again -->
+  
+  **BREAKING** accept-set narrowing of the run resume.
+  
+  - A paused run goes on only when the pause it takes allows the caller. `AutomationEngine.resume` asks the `resumeAuthority` of the step the run is paused at when it continues the run, and answers `PERMISSION_DENIED` when that step is resumed by its own service only. The run stays paused.
+  - A calling flow waits for the flow it called. A run paused at a `subflow` step goes on only when the run it called has ended. While that run is being resumed, a resume of the calling run answers `RESUME_IN_PROGRESS`, neither run changes, and the same resume can be sent again. The same holds for a calling run that is an item of a `map` step, and the result of the run it called reaches it. `POST /automation/:name/runs/:runId/resume` answers it as `409`.
+  - A calling run shows the form of the run it called. `GET /automation/:name/runs/:runId/screen` on a run paused at a `subflow` step answers the form the called run is paused at, under the run id that was asked for. While the called run waits on anything else, such as an approval, there is no form to show and the answer is `404`. When the called run is cancelled, the calling run shows the form the call first paused at, and a resume of it is checked against that form.
+  
+  While a called run is being resumed, `sys_automation_run` holds one more row for it, with the status `running` and the correlation `advancing:<runId>`; the resume removes it, and it stays when the result of the called run could not be handed to the calling run.
+  
+  Migration, for callers: on `RESUME_IN_PROGRESS`, send the resume again once the called run has paused again or ended.
+  
+  Migration, for operators: a calling run that keeps answering `RESUME_IN_PROGRESS` because the process resuming the run it called stopped, or because the result of that run could not be handed to it, is ended by cancelling it (`POST /automation/:name/runs/:runId/cancel`); the message and the server log name it. In a deployment with several instances, replace all of them in one short window.
+  
+  Migration, for authors of a custom run store: a custom `SuspendedRunStore` keeps no such row, so whether a called run has ended is read from its history. Implement `recordTerminal` and `loadTerminal`; without them a calling run whose called run was cancelled answers `RESUME_IN_PROGRESS` until it is cancelled too.
+- e1418c1: fix(automation)!: a restored run keeps the result its called run gave it
+  
+  Clause-②: yes (narrowing) — a resume of a run parked on a `subflow` step whose called run completed with a result that is not kept is refused `409 RESUME_CHILD_PENDING`; `SuspendedRun` takes one more optional key, `handedOver`
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key, stored row or authored value is converted: what moves is which result a restored run goes on with, so there is nothing for a migration to rewrite -->
+  
+  - **A restored run goes on with the result it was given.** When a called flow or the last item of a batch completes and a later step fails, `restore-suspension` puts the run back with that result. Resume it with nothing: `inputs`, `output` and `branchLabel` of that resume are not taken, and not judged: a branch the step does not have or an incomplete form is set aside with the rest. A name reserved to the engine is still refused `INVALID_SIGNAL`.
+  - **BREAKING** for whoever resumes a run that waits for a called one. **When the platform reads that the called run completed, the calling run goes on only with the result that was kept.** If that result is not there (a pause kept before this version, a `SuspendedRunStore` of your own that does not return `handedOver` as it was saved, or a called run that ended before the calling run's pause was stored), the resume is refused `409 RESUME_CHILD_PENDING` and the run stays parked. To upgrade: cancel such a run (`POST /automation/:name/runs/:runId/cancel`) and start the flow again.
+  - **A `subflow` step with no `outputVariable` leaves every variable of its flow as it was**, also when that flow was itself called. Its result is at `<step id>.output`, as before. A run that was already waiting at such a step ends it as before.
+- f90de7a: feat(automation)!: a resume signal can name the pause it answers
+  
+  Clause-②: yes (narrowing) — `ResumeSignal` takes one more optional key, `correlation`; a resubmit is taken only at a revise window of its step, and is refused `409 INVALID_STATE` at any other pause, or where its flow cannot be read or is not there
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key, stored shape or authored value changes: what moves is the answer to a resubmit whose run waits at another pause, so there is nothing for a migration to rewrite -->
+  
+  - **`ResumeSignal.correlation`** (`@objectstack/spec/contracts`), optional: the `correlation` of the pause the signal answers. The engine takes only that pause. At any other pause of the run, or one with no `correlation`, the resume is refused `RESUME_IN_PROGRESS`, nothing is applied and the run stays paused. The empty string names a pause that has no `correlation`. A signal without the member is judged as before.
+  - **The approval service names it on every resume it asks for**: the request an approve, a reject, a send-back or a recall answers; the revise window a resubmit answers; and the item whose run a recall or a record delete cancelled, to the batch that waits for it.
+  - **BREAKING** for a caller of a resubmit. **A resubmit is taken only at a revise window of its step**, where the flow has an `approval_revise` step: at any other pause it is refused `409 INVALID_STATE` and nothing is recorded. To upgrade: send a resubmit that is answered `409 INVALID_STATE` again once the run waits at the request's revise window. Where the flow has an `approval_revise` step but none for this request's approval step, there is no such window: recall the request. Nothing is converted.
+  - **A stored flow without an `approval_revise` step is resumed as before** while its run waits at the step its `revise` edge leads to directly, and never at an approval step, a revise window or a step that waits for another run: at any other pause the resubmit is refused the same way. The log names such a flow once. To upgrade: resubmit or recall the requests already returned there, and only then make that step an `approval_revise` node; for a request still returned at the step you replaced, a recall may be the only way to end it.
+  - **A resubmit whose revise window cannot be read is not resumed.** Where the flow of its run cannot be read, or is not there, it is refused `409 INVALID_STATE` and nothing is recorded; where the pause cannot be read it is answered `RESUME_FAILED`, the request stays `returned`, and the resubmit can be sent again.
+  - **A recall says nothing of a batch that no longer waits for the item**: when the batch is paused elsewhere or has ended, the answer has no `resumeError` for it. While it still waits for the item, or where that cannot be read, the recall says so.
+  - A `SuspendedRunStore` of your own must return `correlation` as it was saved: the approval service's resumes depend on it.
+  - `POST /automation/:name/runs/:runId/resume` does not take it: a body that names one is refused as every undeclared key is.
+- 4a20148: Clause-②: no
+  Metadata-protocol: none
+  
+  An elevated write made for a named person no longer carries empty `positions` / `permissions` beside that person's id, so a `runAs: 'user'` hook the write fires resolves the person's own grants instead of the member baseline the empty arrays used to leave it on. The write itself is authorized exactly as before.
+  
+  - Connector connection writes (connect, reconnect, revoke) also name the connection's organization, so the hook runs on the person's grants in that organization, with its members as peers. The organization scopes the write at the driver too; every row it addresses is already that organization's.
+  - An approval decision made through an emailed action link names the request's organization the same way, as the status mirror already did.
+  - Connector credential writes and the flow activation ledger write belong to no organization, so there the hook resolves the person's organization-less envelope: each of the person's memberships still lends its role name as a position, but no position or permission-set grant stored for an organization applies (what a role confers stays inside its own organization), the person is alone as peer, and platform standing applies where the person holds it.
+  
+  Hand-built contexts follow the same rule: carried arrays are kept as they are, even empty ones; leave them off, and name the organization as `tenantId`, to have the person's grants in it resolved.
+- 3bebc0f: fix(connectors): a connector's credential goes only to its configured origin and never appears in an error
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Three rules now hold for every built-in HTTP connector, whichever way its credential is configured:
+  
+  - **A credential goes only to the configured origin.** `rest`, `openapi` and `slack` still follow redirects. A redirect to another origin (scheme, host or port) is sent `Accept`, `Accept-Language`, `Content-Language`, `Content-Type` and `User-Agent` only: no credential, no default header and no per-request header. If your upstream redirects to an origin that needs the credential, for example from `http` to `https`, set `baseUrl` to that origin.
+  - **A credential a request header cannot carry is refused before anything is sent.** The refusal names the connector, never the value. Set the credential again as a single line of text. An `mcp` instance over http is then degraded with that reason. The credential door still stores a multi-line value, because a signing key or a stdio server's environment can need one.
+  - **Nothing a connector call throws carries the credential**: the value itself, trimmed, URL-encoded or base64. An error that carries it, or that is too large or too opaque to read whole, is replaced by one with the same message (the credential withheld), `name`, `code` and `status`, and without its stack, cause and other properties. Not read are functions and symbols, and, of an error, an array, a `Map`, `Set`, `Date`, `URL` or byte value, its private state and any accessor its class declares other than an error's `name`, `message`, `stack`, `cause`, `errors`, `code`, `status` and `statusCode`: a class of your own that keeps something secret there has to leave it out itself. A response that should be JSON and is not fails with the connector's name and, over `rest`, `openapi` and `slack`, the HTTP status, and quotes none of the body. For an instance declared with a custom provider, the automation service withholds the credential it resolved for the instance and the ones it recently handed out per dispatch.
+  
+  `@objectstack/types` exports the rules for a connector of your own: `fetchWithinCredentialOrigin` (a request is a URL and its init, not a `Request` object), `assertSendableHeaders`, `readConnectorAnswer`, `withoutBorrowedCredentialThrown` and `rewrittenThrown`, with the type `PresentedConnectorAuth`.
+- 617d557: fix(approvals)!: who decides on a request is a member of its organization
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill states who may read, decide or continue; `content/docs/automation/approvals.mdx` and `content/docs/automation/flows.mdx` carry the rule and are updated here
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export is removed or reshaped, and no stored row is rewritten; what narrows is who the approval, run and inbox doors serve, a standing an administrator gives with a membership -->
+  
+  **BREAKING** A person who reads or acts on an approval request, continues a paused screen run, or lists the notices of an organization through `GET /notifications` has to be a current member of that organization (ADR-0093 D8.1), whichever organization is active and under every tenancy posture.
+  
+  - **Approval requests**: the list, the count, the search, the read, the history, a decision's files, every verb (`approve`, `reject`, `revise`, `recall`, `reassign`, `comment`, `request-info`, `remind`), the page actions and the data door on `sys_approval_request` / `sys_approval_action` answer a person who is no member of the request's organization as for an id that does not exist. With no active organization, a member is served the requests of the organizations they belong to.
+  - **The action link in a message** shows the request and decides only while the person it was sent to is a member. Anyone else is answered with the page of a request that is not there, on the confirm page and on the submit alike, and the link is not spent.
+  - **A new slate** is built from current members, for every approver kind, the out-of-office delegate, the reassignment target and the SLA escalation target. Anyone else is left out and named in a server log warning. A slate this leaves empty takes the node's `onEmptyApprovers` route. A slot opened before a membership ended stays: an administrator sees the request and reassigns it.
+  - **Resume and screen read** (`POST /automation/:name/runs/:runId/resume`, `GET .../screen`, MCP `resume_run`): the starter, or a `sys_automation_run` reader, is a member of the run's organization. The run's side is read through `IAutomationService.suspendedRunOrganization`, a new optional member: with an automation service that omits it, these doors admit only the system and a platform administrator.
+  - **`GET /notifications`** lists and counts the notices of the caller's organizations, and those that name no organization.
+  
+  Not asked for a membership: a platform administrator, a system caller, and the record-lock reads, which answer whether a record the caller may read is locked and serve no request. A request or run that names no organization is reached by a member of any organization, the action link included, and by no one who is a member of none; a slate on such a request is left as it was resolved. A deployment that keeps no `sys_member` rows at all leaves nobody off a slate and lets its action links decide; an organization without members, in one that does, has nobody to put on a slate and nobody a link decides as.
+  
+  Who is judged as whom: an API key as its owner, an agent as the person it acts for, an AI service account by its own membership, an impersonated session as the person it impersonates. An external user has a membership (role `external`) and is a member here.
+  
+  What to do: a person who is to decide in an organization needs a membership there. Add them with an invitation, or `POST /api/v1/auth/organization/add-member`.
+  
+  `@objectstack/core` exports `memberOrganizationsOf`, `admitsOrganizationRecord` and `memberOrganizationsWhere`, the one check these doors share. `INotificationService.listInbox` takes an optional `organizations`; a caller that passes none is served every notice addressed to the person. An implementation of `INotificationService` or `IAutomationService` of your own: apply `organizations` to the list and to the unread count, and implement `suspendedRunOrganization`.
+- 8d43080: A flow no longer completes without the result of a failed step several calls below it.
+  
+  When a nested run fails, the runs that wait for it are failed one after another. Each of them is now held until the run above it has been failed too, and so is a run that is ended because its flow is no longer registered. Before, a resume of the outermost run that came in between, or after it had been slow to store its pause, could take it past the call and complete it as if the call had returned nothing. Such a resume is now refused with `RESUME_IN_PROGRESS`, and `cancelRun` ends a run the failure could not reach.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 654a8cc: fix(service-automation)!: a flow registered in code uses only a stored credential that names no package
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes and nothing is rewritten; what narrows is which stored flow credential a flow registered in code uses, and the credential is set in the code or saved again by hand -->
+  
+  A flow registered in code uses only a stored credential that names no package. A flow credential belongs to one flow of one package.
+  
+  **BREAKING** for a flow registered in code, whose name no package holds. No switch restores the old behaviour.
+  
+  Who has to act: a host that registers a flow in code and set its credential (the secret of an inbound webhook, or the signing secret of an `http` step) by saving a flow of that name in a package. Do one of these:
+  
+  - Put the credential in the code that registers the flow: `config.secret` or `config.secretRef` on the start node of an inbound webhook, `config.signingSecret` on the `http` step.
+  - Save the whole flow, with its credential, in a writable package. It is then that package's flow, and uses that package's credential.
+  
+  A new flow cannot be saved without a package, so the credential alone cannot be saved again that way.
+  
+  What you see until then: a warning in the log names the flow and the step, once for each step. An inbound webhook flow with no secret of its own is refused when it is registered, and an `http` step with no signing secret of its own sends its request unsigned.
+  
+  Unchanged: a flow whose name a package or the environment holds, a flow a package stores, a stored credential that names no package, and a host with no package registry. No stored credential is changed or deleted.
+- 11a2fd0: fix(automation): a flow's registration status lists only the flow rules of the at-rest set
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A flow's `atRestFindings[].ruleId` is one of the two flow rules (`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`), as the `/meta` flow registration schema declares. The book `include` rule joined the at-rest set, and a flow's parse never raises it, so it is never listed on a flow.
+- 73cc7be: fix(messaging): an in-app message reaches members of its own organization only
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Every recipient a notification's audience resolves to, whatever audience entry produced it (a user id, a `user:` id, an email address or a selector), is a member of the organization that owns the notification, the one `role:` and `org:members` already resolve in. A user who is not a member of that organization is not a recipient of it: the emit reaches the rest of its audience and says at `warn` which recipients it left out. An audience entry that names something belonging to another organization reaches no one, exactly as one that names nothing. An email address keeps its address, as an email no user holds does. An address no user holds (a phone number, an outside email) is delivered as before, and an emit that no organization owns resolves its audience as before.
+  
+  A flow's notify step judges an address by the members of the same organization, and gives every address no member holds one answer: on a step that does not send email the step fails with one message naming the recipient, instead of reporting a delivery that reached no one; on a step that sends email and another channel, the address is mailed and handed to no other channel. The description of a notify node's `recipients` (the node's config, the spec reference and the flows guide) now says a written or computed address reaches the member of the notification's organization who holds it.
+  
+  What to check after upgrading: a user who should receive an organization's notifications is a member of it (`sys_member`). No metadata or API changed. Nothing to migrate.
+- 5717183: A flow no longer completes without the result of a run below it that failed because of a late branch.
+  
+  A run can park on one branch while another branch is still running. When that branch then has to park too, the run fails, and the runs that wait for it are failed one after another. They are now failed the same way as after any other nested failure: each one is held until the run above it has been failed too. Before, a resume of the outermost run that came in between could complete it as if the call had returned nothing. Such a resume is now refused with `RESUME_IN_PROGRESS`. A run above that does not store its pause within 10 seconds is held as well, and `cancelRun` ends it.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- c615eb4: fix(automation): a run held in memory is resumed only when its history can be read and does not say that it has ended
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When the pause of a run cannot be saved, the process that parked the run keeps it in memory and goes on answering for it. Before it does, it asks the run's history whether the run has ended in the meantime.
+  
+  A history that cannot be read decides nothing. `resume` and `restoreConsumedSuspension` answer the existing `STORE_UNAVAILABLE`, `cancelRun` answers `false` and logs that the cancellation was skipped, and `hasSuspendedRun`, `suspensionOf` and the other strict reads throw the store's error, as they all do when the suspended-run store itself cannot be read. No step runs, the run stays held, and the next call that can read the history goes on as usual. A run that waits for such a run is refused with `STORE_UNAVAILABLE` too and stays where it waits. When a called run ends while the history of the run that called it cannot be read, its result is not handed over, and the log says how to end the calling run, as it does when the store cannot be read.
+  
+  A history that says `failed` counts as well when the pause that failure consumed is the one held in memory, or a later one: another process has failed the run since. The run is then refused with `RUN_NOT_FOUND`, and `restoreConsumedSuspension` can put it back from its history.
+  
+  A store without `loadTerminal` is used as before, and so is a `failed` history over a store without `takeConsumed`.
+- 55fd362: feat(automation): a node type can judge whether a run that passed one of its steps goes on from a pause
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The widening: the exported `NodeExecutor` gains an optional member, `judgeResume?(resuming: ResumingRun): Promise<{ ended: string } | undefined>`.
+  
+  The engine asks `judgeResume` before a paused run goes on, whichever door resumes it, where the run, a run above it or a run it called passed a step of that type on the same record. The executor lets the run go on, or cancels it and says why, and the resume is then answered `RUN_NOT_FOUND` with that reason. Where the executor throws, the pause is not consumed: the resume is answered `STORE_UNAVAILABLE`, a timer keeps its job, and the same resume can be made again. A run that passed no step of such a type is asked about by no one and costs no read. While plugins may still register node types, a resume is answered `STORE_UNAVAILABLE` as well, whichever door makes it, where the run, or a run that waits for it, passed a step of a type none has registered yet. At boot, the paused timer of such a run is re-armed once every plugin has started. On a kernel that withholds its boot-phase hooks, such a run stays parked until the next resume or the next full boot. What to do on a host that builds its own `AutomationEngine`: call `sealNodeTypeVocabulary()` once every node type is registered, as `AutomationServicePlugin` does. Until that call, every resume of a run that passed a step of a type the host does not register, one it stopped registering included, is answered `STORE_UNAVAILABLE` and the run stays parked; after it, the run goes on. An executor without `judgeResume` behaves as before.
+- 72c9d11: fix(core)!: a followed redirect to another origin is sent only the headers that describe the request
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or published type changes; only the headers a followed redirect carries to another origin do -->
+  
+  **BREAKING** for a webhook or a flow `http` node whose receiver redirects to another origin (scheme, host or port), commonly from `http` to `https` or from `example.com` to `www.example.com`, shipped as `patch`: no key an author writes changes. A receiver that works today through such a redirect can start refusing the request. Set the url to the receiver's final address.
+  
+  The outbound-request guard still follows redirects, and still judges every hop. A webhook delivery or a flow `http` request, inline or `durable: true`, keeps every header while the redirect stays within the origin the url names. From the first redirect to another origin on:
+  
+  - It carries `Accept`, `Accept-Language`, `Content-Language`, `Content-Type` and `User-Agent` only: no configured header, no `X-Objectstack-Signature` and no other `X-Objectstack-*` header.
+  - **The body is still sent on.** A `307` or `308` repeats the request with its body at the other origin, as before.
+  - **A refusal ends the delivery.** A `401` or `403` answered after such a redirect is not retried: the delivery is `dead` at once. Its error, or the node's, now names both origins and the remedy.
+  - **A receiver that answers `2xx` without checking the signature shows no error.** The server log has one warning per attempt, naming both origins.
+  - **Correcting the webhook's url helps new deliveries only.** Redelivering an existing row sends it to the url stored on that row.
+- c8f29ed: feat(security): an app's own code may insert into the app's own append-only object
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  An action, a hook, a flow or a job that runs as system may insert into an object declared `managedBy: 'append-only'` when the same app owns that object, and the insert no longer logs the deprecation notice. A stock ledger an app declares and posts to from its own action is the case it is for.
+  
+  The owner is a fact the server holds on both sides: the package that declares the object, never one that extends it, and the package whose body does the writing, never the one whose write or call set it off. Metadata created in an environment belongs to that environment and is not the shipped package's.
+  
+  Unchanged: an insert by another app's automation, by any app into a platform ledger such as `sys_audit_log`, or by code whose app the server cannot establish (a handler or hook registered from code) still lands and logs the notice once per kind and object. An update, transfer, delete, purge or restore of a ledger row is still refused `403 PERMISSION_DENIED`, the owner's own included. That refusal now says rows are "added by the object's owner and never changed or deleted afterwards", which is true of a platform ledger and an app's alike.
+  
+  For a host that builds contexts itself: `@objectstack/core` exports `AppAutomationOwner`, `shippedByPackage`, `storedInEnvironment`, `appAutomationOwnerOf`, `withAppAutomationOwner` and `sameAppAutomationOwner`, and `appAuthoredSystemContext` takes the owner as an optional third argument.
+- fee01fb: fix(service-messaging)!: a queued delivery keeps its place in a chain of record-change flows
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: none — no skill teaches how many record-change runs may follow from one write; the flows docs page does, and it is updated here
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key is added, removed or re-shaped, every flow still parses and no stored row is converted; what moves is that a record-change run past the chain limit is refused at run time, and which start condition ends the chain is the author's choice, made by hand -->
+  
+  **BREAKING** a record-change run that follows from a queued notification or a durable `http` call now counts towards the limit on a chain of record-change flows.
+  
+  - **What counts now.** A run that sends a notification or a durable `http` call, and a flow that starts from that delivery (from the inbox message it creates, or from the delivery's own row), are two runs of one chain. The limit is unchanged: 16 runs, or the host's `maxRecordChangeChainDepth`.
+  - **What does not.** A delivery that no record-change run led to, a delivery sent an hour or more after the newest run in its chain started, and a delivery a person sends again.
+  - **Who moves, and the fix.** An app where more than 16 such runs follow one another within the hour: give one of the flows the error names a start condition that is false once its work is done, or raise the limit.
+  - **Stored data.** `sys_notification_delivery` and `sys_http_delivery` gain one nullable column, `record_change_chain`, hidden in the Console. Rows already queued have none and are delivered as before.
+  - **For a custom outbox.** `NotificationDeliveryRecord` and `HttpDelivery` gain an optional `recordChangeChain`. An `INotificationOutbox` or `IHttpOutbox` of your own should save `currentRecordChangeChain()` at enqueue and return it from `claim()`. One that does not keeps working, but the limit does not count through it.
+  - **New exports** of `@objectstack/core`: `currentRecordChangeChain`, `runInRecordChangeChain`, `deepestRecordChangeChain`, `adoptRecordChangeChain`, `readRecordChangeChain`, `RECORD_CHANGE_CHAIN_WINDOW_MS` and the type `RecordChangeChain`.
+- 89315ce: feat(security)!: a record depth is read post by post, and a unit depth applies in the post's own unit
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key is added, removed or re-shaped: every permission set and assignment still parses and no stored row is converted. What moves is the meaning of `readScope` and `writeScope`: which posts a declared depth counts at and which units it applies in. Whether a post gets its unit or a write grant is the deployment's choice, made by hand; `os migrate record-depth` lists the people it concerns -->
+  
+  **BREAKING** the meaning of `readScope` and `writeScope` changes: both are read post by post. What a `writeScope` reaches narrows: it counts where the post's own permission sets, a direct grant or the `everyone` baseline grant a write on the object, and nowhere else.
+  
+  **The rule.** A post is one position held in one business unit, or held without one: an assignment (`sys_user_position`) with its `business_unit_id`. A person's direct permission set grants, the `everyone` baseline and each organization membership role are posts without a unit; a permission set no assignment or grant explains (one a caller names) counts as one too.
+  
+  **An assignment that has ended brings no depth.** A flow run that waits keeps the permission sets it started with, and the posts they are held through are read again, once, each time it goes on, whether or not the run was stored with them. A set whose assignment has ended is then held through no post: it brings no depth, of any width, and adds no write grant to another post. The run's permission bits are not read again. One stored form is not covered: a run stored with the names of its sets and no addresses for them. It does not say which sets the person's grants brought, so a set those grants do not explain counts as one a caller named, a post without a unit, also after its assignment ended.
+  
+  - Each post brings the widest `readScope` / `writeScope` its own permission sets declare on the object. What the posts bring adds up.
+  - A `unit` / `unit_and_below` depth applies in the post's unit, and for a post without a unit in every unit the person belongs to. It reaches the people of the unit: someone who belongs to two units brings the records they own to both managers.
+  - `own_and_reports` follows the manager chain and stands beside the unit depth of another post.
+  - A post's write depth counts when the post's sets, together with the person's direct grants and the `everyone` baseline, grant a write on the object. Another position's post and a membership role do not add their write grant. The depth stays the post's: an edit grant given directly to one user makes the depth of their position count in that position's unit, and a depth of the direct grant itself is one held without a unit.
+  - A read depth has no such condition: a set that declares a `readScope` and grants no read still brings it, and the read grant may come from any post.
+  - What does not change: `org` depth, View All and Modify All stay organization-wide and ignore the unit, and permission bits combine across every post.
+  
+  **Who changes.** People with posts in more than one unit, or one post with a unit beside one without; people whose `own_and_reports` depth sits beside another post's unit depth; people who hold a write depth in one post and the write grant only in another position or a membership role.
+  
+  **Before upgrading**, run `os migrate record-depth`: it lists everyone whose reach changes, what they gain and lose, and what to do about it. One person holds a position once in an organization, so the ways to give a position's depth where it is needed are: set the unit on the assignment, anchor it at a common parent unit, or use a second position.
+  
+  **Unaffected**: a deployment where no assignment names a unit and nobody holds the sets that name one object through more than one post, counting the direct grants, the `everyone` baseline and a membership role as posts. Nothing changes there.
+  
+  The hierarchy depths are resolved by the `hierarchy-scope-resolver` service. The platform hands it the legs of a depth in the same single call. A resolver that does not declare that it applies them is asked all the same, and the server log says so once per boot, naming what to install; which write depths count holds with every resolver, and so does which assignments have ended: the platform reads both before it asks.
+  
+  Published surface, all optional or additive:
+  
+  - `@objectstack/spec`: `HierarchyScopeContext.depthLegs`, `IHierarchyScopeResolver.appliesDepthLegs`, `ISecurityService.resolveWriteDepth`, the types `RecordDepth` and `HierarchyDepthLeg`, and `posts` on each `ExecutionContext.permissionSetAddresses` entry: the (position, unit) pairs the set is held through.
+  - `@objectstack/core`: `resolveUserAuthzGrants` fills those `posts`.
+  
+  **If you wrote your own `hierarchy-scope-resolver`**: it keeps working unchanged. To apply the rule, answer the union of the `depthLegs` as `HierarchyScopeContext.depthLegs` describes (the `own_and_reports` leg names no unit), make them part of any cache key, and set `appliesDepthLegs: true`.
+  
+  The access explanation names each leg of a depth and the units it applies in where the registered resolver applies the legs, and otherwise says what applies instead: the scope as a whole, or the person's own records where no resolver is registered. A flow started from a request carries the posts the caller's permission sets are held through, and the help text of the assignment's Business Unit field and the permissions guides state the rule.
+- 4d1af26: fix(automation): a publish re-arms only the scheduled flows it changed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Every publish, package install and package delete re-reads the flows, and every flow used to be registered again. A scheduled flow's job was cancelled and scheduled again each time, although nothing about it had changed. That was four calls on `sys_job` per scheduled flow and publish, and the row read `active: false` in between. An `interval` schedule also started over with every publish, so an environment that published more often than the interval never ran it.
+  
+  - A flow whose definition, source and package are as the engine holds them keeps its registration and its armed job. A publish that changes no flow makes no `sys_job` call. Every flow is still checked again, so one that no longer passes is reported as before.
+  - A flow that changed is registered and armed again, alone, and its new schedule is the one that runs. A flow that is gone is disarmed. A flow whose job the job service refused is tried again with the next publish.
+  - Where scheduled work is switched off, or a scheduled flow is refused, its job is disarmed once and no longer with every publish.
+  - `DbJobAdapter.schedule()` leaves the `sys_job` row unwritten when it armed the same schedule before, did not cancel it since, and the row still says so. The first schedule after a start always writes the row.
+  
+  New and optional for a custom trigger: `FlowTrigger.isArmed(flowName)`. A trigger that has it is left alone for an unchanged flow while it answers `true`. A trigger without it is stopped and started with every reload, as before. `AutomationEngine.registerFlow` takes a matching `keepUnchanged` option.
+- 274f3a2: fix(automation)!: a resume names a branch the parked node has
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes and nothing is rewritten; what narrows is the branch a resume request may name, which a caller corrects in its next request -->
+  
+  **BREAKING** accept-set narrowing of the run resume. A resume that names a branch the parked node does not have is refused; name one of its branches, or none.
+  
+  When the out-edges of the node a run is parked on carry labels and none of them is the `branchLabel` the resume names, `AutomationEngine.resume` answers `INVALID_SIGNAL` and lists the node's branches. No node runs and the run stays parked, so a corrected resume continues it. `POST /automation/:name/runs/:runId/resume` answers it as `400`. A node whose out-edges carry no label, or that has none, declares no branches: a resume of it goes on whatever it names.
+  
+  The contract text of `ResumeSignal.branchLabel`, of the `INVALID_SIGNAL` code and of `APPROVAL_BRANCH_LABELS.resubmit` states the rule; no type or schema changes.
+  
+  Migration, for callers: a caller that sends `branchLabel` sends one of the labels on the parked node's out-edges, or leaves it out.
+  
+  Migration, for flow authors: the decision on an approval step is such a resume and names `approve` or `reject`. Give an approval step one out-edge labelled `approve` and one labelled `reject`. A resubmit is one too and names `resubmit`: label the edge that leads from the revise window (the `approval_revise` step) back to the approval step `resubmit`, or leave it without a label.
+- 15428bd: feat(service-automation,runtime)!: a resume supplies what the waiting step asks for
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the resume body; `content/docs/automation/flows.mdx` carries the rule and is updated here
+  
+  **BREAKING** A caller that continues a paused flow run supplies what the waiting step asks for, in data and in route. It binds every caller of `POST /automation/:name/runs/:runId/resume` and of the MCP `resume_run` tool, and host code that calls `resume` on the automation service in process. The engine's own continuations and a decision of the approvals service are not a caller's resume. A run that waits on a flow it called hands the resume to that flow's own step.
+  
+  - `inputs`: a screen takes its declared fields, an object-form screen its `idVariable`, and every other step (a `wait`, a screen with only a title or text, a plugin's pausing node that shows no screen) takes none. Any other name answers `400`, `INVALID_SCREEN_INPUT` at a screen and `INVALID_SIGNAL` elsewhere. `{}` and an empty `inputs` are fine everywhere.
+  - `branchLabel`: where any out-edge of the step carries a condition, the conditions decide the branch, and a label answers `400` `INVALID_SIGNAL`. A step whose labelled out-edges carry no condition takes one of its labels, as before.
+  - Record ids: the id sent for any field the flow reads as a record id is loaded in the caller's own scope, as a start's record ids are and as an object form's id and a `lookup` field's are. One out of reach answers `404` `RECORD_NOT_FOUND`. The same holds for a value in `output` that the flow reads as a record id under the step's id (`filter.id` as `wait_payment.order_id`, also where it is handed on to a called flow); other output is taken as it is.
+  
+  A refused resume applies nothing and leaves the run paused.
+  
+  Fix: a producer that sends data to a `wait` step moves it from `inputs` to `output`, and the flow reads it under the step's id.
+  
+  - FROM `{ "inputs": { "amount": 120 } }`, read as `amount`
+  - TO `{ "output": { "amount": 120 } }`, read as `wait_payment.amount` for a step `wait_payment`
+  
+  A producer that named a branch beside conditions sends the value the conditions read, in `output`, and leaves `branchLabel` out.
+  
+  A producer that sends the id of a record the flow then reads or writes needs read access to that record: grant its user or API key read on the object.
+  
+  A start input declared under a dotted name (`order.id`) and read as a record id is judged by that name at a start as well.
+  
+  `@objectstack/spec/contracts` exports `RESUME_SUPPLIED_ADMISSION` and `ResumeSuppliedStep`: the check a door that serves a caller puts on the `ResumeSignal`, which the engine asks at the step the resume takes.
+  
+  <!-- adr-0087: registered resume-supplies-what-the-step-asks-for -->
+- c2eeb93: fix(automation)!: who reads a flow's runs is a member of their organization
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill states who reads a flow's runs; `content/docs/automation/flows.mdx` carries the rule and is updated here
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export is removed or reshaped, and no stored row is rewritten; what narrows is who the two run reads serve, a standing an administrator gives with a membership -->
+  
+  **BREAKING** Who reads a flow's runs is a member of their organization (ADR-0093 D8.1), under every tenancy posture. It holds for `GET /automation/:name/runs` and `GET /automation/:name/runs/:runId`, bare and under a namespace's address, after the read grant on `sys_automation_run`, which is asked first as before.
+  
+  - **The list** serves the runs the caller may read and no others. They fill the page, and `hasMore` speaks of them.
+  - **One run** the caller may not read answers `404 RUN_NOT_FOUND`, as an unknown run id does.
+  - **The run's row** on the generic data door keeps the same line: `/data/sys_automation_run`, one row, a query, a record page, a related list, an export, a search and an analytics count.
+  - **The grant and the run speak of one organization.** Under the `isolated` posture a person is served the runs of the organization they are active in, the same runs the object read serves them; a run that names no organization is served to a platform administrator alone. `GET .../runs/:runId/screen` and `POST .../runs/:runId/resume` follow it where the caller is admitted by the read grant. The user who started the run needs the membership alone.
+  - Under `single`, membership decides: a member of two organizations reads the runs of both, and a run that names no organization is served to a member of any, and to no one who is a member of none.
+  
+  Not asked for a membership: a platform administrator, and a system caller. In-process reads of the run history (`listRuns`, `listRunsPage`, `getRun`) are unchanged; a data engine read of `sys_automation_run` that carries a person's context follows the rule.
+  
+  What to do: a person, or a monitoring identity, that is to read an organization's runs needs a membership there beside the grant and, under `isolated`, to be active in it. Add them with an invitation, or `POST /api/v1/auth/organization/add-member`.
+  
+  An automation service of your own (`IAutomationService`): declare the new optional member `runReadsWithin(organizations)`, which returns `listRunsPage` and `getRun` for a reader served exactly those organizations; a `null` in the list stands for the runs that name none. With a service that omits it, the two reads serve the system and a platform administrator alone: the list answers `501 NOT_IMPLEMENTED`, a run `404`. A `SuspendedRunStore` of your own needs no change; it may implement the new optional `listPausedWithin`, and take `listHistory`'s new optional third argument, to narrow in its own query.
+  
+  `@objectstack/core` exports `servedOrganizations`, whose records a door that asks a caller's grant serves them, with `servesOrganization` and `servedOrganizationsWhere` to ask it of a record and of a query.
+- 15428bd: feat(service-automation,runtime)!: a timed wait ends when its time comes
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the resume route; `content/docs/automation/flows.mdx` carries the rule and is updated here
+  
+  **BREAKING** A run paused at a `wait` step of the timer kind goes on when its time comes, by the timer's own wake. Before that, `POST /automation/:name/runs/:runId/resume` answers `403` `PERMISSION_DENIED`, also for the person who started the run, and says until when the run waits. Nothing is applied and the run stays paused. A run that waits inside a flow it called is judged at that flow's step.
+  
+  - An operator may continue it at any time: a caller with read access to `sys_automation_run`, or a system context. It is the way on where no job service is there to wake the run.
+  - Once the time has come, whoever may resume the run may continue it.
+  - A signal `wait` is continued as before.
+  
+  Fix: a wait that a person or a system may end is a signal wait.
+  
+  - FROM `waitEventConfig: { eventType: 'timer', timerDuration: 'P3D' }`, ended early by a resume
+  - TO `waitEventConfig: { eventType: 'signal', signalName: 'contract.renewed' }`, or a `screen`
+  
+  Host code that calls `resume(runId)` as the operator says so on the signal: FROM `resume(runId)` TO `resume(runId, { [RESUME_OPERATOR_ADMISSION]: async () => true })`.
+  
+  `@objectstack/spec/contracts` exports `RESUME_OPERATOR_ADMISSION`: the question a door that serves a caller hands with the `ResumeSignal`, which the engine asks only at a timed wait before its time.
+  
+  <!-- adr-0087: registered timed-wait-ends-at-its-time -->
+- ee0802f: fix(service-automation): a resume that comes second to another one says to read the run again, not to retry
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - When a run waits for a flow it called, a second resume is refused with `RESUME_IN_PROGRESS` at two moments: while another resume is carrying the called flow on, and when another resume takes the called flow just before this one does. Both messages said to retry, and a retry can answer the next step in place of the one it was meant for. Both now say to read the run again before resuming it. The code, the status and what is stored are as before. The contract of `AutomationResult.code` says the same.
+  - The contract of `ResumeSignal` names both cases in which `output`, `branchLabel` and `variables` are not taken: the called run or batch item ended without a result, or a restored pause holds the result it handed over.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [90e67df]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [31b4f79]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [5ea7e14]
+- Updated dependencies [43b8028]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [9d43f98]
+- Updated dependencies [1d6694e]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [587d859]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [f1b64bb]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [af9ccf7]
+- Updated dependencies [334088b]
+- Updated dependencies [85e8fbf]
+- Updated dependencies [c4da115]
+- Updated dependencies [3c0db9d]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [a950bde]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [f4c6c63]
+- Updated dependencies [1bd5051]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [083506e]
+- Updated dependencies [a937aa7]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [1fd335d]
+- Updated dependencies [b41e4e2]
+- Updated dependencies [0c7bad4]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [bf96088]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [76ea6ac]
+- Updated dependencies [76ea6ac]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [871ab1c]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [1d9ccc4]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [da28b1c]
+- Updated dependencies [63c1d06]
+- Updated dependencies [5a715a8]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [bd1e8a0]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [86b723c]
+- Updated dependencies [c1e522c]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [5c58b30]
+- Updated dependencies [3660fd5]
+- Updated dependencies [ddffa67]
+- Updated dependencies [cbb9c39]
+- Updated dependencies [e351710]
+- Updated dependencies [bee9299]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [2df4098]
+- Updated dependencies [4d2b470]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [1645420]
+- Updated dependencies [896a77f]
+- Updated dependencies [cafae93]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [80c4f2f]
+- Updated dependencies [d656f97]
+- Updated dependencies [e616fe4]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [a22d4ee]
+- Updated dependencies [66b503e]
+- Updated dependencies [7d1970f]
+- Updated dependencies [8115364]
+- Updated dependencies [103c54b]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [db2d3b2]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [b79fa53]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [69b329a]
+- Updated dependencies [5d5ecd3]
+- Updated dependencies [6cb499d]
+- Updated dependencies [990ea57]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [5133021]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [ab638f6]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [4cd75c6]
+- Updated dependencies [3f451de]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [0edc6b8]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [331a258]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [3015370]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [b041ccd]
+- Updated dependencies [29f54dd]
+- Updated dependencies [91bfc3d]
+- Updated dependencies [833cac3]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [5e7ea61]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [84915fe]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [b478fd6]
+- Updated dependencies [63c5587]
+- Updated dependencies [4e194f3]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [6d281d5]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [09b3c34]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [b8f01e8]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [b041cea]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [e269b84]
+- Updated dependencies [bd997fc]
+- Updated dependencies [c659531]
+- Updated dependencies [585275d]
+- Updated dependencies [ce0c0e2]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [d7aa411]
+- Updated dependencies [7501e72]
+- Updated dependencies [8750ca1]
+- Updated dependencies [d7b6513]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [9b9b123]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [41ff86e]
+- Updated dependencies [103b16a]
+- Updated dependencies [25feadc]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [b90bb6c]
+- Updated dependencies [76a5e67]
+- Updated dependencies [ecacb34]
+- Updated dependencies [e5ab6d9]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [f11d6df]
+- Updated dependencies [945a6b7]
+- Updated dependencies [833cac3]
+- Updated dependencies [1b09139]
+- Updated dependencies [44b4480]
+- Updated dependencies [60f8e95]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [3403d33]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [4a9b07e]
+- Updated dependencies [d802299]
+- Updated dependencies [3ebd694]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [1b82e13]
+- Updated dependencies [96546b0]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [903cdb8]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [98dfead]
+- Updated dependencies [5db01f4]
+- Updated dependencies [c356c04]
+- Updated dependencies [a186d68]
+- Updated dependencies [3903b28]
+- Updated dependencies [290090f]
+- Updated dependencies [83f8957]
+- Updated dependencies [9b3088c]
+- Updated dependencies [a295b81]
+- Updated dependencies [506a279]
+- Updated dependencies [297fcee]
+- Updated dependencies [d343cb9]
+- Updated dependencies [3e8be7e]
+- Updated dependencies [496d06a]
+- Updated dependencies [54a348d]
+- Updated dependencies [54a348d]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [08f94ea]
+- Updated dependencies [d6c2382]
+- Updated dependencies [1de5d7f]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [707d8ae]
+- Updated dependencies [2ee1d2a]
+- Updated dependencies [5771104]
+- Updated dependencies [b535805]
+- Updated dependencies [f2eaa80]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [4354e26]
+- Updated dependencies [9ba1bc0]
+- Updated dependencies [367cb60]
+- Updated dependencies [3cec4b3]
+- Updated dependencies [a03b7e8]
+- Updated dependencies [5e53fe5]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [98b265b]
+- Updated dependencies [a24493b]
+- Updated dependencies [0dcfc43]
+- Updated dependencies [21b1e80]
+- Updated dependencies [d70670a]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [eb5aa6b]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [94f9b12]
+- Updated dependencies [6d3fb10]
+- Updated dependencies [45eece5]
+- Updated dependencies [e32ed74]
+- Updated dependencies [35f08b1]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [e88bc4e]
+- Updated dependencies [66abe4e]
+- Updated dependencies [d7e803b]
+- Updated dependencies [1e5f496]
+- Updated dependencies [dc975f3]
+- Updated dependencies [e72f157]
+- Updated dependencies [77af6ee]
+- Updated dependencies [cc81214]
+- Updated dependencies [7da6df8]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [92f4374]
+- Updated dependencies [deffbf0]
+- Updated dependencies [6932803]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [46a4a37]
+- Updated dependencies [5e79c27]
+- Updated dependencies [3e5f0cd]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [0d4831a]
+- Updated dependencies [c99990f]
+- Updated dependencies [8fa6d4d]
+- Updated dependencies [2cf0be6]
+- Updated dependencies [9e3a14f]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [74ee189]
+- Updated dependencies [adbcc00]
+- Updated dependencies [06151b1]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [56f4e36]
+- Updated dependencies [f71e270]
+- Updated dependencies [51f1c12]
+- Updated dependencies [ae8bb53]
+- Updated dependencies [2769681]
+- Updated dependencies [e356b87]
+- Updated dependencies [e21af03]
+- Updated dependencies [180bb1f]
+- Updated dependencies [64108f3]
+- Updated dependencies [b31aa29]
+- Updated dependencies [e0a7bf1]
+- Updated dependencies [bb80438]
+- Updated dependencies [e73daa9]
+- Updated dependencies [7e8e1cc]
+- Updated dependencies [84f3cac]
+- Updated dependencies [8399286]
+- Updated dependencies [6932803]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [64d8a89]
+- Updated dependencies [1962b32]
+- Updated dependencies [f578e5a]
+- Updated dependencies [73b94cf]
+- Updated dependencies [b3d35b1]
+- Updated dependencies [395e6f6]
+- Updated dependencies [8678e46]
+- Updated dependencies [208f4e7]
+- Updated dependencies [64e6432]
+- Updated dependencies [feee648]
+- Updated dependencies [66889f8]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [ee23720]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [1a44249]
+- Updated dependencies [f1f1e20]
+- Updated dependencies [87a283c]
+- Updated dependencies [41a3b70]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [222cfeb]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [062f668]
+- Updated dependencies [44a1375]
+- Updated dependencies [614322a]
+- Updated dependencies [0606056]
+- Updated dependencies [f95471f]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [80822f1]
+- Updated dependencies [f60197b]
+- Updated dependencies [1488b8e]
+- Updated dependencies [c986559]
+- Updated dependencies [3e650db]
+- Updated dependencies [e09b596]
+- Updated dependencies [acf5afc]
+- Updated dependencies [5fd46bb]
+- Updated dependencies [648304f]
+- Updated dependencies [1115352]
+- Updated dependencies [f679a85]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [a7d4a70]
+- Updated dependencies [4972935]
+- Updated dependencies [7388931]
+- Updated dependencies [e4f4935]
+- Updated dependencies [30bb8f6]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [32cb240]
+- Updated dependencies [5216d15]
+- Updated dependencies [dcf452f]
+- Updated dependencies [bc721c9]
+- Updated dependencies [b1330f6]
+- Updated dependencies [0a435e1]
+- Updated dependencies [b7e8892]
+- Updated dependencies [dce67e5]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [a6861cc]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [9da3cbb]
+- Updated dependencies [c043a79]
+- Updated dependencies [182aafa]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [b064398]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [20ff6ac]
+- Updated dependencies [d76de01]
+- Updated dependencies [eab7341]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [c3d0188]
+- Updated dependencies [e585d33]
+- Updated dependencies [e30cff2]
+- Updated dependencies [21b4e54]
+- Updated dependencies [d466a15]
+- Updated dependencies [5d83780]
+- Updated dependencies [362f7cf]
+- Updated dependencies [71704b6]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [85bd679]
+- Updated dependencies [97702d7]
+- Updated dependencies [35e4404]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [6ff326c]
+- Updated dependencies [1347fcd]
+- Updated dependencies [6edf3fd]
+- Updated dependencies [9cf1164]
+- Updated dependencies [baa7130]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [18f6217]
+- Updated dependencies [c2b1503]
+- Updated dependencies [0498a31]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [34b7990]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [c254c01]
+- Updated dependencies [e3af294]
+- Updated dependencies [90bd287]
+- Updated dependencies [4b34e1a]
+- Updated dependencies [110d6b7]
+- Updated dependencies [2642b60]
+- Updated dependencies [1160477]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [be565f7]
+- Updated dependencies [2a41584]
+- Updated dependencies [f6322df]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [19f2f4e]
+- Updated dependencies [166fd66]
+- Updated dependencies [5955173]
+- Updated dependencies [08b775b]
+- Updated dependencies [8a93c36]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [7d3594d]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [36852d6]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [60f248b]
+- Updated dependencies [6c6b627]
+- Updated dependencies [649db08]
+- Updated dependencies [349cb3b]
+- Updated dependencies [8b9cd06]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [051b187]
+- Updated dependencies [3d4f3c2]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [ea27faf]
+- Updated dependencies [266e3dd]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f70d090]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [2b668d8]
+- Updated dependencies [e3ee4b9]
+- Updated dependencies [97935af]
+- Updated dependencies [c8334ee]
+- Updated dependencies [343e5e2]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [502fe49]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [5c21b38]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [c6b31d0]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [d5bf2dd]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [fb7fd0c]
+- Updated dependencies [6c463cc]
+- Updated dependencies [ed5d1b5]
+- Updated dependencies [636929d]
+- Updated dependencies [27d33fd]
+- Updated dependencies [f530f22]
+- Updated dependencies [3a0d234]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [3185502]
+- Updated dependencies [4c6936e]
+- Updated dependencies [b7fa96f]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [7808e32]
+- Updated dependencies [346fb90]
+- Updated dependencies [1b80e58]
+- Updated dependencies [a2e5265]
+- Updated dependencies [fc0f669]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [5fb38a1]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [5da2912]
+- Updated dependencies [7c0b57c]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [e3edde2]
+- Updated dependencies [e388e6e]
+- Updated dependencies [e93e5da]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [dbf386a]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [1ccd5c8]
+- Updated dependencies [6fc662d]
+- Updated dependencies [65c6cc7]
+- Updated dependencies [2051878]
+- Updated dependencies [24eb2d4]
+- Updated dependencies [fe94a60]
+- Updated dependencies [48389d9]
+- Updated dependencies [2481f9e]
+- Updated dependencies [346fb90]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [51fd1ca]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [a1fd383]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [ea61347]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [0b5944f]
+- Updated dependencies [5810116]
+- Updated dependencies [633a5fe]
+- Updated dependencies [e4e1730]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [37e9738]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [03d28e4]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [d2b2ffb]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [a19eb90]
+- Updated dependencies [ba52057]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [53d3fcb]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [0ebaa5e]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [6756695]
+- Updated dependencies [b689ef7]
+- Updated dependencies [441e6ff]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [61af9e4]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [8815893]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3666405]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [0acf8ae]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [bcd97e5]
+- Updated dependencies [7259f2a]
+- Updated dependencies [be37e8f]
+- Updated dependencies [af0356e]
+- Updated dependencies [afdbeac]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [e766a5c]
+- Updated dependencies [e766a5c]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [b6a8577]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [596e851]
+- Updated dependencies [0538da3]
+- Updated dependencies [4b8f7b6]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [23b7133]
+- Updated dependencies [f413c43]
+- Updated dependencies [8b5b150]
+- Updated dependencies [040773e]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [74ad094]
+- Updated dependencies [ef2d465]
+- Updated dependencies [99cfd3c]
+- Updated dependencies [10503f0]
+- Updated dependencies [acef5b1]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [b24f51f]
+- Updated dependencies [cb45508]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [6563856]
+- Updated dependencies [3bebc0f]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [adfbca4]
+- Updated dependencies [6184b14]
+- Updated dependencies [133cfb0]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [79231db]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [bf6ae59]
+- Updated dependencies [2d181e0]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [35f3285]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [28c924f]
+- Updated dependencies [e5cd574]
+- Updated dependencies [46ef353]
+- Updated dependencies [9714a4d]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [2f93895]
+- Updated dependencies [7514e6b]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [d25c799]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [56dc79e]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [82d20a8]
+- Updated dependencies [f740ce0]
+- Updated dependencies [842a169]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [a3dc3c7]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [c868d22]
+- Updated dependencies [29fe7b4]
+- Updated dependencies [ccea750]
+- Updated dependencies [72c9d11]
+- Updated dependencies [c7b090c]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [202afe1]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [68d2158]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [4d4fe1c]
+- Updated dependencies [9f96835]
+- Updated dependencies [6f97086]
+- Updated dependencies [d769a66]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [fee01fb]
+- Updated dependencies [c06d999]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [4f9d413]
+- Updated dependencies [b7a139a]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9ee5116]
+- Updated dependencies [14f572c]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [b4eb83a]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [012a02a]
+- Updated dependencies [155b1b0]
+- Updated dependencies [b0396a2]
+- Updated dependencies [adbb1ab]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a09e09]
+- Updated dependencies [2a60d89]
+- Updated dependencies [11e584a]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [808781b]
+- Updated dependencies [557de0e]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [e7c29eb]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [e506e3a]
+- Updated dependencies [f6708fb]
+- Updated dependencies [8b4251f]
+- Updated dependencies [69eef86]
+- Updated dependencies [4edaa5a]
+- Updated dependencies [ee0802f]
+- Updated dependencies [112a0d3]
+  - @objectstack/spec@19.1.0
+  - @objectstack/objectql@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/plugin-auth@19.1.0
+  - @objectstack/metadata-protocol@19.1.0
+  - @objectstack/metadata-core@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/formula@19.1.0
+  - @objectstack/service-cluster@19.1.0
+  - @objectstack/types@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

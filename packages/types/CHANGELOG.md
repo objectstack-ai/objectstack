@@ -1,5 +1,815 @@
 # @objectstack/types
 
+## 19.1.0
+
+### Patch Changes
+
+- da69403: feat(studio): an agent save or publish a host refuses for its plan is said in the user's language
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A host that refuses to save or publish a customer-built agent for its plan (the Free plan, on a hosted stack) can now name the reason instead of only an English sentence. `@objectstack/spec` exports `AiAgentSaveRefusalReasonSchema` (today `free_plan`, spelled as the background switch's refusal spells it) and `AiAgentSaveRefusalErrorSchema`, the 403 `PERMISSION_DENIED` envelope with `details.reason`.
+  
+  A host throws an error that declares `status: 403`, `code: 'PERMISSION_DENIED'` and `reason`; every metadata door now answers that reason as `details.reason` (`agentSaveRefusalReason` in `@objectstack/types`, read by the dispatcher's `resolveThrownHttpError` and the REST door alike). A reason outside the list stays off the wire. `MetadataClient` errors carry it as `reason`, and Studio's agent page words it in the reader's language (English and Chinese) on both the save and the publish, with the host's own sentence behind Details on the publish. A refusal that names no reason still shows the host's message. Nothing to migrate.
+- b31aa29: fix(app-shell,types): Studio's action panel offers only the flows a person may run, and the switched-off flow message names the menu entry it means
+  
+  Clause-②: yes (widening) — `@objectstack/types` gains the exports `SELF_TRIGGERED_FLOW_TYPES` and `isElevatedSelfTriggered`
+  Metadata-protocol: none
+  
+  - An action that runs a flow lists the flows to choose from in Studio. The list left in the flows the server refuses to every person who presses the button: a flow that runs as the system and starts on its own trigger (a record change, a schedule, or another flow). They are no longer offered. An action that already names one keeps it, under its own name.
+  - The "More fields" part of the action panel no longer draws the `overrides` declaration as a block of raw inputs. The platform writes it on an installed app's customized copy. A stored one is kept when another field is edited.
+  - The message a person reads when a flow an administrator switched off refuses to run now says where the switch is as Studio's menu names it: "under Automation > Flow in its package in Studio". It named a list "Automations", which no menu has. The code (`FLOW_DISABLED`) and the status are as before.
+  - `@objectstack/types` exports the rule both sides read: `SELF_TRIGGERED_FLOW_TYPES`, the flow types that start on their own trigger, and `isElevatedSelfTriggered`. The runtime reads it from there. What it refuses is unchanged.
+- e5cc244: fix(rest,runtime,client): an environment that is still starting answers the same retry signal at every door
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A host that throws `{ statusCode: 503, retryAfterSeconds: 15 }` while an environment is still starting used to reach callers as a plain `503`, or as a `500` at some routes, with nothing to say that waiting would help. The answer is now a `503` whose body carries `retryable: true`, `retryStrategy: 'retry_after'` and `retryAfterSeconds`, with the same number in the standard `Retry-After` header. The fields sit beside `code`: at the top level of the flat `/data` envelope, inside `error` in the nested one.
+  
+  These fields on a `503` mean the request was not executed, so a write may be sent again too. That is the producer's promise: do not throw this shape from code that may already have written something. A `503` for a store that cannot be read carries none of the fields, as before, and there is no new error code.
+  
+  `ApiErrorSchema` declares the three fields as optional, with no default; `retryAfterSeconds` is a whole number above zero. A body that already used one of these names with another kind of value used to parse with the key dropped, and now fails to parse. `@objectstack/client` errors carry `retryable` and `retryAfterSeconds` from either envelope. Nothing to migrate.
+- 87ff483: fix(i18n): one English translation no longer turns an app written in another language English for its own readers
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  An app whose text is written in Chinese, and that never said so, showed English to its Chinese readers as soon as somebody added one English translation: a text with no Chinese translation was looked up in the deployment's fallback language before the text the author wrote.
+  
+  The languages a label is looked up in now depend on what the package that owns it declared:
+  
+  - **The package has no `i18n` block of its own.** Its labels read in the reader's own language, else as the author wrote them. Another app's `i18n`, or the fallback language the deployment assumes, no longer counts for it. An item that belongs to no package reads the same way.
+  - **The package declares `i18n`.** Nothing changes: the reader's language, then the deployment's fallback, then the authored text.
+  
+  This holds everywhere a label is read: `GET /api/v1/meta/...`, write refusals, notifications, emails, approvals, activity summaries, analytics labels, upload and share pages, and the sentences of flows, hooks and actions.
+  
+  **What else changes for a package without `i18n`:** a reader whose language has no translation now sees the authored text where the English translation used to answer, so a Japanese reader of that Chinese app reads Chinese. To keep the fallback, declare the language the app is written in: `i18n: { defaultLocale: 'zh-CN', supportedLocales: ['zh-CN', 'en'], fallbackLocale: 'en' }` in `objectstack.config.ts`. List every language you translate into: only the listed ones are offered. The platform's own packages declare none and are written in English, so their object labels answer English, not the deployment's fallback, to a reader whose language they do not ship.
+  
+  In the console, switching the interface language without a reload now shows the same labels as after a reload. Before, column headers and options could stay in the language used earlier in the page.
+  
+  New for code that reads labels: `II18nService.getPackageSourceLocale` and `setPackageSourceLocale` (optional; a provider without them keeps the old lookup), `itemTranslateOptions` and its companions in `@objectstack/spec/system`, `recordPackageSourceLocales` in `@objectstack/core`, and the optional `fallbackFlows` in the answer of `GET /api/v1/i18n/locales`.
+- ffb6be5: feat(automation): start one pull job now, outside its schedule
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill teaches when a pull runs; `content/docs/automation/jobs.mdx` carries the door and is updated here
+  
+  A new pull job showed no data until its next scheduled run, and none at all on a deployment that runs no packaged scheduled work, which is the default. `POST /api/v1/automation/_sync-run` (`client.automation.runPullJob`) starts one job, named by its package and name. ADR-0153 D7.
+  
+  - It answers `202` with the `sys_sync_run` id once every check before the first read of the source has passed; the read goes on in the background.
+  - It needs `setup.write`, from a signed-in person. An agent, an OAuth token and an API key are refused. The organization is judged first: the job must run in the caller's current one, else `403`.
+  - The deployment's schedule switch does not govern a run started by hand; to stop a sync, disable its job. Where the switch is off the answer says so (`scheduled: false`), and `GET /api/v1/automation/_status` says it in the new `scheduledWork: { enabled, reason?, hostDisabled? }`.
+  - Where a host turned scheduled work off for the kernel (`ScheduledWorkPolicy.hostDisabledReason`), nothing starts by hand either: `409 RESOURCE_CONFLICT` with the host's reason, `details.reason` `sync_off_by_host`.
+  - A mapping that is already being pulled or purged is refused `409 RESOURCE_CONFLICT`, with `details.reason` and the run in the way as `details.runId`. A job that is switched off is refused `409`, one that runs code `400`.
+  - The run's `sys_sync_run` row keeps who asked in `requested_by`, and `trigger: 'manual'`. No `sys_job_run` row is written, and the job's `retryPolicy` and `timeoutMs` do not apply.
+  
+  `POST /api/v1/automation/_sync-purge` answers its refusals the same way now. Its `409` carries two new fields: `details.reason`, and on `DELETE_RESTRICTED` `details.references`, the records that hold the rows, which reached no client before.
+  
+  `IAutomationService` gains two optional methods, `startConnectorSourcePull` and `getScheduledWorkState`. An automation service without the first answers this door `501`.
+- 94b3081: fix(security)!: the pending approver reads the details of the record under review
+  
+  Clause-②: yes (narrowing) — widened: a pending approver reads the details of the record under review, and `ISecurityService.canReadObject` takes an optional third argument. Narrowed: a surface that applies no row scope asks for a read by a grant, so a read admitted for particular records only does not count there.
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes and no export is removed; what narrows is which read counts on a surface that applies no row scope, a runtime answer with no rewritten form -->
+  
+  While an approval step waits on a person, they may read the one record the request is about. The record's `controlled_by_parent` details, such as the lines of an invoice request, answered 403 to an approver whose permission sets grant no read on the detail object. They now read those details by id, in lists and in counts, and `explain` names the approval request.
+  
+  - Read only. The step lets nobody create, edit, delete, transfer or lock a detail, and it grants no export. Whoever holds the right to comment may add a comment of their own to a detail they read this way, as on any record they read.
+  - The details directly under that record alone. The details of any other record, and the records under a detail, are answered as if no step waited.
+  - For the life of the step. The read ends when the step is decided, recalled or handed to someone else.
+  - It holds whatever the record's own sharing model is. A detail object with a sharing model of its own still needs its own grant.
+  
+  `ISecurityService.canReadObject` takes an optional third argument, `{ byGrant: true }`: may this principal read the object by a grant? A read the platform admits for particular records only, such as a pending approver's, answers `false` to it. A caller that serves something of an object without applying `getReadFilter`, such as a count over every row, asks it; one that serves only the object's definition need not. Nothing changes for a caller that does not pass it, and a security service that predates it ignores it.
+  
+  **BREAKING** for a delegated administrator whose permission sets grant no read on `sys_business_unit`: the read their scope admits, of the units it covers, is not a read by a grant, so it does not count on a surface that applies no row scope. Their own reads of those units answer as before. Fix, where the delegate should have the whole object: grant read on `sys_business_unit`. The shipped baseline set already grants it to every internal member.
+- fc0f669: fix(service-automation,runtime): a hook that crashes in a flow's write is masked, and one that refuses on purpose is read in its own words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **A crash.** When a record hook crashes, or its sandbox stops it, a plain write answers "Internal server error". When a flow made the write, the answer carried the crash text, the hook's name and the node's id. The trigger route, a `type: 'flow'` action, a declared `type: 'flow'` endpoint and a resumed run now answer "Internal server error" too. The status (`400`), the code (`FLOW_FAILED`), `details.summary` and the flow's own `errorMessage` stay, and the full text stays in the run log and the server log.
+  - **A refusal on purpose.** `throw new Error('The note is closed for this month.')` in a hook body, with no status, now reaches the caller as `details.innerRefusal`, `{ code: 'HOOK_ABORTED', message }`, so the Console shows that sentence alone. A hook that did declare a status had the wrapper text (`hook '…' (object=…) threw: …`) in `innerRefusal.message`; it now has the sentence alone.
+  - **`create_record` over a list** goes on past the same records as before: those whose refusal declares a 4xx status.
+  - `@objectstack/types` exports `HOOK_FAULT_MARK`, `HookFaultMark` and `carriesHookFault`, the mark a failed run carries from the engine to the doors. It is a symbol key, so no JSON answer holds it.
+- 2ccfb14: fix(objectql): a delete refused while it clears references answers one sentence for the reader, in their language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Deleting a record clears the lookups that point at it. When a validation rule on a referencing record reads through a reference, it cannot be judged on that write, and the delete is refused. The answer's `error`, which the Console shows as it is, was the diagnosis written for the app's author, always in English. It is now a sentence from the operation message catalog, in the caller's language, naming the referencing object by its label: "This record cannot be deleted because Quote records still depend on it. Contact your administrator." A refused row of a bulk delete reads the same sentence.
+  
+  - **The author's text is kept, word for word**, in `developerMessage`: on the thrown `ValidationError`, on the `400 VALIDATION_FAILED` body beside `error` (in `error.details` on a Hono door), and in the server log's "Update operation failed" and "Delete operation failed" lines. A client that read the rule's name or the repair out of `error` reads it there. When the refusal passes through any code that runs in the sandbox, such as the body of a hook or an action that deletes the record, or of a hook that updates the referencing records during the clean-up, the answer has the sentence only: the diagnosis is in the log, on the "Update operation failed" line. A row of a bulk answer carries no `developerMessage`, as before for `DELETE_RESTRICTED`; the log has it.
+  - **Unchanged:** which deletes are refused, the status, the code and `fields[].constraint`.
+  - **`@objectstack/spec`:** two new catalog keys, `delete_cleanup_refused` and `delete_cleanup_refused_opaque` (for an object with no label), in every built-in language. A deployment can override them as `errors.delete_cleanup_refused` and `errors.delete_cleanup_refused_opaque`.
+  - **`@objectstack/objectql`:** `ValidationError` and `FieldValidationError` take an optional `developerMessage`.
+- 0b5944f: Clause-②: no
+  Metadata-protocol: none
+  
+  A list filtered by a field of a related object that cannot be read now gets an answer whose `object` names that related object in two more cases. When the related object belongs to a disabled package, `404 OBJECT_PACKAGE_DISABLED` named the listed object; it now names the related one, as its sentence already did. On a host composed with `createHonoApp`, `404 OBJECT_API_DISABLED`, `405 OBJECT_API_METHOD_NOT_ALLOWED` and `404 OBJECT_PACKAGE_DISABLED` about a condition's related object now carry that object in `error.details.object` (with `allowed` on the 405), where they carried none, so the console's list says which condition to remove when that object is closed to the data API. Status, `code` and sentence are unchanged, and a refusal of the listed object itself answers as before.
+- a19eb90: fix(sharing): a record opened by a share link shows a quantity with its unit
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **The unit beside the number.** A shared record drew `4` and `BOX_12`. It now draws `4 Box of 12`, and the field that holds the unit's code shows the unit's name. A quantity with one fixed unit (`unitMode: 'fixed'`) shows it too.
+  - **One new optional member in the answer.** Each field in the answer of `GET /share-links/:token/resolve` (`ShareLinkFieldDisplay` in `@objectstack/types`) may carry `unit: { code, label? }`: the unit this record's value is in, and its name in the request's language. Only a quantity and a field that holds a unit code carry it. A client that does not read it is unaffected.
+  - **Nothing the link does not share.** When the unit field is redacted, masked, or one the link's owner may not read, the quantity carries no `unit` and the page shows the number alone. An organization's own unit is named only when the link's owner may read the organization's units; a retired unit, or one without a readable name, shows its code.
+  - **`@object-ui/fields` exports `QuantityFace`**, the component that draws a quantity in a unit the caller already knows, without reading the units.
+- 12ae40f: fix(service-datasource): a table or column named in Chinese imports under a readable name, with its own name as the label
+  
+  Clause-②: yes (widening) — a new public subpath `@objectstack/types/slug-han`; nothing is refused
+  Metadata-protocol: none
+  
+  - **Importing an external table (`@objectstack/service-datasource`).** A column named in Chinese used to become the field `_`, then `__2`, `__3`, with labels made from those, and a table named in Chinese became the object `_`. Each is now named by its pinyin, the way Studio names a field from a Chinese label: `客户名称` → `kehu_mingcheng`, `客户ID` → `kehu_id` (it was `id`). The label is the remote name itself wherever the field name cannot carry it. A column with nothing to spell (Cyrillic, Japanese kana, bare symbols) is named by its place in the table, `column_7`, and such a table `table_` plus eight characters derived from its name; the draft's review asks for a better name. Names made only of Latin letters and digits are unchanged.
+  - **Importing the same table again** keeps the names an object already gives its columns, `_`, `__2` and `usd` included, and the object's own name. Every stored field keeps reading the column it read: the fields take the remote columns' names as labels, and only a column added since is named by the new rule, also when it is spelled like a stored field. A field name a caller gave with `rename` is kept the same way. A table named partly in Chinese refreshes the object it was imported as: `客户Orders`, stored as `crm_orders`, stays `crm_orders`.
+  - **The sync wizard (`@object-ui/app-shell`)** proposes an identifier for a table named in Chinese instead of leaving it empty. It now spells every table name by the shared `slugify`, so some Latin names are proposed differently too: `2024_orders` as `n_2024_orders` (it was `orders`), `Café` as `cafe` (it was `caf_`), `order__items` as `order_items`, and a name is cut at 64 characters. The proposal can be edited as before, and a sync already made is not touched.
+  - **New entry `@objectstack/types/slug-han`:** `slugify`, `romanizeHan`, `needsRomanizer`, `SLUG_MAX_LENGTH` and the type `PinyinFn`, the one name-to-identifier rule the server and the Console share. It has no dependency: the caller passes in `pinyin-pro`'s `pinyin`. `@object-ui/react` exports the same functions as before.
+- 4ed816a: fix(objectql): a write that is stored says so, or answers its record, when a hook spoils its answer
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  An `after*` hook can leave a `ctx.result` that the operation cannot answer with. The caller then gets an error, although the record may be stored or deleted. That error now says so.
+  
+  - **Update and delete.** `UPDATE_HOOK_RESULT_NOT_WRITE_SHAPE` and `DELETE_HOOK_RESULT_NOT_WRITE_SHAPE` keep their code and the status 500. When the write is stored, the message says it, and the answer carries `userMessage` in the caller's language: do not send the write again. A write that was rolled back, or that is still open in the caller's own transaction, says nothing of the kind.
+  - **A stored write is finished before the error reaches the caller.** The other rows of a batch, the roll-up recompute, the realtime event and, on a delete, the release of secret handles run as after any write. When something after the refusal fails as well, the caller still gets the refusal, and the other error is in the log.
+  - **Import.** A row that is stored although its write answered such an error now counts as created or updated, with `ok: true`. Its `error` says that the row is stored, and its `code` is the code of the write's error. It carries the id of the record, also where the database makes the id, and an undo of the import covers it. The one exception is a row created in a batch to which a `beforeInsert` hook gave an id of its own: its `id` is then the one the import sent, and an undo does not delete the record. The import never sends such a row again, so the in-memory driver no longer stores it twice. If your code treats every row with an `error` as failed, read `ok` instead.
+  - **Insert.** When the `afterInsert` hooks leave a value on `ctx.result` that is no record, the insert now answers the record it stored, and logs one warning that names the object and says what was left. This holds for `null` and `undefined`, for a text, a number, a boolean, a list and a `Date`, and in a batch for each row on its own. With `null`, `POST /data/OBJECT` answered `500` and now answers `201`; a batch create reported such a row as failed and now reports it as created; a create of many rows and `engine.insert` answered `null` in place of the record. Any other such value was answered as the hook left it. A record of another shape, also one without an `id`, is answered as the hook left it, as before. To keep a field out of the answer, remove it from the record the hook is given (`delete ctx.result.field`): setting `ctx.result` to `null` or to a text no longer replaces the answer.
+  - **Lint.** `os validate`, `os build` and `os lint` warn about an `afterInsert` body that sets `ctx.result` to such a value, with the new rule `hook-insert-result-not-record`. It judges only a value written out in the assignment. It stays silent for a hook that also runs on another event which can be answered with the value, when the body tells the events apart.
+  - **An update that found its row gone** does not say that it is stored, also when the hook's change to `ctx.result` could not be carried back.
+  
+  New exports: `HOOK_INSERT_RESULT_NOT_RECORD` (`@objectstack/lint`), `sayStoredWrite` and the type `StoredWriteWords` (`@objectstack/objectql`), and `storedWriteOf` (`@objectstack/types`).
+- 3bebc0f: fix(connectors): a connector's credential goes only to its configured origin and never appears in an error
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Three rules now hold for every built-in HTTP connector, whichever way its credential is configured:
+  
+  - **A credential goes only to the configured origin.** `rest`, `openapi` and `slack` still follow redirects. A redirect to another origin (scheme, host or port) is sent `Accept`, `Accept-Language`, `Content-Language`, `Content-Type` and `User-Agent` only: no credential, no default header and no per-request header. If your upstream redirects to an origin that needs the credential, for example from `http` to `https`, set `baseUrl` to that origin.
+  - **A credential a request header cannot carry is refused before anything is sent.** The refusal names the connector, never the value. Set the credential again as a single line of text. An `mcp` instance over http is then degraded with that reason. The credential door still stores a multi-line value, because a signing key or a stdio server's environment can need one.
+  - **Nothing a connector call throws carries the credential**: the value itself, trimmed, URL-encoded or base64. An error that carries it, or that is too large or too opaque to read whole, is replaced by one with the same message (the credential withheld), `name`, `code` and `status`, and without its stack, cause and other properties. Not read are functions and symbols, and, of an error, an array, a `Map`, `Set`, `Date`, `URL` or byte value, its private state and any accessor its class declares other than an error's `name`, `message`, `stack`, `cause`, `errors`, `code`, `status` and `statusCode`: a class of your own that keeps something secret there has to leave it out itself. A response that should be JSON and is not fails with the connector's name and, over `rest`, `openapi` and `slack`, the HTTP status, and quotes none of the body. For an instance declared with a custom provider, the automation service withholds the credential it resolved for the instance and the ones it recently handed out per dispatch.
+  
+  `@objectstack/types` exports the rules for a connector of your own: `fetchWithinCredentialOrigin` (a request is a URL and its init, not a `Request` object), `assertSendableHeaders`, `readConnectorAnswer`, `withoutBorrowedCredentialThrown` and `rewrittenThrown`, with the type `PresentedConnectorAuth`.
+- bc14365: feat(types)!: the `group` tenancy posture is no longer available
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING** narrowing of what a deployment can request. `OS_TENANCY_POSTURE=group` refuses the boot. `resolveTenancyPosture()` throws on it, so the refusal is the same under `os serve`, in a composed or embedded kernel, and with `OS_ALLOW_DEGRADED_TENANCY=1`. `os serve` and `os doctor` name the variable and the value to set. `@objectstack/organizations` declares `supportedPostures: ['isolated']`. No switch restores the posture. (ADR-0105 D1, as amended.)
+  
+  A deployment that sets `single`, `isolated`, `multi` or nothing is not affected.
+  
+  FROM → TO: `OS_TENANCY_POSTURE=group` → `OS_TENANCY_POSTURE=isolated`
+  
+  Fix: set `OS_TENANCY_POSTURE=isolated` and start the server. The stored data and the memberships stay as they are, and no migration runs. Then:
+  
+  - Each person works in one organization at a time and reaches the records of another by switching to it.
+  - Declare `organization` on every time-triggered flow and packaged job; one that declares none does not run under `isolated`.
+  - Replace an API key that carries no organization with one minted in the organization it should reach.
+  - Remove `organization` from the approvers of an approval node; `isolated` refuses it.
+  - Check records that point at a record of another organization. The stored value stays and other edits are saved, but a person in the record's organization cannot open the target, a new or changed link to it is refused (`reference_not_found`), and the integrity audit reports the record as a dangling reference. When every organization shares the target records and the object is your own app's, declare it `tenancy: { enabled: false }`. That opens every record of the object to every organization, not only the linked ones, so use it only where every organization may see the whole list. Then drop its old organization column with `os migrate apply --allow-destructive`, which also applies every other pending destructive change: read `os migrate plan` first, try both on a copy of the database, and take a backup. If the command names `os migrate organization-ownership`, run that first. A link to a record that must stay closed to the other organizations cannot be kept under `isolated`. Such a deployment needs its companies in one organization with business units; no command moves records from one organization to another, so plan that move before the upgrade.
+  - Review an app's installation-wide unique constraints. `os doctor` and `os migrate plan` list them, and the next install of such a package stops until they are confirmed.
+  
+  Do not set `single` on a deployment that holds several organizations: it draws no line between them. To run several companies as one organization, model them as business units under `single`, on a deployment that holds one organization.
+  
+  `@objectstack/types` adds `REQUESTABLE_TENANCY_POSTURES`, `GROUP_POSTURE_REFUSAL` and `isGroupPostureRequest`. The upgrade guide lists the change as `group-tenancy-posture-refused`.
+  
+  <!-- adr-0087: registered group-tenancy-posture-refused -->
+- 67f673c: fix(runtime): a hook body's change to `ctx.result` reaches the caller
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  Skills-docs: none — `skills/objectstack-data/references/data-hooks.md` already lists `ctx.result` as mutable on an `after*` event and says nothing of a body that ends after its `timeoutMs`, so nothing in it becomes false
+  
+  A hook on an `after*` event may change `ctx.result`: edit a record in place, drop or add rows, remove a key, assign a new list or record, answer `null` on a single read or an update, or answer `false` on a delete. The change reaches the caller from a `body` as it does from source. It applies to every body: lowered by the build, or authored as `body`. An app built before this release needs no rebuild.
+  
+  **What a built app answers changes.** Before you upgrade, look for hooks on `afterFind`, `afterInsert`, `afterUpdate` or `afterDelete` that change `ctx.result`. Check that the change each of them makes is the one you want in the answer. `afterFind` also runs for a single record, where `ctx.result` is that record and not a list, and for the records a lookup expands. What a hook leaves is checked against what the operation can answer with, as it is from source: `FIND_HOOK_RESULT_NOT_ARRAY` on a list read, `FIND_ONE_HOOK_RESULT_NOT_RECORD` on a single read, `UPDATE_HOOK_RESULT_NOT_WRITE_SHAPE` and `DELETE_HOOK_RESULT_NOT_WRITE_SHAPE` on an update and a delete. An insert is not refused: a value that is no record, such as `null`, a text or a list, is answered with the record that was stored. The answer to a wrong shape on an update or delete says when the write is stored.
+  
+  - A value the body did not change keeps the engine's own type: a date stays a date, bytes stay bytes. That holds in a rebuilt record (`{ ...row, title }`) for every value left under its own key.
+  - All of the change arrives, or the hook's read or write fails. A result that holds a function, a symbol, a cycle, an un-awaited promise or a class instance is refused with an error that names the hook and the key, under `onError: 'log'` too, and it is not retried. When the refused read is the one a lookup expands, the field keeps its bare ids and the read around it answers.
+  - A write refused that way is rolled back where it can be: under `'abort'`, beside another hook that can abort the operation (one with a `condition` and a `before*` hook count), and inside a transaction its caller rolls back. Where nothing rolls it back, as for an object whose one hook declares `onError: 'log'`, the record is stored, and the error says so in its message and in `userMessage`: do not send the write again. The answers of the data API and of an action carry `userMessage`. The code is `INTERNAL_ERROR` and the status 500.
+  - A stored write is finished before that error reaches the caller: the later hooks, the other rows of a batch, the roll-up recompute, the realtime event and, on a delete, the release of secret handles run as after any write. Where the write can still roll back, the error stops it at once.
+  - The stored row is not changed, and the roll-up recompute and the realtime event are made from it, so the change reaches neither. Every later hook on the event reads what the hook left as `ctx.result`. The audit log and the activity timeline record the stored values, whatever a hook left. To change the answer after all the other hooks, give the hook a high `priority`, such as `1000`: a lower number runs first, and the default is `100`.
+  - When a body ends after the hook's own `timeoutMs`, its change to `ctx.input` or `ctx.result` is not used. A body that throws changes neither. Under `onError: 'log'` the operation goes on with the input, and answers with the result, as it was before that hook.
+  - A key that holds `undefined`, and an object the result holds in two places (one related record under two rows), are visible to the body as they are to a handler.
+  - The change of an `async: true` hook is not used, because the caller does not wait for it. `os validate`, `os build` and `os lint` warn about one with the new rule `hook-async-result-write`, and the runtime logs one warning per hook when a run did change the result.
+  - On a `before*` event a change to `ctx.result` is still not used: the operation sets its own result.
+  
+  New exports: `HOOK_ASYNC_RESULT_WRITE` (`@objectstack/lint`), and three optional members on the script-runner types of `@objectstack/runtime`: `ScriptRunOptions.resultChange`, `ScriptResult.resultChange` and `ScriptResult.resultChanged`. The operation-message catalog of `@objectstack/spec` has four new keys an app can translate: `record_saved_unanswered`, `record_saved_unanswered_opaque`, `record_deleted_unanswered` and `record_deleted_unanswered_opaque`.
+- 3af3191: feat(list): a list can be filtered by a field of the related record, such as "Account › Industry is Technology"
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The filter panel now offers the fields of the record a lookup points at, the ones "Add column" offers, under the lookup's name. Two kinds are left out, because the server does not filter by them: a formula field, and the fields of an object whose records the data API does not list. The operators and the values to pick are those of the related field. This holds for the list page, on a phone too, and for the related lists on a record page.
+  
+  "Is not", "does not contain" and "is empty" leave out the records whose lookup is empty. The panel says so, and offers the records with no related record as a condition of its own.
+  
+  The address of an object's list, and of its data page, carries such a condition, so an opened link, Back and a view a person saved for themselves show it as they do a condition on the list's own field, and it can be changed and saved again. Before, the address and the personal view dropped it.
+  
+  Three answers of the server have words of their own now. When more than 1,000 related records match, the list says which lookup's condition to narrow. When the database cannot answer such a filter, it says to remove the condition. When the related object is closed to the data API, it says that, and names the lookup whose condition to remove; before, it said that the listed object was not available. The same goes for a condition on a formula field of the related record. In all of these the filter stays open to change.
+  
+  When a condition uses a related field that was deleted, or that the reader may not see, the list opens without that condition, says so, and marks it so it can be removed. Before, the list showed an error. A view's own filter that reaches a related record through an operator is now shown in words.
+  
+  An `object-view`, which Studio's preview of a view is drawn by, sends such a condition the same way. It waits for the object's fields before it asks for the records; a view without such a condition asks as before.
+  
+  `@object-ui/core` exports the functions that read and write such a condition: `relatedConditionRow`, `lowerRelatedConditions`, `relatedConditionPaths`, `comparesDottedName` and `omitRelatedConditions`.
+  
+  The server's `400 INVALID_FILTER` for those two answers carries `details` beside its sentence: `reason` (`relation_filter_limit` or `relation_filter_unsupported`), `field`, the reference field the request named, and `limit`. `@objectstack/types` exports the reader, `relationFilterRefusal`. Code, status and sentence are unchanged. Nothing to migrate.
+- 6f97086: fix(share-links): a public share link serves no more than its owner may read, shaped for an anonymous reader
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  The record a public share link serves (`GET /share-links/TOKEN/resolve`), and the conversation messages a conversation link exposes (`GET /share-links/TOKEN/messages`), are served in one field shape on both mounts of those routes:
+  
+  - no field the link's owner may not read, judged when the link is redeemed;
+  - shaped as for a reader who holds no permission set and no capability: a field with a `maskingRule` is served masked, and a field gated by `requiredPermissions` is not served, whatever the owner holds;
+  - the link's `redactFields` still narrow it further.
+  
+  Which links serve does not change. The owner cap holds for every owner the server finds: an owner who may no longer read the object may read none of its fields, so the link still answers but serves no field of the record. The owner is judged in the organization the link belongs to, which is the shared record's, under the membership rule a session's organization is held to: the owner is judged in that organization only while a current membership there backs them, so a link whose owner is not, or is no longer, a member of its organization serves no field, whatever the owner holds in another organization. A link that carries no organization judges its owner with no organization: the membership rule is not asked there, and only the owner's sets that hold outside any organization (baseline and default sets) count. A link whose owner cannot be found (it names none, or the user no longer exists) keeps serving, in the anonymous-reader shape alone. Where the verdicts the answer is shaped by cannot be read, the answer serves no field. To show a field in full on a shared page, remove its masking rule or capability gate.
+  
+  **Upgrade:** a link minted on a record of an organization in which its owner holds no grant (for example under the `group` posture, by a member whose grants are held in another organization) now answers with no field of the record. A link whose owner is no longer a member of the record's organization answers with no field of the record as well. To have such a link serve the record's fields, its owner must be a member of the record's organization holding read on the object there.
+  
+  `@objectstack/types` adds `readShareLinkFieldShape`, `shapeSharedRecord`, `declaredShareLinkFieldShape`, `shareLinkNoFieldShape` and `shareLinkOwnerOf`, and `buildShareLinkResolveAnswer` takes the shape as an optional fifth argument (omitted, the object's declarations alone shape the record). The masking rule's value transform (`maskFieldValue`, `MASK_CHAR`) now lives in `@objectstack/types`; `@objectstack/plugin-security` re-exports both. `@objectstack/core` adds `resolveUserSecurityContext`, `resolveFoundUserSecurityContext` (`null` for a user id no `sys_user` row carries) and `contextOfUserGrants` (moved from the security plugin's explainer, which re-exports it). `registerShareLinkRoutes` takes a `security` option, which `SharingServicePlugin` wires to the `security` service.
+- b0396a2: fix(core,types,observability): error text is redacted before a log line carries it, and a location check that fails counts as a mask
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **An error's message and stack are redacted as text.** `ObjectLogger` (`@objectstack/core`), the 5xx fault line (`logServerFault`, `@objectstack/types`), and `ConsoleLogger` and `JsonLogger` (`@objectstack/observability`) replace two things with `***REDACTED***` before they write the message or the stack of an error or of anything on its `cause` chain: the userinfo of a URL (`://user:password@`), and the value of a `key=value` or `key: value` pair whose key matches a redact word. The key is matched the way a record's field names are, so `apiKey` and `client_secret` are withheld and `keyword`, `monkey` and a bare `keys` are not. `ObjectLogger` uses the words it was configured with; the other three use the default words (`password`, `token`, `secret`, `key`). The message of a line logged with an error takes the same rule, since it commonly repeats the error's. Ordinary words, file positions in a stack and line breaks stand as they are.
+  - **A location check that fails counts as a mask.** When the host's `locationReadable` reader (the `resolveCallerIdentity` option) throws, a business unit's location counts as masked from the caller: the walk stops there and the answer carries no `location`. A reader that answers `true` or `undefined`, and a host that passes none, are read as before.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [7501e72]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [9b3088c]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [87a283c]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [648304f]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [e3af294]
+- Updated dependencies [110d6b7]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [6c463cc]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [1b80e58]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [2481f9e]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [5810116]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [b689ef7]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [23b7133]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [13d304a]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [9f96835]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [ee0802f]
+  - @objectstack/spec@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

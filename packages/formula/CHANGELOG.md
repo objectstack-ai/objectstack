@@ -1,5 +1,914 @@
 # @objectstack/formula
 
+## 19.1.0
+
+### Minor Changes
+
+- c668f87: fix(formula)!: flow and record-site formula verdicts name the read that faults, and say what each site does with the fault
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #40932
+  
+  <!-- adr-0087: not-required (already-registered flow-condition-mismatch-warning-and-index-mismatch-refused) that entry registers a text or boolean field read by index, record['FIELD'] or previous['FIELD'], ordered or added against a number in a flow condition as taking the type-mismatch verdict its member spelling takes; the optional spellings record[?'FIELD'] and record.?FIELD read the same field through the same index and now take that same verdict, so the entry's surface, replacement and acceptance criteria are this change's -->
+  
+  **BREAKING** accept-set narrowing, in flow conditions only. No switch restores the old behaviour.
+  
+  **Now refused (was a warning):** a text field read through an optional record read and ordered against a number, `record[?'title'].orValue('') > 5` or `record.?title.orValue('') > 5`, in a flow whose bare names a node can rebind. It faults every run, as `record.title > 5` does there, and now takes the same `type-mismatch-run-fails` error naming `record.title`. On a record-triggered flow it was an error already; it now names `record.title` too.
+  
+  **Now accepted (was refused):** a date ordered against a list of date texts, `['2026-01-01'].exists(x, due_date > x)`. The run answers it (the date is compared as its `YYYY-MM-DD` text), so it no longer takes `date-text-ordering`. A list holding a text field (`[title]`) or a number (`[5]`) keeps its finding.
+  
+  **Now a warning (was an error), in `os validate` / `build` and at the runtime publish gate for a flow:** a date verdict (`date-arithmetic*`, `date-number-ordering*`, `date-text-arithmetic*`, `date-text-call*`) on a non-start node's `config.condition` in a flow typed against an object (a flow whose start node names an `objectName`, or a time-relative sweep). No executor reads that key, so nothing fails there; it takes the warning a type mismatch takes on the same key. The start node keeps the error.
+  
+  **Same grade, different finding:**
+  
+  - `title > 5 && due_date + copies > 5` where bare names are unproven or no outcome is declared got `date-number-ordering-run-may-fail` naming `>`; it now gets `date-arithmetic-run-may-fail` naming `due_date`, as `due_date + copies > 5` alone does.
+  - `previous.notes > 5 && record['title'] == 'x'` named `record.title`; it now names `previous.notes`, the read the run faults on. `notes > 5 && title == 'x'` names `notes`.
+  - At a record site, an index read now names its field: `record['title'] > 5` carries `record.title` as its reference, as `record.title > 5` does.
+  - At a record site, `record.title > record.amount && record.due_date + record.copies > 5` takes the `date-arithmetic` finding (its `-fail-closed` arm where the site declares that outcome) naming `record.due_date`, as the arithmetic alone does.
+  
+  **Wording:** at a record site with no declared fault outcome, the `date-arithmetic`, `date-number-ordering`, `date-text-arithmetic` and `date-text-call` messages said only that the field silently evaluates to null. They now say what each kind of site does, and that the server refuses no write over it: a formula field evaluates to null, and a display condition (a visibility, read-only or formatting condition, an action's visible, disabled or pressed) answers the fixed direction its kind takes on a fault, whatever the record holds. A field's `visibleWhen` shows the field, a field group's `visibleWhen` hides the group, a `uiReadonlyWhen` locks the field, an action's `visible` hides the action and its `disabled` disables it, and a console form can refuse to submit over a faulting field `visibleWhen` or `uiReadonlyWhen`. At a sharing rule condition, `date-arithmetic`, `date-text-arithmetic` and `date-text-call` now say the condition compiles to a query filter that cannot lower it, and prescribes a date written as text, instead of the null sentence.
+  
+  Fix: compare text with text (`record.title > '5'`), or convert (`size(record.title) > 5`); for a date, `daysBetween(a, b)` for a span in days and `addDays(d, n)` to shift it.
+- 95b6441: fix(formula)!: a date ordered against a number, or in arithmetic with a number field, is refused at every record site
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered record-site-date-number-ordering-refused -->
+  
+  **BREAKING** accept-set narrowing. No switch restores the old behaviour.
+  
+  At every record-scoped site, these validated clean and then faulted on every row. The record-scoped sites are a formula field, a validation rule (any severity), a field's `requiredWhen` / `readonlyWhen` / `visibleWhen` / `uiReadonlyWhen` / `settledWhen`, an option `visibleWhen`, a field `conditionalFormatting` condition, a field group `visibleWhen`, the object `uiReadonlyWhen`, an action `visible` / `disabled` / `pressed` and its notice `visible`, and a hook condition. A sharing rule condition never runs as CEL; it went wrong in a different way, described below. The evaluator holds a `date` field as its `YYYY-MM-DD` text and a `datetime` field as its ISO-8601 instant, and no overload orders that text against a number or adds a number to it:
+  
+  - a date ordered against a number literal or a number field: `record.due_date > 5`, `record.due_date > record.amount`, `record.amount < record.due_date`, `record.due_date > record.amount * 2`, `record['due_date'] > 5`, and `today() > record.amount`
+  - the same next to a shape the run answers: `record.due_date < '2026-01-01' && record.due_date > 5` used to get `date-text-ordering`, whose message said the comparison "does not fault"
+  - date arithmetic with a number field: `record.due_date + record.amount > 0`, `record.due_date - record.amount`. This is now refused in flow conditions too.
+  
+  **Now:**
+  
+  | Site | Ordering | Arithmetic with a number field |
+  |:---|:---|:---|
+  | formula field; field `visibleWhen` / `uiReadonlyWhen` / `settledWhen`, `conditionalFormatting`, field group `visibleWhen`, object `uiReadonlyWhen`, action `visible` / `disabled` / `pressed`, action notice `visible` (the fault reads null) | error `date-number-ordering` | error `date-arithmetic` |
+  | sharing rule condition (compiles to a query filter) | error `date-number-ordering`, whose message names what the filter does instead and prescribes a date written as text (`record.due_date > '2026-01-01'`) | (refused already: a filter does not compile `+` / `-`) |
+  | error validation, `requiredWhen` / `readonlyWhen`, option `visibleWhen`, hook condition (the write is refused) | error `date-number-ordering-fail-closed` | error `date-arithmetic-fail-closed` |
+  | warning / info validation (the rule is skipped) | error `date-number-ordering-fail-open` | error `date-arithmetic-fail-open` |
+  | flow condition | unchanged (`date-number-ordering-run-fails` / `-run-may-fail`) | error `date-arithmetic-run-fails` / `-run-may-fail` |
+  
+  In a flow condition, `record.due_date + record.amount > 0` and `due_date + record.amount > 0` used to get `date-number-ordering-*` naming `>`. They now get `date-arithmetic-*` naming the `+` that the run faults on, at the same grade. `due_date > record.amount` now names `due_date` as its `reference`. Where no date field is written (`today() > record.amount`), the message says "orders a date", not "a date field".
+  
+  A sharing rule condition never runs as CEL: `record.due_date > 5` compiles to the filter `{ due_date: { $gt: 5 } }`, and the driver reads a number compared with a date column as epoch milliseconds. A small number such as `5` is read as 1 January 1970, so `>` matched every row dated after it and `<` every row dated before it. A number field there (`record.due_date < record.amount`) compiles to a comparison of two columns stored as different classes, which the SQL driver refuses when the rule runs, and `os validate` already refused it as a cross-class comparison.
+  
+  **Unchanged:** a date ordered against a date or a date text, equality between a date and a number, `daysBetween(…)` ordered against a number field, `addDays(today(), int(record.amount))`, a number ordered against a number, and `dyn(…)` on either side all keep their answers. A text field ordered against a date keeps `date-text-ordering`.
+  
+  Fix: write the span in days, or compare a date with a date: `daysBetween(record.due_date, today()) > record.amount`, or `record.due_date < addDays(today(), int(record.amount))`.
+- e6cb116: fix(formula)!: a flow condition that orders a date against a number field takes the date-number finding
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered flow-condition-date-number-ordering-refused) that entry registers a flow condition ordering a date or datetime field against a number as refused under date-number-ordering-run-fails or -run-may-fail in every spelling; this change serves that same finding where the number is a number field, or an expression over one, rather than a literal, so the entry's surface, replacement and acceptance criteria are this change's -->
+  
+  **BREAKING** accept-set narrowing, in flow conditions only. No switch restores the old behaviour.
+  
+  A flow condition that orders a `date` or `datetime` field against a number faults on every run: the run holds the date as its text and a number field as a number, and no overload orders the one against the other. With a number literal (`record.due_date > 5`) the condition was already refused. With a number FIELD as the counterpart (a `number`, `currency`, `percent`, `rating`, `slider`, `progress` or `summary` field) it validated clean at every site:
+  
+  - `record.due_date > record.amount`, `record.amount < record.due_date`, `record['due_date'] > record['amount']`, the bare `due_date > amount`, and a datetime field (`record.picked_up_at > record.score`)
+  - an expression over a number field: `record.due_date > record.amount * 2`, `record.due_date > record.amount + record.qty`, and a ternary pairing the field with an int literal (`record.due_date > (record.done ? record.amount : 0)`)
+  - a duration ordered against a number field: `duration('1h') > record.amount`
+  - the same behind a shape the run answers (`record.due_date < '2026-01-01' && record.due_date > record.amount`), behind a null guard (`record.amount != null && …`), and in a macro over the date field (`[record.due_date].exists(d, d > record.amount)`)
+  
+  **Now:** each takes the finding the number literal takes in its place, with its code, grade, operator and field:
+  
+  | Site | Before | Now |
+  |:---|:---|:---|
+  | record-triggered flow, time-relative sweep | clean | error `date-number-ordering-run-fails` |
+  | flow with no declared outcome | clean | error `date-number-ordering-run-may-fail` |
+  | flow whose bare names are unproven | clean | error `date-number-ordering-run-fails` for a `record.FIELD` read, `-run-may-fail` for a bare name |
+  
+  A source already refused for date arithmetic written after the ordering (`record.due_date > record.amount && record.due_date + 1 > 0`, `… && record.due_date - record.borrow_date > duration('1h')`) now takes the date-number finding instead, as `record.due_date > 5 && …` does; the grade does not change.
+  
+  **Unchanged:** a date ordered against a select field (its option value may be text), an equality of a date and a number field (the run answers it), a number field ordered against a number, `daysBetween(a, b)` ordered against a number field, and a text field ordered against a number field all keep their answers. A bare name that a flow variable holds is not the field and is not judged. A stored flow with such a condition still registers: conditions are judged as advisories there.
+  
+  **Record scope** is covered by the change for #40542, which ships in the same release. At a formula field, a validation rule and every other record-scoped site, `record.due_date > record.amount` and `record.due_date > 5` are refused there too, under `date-number-ordering`, `-fail-closed` and `-fail-open`.
+  
+  Fix: write the date side as a span in days or compare a date with a date: `daysBetween(record.due_date, today()) > record.amount`, `record.due_date < addDays(today(), record.amount)`.
+- 9cec8fd: fix(formula)!: `timestamp(record.x) > record.amount` is refused at every site, as the date-number ordering is
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered timestamp-call-number-field-ordering-refused -->
+  
+  **BREAKING** accept-set narrowing. No switch restores the old behaviour.
+  
+  A `datetime` field read through `timestamp()` and ordered against a number field validated clean at every site, and faulted on every row. Examples: `timestamp(record.picked_up_at) > record.amount`, `record.amount < timestamp(record.picked_up_at)`, `timestamp(string(record.picked_up_at)) > record.amount`. The type check declares a datetime field a Timestamp, and `timestamp()` has no Timestamp overload, so the check stopped at that call and never reached the ordering. The run hands `timestamp()` the field's text, gets a Timestamp, and no overload orders a Timestamp against a number. The literal spelling `timestamp(record.picked_up_at) > 5` was already refused as invalid CEL.
+  
+  **Now:** the field spelling takes the same code that `record.picked_up_at > record.amount` takes at each site:
+  
+  | Site | Now |
+  |:---|:---|
+  | formula field and the other sites where the fault reads null | error `date-number-ordering` |
+  | error validation, `requiredWhen` / `readonlyWhen`, option `visibleWhen`, hook condition | error `date-number-ordering-fail-closed` |
+  | warning / info validation | error `date-number-ordering-fail-open` |
+  | sharing rule condition | error `date-number-ordering`. The message says that a query filter cannot lower the call, so the rule cannot be enforced as written. |
+  | flow condition | error `date-number-ordering-run-fails` / `-run-may-fail` |
+  
+  No date field is typed where this ordering is found, so the finding carries no `reference` and its message says "orders a date".
+  
+  **Unchanged:** `timestamp()` against a timestamp, a date text or `now()` (`timestamp(record.picked_up_at) > timestamp(record.start_at)`), equality with a number field, and `timestamp()` over a date-only field, which keeps its `date-text-call` refusal.
+  
+  Fix: compare the instant with an instant, `timestamp(record.picked_up_at) > timestamp(record.start_at)`, or use `daysBetween(record.picked_up_at, today()) > record.amount` for a span in whole days. At a sharing rule, compare the field itself with a date written as text: `record.picked_up_at > '2026-01-01T00:00:00Z'`.
+- b9c24da: fix(formula)!: `timestamp(record.x) > record.amount` is refused beside a conjunct that draws a `type-mismatch` or `date-text-ordering` finding, as the field spelling is
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered timestamp-call-number-field-ordering-refused) the entry names the timestamp() call ordered against a number field at every site, and this PR widens its surface and reason to the spelling beside a conjunct that draws a type-mismatch or date-text-ordering finding -->
+  
+  **BREAKING** accept-set narrowing. No switch restores the old behaviour.
+  
+  A `timestamp()` call over a `datetime` field, ordered against a number field, is refused at every site. Beside another conjunct that draws a `type-mismatch` warning, or a `date-text-ordering` finding (a date ordered against a text field), the type check answered that finding alone and never reached the call's ordering, which faults whenever the run reaches it. The same source written with the field read instead of the call was already refused under `date-number-ordering`.
+  
+  **FROM** (validated with only a warning):
+  
+  ```
+  record.title > 5 && timestamp(record.picked_up_at) > record.amount
+  record.due_date > record.title && timestamp(record.picked_up_at) > record.amount
+  ```
+  
+  **TO** (refused, as the field spellings `record.title > 5 && record.due_date > record.amount` and `record.due_date > record.title && record.picked_up_at > record.amount` already were):
+  
+  | Site | Was | Now |
+  |:---|:---|:---|
+  | formula field and the other sites where a fault reads null | warning `type-mismatch` / `date-text-ordering` | error `date-number-ordering` |
+  | sharing rule condition | warning `type-mismatch` / `date-text-ordering` | error `date-number-ordering` |
+  | flow condition that declares no fault outcome, in any spelling (`title > 5 && timestamp(picked_up_at) > amount` too) | warning `type-mismatch-run-may-fail` / `date-text-ordering` | error `date-number-ordering-run-may-fail` |
+  | flow condition whose bare names are unproven: `title > 5 && timestamp(picked_up_at) > amount` | warning `type-mismatch-run-may-fail` | error `date-number-ordering-run-may-fail` |
+  | flow condition whose bare names are unproven: `title > 5 && timestamp(record.picked_up_at) > record.amount` | warning `type-mismatch-run-may-fail` | error `date-number-ordering-run-fails` |
+  
+  Beside a `date-text-ordering` conjunct, the sites that declare a fault outcome already refused the source under `date-text-ordering`. They now refuse it under `date-number-ordering-fail-closed`, `-fail-open` or `-run-fails`, as the field spelling. Beside a `type-mismatch` conjunct, those sites keep their `type-mismatch-fail-closed`, `-fail-open` or `-run-fails` error. The reversed spelling (`record.amount < timestamp(record.picked_up_at)`) is refused the same way.
+  
+  **Unchanged:**
+  - A `type-mismatch` warning beside a sound `timestamp()` ordering (`record.title > 5 && timestamp(record.picked_up_at) > now()`) stays a warning.
+  - A date ordered against a number ahead of the call (`record.due_date > 5 && timestamp(record.picked_up_at) > record.amount`) answers that first ordering, as before.
+  
+  Fix: compare the instant with an instant, `timestamp(record.picked_up_at) > timestamp(record.start_at)`, or use `daysBetween(record.picked_up_at, today()) > record.amount` for a span in whole days. Then fix the other conjunct its finding names.
+- 17268d4: fix(formula)!: `daysFromNow(record.amount)` / `daysAgo(record.amount)` over a field is refused at build
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered day-offset-field-refused -->
+  
+  **BREAKING** accept-set narrowing. No switch restores the old behaviour.
+  
+  `daysFromNow` and `daysAgo` take a whole number of days (they are declared `(int)`). Handed a field of the object, the call validated clean at every site and faulted on every row: the run hands no field over as an int. A number-valued field (`number`, `currency`, `percent`, `rating`, `slider`, `progress`, `summary`) arrives as a double, a whole value included, and any other field as its text, a boolean, a list, or (a `formula` field) whatever it computes, a number as a double; no overload takes any of them. A formula field read null, a fail-closed rule refused every write, an advisory rule was skipped, and a flow condition failed the run. The literal spelling `daysFromNow(1.5)` was already refused as invalid CEL.
+  
+  **Now:** the field spelling is refused. A number-valued field takes the error `day-offset-number-field`, which names both rewrites; any other field type takes `day-offset-field`, a `formula` field included (its declared type does not say what it returns, so no rewrite is offered). Judged at the record-scoped sites (formula field, validation rule, field and option conditions, action conditions, hook condition) on `record.FIELD` / `previous.FIELD`, and in the conditions of a flow that runs on a row of the object (a record trigger or a time-relative sweep of it), bare `FIELD` included.
+  
+  **Unchanged:** an int literal (`daysFromNow(30)`), an expression over the field (`daysFromNow(record.amount + 1)`), a flow with no record trigger, and a sharing rule condition (compiled to a query filter, never evaluated as CEL).
+  
+  Fix, for a number-valued field, one of:
+  
+  | From | To |
+  |:---|:---|
+  | `daysFromNow(record.amount)` | `daysFromNow(int(record.amount))` or `addDays(today(), record.amount)` |
+  | `daysAgo(record.amount)` | `daysAgo(int(record.amount))` or `addDays(today(), -record.amount)` |
+  
+  Both drop any fraction of a day (`int()` and `addDays` truncate toward zero). For any other field, hand the function a whole number of days instead: an int literal, or a number read through `int()`.
+- cfa291a: feat(lint)!: a flow variable name no text can read is refused where it is written, and Studio's name boxes take only readable characters
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: updated here — content/docs/automation/flows.mdx; the pages under skills/ name every flow variable with letters, digits and `_`
+  
+  <!-- adr-0087: registered flow-variable-name-unreadable-refused -->
+  
+  **BREAKING** accept-set narrowing at the metadata write doors and on the CLI.
+  
+  A flow variable named `金额` or `a b` saved and published, and no `{{ }}` hole could read it. `@objectstack/spec` 19.0.0 and earlier accepted any name that did not start with `$`. Such a name is now refused with `flow-variable-name-unreadable` by `os validate`, `os build` and `os lint`, and by the save and the publish, wherever a flow names a variable: a declared variable, an `assignment` target, `outputVariable`, `errorVariable`, `iteratorVariable`, `indexVariable`, a `screen` node's `idVariable` and a `screen` field's `name`. The refusal names the variable and gives an example. A name a hole does read is accepted as before, `1a`, `a.b` and `a$b` included.
+  
+  **What to change:** FROM `variables: [{ name: '金额' }]` TO `variables: [{ name: 'total_amount' }]`, together with everything that reads or sets the old name: `{{ }}` holes, conditions and CEL values (`vars["金额"]`), script functions, the inputs callers pass and the outputs they read.
+  
+  A flow already published with such a name still loads, runs and resumes. Saving or publishing an edit of it reports the names the live flow already has as warnings and refuses only a new one. Once a rename is published the old name counts as new: a rollback to a version that holds it is refused, and so is writing it back. Change everything that reads the name in the same release, and try the rename as a draft first.
+  
+  In Studio, the boxes that name a flow variable take letters, digits and `_`, and a step's boxes the dots of a name like `cfg.mode`. A space becomes `_`, other characters and leading digits do not enter, and text from an input method is filtered when its composition ends. A line under the box says what a name may hold. An unreadable name already stored is shown as it is, with the reason.
+  
+  `@objectstack/formula` exports `isTemplateReadableName`, `toTemplateReadableName` and `exampleTemplateReadableName`, the one reading the rule and Studio share. `@objectstack/lint` exports `validateFlowVariableNames`, `flowVariableNameSites`, `unreadableFlowVariableNameSites` and `FLOW_VARIABLE_NAME_UNREADABLE`.
+- 166fd66: feat(objectql,spec): a quantity can also be stored in its base unit when it is written
+  
+  Clause-②: yes
+  Metadata-protocol: added — `unitConfig.baseQuantity` on a `number` field with `unitMode: 'record'` is a new key an app author can write.
+  Skills-docs: follow-up #44628
+  
+  A business buys by the box and issues by the piece. A quantity whose unit is chosen per record can now declare `baseQuantity`, and the engine stores it a second time in the base unit, with the factor it used:
+  
+  ```ts
+  quantity: { type: 'number', scale: 5, unitConfig: {
+    unitMode: 'record', unitField: 'unit_code',
+    baseQuantity: { field: 'base_quantity', factorField: 'units_per_pack', factorUsedField: 'base_factor' },
+  } }
+  ```
+  
+  - The factor is the app's own when `factorField` holds one (a box holds 200 pieces), 1 when the unit is the base unit, and otherwise the ratio of the two units when both are of one dimension.
+  - With none of them the write is refused with `ERR_UNIT_FACTOR_MISSING` / 400, a new code. A missing factor is never replaced by 1 or by an empty base quantity.
+  - The arithmetic is exact and rounds once, to the `scale` of the base field.
+  - Changing the unit of a record that holds an app factor needs the factor in the same write, so "1 box" changed to "1 piece" does not become 200 pieces.
+  - The base field and the factor field are `readonly: true` and written by the engine only. An object extension that declares the key adds both fields itself.
+  
+  Records stored before the key was added keep a blank base quantity until a write touches them. An app that does not declare the key sees no change.
+  
+  `increment` on an update refuses a field the engine calculates: a home amount, a base quantity, and the rate or factor beside them. Until now a system write could add to a home amount, and the stored number no longer matched its amount.
+  
+  `@objectstack/formula` exports the arithmetic: `baseQuantityByFactor`, `baseQuantityByRatio`, `unitRatioFactor` and `UNIT_FACTOR_PLACES`.
+- 6c463cc: feat(service-automation): `today()` in a screen field's `visibleWhen` is the organization's day, in the browser and at the submit
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (already-registered flow-cel-days-in-the-organization-zone) this change extends that unreleased entry to a screen field's visibleWhen -->
+  
+  **Behaviour change for an organization whose effective time zone is not UTC.** The effective zone is the organization's own `localization.timezone`, else the deployment's default. In a flow screen field's `visibleWhen`, `today()`, `daysFromNow(n)` and `daysAgo(n)` still named the UTC day. They now name the day in that zone, as the rest of the flow does. In Asia/Shanghai, a field shown "from today" no longer appears eight hours late.
+  
+  The paused screen carries the zone as `screen.timezone`, the console shows and hides the fields in it, and the submit is judged in it. So the two read one calendar, a change of the setting while the run is parked included.
+  
+  Unchanged: an effective zone of `UTC`, a zone that cannot be read (UTC, and the log says so), and a run already parked when the server is upgraded: its screen carries no zone, so both sides keep the UTC day for it.
+  
+  **A client that draws flow screens itself** (not the console of the same release) should evaluate `visibleWhen` in `screen.timezone`: pass it as the last argument of `evalFieldPredicate`. One that does not keeps showing the fields of the UTC day. In the hours where the organization's day is another one, its submit can be refused with `INVALID_SCREEN_INPUT` naming a required field it did not show; nothing is applied and the run stays parked. The same holds for a console tab left open across the upgrade, until it is reloaded. A new client on an older server gets no zone and reads the UTC day, as that server does.
+  
+  ## Migration
+  
+  An expression that means the organization's own day needs no change. To keep the UTC day, compare `date(isoDate(now()))` in place of `today()`.
+  
+  New and optional: `ScreenSpec.timezone`, and a seventh argument, `timezone`, on `evalFieldPredicate`; without it the function names the UTC day, as before.
+- f413c43: A declared refusal can name a unit of measure: `{{ units | unit }}`
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up owed — content/docs/automation/hooks.mdx, content/docs/automation/hook-bodies.mdx, content/docs/ui/actions.mdx, skills/objectstack-ui/rules/actions.md
+  
+  A hook or an action that refuses a unit could only print its code, so the user read "Choose one of
+  these: H87, KGM" while every screen shows "piece" and "kilogram". The sentence of a `refusals` entry,
+  and its translations, may now write the `unit` formatter over a param that holds one code or a list
+  of codes:
+  
+  ```ts
+  refusals: {
+    UNIT_NOT_ON_ITEM: {
+      message: '{{ unit | unit }} is not a unit of this item. Choose one of these: {{ units | unit }}.',
+      params: ['unit', 'units'],
+    },
+  },
+  ```
+  
+  - A standard unit takes the platform's name in the caller's language. The organization's own unit
+    takes its label from `sys_unit`. A list is joined with commas.
+  - The label is read with the caller's own access. A caller who may not read the unit reads its code.
+    So does a write or an action that no user made, and a unit that is retired or not registered.
+  - A refusal waits for the labels one second at most, and never past the `timeoutMs` of its hook. Then
+    it prints the codes. Its code and its status stay the same.
+  - `unit` takes no argument, and it is only for `refusals`. `os validate`, `compile` and the publish
+    gate refuse it in `texts`, in email templates and in every other template.
+  
+  A sentence that does not use the formatter reads as before, and no unit is read for it.
+
+### Patch Changes
+
+- 76ea6ac: perf(formula)!: `toEvalPermissions` and `inferFormulaReturn` move to their own entries, `@objectstack/formula/eval-permissions` and `@objectstack/formula/formula-return`, so the main entry no longer reaches `@objectstack/spec/data` or `@objectstack/spec/security`
+  
+  Clause-②: yes (narrowing) — adds two published subpath entries, `@objectstack/formula/eval-permissions` and `@objectstack/formula/formula-return`, and removes the two functions they serve from the main entry, with no re-export; no metadata key is added or narrowed
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-export-retired @objectstack/formula#toEvalPermissions @objectstack/formula#inferFormulaReturn) Two engine helpers move to subpath entries of the same package, unchanged: toEvalPermissions adapts the /auth/me/permissions objects map for evaluation and inferFormulaReturn computes the declaration authoring stamps on a formula field. Neither is an authored key, a stored shape or a metadata type, and no stored row names either, so there is nothing for objectstack migrate meta to rewrite; the compiler names the one-line import fix. -->
+  
+  The main entry imported `EffectiveObjectPermissionSchema` from `@objectstack/spec/security` (for `toEvalPermissions`) and `CurrencyConfigSchema` from `@objectstack/spec/data` (for `inferFormulaReturn`). A console that loads the formula engine on its first page load kept both schema graphs and zod with them, even where neither function ran: the import edge alone held them (objectstack#40029, ruling 7790886204). Each function now has its own entry, and the main entry's only spec reads are `@objectstack/spec/browser-safe` and the root `ExpressionSchema`. The three entries share one built engine chunk, so `ExpressionEngine`, `validateExpression` and the rest behave the same whichever entry loaded them. Both functions behave exactly as before. The types `EvalPermissions`, `EvalSystemPermissions`, `FormulaReturnDeclaration` and `FormulaSourceField` stay on the main entry.
+  
+  **BREAKING** for code that imported `toEvalPermissions` or `inferFormulaReturn` from `@objectstack/formula`. No metadata changes.
+  
+  - FROM `toEvalPermissions` TO the same function imported from `@objectstack/formula/eval-permissions`: `import { toEvalPermissions } from '@objectstack/formula/eval-permissions'`
+  - FROM `inferFormulaReturn` TO the same function imported from `@objectstack/formula/formula-return`: `import { inferFormulaReturn } from '@objectstack/formula/formula-return'`
+- f4df3a1: feat(spec): more first-load names on `@objectstack/spec/browser-safe`; the formula engine and the console read them there, and the api answer schemas load when an answer arrives
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `PACKAGE_SLOTTED_METADATA_TYPES`, `isPackageSlottedMetaType`, `RECORD_LOCKS_MAX_RECORD_IDS`, `RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES`, `RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE`, `FILTER_OPERATORS`, `RETIRED_FILTER_OPERATORS`, `asciiCaseInsensitiveContains`, `matchesLikePattern`, `crossFieldComparisonVerdict`, `nextUtcCalendarDay`, `wallClockToUtcMs`, `zonedWallClockToUtcMs`, the four work-calendar refusal codes and weekday fields, `OBJECT_PERMISSION_VERB_NAMES` and `resolveObjectPermissionVerb`, with their result types. Each is the same object its home subpath serves, and the entry's built graph still links no `zod`.
+  - **One declaration, moved.** The LIKE and case-folding text matchers and the filter operator vocabulary left `filter.zod.ts`, the object permission verbs left `permission.zod.ts`, and three api constants left `record-lock.zod.ts`, `record-page.zod.ts` and `protocol.zod.ts`. Each moved unchanged into a zod-free module beside it, and the old module re-exports it, so every existing import keeps working and gets the same object. The six new modules ship beside the `*.zod.ts` files that import them.
+  - **`@objectstack/formula`** reads its zod-free spec values from `@objectstack/spec/browser-safe`. `matchesFilter` names its `INVALID_FILTER` code as a typed constant instead of reading it off the error-code schema. Four parses still read a spec schema synchronously (`normalizeExpression`, the `Expression` checks, `toEvalPermissions`, and the currency read of `inferFormulaReturn`), so the engine still reaches zod.
+  - **The console.** Where an api answer is already awaited (the impersonation banner, stopping an AI turn, the metadata client's list, layered and references reads, the public form's thank-you fields and native push registration), the answer schema is loaded with `import()` at the parse, and the same schema still judges the answer. A small module per package holds those schemas, and only `import()` reaches it. The console build gives the `data-objectstack` one a chunk of its own, because the `data-adapter` group would otherwise place it in that eager chunk. Constants these modules read (feed vocabularies, sortability reasons, record lock and timeline constants, dashboard date-range presets, field key guidance) come from `@objectstack/spec/browser-safe`.
+  - A metadata list loads its schemas only when the answer carries flow registrations or change times to judge. If they cannot load, the list still answers with its items and leaves those two maps out, the same as an entry it cannot judge.
+  - No schema, parse, accepted value, default or refusal text changes. At every other site, a load that fails is handled the same way as a failed request.
+- 1645420: fix(formula): a flow condition that orders a date against a number by its bare name, or against a bare number field, and then adds to the record-root date's text names the ordering, as its all-root and all-bare spellings do
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A flow condition such as `due_date > 5 && record.due_date + 1 > 0`, or `record.due_date > amount && record.due_date + 1 > 0` with `amount` a number field read by its bare name, was refused under `date-text-arithmetic-run-fails` / `-run-may-fail`. The run faults on the ordering first, and the same condition written in one spelling (`record.due_date > 5 && record.due_date + 1 > 0`, `due_date > 5 && due_date + 1 > 0`) is refused under `date-number-ordering-run-fails` / `-run-may-fail`. The two mixed spellings above now name the ordering. The reverse mix, a record-root ordering followed by arithmetic on the bare name (`record.due_date > 5 && due_date + 1 > 0`), names the ordering too. The condition is refused either way, as before; only the code and its sentence change, and nothing that validated before is refused now.
+- e616fe4: fix(formula): a `timestamp()` call ordered against a number field read through record roots takes the record-root outcome, and the reverse mixed spelling names the ordering
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three spellings of a flow condition that faults on every row now get the verdict their sibling spellings already get. All three were refused before and are refused now; only the code and its sentence change:
+  
+  - In a flow whose bare names are unproven, `timestamp(record.picked_up_at) > record.amount` took `date-number-ordering-run-may-fail`; it now takes `-run-fails`, as `record.picked_up_at > record.amount` does. A bare number name in the ordering (`timestamp(record.picked_up_at) > amount`) keeps `-run-may-fail`.
+  - A flow condition that orders a date against a number with a record read on either side and then adds to the bare date (`record.due_date > 5 && due_date + 1 > 0`, `due_date > record.amount && due_date + 1 > 0`) was refused under `date-arithmetic-*`; it now names the ordering the run meets first, `date-number-ordering-*`, as its all-root and all-bare spellings do. The arm: `-run-fails` where the flow declares that outcome (also where its bare names are unproven, as `record.due_date > 5` alone takes there, while the all-bare spelling takes `-run-may-fail`), `-run-may-fail` where it declares none.
+  
+  Rewrite such a condition as the refusal says: compare a date with a date (`daysFromNow(n)`, `addDays(d, n)`) or count whole days with `daysBetween(a, b)`.
+- a186d68: docs(workflow): comments in spec, formula and plugin-approvals name the module that now owns each engine member they cite
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Comments still named `AutomationEngine` members that the engine state split moved off the class. Each now names the module that holds the member: `RunModule` (`traverseNext`), `ExtensionsModule` (`resolveTriggerBinding`), `FlowEvaluation` (`celScope`, `seedDeclaredVariables`, `seedRunVariables`), `FlowCatalogModule` (`validateFlowExpressions`) and `SuspensionModule` (`bubbleToParent`, `refuseUndeclaredSuspension`). Documentation only; no behaviour changes.
+- 8bd5d5f: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(spec, core, formula): a clock change resolves by the same rule east and west of UTC, and a day starts at its first instant
+  
+  `zonedWallClockToUtcMs` states one daylight-saving rule: a time the clock repeats is its first occurrence, and a time the clock skips is the instant before the gap. In time zones east of UTC it answered the second occurrence and the instant after the gap. It now keeps the rule in every zone. A time in that one hour, typed in a form or imported without an offset, is stored an hour earlier than before in those zones: 02:30 on 2026-10-25 in Europe/Berlin is now 00:30Z, not 01:30Z. Stored values are not changed.
+  
+  `zonedDateStartToUtcMs` answers the first instant of a day whose midnight the clock skips. It used to answer 23:00 of the day before in zones west of UTC, such as America/Santiago, America/Havana and Atlantic/Azores, so a period that opened on that day counted an hour of the previous one.
+  
+  Working calendars read a midnight the same way: a period that ends at `24:00` or starts at `00:00` on such a night now ends or starts at the day's first instant.
+- 2f93895: Clause-②: no
+  Metadata-protocol: none
+  
+  perf(formula): the typed check environments share one prepared standard library per typing (#45950)
+  
+  Each field map an expression is checked against made its own environment and registered the whole standard library into it. That part is now prepared once and copied, so a boot or a metadata publish that checks many expressions spends less processor time. No verdict changes.
+- e7c29eb: Clause-②: no
+  Metadata-protocol: none
+  
+  The template `date` formatter now prints a date-only value (`2026-12-31`) as that calendar day whatever time zone the server runs in. Before, it formatted the value's UTC midnight in the host zone, so on any server west of UTC a validation-rule message or other template such as `{{ record.start_date | date:medium }}` printed the day before. An instant handed to `date` (a value with a time part) renders as before.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [7501e72]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [9b3088c]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [87a283c]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [648304f]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [e3af294]
+- Updated dependencies [110d6b7]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [6c463cc]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [1b80e58]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [2481f9e]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [5810116]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [b689ef7]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [23b7133]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [13d304a]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [9f96835]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [ee0802f]
+  - @objectstack/spec@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

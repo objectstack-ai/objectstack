@@ -1,5 +1,1786 @@
 # @objectstack/driver-sql
 
+## 19.1.0
+
+### Minor Changes
+
+- 21b4e54: feat(objectql)!: a list sorted by a select or radio field follows the order its options are declared in
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: follow-up #44474
+  
+  <!-- adr-0087: registered option-field-sorts-in-declared-order -->
+  
+  **Behaviour change for every sort by a single-choice field.** `orderBy` on a `select` or `radio` field used to compare the stored codes, so a priority sorted high, low, normal. It now follows the declared options, the field's own or its shared picklist's: `asc` is the order of the dropdown and `desc` its reverse. A code the options no longer list comes after every listed one, and an empty value after those, in both directions and on every built-in driver.
+  
+  It holds for every caller of `find` and `findOne`: list views, the Data API, MCP, flows and hooks, and the order that picks each group's row in a latest-per read. On a datasource served by a plugin driver with `schemaMode: 'external'`, the engine orders the rows itself. With `schemaMode: 'managed'` it does not, and a plugin driver that does not know the declared order keeps the order of the stored codes.
+  
+  Unchanged: `$gt`, `$lt` and `$between`, which compare the stored code; a sort by a multi-value choice field; a dashboard's `sortBy`; and the order of an aggregation.
+  
+  **BREAKING**, one sort is refused: on a plugin OData datasource whose `schemaMode` is `managed` (the default when the key is left out), a sort by an option field answers `400 INVALID_SORT`, because the service can only sort by the stored code. The documented setup, `schemaMode: 'external'`, refuses nothing.
+  
+  ## Migration
+  
+  - A list in the wrong order: reorder the field's options. The options' order is the sort order.
+  - A client that pages such a sort by `where: { priority: { $gt: last.priority } }`: page by `limit` and `offset` instead.
+  - An OData datasource that answers `INVALID_SORT`: FROM `schemaMode: 'managed'` TO `schemaMode: 'external'`.
+  - A database index on the field no longer serves the sort. On a large object, combine the sort with a filter.
+
+### Patch Changes
+
+- 3240c8a: feat(studio): create a sync of an external table in three steps, and run it from the object
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — a screen over items the skills already teach
+  
+  **New object → Sync external data** takes one table of a connected database to a read-only object that is copied on a schedule. The person picks the table, checks the key, the column that says when a record changed and the fields, and says how often and who may see the records. The wizard then publishes four items in the package: the external object, the synced object, the mapping and the job, and starts the first copy. First version: databases only.
+  
+  - A table with no column that says when a record changed can still be synced where a column never changes (a number or a date): each run then reads the whole table, and the wizard says so.
+  - What cannot work is said before it is created: a table with nothing to go by, a name that is taken, a deployment that runs nothing on a schedule, a host that turned syncs off (its reason, and no start) and a person without `setup.write`. When anything is refused, the drafts the wizard wrote are taken back.
+  - **Not in this version:** a deployment with several organizations (`isolated`), where the first step says so; and a package that holds other unpublished changes, which the publish would take along: publish or discard them first.
+  - A synced object has a **Sync** tab: the last run, the ones before it, why one failed, how many records were skipped because their change time is empty, whether deleted records were looked for, and **Sync now**.
+  - A record of a synced object says in one line that it is copied from another system and read-only here. The badge on the object's pages has its own wording for `managedBy: 'synced'`.
+  
+  The draft of a remote table (`POST /api/v1/datasources/:name/object-draft` and `…/external/tables/:remote/draft`) now says three more things beside the object, all optional in `ObjectDraft`: `primaryKey`, the key as field names; `digits`, what a numeric column declares (`NUMERIC(12,2)` is `precision: 12, scale: 2`, a whole number `scale: 0`); and `lowest`, a number no value of a 16- or 32-bit integer column is below. The drafted object itself, its source, `os datasource introspect` and the import are unchanged. `IntrospectedColumn` gains the optional `numericPrecision` and `numericScale`, which the SQL drivers fill in for PostgreSQL, MySQL and SQL Server; SQLite and Oracle carry the digits in `type`.
+- f93438b: fix(driver-sql): MySQL column changes keep the rest of the column; TEXT column defaults follow the declaration; a PostgreSQL `NOW()` text default stores the UTC instant
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three fixes to the SQL driver's schema sync.
+  
+  - **MySQL: a column change keeps the rest of the column.** Making a column nullable or NOT NULL (`storage.notNull` changed, applied by a publish or `os migrate apply`), or changing a `varchar` length, rewrites the column with `ALTER TABLE … MODIFY`, which drops whatever it does not repeat. It used to repeat only the base type, a character length and the nullability. A column lost its DEFAULT, so an insert that omitted the field stored NULL or was refused; a `currency` or other decimal column became `decimal(10,0)` and its stored values were rounded to whole numbers; a `datetime(3)` column lost its milliseconds; and a `varchar` length change made a NOT NULL column nullable. The column is now rewritten from what MySQL reports for it: its full type, character set and collation, DEFAULT, `ON UPDATE` and comment. Only the change asked for is applied. On a MariaDB server, which reports column defaults in a different form, the column is not rewritten this way: the change runs as before and logs a warning that the column's DEFAULT is dropped.
+  - **MySQL: a TEXT column's DEFAULT follows the field's declared `defaultValue`.** When the declared default changed or was removed, nothing reported it, and inserts kept storing the old value. A TEXT column created by an earlier release with no DEFAULT was not reported either, even when the field declares one. A changed default, a default removed from a nullable column, and a missing DEFAULT are now reported as `safe` and applied by the boot's safe reconcile, a publish or `os migrate apply`. A default removed from a NOT NULL column is handled like on any other column: `needs_confirm` or `destructive`. MySQL refuses `ALTER COLUMN … SET DEFAULT` on TEXT, so the column is rewritten with `MODIFY … DEFAULT ('value')`.
+  - **PostgreSQL: a `NOW()` default on a text column stores the canonical UTC instant.** A `text` or `varchar` column whose field declares `defaultValue: 'NOW()'` used to store the server's local timestamp as text (`2026-12-17 06:42:53.747569+08`). It now stores `2026-12-17T06:42:53.747Z`, the same text SQLite and MySQL store. This applies to columns created from now on. An existing column keeps its old DEFAULT, and rows already stored are not rewritten.
+- ccce3f1: fix(driver-sql): a `NOW()` default on a textual MySQL column stores the current instant
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On MySQL, a field whose column is `varchar(n)` or TEXT (the string and text families) and whose `defaultValue` is `'NOW()'` now gets a working column DEFAULT: the current instant as canonical UTC text, `2026-12-16T22:41:49.647Z`, the same text the SQLite driver stores for such a field. Before:
+  
+  - a `varchar(n)` column (a `string`, `email`, `url`, `phone` or `password` field) was declared `DEFAULT CURRENT_TIMESTAMP`, which MySQL refuses on a non-temporal column, so `CREATE TABLE` failed with "Invalid default value" and the object had no table;
+  - a TEXT column got no DEFAULT at all: an insert that omitted the field stored NULL, and under `storage: { notNull: true }` it was refused ("Field … doesn't have a default value").
+  
+  The DEFAULT is an expression, which MySQL 8.0.13+ and MariaDB 10.2+ accept on TEXT. A column added to a table that already holds rows fills those rows with the instant of the change. Tables created before this release keep the column they have; PostgreSQL, SQLite, temporal columns and literal defaults are unchanged.
+- b781b5a: fix(plugin-sharing, driver-sql): a stored sharing rule always answers for its name, and `explain` never waits on the caller's own row lock
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `@objectstack/plugin-sharing`: a sharing rule an application declares is not in force where a stored rule holds its name. The search for those stored rules stopped at 100,000 rows. Past that, the declared rule was served beside the stored one and could grant access the stored rule had switched off. The search now reads every row.
+  - `@objectstack/driver-sql`: `explain` called with `lockRows` built a locking statement and ran it on a connection of its own. On PostgreSQL it then waited for the caller's transaction when that already held the rows. A plan needs no lock, so `explain` now leaves `lockRows` out, and it no longer refuses `lockRows` without a transaction. `find` is unchanged.
+- 3595d65: `explain` with `lockRows`, on a page whose first sort key is a date-time field, now shows the plan of the statement `find` runs: the whole read in the plain order `lockRows` asks for, still without the row lock. It showed the windowed statement of an unlocked read before.
+- b3f4664: feat(spec): a field declares the field its value is suggested from on a create form (`suggestFrom`)
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A field can now declare `suggestFrom: { field, transform }`: a record create form may suggest this field's value from another field of the same object, through a transform from a closed set. A Setup object's machine `name` declares `suggestFrom: { field: 'label', transform: 'slugify' }`, so typing the display name fills the API name, the way Studio's own create doors already do.
+  
+  - **The transform set is closed** and opens with `slugify` only: Chinese characters romanised as pinyin first, accents dropped, lowercased, every run of other characters one `_`, no leading or trailing `_`, a leading digit prefixed `n_`, at most 64 characters (`Sales Order` → `sales_order`).
+  - **A suggestion, not a rule.** The form stops suggesting once the person edits the field, it never runs when a record is edited, and no server door reads it. An import, an API write or a flow that omits the field gets nothing, and the object's own validations still judge the value saved.
+  - **Refused at parse** (every door: `defineStack`, `os validate`, the metadata save): an unknown transform or key; the key on a field a person does not write (`readonly`, `uiReadonly`, or computed: `formula`, `summary`, `autonumber`, or a field with an `expression`) or on any field type but `text`; a source that is the field itself or no declared field of the same object.
+  - **Field-level security:** a served object schema drops a field's `suggestFrom` when the caller cannot read its source field (`@objectstack/metadata-core`). `@objectstack/driver-sql` classifies the key as presentation: no column changes.
+  
+  No create form reads the key yet; the console half ships in a follow-up. Until then the declaration is checked and stored, and suggests nothing. Nothing to do for existing metadata.
+- e2cda71: fix(driver-sql): a read through a `controlled_by_parent` master in the legacy `namespace__name` form returns its rows instead of failing with `no such table`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A composed `ReadableIds` leaf names its parent object, and the SQL driver used that name as the table. An object in the legacy `namespace__name` form is stored in a table without the namespace (`crm__account` is stored in `account`). So a subquery over such a parent named a table that does not exist, and the whole statement failed. For example, a member listing the details of a `controlled_by_parent` object whose master is legacy-named got a database error instead of the rows its master grants.
+  
+  The driver now addresses the parent by its storage name, the name every other read of that object already uses. This covers the leaf's subquery, the related table of a grouped aggregate over a relation, and the catalog readings primed before either compiles (the PostgreSQL key type, SQL Server GUID columns and Oracle `RAW(16)` uuid columns), so a prime and its compile read the same table. Objects whose name is their table answer exactly as before.
+- 98b8f4f: feat(objectql): a by-id update can be made conditional on the values the caller read (`expect`, compare-and-set)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `IDataEngine.update` takes a new in-process option on a by-id update, `expect: { <field>: <value as read> }` (`UpdatePreconditionOptions` in `@objectstack/spec/contracts`). The write lands only if the stored record still holds those values, and the comparison is in the driver's own UPDATE statement, so an edit that lands between your read and your write is not overwritten, to the grain of the values you compare (an instant compares at 1 ms, below):
+  
+  ```ts
+  const row = await engine.findOne('account', { where: { id } }, { context });
+  // … work that takes a while …
+  await engine.update('account', { id, summary }, { context, expect: { updated_at: row.updated_at } });
+  ```
+  
+  - A match writes as any by-id update does: hooks, field security, read-only strips, `strictReadonlyWrites`, validation, formulas and the event are unchanged.
+  - No match writes nothing, runs no `after*` hook and throws `409 CONCURRENT_UPDATE` (`ConcurrentUpdateError`, branch on `code`), the code the data door's `expectedVersion` already answers. Its message reads "The record changed since it was read". Read the record again and decide whether to retry.
+  - Pass the value an engine read returned. Each key must be a stored field the object declares (or `id`, `created_at`, `updated_at`), and each value a string, finite number, boolean or `null` (stored empty). An empty `expect`, an operator, an array, a `Date` (pass its `toISOString()`), `undefined`, an undeclared field, a `formula` field, or `expect` on a `where` / `multi` update is refused before anything runs.
+  - An instant compares at 1 ms. On a `datetime` field and on `created_at` / `updated_at` the value is the ISO string a read returned (or epoch milliseconds), and it matches any stored value in that millisecond. PostgreSQL stores microseconds and a read presents milliseconds, so this is what makes `expect: { updated_at }` match there at all. Two writes inside one millisecond can leave `updated_at` reading the same; compare another field as well when that matters.
+  - `expect` is judged like a filter: a non-system caller cannot compare a `secret` or `password` field (`400 INVALID_FIELD` at `expect`), and with `@objectstack/plugin-security` mounted a field the caller cannot read is refused `403`, as a `where` on it is.
+  - In-process only, like `strictReadonlyWrites`: it is not part of the serializable `EngineUpdateOptionsSchema`, and no REST body can set it. A driver without a conditional `updateMany` writes unconditionally and logs a warning once, so the protection is only as strong as the driver under the object.
+  
+  Nothing changes for an update that does not pass `expect`.
+- 0a746e1: fix(driver-sql): a filter on a date-time value you read back now finds the row on PostgreSQL
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A read presents a `datetime` value to the millisecond, but PostgreSQL stores it to the microsecond, so a filter such as `where: { updated_at: <the value a read returned> }` matched no row there. The same applied to `$eq`, `$in`, `$ne` and `$nin`, and to any value the database stamped itself (`updated_at` on every update, a `NOW()` default). SQLite and MySQL store the millisecond itself, so they already matched.
+  
+  `driver-sql` now compares an instant on a declared `datetime` column at the millisecond a read presents, on every dialect:
+  
+  - `$eq`, and the bare `{ field: value }` form, match the whole millisecond: `col >= t AND col < t + 1 ms`.
+  - `$in` matches any of its members' milliseconds.
+  - `$ne` and `$nin` are the exact complements. As with every negative operator, a row with no value matches them.
+  
+  On SQLite and MySQL the rows returned do not change. A comparand that is not an instant (`null`, or text that is not a date-time) compiles as it did before.
+- 03104b0: fix(cli, driver-sql): `os migrate organization-ownership --apply` finishes on a MySQL database created by 17.x
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a MySQL database a 17.x release created, the ceremony stopped at its column-drops step with 13 of 14 drops done: `sys_metadata.organization_id` was refused with "Column 'organization_id' has a generated column dependency", and the server then refused to start because the ceremony had not finished. The 17.x schema carried the overlay uniqueness of `sys_metadata` (`idx_sys_metadata_overlay_active`) on a STORED generated hash column that hashed `organization_id`, and MySQL does not drop a column such a column reads. The blocker also told the operator to run `os migrate apply --allow-destructive`, which refuses that drop.
+  
+  - **`@objectstack/cli`.** Before it drops a column, the column-drops step reads the generated columns that read it (MySQL) and applies the schema-drift entry for the index each one carries first, in its own call: the overlay index is rebuilt from today's declaration, `(type, name, package_id, bundle_member)`, with no `organization_id`. A column some generated column still reads is not dropped, and its blocker names that column. A failed drop's blocker no longer names `os migrate apply --allow-destructive`; it names the cause and says to re-run `--apply`. Re-running a stopped apply resumes it.
+  - **`@objectstack/driver-sql`.** Rebuilding a hash-shadow-carried index into a plain one (its new key fits MySQL's key length) now drops the old shadow column, which no index keys any more. It was left behind before, recomputed on every write and blocking the drop of every column it read.
+  
+  Upgrading a MySQL database from 17.x: run `os migrate organization-ownership --out PLAN`, review it, then `os migrate organization-ownership --apply --plan-file PLAN --backup-taken`. A database a previous attempt left with an unkeyed `idx_sys_metadata_overlay_active__hash` column gets a blocker naming the `ALTER TABLE sys_metadata DROP COLUMN idx_sys_metadata_overlay_active__hash` that clears it; then re-run `--apply`.
+- 55c682d: fix(driver-sql): the dev/serve boot names each MySQL or MariaDB table that still compares text loosely, with the statement that converts it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `[schema-drift]` warnings a `pnpm dev` or `os serve` boot prints now include each existing MySQL or MariaDB object table that is still on a collation that ignores case, accents or trailing spaces, once per table, with the same `ALTER TABLE` statement `os migrate plan` shows. Before, only `os migrate plan` and an artifact-pinned boot listed such tables. The boot never runs the statement: to convert a table, take a backup and run it against the database yourself. PostgreSQL, SQLite and Turso print nothing new.
+- c36375a: feat(driver-sql): `os migrate plan` lists MySQL and MariaDB tables that still compare text loosely, with the statement that converts each
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `@objectstack/driver-sql` publishes two additions, and an author writes nothing new: the barrel now exports `detectTextCollationDriftEntries`, so the CLI reads `sys_packages` through the same reader the driver uses for object tables, and the exported `DriftOp` union gains the report-only member `convert_text_collation`.
+  
+  On MySQL and MariaDB, tables created before exact text comparison shipped keep a collation that ignores case, accents and trailing spaces, while tables created since compare text exactly. `os migrate plan` now lists each such table as a `convert_text_collation` change, together with the one `ALTER TABLE` statement that converts it. That covers the object tables and the package registry's `sys_packages`. An artifact-pinned boot lists the same tables as "schema change not applied" and still starts.
+  
+  ObjectStack never runs that statement: not at boot and not through `os migrate apply`, which reports the change as not applied. To convert a table, take a backup and run the shown statement against the database yourself. The stored values and the indexes stay as they are, and a later plan no longer lists the table. A table with a foreign key on one of its text columns is listed as BLOCKED and names the key: drop the key, convert both tables, then add it back. The steps are in the ObjectQL query syntax page, under "Converting an existing MySQL or MariaDB table".
+  
+  Not changed: PostgreSQL, SQLite and Turso report nothing new. A MySQL-family database that is not `utf8mb4`, or a server that does not have the exact collation, reports nothing either, because tables created there keep the default too. New `sys_packages` tables are still created at the database default.
+- b08b869: fix(service-package): a new `sys_packages` on MySQL and MariaDB compares text exactly, like every table the SQL driver creates
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `@objectstack/driver-sql` publishes one addition, and an author writes nothing new: `SqlDriver` gains the public method `textCollationForNewTables()`, which answers the collation the driver names on a table it creates now (`utf8mb4_0900_bin` on MySQL 8.0.17+, `utf8mb4_nopad_bin` on MariaDB 10.2.2+, on a `utf8mb4` database), and `null` off the MySQL family or where it names none.
+  
+  The package service reads it and creates `sys_packages` with that collation on its key columns and as the table default. Before, a new `sys_packages` took the database default on its payload columns and the PAD SPACE `utf8mb4_bin` on `id` and `version`, so `os migrate plan` listed it as a table to convert right after it was created. Where the driver names no exact collation, the table is created exactly as before. An existing `sys_packages` is not touched: `os migrate plan` still lists it with the statement that converts it, which you run yourself.
+- f5a9bd6: fix(driver-sql)!: tables created on MySQL and MariaDB compare text exactly
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, public export or stored row changes; what narrows is which rows a text equality or membership filter answers, and which values a unique text field and a text grouping treat as one, on MySQL-family tables the SQL data driver creates from this release, a database-side collation with no rewritten metadata form -->
+  
+  **BREAKING** for text comparison on MySQL and MariaDB. A table the SQL data driver creates there now gives its text columns a binary collation: `utf8mb4_0900_bin` on MySQL 8.0.17 and later, `utf8mb4_nopad_bin` on MariaDB 10.2.2 and later. When the table is created the driver reads the server's version and asks the server whether it has the name; a server that does not list it keeps the default (see below). On those tables text compares the way it does on SQLite and PostgreSQL: two values are equal only when they are identical, so case, accents and trailing spaces count. No switch restores the old behaviour: a deployment that chose a linguistic database collation for its sort order gets code-point order on new tables.
+  
+  - `$eq`, implicit equality, `$in`, `$ne`, `$nin` and `?field=value` on text stop folding case and accents. `{ status: 'ACTIVE' }` no longer matches `active`; `{ name: { $ne: 'northwind' } }` now keeps `Northwind`.
+  - A unique text field accepts values that differ only by case or accent (`Acme` beside `acme`), and a count grouped by a text field keeps them apart.
+  - Sorting on a text column becomes code-point order (`Z` before `a`, `Wonka` before `northwind`), as on SQLite. The spec has never promised an order for text.
+  
+  Not changed:
+  
+  - **Tables that already exist.** A table created before this release keeps the collation it was created with (the server default folds case and accents) until it is converted; nothing is converted at startup, and the operator-run conversion of existing tables comes with #41874's PR 2. Until then one database can hold both kinds: filters on an old table still fold, filters on a new one do not. A relation filter from an old table into a new one answers the right rows but cannot use the old table's index on that column, so it is slower until the old table is converted.
+  - **Databases that are not `utf8mb4`** (`latin1`, `utf8mb3`), a connection configured with another character set, MySQL older than 8.0.17, MariaDB older than 10.2.2, TiDB, and any server whose `information_schema.COLLATIONS` does not list the name: tables are created as before, and the driver logs one warning the first time it creates a table there, naming the reason and what to change. A server at 8.0.17 or later that lists `utf8mb4_0900_bin` takes it, whatever it calls itself, unless its version text names TiDB or MariaDB.
+  - **`sys_packages`.** The package service creates this table with its own DDL, not through the data driver. Its `id` and `version` columns name `utf8mb4_bin` there, and its other columns take the database's default collation; #41874's PR 2 covers it.
+  - **External datasources** on MySQL: tables the platform does not create follow the remote database's collation.
+  - `$contains`, `$startsWith`, `$endsWith`, `$like` and the other string operators were already case-exact on MySQL and are unchanged; `$icontains`, `$ilike` and search still fold ASCII case.
+- 5ba042d: fix(driver-sql): on PostgreSQL, a text column that still carries the old `NOW()` default is reported as drift and its default restated
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A field that declares `defaultValue: 'NOW()'` on a non-temporal type (`text`, `string`, `textarea`, …) gives a new PostgreSQL column a default that stores the UTC instant as text, `YYYY-MM-DDTHH:MM:SS.sssZ`, as SQLite and MySQL do. A table an earlier release built kept `DEFAULT CURRENT_TIMESTAMP` on that column, which stores the database server's local time as text (such as `2026-12-17 14:51:43.445089+08`) for every insert that omits the field, and the schema differ reported nothing.
+  
+  The differ now reports that column as a `safe` `set_column_default` entry: `os migrate plan` lists it, and a boot with `autoMigrate: 'safe'`, a publish of the object or `os migrate apply` restates the default. Rows already stored in the server-zone spelling are not rewritten.
+  
+  The recognition is exact: PostgreSQL only, the field declares `NOW()` on a single-valued non-temporal type, the column is `text` or `character varying`, and its default reads `CURRENT_TIMESTAMP` or `now()` in the catalog. A `timestamptz` column under a `datetime` field, and any other expression default, are left alone. SQLite and MySQL are unchanged.
+- bd6539f: fix(driver-sql): a field that gains a literal default over a column created without one is reported as drift on every SQL dialect, and the safe apply sets it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a field gained a literal `defaultValue` (say `'open'`) after its column was created, the column kept no DEFAULT. On SQLite, PostgreSQL and a MySQL `varchar` column nothing reported it, so an insert that omitted the field stored NULL on that database while a new database stored `'open'`. Only a MySQL TEXT column was reported.
+  
+  The schema-drift differ now reports such a column on every SQL dialect as `default_mismatch` / `set_column_default`, category `safe`: `os migrate plan` lists it, and publishing the object, `os migrate apply` or an `autoMigrate: 'safe'` boot sets the DEFAULT. Stored rows are not rewritten. A table the driver creates under the declaration already carries every literal default, so a fresh database reports nothing.
+  
+  Setting a boolean or toggle default on MySQL by `ALTER COLUMN … SET DEFAULT` used to write the declared string (`'false'`), which MySQL refuses on a `tinyint(1)` column. It now writes the truth value, as creating the column does.
+- 8e29d2d: fix(driver-sql): a before/after filter on a date-time value you read back now agrees with that value on PostgreSQL
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A read presents a `datetime` value to the millisecond, but PostgreSQL stores it to the microsecond. So on PostgreSQL a row stored at `10:00:00.123456` and read as `10:00:00.123` still matched `$gt: '10:00:00.123'`, and was missed by `$lte` and by `$between` with that value as either end. SQLite and MySQL store the millisecond itself, so they answered the other way.
+  
+  `driver-sql` now compares `$gt`, `$gte`, `$lt`, `$lte` and `$between` on a declared `datetime` column at the millisecond a read presents, on every dialect, as it already does for `$eq`, `$in`, `$ne` and `$nin`:
+  
+  - `$gt t` matches values from the next millisecond on, and `$lte t` matches values up to the end of `t`'s millisecond.
+  - `$gte t` and `$lt t` start or stop at the start of `t`'s millisecond.
+  - `$between [a, b]` matches from the start of `a`'s millisecond to the end of `b`'s.
+  - A comparand with digits past the millisecond is read as the millisecond it falls in.
+  
+  What changes for you on PostgreSQL: a delta read such as `updated_at > <the last value you read>` no longer returns the row you read again. A row written later within that same millisecond is not returned either, which is what SQLite and MySQL already did. On SQLite and MySQL the rows returned do not change. A comparand that is not an instant (`null`, or text that is not a date-time) compiles as it did before.
+- d571c42: fix(driver-sql): a database the SQL driver creates on MySQL or MariaDB is now utf8mb4
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When the database named in a MySQL or MariaDB connection does not exist yet, the driver creates it at boot. It used to create it with no character set, so the database took the server's default, which is `latin1` on many installations. On such a database the tables the driver creates kept folding case and accents in text filters, uniqueness checks and grouped counts, because exact text comparison is applied only to tables in a utf8mb4 database.
+  
+  The driver now creates the database with `CHARACTER SET utf8mb4` and lets the server pick its own default collation for utf8mb4. Tables the driver then creates there compare text exactly, as on a utf8mb4 server.
+  
+  A database that already exists is never changed: its character set stays what it is, and changing it remains an operator's migration. PostgreSQL is unchanged.
+- 6415a0f: fix(driver-sql): SQL Server hosts can install tedious 20.4.1 or later, the release that fixes GHSA-2mw9-3rwf-qwcg
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `@objectstack/driver-sql` declares `tedious`, the SQL Server client, as an optional peer dependency. That range was `^18.0.0`, so a host that wanted the fix for GHSA-2mw9-3rwf-qwcg, which ships only in tedious 20.4.1, was told its install did not match the peer range. The range is now `^18.0.0 || ^20.4.1`.
+  
+  If you connect to SQL Server, upgrade with `pnpm add tedious@^20.4.1` (or the npm / yarn equivalent). tedious 20 needs Node.js 22 or later, which this package already requires. The way the driver talks to SQL Server does not change: knex's `mssql` client uses the same tedious connection, request and type API on 20 as on 18.
+  
+  A host that stays on tedious 18 keeps installing and working exactly as before, but it keeps the advisory. Hosts that do not use SQL Server are not affected: `tedious` stays optional and is never installed for you.
+- 5e79c27: fix(driver-sql): a federated read that names its columns works on Oracle and SQL Server
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A read with `fields` (or `?select=`) on an imported table now selects the remote columns `external.columnMap` names. It sent the field names, so on Oracle and SQL Server the statement failed with 500: the Console list of such a table, an edit or delete of a row, and a lookup to one were refused.
+  
+  A read that names a column the remote table does not have now behaves on Oracle and SQL Server as on the other databases. An unknown field in the projection or the sort no longer costs the rows, and an unknown filter, `groupBy` or distinct field is refused with 400 instead of 500. `explain` on a mapped object plans the statement the read runs.
+  
+  When the database fails while a write checks the record a lookup, user or master-detail field names, the write is now refused with that fault. It used to answer `reference_not_found`, as if the record did not exist. A record the caller may not read still answers `reference_not_found`.
+- 3e5f0cd: fix(objectql,plugin-security,driver-sql): a create or an update on an imported table writes only the columns and the kind of key the table has
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An object bound to an external datasource (`external`) carries the platform's injected `created_at`, `updated_at`, `created_by`, `updated_by` and `owner_id` in its registered schema, and its remote table has none of them unless its author says so. The audit stamps and the owner stamp wrote them anyway, so with both write opt-ins on, every create and every update of such a table named a column the database does not have and answered `503`.
+  
+  - **Stamps.** On an external object, each of these columns is stamped only where the object's `fields` declare it or an `external.columnMap` entry names a remote column for it. A table the platform makes is stamped as before.
+  - **Keys, on SQL Server and Oracle.** A row created without an `id` gets one its key column can hold: a uuid for a `uniqueidentifier` or `RAW(16)` key, and the number the database makes (an identity, a sequence default, a trigger) for a numeric key, which the create answers. A text key keeps the platform's id. The driver reads the key column's type from the database's catalog once per table, the first time a row arrives without an `id`.
+  
+  One effect to know about: a remote table that happens to have an `updated_at` (or another of the five) which the object neither declares nor maps used to be written by accident, and is not any more. Declare the field, or map the column to it, to keep it stamped. A plugin driver's `update` likewise receives `updated_at` and `updated_by` only for an object that declares or maps them.
+  
+  Who may read, edit or delete a row is unchanged. An external object with no owner column has no provable owner, and ownership admits nobody to its rows, as before.
+- e356b87: fix(driver-sql): a value PostgreSQL or MySQL refuses answers a 400 that names the field, not a bare 500
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A record write with a value the database column cannot hold answered `500 DATABASE_ERROR` and did not say which field was wrong. It now answers `400 VALIDATION_FAILED`, with the field in `fields[]`:
+  
+  - text longer than the column (a long text over 65,535 bytes on MySQL, an email, URL, phone or option value over 255 characters on both);
+  - an empty string, a boolean or unreadable text on a date, date-time or time field;
+  - a number outside the range of the column, such as a very large rating;
+  - the NUL character in any text on PostgreSQL.
+  
+  A filter, a search, a record id or an analytics query that compares with a value the database cannot read now answers `400 INVALID_FILTER` instead of 500: a NUL character on PostgreSQL, an empty string on a date or date-time field, and on PostgreSQL also a boolean on a date or time field or a number past the range of a rating. A NUL character in the name of a metadata item answers 400 instead of a retryable 503. On MySQL, an upsert with an unreadable date answered `409 UNIQUE_VIOLATION`; it now answers the same 400.
+  
+  The database accepts and refuses the same values as before. A refusal that cannot be traced to one of the written fields stays a 500. A caller that treated these 500 answers as "try again" now sees a 400 and should correct the value.
+- 4d758c9: fix(driver-sql): the loser of a PostgreSQL or MySQL deadlock answers a 409 it can retry, not a 500
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When two requests change the same records at the same moment, the database stops one of them. That one answered `500 DATABASE_ERROR`, which a caller cannot tell from a fault. It now answers `409 LOCK_CONFLICT`, and the message says that the operation was not carried out and can be sent again.
+  
+  The same answer is given when a statement waited too long for a lock (PostgreSQL `55P03`, MySQL `1205`) and when PostgreSQL stops a transaction because another one changed the same rows first (`40001`, under `REPEATABLE READ` or `SERIALIZABLE`). The driver's own error keeps the database's error as its `cause`, so code that read the dialect's `code` directly on a failed write should read `LOCK_CONFLICT`, or `cause.code`.
+  
+  The server does not send the operation again by itself.
+- cae9d21: fix(driver-sql): on PostgreSQL, paging by `updated_at` returns every row once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A read that pages with a cursor on a `datetime` field ("later than the last `updated_at`, or equal to it with a greater id") skipped rows and repeated others on PostgreSQL, with no error. The filter compares an instant at the millisecond a read presents, but the sort used the microsecond PostgreSQL stores, so rows of one millisecond were sorted by digits the caller never sees.
+  
+  `find` now sorts a `datetime` field at the millisecond on PostgreSQL, then by the remaining sort keys and the id. Rows stamped within the same millisecond therefore come back in id order (or in the order of your next sort key), no longer in the order of their hidden microseconds. This holds for every sorted read, with or without a filter.
+  
+  An index on the sorted field is still used for a page. A page read on a field with no usable index evaluates the filter up to three times and can take two to three times as long as before; a very deep `offset` costs more too, so prefer a cursor there.
+  
+  SQLite and MySQL store the millisecond itself: their answers and their SQL do not change. A federated SQL Server or Oracle table whose column is finer than the millisecond still has the old behaviour.
+- f727a7c: fix(driver-sql): a PostgreSQL database that holds a table with an upper-case letter, a space or a dot in its name can be introspected again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  One table such as `ERP_ORDERS` made `introspectSchema()` fail for the whole PostgreSQL database with `relation "erp_orders" does not exist`, so listing remote tables, importing them, refreshing the catalog and validating all failed, for the lower-case tables too. The primary-key and index reads now look the table up under its exact name.
+  
+  - Such a table is listed with its columns and primary key, and its indexes are read. Before, its index list came back empty.
+  - With two tables that differ by case only (`Orders` beside `orders`), each now answers with its own key. Before, `Orders` answered with the key of `orders`.
+  - When one table cannot be read, `introspectSchema()` still fails as a whole, and the error now names that table and says how to go on without it. It carries `DATABASE_ERROR` / 500 and the database's own diagnostic; the original driver error, with its database code, is its `cause`.
+- dd19ff0: fix(driver-sql): on SQL Server and Oracle, paging a federated table by a date-time column returns every row once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A read that pages with a cursor on a `datetime` field ("later than the last `updated_at`, or equal to it with a greater id") skipped rows and repeated others on a federated SQL Server or Oracle table whose column stores finer than the millisecond (`datetime2(7)`, `TIMESTAMP(6)` and the like), with no error. PostgreSQL had the same defect and was fixed first.
+  
+  `find` now sorts such a column at the millisecond a read presents, then by the remaining sort keys and the id. Rows stamped within the same millisecond therefore come back in id order (or in the order of your next sort key), no longer in the order of the digits your application never sees. This holds for every sorted read, with or without a filter.
+  
+  An index on the sorted column is still used for a page, and on Oracle an index on a `TIMESTAMP WITH TIME ZONE` column now serves the page where it did not before. A page that no index can serve evaluates the filter up to three times and can take up to about four times as long as before; a very deep `offset` costs more too, so prefer a cursor there.
+  
+  On PostgreSQL, a page sorted by a `datetime` field whose filter carries more than about 21,800 values is served again; the earlier fix there sent more parameters than PostgreSQL accepts.
+  
+  Which columns are finer than the millisecond is read from the remote catalog, once per table while the server runs. If a column that kept the millisecond or less is widened on the remote system, restart the server to have it sorted this way. Columns that store the millisecond or less keep the statement they had.
+  
+  Not covered: a SQL Server column of the older `datetime` type, whose steps are 3.33 ms. A filter on such a column still misses or repeats rows at its own bound, whatever the sort.
+- 2b3c8a3: fix(driver-sql): `explain` shows the plan of the statement `find` runs
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `explain` built its own copy of the query and left out part of the ORDER BY: the id that a sorted or paged read is ordered by last, and on PostgreSQL the way a page sorted by a date-time field is read since the last releases. Whoever tuned a slow list read the plan of a query the product does not run.
+  
+  Both now take the statement from one place, so for the same query, tenant and options they send the same SQL with the same parameters.
+- 64d8a89: fix(driver-sql,objectql)!: an external table's bigint key past 2^53 reaches its own row, never the neighbouring one
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the filter door's answer to a JavaScript number past 2^53 compared with a record key, whose digits were lost before the request arrived, so there is no rewritten form -->
+  
+  **BREAKING** for a caller that reads or filters by a numeric key past 2^53 as a JavaScript number.
+  
+  On an external object whose remote table is keyed by a `bigint`, a key past 2^53 was rounded to the nearest JavaScript number, which is another row's key. By the id `9007199254740993`, a GET answered row `9007199254740992`, a DELETE, `deleteMany` and a batch delete removed it, and `updateMany`, a batch update and an upsert changed it, all reporting success. A list answered both rows under the one id. Measured on SQLite, PostgreSQL 16 and MySQL 8.0.
+  
+  - FROM `id: 9007199254740992` (rounded) TO `id: "9007199254740993"` in every answer, for a key outside ±(2^53 − 1). A key inside that range is still a number. A lookup value on SQLite, MySQL and Oracle answers the same way. Code that types `id` as `number` should accept `number | string` and send back what it was given.
+  - FROM a filter `{ id: 9007199254740992 }` (a JSON number past 2^53) answering whichever row the rounding named TO `400 INVALID_FILTER`, on `id` and on a lookup. The fix is to send the digits as a string: `{ id: "9007199254740992" }`.
+  - FROM a key written with a fraction or an exponent that no JavaScript number holds (`"9007199254740993.0"`, `"9007199254740992.5"`) reaching the key the database rounds it to, on SQLite and for some spellings on MySQL, or answering 500 on PostgreSQL, TO `400 INVALID_FILTER`, where the object's `id` is declared a number or an external object declares none, and on a lookup to such an object. The fix is to send the digits alone. The rule goes by the declaration: a text key such as `7e22` on an external object that declares no `id` is refused too, so declare it with `type: 'text'`. An `id` declared as text over an integer key is not covered, and such a spelling can still reach a neighbouring row on SQLite and MySQL: declare it a number.
+  - FROM `PATCH` by such a key answering `400 UPDATE_ID_MISMATCH` TO the named row edited. The changeset `42789-number-key-federated-update` still says such a key is refused; it no longer is.
+  - FROM an in-process `engine.update(object, { id: 9007199254740992, ... })` writing whichever row the rounding named TO `VALIDATION_FAILED`, nothing written. The fix is the same: `id: "9007199254740992"`.
+  - An update by id of an external object with a number key that carries no column to write (`PATCH` with `{}`) answers the current record. On a PostgreSQL `GENERATED ALWAYS AS IDENTITY` key it answered 500.
+  - FROM a raw `driver.execute` result answering an integer past 2^53, in any column, as a rounded number TO its digits as text: on every MySQL connection (unless the host sets `supportBigNumbers` itself) and every Oracle fetch, and on SQLite where the datasource is not `managed`. Integers inside that range are still numbers.
+  - On MySQL, a filter list that mixes a number and a digit string is bound as one type. MySQL compares such a mixed list as doubles, so `id in (1, '9007199254740993')` also matched `9007199254740992`.
+  - FROM a `datasourceSource` pull refusing the whole run (`source_key_not_exact`) on a source row whose integer key is past 2^53, on SQLite, MySQL and Oracle, TO copying that row, its key digit for digit. The build still refuses an integer key that declares no `precision`, or more than 15 digits, so this is a source holding wider keys than it declares, or a mapping no build judged.
+  - FROM a pull rounding such a key into a number field of the target, where two source rows became one copy counted as success (a key the source sent as text), TO `source_key_not_exact`, that batch not written. The fix is to make the target field a text field.
+  - A declared number field that is not the key keeps its reading: one JavaScript number, rounded past 2^53.
+  
+  `@objectstack/core` exports `exactNumberOf` and `isInexactInteger`, the shared answer to whether a number names a decimal text exactly.
+- 2d64897: fix(service-datasource): list an external table whose name contains a dot under its real name, and refuse to import it
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A remote table whose own name contains a dot (created as `"erp.lines"`) was listed as table `lines` of schema `erp`. Importing it saved an object bound to that other table, which failed on every read, or read the other table where one exists. It is now listed, and saved in the catalog, under its real name and schema, and a draft or an import of it answers `400` with the reason `table_name_dotted`. No binding can name such a table yet. To import it, rename it in the remote database. An object already imported from such a table is not changed: correct its `external` binding, or remove it.
+  
+  An introspected table of `@objectstack/driver-sql` carries the new optional key `ownName` when its own name contains a dot, and only then. All other tables are listed, drafted and imported as before, including `schema.table` names.
+- 58eb9f9: fix(driver-sql): introspect SQLite tables whose names need quoting
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A SQLite table named with a space, a dot or a quote is now read with its primary key, unique columns, foreign keys and indexes. They all came back empty before, with no error, so importing such a table lost its key. When another table had the name that was left after the special characters were dropped (`orderitems` beside `order items`), its key was given for the wrong table.
+  
+  Two names no longer fail the introspection of the whole database: a table name with no ASCII letter, digit or underscore in it (`订单`), and a unique index name that needs quoting (`plain-idx`).
+- 016bb1a: fix(driver-sql): a save whose COMMIT stored nothing is an error, not a success
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On PostgreSQL, a statement that fails inside a transaction aborts the whole transaction, even when the code that issued it catches the error. The COMMIT that follows then succeeds as a command but answers `ROLLBACK`: nothing is stored. The driver did not read that answer, so a save whose after-save flow or `after*` hook hit a database error and handled it answered 201 with a record id, and the record did not exist. The commit now refuses with `DATABASE_ERROR` (status 500).
+  
+  A COMMIT that the database refuses outright was lost the same way, on every dialect: a deferred constraint judged at commit, a connection that died, or SQLite answering `SQLITE_BUSY`. It now reaches the caller as the database's own error, and on SQLite the refused transaction is rolled back rather than left open on the connection.
+  
+  No setting changes. A save that starts to fail after this upgrade was losing its record before it. The cause is the database error logged just ahead of it, usually in a flow or hook that runs with the save.
+- 32e0eac: A transaction that lost a deadlock on MySQL is no longer half stored when its caller catches the error. MySQL undoes the whole transaction at the deadlock, and each later statement on the same handle then committed by itself: the rows before the deadlock were lost, the rows after it were kept, and `commit` resolved, so a save whose hook caught the error answered success. Every later statement is now refused and `commit` raises, both with `LOCK_CONFLICT` / 409, and nothing of the transaction is stored. The same holds for every other error at which the server undoes the transaction, such as a lock wait timeout under `innodb_rollback_on_timeout`; one that is not a lost lock raises `DATABASE_ERROR` / 500. An error that undoes only its own statement, such as a duplicate key, behaves as before.
+  
+  On PostgreSQL, where nothing was stored in this case either, the later statements and `commit` now answer the same `LOCK_CONFLICT` / 409, in place of PostgreSQL's "current transaction is aborted" and a 500.
+- c22b8cb: fix(driver-sql): on PostgreSQL, a filter with a decimal on a rating returns rows instead of a 500
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On PostgreSQL, a filter that compared a `rating` field with a number that has a fraction, such as "rating greater than 3.5", answered `500 DATABASE_ERROR`. So did the same filter on a number field of an external table whose column is `smallint`, `integer` or `bigint`. SQLite and MySQL answered the matching rows.
+  
+  PostgreSQL now returns the same rows as SQLite and MySQL, for `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin` and `$between`. This holds wherever a filter is accepted: a list, a count, a distinct list, a report measure's own filter, and an update or delete by filter.
+  
+  A filter with a whole number runs the same statement as before and still uses an index on the column. A filter with a fraction on an integer column cannot use that index. The first such filter on a table also reads the column types from the PostgreSQL catalog.
+- 1a44249: fix(service-analytics): a report grouped by the record id answers each record's own id, and its drill-down opens that record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A dataset query grouped by `id` on the native SQL path could answer an id that belongs to another record, or to none. Both cases were measured on SQLite, PostgreSQL 16 and MySQL 8.0, over objects whose tables the platform owns:
+  
+  - Where the object declares `id` a number, ids past 2^53 were rounded: the groups of `9007199254740992` and `9007199254740993` both answered `9007199254740992`, and the drill-down filter on that number was refused with `400 INVALID_FILTER`. Each group now answers what the record's own read answers: a number while a number holds the id exactly, else its digits as a string (`"9007199254740993"`). The `id` of a joined object, and `min` / `max` over `id`, follow the same rule.
+  - Where the object declares no `id`, a dimension over it with `type: 'number'` turned the ids `"0010"` and `"10"` both into `10`. A dimension over a named column with no declaration now answers the value as the database returns it. The dimension's own `type: 'number'` still decides for a SQL expression.
+  
+  The second rule holds for every undeclared column, not `id` alone: on PostgreSQL and MySQL a `decimal` column that the object does not declare answers its text again. Declare the field with a numeric type to read it as a number.
+  
+  Reports over an external object are unchanged. They run on the engine path, which already answered the exact id.
+  
+  `@objectstack/core` exports `presentRecordKey`, the rule the SQL driver already applied to `id` and now shares with analytics.
+- 0302694: fix(driver-sql)!: a key text the database would round no longer reaches the neighbouring row of an external table
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a request that spells an integer key with a fraction, an exponent or more than 64 bits, and the caller sends the digits instead -->
+  
+  **BREAKING** for a caller that writes the integer key of an external table with a fraction or an exponent.
+  
+  On an external object that declares `id` as text over an integer key, the database rounded such an id to another key. By `"9007199254740993.0"` a GET, PATCH or DELETE reached row `9007199254740992` on SQLite, by `"9007199254740993.5"` row `9007199254740994` on SQLite and MySQL, and each reported success. PostgreSQL answered 500. On SQLite the same happened for the 1024 integers just below the smallest 64-bit one, whatever `id` was declared.
+  
+  - FROM an id with a fraction, an exponent, or more digits than 64 bits hold reaching a row of a table whose key column is an integer, or answering 500, TO `400`, with nothing read or written: `INVALID_FILTER` from a filter, and `VALIDATION_FAILED` naming `id` where a row is created or the driver is called by id. The fix is to send the key as its digits.
+  - `"1.0"` and `"1e0"` are refused there too. They reached row `1` on SQLite and MySQL.
+  - A filter on a lookup whose remote column is an integer follows the same rule.
+  - On MySQL, which reads the number a text starts with, `"9007199254740993.5x"` is refused like `"9007199254740993.5"`.
+  - Over a floating-point key column, and over a decimal one on SQLite, only a fraction or an exponent that no JavaScript number holds is refused. A SQLite decimal declared with no fraction digits follows the integer rule.
+  - A decimal key on MySQL and PostgreSQL is unchanged. The database compares it with a single text exactly, so `"1.00"` names the key 1.00 and `"1.004"` names none.
+  - A table whose key is really text is unchanged: `"1.0"` and `"7e22"` are ordinary keys there. So are the platform's own tables, and SQL Server and Oracle.
+  
+  The driver reads the column types from the database's catalog, once per table, the first time a request carries such a text.
+- c11aad6: fix(driver-sql): a call that names a tenant reaches an external table whose organization column `external.columnMap` renames
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An external object can map its organization field to a remote column of another name, for example `columnMap: { TENANT_CODE: 'organization_id' }`. The tenant predicate named the field, not that column, so every read, update and delete that carried a `tenantId` was refused with `INVALID_FILTER` (400) or failed. The predicate now names the mapped column, and the call answers the rows of its tenant.
+  
+  - An object without a `columnMap` sends the same statement as before.
+  - When the remote table has no column for the organization field, the call is still refused. It is never answered without the tenant predicate.
+- 5214dbd: fix(driver-sql): on a federated SQL Server table, a filter on a `datetime` or `smalldatetime` column finds the row its value was read from
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  SQL Server's older instant types are coarser than the millisecond a read presents: `datetime` holds 300 values a second, `smalldatetime` whole minutes. A filter sent both ends of a millisecond, and SQL Server rounded both to the same value. So `$eq` with a value just read found nothing, `$gt` returned the row it was read from, and an integration that pages by "later than the last one I read" stayed on the first row for ever, with no error.
+  
+  Each end is now the first value the column can hold at or after it. Every filter operator on such a column selects by the instant a read shows you, in either direction. `$ne` and `$nin` exclude the row they name. A comparand between two values the column can hold equals no row. A comparand outside the type's range (before 1753 or 1900, after 2079) is answered instead of refused by SQL Server.
+  
+  The statement keeps its shape and an index on the column is used as before. `datetime2` and `datetimeoffset` columns keep the statements and parameters they had.
+  
+  Which columns are of these types is read from the remote catalog, once per table while the server runs, when a filter first compares something with an instant. If a column is changed to another type on the remote system, restart the server.
+- 50296b7: fix(driver-sql): two objects bound to one external table are each filtered by their own fields
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When two objects were imported from the same remote table (all customers, and key accounts), every filter on the object bound first was compiled with the declarations of the one bound last. If the two map a column to different field names, a filter by the first object's own field was refused as an unknown column. If the names agree, its declared field types were not applied to the comparison. On Oracle, a record with a `RAW(16)` key was not found by its id, so opening it answered "not found"; on SQL Server, a `uniqueidentifier` was not matched by a text search, and a filter on a legacy `datetime` column could miss the value just read, with no error.
+  
+  Each object is now read by its own fields, column map and types, whichever was bound last. An external table bound by one object is read as before.
+- 70f63bc: fix(driver-sql): a row can be created in an imported PostgreSQL, MySQL or SQLite table whose key is a uuid or a number the database makes
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A row written to a writable external table without an `id` was given the platform's own id, a short text. A PostgreSQL `uuid`, `serial` or identity key, a MySQL `AUTO_INCREMENT` key and a SQLite `INTEGER PRIMARY KEY` each refuse it, so no row could be created there. SQL Server and Oracle were fixed earlier (#42787); these three now follow the same rule.
+  
+  - **A uuid key gets a uuid.** On PostgreSQL, a domain over `uuid` included.
+  - **A key the database makes is left to it.** The create answers the number the row really has. On MySQL a batch into such a table goes one row per statement, inside one transaction, because MySQL answers one generated key per statement.
+  - **An upsert without an `id` follows the same rule.** Matched on another field, it merges into the stored row and keeps that row's key. With nothing to match on, it inserts, and a number the database hands out twice is refused instead of overwriting the row that has it.
+  
+  A text key keeps the platform's id, and so does every table the platform makes: neither is written differently, and the platform's own tables are not looked up. For an external table, the driver reads the key column's type from the database's catalog once, the first time a row arrives without an `id`.
+  
+  Upsert on SQL Server and Oracle is refused for every table, whatever its key, as before.
+- 2d64897: fix(service-datasource)!: importing a table by its schema never takes a same-named table of another schema
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or public export is removed and no stored row is converted; what narrows is which table name the draft and import requests take, and which imported object passes the boot check against its remote table; the columns of the right table are in the remote database, which a migration does not read, so none can write them -->
+  
+  Where two schemas of an external database hold a table with the same name, a draft or an import of `Sales.Customers` could take the columns and the binding of `dbo.Customers`, with no error: the first table listed won. A name that states a schema, in the name or as `remoteSchema`, now takes the table of that schema or answers that it is not found. On PostgreSQL, MySQL and Oracle this also holds for a schema the connection does not list, which used to answer with the listed table of the same name.
+  
+  **BREAKING** for two cases, both only where two schemas of the external database hold a table of one name:
+  
+  - **A draft or an import by the bare name.** It took the first table listed. It is now refused with `400` and the reason `table_name_ambiguous`, and the message lists the names to choose from. FROM a request for `Customers` TO a request for `dbo.Customers`, or for `Customers` with `remoteSchema: 'dbo'`. A bare name that fits one table works as before. In the Console's datasource page the sync dialog sends the bare name only, so import such a table from the Tables tab in Studio.
+  - **An object imported from SQL Server with `remoteSchema`, as the Studio Tables tab does, where its table was not the first one listed.** It was saved with the right binding and the columns of the other table, and passed validation against that other table. Validation now compares it with its own table and reports `missing_column` for each column that table does not have. With the defaults (`checkOnBoot: true`, `onMismatch: 'fail'`) the server then does not start. Before the upgrade, look for such objects: imported from SQL Server, with a table name that another schema also holds, and with fields that are not columns of their own table. If there may be one, set `external.validation.onMismatch: 'warn'` on its datasource before the upgrade, because a datasource saved in Setup cannot be changed there while the server is down. Correct the object after the upgrade, since an import by the earlier version reads the wrong columns again. Then set `onMismatch` back.
+  
+  To correct an imported object, do one of these. An import over it under the same name is refused with `409 DESTRUCTIVE_CHANGE`, because it drops the fields the table does not have.
+  
+  - Import the table under a new object name, move what uses the old object to the new one, and delete the old one.
+  - Draft the table, and save that definition over the object with `PUT /api/v1/meta/object/NAME?force=true`. This replaces its fields, changes made by hand included.
+  
+  On SQL Server, validation compares a bound object with the table of its own schema, so a correctly bound object no longer fails against the other table. Where that schema lists no such table, the comparison is by name, as before: views are not listed, so an object bound to a view that has the name of a table in another schema keeps passing.
+  
+  An object that was imported as `Sales.Customers` and saved with `external.remoteSchema: 'dbo'` agrees with the table it is bound to, so validation does not report it. Check the objects you imported from SQL Server by a qualified name: if `external.remoteSchema` is not the schema you asked for, correct the object in one of the two ways above.
+  
+  An introspected table of `@objectstack/driver-sql` carries the new optional key `ownSchema` on PostgreSQL, MySQL and Oracle.
+- fc720fa: fix(driver-sql): an external object saved without its remoteSchema or columnMap stops using the old one
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Saving an external object again while the server runs now replaces its whole binding. When the new definition dropped `external.remoteSchema`, reads and writes went on to the table of the old schema, with no error, until the server restarted. A dropped `external.columnMap` likewise went on renaming columns. On SQL Server, the paging key and the `uniqueidentifier` columns read from the old table are read again from the new one.
+- d0d5baf: `os migrate plan` names every UNIQUE index in the database that no metadata declares, so an index left behind by a removed app no longer refuses rows while the plan says there is nothing to migrate (#43090).
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An index that was declared under its own `name` keeps that name in the database, where it looks the same as one an operator made. The plan used to pass both over in silence. It now lists each one in a section of its own, with its columns and the statement that removes it:
+  
+  - PostgreSQL gets `ALTER TABLE … DROP CONSTRAINT` or `DROP INDEX`, whichever the index needs. MySQL gets `ALTER TABLE … DROP INDEX`, and SQLite gets `DROP INDEX`.
+  - The section is not drift. `os migrate apply` gets no change from it, and `total`, `changes` and the exit code stay as they were. If you made the index, leave it.
+  - With nothing else to migrate, the closing line says that such an index still refuses rows, where it said the schema was in sync.
+  - `--json` has the new field `undeclaredUniqueIndexes`: `{ status: "read", indexes }` or `{ status: "unreadable", detail }`.
+  
+  Plain indexes, partial and expression indexes, and the indexes the platform builds for itself are not listed. Indexes with a generated name are still offered as `drop_index`, as before.
+  
+  `@objectstack/driver-sql` exports `readUndeclaredUniqueIndexes` and the type `UndeclaredUniqueIndex`.
+- 463ca7e: `os migrate plan` no longer lists a column change for every json column on MariaDB. MariaDB stores a `json` column as `longtext` with a `json_valid` check, and the driver now reads such a column as `json`, so a new database shows no column change. A json field whose column was changed by hand to `varchar`, `text` or a plain `longtext` is still listed. Reading a whole MariaDB database with `introspectSchema()`, which failed with "Undefined binding(s)", works too.
+- eab5d15: fix(driver-sql,plugin-audit,service-storage): MySQL and MariaDB build every index the platform's tables declare
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two plain indexes could not be built, so each start logged `cannot create index` and a migration plan never read "in sync". Neither is UNIQUE: lookups were slower, and no constraint was missing.
+  
+  - **`sys_audit_amendment`** (MySQL and MariaDB): the key `(sealed_object, chain_key, kind)` was 3,076 bytes of utf8mb4, and the limit is 3,072. It is `(sealed_object, chain_key)` now.
+  - **`sys_file.owner_id`** (MySQL): the field declared no length, so the column was `TEXT`, which MySQL cannot key. It declares `maxLength: 255` now, the width of the user id it holds.
+  
+  **A database that exists already:**
+  
+  - The start after the upgrade builds the `sys_audit_amendment` index. Where the three-column index exists (PostgreSQL, SQLite), `os migrate plan` lists its drop as safe, and `os migrate apply` drops it.
+  - On MySQL and MariaDB, `sys_file.owner_id` stays `TEXT` until you run `os migrate apply`, which converts it to `varchar(255)`. No value is cut: if one is longer than 255 characters, the conversion is refused and names the row.
+  
+  **On MariaDB, `os migrate apply` no longer gives a converted column the default text `'NULL'`.** When it converted a `TEXT` column with no default to `varchar`, a row written later without that field stored the word `NULL` in place of nothing. This affects any text field that was given a `maxLength` after its column was created and is part of an index. If you ran such a conversion on MariaDB before, look for that text in the column.
+- dd9d238: fix(driver-sql)!: a create without an id no longer stores a row without a key in an external SQL Server or Oracle table
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING**: a create that brings no `id` to such a table is refused where SQL Server used to accept it.
+  
+  An imported table can have a numeric key column that is not declared a key, may be NULL, and has no identity, default or trigger to fill it. Creating a record there without an `id` stored a row with an empty key, which nobody could open, change or delete afterwards. SQL Server reported success with `id: null`. Oracle answered an error and still stored the row, so trying again added another.
+  
+  Such a create, single or in a batch, is now refused before anything is written, and the message names the column. The driver and the REST API answer `400 VALIDATION_FAILED`, with `id` as the refused field. Send an `id` with the record, or give the column an identity or a default in the database; a default added while the server runs is used by the next create.
+  
+  Nothing changes for a key the database fills by an identity, a default or a trigger, or for a create that sends its own `id`. A create that sends `id: null` is not covered yet, nor is one that sends an empty string when `id` is declared a number: both still store a row without a key. A table with a trigger that could fill the key but does not, and a view, are not checked: a row without a key can still be stored there. So it is on SQL Server for a column declared `DEFAULT NULL`, when the login may not read definitions.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the create of a row that brings no id to an external table whose numeric key nothing fills in, a request with no rewritten form -->
+- 0307d66: fix(driver-sql)!: a record of an external MySQL table keyed by a `BINARY(16)` uuid opens, changes and deletes by the id its list shows, and a create takes an empty `id` as none
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a request that compares a BINARY(16) column with, or writes to it, a value that is no uuid, and the caller sends the uuid instead -->
+  
+  **BREAKING** for a caller that filters or writes a `BINARY(16)` column of an external MySQL or MariaDB table with a value that is not a uuid, or that reads such a column as a `Buffer`; and for a caller that creates a row of an external table of any SQL database with an empty `id`.
+  
+  MySQL has no uuid type, so many tables keep one as its 16 bytes. The driver answered those bytes as a `Buffer` and compared a uuid with them as text, so a list showed a record that no id could open, change or delete, and a create without an id stored 16 characters of a platform id as the key.
+  
+  - FROM a `BINARY(16)` column of an external object, key or not, reading as a `Buffer`, TO the lower-case uuid with hyphens, in a row, a `distinct` list, a group key, a `min` and a `max`.
+  - FROM a uuid matching nothing there, TO its row. A filter, an id and a written value take the uuid with hyphens or as 32 hex digits, in either case. Server code may still send the 16 bytes.
+  - FROM any other value being compared or stored as padded text, TO `400`, with nothing read or written: `INVALID_FILTER` from a filter, `VALIDATION_FAILED` naming `id` where a row is created or the driver is called by id, and `VALIDATION_ERROR` for another written field.
+  - A create without an id on such a key makes a uuid.
+  - FROM a statement whose filter reads the records shared with a user being run although the table's column types could not be read from the catalog, TO `INTERNAL_ERROR` / `500` with nothing run, as on PostgreSQL. The next statement reads the catalog again; a table once read is not affected.
+  - `VARBINARY(16)`, binary columns of another width and the platform's own tables are unchanged. The driver reads the column types from the database's catalog, so on MySQL each external table now costs one catalog read per connection pool.
+  
+  On an external table of any SQL database:
+  
+  - FROM a create, single or in a batch, or a driver `upsert` that sends `id: null` or `id: ''` being stored without a key, under an empty text or as row 0, or failing with a 500, TO the same call without an `id`: the row gets a key. An `upsert` with `id: ''` therefore no longer reaches a row stored under an empty text, but adds one. An `_id` sent beside the empty `id` is ignored, as before.
+  - Where the key is a number nothing fills in, that create answers a `400`, except on SQLite, which stores the platform's text id. Both are what a create without an `id` answers. An Oracle login that inserts by `INSERT ANY TABLE`, with no `INSERT` grant on the table, is not refused beforehand, because Oracle can hide from it a trigger that fills the key. Where nothing fills it, the row is stored without a key and the create answers a `500`, as before the key was checked.
+  - FROM a create that sends a number as the id being refused with "id is required" on SQL Server and Oracle, where the key is a number column that may be empty, TO the row stored under that id.
+- db673d7: fix(driver-sql): a numeric id on a text key is stored as its text on SQLite, as on PostgreSQL and MySQL
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A record created with a JSON number as its id (`{ "id": 12 }`) on SQLite was stored as `'12.0'`: the SQLite client binds a number as a floating-point value, and a text key column keeps it in that form. Reading the record back by the id a REST path sends (`'12'`) then found nothing. PostgreSQL and MySQL already stored `'12'`.
+  
+  `create`, `bulkCreate` and `upsert` now write a finite numeric id as the number's text (`12` becomes `'12'`, `12.5` becomes `'12.5'`) on every object whose key column holds text: every object the platform creates, and an imported table whose key column is text or uuid. An imported table whose key the database makes (an identity, `AUTO_INCREMENT`, SQLite's `INTEGER PRIMARY KEY`) still takes the number as given. String ids are written unchanged, and nothing that was accepted before is refused.
+- f95471f: fix(metadata-protocol): `os migrate` names the right index on MariaDB, and lists no index the server cannot build
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - On MariaDB 10.3 and later, `os migrate duplicates` now reports duplicate organization-wide settings and notification defaults under the index they block, `uniq_sys_setting_userless` and `uniq_sys_notification_preference_userless`, with its key and row scope. It named the declared index before, which those rows do not block. The rows and counts are the same.
+  - `os migrate plan` no longer lists the index on `sys_metadata_activation` as work on MySQL before 8.0.13 and MariaDB before 10.3, which cannot build it. It says so on the index's line, as it already does for the other two tables.
+  - On TiDB, the plan and the server log name TiDB as the reason an index is not built, instead of an old MySQL version.
+  - On MariaDB with `ANSI_QUOTES` in `sql_mode`, JSON columns are no longer listed as column type changes.
+  - Two index definitions that differ only inside a string literal no longer compare as equal. No index the platform ships has such a literal.
+- 5ad29d4: fix(driver-sql): a SQLite table rebuild keeps the indexes no metadata declares
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone running ObjectStack on SQLite who added an index of their own to a table.
+  
+  On SQLite, dropping a column, changing NOT NULL and changing a column default rebuild the table. The rebuild put back only the indexes metadata declares, so an index made by hand was removed without a word. With a `UNIQUE` one, duplicate rows were accepted from then on. This happened in `os migrate apply`, when a development server applied a safe change at start, and when a published object changed a default.
+  
+  - An undeclared index now comes back with its own statement, partial and expression indexes included.
+  - An index that uses a dropped column goes with the column, and a log line names it.
+  - A `UNIQUE` written inside a table's own definition, in a table ObjectStack did not create, cannot be put back. An error line names it and its columns.
+  - An undeclared index with a generated name (`uniq_…`, `idx_…`) now stays until its own `drop_index` is applied. The report already listed it as skipped.
+  - Declared indexes are rebuilt from metadata, as before.
+  
+  An index lost in an earlier rebuild does not come back by itself: create it again.
+- 1f93687: fix(driver-sql): on MySQL a list filter over a decimal column reaches only the rows it names
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On MySQL a `$in` / `$nin` list of two or more values with a long number in it (16 or more significant digits, such as `['9007199254740993', '77']`) was compared as floating-point numbers against a `decimal` column. It also matched the neighbouring value, 9007199254740992, so `find`, `count`, `updateMany` and `deleteMany` read, changed or deleted that row too, and `$nin` left it out. Such a list is now compiled as one equality per value (`$nin` as its negation), which MySQL compares exactly over `decimal`, `bigint` and text columns. Every other list, and every list on another database, compiles to `IN (...)` as before.
+- 1da04d6: fix(driver-sql)!: on MySQL an id that is not a number no longer reaches row 0, or the row its first digits name, of an external table
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a request that names a number key with a text that is no number, and the caller sends the key's digits instead -->
+  
+  **BREAKING** for a caller that names a number key of an external MySQL table with a text that is not a number.
+  
+  MySQL compares such a text with a number column as the number it starts with, or as 0. On an external object that declares `id` as text over a number key, a read by `"1abc"` answered row `1`, and a read by an empty id, a space or `"abc"` answered row `0`. A bulk update by an id of one space changed row `0` and reported success. Where the server runs without strict mode, a PATCH or a DELETE by `"1abc"` changed or removed row `1`.
+  
+  - FROM an id that is empty or is not a number reaching a row of a MySQL table whose key column is an integer, a decimal or a float, or answering 500, TO `400`, with nothing read or written: `INVALID_FILTER` from a filter, and `VALIDATION_FAILED` naming `id` where a row is created or the driver is called by id. The fix is to send the key as its digits.
+  - A filter on a lookup whose remote column is a number follows the same rule, an empty text included. To find records without a related record, compare the lookup with `null`.
+  - A number keeps reaching its row with a sign, leading zeros or spaces around it. A decimal key still takes any spelling of its number.
+  - A table whose key is really text is unchanged: `"1abc"` is an ordinary key there. So are the platform's own tables, and the other databases.
+  
+  On MySQL the driver reads the column types of an external table from the database's catalog, the first time a request carries a text that is not a number. It reads them once per table; if the catalog does not answer, the next such request asks again.
+- d4e6807: fix(driver-sql): `os migrate apply --allow-destructive` on MySQL finishes when a removed field sits under a UNIQUE index
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On MySQL, removing an app whose field carried a UNIQUE index too wide for a MySQL key left the clean-up half done. The command exited 1 with "has a generated column dependency", and no removed field of that table was dropped. For an index declared with its own `name`, running it again stopped at the same place.
+  
+  - The driver's own hash column over a dropped field, and the index it carries, now go in the same statement as the field.
+  - A multi-column UNIQUE index over a dropped field now goes with it, as on PostgreSQL. MySQL used to keep it over the remaining columns, which refused rows that were valid before. The log line names each index removed this way.
+  - An index the plan already lists for removal is reported as applied. It used to be reported as skipped when its column went first.
+  - A generated column the driver did not make is never dropped as a side effect. The entry is skipped and the log names that column.
+  - One refused column no longer stops the other changes on the same table. This applies to PostgreSQL too.
+- b7b0bb0: fix(driver-sql): a schema sync reads an unchanged table's columns once on PostgreSQL, not five times
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Every boot, and every package install, upgrade and uninstall, compares each table with its object. For a table with nothing to change, the driver read that table's columns from `information_schema.columns` five times on PostgreSQL and six times on MySQL, and on PostgreSQL that view is slow.
+  
+  The sync now reads the columns once and uses the answer for the added-column, index and drift checks. It reads them again only after it changed one: a column it added, a declared rename it carried, or an auto-reconciled type. PostgreSQL makes one column read per unchanged table; MySQL makes two, the second a narrow check for old `TIMESTAMP` columns.
+  
+  Which columns, indexes and drift warnings a sync produces is unchanged. An object that declares `renamedFrom` still costs two more reads. Nothing to migrate.
+- 5216d15: fix(spec,driver-sql): an external MySQL table keyed by a `BINARY(16)` uuid is imported with a text key, and `incrementById` finds its rows
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  A MySQL or MariaDB table often keeps a uuid as the 16 bytes of a `BINARY(16)` column. Importing such a table drafted that column as a `file` field and marked nothing for review, and an object that declared a `lookup` over it did not validate. The column is now drafted as `text` and marked for review, because `$contains` and the other pattern operators do not match the uuid as it reads. A `lookup`, `master_detail` or `user` field over it validates. `BINARY` of another width and `VARBINARY(16)` are drafted as before.
+  
+  An object imported earlier, with a `file`, `image` or `signature` field on such a column, still validates, with a warning for each such field except `id`, which validation does not compare. Change the field to `text`, or to a `lookup` for a related record's key.
+  
+  `incrementById`, which changes a number by an amount in one statement, answered "no such record" for every row of such a table. It now takes the uuid in every spelling the other calls take.
+  
+  The driver's introspection reports a MySQL `BINARY` column with its width, `binary(16)` where it said `binary`.
+- 38a9327: fix(driver-sql): a record id that starts like a number no longer costs an extra catalog read on the platform's own tables
+  
+  The check that keeps a key text from being rounded on an external table (#43013) also read the column types of the platform's own tables, once per table, when an id happened to start like a number with an exponent (`3e7bkOF7gXbUhJyA`). It never used that reading. It now reads them for external objects only. No answer changes for a registered object. A table that was never registered with the driver is no longer checked at all: before, only a create and a write by id went unchecked there, while a read and a write by filter (`updateMany`, `deleteMany`) were checked.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- e30cff2: feat(drivers): the drivers can sort an option field in the order its options are declared
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A sort on a single-choice field (`select`, `radio`) follows the stored codes, so a priority list reads high, low, normal. This is the first of three steps to the declared order: the drivers learn it, and nothing asks them for it yet, so **no list changes its order in this release**.
+  
+  - **`driver-sql`, `driver-memory`, `driver-mongodb`.** When the engine hands a `find` the declared codes of a sorted field, ascending is the declared order and descending its reverse. A value that is no longer an option comes after every listed one, and an empty value comes last, in both directions. On SQL the database computes the order, so a page is still cut by the database. A read without the codes runs the statement it ran before.
+  - **External datasources served by a plugin driver.** The engine orders their rows in memory by the same rule, and does not pass the codes to the driver.
+  - **`driver-odata`.** `$orderby` can only name a property. On a datasource the engine does not order for (`schemaMode: 'managed'`), a sort that carries the codes is refused with `INVALID_SORT` (400) instead of answering the order of the stored codes.
+  
+  The codes travel on a symbol key that only the engine can set. No request, metadata key or exported name changes.
+- f220baa: fix(driver-sql): creating a record in an external table answers the stored record when `external.columnMap` spells the key column in another case
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On MySQL and MariaDB, when the column map of an external object spelled the key column in another case than the table does (`ID` for `id`), a create stored the record and then answered `500 DATABASE_ERROR`, so a retry stored it a second time. It now answers the stored record, for one record and for a list. On SQLite, the distinct values of a field mapped that way were all empty; they are now the stored values. On SQLite, MySQL, SQL Server and Redshift a map no longer has to spell a column as the table does. PostgreSQL and Oracle compare column names exactly, as before.
+  
+  A field whose column `external.columnMap` gives to another field has no column of its own, and is refused with `400`. An update or a delete by such an `id`, an upsert whose conflict key is such a field, and a filter that names one are now refused before the statement is sent. PostgreSQL used to refuse the statement itself, which ended the caller's transaction, so every later step in it failed too. The refusal names the field as the object declares it and no longer shows an internal column name. A filter answers `INVALID_FILTER` at every door, `updateMany` and `deleteMany` included.
+- 84c9001: fix(driver-sql): an object that stops being external uses its own table at once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Saving an external object again without its `external` block, on the same datasource, now ends the use of the old remote table straight away. Until the server restarted, reads and writes went on to that table with no error, and a delete by a remote row's id removed the row there. On a datasource with `schemaMode: 'external'` the save still succeeds with the warning that the storage was not created, and reads and writes of the object now fail, as that warning says, instead of using the remote table.
+- 46a5cbc: fix(driver-turso)!: on a remote Turso datasource a key text the database would round no longer reaches the neighbouring row, and integers past 2^53 can be read
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a request that spells an integer key with a fraction, an exponent or more than 64 bits, and the caller sends the digits instead -->
+  
+  **BREAKING** for a caller that writes the integer key of an external table on a remote Turso datasource with a fraction or an exponent.
+  
+  The remote transport compiles its own statements, so the refusal the other SQL databases gained did not cover it. On an external object that declares `id` as text over an integer key, an update or a delete by `"9007199254740993.0"` changed or removed row `9007199254740992` and reported success.
+  
+  - FROM an id with a fraction, an exponent, or more digits than 64 bits hold reaching a row of a remote Turso table whose key column is an integer, TO `400`, with nothing read or written: `INVALID_FILTER` from a filter, and `VALIDATION_FAILED` naming `id` where a row is created or the driver is called by id. The fix is to send the key as its digits.
+  - `"1.0"` and `"1e0"` are refused there too, and a filter on a lookup whose remote column is an integer follows the same rule.
+  - FROM a read that meets an integer past 2^53 failing with a 500, TO the row, with that integer as a string of its digits. One such key failed the whole list, and an update by it wrote the row and then failed. A count, a total, and a `min` or `max` of a number field past 2^53 answer a rounded number instead, as on the other SQL databases.
+  - When the column's type cannot be read from the remote database, a request with such a key text fails with a 500 and runs no statement.
+  - A table whose key is really text is unchanged, and so are the platform's own tables.
+  
+  A host that hands the driver its own `client` gets the refusals. To read integers past 2^53 it must create that client with `intMode: 'bigint'`. A client the driver creates is set up for it, and `getLibsqlClient()` answers such an integer as text where it used to throw. Neither answers a `bigint` through the driver.
+  
+  `@objectstack/driver-sql` exports the rule for a subclass with a transport of its own: `assertExactKeyText`, `assertExactKeys`, `primeKeyColumnTypes`, `integerTextAsRead`, and the types `KeyCatalog`, `KeyColumnHost` and `KeyTextFilterHost`.
+- 9453dfe: fix(driver-sql): a `rating` field changed to a number type stores decimals
+  
+  Clause-②: yes (widening) — a new `widen_integer_to_numeric` drift op
+  Metadata-protocol: none
+  
+  Changing a published field from `rating` to `number`, `currency`, `percent`, `slider` or `progress` left its database column an integer. On MySQL, 3.5 was then stored as 4 and the save answered success. On PostgreSQL the save was refused, and a report filtered by "greater than 3.5" answered a server error. `os migrate plan` said the schema was in sync.
+  
+  Publishing the change now widens the column on PostgreSQL and MySQL, and keeps every stored value, the NOT NULL and the default. The publish waits at most 5 seconds for the table. If the table is busy for longer, or the database refuses the change, the publish still succeeds and its answer lists the column as not applied. Once it has the table, the database rewrites it and keeps it locked until that is done, about 1 to 2 seconds per million rows.
+  
+  A database that is already in this state is now listed by `os migrate plan` and repaired by `os migrate apply`, or by the next publish of the object, whatever that publish changes. The check reads the column and the field's type as they are now, so an integer column made by hand under one of these types, or under a `summary`, is widened too. For an object that a package provides, `os migrate apply` is the way to widen the column. You choose when to run it, so a large table can be locked at a quiet time. Decimals that MySQL has already rounded cannot be restored.
+- 5793467: feat(drivers): a SQL driver can change a number by an amount, with a bound, in one statement
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none: only a driver's own caller can reach this. The option an app writes comes with the engine's half, and is taught then.
+  
+  `IDataDriver` gains an optional member, `incrementById(object, id, change, options?)`. "Take 3 if there are 3" is one statement: `driver.incrementById('stock', id, { increment: { qty: { by: -3, min: 0 } } })`. The database adds and checks, so 20 buyers of 10 units get 10 sales, where reading the number and writing it back sells more than there is.
+  
+  - `min` and `max` are optional and inclusive. Several fields, and ordinary values in `set`, are written together or not at all. `where` adds a condition on the stored row.
+  - It answers the row it wrote, or `null` when nothing was written: no such row, a bound, an empty field (never read as 0), or the condition.
+  - Decimals come out as decimals: taking 0.1 three times from 0.3 leaves 0 on every database. Whole numbers are exact up to 2^53.
+  
+  `@objectstack/driver-sql` implements it on PostgreSQL, MySQL and SQLite (`@objectstack/driver-sqlite-wasm` inherits it). SQL Server, Oracle and remote Turso answer `NOT_IMPLEMENTED` / 501 and write nothing. So does a 4-byte float column (PostgreSQL `real`, MySQL `FLOAT`), which old tables may still hold: it keeps about 7 digits, so 20000000 less 1 would be stored as 20000000. Convert the column to a decimal type first. A driver that does not have the member is unaffected.
+  
+  New exported types in `@objectstack/spec/contracts`: `DriverIncrement`, `DriverIncrementChange`.
+- 9ed97b4: feat(objectql): one update can change a number by an amount, with a bound ("take 3 if there are 3")
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added — `supports.atomicIncrement` is a new key a driver author can write on `DriverCapabilities`, recorded in `packages/spec/authorable-surface/data.json`.
+  Skills-docs: none: the option is taught in `objectstack-data` once every driver has an answer for it; until then this note and the type's doc comment are the reference.
+  
+  `engine.update` by id takes `increment`, beside `expect`:
+  
+  ```ts
+  await engine.update('stock', { id }, { context, increment: { qty: { by: -3, min: 0 } } });
+  ```
+  
+  Reading the number, subtracting and writing it back sells more than there is when two people buy at once. With `increment` the row is locked, the new number is judged on it, and the database adds the amount and checks the bound.
+  
+  - `min` and `max` are optional and inclusive. Past one, nothing is written and the answer is `409 INCREMENT_OUT_OF_BOUNDS`, a new code, naming the field, the bound and the amount.
+  - Hooks, field rules, validation rules, roll-ups and permissions see the new number as they see any written value. A caller who cannot read or cannot edit the field gets 403.
+  - An empty field is refused, never read as 0. A read-only field is refused, never dropped. A `beforeUpdate` hook may refuse the write but not change the number.
+  - PostgreSQL, MySQL and SQLite only. Other drivers, remote Turso, a field stored in a 4-byte float column, and an object outside the default datasource with no transaction open on its own answer `501 NOT_IMPLEMENTED` and write nothing.
+  - The write runs in a transaction, so the row stays locked until its hooks and roll-ups are done.
+  
+  An update without `increment` runs as before. A driver declares the new capability bit `supports.atomicIncrement`; without it the option is refused. New exported type in `@objectstack/spec/contracts`: `UpdateIncrementOptions`.
+- 8d14ae9: feat(objectql,driver-turso): "take 3 if there are 3" works on a remote Turso database and on a second datasource
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none: the option is taught in `objectstack-data` once every driver has an answer for it; until then this note and the type's doc comment are the reference.
+  
+  `engine.update` with `increment` answered `501 NOT_IMPLEMENTED` on a remote Turso database, and for an object outside the default datasource with no transaction open. It now works in both, with the same bounds and the same `409 INCREMENT_OUT_OF_BOUNDS`.
+  
+  No row lock can be held there, so the write has the database compare the number with the one that was judged, in the statement that changes it.
+  
+  - Nothing is sold twice, with one server process or with several.
+  - A caller whose number another writer moved in between gets `409 CONCURRENT_UPDATE`, with nothing written. Repeating the call helps.
+  - To make that rare, calls with `increment` on the same record in one server process wait for each other first, each at most 10 seconds. Other server processes, and writes without `increment`, are not waited for.
+  - Only the number is guarded. Another field that a validation rule reads can move between the read and the write, as in any update without a lock; name it in `expect` to guard it as well.
+  - A system log object may be written from inside a transaction of another datasource, outside that transaction. With `increment` it answered `428 PRECONDITION_REQUIRED` there, and is now written by the same compare, without waiting for others first.
+  - A `beforeUpdate` hook that writes the same number itself gets that answer too, and its own write stays, because there is no transaction to take it back.
+  
+  `TursoDriver` answers `incrementById()` in remote mode and declares `supports.atomicIncrement` there. Nothing changes on PostgreSQL, MySQL and SQLite as the default datasource, where the row is locked.
+- ee03ff8: perf(driver-sql): `bulkUpdate` writes a batch in one statement on PostgreSQL
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `SqlDriver.bulkUpdate` sent one UPDATE and one read for every entry. On PostgreSQL it now sends one UPDATE and one read for up to 500 entries that write the same columns, each entry still with its own values.
+  
+  What it stores, answers and refuses is unchanged: values are converted by the same rules, `updated_at` is stamped, the organization scope applies to every row, a row that does not exist is left out of the answer, and the answer keeps the order of the batch. When the database refuses a value or a constraint, the batch is undone and run entry by entry, so the error is the one a single `update` gives.
+  
+  A batch goes entry by entry as before on every other database, on an external or a rotated object, and when an id is named twice, is a number, or is changed by its own entry.
+  
+  One batch may now be accepted that was refused: an entry that takes a unique value another entry of the same batch gives up later in the list. The unique index still holds for what is stored.
+  
+  Inside an open transaction, the rows of a batch are now locked in the order the database reads them, where one by one they were locked in the order of the batch. Two transactions that change the same rows can no longer rely on naming them in the same order to avoid a deadlock; read the rows with `lockRows` in a fixed order first.
+- 3f21ce3: fix(driver-sql): a record number counter that is behind the stored numbers no longer refuses saves made inside a transaction
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An import that keeps its record numbers, or any other write that brings its own, leaves the object's number counter behind the numbers already stored. A save outside a transaction repaired the counter and went through. A save inside one was refused with a 409 that blamed a number nobody had typed, and so was every further try: `POST /batch` (a document with its lines), `engine.transaction`, and a plain insert on an object with an `afterInsert` hook that can abort.
+  
+  Inside a transaction the driver now looks up whether the number it drew is already stored, before the write. If it is, the counter moves to the highest stored number on that same transaction and draws again. This holds for `create`, `bulkCreate`, `upsert` and `issueAutonumbers`, on SQLite, PostgreSQL and MySQL. It costs one more statement per number, only inside a transaction and only where a unique key covers the number.
+  
+  One case is still refused once on MySQL: numbers imported while the caller's transaction is already open are not visible to it. The next save goes through.
+- 295d24c: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  fix(objectql): a delete and a save that names the deleted record no longer pass each other
+  
+  On PostgreSQL and SQLite, a record that was saved at the moment the record it names was deleted could keep a link to nothing: `restrict` let the delete through, `cascade` left the new line behind, and `set_null` left the link. A delete now locks its record before it looks for what refers to it, and a save locks the records its links name in the transaction of its write. The two then end as if one had come after the other: the delete finds the new record, or the save is refused with `reference_not_found`, the answer a link to a missing record always gets.
+  
+  - The lock of a save asks only that the record stays. Any number of saves share it, and an update of that record goes on beside them, unless it changes a value that must be unique.
+  - A save that sends no link locks nothing and opens no transaction. An update that sends an unchanged link back does lock it, because a delete may have cleared that link since the form was read.
+  - An update that locks its own row before it writes (an `increment`, or a stored field calculated from the row) locks the records its links name first, and an update of one record that moves a total of its header inside a transaction locks the header first; a link is checked before the record it names is held, and one that a hook sets on an `increment` is locked after the row. That is the order a delete takes them in, so the two do not wait for each other.
+  - Two records that one multi-value link names, deleted at the same moment: before, both deletes succeeded and the link could keep a deleted record. On PostgreSQL one of the two can now be refused with `LOCK_CONFLICT` (409), and can be sent again.
+  - MySQL, SQL Server, Oracle, MongoDB, the memory driver and remote libSQL behave as before. A delete and a save can also still pass each other for objects outside the default datasource, external objects, rotated tables, a link changed through `updateEach`, a restore from the recycle bin, and system writes other than a flow's.
+  
+  `IDataDriver` gains one optional member, `rowHoldFor(object, hold)`, and `@objectstack/spec/contracts` the type `DriverRowHold` (`keep`, `change`, `remove`). A driver that leaves it out keeps today's behaviour, so an existing driver needs no change.
+- 34b135b: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(driver-sql): on PostgreSQL, a locked read no longer deadlocks with a transaction that only needs the row to stay
+  
+  A read with `lockRows` takes `FOR NO KEY UPDATE` on PostgreSQL instead of `FOR UPDATE`: the engine's own count-up on a record (`increment`), an update by condition and a versioned batch read this way. Every writer still waits for the locked row: an update, a delete, another locked read. Only a key share, the lock a database foreign key takes on the row it points to, now passes. Before, two transactions that both held a key share on one row and then counted up on it waited for each other, and one of them failed with `LOCK_CONFLICT` (409). MySQL, SQL Server, Oracle and SQLite are unchanged.
+- 9e9f40b: fix(runtime,driver-sql): an action that meets a record somebody else is changing is answered inside its time limit
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  An action that waited for a locked record beyond its time limit was answered only when the other transaction ended, as a 500 `INTERNAL_ERROR` with a sentence for programmers. Outside a transaction the answer came in time, but the write was carried out after it, once the record was free.
+  
+  On PostgreSQL and MySQL the database now gives up the wait shortly before the limit (`OS_SANDBOX_WALL_CEILING_MS`, 30 seconds unless you set it):
+  
+  - **The answer comes in time**, as `LOCK_CONFLICT` / 409, the answer a deadlock already has.
+  - **What waited is not carried out later.**
+  - **The message is for the person who pressed the button** when nothing the action wrote is stored: "Somebody else is working on the same records. Nothing was saved. Please try again." An action that had already stored something keeps the message that this one operation was not carried out.
+  - **A hook and a job** have the same limit on their waits, and a body can catch the error by its `code`.
+  
+  A shorter `lock_timeout` or `innodb_lock_wait_timeout` of your own database stays in force. A statement that is slow without waiting for a lock is not stopped; the action is then answered at its limit as before, and now also when it had a transaction open, which is rolled back.
+  
+  `@objectstack/core` exports `lockWaitLimit`, `runWithLockWaitLimit` and `runWithoutLockWaitLimit`, the scope a driver reads the limit from.
+- e3edde2: feat(spec): an address field can name the parts that must be filled in
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up #45435
+  
+  An `address` field takes `requiredParts`, a list of the parts that must be filled in: any of `street`, `city`, `state`, `postalCode` and `country`.
+  
+  ```ts
+  ship_to: Field.address({ label: 'Ship to', required: true, requiredParts: ['street', 'city'] })
+  ```
+  
+  - An address with nothing filled in is still accepted, unless the field is `required`. Once any part is filled in, every listed part must be.
+  - A create, an import row, a public form submission, and an update that sends the address, are refused when a listed part is missing or blank: `400 VALIDATION_FAILED`, field code `required`, `constraint.missingParts`, and a message that names the part ("Ship to must include City") in English, Chinese, Japanese or Spanish.
+  - An update that leaves the address out is not checked, so a record stored before the setting was added stays editable.
+  - The record form puts a star on the listed inputs (on an optional address, once any part is filled in) and writes the error under the one left blank. Studio's field panel has a checkbox for each part. The import template says which columns a row must fill.
+  - `requiredParts` on any other field type, an empty list, and a part listed twice are refused. So are `countryCode` and `formatted`, which the address form has no input for.
+  
+  An address field that does not use the setting behaves as before.
+  
+  `@objectstack/core` and `@object-ui/core` export `missingRequiredParts`, the rule behind it.
+- 493297b: feat(driver-sql,driver-turso): the SQL drivers evaluate the unit-grant leaf, and a MySQL count reads the grants once
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **`supports.fixedReadLeaves` lists `UnitSharedRecordIds`** beside `SharedRecordIds` on `driver-sql` and on the drivers built on it: `driver-sqlite-wasm`, and `driver-turso` in local, embedded-replica and remote mode. The engine now passes the leaf to them. Nothing in the platform writes the leaf yet, so no answer changes.
+  - **On MySQL, a read whose condition holds a share-grant leaf states an optimizer hint**, `SET_VAR(max_heap_table_size=…)`, on its own `SELECT`. MySQL priced a list of more than about 40,000 grants as if it went to disk, and looked the grants up again for every record of a count. Measured on MySQL 8.0 with 1,000,000 records and 100,000 grants, a count goes from 8.4 s to 1.2 s; a read of a few records is unchanged. The hint holds for one statement and reserves no memory. Today's sharing scopes gain it too.
+  - **Analytics statements state the same hint**, and `/analytics/sql` prints it. The text is `MYSQL_FIXED_READ_LEAF_PLAN_HINT`, a new export of `@objectstack/core`.
+  
+  No app has to change.
+- f2bc30a: fix(driver-sql)!: a MySQL server with `binlog_format=STATEMENT` refuses a save in a transaction before anything is written
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted metadata value or stored row changes. What changes is what a MySQL server setting allows, and only the operator of that server can change it. -->
+  
+  **BREAKING** for a deployment on MySQL with `binlog_format=STATEMENT`. The platform now opens its transactions at read committed, and there MySQL refuses every row write under that setting. Such a save is refused with `NOT_IMPLEMENTED` (501) before anything is written, and the message in the server log names the setting.
+  
+  What to do: set `binlog_format` to `ROW`, the default since MySQL 5.7, or to `MIXED`, and restart the platform. Nothing changes on a server with either of those, on one without a binary log, or for a datasource that is only read. Nor does it where `binlog-do-db` or `binlog-ignore-db` keeps the database out of the binary log, provided the database user has the `REPLICATION CLIENT` privilege: without it the platform cannot see that setting, and refuses.
+- f2bc30a: fix(driver-sql,objectql)!: a transaction runs at the isolation level it asks for, and the platform asks for read committed
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted metadata value or stored row changes. What is refused is an argument of a driver method that was ignored before, so there is nothing for a migration to rewrite. -->
+  
+  In a transaction the platform opens, a plain read after a row lock answers current data, on MySQL too. `beginTransaction({ isolationLevel })` was declared and ignored, so every transaction ran at the server's own default, which on MySQL is repeatable read.
+  
+  - Every transaction the platform opens now runs at read committed, whatever the server's or the session's default is. A PostgreSQL server whose default was raised to repeatable read or serializable gets the same. The one exception is the transaction the platform wraps around a single `multi: true` update or delete, which takes its lock first and keeps the server's default.
+  - On MySQL this costs one more round trip for each transaction. PostgreSQL, SQLite and MongoDB pay nothing.
+  - On MySQL a delete of records named by id now reads those records only, through the primary key, so it does not wait for records another save holds.
+  - On MySQL two deletes at the same moment, also of different records, can still end in `409 LOCK_CONFLICT` for one of them, and somewhat more often than before: when each takes more than 500 child records with it, or on MariaDB and on MySQL before 8.0.20 when a delete covers a large part of a table. Nothing of the refused call is stored; send it again.
+  - On every SQL database but remote Turso a `multi: true` delete of more than 500 records on an object with after hooks now deletes the records it locked, in groups of 500 ids. A record that comes to match the condition after that is left alone, where before it was deleted without its hooks. So the count can be lower.
+  
+  **BREAKING** for code that calls a driver's `beginTransaction` with a level:
+  
+  - The level asked for is the level the transaction runs at, or a stricter one where the database has only that (SQLite).
+  - A name that is no level, and a level the database does not have, is refused with `NOT_IMPLEMENTED` (501) before anything is opened. That is `snapshot` on PostgreSQL and MySQL, `serializable` on MongoDB, and everything above read committed on Oracle. Before, the request was ignored.
+  - `IDataDriver.beginTransaction` types the option as `IsolationLevel` instead of `string`. FROM `'read committed'` or `'READ COMMITTED'` TO `'read_committed'`.
+  
+  A driver of your own that reads `isolationLevel` now gets `'read_committed'` from the platform. One that cannot give it should refuse the call, or run at a stricter level.
+- 7e4b0e5: fix(driver-turso): a row created without a usable `id` in an external table on a remote Turso database gets the key its column holds
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A create that sent `id: null` or `id: ''` was stored under no key or under an empty text, and no id opened, changed or deleted the row afterwards. A create that sent no `id` was refused with a datatype mismatch where the key is an `INTEGER PRIMARY KEY`. The remote face now asks the table's column type and answers as the local one does.
+  
+  On an external object of a remote Turso database, for `create`, `bulkCreate` and `upsert`:
+  
+  - FROM `id: null` or `id: ''` being stored as sent, TO the same call without an `id`: the row gets a key. An `upsert` with `id: ''` therefore adds a row, and no longer reaches one stored under an empty text. Where the database makes the key and the conflict key is empty too, it is a plain insert, which never overwrites a stored row.
+  - FROM a row without an `id` being refused on an `INTEGER PRIMARY KEY`, TO the database's own number, read back into the answer.
+  - FROM the platform's text id on a key column declared `uuid`, TO a uuid.
+  - The column type is read once per table and connection, and only for a row that has no key. If that read fails, the call ends with that error (a `500`, or a `504` for a timeout) and nothing is written.
+  
+  The platform's own tables, and an `id` that is sent, are unchanged. `@objectstack/driver-sql` exports `assignInsertKeys` for a driver that sends its own INSERT.
+- 96b832f: fix(driver-sql): on MySQL, a lookup that keeps a uuid as text finds its parent in a table keyed by `BINARY(16)`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An object whose access is `controlled_by_parent` showed an empty list on MySQL when its lookup held the parent's uuid as text and the parent table was keyed by a `BINARY(16)` uuid. It also did the other way round, with the lookup as bytes and the key as text. MySQL compared the text with the bytes and matched nothing. The driver now converts the text to the 16 bytes inside the statement. A person sees the children of the parents they may read, and no others.
+  
+  - The uuid text may be in upper or lower case, with or without hyphens. A text that is no uuid names no parent and raises no error.
+  - Two columns of the same kind, and the other databases, are compared as before.
+  - MySQL cannot use an index on the text lookup for this comparison. It reads the child rows the rest of the filter leaves and looks each parent up by its key.
+- c24313a: fix(driver-sql)!: on SQL Server an empty or blank id no longer reaches row 0 of an external table keyed by a number
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says which ids an external table takes; `content/docs/data-modeling/external-datasources.mdx` does and is updated here
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a request that names a number key with a text holding no letter and no digit, and the caller sends the key's digits instead -->
+  
+  **BREAKING** for a caller that names a number key of an external SQL Server table with an empty or blank text.
+  
+  SQL Server reads such a text as 0. On an external object that declares `id` as text over an `int`, `bigint`, `float` or another number key, a find, an update or a delete by `""` or `" "` answered, changed or removed the row whose key is `0`, and reported success. A lone `"-"` did the same over a whole-number key.
+  
+  - FROM an id with no letter and no digit reaching row `0` of a SQL Server table whose key column is a number, or answering 500 where it is a decimal, TO `400`, with nothing read or written: `INVALID_FILTER` from a filter, and `VALIDATION_FAILED` naming `id` where a row is created or the driver is called by id. The fix is to send the key as its digits. MySQL tables answer the same.
+  - A filter on a lookup whose remote column is a number follows the same rule. To find records without a related record, compare the lookup with `null`.
+  - A create that sends `id: ''` still counts as one without an id.
+  - A table whose key is text is unchanged: `""` and `" "` are ordinary keys there. So are a `uniqueidentifier` key, which answers the server's own error, and every other text: `"abc"` over a number key still answers a 500, and `"false"` over a `bit` key still names its `0`.
+  
+  The driver asks SQL Server for the table's column types the first time a request carries such a text, once per table. An ordinary id costs no extra statement.
+- e0ee078: fix(driver-sql)!: on an external table, a blank or rounded lookup value is refused, and is no longer stored as another record's id
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says which lookup values an external table takes
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a driver write whose lookup, or whose own id, is a text the number column would store as another id, and the caller sends the key's digits or null instead -->
+  
+  **BREAKING** for server code that writes to an external table through the driver, where a lookup column is a number and the lookup is sent as a text the column cannot hold.
+  
+  SQL Server stores `0` for an empty lookup, a space or a lone sign, and so does MySQL without strict mode. The row was then linked to the record whose key is `0`, and the write reported success. A `decimal(20,0)` column stored `"1.4"` as `1` on SQL Server, MySQL and PostgreSQL.
+  
+  - FROM a lookup of `""`, `" "` or `"+"` stored as `0` in a number column, and `"1.4"` stored as `1` in a `decimal(20,0)` column, and on MySQL in a whole-number one, TO `400 VALIDATION_FAILED` naming the field, with nothing written. This holds for `create`, `bulkCreate`, `upsert`, `update`, `updateMany` and `bulkUpdate`. One such row refuses its whole batch. The fix is to send the related record's key as its digits, or `null` for no related record.
+  - Where SQL Server refused such a text itself, with an error that left as a 500, the answer is the same `400` now.
+  - A new row's own `id` follows the same rule over a MySQL `decimal` and a PostgreSQL `numeric` that declare a scale: `"1.4"` was stored as the key `1` there.
+  - The rule is the one a filter and a record's own id already follow, so a lookup over a whole-number column takes digits only: `"1.0"` is refused there too. On SQLite the same holds for a fraction over a whole-number column.
+  - Unchanged: a number sent as a number, a number text the column holds (`"12"`, `"1.50"` over a `decimal(10,2)`, `"1.4"` over a `float`), `null`, a lookup whose column is text, filters, and every table the platform made.
+  
+  On MySQL a write costs no extra statement. On SQL Server, PostgreSQL and SQLite the driver reads the table's column types the first time a row carries such a text in a lookup or its `id`, once per table.
+- 82b545b: fix(import): rows without an id import into an external table whose key the database makes
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An import of new rows into an external table keyed by an identity, a `serial`, an `AUTO_INCREMENT` or SQLite's `INTEGER PRIMARY KEY` failed for every row that brought no id, because the import gave each row a UUID that such a key cannot hold. The rows are now stored without an id, and the results name the ids the database gave. Every other table keeps the ids the import makes.
+  
+  - Such rows are sent one by one, so a large import into such a table takes longer than one into a table with a text or UUID key.
+  - When the database's answer to such a row is lost, the import does not send the row again, because nothing can tell whether it was stored. The row's result is `failed` with the code `IMPORT_ROW_OUTCOME_UNKNOWN`, and its text says to look for the record before importing the row again.
+  - On an object with an auto-number field, a new record whose answer was lost is no longer stored a second time under the next number when one of its values reads like a duplicate error (`duplicate entry`, `unique constraint failed`). This holds for every create, not only for imports.
+  - `IDataDriver.databaseMakesKey?(object, options?)` is how a driver says that the database makes the key. A driver that omits it is unaffected: its rows keep the ids the import makes. `@objectstack/driver-sql` and `@objectstack/driver-turso` answer it.
+- 1d0dab4: **`os start` no longer advises dropping what an installed app added to another app's table, and a boot pinned with `OS_ARTIFACT_URL` no longer refuses to start over it.**
+  
+  An app installed on the deployment is registered late in the start, after the schema sync has compared the database with the metadata. So every column and index the app adds to a table it does not own was reported at each start as `[schema-drift] … orphaned — "os migrate apply --allow-destructive" to drop it`, and a boot with `OS_ARTIFACT_URL` stopped with `Refusing to boot`. Running that command with an older release dropped columns in use.
+  
+  On a deployment with installed apps, what no metadata explains is now reported, and judged by that boot, once the installed apps are registered:
+  
+  - the columns and indexes an installed app declares are not reported and never stop a boot;
+  - a column or index nothing declares is still reported once, and still stops a pinned boot;
+  - while an installed app cannot be loaded, or its install record cannot be parsed, each such line says to keep the column or index and names the app. A pinned boot warns and starts. Any other destructive change still stops it, and the message then says to settle that app before the command that applies the change;
+  - what an uninstalled app left behind is reported as before.
+  
+  No start drops, adds or changes a column because of this. Nothing changes on a deployment with no installed app.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 65d8358: fix(driver-sql)!: on SQL Server an id with a fraction no longer reaches the row of the rounded number, and on PostgreSQL a text key is no longer judged by a number column whose name differs in case only
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says which ids an external table takes; `content/docs/data-modeling/external-datasources.mdx` does and is updated here
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a request that names a number key of an external SQL Server table with a fraction or an exponent the column does not hold, or with digits that are not a plain number, and the caller sends the key's digits instead -->
+  
+  **BREAKING** for a caller that names a number key of an external SQL Server table with a number the column does not hold, or with digits that are not a plain number.
+  
+  SQL Server turns such a text into the column's own type, and a `decimal`, `numeric` or `money` column rounds it. On an external object that declares `id` as text over a `decimal(20,0)` key, a find, an update or a delete by `"1.4"` answered, changed or removed the row whose key is `1`, and reported success.
+  
+  - An id with more digits after the point than the key column keeps no longer reaches the row of the rounded number. It answers `400`, with nothing read or written: `INVALID_FILTER` from a filter, and `VALIDATION_FAILED` naming `id` where a row is created or the driver is called by id. The fix is to send the key as the record answers it.
+  - The same `400` replaces the `500` SQL Server answered for a fraction or an exponent over a whole-number or `bit` key, and for an exponent over a `decimal`, `numeric` or `money` key. Over a `float` or `real` key, a fraction or an exponent that no JavaScript number holds, or that is too small for the type, is refused. Over a `real` key, so is one with more than six digits that is not the key as the record answers it.
+  - Over a `decimal`, `numeric`, `money`, `float` or `real` key, a text of digits and signs that is not a plain number is refused with the same `400`, also where it was accepted before, such as an amount with a sign or separators. The fix is to send the digits alone.
+  - A filter on a lookup whose remote column is a number follows the same rule.
+  - A number the column holds is still found in any plain spelling: `"1.50"` and `"1.500"` over a `decimal(10,2)`, `"1.0"` over a `decimal(20,0)`. A table whose key is text is unchanged. So is a whole number: over a `bit` key every one but `0` still names `1`.
+  
+  On PostgreSQL, a table may hold a text column and a number column whose names differ in case only, such as `"ID"` and `id`. An object whose `id` maps to the text one answered `400` for a key such as `"1.0"`, though a row has it. Each column is now judged by its own type.
+  
+  The driver asks SQL Server for the table's column types the first time a request carries a fraction, an exponent or another text of digits and signs that is not a plain number, once per table. A whole id costs no extra statement.
+- f5ef024: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  feat(driver-sql): a locked read can leave out the rows another transaction holds instead of waiting for them
+  
+  A driver's `find()` takes a new option, `skipLockedRows`, beside `lockRows`: a row that another transaction holds is left out of the answer, and every row that does come back is locked. A driver declares it with the new capability `supports.skipLockedRows`.
+  
+  `SqlDriver` keeps it on PostgreSQL, on MySQL from 8.0.1 and MariaDB from 10.6, and on SQLite, which has one write lock for the whole file: while another connection is writing, the answer is empty. A request that cannot be kept is refused and never waits: `NOT_IMPLEMENTED` (501) on SQL Server, Oracle, TiDB, older MySQL or MariaDB servers, SQLite through `node-sqlite3` and knex's CockroachDB client; `PRECONDITION_REQUIRED` (428) without `lockRows` or without a transaction. Turso declares it in local mode only; the WebAssembly SQLite driver declares it too, and has no second connection to skip for.
+  
+  The option is for code that calls a driver itself. The engine refuses it on every verb (501), because its own writes would take a skipped row for one that is gone.
+  
+  The line the sharing plugin logs at boot, on how it stores a rule's grant to a business unit, reads the new capability: on a database whose driver declares it, that line no longer names a lock that does not wait among its reasons. The answer is still one grant per person on every database.
+  
+  Nothing changes for a read that does not ask for it.
+- 0dd18f3: fix(driver-sql): a long save on SQLite no longer stops the whole server until it ends
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  SQLite answers inside the server process. A save of several hundred lines was therefore one block of work: until it ended, the server answered nobody, health checks included, and closed connections that had waited too long.
+  
+  A long transaction now pauses for a moment after every 25 ms of work, so that other requests are read and answered. On the test machine the longest wait of a health check beside a save of 200 lines with totals fell from about 3.5 seconds to about 0.1 seconds, and beside 500 lines from about 9 seconds to about 0.3 seconds. The save itself takes as long as before or a little longer.
+  
+  The save is still stored as a whole or not at all. SQLite still has one connection, so a request that reads or writes the database waits until the save has ended. This holds for `better-sqlite3` and for the WebAssembly driver. PostgreSQL and MySQL are not affected.
+  
+  For code of your own that runs inside a transaction: do not wait there for a database read that a request outside it started. That read waits for the connection the transaction holds. This was already so on PostgreSQL when all connections are in use.
+- bead039: fix(driver-sql): a `bit(1)` column drafted as `boolean` reads `false` when it holds 0
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An external table often keeps a yes/no in a `bit(1)` column, and importing the table drafts that column as `boolean`. MySQL's client answers it as bytes and PostgreSQL's as the text `'0'` or `'1'`. A stored 0 read as `true` on MySQL and as the text `'0'` on PostgreSQL, so every record showed Yes. A sync that marks deleted records by such a column marked all of them.
+  
+  A record now reads `false` for 0 and `true` for 1 on both databases, and the sync marks only the records whose bit is set. On MySQL, `distinct` and a group key read the same way. An object that already has a wider `bit(n)` as `boolean` reads `true` when any bit is set.
+  
+  After the update, an incremental sync corrects only the records that change at the source. To clear the marks an earlier run set on the others, set `full: true` on the mapping's `datasourceSource`, run it once, and take the setting back out.
+  
+  Still open on PostgreSQL: `distinct` and a group key answer such a column as text, and a filter with `true` or `false` on it is refused by the database. A real `boolean` column is unchanged.
+- 51afa61: fix(driver-sql): a savepoint counts as rolled back only once the database has confirmed it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On PostgreSQL, a hook that catches a statement the database refused, and returns, has its savepoint rolled back, and the save goes on without what the hook wrote. The SQL driver recorded that rollback before the database had answered it. It now records it after the answer.
+  
+  When the answer takes longer than 5 seconds, the save fails with the error of the refused statement and is rolled back as a whole. Before, it went on. MySQL and SQLite do not take this path.
+- 3306328: fix(driver-sql, driver-turso): a boolean filter on SQLite answers a cell stored as text by the boolean it reads as
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On SQLite (`SqlDriver`, both faces of `TursoDriver`, `SqliteWasmDriver`), every filter on a `Field.boolean` / `Field.toggle` now selects a cell holding the text `'true'`, `'false'`, `'1.0'` or `'0.0'` as the boolean that spelling names: `=`, `$ne`, `$in`, `$nin` and `$not`, on `find` and `count` alike. The row read (`find`, `distinct`, an aggregate group key) presents each of these cells as that same boolean, so a read and a filter always agree.
+  
+  Writes have stored these fields as `1` / `0` for some releases, and the local boot convergence rewrites older text cells. A cell could still hold the text where no convergence ran over it: the Turso remote face has none, and a boot that skips schema sync runs none on either face. Correctness no longer depends on a convergence having run (ADR-0053 D-B3, read for booleans); no stored row is rewritten by this change.
+  
+  A boolean column keeps its plain, indexable comparison once a boot proves it holds no such text: the local convergence proves it as before, and the remote face proves it with a read-only check at schema sync. Until then its filters read each cell as the boolean it spells. A numeric `1` / `0` comparand on a boolean field is bound like `true` / `false`, and selects the same rows as before. Nothing to migrate.
+- 6563856: perf(driver-sql): a request that is under way gets a database connection before one that came later (#45653)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Every statement outside a transaction asks the pool for a connection of its own, and a waiting statement went to the end of the line behind every request that had come since. An action that makes ten reads one after another waited ten times, so with many people at once a button took far longer than a save.
+  
+  A waiting statement now stands in the line by the time its request arrived. A request waits once, near its start.
+  
+  - **A long request does not go first for ever.** A request keeps its place until it has held connections for 5 seconds in all. After that each of its statements counts from the moment it asks, as before. An import of many rows beside many people therefore takes longer than it did.
+  - **Work outside a request** (jobs, the outbox, the start of the server) counts each statement from the moment it asks, as before.
+  - **SQLite, and a pool of one connection,** keep the order they had. So does a pool the host passes to knex that is not a tarn pool.
+  
+  Nothing has to be configured. `@objectstack/core` exports `currentInboundRequest()`, which answers the request the running code belongs to and when it arrived, or `undefined` outside one. A host with a transport of its own that does not run requests inside `withRequestGrantRows` keeps the order it had.
+- 2f44e88: fix(driver-sql): the column map of an external object is applied to the whole row at once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  GHSA-vp75-486p-363f. Every field of an external object carries the value of the remote column that `external.columnMap` names for it. The whole row is computed once, from the row the remote table answered, so the order of the map's entries does not matter and a remote column may be spelled as another field, for example `columnMap: { alpha: 'beta', beta: 'alpha' }`.
+  
+  This holds for every call that answers rows: a read, and the row that a create, an update or an upsert answers with. Nothing to change in the metadata, and the stored rows are not touched.
+- 4799bcc: fix(driver-sql)!: a field of an external object never stands for a remote column that is mapped to another field
+  
+  Clause-②: yes (narrowing) — narrowed: a filter, a group, a distinct or a write on an external field whose remote column `external.columnMap` gives to another field is refused
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key or accepted value changes and no stored row is rewritten; what narrows is the driver's answer for a field the map leaves without a remote column, and the fix is one entry in the object's own `external.columnMap` -->
+  
+  GHSA-vp75-486p-363f. A field that `external.columnMap` names no column for stands for the remote column of its own name. When the map gives that column to another field, the field has no remote column. A filter, a group or a distinct over it is then refused (400), as for any column the remote table does not have. A write that names it, or that finds its rows by it, is refused (400, `INVALID_FIELD` where the field is written) and stores nothing. A read presents the column under the field the map gives it to, and under no other.
+  
+  SQLite, MySQL and SQL Server resolve a column name without regard to case, so there the map is matched that way when a row is read and when a filter or a write names a field. PostgreSQL and Oracle match it exactly. Spell a column in the map as the remote table does: `distinct` on SQLite and the answer of a create on MySQL still look the column up by the map's own spelling.
+  
+  To use such a field, name its own remote column in `external.columnMap`, or take the entry of the other field out. A field the object declares can also be removed. This includes the built-in `id`: an object whose map gives the remote `id` column to another field can no longer create a record, nor update, delete or upsert one by its id, until the entry is taken out or `id` is mapped to a key column of its own.
+- daf50bb: A hook registered in code may ask for the transaction of its write (#44854).
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  **`requireTransaction` on `registerHook`.** The write and the hook run in one transaction: the row and what the hook writes through `ctx.api` are committed together, another connection sees neither before that, and a hook that throws leaves the row unwritten. It is accepted on the six write events (`beforeInsert`, `afterInsert`, `beforeUpdate`, `afterUpdate`, `beforeDelete`, `afterDelete`) and refused on any other. A write inside a transaction that is already open joins it. Without the option nothing changes.
+  
+  **`canRequireTransaction(objectName)`.** Says whether the engine can give that transaction. It covers the default datasource alone, and only a driver with transactions. Where none can cover the write, the write is refused with `ERR_TRANSACTION_UNSUPPORTED` before anything is written, so ask before registering. The in-memory driver answers `true` and can undo the write, but hides nothing from other readers before the end.
+  
+  **In a transaction opened for this option, every hook of the write runs in a savepoint.** A write that joins a transaction already open takes none. On PostgreSQL, a hook that catches a statement the database refused no longer loses the write for everyone. What that hook itself wrote is undone, and the engine logs it at `error`. Any other error a savepoint ends in refuses the write.
+  
+  **`@objectstack/driver-sql`:** a nested transaction on PostgreSQL whose body caught a refused statement and returned is now rolled back, and rejects with the refusal. Before, it rejected with `25P02`, and the COMMIT of the transaction around it stored nothing.
+- 37eb8d3: fix(driver-sql): when MySQL refuses an index because its key is too long, the message says so and gives the numbers
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  MySQL allows 3072 bytes for one key, over all of its columns together. When an index passed that limit, the driver logged that a field declares no `maxLength`, also when every field of the index declared one.
+  
+  The message now tells the two causes apart:
+  
+  - **The key is too long.** It gives the bytes each column takes, their sum and the limit, and says to lower `maxLength` on the widest column or to key fewer columns.
+  - **A column has no length.** It says that the field declares no `maxLength`, as before.
+  
+  Only the text of the message changed. The same indexes are built and refused as before.
+- 012a02a: fix(driver-sql): undoing one step of a transaction no longer undoes what another step wrote at the same moment
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A savepoint covers every statement its connection runs until it ends. When two steps of one transaction ran at the same moment, for example the branches of a `parallel` block in a flow that runs before the save, and one of them worked in a savepoint that was rolled back, the other step's writes were undone too, although they had been answered as done. On PostgreSQL a statement that arrived between the failure and the rollback was refused with "current transaction is aborted".
+  
+  The SQL driver now holds the other statements of a transaction back while one of its savepoints is open, and sends them when it has ended. A rollback undoes the savepoint's own work only. This covers `runInSavepoint` (a share grant, a notification with a `dedupKey`) and the savepoints the driver opens itself. Statements of a transaction with no savepoint open are sent as before.
+  
+  The limit that the note on `dedupKey` inside an open transaction states, about code that writes in the same transaction at that moment, no longer holds.
+  
+  One case is refused that was half stored before. A savepoint whose code waits for a statement that is itself held back lets the held statements in once it has sent nothing for one second. If it rolls back after that, a write it let in is undone with it, so the transaction is rolled back at its commit and answers `LOCK_CONFLICT` (409). The operation can be sent again.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [a22d4ee]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [7501e72]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [76a5e67]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [4a9b07e]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [3903b28]
+- Updated dependencies [9b3088c]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [b535805]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [4354e26]
+- Updated dependencies [9ba1bc0]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [94f9b12]
+- Updated dependencies [45eece5]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [77af6ee]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [b31aa29]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [64d8a89]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [1a44249]
+- Updated dependencies [87a283c]
+- Updated dependencies [41a3b70]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [648304f]
+- Updated dependencies [1115352]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [35e4404]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [6ff326c]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [0498a31]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [e3af294]
+- Updated dependencies [4b34e1a]
+- Updated dependencies [110d6b7]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [266e3dd]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f70d090]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [fb7fd0c]
+- Updated dependencies [6c463cc]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [7808e32]
+- Updated dependencies [346fb90]
+- Updated dependencies [1b80e58]
+- Updated dependencies [fc0f669]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [6fc662d]
+- Updated dependencies [24eb2d4]
+- Updated dependencies [fe94a60]
+- Updated dependencies [2481f9e]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [0b5944f]
+- Updated dependencies [5810116]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [a19eb90]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [0ebaa5e]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [b689ef7]
+- Updated dependencies [4ed816a]
+- Updated dependencies [17b8548]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [be37e8f]
+- Updated dependencies [017c5ab]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [596e851]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [9a8401c]
+- Updated dependencies [103cf20]
+- Updated dependencies [23b7133]
+- Updated dependencies [8b5b150]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [74ad094]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [6563856]
+- Updated dependencies [3bebc0f]
+- Updated dependencies [a214433]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [72c9d11]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [68d2158]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [27a0c43]
+- Updated dependencies [4d4fe1c]
+- Updated dependencies [9f96835]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [fee01fb]
+- Updated dependencies [c06d999]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [b0396a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a60d89]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [f6708fb]
+- Updated dependencies [8b4251f]
+- Updated dependencies [4edaa5a]
+- Updated dependencies [ee0802f]
+- Updated dependencies [112a0d3]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/observability@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes
