@@ -183,8 +183,9 @@ that overrides it names its own);
 `objectOverride` borrows a field of another object, and `defaultFromRow: true`
 pre-fills from the list row it runs on (`record` / `record_row`).
 A caller who may not read the borrowed field is not shown the action, and a
-run answers the `404` of an unknown name ("has no declaration"): grant the
-field, or give the param its own `name` and `type`.
+run answers the `404` of an unknown name ("has no declaration"). If that
+caller should run it, grant the field, or give the param its own `name` and
+`type`.
 
 A reference param (`lookup`, `master_detail`, `user`, `tree`, or one borrowing
 such a field; others are refused it) takes `lookupFilters`, a field's
