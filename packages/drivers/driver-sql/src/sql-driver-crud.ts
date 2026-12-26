@@ -43,7 +43,8 @@ import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driv
 import { textKeyFromNumber } from './text-key-number.js';
 import { instantColumnsRetyped } from './sql-driver-instant-order.js';
 import { readStatement } from './sql-driver-read-statement.js';
-import { assertExactKeys, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
+import { lockableWithoutWaiting } from './sql-driver-skip-locked.js';
+import { assertExactRowKeys, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
 import { comparesColumnNamesExactly, mappedColumn } from './sql-driver-field-mapping.js';
 
 /**
@@ -130,7 +131,9 @@ export class CrudFacet {
    * cited that as agreement, which it was not; objectstack#4419.) The
    * obligation the contract states is on `find`, and this keeps it there.
    */
-  static async findRows(this: Pick<CrudHost, 'applyFilters' | 'applyTenantScope' | 'backendStatementFault' | 'formatOutput' | 'getBuilder' | 'isMssql' | 'isOracle' | 'knex' | 'mapSortField' | 'orderKeysFor' | 'primeMssqlGuidColumns' | 'primeMssqlPagingKey' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'temporalFieldKind' | 'unresolvableFilterColumnRefusal'>, object: string, query: DriverQuery, options?: DriverOptions, singleRowLookup = false): Promise<any[]> {
+  static async findRows(this: Pick<CrudHost, 'applyFilters' | 'applyTenantScope' | 'backendStatementFault' | 'formatOutput' | 'getBuilder' | 'isMssql' | 'isOracle' | 'knex' | 'mapSortField' | 'orderKeysFor' | 'primeMssqlGuidColumns' | 'primeMssqlPagingKey' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationWriteTarget' | 'temporalFieldKind' | 'unresolvableFilterColumnRefusal'>, object: string, query: DriverQuery, options?: DriverOptions, singleRowLookup = false): Promise<any[]> {
+    // A locked read that must not wait: refused, or everything is held, or it may run.
+    if (options?.skipLockedRows === true && !(await lockableWithoutWaiting.call(this, object, options))) return [];
     // The statement, primed and built where `explain` gets it too.
     const { orderColumns, instantColumns, buildBase, builder } = await readStatement.call(this, object, query, options, singleRowLookup);
 
@@ -245,8 +248,8 @@ export class CrudFacet {
     // [#43179] A numeric id on a text key is written as its text, on every dialect.
     await textKeyFromNumber(this, object, [toInsert], options);
 
-    // [#43013] An external table's key text the database would round names another row.
-    await assertExactKeys(this, object, [toInsert.id], options);
+    // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
+    await assertExactRowKeys(this, object, [toInsert], options);
     this.auditMissingTenant(object, 'create', options, [toInsert]);
     this.injectTenantOnInsert(object, toInsert, options);
 

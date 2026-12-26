@@ -20,6 +20,7 @@ import { DocsNav, PortalDocsNav, usePackageDocsNavBooks } from './DocsNav';
 import { DocRefusal, NAME_SLOT, NamedSentence } from './BookPage';
 import { useBookData } from './use-book-data';
 import { useActiveHeading } from './useActiveHeading';
+import { useReadAgain } from './useReadAgain';
 import { articleNeighbours, bookHoldsArticle, type BookArticle } from './docs-reading';
 import { resolveBookTree, bookSlug, bookNamedBy, homeBook, labelUncategorized, pkgOfBook, type ResolvedBook } from './book-nav';
 
@@ -105,6 +106,8 @@ export default function DocPage() {
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'refused' | 'conflict' | 'error'>('loading');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [candidates, setCandidates] = useState<string[]>([]);
+  // A failed read is asked again after the connection notice's Retry (objectstack#44398).
+  const again = useReadAgain('doc', state === 'loading' ? 'pending' : state === 'error' ? 'failed' : 'answered');
 
   useEffect(() => {
     let cancelled = false;
@@ -174,7 +177,7 @@ export default function DocPage() {
     return () => {
       cancelled = true;
     };
-  }, [name, packageId, adapter]);
+  }, [name, packageId, adapter, again]);
 
   // Scroll a heading into view ourselves rather than letting the browser
   // follow a bare `#id` href. When the console is served under a sub-path the

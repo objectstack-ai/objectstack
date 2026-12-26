@@ -258,6 +258,29 @@ describe('useRecordDiscussion — reactions past the deployment page cap', () =>
     expect(reactionsOf(result.current.items, 'c-1')).toEqual([['👍', 2, false]]);
   });
 
+  it('keeps the comments past the cut when a later read ends early, and drops a deleted one after a whole read (objectstack#45464)', async () => {
+    const third = { ...COMMENTS[1], id: 'c-3', body: 'Third', created_at: '2026-01-01T10:02:00Z' };
+    let thread = [...COMMENTS, third];
+    let refused = false;
+    const find = vi.fn(async (object: string, { $skip = 0 }: Paging) => {
+      if (object !== 'sys_comment') return { data: [] };
+      if (refused && $skip > 0) throw Object.assign(new Error('HTTP 400'), { status: 400 });
+      const data = thread.slice($skip, $skip + PAGE_CAP);
+      return { data, hasMore: $skip + data.length < thread.length };
+    });
+    const { result } = renderHook(() => useRecordDiscussion(inputFor({ ...makePagedDataSource(), find }, 'a')), { wrapper });
+    const read = () => act(async () => { await result.current.readComments(null); });
+    await read();
+    await waitFor(() => expect(bodies(result.current.items)).toEqual(['First', 'Second', 'Third']));
+    refused = true;
+    await read();
+    expect(bodies(result.current.items)).toEqual(['First', 'Second', 'Third']);
+    refused = false;
+    thread = COMMENTS;
+    await read();
+    await waitFor(() => expect(bodies(result.current.items)).toEqual(['First', 'Second']));
+  });
+
   it('stops at its page ceiling when the server answers hasMore on every page', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     // A server that ignores `$skip`: the same row and `hasMore` on every page.

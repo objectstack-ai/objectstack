@@ -10,7 +10,7 @@
 // file exists and that the row ↔ proof pairing is MUTUAL (#7976 below), AND
 // ratchets completeness at ROUTE-FAMILY AND DISPATCHER-DOMAIN granularity over
 // the two route ledgers, plus a curated table of named gates and transport
-// tripwires (`discover()`: 25 probes over 20 named source files) — a new REST
+// tripwires (`discover()`: 26 probes over 21 named source files) — a new REST
 // route FAMILY or dispatcher DOMAIN is UNCLASSIFIED, a deleted named guard is
 // STALE, and either breaks CI.
 //
@@ -25,7 +25,7 @@
 // dispatcher domain files.
 //
 // The population comes from `packages/rest/src/rest-route-ledger.ts` (20
-// families) and `packages/runtime/src/route-ledger.ts` (30
+// families) and `packages/runtime/src/route-ledger.ts` (31
 // domains) because those two are enumerated from a RUNNING server and guarded
 // in both directions by their own conformance tests — so a new family or
 // domain cannot be silently absent from them, and therefore cannot be silently
@@ -76,11 +76,11 @@
 // The ledgers supply the POPULATION; the classification stays a reviewed row
 // here.
 //
-// Of the 49 ledger keys, 25 are classified by rows below (re-derived when the
+// Of the 51 ledger keys, 27 are classified by rows below (re-derived when the
 // `/ui` and `/data` domains arrived classified under ADR-0138 D2's second
 // slice, after the `forms` family and the `/notifications`, `/keys` and
 // `/share-links` domains did under its first, the `/personal-views` and
-// `/attachments` domains did, #36506, the `/print` domain did, #36840, the `/comments` domain did, #36469, the `/webhooks/redeliver` domain did, #22755, `/approvals/act` did, #22576, `/webhooks/test` did, #40711, `/work` did, #40893, and `/i18n` left the baseline,
+// `/attachments` domains did, #36506, the `/print` domain did, #36840, the `/comments` domain did, #36469, the `/webhooks/redeliver` domain did, #22755, `/approvals/act` did, #22576, `/webhooks/test` did, #40711, `/work` did, #40893, `/calendar-feeds` did, #39920, `/jobs/run-again` did, #45722, and `/i18n` left the baseline,
 // #22432); the other 24 are enumerated one by one,
 // dated, and pinned SHRINK-ONLY in `authz-ledger-population.baseline.ts`,
 // whose MAX note dates every step down from the 34 of 40 it held on the
@@ -89,7 +89,7 @@
 // 2026-08-31 those surfaces minted no key at all, so nothing about them was
 // visible in either direction.
 //
-// Each of the 25 probes DECLARES its instrument kind
+// Each of the 26 probes DECLARES its instrument kind
 // (ROUTE_ENUMERATION / GATE_PIN / TRIPWIRE — see the companion test), and a
 // non-tripwire probe that mints ZERO keys fails as a DEAD PROBE. That closes a
 // blind-spot mechanism neither UNCLASSIFIED nor STALE can reach: both are
@@ -424,6 +424,12 @@ export const AUTHZ_CONFORMANCE: AuthzPrimitive[] = [
     covers: ['dispatcher-domain:route-ledger.ts:/webhooks/redeliver'],
     note: 'The DISPATCHER domain only: on a self-hosted kernel the same path is served from the raw Hono app and never reaches the dispatcher, which is why the route-ledger row is pinned unobservable on the showcase boot. Unit- and wire-proven, not dogfood-proven: plugin-webhooks webhook-redeliver-member.test.ts drives the member on a real kernel, messaging service and outbox (every refusal the contract declares, the tenant scope, the veto, byte parity with the mount); runtime domains/webhooks-redeliver.test.ts pins the domain on the real HttpDispatcher (the request forwarded unread, POST alone claimed, 501 for an absent slot or member, the slot read per request, a signed-in non-member and a gated session stopped before the member while a member of the environment and an anonymous caller reach it); http-conformance hono-webhooks-redeliver.conformance.test.ts drives the real plugin through createHonoApp and the self-hosted mount, where a replay lands in the outbox and every refusal, anonymous first, answers the same bytes at both doors.' },
 
+  // #45722 — the door behind the "Run Again" button on a failed background job.
+  { id: 'jobs-run-again-session', summary: 'Run-a-failed-job-again door (`POST /jobs/run-again`, the Setup button on a job run and on a job) — a signed-in session holding `manage_platform_settings`; anonymous denied', state: 'enforced',
+    enforcement: 'runtime/domains/jobs.ts handleJobsRunAgainRequest — shouldDenyAnonymous as the handler\'s FIRST statement (401 UNAUTHENTICATED), then only `context.admission?.credential === \'session\'` with no `onBehalfOf` and no agent principal, then the `manage_platform_settings` capability sys_job and sys_job_run require: every other caller answers 403 PERMISSION_DENIED ahead of the body read and of the job service lookup, so nothing tells it whether a job exists or whether the service can run one again',
+    proof: 'run-failed-job-again-45722.dogfood.test.ts',
+    covers: ['jobs:domains/jobs.ts:anonymous-gate', 'dispatcher-domain:route-ledger.ts:/jobs/run-again'],
+    note: 'A job is the deployment\'s and carries no organization, so the capability is the whole rule: organization_admin does not hold it. Each refusal, and that the job service is never asked, is unit-proven in runtime/domains/jobs-run-again-45722.test.ts; the cited proof drives the door on a booted stack as an administrator, a member and an anonymous caller.' },
   // #40711 — the `/webhooks/test` dispatcher domain, the test-send door beside
   // redeliver on the same slot. Same class as `webhook-redeliver-session` and
   // the same admission body (the member shares it with redeliver); not
@@ -709,6 +715,25 @@ export const AUTHZ_CONFORMANCE: AuthzPrimitive[] = [
   { id: 'position-active', summary: '`sys_position.active` — a deactivated position grants nothing, and its name cannot resolve the grant one layer down (ADR-0049)', state: 'enforced',
     enforcement: 'core/security/resolve-authz-context.ts step 6a — isRowActive gates BOTH halves, and only both hold it: (i) only ACTIVE position ids collect their `sys_position_permission_set` linkage, so a deactivated position carries no bound set; (ii) the deactivated NAME is dropped from `grants.positions`, because resolvePermissionSetsForContext requests positions as permission-set NAMES and a name left standing resolves the same grant one layer down',
     note: 'Only a name whose `sys_position` row is EXPLICITLY deactivated is dropped — a name with no row at all (`org_owner`, a membership-derived role, the built-in `everyone` audience anchor) has no flag to read and is untouched. Deliberately NOT a blanket revocation of the sets themselves: a set held via BOTH a deactivated position AND a direct user grant still resolves, since the direct grant is a different grant (resolve-authz-context.test.ts pins exactly that case). Symmetrically, the WRITE gates and blast-radius reads in plugin-security (setsBoundToPosition, the delegated-admin surfaces; the audience-anchor binding gate retired with sys_position_permission_set in C3 stage 8) stay UNFILTERED on purpose — dropping a deactivated row there would make a refused binding permitted, narrow a delegate\'s boundary, and make a deactivated position unmanageable. Unit-proven in core/security/resolve-authz-context.test.ts (a deactivated position stops granting its sets; an active one still grants; an absent column grants; the 0/1 shape deactivates; deactivating ONE position leaves the others granting) + core/security/row-active.test.ts. Not HIGH_RISK for the same reason as `permission-set-active`.' },
+
+  // ── ADR-0148 D2 / ADR-0090 D5 — deleting a record one owns ────────────
+  //
+  // `allowDeleteOwn` is a grant beside `allowDelete`, not a depth of it, and the
+  // delete it admits takes rows the person holds no grant on. Three rows: whose
+  // record it is, what goes with it, and what does not. No `covers`: the key is
+  // read inside the by-id delete, which is no entry point of its own.
+  { id: 'own-delete-owner-only', summary: '`allowDeleteOwn` admits the by-id delete of a record whose stored owner is the caller, and of no other', state: 'enforced',
+    enforcement: 'plugin-security/own-delete-admission.ts ownDeleteAdmissionFor, asked by security-plugin-authz-middleware.ts step 2.65 on the stored `owner_id`, read as the platform before the delete opens its unit; objectql own-delete-set-judge.ts compares it again on the row read inside the unit, and engine-delete-and-aggregate.ts deletes the row only while it still has that owner, and refuses where the recycle bin would not keep it or the driver has no conditional delete',
+    proof: 'own-record-delete.dogfood.test.ts',
+    note: 'The cited proof deletes and restores an owned record, and is refused, with the row and the recycle bin read after each refusal: another owner\'s record at every write depth, a shared record, a record given away by its creator, a record without an owner, an object with no owner column, a delete by filter, a permanent delete, a stored `\'*\'` entry, and an admission claimed in a request or a context. An agent needs the right on both sides.' },
+  { id: 'own-delete-lines', summary: 'the delete of an owned record takes its own `controlled_by_parent` lines, a colleague\'s included, all of them or none', state: 'enforced',
+    enforcement: 'objectql own-delete-set-judge.ts judgeOwnDeleteSet — after the recycle bin has captured the set and before the first row is removed, every row is judged by the middlewares registered with `judgesDelete`, and every reference from outside that would refuse is asked; the lines carry the admission on the cascade\'s own token (`OperationContext.cascadeDelete`), which stands in for the object grant alone',
+    proof: 'own-record-delete.dogfood.test.ts',
+    note: 'The cited proof runs on a store that rolls back and on one that cannot: lines of lines go and come back in one entry; no edit on the record, a line a row rule keeps, the last of 501 lines, and a restrict or a required lookup from outside each refuse with nothing removed. What cannot be judged ahead is the exception, where the delete is not one unit of work: a hook that refuses half way, and the record given to somebody else during the delete (objectql own-delete-set-judge.test.ts), leave the lines already removed gone.' },
+  { id: 'own-delete-not-a-line', summary: 'a detail line deleted on its own, and a record deleted along that is not a line of the owned record, still need `allowDelete`', state: 'enforced',
+    enforcement: 'plugin-security/own-delete-admission.ts ownDeleteKeyOf (a `controlled_by_parent` object has no owner of its own, and a delete the cascade issued is never this question) and objectql own-delete-set-judge.ts linesOf (a line is a row whose one access master is the record or another of its lines)',
+    proof: 'own-record-delete.dogfood.test.ts',
+    note: 'The cited proof refuses the direct delete of a line, a record that follows another master, a lookup child with `deleteBehavior: \'cascade\'` even where the caller owns it, and a delete a hook makes as the person during the same delete.' },
 
   // ── ADR-0091 D1/D2 — grant validity windows (commit d6e793507) ────────
   //

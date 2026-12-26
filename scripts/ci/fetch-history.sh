@@ -47,8 +47,14 @@
 # `index-pack` was among the orphans. That does not follow: index-pack ends by
 # itself once its `git fetch` is killed, before the runner's sweep lists it. The
 # live phase lines of 2026-12-25 show the same orphans under "Receiving
-# objects", 7-10 minutes long at ~190 KiB/s: a slow transfer, which neither
+# objects", 7 to 11 minutes long at ~190 KiB/s: a slow transfer, which neither
 # bound cut. lint.yml's `env:` block says why the floor is 500000.
+#
+# THE PRICE: a slow fetch that would have ended is now cut too. This pack is about
+# 123 MiB, 11 minutes at 190 KiB/s and 4 just under the floor, so it could end
+# inside the callers' 14- and 20-minute budgets. Now it is cut and tried again.
+# Three cut attempts with their waits take about 440 s. A fetch shorter than
+# 120 s is never cut by its rate.
 #
 # Each phase is printed as it starts, with the attempt's elapsed seconds, so a
 # step that still hits its wall names where it stood. The attempt's own log is

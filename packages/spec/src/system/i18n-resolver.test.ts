@@ -3714,13 +3714,14 @@ describe('translateObject localises every platform-injected column', () => {
     return Object.fromEntries(Object.keys(injected).map((name) => [name, fields[name].label]));
   };
 
-  it('starts from all eight injected columns carrying their shipped English defaults', () => {
+  it('starts from all nine injected columns carrying their shipped English defaults', () => {
     expect(Object.keys(injected).sort()).toEqual([
       'created_at',
       'created_by',
       'organization_id',
       'owner_id',
       'owning_business_unit_id',
+      'owning_company_id',
       'queue',
       'updated_at',
       'updated_by',
@@ -3734,6 +3735,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_by: 'Last Modified By',
       owner_id: 'Owner',
       owning_business_unit_id: 'Owning Business Unit',
+      owning_company_id: 'Owning Company',
       queue: 'Queue',
     });
   });
@@ -3747,6 +3749,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_by: '更新人',
       owner_id: '负责人',
       owning_business_unit_id: '所属业务单元',
+      owning_company_id: '归属公司',
       queue: '队列',
     });
   });
@@ -3760,6 +3763,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_by: '更新者',
       owner_id: '所有者',
       owning_business_unit_id: '所属ビジネスユニット',
+      owning_company_id: '所属会社',
       queue: 'キュー',
     });
   });
@@ -3773,6 +3777,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_by: 'Actualizado por',
       owner_id: 'Propietario',
       owning_business_unit_id: 'Unidad de negocio propietaria',
+      owning_company_id: 'Empresa propietaria',
       queue: 'Cola',
     });
   });
@@ -6995,7 +7000,7 @@ describe('bundle locale keys are the bundle\'s OWN keys — an Object.prototype 
 // #35384 — an approval step's label, `flows.<flow>.approvals.<node_id>.label`
 // ════════════════════════════════════════════════════════════════════════════
 
-import { resolveFlowApprovalStepLabel } from './i18n-resolver';
+import { resolveFlowApprovalGroupLabel, resolveFlowApprovalStepLabel } from './i18n-resolver';
 
 describe('resolveFlowApprovalStepLabel — an approval step label from the `flows` bundle group (#35384)', () => {
   const bundle: FlowTestBundle = {
@@ -7051,6 +7056,33 @@ describe('resolveFlowApprovalStepLabel — an approval step label from the `flow
   it('reads own node ids only, never a prototype member', () => {
     expect(resolveFlowApprovalStepLabel(bundle, 'expense_approval', 'toString', undefined, { locale: 'zh-CN' }))
       .toBeUndefined();
+  });
+});
+
+describe('resolveFlowApprovalGroupLabel — an approver group name from the `flows` bundle group', () => {
+  const bundle: FlowTestBundle = {
+    en: { flows: { expense: { approvals: { signoff: { groups: { finance: 'Finance' } } } } } },
+    'zh-CN': { flows: { expense: { approvals: { signoff: { label: '签批', groups: { finance: '财务' } } } } } },
+  };
+  const read = (group: string, locale: string, literal?: string) =>
+    resolveFlowApprovalGroupLabel(bundle, 'expense', 'signoff', group, literal, { locale });
+
+  it('resolves flows.<flow>.approvals.<node_id>.groups.<group> in the requested locale', () => {
+    expect(read('finance', 'zh-CN')).toBe('财务');
+    expect(read('finance', 'zh')).toBe('财务');
+    expect(read('finance', 'en')).toBe('Finance');
+  });
+
+  it('answers the literal, else nothing, for a group, a step, a flow or a locale the bundle does not name', () => {
+    expect(read('legal', 'zh-CN', 'legal')).toBe('legal');
+    expect(read('finance', 'ja-JP')).toBeUndefined();
+    expect(resolveFlowApprovalGroupLabel(bundle, 'expense', 'other', 'finance', undefined, { locale: 'zh-CN' })).toBeUndefined();
+    expect(resolveFlowApprovalGroupLabel(bundle, 'other', 'signoff', 'finance', undefined, { locale: 'zh-CN' })).toBeUndefined();
+    expect(resolveFlowApprovalGroupLabel(undefined, 'expense', 'signoff', 'finance', 'finance')).toBe('finance');
+  });
+
+  it('reads own groups only, never a prototype member', () => {
+    expect(read('toString', 'zh-CN')).toBeUndefined();
   });
 });
 

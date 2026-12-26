@@ -423,6 +423,16 @@ gh label create needs:dogfood-battery -R objectstack-ai/objectstack -c 006b75 -d
 # families.
 gh label create needs:contract-review -R objectstack-ai/objectstack -c bfdadc -d "Marker only — PR awaits its at-tier Contract review PASS; no check reads it, the record decides" 2>/dev/null || true
 
+# ci:held / ci:go-first — the busy-CI hold (#45526; the numbers and both names
+# live once, in scripts/pm/fleet-write/ci-hold.mjs). dispatch.mjs puts `ci:held`
+# on a pull whose `pr_ready` / `pr_update_branch` it held back and takes it off
+# once that write lands, so the label's timeline is the record of how often and
+# for how long CI was too busy; no gate reads it. dispatch.mjs READS
+# `ci:go-first`: a pull that carries it is never held. It goes on at the
+# maintainer's word alone. This repo only: the hold covers no other.
+gh label create ci:held     -R objectstack-ai/objectstack -c fbca04 -d "Record only — a write that starts CI waits while runners are busy; the relay adds and removes it" 2>/dev/null || true
+gh label create ci:go-first -R objectstack-ai/objectstack -c fbca04 -d "Never held back while runners are busy — added on the maintainer's word alone" 2>/dev/null || true
+
 # pinned and work-in-progress — the two STALE-SWEEP EXEMPTION labels. Their
 # reader is a WORKFLOW rather than a query: `.github/workflows/stale.yml`
 # (actions/stale) skips any issue or PR carrying one of them. Like the needs:*

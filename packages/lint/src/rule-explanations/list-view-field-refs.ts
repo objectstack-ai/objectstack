@@ -99,8 +99,13 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'fails those views, but both read the name as a flat key of each fetched row, walking no path, so every ' +
       'card lands in one empty group, and the grid of the same grouping could not walk it either. A name with ' +
       'an empty head (`.name`) names no field and is refused alike.',
-    'Some positions warn. Sort: the server refuses a dotted `sort[].field` (`assertSortFieldsExist`, ' +
-      '`400 INVALID_SORT`) on every load of the list. Row colour: the grid reads `rowColor.field` as a flat key ' +
+    'Sort: the server orders by the object\'s own columns, so it refuses a dotted name in `sort` whatever its head ' +
+      '(`assertSortFieldsExist`, `400 INVALID_SORT`). A page block then shows an error in place of its records. A list ' +
+      'view leaves the entry out of its request, so the rows come in another order while the toolbar still names the ' +
+      'sort. Judged on every list view and, under this same id, on every ' +
+      'stored page sort: a block\'s `sort` or `dataSource.sort`, a related list\'s `parentDataSource.sort`, a list ' +
+      'page\'s `interfaceConfig.sort` and an app page\'s `record.sort`.',
+    'Some positions warn. Row colour: the grid reads `rowColor.field` as a flat key ' +
       'of the row, walking no path, so a dotted name colours no row. Name a field of the bound object itself.',
     'Only a grid draws a field of a related record. Every other layout but a gantt reads the name as a flat key of the row, ' +
       'so it warns at `kanban.columns`, `gallery.visibleFields` and `tree.fields`, where the card or the cell shows ' +
@@ -110,7 +115,7 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'as a grid: its `type` is another kind and `appearance.allowedVisualizations` does not list `grid`. Show the ' +
       'field in a grid view, offer a grid in `appearance.allowedVisualizations`, or name the whole lookup.',
     'The ways out: at a column, show the whole lookup column instead; at a filter position, ' +
-      'filter on a column of the bound object itself, or use the served form above; at a grouping level whose head is a single-valued ' +
+      'filter on a column of the bound object itself, or use the served form above; at a sort, sort by a field of the bound object; at a grouping level whose head is a single-valued ' +
       'relation, group by that relation itself, one group per related record. At any of them, denormalise ' +
       'the value onto the bound object — a stored field, written when the source changes — and name that.',
     'Not judged, because each is read client-side out of the fetched row, where a dotted path ' +
@@ -323,5 +328,30 @@ export const LIST_VIEW_OBJECT_UNKNOWN_EXPLANATION: RuleExplanation = {
       'where a stack is one app and an unresolved binding may be a dependency package\'s object the ' +
       'stack does not carry, so the list view is skipped and the binding left to the object-reference ' +
       'checks.',
+  ],
+};
+
+export const FILTER_FIELD_COMPARISON_REFUSED_EXPLANATION: RuleExplanation = {
+  rule: 'filter-field-comparison-refused',
+  covers: 'which two fields a filter rule can compare',
+  paragraphs: [
+    'A filter rule compares two fields of one record when its `value` names a field: ' +
+      '`{ field: \'left_to_do\', operator: \'greater_than\', value: { $field: \'on_order\' } }`. The query engine ' +
+      'compares two stored fields of one kind: a number with a number, text with text, a yes/no with a yes/no, ' +
+      'a date with a date, a datetime with a datetime, a time with a time. Any other pair, and any pair with a ' +
+      'formula, a file or a list in it, is refused on every read (`400 INVALID_FILTER`), so the list opens on ' +
+      'that error.',
+    'It converts nothing: 100 JPY is greater than 2 USD to it. So two amounts are refused unless both are in ' +
+      'one currency on every record (both in the organization\'s currency, both fixed to one code, or both read ' +
+      'the same currency field), and two quantities unless both are in one unit. A plain number is comparable ' +
+      'with either. Judged on a list view\'s `filter`, its `userFilters.tabs[]` presets and the filters of a page ' +
+      'and its blocks; a filter written as a query condition (a dashboard widget, a report, a dataset) is not.',
+    'To fix it, name a stored field of the same kind. For amounts or quantities kept in each record\'s own ' +
+      'currency or unit, declare `currencyConfig.homeAmount` and compare the home amount with another amount in ' +
+      'the organization\'s currency, or `unitConfig.baseQuantity` and compare the base quantity with a quantity in ' +
+      'that same base unit. Two fixed codes, or a fixed currency and the organization\'s, take neither key: ' +
+      'declare both the same way, or store one side converted in a field written when its source changes, and ' +
+      'compare that. A record where either field is empty never matches an ordering, so give a number that starts ' +
+      'empty a default of 0.',
   ],
 };

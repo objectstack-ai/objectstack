@@ -255,6 +255,18 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
             expect(await crm.names()).toEqual(nameList(57));
         });
 
+        it('stops at a hook that refuses in its own words and declares no status (#44709)', async () => {
+            const crm = await boot(dialect);
+            const thrown = Object.assign(new Error("hook 'gate' threw: Error: p002 is not welcome"), { name: 'SandboxError', innerMessage: 'p002 is not welcome' });
+            crm.ql.registerHook('beforeInsert', async (ctx: Rec) => {
+                if (ctx.input.data.person === 'p002') throw thrown;
+            }, { object: 'crm_member' });
+            const { success, error } = await crm.run(people(5));
+            expect(success).toBe(false);
+            expect(error).toContain('failed at item 2:');
+            expect(await crm.names()).toEqual(['p000', 'p001']);
+        });
+
         // A hook that runs after the write and declares no `onError` throws with
         // the record stored, whatever the throw says. So it is no refusal.
         it.each([['a fault', new Error('mailer down')], ['a refusal', refuse('mailer down')]])('stops at %s that comes once the record is stored, and says so', async (_what, thrown) => {
@@ -534,15 +546,32 @@ describe('create_record over a list — where no group is possible', () => {
         expect(counts).toEqual({ insertMany: 0, insert: 3 });
     });
 
-    it('stops at the first refusal inside a transaction that takes no savepoint', async () => {
-        const crm = await boot('sqlite', { driver: await withoutSavepoints() });
+    it.each([['commits', ['p000']], ['rolls back', []]])('stops at the first refusal inside a transaction that takes no savepoint, and what it created before stays if that %s', async (end, stored) => {
+        const crm = await boot('sqlite', {
+            driver: await withoutSavepoints(),
+            nodes: (list) => ({
+                nodes: [list, { id: 'read', type: 'assignment', label: 'Read', config: { assignments: { seen: cel('enrolled') } } }],
+                edges: [
+                    { id: 'e1', source: 'start', target: 'enroll' }, { id: 'e2', source: 'enroll', target: 'end' },
+                    { id: 'e3', source: 'enroll', target: 'read', type: 'fault' }, { id: 'e4', source: 'read', target: 'end' },
+                ],
+            }),
+        });
         crm.ql.registerHook('beforeInsert', async (ctx: Rec) => {
             if (ctx.input.data.person === 'p001') throw refuse('no');
         }, { object: 'crm_member' });
-        const { success, error } = await crm.ql.transaction(() => crm.run(people(3)), SYS.context);
-        expect(success).toBe(false);
-        expect(error).toContain('failed at item 1: no');
-        expect(error).toContain('takes no savepoint');
+        let ran: Awaited<ReturnType<typeof crm.run>> | undefined;
+        const unit = crm.ql.transaction(async () => {
+            ran = await crm.run(people(3));
+            if (end === 'rolls back') throw new Error('changed my mind');
+        }, SYS.context);
+        await (end === 'commits' ? unit : expect(unit).rejects.toThrow('changed my mind'));
+        expect(ran?.step?.status).toBe('failure');
+        expect(ran?.step?.error.message).toContain('failed at item 1: no');
+        expect(ran?.step?.error.message).toContain('takes no savepoint');
+        // The refusal that ends the step is the step's error, not one of its results.
+        expect(ran?.output.seen).toMatchObject({ total: 3, created: 1, refused: 0, refusals: [] });
+        expect(await crm.names()).toEqual(stored);
     });
 });
 

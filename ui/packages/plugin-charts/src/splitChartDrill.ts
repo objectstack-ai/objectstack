@@ -60,11 +60,11 @@ export interface DatasetDrillTarget {
 const isEmpty = (stored: unknown): boolean => stored === null || stored === undefined || stored === '';
 
 /**
- * A stored value as an authored filter compares it. A group without a value is
- * spelled "has no value": a bare `null` condition is dropped on the way to the
- * query, and the list would then show every record of the category.
+ * A stored value as the event states it. A group without a value is `null`
+ * however the answer spells it, and `computeDrillFilter` says that as "has no
+ * value" where a field is compared with it.
  */
-const comparand = (stored: unknown): unknown => (isEmpty(stored) ? { $null: true } : stored);
+const eventValue = (stored: unknown): unknown => (isEmpty(stored) ? null : stored);
 
 /** Whether an authored filter compares anything with the clicked series, by its value or its label. */
 const readsSeries = (filter: unknown): boolean => /\$\{event\.series(Label)?\}/.test(JSON.stringify(filter) ?? '');
@@ -89,7 +89,8 @@ const fieldOf = (dim: string, answer: DatasetDrillAnswer | undefined): string | 
  *
  * The event states the stored `category`, and on a split chart the stored
  * `series`, which an authored filter reads, beside the `categoryLabel` and
- * `seriesLabel` a title shows. A click on a split chart beside the marks, or on
+ * `seriesLabel` a title shows. A date group's stored value is its bucket key
+ * (`2026-11`), never a range. A click on a split chart beside the marks, or on
  * a funnel stage, names no series and stands for the whole category. An authored
  * filter that reads the series has nothing to compare then: the condition would
  * be dropped, and every record listed.
@@ -119,9 +120,9 @@ export async function drillDatasetMark(
   const [categoryDim, seriesDim] = dimensions;
   const event: DrillEvent = {
     ...ev,
-    category: comparand(stored[categoryDim]) as string,
+    category: eventValue(stored[categoryDim]) as string,
     categoryLabel: ev.category,
-    ...(seriesDim ? { series: comparand(stored[seriesDim]) as string, seriesLabel: ev.seriesLabel ?? ev.series } : {}),
+    ...(seriesDim ? { series: eventValue(stored[seriesDim]) as string, seriesLabel: ev.seriesLabel ?? ev.series } : {}),
     scope: 'cell',
   };
   if (target.authoredFilter) return { event };

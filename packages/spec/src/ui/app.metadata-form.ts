@@ -221,7 +221,19 @@ export const appForm = defineMetadataForm({
       description: 'Theme colors and logo.',
       collapsible: true,
       collapsed: true,
-      fields: [{ field: 'branding', type: 'composite', helpText: 'Primary/secondary colors, logo, theme' }],
+      fields: [
+        {
+          field: 'branding',
+          type: 'composite',
+          helpText: 'Primary/secondary colors, logo, theme',
+          fields: [
+            { field: 'primaryColor', label: 'Primary color', helpText: 'The main color of the page while this app is open, as a hex code such as #1D4ED8.' },
+            { field: 'accentColor', label: 'Accent color', helpText: 'The color behind highlighted items while this app is open, as a hex code.' },
+            { field: 'logo', label: 'Logo', helpText: 'Web address of the logo. Use a square image of at least 64 pixels, SVG if you can.' },
+            { field: 'favicon', label: 'Browser tab icon', helpText: 'Web address of the icon on the browser tab while this app is open.' },
+          ],
+        },
+      ],
     },
     {
       label: 'Access & sharing',

@@ -546,8 +546,13 @@ in for. Datasets without the marker load exactly as before.
 A record key must name a column of the object: a field it declares, or a system
 column the platform injects on it (`id`, `organization_id`, `created_at`,
 `created_by`, `updated_at`, `updated_by`, `owner_id`, `owning_business_unit_id`,
-unless the object opts out of them with `systemFields`, `tenancy`, `ownership` or
+`owning_company_id`, unless the object opts out of them with `systemFields`, `tenancy`, `ownership` or
 `managedBy`). `defineSeed()` checks this twice.
+
+In `owning_company_id`, on an object whose records have a user owner, seed a business unit of
+kind Company, or leave the key out. A department, or the top unit of a group with companies below it,
+is refused when the seed loads
+([The company a record belongs to](/docs/data-modeling/objects#the-company-a-record-belongs-to)).
 
 **At compile time**, for a record written as an object literal directly in
 `records`, TypeScript reports an unknown key immediately:
@@ -837,7 +842,13 @@ defineSeed(Opportunity, {
 Available in the seed CEL context:
 
 - **Functions:** `now()`, `today()`, `daysFromNow(n)`, `daysAgo(n)`,
-  `isBlank(v)`, `coalesce(v, fallback)`
+  `isBlank(v)`, `coalesce(v, fallback)`. `today()`, `daysFromNow(n)` and
+  `daysAgo(n)` count from the day a field default of the same row names: the day
+  in the time zone of the organization the load writes for, else the one set for
+  the whole deployment, else UTC. A new organization has no time zone of its own
+  when its seed loads, and a load that names no organization where there are
+  several (a publish is one) uses none of theirs, even for a record that names
+  its organization, so set the deployment's time zone where they are away from UTC.
 - **Scope:** `os.user`, `os.org`, `os.env`
 
 ### Owner-style fields (`owner_id`, `created_by`, `assigned_to`)

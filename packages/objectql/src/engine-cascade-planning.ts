@@ -59,7 +59,7 @@ import type { ReferentialClearOption } from './engine-top-level.js';
 import { isExternalDriverFloor } from './external-driver-floor.js';
 import { ORGANIZATION_UNIT_OBJECT } from './validation/unit-code-membership.js';
 import { forgetCollectedProbes, nameRefusedCascadeChild, takeCollectedProbe } from './engine-delete-cascade.js';
-import type { CascadeDeleteSet } from './engine-top-level.js';
+import type { CascadeDeleteSet, OwnDeleteLine } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
 
@@ -629,7 +629,8 @@ export class CascadePlanningFacet {
     // object, and the object does not provision, is not a reference to
     // anything, so it is not a relation to probe. That is the tenant
     // anchor `organization_id`, the ADR-0117 D1 anchor
-    // `owning_business_unit_id`, and the owner and audit lookups
+    // `owning_business_unit_id`, the company `owning_company_id`, and the
+    // owner and audit lookups
     // `owner_id` / `created_by` / `updated_by`. On a federated object each
     // exists in the registered schema and nowhere else: the probe below
     // was refused by the driver (`INVALID_FILTER`, no such column), its
@@ -747,7 +748,10 @@ export class CascadePlanningFacet {
         // on-delete behaviour, BEHAVIOUR follows the declaration; the
         // identity of this probe stays system, unconditionally. Do not make
         // this line conditional on `behavior`.
-        { where: probeWhere, context: ObjectQL.referenceCheckContext(context) },
+        //
+        // Projected to what the walk reads of a dependent, its id and this
+        // reference: the referencing rows may be a whole company's (ADR-0117).
+        { where: probeWhere, fields: ['id', fieldName], context: ObjectQL.referenceCheckContext(context) },
       );
     } catch (error) {
       // [#8895] Discriminate by error TYPE — this probe IS the referential
@@ -1218,7 +1222,9 @@ export class CascadePlanningFacet {
           // [ruling 6893104201 c1] A write, and the children's hooks run with it.
           forgetCollectedProbes(cascadeSet);
           try {
-            await deleteCascadedChildren(this, childName, cascaded, context, cascadeSet);
+            for (const { rows, ownLine } of ownLinesApart(cascadeSet, childName, cascaded)) {
+              await deleteCascadedChildren(this, childName, rows, context, cascadeSet, ownLine);
+            }
           } catch (error) {
             // [#45044] The person asked to delete the parent: say which related
             // object they may not delete, if they can see the records in question.
@@ -1564,7 +1570,7 @@ async function syncedRowKinds(
  * whole cascade back (ruling 6893104201 point 2). So one cascade can show
  * both shapes.
  */
-async function deleteCascadedChildren(host: Pick<CascadePlanningHost, 'cascadeIssuedDeletes' | 'delete' | 'find' | 'getDriver' | 'logger'>, childName: string, dependents: ReadonlyArray<string | number>, context: ExecutionContext | undefined, cascadeSet: CascadeDeleteSet): Promise<void> {
+async function deleteCascadedChildren(host: Pick<CascadePlanningHost, 'cascadeIssuedDeletes' | 'delete' | 'find' | 'getDriver' | 'logger'>, childName: string, dependents: ReadonlyArray<string | number>, context: ExecutionContext | undefined, cascadeSet: CascadeDeleteSet, ownLine?: OwnDeleteLine): Promise<void> {
   const driver = host.getDriver(childName) as { deleteMany?: unknown };
   const batchable = typeof driver?.deleteMany === 'function' && !isExternalDriverFloor(driver as any) &&
     childName !== ORGANIZATION_OBJECT;
@@ -1582,7 +1588,7 @@ async function deleteCascadedChildren(host: Pick<CascadePlanningHost, 'cascadeIs
     if (batchable && members.length > 0 && await readDoorReturnsChunk(host, childName, members, context)) {
       try {
         await host.cascadeIssuedDeletes.run(
-          { object: childName, ids: new Set(members.map((depId) => String(depId))), claimed: false },
+          { object: childName, ids: new Set(members.map((depId) => String(depId))), claimed: false, ...(ownLine ? { ownLine } : {}) },
           () => host.delete(childName, { where: { id: { $in: members } }, multi: true, context } as any),
         );
         // The predicate arm walks a child's own relations only when one
@@ -1598,11 +1604,27 @@ async function deleteCascadedChildren(host: Pick<CascadePlanningHost, 'cascadeIs
       // Recurse via the public delete so the child's own cascade, hooks and
       // events fire, inside a token naming exactly this child [#23221].
       await host.cascadeIssuedDeletes.run(
-        { object: childName, id: String(depId), claimed: false },
+        { object: childName, id: String(depId), claimed: false, ...(ownLine ? { ownLine } : {}) },
         () => host.delete(childName, { where: { id: depId }, context } as any),
       );
     }
   }
+}
+
+/**
+ * [ADR-0148 D2] The dependents of one relation, with the lines of a record its
+ * owner deletes (`CascadeDeleteSet.ownLines`) apart from every other row: a
+ * line goes under the rule for the record, any other row under the caller's own
+ * right, and one delete is judged once for all of its rows. The rows as they
+ * came, in one group, for every other delete.
+ */
+function ownLinesApart(cascadeSet: CascadeDeleteSet, childName: string, dependents: ReadonlyArray<string | number>): Array<{ rows: ReadonlyArray<string | number>; ownLine?: OwnDeleteLine }> {
+  const lines = cascadeSet.ownLines?.rows.get(childName);
+  if (!cascadeSet.ownLines || !lines) return [{ rows: dependents }];
+  return [
+    { rows: dependents.filter((id) => lines.has(String(id))), ownLine: cascadeSet.ownLines.for },
+    { rows: dependents.filter((id) => !lines.has(String(id))) },
+  ];
 }
 
 /**
@@ -1695,7 +1717,7 @@ async function removeOrganizationUnits(host: Pick<CascadePlanningHost, 'cascadeI
  * for the same reason: the by-id path asks its own question and answers it.
  * A store fault propagates as raised: an outage is not a hidden row.
  */
-async function readDoorReturnsChunk(host: Pick<CascadePlanningHost, 'find' | 'logger'>, childName: string, chunk: ReadonlyArray<string | number>, context: ExecutionContext | undefined): Promise<boolean> {
+export async function readDoorReturnsChunk(host: Pick<CascadePlanningHost, 'find' | 'logger'>, childName: string, chunk: ReadonlyArray<string | number>, context: ExecutionContext | undefined): Promise<boolean> {
   let rows: unknown;
   try {
     rows = await host.find(childName, { where: { id: { $in: [...chunk] } }, fields: ['id'], context });

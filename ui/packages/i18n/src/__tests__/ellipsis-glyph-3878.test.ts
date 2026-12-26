@@ -355,6 +355,7 @@ const LOADING_GROUP = [
   'home.loading',
   'lookup.loading',
   'report.loading',
+  'setupAccess.datasources.loading',
   'setupAccess.members.loading',
   'setupAccess.permissionSets.list.loading',
   'setupAccess.positions.list.loading',
@@ -391,7 +392,7 @@ describe('objectui#5972 — each pack renders the merged `Loading…` group exac
     // this file reasons about is no longer the group it names, and the rule
     // below would be silently measuring something else.
     const derived = PACKS.en.filter(([, value]) => value === LOADING_GROUP_EN).map(([key]) => key);
-    expect(derived.length, 'the group emptied or changed size — re-measure before editing the list').toBe(15);
+    expect(derived.length, 'the group emptied or changed size — re-measure before editing the list').toBe(16);
     expect([...derived].sort()).toEqual([...LOADING_GROUP].sort());
 
     // And every pack must actually define every member. An absent key is a key-set

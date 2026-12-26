@@ -431,8 +431,8 @@ export type ReferenceTitlesServedFor = (parent: string, sources: readonly string
  *    (`resolveDisplayField`) by `servedFor` — with no security service
  *    installed the target is not narrowed, and a target an installed service
  *    has no answer for serves no title, as for the parent — AND the security service
- *    admits the reader to the target object (`canReadObject`, `=== true`; a
- *    throw refuses). A reference field declaring `referenceNameVisible` lifts
+ *    admits the reader to the target object by a grant (`canReadObject` with
+ *    `byGrant`, since no row is read here; `=== true`, and a throw refuses). A reference field declaring `referenceNameVisible` lifts
  *    only that admission, as it does on `$expand`. A service that answers no
  *    `canReadObject` leaves the title to the field-level answer, as the
  *    parent-record gate leaves its own objects to the caller-scoped read.
@@ -469,7 +469,7 @@ export function referenceTitlesPerRead(
         const canReadObject = security?.canReadObject;
         if (typeof canReadObject !== 'function') return true;
         try {
-          return (await canReadObject.call(security, target, { ...(context as object) } as SecurityContext)) === true;
+          return (await canReadObject.call(security, target, { ...(context as object) } as SecurityContext, { byGrant: true })) === true;
         } catch (err) {
           logger?.warn(
             `[audit] ${REDACTION_SEAM}: the object-level read admission for '${target}' failed — a text naming ` +

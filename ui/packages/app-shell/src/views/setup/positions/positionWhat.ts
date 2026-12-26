@@ -30,6 +30,7 @@ export const VERB_COLUMNS = [
   { key: 'allowCreate', label: 'what.colCreate' },
   { key: 'allowEdit', label: 'what.colEdit' },
   { key: 'allowDelete', label: 'what.colDelete' },
+  { key: 'allowDeleteOwn', label: 'what.colDeleteOwn' },
   { key: 'allowExport', label: 'what.colExport' },
   { key: 'allowTransfer', label: 'what.colTransfer' },
 ] as const satisfies ReadonlyArray<{ key: keyof PositionObjectAccessRow; label: PositionsCopyKey }>;

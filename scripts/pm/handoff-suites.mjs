@@ -63,7 +63,8 @@
  * it, H43's draft clause in `check-half-states.mjs` (the sweep, and the `now H43` line of `label-write.mjs
  * --handoff`). It also names a draft handed over under the rule before this one, which carries `pm:awaiting-merge`
  * or a pending request to an approver: a person who merges from there merges code neither suite has read. The remedy
- * is one flip, `pr_ready` — once the door's own records check has passed. The patrol's `due` is the newest ACCEPT and
+ * is one flip, `pr_ready` — once the door's own records check has passed. This reading asks nothing about an approval,
+ * so the sentence says what a draft that already carries an authorized one is owed: `--land`, not the hand-off. The patrol's `due` is the newest ACCEPT and
  * the newest same-head PASS; the door asks more of both (an ACCEPT newer than the head; a PASS at its tier, signed,
  * with no open finding). So the sweep's sentence sends its reader to `--handoff --dry-run` first, and to the flip only
  * when that refusal is the draft one; the door prints the clause, with the bare flip, only past its records check.
@@ -202,10 +203,11 @@ export function dueDraftHandoffLine({ due = false, suites = undefined, bounce = 
     handedClause +
     (checked === true
       ? ' Remedy: '
-      : ' Remedy: run `label-write.mjs --handoff --dry-run` on it first, and flip only when its refusal is the draft one — this row reads the newest ACCEPT ' +
+      : ' Remedy: run `label-write.mjs --issue PR --handoff --dry-run` on it first, and flip only when its refusal is the draft one — this row reads the newest ACCEPT ' +
         'and the newest same-head PASS, and the door asks more of both (an ACCEPT newer than the head; a PASS at its tier, signed, with no open finding), ' +
         'so on any other refusal that refusal is what is owed, never the flip. The flip: ') +
     `${handoffSuitesNextStep({ state: 'draft' })}.` +
+    ' If an authorized approval is already on record, it is owed `label-write.mjs --issue PR --land` instead, which marks it ready and arms it.' +
     ' Bound, stated: a pull converted back to draft for a red on this same head reads the same from here until its fix is pushed — there the fix is owed, not the flip.' +
     bounceClause +
     ' Report-only patrol INPUT, not a verdict and not a gate.'

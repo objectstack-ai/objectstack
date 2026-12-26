@@ -98,6 +98,8 @@ export interface FlowDispatchStore {
     settle?(key: string, outcome: FlowDispatchOutcome): Promise<void>;
     /** The claim for `key`, or `null` when the key was never claimed. */
     read?(key: string): Promise<FlowDispatchClaim | null>;
+    /** {@link read} for many keys at once; a key never claimed is left out. Without it each key is read alone. */
+    readMany?(keys: readonly string[]): Promise<FlowDispatchClaim[]>;
 }
 
 /**

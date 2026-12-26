@@ -1131,8 +1131,8 @@
  * (`sealed_note`, its own kind `sealed`, judged by `advisoryNoteSealedFailure`); the plaintext never enters the
  * actions file, the payload, a dry run, the run's log, its summary, an annotation or a step output. The private half
  * is the repository secret `ADVISORY_NOTE_KEY_SECRET`; the validator writes `ADVISORY_NOTE_OUTPUT`=`yes` for a note's
- * stroke alone, and the workflow hands the secret to the execute step's env as `ADVISORY_NOTE_KEY_ENV` for that stroke
- * and an empty value for every other (`validate.mjs --self-test` pins both).
+ * or an `advisory_rewrite`'s stroke alone, and the workflow hands the secret to the execute step's env as
+ * `ADVISORY_NOTE_KEY_ENV` for that stroke and an empty value for every other (`validate.mjs --self-test` pins both).
  *
  * The executor (`advisoryNoteAction`, `execute.mjs`), in this order, nothing sent before the PATCH:
  *
@@ -1623,9 +1623,20 @@ export function rerunFailedLandedText(v) {
 export const ENQUEUE_FRONT_MUTATION = 'mutation($id: ID!, $head: GitObjectID!) { enqueuePullRequest(input: { pullRequestId: $id, jump: true, expectedHeadOid: $head }) { mergeQueueEntry { position jump state pullRequest { number } } } }';
 export const MERGE_QUEUE_PAGE_SIZE = 100;
 export const MERGE_QUEUE_READ_QUERY = `query($owner: String!, $name: String!, $branch: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) { entries(first: ${MERGE_QUEUE_PAGE_SIZE}) { totalCount pageInfo { hasNextPage } nodes { position jump state pullRequest { number } } } } } }`;
-/** The Version Packages pull, as the release workflow opens it (AGENTS.md Prime Directive #15) — never jumped. */
+/** The Version Packages pull, as the release workflow opens it (AGENTS.md Prime Directive #15) — never jumped, dequeued or armed. */
 export const VERSION_PACKAGES_HEAD_PREFIX = 'changeset-release/';
 export const VERSION_PACKAGES_TITLE = /^chore: version packages\b/i;
+const NOT_VERSION_PACKAGES = `a pull that is not the Version Packages pull (head ${VERSION_PACKAGES_HEAD_PREFIX}*, or a "chore: version packages" title)`;
+/**
+ * The one check that keeps the relay off the Version Packages pull: `ENQUEUE_FRONT_FENCES`, `DEQUEUE_FENCES` and the
+ * arming (`automerge-approval.mjs`) all ask it. A pull whose head ref was not read does not hold.
+ */
+export const RELEASE_FENCE = Object.freeze({
+  fence: 'release',
+  wants: `${NOT_VERSION_PACKAGES} — its merge is the release trigger`,
+  reads: (c) => `head ref ${c.pull?.head?.ref ?? null}, title ${JSON.stringify(c.pull?.title ?? null)}`,
+  holds: (c) => typeof c.pull?.head?.ref === 'string' && !c.pull.head.ref.startsWith(VERSION_PACKAGES_HEAD_PREFIX) && !VERSION_PACKAGES_TITLE.test(c.pull?.title ?? ''),
+});
 
 /**
  * A queue read's answer as the fences and the read-back see it: `{ present, complete, entries }` —
@@ -1666,12 +1677,7 @@ export const ENQUEUE_FRONT_FENCES = Object.freeze([
     reads: (c) => `head ${shortHead(c.pull?.head?.sha)}, expected ${shortHead(c.expectedHeadSha)}`,
     holds: (c) => typeof c.pull?.head?.sha === 'string' && c.pull.head.sha === c.expectedHeadSha,
   }),
-  Object.freeze({
-    fence: 'release',
-    wants: `a pull that is not the Version Packages pull (head ${VERSION_PACKAGES_HEAD_PREFIX}*, or a "chore: version packages" title) — its merge is the release trigger`,
-    reads: (c) => `head ref ${c.pull?.head?.ref ?? null}, title ${JSON.stringify(c.pull?.title ?? null)}`,
-    holds: (c) => typeof c.pull?.head?.ref === 'string' && !c.pull.head.ref.startsWith(VERSION_PACKAGES_HEAD_PREFIX) && !VERSION_PACKAGES_TITLE.test(c.pull?.title ?? ''),
-  }),
+  RELEASE_FENCE,
   Object.freeze({
     fence: 'governed',
     wants: "a pull whose whole file list touches no governed surface — a governed pull's place in the queue stays a human's",
@@ -1852,12 +1858,7 @@ export const DEQUEUE_FENCES = Object.freeze([
     reads: (c) => `head ${shortHead(c.pull?.head?.sha)}, expected ${shortHead(c.expectedHeadSha)}`,
     holds: (c) => typeof c.pull?.head?.sha === 'string' && c.pull.head.sha === c.expectedHeadSha,
   }),
-  Object.freeze({
-    fence: 'release',
-    wants: `a pull that is not the Version Packages pull (head ${VERSION_PACKAGES_HEAD_PREFIX}*, or a "chore: version packages" title) — its queue place is the maintainer's`,
-    reads: (c) => `head ref ${c.pull?.head?.ref ?? null}, title ${JSON.stringify(c.pull?.title ?? null)}`,
-    holds: (c) => typeof c.pull?.head?.ref === 'string' && !c.pull.head.ref.startsWith(VERSION_PACKAGES_HEAD_PREFIX) && !VERSION_PACKAGES_TITLE.test(c.pull?.title ?? ''),
-  }),
+  Object.freeze({ ...RELEASE_FENCE, wants: `${NOT_VERSION_PACKAGES} — its queue place is the maintainer's` }),
   Object.freeze({
     fence: 'queue',
     wants: 'a base with a merge queue whose entry list was read whole',
@@ -3397,7 +3398,7 @@ export const DEPENDABOT_LIST_PAGE_PATH_SHAPE = new RegExp(`^/repos/[^/?]+/[^/?]+
 export const ADVISORY_NOTE_RELAY_PUBLIC_KEY = 'MCowBQYDK2VuAyEATb8KEpCy9BkGdbYXst7rafDRXylL96RBAt+7l5gpmFQ=';
 /** The repository secret that holds the private half — set by the maintainer, by the ruling in the header. */
 export const ADVISORY_NOTE_KEY_SECRET = 'OS_FLEET_ADVISORY_NOTE_KEY';
-/** The variable the execute step hands the private half through — for a stroke the validator marks as a note's alone. */
+/** The variable the execute step hands the private half through — for a note's or a rewrite's stroke alone. */
 export const ADVISORY_NOTE_KEY_ENV = 'FLEET_WRITE_ADVISORY_NOTE_KEY';
 /** The validator's `$GITHUB_OUTPUT` name that marks a note's stroke: `yes` for it, EMPTY for every other. */
 export const ADVISORY_NOTE_OUTPUT = 'advisory_note';
@@ -4268,12 +4269,15 @@ export const OPS = Object.freeze({
   // on the token for enable/disablePullRequestAutoMerge, over and above `pull-requests`.
   // A pull changing `.github/workflows/**` needs `workflows: write` on the enqueuing token
   // too — a literal grant on every stroke, by the maintainer's ruling (comment 6104822731).
+  // `approvalFence` (`automerge-approval.mjs`, judged by the executor): the Version Packages pull is never armed. A pull
+  // that is Tier H on what the relay itself reads is armed only on an authorized approval, or an authorized enqueue that
+  // still stands. A tier that rests on a fact the relay does not read is let through, and the queue guard judges it.
   automerge_enable: Object.freeze({
     permission: 'contents',
     alsoSpends: Object.freeze(['workflows']),
     required: Object.freeze(['pull']),
     optional: Object.freeze([]),
-    requests: (a) => [{ verb: 'POST', path: '/graphql', graphql: { mutation: 'enablePullRequestAutoMerge', query: PR_MUTATIONS.automerge_enable, pull: a.pull, landed: PR_LANDED_STATE.automerge_enable } }],
+    requests: (a) => [{ verb: 'POST', path: '/graphql', approvalFence: { pull: a.pull }, graphql: { mutation: 'enablePullRequestAutoMerge', query: PR_MUTATIONS.automerge_enable, pull: a.pull, landed: PR_LANDED_STATE.automerge_enable } }],
   }),
   automerge_disable: Object.freeze({
     permission: 'contents',

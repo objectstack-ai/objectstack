@@ -21,6 +21,8 @@
  * prints is the label the select control shows the same reader, field-level
  * entry first and a shared picklist's entry after it, by construction rather
  * than by a second lookup that agrees today. ⛔ No key is spelled here.
+ * An option the customer renamed is read as they wrote it: the catalog
+ * translates the package's text only (`objectTranslateOptions`, #45687).
  *
  * ## Which locale
  *
@@ -43,8 +45,7 @@
  */
 
 import {
-  itemOwnerPackageId,
-  itemTranslateOptions,
+  objectTranslateOptions,
   translateObject,
   type ObjectFieldLike,
   type TranslationBundle,
@@ -146,12 +147,16 @@ export function declaredOptionLabels(
  * declared labels. A misbehaving service never fails the read — the declared
  * labels stand, as the validation-message path keeps a write from failing on
  * the same service.
+ *
+ * `registry` is the engine's: `schema`'s packaged base is read from it, in
+ * memory, once per call and only when labels are translated.
  */
 export function readerOptionLabels(
   schema: unknown,
   plan: ReadonlyArray<PlannedExpression>,
   locale: string | undefined,
   i18n: OptionLabelI18n | undefined,
+  registry: unknown,
 ): EvalOptionLabels | undefined {
   if (!planCallsOptionLabel(plan)) return undefined;
   const fields = optionFields(schema);
@@ -160,7 +165,7 @@ export function readerOptionLabels(
   try {
     const bundle = bundleOf(i18n);
     if (!bundle) return labelMap(fields);
-    const translated = translateObject({ name, fields }, bundle, itemTranslateOptions(i18n, locale, itemOwnerPackageId(schema)));
+    const translated = translateObject({ name, fields }, bundle, objectTranslateOptions(i18n, locale, registry, name, schema));
     return labelMap(translated.fields);
   } catch {
     return labelMap(fields);

@@ -353,6 +353,10 @@ const READERS: Record<string, Row> = {
     disposition: 'target-by-id',
     why: 'the ids read off the rows in hand load the TARGET rows; a federated row carries none',
   },
+  'engine-summaries-and-expansion.ts#referencesLeadBack :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks whether the references of the parent objects of a recompute lead back to one of them, by declared fields; it reads no row',
+  },
   'credential-evaluation-guard.ts#judge :: referenceTargetOf()': {
     disposition: 'caller-predicate',
     why: "names the object an expand entry the caller wrote is judged against, by its declared fields; it reads no row",
@@ -373,6 +377,15 @@ const READERS: Record<string, Row> = {
   'recycle-bin/capture.ts#organizationOf :: resolveTenantFieldName()': {
     disposition: 'row-value',
     why: "reads the tenant column off the snapshotted root row; a federated row has none, so the entry takes the deleting context's organization",
+  },
+  // [#40588] The delete of a record the person owns (`allowDeleteOwn`): its owner is compared twice more.
+  'own-delete-set-judge.ts#<module> :: owner_id': {
+    disposition: 'row-value',
+    why: 'reads the owner off the snapshotted root row and compares it with the owner the delete was admitted on; a row without one refuses the delete',
+  },
+  'engine-delete-and-aggregate.ts#delete :: owner_id': {
+    disposition: 'row-value',
+    why: 'names the owner the security middleware read off the stored row and admitted the delete on, in the statement that removes that row; it admits no delete where the owner column of a federated object is unprovisioned (`isOwnerAnchorUnprovable`), so the statement never names such a column',
   },
   // [#42991] An empty removes and counts its entries one organization at a time.
   'recycle-bin/purge.ts#emptyRecycleBin :: resolveTenantFieldName()': {
@@ -474,6 +487,54 @@ const READERS: Record<string, Row> = {
     disposition: 'writer',
     why: 'stamps the write instant onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
   },
+  'engine-referential-integrity.ts#suppliedOwningCompanyKeptOnCreate :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'compares the value on the row in hand with the one the caller sent, and only where `carriesOwningCompany` answers, which is never on a federated object',
+  },
+  'engine-top-level.ts#insertStaticReadonlySubject :: owning_company_id': {
+    disposition: 'not-a-read',
+    why: 'leaves the column out of the create-side read-only strip where `carriesOwningCompany` answers, which is never on a federated object',
+  },
+  'owning-company-declaration.ts#<module> :: owning_company_id': {
+    disposition: 'not-a-read',
+    why: 'names the column the injection writes and whose own declaration is refused; reads the definition, no row',
+  },
+  'owning-company-declaration.ts#currentOwningCompanyColumn :: platformProvisionsStorage()': {
+    disposition: 'not-a-read',
+    why: 'gives the platform column definition of a schema in hand, and none on a federated object',
+  },
+  'owning-company-declaration.ts#writesCompany :: platformProvisionsStorage()': {
+    disposition: 'not-a-read',
+    why: "asks of a schema in hand whether an extension's field of the name is dropped and its lookups are listed; neither on a federated object, whose columns are the remote's",
+  },
+  'owning-company-stamp.ts#<module> :: owning_company_id': {
+    disposition: 'writer',
+    why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source or a master is read for its mark on the same condition, so a federated one is not',
+  },
+  'owning-company-stamp.ts#carriesOwningCompany :: resolveInjectedColumnProvenance()': {
+    disposition: 'excludes',
+    why: "the condition of every read and write of the mark: `injected-provisioned`, which a federated object's column is not",
+  },
+  'owning-company-stamp.ts#derive :: owner_id': {
+    disposition: 'row-value',
+    why: 'the owner on the new row in hand',
+  },
+  'owning-company-stamp.ts#judgeNamedOwningCompany :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the previewed row in hand',
+  },
+  'owning-company-stamp.ts#assertOwningCompanyOnUpdate :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the stored rows the update has already read',
+  },
+  'owning-company-stamp.ts#sourcesOf :: referenceTargetOf()': {
+    disposition: 'author-declared',
+    why: "the target of a lookup the object's own `owningCompany.inheritFrom` names",
+  },
+  'owning-company-stamp.ts#unitScope :: organization_id': {
+    disposition: 'not-a-read',
+    why: 'scopes the read of `sys_business_unit`, a platform object, to the organization of the write; never a federated object',
+  },
   'seed-owner-fill.ts#fillSeedOwner :: owner_id': {
     disposition: 'writer',
     why: "stamps a sample row a package's own seed load inserts, after returning on a federated (`external`) object; it reads nothing",
@@ -519,6 +580,14 @@ const READERS: Record<string, Row> = {
     disposition: 'skips',
     via: 'resolveRun',
     why: 'keeps the stamp of a row it writes only when resolveRun put the column in the read',
+  },
+  'home-amount-projection.ts#namedAmountOf :: isFederatedUnprovisionedInjectedColumn()': {
+    disposition: 'skips',
+    why: 'the read of a record whose rate is taken over never selects an injected column a federated object does not provision',
+  },
+  'home-amount-projection.ts#namedAmountOf :: organization_id': {
+    disposition: 'skips',
+    why: 'the taken-over rate is refused across organizations, and the column is left out of the read on a federated object',
   },
   'home-amount-recompute.ts#recomputeHomeAmounts :: isFederatedUnprovisionedInjectedColumn()': {
     disposition: 'skips',
@@ -1015,7 +1084,7 @@ describe('[#21918] every engine reader of an injected column has a disposition t
     }
   }, SCAN_BUDGET_MS);
 
-  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the base quantity recompute, the home-amount recompute, the seed keys of the upgrade plan, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
+  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the base quantity recompute, the read of a taken-over rate, the home-amount recompute, the seed keys of the upgrade plan, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
     const skipping = new Set(
       Object.entries(READERS)
         .filter(([, row]) => row.disposition === 'skips')
@@ -1027,6 +1096,7 @@ describe('[#21918] every engine reader of an injected column has a disposition t
       'engine-cascade-planning.ts#cascadeRelationBehavior',
       'engine-cascade-planning.ts#organizationOwnedRowCounts',
       'engine-cascade-planning.ts#planCascadeAtomicity',
+      'home-amount-projection.ts#namedAmountOf',
       'home-amount-recompute.ts#recomputeHomeAmounts',
       'lifecycle/lifecycle-service.ts#tenantWindowsFor',
       'package-upgrade-seed-keys.ts#readTargets',

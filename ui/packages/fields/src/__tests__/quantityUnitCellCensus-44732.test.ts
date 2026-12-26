@@ -78,6 +78,8 @@ const CALLERS: Record<string, { calls: number; carries: Carries }> = {
     calls: 2,
     carries: through('packages/fields/src/widgets/lookupColumnDisplay.tsx'),
   },
+  // The row is the dialog's own values, and the object's fields are its params.
+  'packages/app-shell/src/views/ActionParamDialog.tsx': { calls: 1, carries: SELF },
   'packages/app-shell/src/views/approval-decision/submittedFieldFace.tsx': { calls: 1, carries: SELF },
   'packages/plugin-dashboard/src/recordFields.tsx': { calls: 1, carries: SELF },
   'packages/plugin-detail/src/DetailSection.tsx': { calls: 2, carries: SELF },
@@ -100,6 +102,10 @@ const CALLERS: Record<string, { calls: number; carries: Carries }> = {
   'packages/app-shell/src/views/approval-decision/ApprovalDecisionPanel.tsx': {
     calls: 1,
     carries: noQuantity('people only: the lookup cell'),
+  },
+  'packages/fields/src/widgets/grid-field/GridAddressCell.tsx': {
+    calls: 1,
+    carries: noQuantity('addresses only'),
   },
   'packages/fields/src/widgets/grid-field/GridObjectValue.tsx': {
     calls: 1,

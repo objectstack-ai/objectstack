@@ -113,7 +113,7 @@ describe('#34638 — a subflow parent strand carries the refusal the parent met'
         expect(strand).toMatchObject({
             runId: parentRunId,
             repairable: true,
-            innerRefusal: { code: 'VALIDATION_FAILED', message: HOOK_DIAGNOSTIC },
+            innerRefusal: { code: 'VALIDATION_FAILED', message: USER_TEXT },
             userMessage: USER_TEXT,
         });
         expect(strand?.error, 'the strand is the hook refusal, not another failure').toContain(HOOK_DIAGNOSTIC);

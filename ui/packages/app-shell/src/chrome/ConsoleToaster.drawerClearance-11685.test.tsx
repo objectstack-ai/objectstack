@@ -204,6 +204,36 @@ describe('ConsoleToaster clears an open right-edge drawer (objectui#11685)', () 
   });
 });
 
+/** In a right-to-left page the drawer opens from the left, so the toaster clears it on that side. */
+describe('objectstack#45420: in a right-to-left page the drawer to clear stands on the left', () => {
+  const LEFT_SHEET = 'position: fixed; top: 0px; left: 0px; bottom: 0px;';
+  const left = () => region().style.getPropertyValue('--offset-left');
+
+  afterEach(() => {
+    document.documentElement.removeAttribute('dir');
+  });
+
+  it('moves into the strip right of the drawer, from the top-left corner', async () => {
+    document.documentElement.setAttribute('dir', 'rtl');
+    setViewportWidth(1440);
+    await renderWithToast();
+    mountDialog({ layout: LEFT_SHEET, width: 864 });
+    await waitFor(() => expect(left()).toBe('888px'));
+    expect(region().getAttribute('data-x-position')).toBe('left');
+    expect(region().getAttribute('data-y-position')).toBe('top');
+  });
+
+  it('drops below its header when the strip beside it is too narrow', async () => {
+    document.documentElement.setAttribute('dir', 'rtl');
+    setViewportWidth(1024);
+    await renderWithToast();
+    mountDialog({ layout: LEFT_SHEET, width: 720 });
+    await waitFor(() => expect(offsets().top).toBe(`${HEADER_HEIGHT + 24}px`));
+    expect(left()).toBe('24px');
+    expect(region().getAttribute('data-x-position')).toBe('left');
+  });
+});
+
 /**
  * objectstack#42236 — on a phone (sonner's layout below 600px) the toaster
  * sits bottom-centre, above the phone's bottom bar, so a refusal no longer

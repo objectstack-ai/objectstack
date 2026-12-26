@@ -101,7 +101,10 @@ async function readServesPackageLessRow(
  *    environment's.
  *
  * A name only disabled packages hold is neither: its package-less row is
- * hidden with them, and the delete's own refusal answers it.
+ * hidden with them, and the delete's own refusal answers it. [#44158] Nor is
+ * an `object` whose holders are all disabled, though the read serves the
+ * environment's own row of it: no write lands on a hidden item while only
+ * disabled packages hold the name (ADR-0150 D3, its 2026-12-18 note).
  */
 export async function bareRemovalTakesEnvironmentRow(
     host: Pick<ProtocolHost, 'engine' | 'readMetaItemFace' | 'shippedArtifactsOf'>,
@@ -112,7 +115,8 @@ export async function bareRemovalTakesEnvironmentRow(
     if (!rows.unbound) return false;
     const counted = countedRowHolders(host, address.type, address.name, holders);
     if (counted.length === holders.length) return false;
-    if (await readServesPackageLessRow(host, address, undefined)) return true;
+    const hiddenObject = address.type === 'object' && counted.length === 0;
+    if (!hiddenObject && await readServesPackageLessRow(host, address, undefined)) return true;
     const shippers = shippingPackageIds(host.shippedArtifactsOf(address.type, address.name, undefined, address.member));
     return counted.length === 0 && countedRowHolders(host, address.type, address.name, [...shippers]).length > 0;
 }

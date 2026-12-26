@@ -230,6 +230,12 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // (`@objectstack/service-settings` `cloud-managed-settings.ts`), so the
       // entry is not drawn. `features` is a root every nav entry binds.
       { id: 'nav_settings_storage', type: 'url', label: 'File Storage', url: '/apps/setup/system/settings/storage', icon: 'hard-drive', requiredPermissions: ['manage_platform_settings'], visible: 'features.cloudManaged != true' },
+      // The runs of the background jobs (#45484): where the notice about a job
+      // that keeps failing sends the administrators. `requiresObject` hides it
+      // where the job service, which registers the object, is not mounted; the
+      // capability is the object's own. That service files its settings page,
+      // Failing Jobs, after this one.
+      { id: 'nav_job_runs', type: 'object', label: 'Job Runs', objectName: 'sys_job_run', viewName: 'recent', icon: 'history', requiresObject: 'sys_job_run', requiredPermissions: ['manage_platform_settings'] },
     ],
   },
   {
@@ -286,7 +292,9 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // the hub at `/apps/setup/system/settings` lists the same pages (#27854,
       // pinned in `@objectstack/service-settings` `setup-nav-hub-parity.test.ts`).
       { id: 'nav_settings_mail', type: 'url', label: 'Email Channel', url: '/apps/setup/system/settings/mail', icon: 'mail', requiredPermissions: ['manage_platform_settings'], keywords: ['Mail Delivery'] },
-      { id: 'nav_settings_sms', type: 'url', label: 'SMS Channel', url: '/apps/setup/system/settings/sms', icon: 'message-square', requiredPermissions: ['manage_platform_settings'], keywords: ['SMS Delivery'] },
+      // A cloud-managed environment sends no text messages, and the settings
+      // doors do not offer the page there (`cloud-managed-settings.ts`).
+      { id: 'nav_settings_sms', type: 'url', label: 'SMS Channel', url: '/apps/setup/system/settings/sms', icon: 'message-square', requiredPermissions: ['manage_platform_settings'], visible: 'features.cloudManaged != true', keywords: ['SMS Delivery'] },
     ],
   },
   {

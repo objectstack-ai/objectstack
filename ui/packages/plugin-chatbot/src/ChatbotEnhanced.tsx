@@ -20,7 +20,7 @@
 import * as React from 'react';
 import { cn } from '@object-ui/components';
 import { useSafeTranslate } from '@object-ui/i18n';
-import { Copy, Check, RefreshCw, CornerDownLeft, Bot, Clock3 } from 'lucide-react';
+import { ChevronDown, Copy, Check, RefreshCw, CornerDownLeft, Bot, Clock3 } from 'lucide-react';
 import type { ChatStatus } from 'ai';
 import {
   isUnsentSendError,
@@ -89,6 +89,7 @@ import type {
 import { ModelPicker } from './chat/ModelPicker';
 import { UserAttachments } from './chat/userAttachments';
 import { AssistantThinkingMessage, MessageAvatar, ThinkingDots } from './chat/liveness';
+import { SourcesUsed } from './chatWords';
 import {
   AnswerWritingIndicator,
   shouldRenderDetailedTool,
@@ -135,6 +136,7 @@ export type {
   ChatbotProcessVisibility,
   ChatbotSurface,
   ChatbotModelOption,
+  ToolDecisionSentence,
   ToolDecisionState,
   TurnLiveness,
 } from './chat/types';
@@ -1181,7 +1183,12 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                       ) : null}
                       {!isUser && sources.length > 0 ? (
                         <Sources>
-                          <SourcesTrigger count={sources.length} />
+                          <SourcesTrigger count={sources.length}>
+                            <p className="font-medium">
+                              <SourcesUsed count={sources.length} />
+                            </p>
+                            <ChevronDown className="h-4 w-4" />
+                          </SourcesTrigger>
                           <SourcesContent>
                             {sources.map((s, i) => (
                               <Source

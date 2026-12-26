@@ -763,7 +763,10 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // It is 122 today, an ADDITION of NINETEEN: #44830 declares the connector
     // form. Sixteen `auth` rows are each shown for the sign-in that takes them;
     // `providerConfig`, `auth` and `actions` compare `provider` with `null`.
-    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(122);
+    // It is 125 today, an ADDITION of THREE: #45707 gives the view form's nested
+    // rows. `data.object` and `data.items` are each shown for the source that
+    // reads them, `kanban.summary.field` for the four totals that need a field.
+    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(125);
 
     const findings = validatePredicatePathRefs(corrupted);
     expect(findings).toHaveLength(predicates);
@@ -911,7 +914,9 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // It is 76 today: the field form's `requiredParts` row is gated on
     // `data.type == 'address'`, a single-quoted literal comparison.
     // It is 97 today: the connector form's sixteen `auth` rows (#44830).
-    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(97);
+    // It is 103 today: the view form's `data.object`, `data.items` and
+    // `kanban.summary.field` rows carry one, one and four (#45707).
+    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(103);
 
     const rhsFindings = validatePredicatePathRefs(corrupted)
       .filter((f) => f.rule === PREDICATE_RHS_PATH_SHAPED);

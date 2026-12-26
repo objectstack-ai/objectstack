@@ -549,11 +549,16 @@ for the same two writes. Its cells ask each column's field question, as the form
 layouts do. The child's own policy is read too: the panel hands the child
 object's schema to those two rows, so a child whose `userActions` close create or
 delete offers neither. With no permission provider mounted both read open.
+A `userActions.create.visibleWhen` on the child reads the parent record, as the
+related list's **New** reads it: under a parent it is false for, no line can be
+added or duplicated, and the lines already there stay editable and removable.
 
 A `MasterDetailForm`'s line grids read the same two rows on the child object.
 Remove asks the delete grant on an edit form only: a create form saves the parent
 and one create per line, so a line removed before that first save is a draft,
 never a server delete, and stays removable for a caller who may only create.
+An edit form reads the child's `userActions.create.visibleWhen` too, against the
+parent as it stands in the form; a create form has no parent record to read.
 
 An edit `MasterDetailForm` reads each collection's lines in their stored order:
 ascending by the child's sort field (the field its grid stamps with each line's

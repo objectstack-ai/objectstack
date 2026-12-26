@@ -10,11 +10,14 @@
 
 // The source under test reaches these through dynamic imports: their first load is paid at collection.
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { fieldForm, objectForm } from '@objectstack/spec/data';
 import { WIDGETS, WIDGET_LABELLING } from './widgets';
+import { SchemaForm, type FormViewSpec } from './SchemaForm';
 
 afterEach(cleanup);
 
@@ -125,5 +128,33 @@ describe('field-history widget (objectstack#36482)', () => {
   it('is disabled read-only', () => {
     render(<FieldHistory value={undefined} onChange={() => {}} schema={{}} readOnly formData={{ type: 'text' }} />);
     expect(screen.getByTestId('field-history-choice')).toBeDisabled();
+  });
+});
+
+describe('the row a form draws it in (objectstack#45707)', () => {
+  const schema = { type: 'object', properties: { fieldHistory: { type: 'boolean' }, searchable: { type: 'boolean' } } };
+  const form = {
+    type: 'simple',
+    sections: [{
+      fields: [
+        { field: 'fieldHistory', label: 'Changed values', widget: 'field-history', helpText: 'Shows old and new values.' },
+        { field: 'searchable', label: 'Searchable', helpText: 'Finds the records.' },
+      ],
+    }],
+  } as unknown as FormViewSpec;
+
+  it('stands under its label and help, not beside them', () => {
+    render(<SchemaForm schema={schema} form={form} value={{}} onChange={() => {}} />);
+    const label = screen.getByText('Changed values');
+    const select = screen.getByTestId('field-history-choice');
+    const row = label.closest('.space-y-1\\.5');
+    expect(row).not.toBeNull();
+    expect(row).toContainElement(select);
+    expect(label.closest('.py-1\\.5')).toBeNull();
+  });
+
+  it('CONTROL: a plain yes/no setting keeps its switch beside the label', () => {
+    render(<SchemaForm schema={schema} form={form} value={{}} onChange={() => {}} />);
+    expect(screen.getByText('Searchable').closest('.py-1\\.5')).toContainElement(screen.getByRole('switch'));
   });
 });

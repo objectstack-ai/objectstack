@@ -12,6 +12,7 @@
 
 import React from 'react';
 import { useRecordContext, useRegisterHighlightFields } from '@object-ui/react';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { useFieldPermissions, usePermissions } from '@object-ui/permissions';
 import type { RecordHighlightsComponentProps } from '@object-ui/types';
 import { HeaderHighlight } from '../HeaderHighlight';
@@ -38,6 +39,7 @@ const RecordHighlightsBody: React.FC<RecordHighlightsRendererProps> = ({
   className,
   ...props
 }) => {
+  const { t } = useObjectTranslation();
   const ctx = useRecordContext();
   const { designer } = splitDesigner(props);
   /**
@@ -173,7 +175,7 @@ const RecordHighlightsBody: React.FC<RecordHighlightsRendererProps> = ({
         aria-live="polite"
       >
         <p className="text-sm text-muted-foreground italic">
-          Insufficient permissions to view highlights.
+          {t('detail.notPermitted.highlights', { defaultValue: 'Insufficient permissions to view highlights.' })}
         </p>
       </div>
     );

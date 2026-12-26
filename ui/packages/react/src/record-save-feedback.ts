@@ -94,14 +94,40 @@ interface ClaimEntry {
   parked: ParkedAnswerWarnings[];
 }
 
-/** Open claims per adapter instance: the one the write-warning channel subscribes to. */
+/** Open claims per adapter, keyed on {@link adapterIdentity}. */
 const CLAIMS = new WeakMap<object, Set<ClaimEntry>>();
+
+/** The property an adapter's identity is kept under. */
+const ADAPTER_IDENTITY = Symbol('record-save-feedback.adapter-identity');
+
+/**
+ * The one identity of an adapter and of every wrapper that forwards to it.
+ *
+ * The write-warning channel parks on the adapter it subscribed to, while a
+ * save surface claims on the adapter it was handed, and hosts hand over
+ * wrappers: the console re-routes an approval request's reads
+ * (`routeApprovalRecordReads`), and draft previews do the same. Keyed on the
+ * object itself, such a claim was never found, so the notice of the save came
+ * up on a toast of its own (objectstack-ai/objectstack#45421).
+ *
+ * So the identity is an object kept on the adapter and read THROUGH it: a
+ * forwarding `Proxy` answers the wrapped adapter's own, whichever of the two
+ * is asked first, and no wrapper has to register itself. The property is
+ * neither enumerable nor writable, so a copy or a comparison of the adapter
+ * never sees it. An adapter that takes no new property is its own identity.
+ */
+function adapterIdentity(adapter: object): object {
+  const kept = (): unknown => (adapter as { [ADAPTER_IDENTITY]?: unknown })[ADAPTER_IDENTITY];
+  if (kept() === undefined) Reflect.defineProperty(adapter, ADAPTER_IDENTITY, { value: {}, configurable: true });
+  const identity = kept();
+  return typeof identity === 'object' && identity !== null ? identity : adapter;
+}
 
 const sameId = (a: unknown, b: unknown): boolean =>
   a === undefined || a === null ? b === undefined || b === null : String(a) === String(b);
 
 function matchingClaim(adapter: object, ev: AnswerWarningsEvent): ClaimEntry | undefined {
-  for (const entry of CLAIMS.get(adapter) ?? []) {
+  for (const entry of CLAIMS.get(adapterIdentity(adapter)) ?? []) {
     const { scope } = entry;
     if (scope.operation !== ev.operation || scope.resource !== ev.resource) continue;
     if (scope.operation === 'update' && !sameId(scope.id, ev.id)) continue;
@@ -130,15 +156,18 @@ export function parkAnswerWarnings(adapter: object, ev: AnswerWarningsEvent, sho
 
 /**
  * Claim the answer warnings of the writes `scope` names on `adapter`, for as
- * long as the surface that will report them is open. The surface reads its
+ * long as the surface that will report them is open. `adapter` may be a
+ * wrapper that forwards to the one the channel subscribed to
+ * ({@link adapterIdentity}). The surface reads its
  * write's warnings with {@link AnswerWarningClaim.take} when the save succeeds
  * and closes the claim with {@link AnswerWarningClaim.release} when it closes;
  * no parked warning is dropped by either.
  */
 export function claimAnswerWarnings(adapter: object, scope: AnswerWarningScope): AnswerWarningClaim {
   const entry: ClaimEntry = { scope, parked: [] };
-  let open = CLAIMS.get(adapter);
-  if (!open) CLAIMS.set(adapter, (open = new Set()));
+  const identity = adapterIdentity(adapter);
+  let open = CLAIMS.get(identity);
+  if (!open) CLAIMS.set(identity, (open = new Set()));
   open.add(entry);
   const showAll = (list: ParkedAnswerWarnings[]) => {
     for (const p of list) p.show();

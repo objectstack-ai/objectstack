@@ -168,6 +168,8 @@
     "HookSchema": "data/Hook",
     "HookText": "data/HookText",
     "HookTextSchema": "data/HookText",
+    "ImportChildMapping": "data/ImportChildMapping",
+    "ImportChildMappingSchema": "data/ImportChildMapping",
     "ImportFieldMapping": "data/ImportFieldMapping",
     "ImportFieldMappingSchema": "data/ImportFieldMapping",
     "IndexSchema": "data/Index",

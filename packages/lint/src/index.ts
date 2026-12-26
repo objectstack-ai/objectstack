@@ -724,6 +724,7 @@ export {
   SORT_FIELD_UNKNOWN,
   SORT_FIELD_UNSORTABLE,
   SORT_FIELD_UNPROVISIONED,
+  SORT_FIELD_BY_RECORD_ID,
   GRID_AGGREGATION_FIELD_TYPE_REFUSED,
 } from './validate-sortable-fields.js';
 export type {
@@ -783,6 +784,10 @@ export type {
   ListViewFieldRefOptions,
   ListViewFieldRefSeverity,
 } from './validate-list-view-field-refs.js';
+
+// [#45477] A filter rule that compares two fields which cannot be compared,
+// shared by the list-view and the page-binding members.
+export { FILTER_FIELD_COMPARISON_REFUSED } from './filter-field-comparison.js';
 
 // [#15254] The object-level half of the same sweep: the field-name LISTS an
 // object carries about its own fields (`highlightFields`,
@@ -937,6 +942,14 @@ export {
   COMPONENT_TYPE_UNKNOWN,
 } from './validate-component-types.js';
 export type { ComponentTypeFinding } from './validate-component-types.js';
+
+// #45095: the node keys of a page component nested in another one, which no
+// parse reaches.
+export {
+  validateNestedComponentNodes,
+  COMPONENT_NODE_INVALID,
+} from './validate-nested-component-nodes.js';
+export type { NestedComponentNodeFinding } from './validate-nested-component-nodes.js';
 
 // #22158 — the printable block subset inside a page that declares `print`
 // (ruling B′ on #8346); the subset itself is `@objectstack/spec/ui`'s.
@@ -1146,7 +1159,7 @@ export type {
 
 export { validateNavAccess, NAV_OBJECT_UNGRANTED } from './validate-nav-access.js';
 export type { NavAccessFinding, NavAccessSeverity } from './validate-nav-access.js';
-export { validateDeciderWriteUngranted, FLOW_DECIDER_WRITE_UNGRANTED } from './validate-decider-write-ungranted.js';
+export { validateDeciderWriteUngranted, addedDeciderWriteFindings, FLOW_DECIDER_WRITE_UNGRANTED } from './validate-decider-write-ungranted.js';
 export type { DeciderWriteUngrantedFinding, DeciderWriteUngrantedSeverity } from './validate-decider-write-ungranted.js';
 export { validateCallerWriteUngranted, ACTION_CALLER_WRITE_UNGRANTED } from './validate-caller-write-ungranted.js';
 export type {
@@ -1314,6 +1327,7 @@ export { BODY_UPDATE_FIELDS_AS_OPTIONS } from './validate-body-update-options.js
 export { BODY_DELETE_OPTIONS_INVALID } from './validate-body-delete-options.js';
 export { BODY_UNRUNNABLE_WRITE } from './validate-body-unrunnable-writes.js';
 export { HOOK_ASYNC_RESULT_WRITE } from './validate-async-hook-result-writes.js';
+export { HOOK_INSERT_RESULT_NOT_RECORD } from './validate-hook-insert-results.js';
 // [#38690] The sandbox's gate census the capability rule judges by, exported so
 // the CLI's hook-body extractor pins its inference against this table itself
 // rather than a copy: the rule judges a lowered body, so every gate it reads
@@ -1691,3 +1705,7 @@ export type { ExpectedEntry, ExpectedEntryOptions } from './i18n-walk.js';
 // An action open to AI that deletes without `ai.requiresConfirmation: true`.
 export { validateActionDeleteConfirmation, ACTION_DELETE_UNCONFIRMED } from './validate-action-delete-confirmation.js';
 export type { ActionDeleteConfirmationFinding } from './validate-action-delete-confirmation.js';
+
+// A reference a delete clears, beside a validation rule that reads through a reference.
+export { validateClearedReferenceRuleReads, CLEARED_REFERENCE_RULE_READS } from './validate-cleared-reference-rule-reads.js';
+export type { ClearedReferenceRuleReadsFinding } from './validate-cleared-reference-rule-reads.js';

@@ -81,20 +81,20 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "علامات تبويب صفحة السجل بعد النظرة العامة، بالترتيب. كل إدخال اسم كائن فرعي (مثل task)، أو object.field عندما تكون لذلك الكائن الفرعي أكثر من علاقة بهذا الكائن، أو علامة تبويب مدمجة (sys_attachment وsys_approval_request وsys_activity)، أو إدخال بعنوانه وأعمدته الخاصة يُضبط في إعدادات الكائن في App Studio. بمجرد إدراج أي شيء، لا تظهر علامة تبويب لقائمة مرتبطة لا يسمّيها أي إدخال، بما في ذلك قائمة تضيفها حزمة أخرى، إلى أن يسمّيها هذا الكائن؛ ولا تظهر المرفقات إلا عند إدراجها. فارغ: تظهر كل القوائم بالترتيب الافتراضي. يُرفض عند حفظ الكائن أي اسم لا يطابق علاقة تشير إلى هذا الكائن."
       },
       pinOverview: {
-        label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        label: "تثبيت النظرة العامة",
+        helpText: "يحدّد هل تثبّت صفحة السجل العريضة على سطح المكتب النظرة العامة (حقول السجل نفسه) في عمود أيسر بجانب علامات التبويب الأخرى. بلا ضبط: تُثبَّت كما في السابق حيثما كانت الصفحة عريضة بما يكفي وفيها علامات تبويب أخرى؛ والمفتاح الذي لم يُلمس لا يكتب شيئًا، فيظهر متوقفًا بينما تظل الصفحة تثبّتها. عند إيقافه: لا تثبّتها الصفحة الكاملة على سطح المكتب عند أي عرض، وتصبح النظرة العامة أول علامة تبويب وتُفتح افتراضيًا، وتتوزع حقولها حسب العرض على ثلاثة أعمدة كحد أقصى، حتى إن احتوت على جدول مرتبط. أما المعاينة الجانبية والهاتف فلا يتغيّران في الحالتين."
       },
       fieldTabs: {
-        label: "Field Tabs",
-        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+        label: "علامات تبويب الحقول",
+        helpText: "مجموعات حقول تظهر كعلامات تبويب في صفحة السجل القياسية، بعد النظرة العامة مباشرة، بهذا الترتيب وقبل القوائم المرتبطة. تسمّي كل علامة تبويب المجموعات التي تعرضها بالترتيب؛ وتبقى في النظرة العامة المجموعات التي لا تسمّيها أي علامة والحقول التي لا مجموعة لها. تأخذ العلامة عنوانها وأيقونتها من مجموعتها الأولى. لا يتغيّر نموذج الإدخال ولا صفحات الطباعة ولا الصفحات المصمَّمة. والمجموعة التي تضع قائمة مرتبطة تعرض جدولها في علامة التبويب بدل النظرة العامة؛ وتظل النماذج تعرضه عند المجموعة. تُرفض مجموعة سُمّيت مرتين ومجموعة غير معلنة في مجموعات الحقول."
       },
       "fieldTabs.key": {
         label: "المفتاح",
-        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+        helpText: "مفتاح تقني بصيغة snake_case، فريد بين علامات تبويب الحقول في هذا الكائن؛ وهو أيضًا عنوان علامة التبويب في صفحة السجل (fields:المفتاح)."
       },
       "fieldTabs.groups": {
         label: "المجموعات",
-        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+        helpText: "مفاتيح مجموعات الحقول التي تعرضها علامة التبويب هذه، بالترتيب (واحد على الأقل). المجموعة التي تملؤها قائمة مرتبطة تعرض جدولها هنا."
       },
       searchableFields: {
         label: "الحقول القابلة للبحث",
@@ -453,29 +453,36 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "تفعيل/تعطيل ميزات النظام"
       },
       "enable.trackHistory": {
-        label: "تتبّع السجل"
+        label: "تتبّع السجل",
+        helpText: "عرض تغييرات حقول السجل في مخططه الزمني."
       },
       "enable.fieldHistory": {
         label: "قيم تغييرات الحقل",
         helpText: "القيم القديمة → الجديدة للحقول المعدّلة في الخط الزمني لنشاط السجل. الافتراضي مُشغَّل. الإطفاء يُخفي القيم في الكائن كله، أيًّا كان إعداد الحقل."
       },
       "enable.searchable": {
-        label: "قابل للبحث"
+        label: "قابل للبحث",
+        helpText: "إدراج سجلات هذا الكائن في البحث الشامل."
       },
       "enable.apiEnabled": {
-        label: "الإتاحة عبر API"
+        label: "الإتاحة عبر API",
+        helpText: "إتاحة سجلات هذا الكائن عبر واجهة API. عند الإيقاف تتوقف أيضًا الصفحات التي تقرؤها عبر هذه الواجهة."
       },
       "enable.files": {
-        label: "الملفات"
+        label: "الملفات",
+        helpText: "عرض لوحة مرفقات في السجلات. عند الإيقاف لا يمكن إرفاق أي ملف بها."
       },
       "enable.feeds": {
-        label: "الموجزات"
+        label: "الموجزات",
+        helpText: "السماح للمستخدمين بالتعليق على السجلات. عند الإيقاف تُرفض التعليقات الجديدة."
       },
       "enable.activities": {
-        label: "الأنشطة"
+        label: "الأنشطة",
+        helpText: "الاحتفاظ بمخطط زمني يبيّن متى أُنشئ السجل أو تغيّر أو حُذف."
       },
       "enable.clone": {
-        label: "الاستنساخ"
+        label: "الاستنساخ",
+        helpText: "السماح للمستخدمين بإنشاء نسخة من سجل."
       },
       "enable.approvalsVisibleToReaders": {
         label: "إظهار الموافقات للقرّاء",
@@ -546,6 +553,14 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           org: "المؤسسة",
           none: "لا شيء — بلا مالك لكل سجل، ولا أيٌّ من المرتكزين"
         }
+      },
+      owningCompany: {
+        label: "مصدر الشركة المالكة",
+        helpText: "السجلات المرتبطة التي تعطي السجل الجديد شركته، مثل { \"inheritFrom\": [\"sales_order\", \"contract\"] }: تُفحص حقول البحث هذه في الكائن بالترتيب، ويُعتمد أول حقل مملوء يكون لسجله شركة؛ وإلا تُؤخذ شركة المالك. عند عدم التعيين، يأخذ السجل التفصيلي شركة سجله الرئيسي، ويأخذ أي سجل آخر شركة مالكه. تُقرأ القيمة مرة واحدة عند إنشاء السجل."
+      },
+      "owningCompany.inheritFrom": {
+        label: "حقول البحث",
+        helpText: "أسماء حقول البحث في هذا الكائن بترتيب فحصها. أول حقل مملوء يكون لسجله شركة يعطي السجل الجديد هذه الشركة."
       },
       sharingModel: {
         label: "نموذج المشاركة",
@@ -662,19 +677,43 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       actionLayout: {
         label: "ترتيب الإجراءات",
-        helpText: "ترتيب إجراءات هذا الكائن وأيّها يظهر أزرارًا، لكل نطاق: pinned (3 أزرار على الأكثر، بالترتيب) وmore (ترتيب قائمة «المزيد»؛ والإجراء غير المذكور في أيٍّ منهما يأتي بعدها بترتيبه الافتراضي). عند عدم التعيين: يختار كل سطح أزراره حسب ترتيب الإجراءات كما كان."
+        helpText: "الإجراءات التي تظهر كأزرار في هذا الكائن، وترتيب جميع الإجراءات. إذا تُرك فارغاً، يختار كل موضع أزراره حسب الترتيب المعتاد للإجراءات."
       },
       "actionLayout.list": {
         label: "القائمة",
-        helpText: "شريط أدوات صفحة القائمة، بالصيغة {\"pinned\": [...], \"more\": [...]}: أسماء الإجراءات الموضوعة في شريط أدوات القائمة؛ $import / $export في pinned فقط. 3 مثبتة على الأكثر. وإن لم تُثبَّت، تظل الصفحة ترسم قائمة الاستيراد / التصدير الخاصة بها. يرفض os validate الاسم الذي ليس إجراءً لهذا الكائن أو غير الموضوع في شريط أدوات القائمة؛ ومثل هذا الاسم لا يرسم شيئًا."
+        helpText: "شريط أدوات صفحة القائمة. استخدم أسماء API للإجراءات الموضوعة فيه؛ أي اسم آخر لا يعرض شيئاً. يمثل $import و$export الاستيراد والتصدير، ولا يكونان إلا أزراراً. من دونهما تعرض الصفحة قائمتها الخاصة بهما."
+      },
+      "actionLayout.list.pinned": {
+        label: "الأزرار",
+        helpText: "أسماء الإجراءات التي تظهر أزرارًا، بهذا الترتيب، 3 على الأكثر. القائمة الفارغة تنقل كل الإجراءات إلى «المزيد»."
+      },
+      "actionLayout.list.more": {
+        label: "قائمة «المزيد»",
+        helpText: "أسماء الإجراءات في أعلى قائمة «المزيد»، بهذا الترتيب. وتتبعها البقية بترتيبها المعتاد."
       },
       "actionLayout.record": {
         label: "السجل",
-        helpText: "رأس السجل (صفحة السجل، والمعاينة الجانبية، والشريط السفلي في الهاتف)، بالصيغة {\"pinned\": [...], \"more\": [...]}: أسماء الإجراءات الموضوعة في رأس السجل أو في قائمة «المزيد» الخاصة به. 3 مثبتة على الأكثر. يرفض os validate الاسم الذي ليس إجراءً لهذا الكائن أو غير الموضوع في صفحة السجل؛ ومثل هذا الاسم لا يرسم شيئًا."
+        helpText: "أعلى السجل: في صفحته وفي المعاينة الجانبية وفي الشريط على الهاتف. استخدم أسماء API للإجراءات الموضوعة في صفحة السجل؛ أي اسم آخر لا يعرض شيئاً."
+      },
+      "actionLayout.record.pinned": {
+        label: "الأزرار",
+        helpText: "أسماء الإجراءات التي تظهر أزرارًا، بهذا الترتيب، 3 على الأكثر. القائمة الفارغة تنقل كل الإجراءات إلى «المزيد»."
+      },
+      "actionLayout.record.more": {
+        label: "قائمة «المزيد»",
+        helpText: "أسماء الإجراءات في أعلى قائمة «المزيد»، بهذا الترتيب. وتتبعها البقية بترتيبها المعتاد."
       },
       "actionLayout.selection": {
-        label: "Selection",
-        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
+        label: "التحديد",
+        helpText: "الشريط الذي يظهر عند تحديد صفين أو أكثر في الجدول. استخدم أسماء API للإجراءات الموضوعة فيه؛ أي اسم آخر لا يعرض شيئاً. بعد ضبط هذا الإعداد تأتي الإجراءات الجماعية الخاصة بالعرض أولاً ضمن «المزيد»."
+      },
+      "actionLayout.selection.pinned": {
+        label: "الأزرار",
+        helpText: "أسماء الإجراءات التي تظهر أزرارًا، بهذا الترتيب، 3 على الأكثر. القائمة الفارغة تنقل كل الإجراءات إلى «المزيد»."
+      },
+      "actionLayout.selection.more": {
+        label: "قائمة «المزيد»",
+        helpText: "أسماء الإجراءات في أعلى قائمة «المزيد»، بهذا الترتيب. وتتبعها البقية بترتيبها المعتاد."
       },
       editMode: {
         label: "وضع التحرير",
@@ -1193,10 +1232,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "معرّف بصيغة snake_case (غير قابل للتغيير بعد الإنشاء)"
       },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "الاسم الذي يراه المستخدمون لهذا الخطّاف."
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "ما يفعله الخطّاف ولماذا، لمن يتولّى صيانته."
       },
       object: {
         label: "الكائن",
@@ -1284,6 +1325,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       onError: {
         label: "عند الخطأ",
+        helpText: "ما يحدث عند فشل الخطّاف. «إيقاف» يرفض العملية ويعرض الخطأ، و«تسجيل» يسجّل الخطأ ويتابع.",
         options: {
           abort: "إيقاف",
           log: "تسجيل"
@@ -1433,10 +1475,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "بصيغة snake_case، فريد لكل بيئة"
       },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "الاسم الذي يظهر به هذا العرض."
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "جملة توضح ما يعرضه هذا العرض."
       },
       type: {
         label: "النوع",
@@ -1444,7 +1488,23 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       data: {
         label: "البيانات",
-        helpText: "مصدر البيانات — مثل {\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "المكان الذي يحصل منه العرض على صفوفه."
+      },
+      "data.provider": {
+        label: "المصدر",
+        helpText: "قراءة سجلات كائن، أو عرض قائمة ثابتة من الصفوف.",
+        options: {
+          object: "كائن",
+          value: "قائمة ثابتة"
+        }
+      },
+      "data.object": {
+        label: "الكائن",
+        helpText: "الكائن الذي يعرض العرض سجلاته."
+      },
+      "data.items": {
+        label: "الصفوف",
+        helpText: "صفوف القائمة الثابتة."
       },
       columns: {
         label: "الأعمدة",
@@ -1588,22 +1648,363 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "خيارات حجم الصفحة المتاحة"
       },
       kanban: {
-        label: "كانبان"
+        label: "كانبان",
+        helpText: "طريقة رسم اللوحة وبطاقاتها."
+      },
+      "kanban.groupByField": {
+        label: "الأعمدة حسب",
+        helpText: "للوحة عمود لكل خيار في هذا الحقل، وهو عادةً حقل الحالة."
+      },
+      "kanban.lanes": {
+        label: "الأعمدة الظاهرة",
+        helpText: "الأعمدة المطلوب رسمها بهذا الترتيب. اكتب القيمة المخزنة لكل خيار، لا اسمه. إذا تُرك فارغاً يكون لكل خيار عمود. السجلات ذات أي قيمة أخرى تظهر ضمن «غير مصنّف»."
+      },
+      "kanban.columns": {
+        label: "حقول البطاقة",
+        helpText: "الحقول التي تعرضها كل بطاقة تحت عنوانها."
+      },
+      "kanban.titleField": {
+        label: "حقل العنوان",
+        helpText: "الحقل الذي يكون عنوان كل بطاقة. إذا تُرك فارغاً فهو اسم السجل."
+      },
+      "kanban.summarizeField": {
+        label: "مجموع العمود",
+        helpText: "حقل رقمي. يعرض أعلى كل عمود مجموعه. لا يظهر عند ضبط ملخص العمود أدناه."
+      },
+      "kanban.summary": {
+        label: "ملخص العمود",
+        helpText: "رقم أسفل كل عمود، مثل العدد أو المتوسط."
+      },
+      "kanban.summary.type": {
+        label: "نوع الرقم",
+        helpText: "ما الذي يمثله الرقم.",
+        options: {
+          none: "لا شيء",
+          count: "العدد",
+          sum: "المجموع",
+          avg: "المتوسط",
+          min: "الأدنى",
+          max: "الأعلى"
+        }
+      },
+      "kanban.summary.field": {
+        label: "الحقل",
+        helpText: "الحقل الذي يُحسب منه الرقم. يحتاج إليه المجموع والمتوسط والأدنى والأعلى."
+      },
+      "kanban.showFieldLabels": {
+        label: "إظهار أسماء الحقول",
+        helpText: "كتابة اسم كل حقل بجانب قيمته. مفعّل ما لم توقفه."
+      },
+      "kanban.hideEmptyFields": {
+        label: "إخفاء الحقول الفارغة",
+        helpText: "عدم إظهار الحقل الذي لا قيمة له. مفعّل ما لم توقفه."
+      },
+      "kanban.cardFooter": {
+        label: "الأعداد على البطاقة",
+        helpText: "أعداد أسفل كل بطاقة، ويظهر كل منها عندما يزيد على صفر."
+      },
+      "kanban.cardFooter.comments": {
+        label: "التعليقات المفتوحة",
+        helpText: "عدد سلاسل تعليقات السجل التي لم تُحل بعد."
+      },
+      "kanban.cardFooter.attachments": {
+        label: "المرفقات",
+        helpText: "عدد الملفات المرفقة بالسجل. يجب أن يسمح الكائن بالمرفقات."
       },
       calendar: {
-        label: "التقويم"
+        label: "التقويم",
+        helpText: "الحقول التي تضع السجل في التقويم، وشكله هناك."
+      },
+      "calendar.startDateField": {
+        label: "حقل تاريخ البدء",
+        helpText: "يضع التقويم كل سجل في هذا التاريخ."
+      },
+      "calendar.endDateField": {
+        label: "حقل تاريخ الانتهاء",
+        helpText: "اليوم الأخير لسجل يمتد عدة أيام. إذا تُرك فارغاً يأخذ السجل يوماً واحداً."
+      },
+      "calendar.titleField": {
+        label: "حقل العنوان",
+        helpText: "نص العنصر في التقويم. إذا تُرك فارغاً فهو اسم السجل."
+      },
+      "calendar.colorField": {
+        label: "حقل اللون",
+        helpText: "يأخذ كل عنصر لون الخيار المحدد في هذا الحقل."
+      },
+      "calendar.allDayField": {
+        label: "حقل اليوم الكامل",
+        helpText: "حقل نعم/لا. العنصر الذي قيمته «نعم» يظهر أعلى اليوم من دون وقت."
+      },
+      "calendar.initialDate": {
+        label: "يفتح على",
+        helpText: "إذا تُرك فارغاً يفتح التقويم على اليوم. اكتب first_record لأقدم سجل، أو next_record للسجل التالي بدءاً من اليوم، أو كلمة تاريخ مثل {next_month_start}."
       },
       gantt: {
-        label: "مخطط جانت"
+        label: "مخطط جانت",
+        helpText: "الحقول التي تكوّن الشريط، وما يمكن للأشخاص فعله في المخطط."
+      },
+      "gantt.startDateField": {
+        label: "حقل تاريخ البدء",
+        helpText: "يبدأ كل شريط في هذا التاريخ."
+      },
+      "gantt.endDateField": {
+        label: "حقل تاريخ الانتهاء",
+        helpText: "ينتهي كل شريط في هذا التاريخ."
+      },
+      "gantt.titleField": {
+        label: "حقل العنوان",
+        helpText: "اسم المهمة في قائمة المهام وعلى شريطها."
+      },
+      "gantt.progressField": {
+        label: "حقل التقدم",
+        helpText: "نسبة مئوية من 0 إلى 100. يُملأ الشريط بقدرها."
+      },
+      "gantt.dependenciesField": {
+        label: "حقل المهام السابقة",
+        helpText: "الحقل الذي يسرد المهام التي تنتظرها هذه المهمة. يرسم المخطط خطاً بينها."
+      },
+      "gantt.colorField": {
+        label: "حقل اللون",
+        helpText: "يأخذ كل شريط لون الخيار المحدد في هذا الحقل."
+      },
+      "gantt.parentField": {
+        label: "الحقل الأب",
+        helpText: "الحقل الذي يحدد المهمة الأم. تعرض قائمة المهام عندئذٍ المهام على شكل شجرة."
+      },
+      "gantt.typeField": {
+        label: "حقل نوع الصف",
+        helpText: "حقل قيمته task أو summary أو milestone أو group. يحدد طريقة رسم الصف."
+      },
+      "gantt.baselineStartField": {
+        label: "حقل البدء المخطط",
+        helpText: "الموعد المخطط لبدء المهمة. عند وجود التاريخين المخططين تُرسم الخطة بجانب الشريط."
+      },
+      "gantt.baselineEndField": {
+        label: "حقل الانتهاء المخطط",
+        helpText: "الموعد المخطط لانتهاء المهمة."
+      },
+      "gantt.groupByField": {
+        label: "حقل التجميع",
+        helpText: "تجتمع المهام ذات القيمة نفسها في هذا الحقل تحت عنوان واحد."
+      },
+      "gantt.resourceView": {
+        label: "إظهار عبء العمل",
+        helpText: "إظهار مقدار العمل لدى كل شخص أو مورد بدلاً من أشرطة المهام. يحتاج إلى حقل المورد."
+      },
+      "gantt.assigneeField": {
+        label: "حقل المورد",
+        helpText: "الشخص أو المورد الذي تُحسب له المهمة في عبء العمل."
+      },
+      "gantt.effortField": {
+        label: "حقل الجهد",
+        helpText: "حقل رقمي: مقدار ما تُحسب به المهمة في عبء العمل. إذا تُرك فارغاً تُحسب كل مهمة بواحد."
+      },
+      "gantt.capacity": {
+        label: "السعة",
+        helpText: "مقدار ما يمكن أن يتحمله شخص أو مورد واحد في عبء العمل. يُميَّز ما يزيد عليه. إذا تُرك فارغاً فهو 1."
+      },
+      "gantt.tooltipFields": {
+        label: "حقول التلميح",
+        helpText: "الحقول التي تظهر عند وضع المؤشر على الشريط، بهذا الترتيب. اكتب أسماءها كقائمة، مثل [\"status\", \"owner\"]."
+      },
+      "gantt.quickFilters": {
+        label: "عوامل التصفية السريعة",
+        helpText: "قوائم تصفية فوق المخطط، واحدة لكل صف. اترك «الخيارات» فارغًا لعرض خيارات الحقل نفسه."
+      },
+      "gantt.quickFilters.field": {
+        label: "الحقل"
+      },
+      "gantt.quickFilters.label": {
+        label: "التسمية"
+      },
+      "gantt.quickFilters.options": {
+        label: "الخيارات"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "التكبير على المهام المصفّاة",
+        helpText: "بعد التصفية تُضبط التواريخ على المهام المتبقية. مفعّل ما لم توقفه."
+      },
+      "gantt.viewMode": {
+        label: "وحدة الزمن",
+        helpText: "ما يمثله العمود الواحد عند فتح المخطط.",
+        options: {
+          day: "يوم",
+          week: "أسبوع",
+          month: "شهر",
+          quarter: "ربع سنة",
+          year: "سنة"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "حقل لون الإطار",
+        helpText: "حقل يحمل لوناً، مثل red أو #ff0000. يحصل الشريط على إطار بهذا اللون، مثلاً للمهمة المتأخرة."
+      },
+      "gantt.lockField": {
+        label: "حقل القفل",
+        helpText: "حقل نعم/لا. الشريط الذي قيمته «نعم» يمكن فتحه، لكن لا يمكن نقله أو تغيير طوله أو ربطه."
+      },
+      "gantt.objectField": {
+        label: "حقل كائن الصف",
+        helpText: "لمخطط يجمع سجلات عدة كائنات: الحقل الذي يحمل اسم API للكائن الذي ينتمي إليه الصف. عند فتح الصف يُفتح ذلك السجل."
+      },
+      "gantt.summaryExtent": {
+        label: "طول شريط المهمة الأم",
+        helpText: "المصدر الذي يأخذ منه شريط المهمة الأم تواريخه. إذا تُرك فارغاً فمن مهامها الفرعية. المهمة الأم التي لا تواريخ لها تأخذها دائماً من مهامها الفرعية.",
+        options: {
+          children: "من مهامها الفرعية",
+          self: "من تواريخها الخاصة"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "مطوي بدءاً من المستوى",
+        helpText: "المهام في هذا المستوى وما دونه تبدأ مطوية. المستوى الأعلى هو 0. إذا تُرك فارغاً يبدأ كل شيء مفتوحاً."
+      },
+      "gantt.dependencyTypes": {
+        label: "أنواع الروابط",
+        helpText: "السماح باختيار نوع الرابط، مثل البدء إلى البدء. مفعّل افتراضيًا. أوقفه إذا كان حقل المهام السابقة يخزن فقط أي مهمة تأتي أولاً."
+      },
+      "gantt.timeZone": {
+        label: "المنطقة الزمنية",
+        helpText: "المنطقة الزمنية للمخطط، مثل Asia/Shanghai. إذا تُرك فارغاً فهي المستخدمة في الصفحات الأخرى."
+      },
+      "gantt.exportFileName": {
+        label: "اسم ملف التصدير",
+        helpText: "بداية اسم ملف PNG أو PDF المصدَّر. يُضاف الوقت بعدها."
+      },
+      "gantt.interactions": {
+        label: "ما يمكن تغييره",
+        helpText: "ما يمكن أن يفعله في المخطط شخص يحق له تحرير السجلات. كل عنصر مفعّل ما لم توقفه."
+      },
+      "gantt.interactions.move": {
+        label: "نقل الأشرطة",
+        helpText: "سحب الشريط إلى تواريخ أخرى."
+      },
+      "gantt.interactions.resize": {
+        label: "تغيير الطول",
+        helpText: "سحب بداية الشريط أو نهايته."
+      },
+      "gantt.interactions.progress": {
+        label: "ضبط التقدم",
+        helpText: "سحب تقدم الشريط."
+      },
+      "gantt.interactions.link": {
+        label: "ربط المهام",
+        helpText: "إضافة الخطوط بين المهام وإزالتها."
+      },
+      "gantt.timeSegments": {
+        label: "الورديات",
+        helpText: "تقسيم كل يوم إلى ورديات. يُستخدم عندما تكون وحدة الزمن «يوم»."
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "يبدأ اليوم عند",
+        helpText: "وقت بدء الوردية الأولى، مثل 08:00. إذا تُرك فارغاً يبدأ اليوم عند منتصف الليل."
+      },
+      "gantt.timeSegments.bands": {
+        label: "ورديات اليوم",
+        helpText: "الورديات بالترتيب من بداية اليوم. اكتب الأوقات بصيغة 08:00."
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "المفتاح"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "التسمية"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "البداية"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "النهاية"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "اللون"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "تمييز منتصف الليل",
+        helpText: "رسم خط متقطع عند منتصف الليل في الوردية التي تتجاوزه. مفعّل ما لم توقفه."
       },
       gallery: {
-        label: "المعرض"
+        label: "المعرض",
+        helpText: "ما تعرضه كل بطاقة وحجمها."
+      },
+      "gallery.coverField": {
+        label: "حقل الصورة",
+        helpText: "حقل الصورة أو المرفق الذي يأتي منه غلاف كل بطاقة."
+      },
+      "gallery.coverFit": {
+        label: "ملاءمة الصورة",
+        helpText: "ملء الغلاف يقص الصورة. تُرسم الصورة الكاملة صغيرة بجانب العنوان، وهذا يناسب الشعارات والأيقونات.",
+        options: {
+          cover: "ملء الغلاف",
+          contain: "الصورة كاملة"
+        }
+      },
+      "gallery.cardSize": {
+        label: "حجم البطاقة",
+        helpText: "حجم البطاقات في البداية. يمكن لكل شخص تغييره لنفسه من شريط الأدوات.",
+        options: {
+          small: "صغير",
+          medium: "متوسط",
+          large: "كبير"
+        }
+      },
+      "gallery.titleField": {
+        label: "حقل العنوان",
+        helpText: "الحقل الذي يكون عنوان كل بطاقة. إذا تُرك فارغاً فهو اسم السجل."
+      },
+      "gallery.visibleFields": {
+        label: "حقول البطاقة",
+        helpText: "الحقول التي تعرضها كل بطاقة تحت عنوانها."
       },
       timeline: {
-        label: "الخط الزمني"
+        label: "الخط الزمني",
+        helpText: "الحقول التي تضع السجل على الجدول الزمني، وكيفية تجميع العناصر."
+      },
+      "timeline.startDateField": {
+        label: "حقل تاريخ البدء",
+        helpText: "يوضع كل سجل على الجدول الزمني حسب هذا التاريخ."
+      },
+      "timeline.endDateField": {
+        label: "حقل تاريخ الانتهاء",
+        helpText: "عندما يختلف عن تاريخ البدء يعرض العنصر التاريخين."
+      },
+      "timeline.titleField": {
+        label: "حقل العنوان",
+        helpText: "نص العنصر."
+      },
+      "timeline.groupByField": {
+        label: "حقل التجميع",
+        helpText: "تجتمع العناصر ذات القيمة نفسها. إذا تُرك فارغاً تُجمع حسب التاريخ، مثل «اليوم» و«هذا الأسبوع»."
+      },
+      "timeline.colorField": {
+        label: "حقل اللون",
+        helpText: "يأخذ كل عنصر لون الخيار المحدد في هذا الحقل."
       },
       chart: {
-        label: "المخطط البياني"
+        label: "المخطط البياني",
+        helpText: "ما يرسمه المخطط. يحتاج إلى مجموعة بيانات ومقياس واحد على الأقل."
+      },
+      "chart.chartType": {
+        label: "نوع المخطط",
+        helpText: "طريقة رسم الأرقام. إذا تُرك فارغاً فهو مخطط شريطي.",
+        options: {
+          bar: "مخطط شريطي",
+          line: "مخطط خطي",
+          pie: "مخطط دائري",
+          area: "مخطط مساحة",
+          scatter: "مخطط نقطي"
+        }
+      },
+      "chart.dataset": {
+        label: "مجموعة البيانات",
+        helpText: "مجموعة البيانات التي يقرأ منها المخطط أرقامه."
+      },
+      "chart.dimensions": {
+        label: "الأبعاد",
+        helpText: "ما تُجمع حسبه الأرقام، بأسمائه في مجموعة البيانات."
+      },
+      "chart.values": {
+        label: "المقاييس",
+        helpText: "الأرقام المطلوب رسمها، بأسمائها في مجموعة البيانات."
       },
       userFilters: {
         label: "عوامل تصفية المستخدم",
@@ -1692,10 +2093,6 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "لون الصف",
         helpText: "السماح للمستخدمين بتهيئة تلوين الصفوف من شريط الأدوات. مفتاح منطقي — تقع قواعد الألوان نفسها في كتلة `rowColor` على مستوى طريقة العرض. متوقف افتراضيًا: تلوين الصفوف اشتراك اختياري."
       },
-      "userActions.buttons": {
-        label: "الأزرار",
-        helpText: "معرّفات أزرار الإجراءات المخصّصة المراد إظهارها في شريط الأدوات"
-      },
       addRecord: {
         label: "إضافة سجل",
         helpText: "تهيئة نقطة الدخول لإضافة السجل"
@@ -1706,7 +2103,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "addRecord.position": {
         label: "الموضع",
-        helpText: "موضع زر إضافة السجل: `top` (شريط الأدوات، الافتراضي)، أو `bottom` (تحت القائمة)، أو `both`"
+        helpText: "موضع زر إضافة السجل: `top` (شريط الأدوات، الافتراضي)، أو `bottom` (تحت القائمة)، أو `both`",
+        options: {
+          top: "في شريط الأدوات",
+          bottom: "أسفل القائمة",
+          both: "في كليهما"
+        }
       },
       showRecordCount: {
         label: "إظهار عدد السجلات",
@@ -1745,8 +2147,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "المستخدم الذي قفل تهيئة طريقة العرض"
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this view: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone who can see the list sees this view. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the view in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you no longer see this view in the list either."
+        label: "الأذونات المطلوبة",
+        helpText: "من يرى طريقة العرض هذه: القدرات التي يجب أن يحملها الشخص، وكل قدرة مدرجة مطلوبة. تمنح مجموعات الأذونات القدرات، وينقل المنصب ما تمنحه مجموعات أذوناته. اتركه فارغًا ليرى طريقة العرض كل من يرى القائمة. لإظهارها لعدة فئات، اختر قدرة واحدة وامنحها لمجموعة أذونات كل فئة. يفرض الخادم ذلك: لا يجد غيرهم طريقة العرض في القائمة ويُرفضون إن فتحوها مباشرة. وينطبق ذلك عليك أيضًا: إن أدرجت قدرة لا تحملها أو أخطأت في كتابتها فلن ترى طريقة العرض في القائمة أنت أيضًا."
       },
       object: {
         label: "الكائن"
@@ -1892,6 +2294,14 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "المظهر",
         helpText: "التصورات المسموح بها (شبكة / كانبان / تقويم / …) وإظهار الوصف"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "إظهار الوصف",
+        helpText: "عرض الوصف فوق القائمة."
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "التصورات المسموح بها",
+        helpText: "الأشكال التي يمكن للمستخدمين عرض هذه القائمة بها. عند اختيار شكل واحد تبقى الصفحة عليه."
+      },
       "interfaceConfig.userFilters": {
         label: "عوامل تصفية المستخدم",
         helpText: "شريط التصفية للمستخدم النهائي: بلا (دون شريط) / علامات تبويب (إعدادات مسبقة مُسمّاة) / قائمة منسدلة (لكل حقل). «بلا» تزيل التهيئة."
@@ -1900,19 +2310,82 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "إجراءات المستخدم",
         helpText: "مفاتيح شريط الأدوات (البحث، والفرز، والتصفية، وارتفاع الصف)"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "الفرز",
+        helpText: "السماح للمستخدمين بفرز السجلات"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "البحث",
+        helpText: "السماح للمستخدمين بالبحث في السجلات"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "عامل التصفية",
+        helpText: "السماح للمستخدمين بتصفية السجلات"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "ارتفاع الصف",
+        helpText: "السماح للمستخدمين بتغيير ارتفاع الصفوف."
+      },
+      "interfaceConfig.userActions.group": {
+        label: "المجموعة",
+        helpText: "السماح للمستخدمين بتغيير طريقة تجميع القائمة."
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "التحرير ضمن السطر",
+        helpText: "السماح لمن يحق له تعديل سجل بتغييره في القائمة نفسها."
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "إخفاء الحقول",
+        helpText: "السماح لكل مستخدم بإخفاء الأعمدة وإظهارها لنفسه."
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "لون الصف",
+        helpText: "السماح للمستخدمين بتلوين الصفوف من شريط الأدوات."
+      },
       "interfaceConfig.addRecord": {
         label: "إضافة سجل",
         helpText: "نقطة الدخول لإضافة السجل"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "مُفعَّل"
+        label: "مُفعَّل",
+        helpText: "عرض الزر الذي يضيف سجلًا."
       },
       "interfaceConfig.addRecord.position": {
-        label: "الموضع"
+        label: "الموضع",
+        helpText: "مكان الزر الذي يضيف سجلًا.",
+        options: {
+          top: "في شريط الأدوات",
+          bottom: "أسفل القائمة",
+          both: "في كليهما"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "الحالة الفارغة",
         helpText: "ما تعرضه الصفحة عندما لا تحتوي قائمتها على صفوف: عنوان، ورسالة، وأيقونة، ورابط واحد. عند تعيينها هنا، تحل محل الحالة الفارغة لطريقة العرض المصدرية."
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "العنوان",
+        helpText: "العنوان الذي يظهر عندما لا تحتوي القائمة على صفوف."
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "الرسالة",
+        helpText: "سطر نص تحت العنوان، مثل ما ينبغي فعله بعد ذلك."
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "الأيقونة",
+        helpText: "الأيقونة فوق العنوان. عند تركها فارغة تظهر الأيقونة القياسية."
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "الرابط",
+        helpText: "رابط واحد تحت الرسالة، مثل رابط إلى صفحة إرشادات."
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "نص الرابط",
+        helpText: "الكلمات التي يُنقر عليها."
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "العنوان على الويب",
+        helpText: "الصفحة أو عنوان الويب الذي يفتحه الرابط."
       },
       "interfaceConfig.buttons": {
         label: "الأزرار",
@@ -1946,6 +2419,18 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       aria: {
         label: "سمات ARIA",
         helpText: "سمات إمكانية الوصول (تسميات ARIA، والأدوار)"
+      },
+      "aria.ariaLabel": {
+        label: "الاسم لقارئات الشاشة",
+        helpText: "ما تسمّي به قارئة الشاشة هذه الصفحة."
+      },
+      "aria.ariaDescribedBy": {
+        label: "موصوفة بواسطة",
+        helpText: "معرّف العنصر في الصفحة الذي يصفها نصه بمزيد من التفصيل."
+      },
+      "aria.role": {
+        label: "الدور",
+        helpText: "ما تعدّ قارئة الشاشة هذه الصفحة، مثل main أو region. اتركه فارغًا إن لم تكن متأكدًا."
       }
     }
   },
@@ -1969,8 +2454,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "عوامل التصفية الافتراضية والعامة المطبَّقة على عناصر الواجهة."
       },
       access: {
-        label: "Access",
-        description: "Who can see this dashboard."
+        label: "الوصول",
+        description: "من يمكنه رؤية لوحة المعلومات هذه."
       },
       advanced: {
         label: "متقدم",
@@ -1987,7 +2472,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "العنوان الذي يراه المستخدمون للوحة المعلومات هذه."
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "جملة واحدة عما تعرضه لوحة المعلومات هذه، تظهر تحت عنوانها."
       },
       columns: {
         label: "الأعمدة",
@@ -2100,12 +2586,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "الفترة التي تُفتح بها اللوحة، وما إذا كان بإمكان المشاهدين اختيار تواريخهم الخاصة."
       },
       "dateRange.field": {
-        label: "Date Field",
-        helpText: "The date field the period filters on. Leave it empty to use the creation date."
+        label: "حقل التاريخ",
+        helpText: "حقل التاريخ الذي تُصفّي به الفترة. اتركه فارغًا لاستخدام تاريخ الإنشاء."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the dashboard opens with.",
+        label: "الفترة الافتراضية",
+        helpText: "الفترة التي تُفتح بها لوحة المعلومات.",
         options: {
           today: "اليوم",
           yesterday: "أمس",
@@ -2127,8 +2613,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let viewers pick their own start and end dates."
+        label: "السماح بفترة مخصصة",
+        helpText: "السماح للمشاهدين باختيار تاريخي البداية والنهاية بأنفسهم."
       },
       globalFilters: {
         label: "عوامل التصفية العامة",
@@ -2170,8 +2656,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "الأدوات التي يُطبَّق عليها هذا العامل، حسب معرّف الأداة، عندما يكون النطاق «أداة»."
       },
       requiredPermissions: {
-        label: "Required Permissions",
-        helpText: "Who sees this dashboard: the capabilities a person must hold, every one listed. Permission sets grant capabilities, and a position passes on the ones its permission sets grant. Leave it empty and everyone sees this dashboard. To show it to several groups, pick one capability and grant it to each group's permission set. The server enforces it: anyone else does not find the dashboard in the list and is refused if they open it directly. The gate applies to you too: list a capability you do not hold, or misspell one, and you can no longer open this dashboard either."
+        label: "الأذونات المطلوبة",
+        helpText: "من يرى لوحة المعلومات هذه: القدرات التي يجب أن يحملها الشخص، وكل قدرة مدرجة مطلوبة. تمنح مجموعات الأذونات القدرات، وينقل المنصب ما تمنحه مجموعات أذوناته. اتركه فارغًا ليرى الجميع لوحة المعلومات. لإظهارها لعدة فئات، اختر قدرة واحدة وامنحها لمجموعة أذونات كل فئة. يفرض الخادم ذلك: لا يجد غيرهم اللوحة في القائمة ويُرفضون إن فتحوها مباشرة. وينطبق ذلك عليك أيضًا: إن أدرجت قدرة لا تحملها أو أخطأت في كتابتها فلن تتمكن من فتح اللوحة أنت أيضًا."
       }
     }
   },
@@ -2567,6 +3053,22 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "العلامة التجارية",
         helpText: "الألوان الأساسية/الثانوية، والشعار، والسمة"
       },
+      "branding.primaryColor": {
+        label: "اللون الأساسي",
+        helpText: "اللون الرئيسي للصفحة أثناء فتح هذا التطبيق، برمز سداسي عشري مثل ‎#1D4ED8."
+      },
+      "branding.accentColor": {
+        label: "لون التمييز",
+        helpText: "اللون خلف العناصر المميّزة أثناء فتح هذا التطبيق، برمز سداسي عشري."
+      },
+      "branding.logo": {
+        label: "الشعار",
+        helpText: "عنوان الويب لصورة الشعار. استخدم صورة مربعة لا تقل عن 64 بكسل، ويفضّل SVG."
+      },
+      "branding.favicon": {
+        label: "أيقونة علامة تبويب المتصفح",
+        helpText: "عنوان الويب للأيقونة التي تظهر في علامة تبويب المتصفح أثناء فتح هذا التطبيق."
+      },
       requiredPermissions: {
         label: "الأذونات المطلوبة",
         helpText: "الأذونات اللازمة للوصول إلى هذا التطبيق"
@@ -2937,11 +3439,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "معرّف فريد بصيغة snake_case"
       },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "الاسم الذي يراه المستخدمون لهذا التقرير."
       },
       description: {
         label: "الوصف",
-        helpText: "One sentence on what this report shows, displayed under its name."
+        helpText: "جملة واحدة عما يعرضه هذا التقرير، تظهر تحت اسمه."
       },
       type: {
         label: "النوع",
@@ -3032,17 +3535,155 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "المخطط البياني",
         helpText: "تهيئة المخطط البياني (النوع، ووسيلة الإيضاح، والألوان)"
       },
+      "chart.type": {
+        label: "نوع المخطط",
+        helpText: "طريقة رسم المخطط. يحتاج المخطط إلى هذا الاختيار وإلى محور أفقي ومحور رأسي."
+      },
+      "chart.title": {
+        label: "العنوان",
+        helpText: "العنوان فوق المخطط."
+      },
+      "chart.subtitle": {
+        label: "العنوان الفرعي",
+        helpText: "سطر أصغر تحت العنوان."
+      },
+      "chart.description": {
+        label: "الوصف لقارئات الشاشة",
+        helpText: "ما يعرضه المخطط، تقرؤه قارئة الشاشة بصوت عالٍ."
+      },
+      "chart.xAxis": {
+        label: "المحور الأفقي (المجموعة)",
+        helpText: "اسم بُعد مصدر البيانات الذي يُجمَّع المخطط حسبه."
+      },
+      "chart.yAxis": {
+        label: "المحور الرأسي (المقياس)",
+        helpText: "اسم مقياس مصدر البيانات الذي يعرضه المخطط."
+      },
+      "chart.series": {
+        label: "السلاسل",
+        helpText: "يغيّر مظهر سلاسل بعينها. يذكر كل صف المقياس الذي يغيّره، أو إحدى قيم التقسيم أدناه."
+      },
+      "chart.series.name": {
+        label: "الاسم"
+      },
+      "chart.series.label": {
+        label: "التسمية"
+      },
+      "chart.series.type": {
+        label: "نوع المخطط",
+        helpText: "يرسم هذه السلسلة كأشرطة أو خط أو مساحة. أي نوع آخر لا يغيّر شيئًا."
+      },
+      "chart.series.color": {
+        label: "اللون"
+      },
+      "chart.series.stack": {
+        label: "مجموعة التكديس"
+      },
+      "chart.series.yAxis": {
+        label: "جهة المحور",
+        options: {
+          left: "يسار",
+          right: "يمين"
+        }
+      },
+      "chart.series.variant": {
+        label: "الدور",
+        options: {
+          primary: "رئيسية",
+          comparison: "مقارنة"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "نمط الشرطات"
+      },
+      "chart.series.opacity": {
+        label: "العتامة"
+      },
+      "chart.colors": {
+        label: "الألوان",
+        helpText: "ألوان المخطط بترتيب استخدامها."
+      },
+      "chart.height": {
+        label: "الارتفاع (بكسل)",
+        helpText: "ارتفاع ثابت بالبكسل. عند تركه فارغًا يكون 280."
+      },
+      "chart.showLegend": {
+        label: "عرض وسيلة الإيضاح",
+        helpText: "عرض ما يمثّله كل لون."
+      },
+      "chart.showDataLabels": {
+        label: "عرض القيم",
+        helpText: "كتابة الأرقام على المخطط."
+      },
+      "chart.annotations": {
+        label: "خطوط ونطاقات مرجعية",
+        helpText: "خطوط أو نطاقات تُرسم فوق المخطط، مثل قيمة مستهدفة."
+      },
+      "chart.annotations.type": {
+        label: "النوع",
+        options: {
+          line: "خط",
+          region: "نطاق"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "المحور",
+        options: {
+          x: "أفقي",
+          y: "رأسي"
+        }
+      },
+      "chart.annotations.value": {
+        label: "القيمة"
+      },
+      "chart.annotations.endValue": {
+        label: "القيمة النهائية"
+      },
+      "chart.annotations.color": {
+        label: "اللون"
+      },
+      "chart.annotations.label": {
+        label: "التسمية"
+      },
+      "chart.annotations.style": {
+        label: "نمط الخط",
+        options: {
+          solid: "متصل",
+          dashed: "متقطّع",
+          dotted: "منقّط"
+        }
+      },
+      "chart.interaction": {
+        label: "التفاعل",
+        helpText: "ما يمكن للمستخدمين فعله على المخطط."
+      },
+      "chart.interaction.tooltips": {
+        label: "عرض التفاصيل عند المرور",
+        helpText: "عرض الأرقام تحت المؤشر."
+      },
+      "chart.interaction.brush": {
+        label: "محدّد النطاق",
+        helpText: "عرض شريط تمرير تحت المخطط يكبّر جزءًا منه."
+      },
+      "chart.seriesBy": {
+        label: "التقسيم حسب",
+        helpText: "اسم بُعد ثانٍ؛ يرسم المخطط سلسلة لكل قيمة من قيمه. يجب أن يختلف عن المحور الأفقي. لا تقبله المخططات الدائرية والحلقية والقمعية والشجرية ومخططات سانكي."
+      },
+      "chart.showEmptyGroups": {
+        label: "عرض المجموعات الفارغة",
+        helpText: "عرض خيارات المحور الأفقي التي ليس لها سجلات أيضًا. يعمل في مخططات الأشرطة والأعمدة والأشرطة الأفقية والخطوط والمساحة والرادار والمخططات المركّبة."
+      },
       dateRange: {
         label: "النطاق الزمني",
         helpText: "الفترة الافتراضية ومفتاح النطاق المخصّص. يجب أن يكون البُعد بُعدًا تاريخيًا من مجموعة البيانات؛ اتركه فارغًا حين لا تحتوي مجموعة البيانات إلا على بُعد واحد منه."
       },
       "dateRange.dimension": {
-        label: "Date Field",
-        helpText: "The date grouping of the data source the period applies to. Leave it empty when the data source has only one."
+        label: "حقل التاريخ",
+        helpText: "تجميع التاريخ في مصدر البيانات الذي تنطبق عليه الفترة. اتركه فارغًا إن كان في مصدر البيانات تجميع واحد فقط."
       },
       "dateRange.defaultRange": {
-        label: "Default Period",
-        helpText: "The period the report opens with.",
+        label: "الفترة الافتراضية",
+        helpText: "الفترة التي يُفتح بها التقرير.",
         options: {
           today: "اليوم",
           yesterday: "أمس",
@@ -3064,24 +3705,24 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "dateRange.allowCustomRange": {
-        label: "Allow Custom Range",
-        helpText: "Let people pick their own start and end dates."
+        label: "السماح بفترة مخصصة",
+        helpText: "السماح للأشخاص باختيار تاريخي البداية والنهاية بأنفسهم."
       },
       exportOptions: {
         label: "خيارات التصدير",
         helpText: "صيغ التنزيل (csv، xlsx) واسم الملف. من يحق له التنزيل يحدده إذن التصدير على كائن مجموعة البيانات."
       },
       "exportOptions.formats": {
-        label: "Formats",
-        helpText: "The download formats offered. Left unset, both csv and xlsx are offered; an empty list turns downloads off."
+        label: "الصيغ",
+        helpText: "صيغ التنزيل المتاحة. بلا ضبط: csv وxlsx معًا؛ والقائمة الفارغة توقف التنزيل."
       },
       "exportOptions.includeHeaders": {
-        label: "Include Headers",
-        helpText: "Put the column names in the first row of the downloaded file."
+        label: "تضمين الترويسات",
+        helpText: "كتابة أسماء الأعمدة في الصف الأول من الملف المنزَّل."
       },
       "exportOptions.fileNamePrefix": {
-        label: "File Name",
-        helpText: "The start of the downloaded file’s name, used instead of the report name."
+        label: "اسم الملف",
+        helpText: "بداية اسم الملف المنزَّل. إن تُرك فارغًا يُسمّى الملف بتسمية التقرير، أو باسمه إن لم تكن له تسمية."
       }
     }
   },
@@ -3354,7 +3995,36 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "معالجة الأخطاء",
-        helpText: "ما يجب فعله عند فشل عقدة (fail، retry، continue)"
+        helpText: "ما يجب فعله عند فشل عقدة (fail، retry، continue_on_error)"
+      },
+      "errorHandling.strategy": {
+        label: "عند فشل خطوة",
+        helpText: "«توقّف» ينهي التشغيل بخطأ. «إعادة المحاولة» يعيد التدفق كله من خطوته الأولى؛ ولا تُعاد المحاولة لفشل يأتي بعد انتظار أو موافقة أو شاشة. «متابعة» تضع على الخطوة علامة الفشل وتنتقل إلى الخطوة التالية؛ أما إذا فشل قرار أو موافقة أو شاشة أو انتظار فينتهي التشغيل مع ذلك.",
+        options: {
+          fail: "توقّف",
+          retry: "إعادة المحاولة",
+          continue_on_error: "متابعة"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "عدد مرات الإعادة",
+        helpText: "عدد مرات إعادة المحاولة، من 1 إلى 10. املأه عندما يعيد التدفق المحاولة."
+      },
+      "errorHandling.backoffMs": {
+        label: "الانتظار الأول (مللي ثانية)",
+        helpText: "مدة الانتظار قبل أول إعادة بالمللي ثانية."
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "مضاعف الانتظار",
+        helpText: "كل انتظار لاحق يساوي سابقه مضروبًا في هذا الرقم. مع 1 تبقى كل المدد متساوية."
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "أطول انتظار (مللي ثانية)",
+        helpText: "لا يتجاوز أي انتظار بين إعادتين هذه المدة بالمللي ثانية."
+      },
+      "errorHandling.jitter": {
+        label: "تنويع الانتظار",
+        helpText: "تقصير كل انتظار بمقدار عشوائي، حتى لا تعيد عمليات التشغيل التي فشلت معًا المحاولة كلها في اللحظة نفسها."
       },
       successMessage: {
         label: "رسالة النجاح",
@@ -3537,15 +4207,24 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "الترجمة",
+    sections: {
+      basics: {
+        label: "الأساسيات",
+        description: "اسم هذه الترجمة ولغتها. تُضاف النصوص المطلوب ترجمتها بعد الحفظ."
+      }
+    },
     fields: {
-      name: {
-        label: "الاسم"
-      },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "الاسم الظاهر في القوائم، مثل: تطبيق المبيعات باليابانية."
+      },
+      name: {
+        label: "الاسم",
+        helpText: "معرّف فريد بصيغة snake_case، مثل sales_ja_jp. لا يمكن تغييره بعد الإنشاء."
       },
       locale: {
-        label: "اللغة"
+        label: "اللغة",
+        helpText: "رمز اللغة المترجم إليها، مثل zh-CN أو ja-JP."
       }
     }
   },
@@ -3570,7 +4249,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "المتغيرات",
-        description: "المتغيرات المُعلنة. تُعرض كتلميحات في App Studio ويتحقق منها sendTemplate() عندما تكون مطلوبة."
+        description: "القيم التي يحتاجها هذا القالب. يُرفض الإرسال ما دامت قيمة مطلوبة ناقصة."
       },
       delivery_overrides: {
         label: "تجاوزات التسليم",
@@ -3586,31 +4265,69 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case مفصول بنقاط (مثل auth.password_reset، crm.welcome)"
       },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "الاسم الظاهر في القوائم."
       },
       locale: {
         label: "اللغة",
         helpText: "وسم BCP-47 — مثل en-US، zh-CN"
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "الغرض من الرسالة. لا يراه المستلمون."
       },
       subject: {
-        label: "الموضوع"
+        label: "الموضوع",
+        helpText: "سطر واحد. اكتب {{user.name}} حيث تظهر القيمة، أو {{amount | currency:EUR}} لتنسيقها."
       },
       bodyHtml: {
-        label: "متن HTML"
+        label: "متن HTML",
+        helpText: "اكتب {{user.name}} حيث تظهر القيمة، أو {{amount | currency:EUR}} لتنسيقها."
       },
       bodyText: {
-        label: "متن النص"
+        label: "متن النص",
+        helpText: "لبرامج البريد التي لا تعرض HTML. فارغ: يُنشأ من متن HTML."
       },
       variables: {
         label: "المتغيرات",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "صف لكل قيمة مكتوبة بين الأقواس، مثل {{user.name}}."
+      },
+      "variables.name": {
+        label: "الاسم",
+        helpText: "كما هو مكتوب بين الأقواس، مثل user.name."
+      },
+      "variables.type": {
+        label: "النوع",
+        helpText: "نوع القيمة. فارغ: نص.",
+        options: {
+          string: "نص",
+          number: "رقم",
+          boolean: "نعم أو لا",
+          date: "تاريخ",
+          url: "عنوان ويب",
+          user: "مستخدم",
+          record: "سجل"
+        }
+      },
+      "variables.required": {
+        label: "مطلوب",
+        helpText: "رفض الإرسال ما دامت هذه القيمة ناقصة."
+      },
+      "variables.description": {
+        label: "الوصف",
+        helpText: "ملاحظة لمن يحرر هذا القالب."
       },
       fromOverride: {
         label: "تجاوز المُرسِل",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "يُرسل هذا البريد من عنوان آخر. فارغ: المُرسِل المعتاد."
+      },
+      "fromOverride.name": {
+        label: "اسم المرسل",
+        helpText: "الاسم الظاهر بجانب العنوان."
+      },
+      "fromOverride.address": {
+        label: "عنوان البريد الإلكتروني",
+        helpText: "العنوان الذي تُرسل منه الرسالة."
       },
       replyTo: {
         label: "الرد إلى",
@@ -3618,7 +4335,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "نشط",
-        helpText: "عند إلغاء التحديد، تعيد sendTemplate() القيمة TEMPLATE_INACTIVE."
+        helpText: "عند الإيقاف يُرفض الإرسال بهذا القالب."
       }
     }
   },
@@ -3746,7 +4463,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "الصفحات بهذا الترتيب",
-        helpText: "أسماء الصفحات بترتيب عرضها. عند ملء هذه القائمة لا تُستخدم الأسماء أعلاه."
+        helpText: "أسماء الصفحات بترتيب عرضها. عند ملء هذه القائمة لا تُستخدم الأسماء أعلاه. وإذا أُفرغت عادت الأسماء أعلاه إلى الاستخدام."
       },
       "groups.order": {
         label: "الترتيب",
@@ -3809,7 +4526,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       objects: {
         label: "الكائنات",
-        helpText: "{ \"account\": { allowRead: true, allowEdit: true, ... } }"
+        helpText: "الإنشاء والقراءة والتعديل والحذف لكل كائن، مثل { \"account\": { allowRead: true, allowEdit: true, ... } }"
       },
       fields: {
         label: "الحقول",
@@ -3836,13 +4553,15 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "الاسم",
-        helpText: "snake_case"
+        helpText: "معرّف فريد بصيغة snake_case، مثل sales_manager."
       },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "الاسم الذي يراه الأشخاص، مثل: مدير المبيعات."
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "الغرض من هذا المنصب."
       },
       permissionSets: {
         label: "مجموعات الأذونات",
@@ -3850,7 +4569,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "قابل للتفويض",
-        helpText: "يجوز لحامليه تفويض هذا المنصب بأنفسهم، لمدة محددة ومع ذكر سبب. الافتراضي false — التفويض للمسؤولين فقط."
+        helpText: "يجوز لحامليه تفويض هذا المنصب بأنفسهم، لمدة محددة ومع ذكر سبب. عند الإيقاف لا يستطيع ذلك إلا المسؤولون."
       }
     }
   },
@@ -3971,8 +4690,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "شخصية الوكيل (مثل \"أخصائي دعم العملاء\")"
       },
       description: {
-        label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        label: "الوصف",
+        helpText: "ما يفعله هذا الوكيل، للمسؤولين الذين يختارونه أو يراجعونه أو يوقفونه"
       },
       avatar: {
         label: "الصورة الرمزية",
@@ -3991,17 +4710,94 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "النموذج",
         helpText: "تهيئة نموذج الذكاء الاصطناعي (اسم النموذج، ودرجة الحرارة، إلخ)"
       },
+      "model.model": {
+        label: "النموذج",
+        helpText: "نموذج الذكاء الاصطناعي الذي يستخدمه هذا الوكيل. عند تركه فارغًا يُستخدم النموذج الافتراضي لهذه البيئة."
+      },
+      "model.temperature": {
+        label: "درجة الحرارة",
+        helpText: "مدى تنوّع الإجابات، من 0 إلى 2. كلما انخفضت كانت أكثر ثباتًا، وكلما ارتفعت كانت أكثر حرية. عند تركها فارغة تكون 0.7."
+      },
+      "model.maxTokens": {
+        label: "أطول إجابة (رموز)",
+        helpText: "أطول إجابة يمكن للنموذج كتابتها، بعدد الرموز."
+      },
+      "model.topP": {
+        label: "قيمة Top P",
+        helpText: "طريقة أخرى لتحديد مدى تنوّع الإجابات، أكبر من 0 وحتى 1. عيّن هذه القيمة أو درجة الحرارة، لا كلتيهما؛ وبعض النماذج لا تقبل أيًّا منهما."
+      },
       planning: {
         label: "التخطيط",
         helpText: "تهيئة الاستدلال الذاتي: صمام أمان ضد الحلقات الجامحة يُحسب باستدعاءات النموذج، كل منها استدعاء واحد للنموذج مع دفعة أدواته، يتوقف الوكيل بعده (1–1000، الافتراضي 10)."
+      },
+      "planning.maxIterations": {
+        label: "حد الخطوات",
+        helpText: "عدد المرات التي يمكن لتشغيل واحد أن يستدعي فيها النموذج قبل أن يتوقف، من 1 إلى 1000. عند تركه فارغًا يكون 10."
       },
       memory: {
         label: "الذاكرة",
         helpText: "الذاكرة طويلة المدى: ملاحظات مقطّرة تُحفظ لكل مستخدم، تُستدعى قبل كل محادثة ويكتبها تأمّل كل reflectionInterval من التفاعلات المُسلَّمة. عند تفعيل الذاكرة طويلة المدى، يكون الحقلان maxEntries، reflectionInterval مطلوبين. يفرضها وقت تشغيل الذكاء الاصطناعي السحابي."
       },
+      "memory.longTerm": {
+        label: "الذاكرة طويلة المدى",
+        helpText: "ملاحظات تُحفظ لكل شخص وتُستدعى في بداية المحادثة."
+      },
+      "memory.longTerm.enabled": {
+        label: "مفعّلة",
+        helpText: "الاحتفاظ بالملاحظات من محادثة إلى أخرى. عند التفعيل، املأ الرقمين أدناه."
+      },
+      "memory.longTerm.maxEntries": {
+        label: "الملاحظات المحفوظة",
+        helpText: "عدد الملاحظات التي تُحفظ لكل شخص. تُحذف الأقدم أولًا."
+      },
+      "memory.reflectionInterval": {
+        label: "الردود بين الملاحظات",
+        helpText: "تُكتب ملاحظة جديدة كلما قدّم الوكيل هذا العدد من الردود. اتركه فارغًا ما دامت الذاكرة طويلة المدى متوقفة."
+      },
       structuredOutput: {
         label: "المخرجات المنظَّمة",
         helpText: "عقد المخرجات للإجابة النهائية للوكيل: صيغة JSON، ومخطط JSON Schema الذي يُتحقق منها مقابله، وإعادة المحاولات، والصيغة الاحتياطية، وخطوات التحويل. يفرضه وقت تشغيل الذكاء الاصطناعي السحابي."
+      },
+      "structuredOutput.format": {
+        label: "التنسيق",
+        helpText: "ما يجب أن تكون عليه الإجابة النهائية. املأه كلما عيّنت شيئًا آخر هنا.",
+        options: {
+          json_object: "كائن JSON",
+          json_schema: "‏JSON يتبع مخططًا"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "مخطط JSON",
+        helpText: "الشكل الذي يجب أن تكون عليه الإجابة، مكتوبًا بصيغة JSON Schema."
+      },
+      "structuredOutput.strict": {
+        label: "صارم",
+        helpText: "يجب أن تطابق الإجابة المخطط تمامًا."
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "إعادة المحاولة عند فشل التحقق",
+        helpText: "سؤال النموذج مرة أخرى عندما لا تجتاز إجابته التحقق."
+      },
+      "structuredOutput.maxRetries": {
+        label: "عدد مرات الإعادة",
+        helpText: "عدد مرات سؤال النموذج مجددًا. عند تركه فارغًا يكون 3."
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "التنسيق البديل",
+        helpText: "بعد استنفاد المحاولات، تُفحص الإجابة الأخيرة وفق هذا التنسيق.",
+        options: {
+          json_object: "كائن JSON",
+          json_schema: "‏JSON يتبع مخططًا"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "خطوات على الإجابة",
+        helpText: "ما يُجرى على الإجابة قبل استخدامها.",
+        options: {
+          trim: "إزالة المسافات من الطرفين",
+          parse_json: "القراءة بصيغة JSON",
+          validate: "التحقق وفق المخطط"
+        }
       },
       skills: {
         label: "المهارات",
@@ -4056,8 +4852,17 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "حواجز الحماية",
         helpText: "قواعد السلامة وسياسات المحتوى"
       },
-      "model.model": {
-        label: "النموذج"
+      "guardrails.maxTokensPerInvocation": {
+        label: "حد الرموز",
+        helpText: "أقصى عدد من الرموز يمكن أن تستخدمه جولة واحدة. تتوقف الجولة عند بلوغه."
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "حد الوقت (بالثواني)",
+        helpText: "أطول مدة يمكن أن تستغرقها جولة واحدة، بالثواني."
+      },
+      "guardrails.blockedTopics": {
+        label: "الأدوات والإجراءات المحظورة",
+        helpText: "ما لا يجوز للوكيل استخدامه. أدخل الاسم الدقيق لأداة، أو فئة أدوات، أو action_ يتبعها نوع الإجراء."
       }
     }
   },
@@ -4195,42 +5000,42 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "حزمة سياق الذكاء الاصطناعي",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The pack's identity and the object whose records it reads."
+        label: "الأساسيات",
+        description: "هوية الحزمة والكائن الذي تقرأ سجلاته."
       },
       material: {
-        label: "Material",
-        description: "What of the record is handed to the model. Each picker offers the fields of the root object, or of the related list's own object."
+        label: "المحتوى",
+        description: "ما يُسلَّم للنموذج من السجل. يعرض كل منتقٍ حقول الكائن الجذر، أو حقول كائن القائمة المرتبطة."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). A skill's context key and the get_record_context tool name the pack by it."
+        label: "الاسم",
+        helpText: "معرّف فريد (snake_case). به يشير مفتاح context في المهارة وأداة get_record_context إلى الحزمة."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, the header of the tool answer. A pack has no description: write its purpose here."
+        label: "التسمية",
+        helpText: "الاسم المعروض وعنوان إجابة الأداة. ليس للحزمة وصف: اكتب الغرض منها هنا."
       },
       object: {
-        label: "Root object",
-        helpText: "The root object: the pack reads one record of it."
+        label: "الكائن الجذر",
+        helpText: "الكائن الجذر: تقرأ الحزمة سجلًا واحدًا منه."
       },
       fields: {
-        label: "Fields",
-        helpText: "The root object's fields handed to the model, in order (at most 30). A lookup among them is answered with the name of the record it points at."
+        label: "الحقول",
+        helpText: "حقول الكائن الجذر التي تُسلَّم للنموذج، بالترتيب (30 كحد أقصى). يُجاب عن حقل البحث باسم السجل الذي يشير إليه."
       },
       related: {
-        label: "Related lists",
-        helpText: "Child lists that point at the record, one level deep (at most 3). Each list names its child object, the reference field that points at the root, and the columns read for each row (at most 10); with no columns a row is read by its name."
+        label: "القوائم المرتبطة",
+        helpText: "قوائم فرعية تشير إلى السجل، بعمق مستوى واحد (3 كحد أقصى). تحدّد كل قائمة كائنها الفرعي وحقل المرجع الذي يشير إلى الجذر والأعمدة المقروءة لكل صف (10 كحد أقصى)؛ ومن دون أعمدة يُقرأ اسم الصف فقط."
       },
       body: {
-        label: "Body",
-        helpText: "The one long-text field read as the record's body."
+        label: "النص",
+        helpText: "حقل النص الطويل الوحيد الذي يُقرأ على أنه نص السجل."
       },
       "body.field": {
-        label: "Body field",
-        helpText: "A long-text field of the root object (textarea, markdown, html, richtext). Any other field is reported when the pack is saved, and the pack then carries no body."
+        label: "حقل النص",
+        helpText: "حقل نص طويل في الكائن الجذر (textarea أو markdown أو html أو richtext). يُبلَّغ عن أي حقل آخر عند حفظ الحزمة، وعندها لا تحمل الحزمة نصًا."
       }
     }
   },
@@ -4238,69 +5043,69 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "مصدر معرفة",
     sections: {
       basics: {
-        label: "Basics",
-        description: "The source's identity, whether agents may search it, and the store that holds its index."
+        label: "الأساسيات",
+        description: "هوية المصدر، وهل يمكن للوكلاء البحث فيه، والمخزن الذي يحفظ فهرسه."
       },
       records: {
-        label: "Records",
-        description: "Which records of which object are indexed, and which of their fields. Each field picker offers the fields of the object chosen here."
+        label: "السجلات",
+        description: "أي سجلات من أي كائن تُفهرس، وأي حقول منها. يعرض كل منتقٍ حقول الكائن المختار هنا."
       },
       refresh: {
-        label: "Refresh",
-        description: "How the index follows the records."
+        label: "التحديث",
+        description: "كيف يتابع الفهرس السجلات."
       }
     },
     fields: {
       name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case). search_knowledge lists the source by it, and its sourceIds argument names the source by it."
+        label: "الاسم",
+        helpText: "معرّف فريد (snake_case). به يدرج search_knowledge المصدر، وبه يسمّيه المعامل sourceIds."
       },
       label: {
-        label: "Label",
-        helpText: "Display name, shown in the sources list of a search_knowledge answer."
+        label: "التسمية",
+        helpText: "الاسم المعروض في قائمة المصادر ضمن إجابة search_knowledge."
       },
       description: {
-        label: "Description",
-        helpText: "What the source holds, shown beside its name in the sources list of a search_knowledge answer."
+        label: "الوصف",
+        helpText: "ما يحتويه المصدر، ويظهر بجانب اسمه في قائمة المصادر ضمن إجابة search_knowledge."
       },
       aiExposed: {
-        label: "Searchable by AI agents",
-        helpText: "Whether search_knowledge may search this source for AI agents. On by default."
+        label: "قابل للبحث من وكلاء الذكاء الاصطناعي",
+        helpText: "هل يمكن لـ search_knowledge البحث في هذا المصدر لوكلاء الذكاء الاصطناعي. مفعّل افتراضيًا."
       },
       adapter: {
-        label: "Store",
-        helpText: "The store that holds the index, by its adapter id (pgvector, turso, memory). Leave it blank for the deployment's store: pgvector on PostgreSQL, turso otherwise, else the only store mounted. A store this deployment does not mount is refused at save. The memory store keeps nothing across a restart, so every boot builds its index again and sends the whole source to the embedding provider."
+        label: "المخزن",
+        helpText: "المخزن الذي يحفظ الفهرس، بمعرّف محوّله (pgvector أو turso أو memory). اتركه فارغًا لاستخدام مخزن النشر: pgvector على PostgreSQL، وإلا turso، وإلا المخزن الوحيد المركَّب. يُرفض عند الحفظ أي مخزن لا يركّبه هذا النشر. لا يحتفظ المخزن memory بشيء بعد إعادة التشغيل، لذا يُعاد بناء فهرسه عند كل إقلاع ويُرسَل المصدر كله من جديد إلى مزوّد التضمين."
       },
       source: {
-        label: "Source",
-        helpText: "What the source indexes: the records of one object."
+        label: "المصدر",
+        helpText: "ما يفهرسه المصدر: سجلات كائن واحد."
       },
       "source.kind": {
-        label: "Kind",
-        helpText: "What the source indexes. A source indexes the records of one object.",
+        label: "النوع",
+        helpText: "ما يفهرسه المصدر. يفهرس المصدر الواحد سجلات كائن واحد.",
         options: {
           object: "سجلات كائن"
         }
       },
       "source.object": {
-        label: "Object",
-        helpText: "The object whose records are indexed. Each matching record becomes one document."
+        label: "الكائن",
+        helpText: "الكائن الذي تُفهرس سجلاته. يصبح كل سجل مطابق مستندًا واحدًا."
       },
       "source.content": {
-        label: "Content fields",
-        helpText: "The fields whose text is indexed, in order. Each field is named: there is no wildcard. Embedding is egress, and a build costs money: the first build reads every record the filter matches and sends the text of each listed field to your embedding provider, which bills for it, and that text is kept in an index outside the record store. A rebuild after you change the embedding model or the split sends all of it again. A field added to the object later is not indexed until you add it here. Credential and internal fields are never indexed, even when listed."
+        label: "حقول المحتوى",
+        helpText: "الحقول التي يُفهرس نصها، بالترتيب. يُذكر كل حقل باسمه: لا يوجد حرف بدل. التضمين يرسل بيانات إلى الخارج، وبناء الفهرس يكلّف مالًا: يقرأ البناء الأول كل سجل يطابق عامل التصفية ويرسل نص كل حقل مدرج إلى مزوّد التضمين لديك، وهو يحاسبك عليه، ويُحفظ ذلك النص في فهرس خارج مخزن السجلات. وإعادة البناء بعد تغيير نموذج التضمين أو التقسيم ترسل كل شيء مرة أخرى. لا يُفهرس حقل أُضيف إلى الكائن لاحقًا حتى تضيفه هنا. ولا تُفهرس حقول بيانات الاعتماد والحقول الداخلية أبدًا، حتى إن أُدرجت."
       },
       "source.metadataFields": {
-        label: "Filter fields",
-        helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+        label: "حقول التصفية",
+        helpText: "حقول تُحفظ بجانب كل مقطع ليتمكن البحث من التصفية بها (مثل الحالة أو المالك). يجب أن يكون كل منها حقلًا يحق لك الاستعلام عنه."
       },
       "source.documentBy": {
-        label: "Document unit",
-        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+        label: "وحدة المستند",
+        helpText: "اختياري. الحقل الذي يربط كل سجل بالسجل الأصل الذي هو جزء منه (بند بسياسته): حقل بحث أو رئيسي-تفصيلي بقيمة واحدة، مدرج أيضًا في حقول التصفية. عندها يعطي البحث على مستوى السجلات نتيجة واحدة لكل سجل أصل بدل نتيجة لكل سجل؛ والسجل بلا أصل نتيجة بذاته. لا يعيد ضبطه بناء أي شيء؛ أما إضافة الحقل إلى حقول التصفية فتعيده."
       },
       "source.affinity": {
-        label: "Order for the asker",
-        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        label: "الترتيب حسب السائل",
+        helpText: "اختياري. إدخالات ترفع في الإجابة النتائج المتعلقة بالشخص السائل. فمثلًا [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] يضع وحدته أولًا، ثم الوحدات الأعلى، ثم البقية، و[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] يتيح لنتيجة يملكها أن تتجاوز حتى 3 نتائج أخرى (من 1 إلى 20). يجب أن يكون كل حقل ضمن حقول التصفية وأن يشير إلى مستخدمين (caller user) أو وحدات أعمال (caller business_unit)؛ وnearest واحد كحد أقصى. لا يُسقَط شيء ولا تتغيّر الدرجات، ولا يعيد ضبطه بناء أي شيء."
       },
       "source.retrieval": {
         label: "البحث",
@@ -4316,28 +5121,28 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.expand": {
-        label: "Bring with a hit",
-        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+        label: "ما يُجلب مع النتيجة",
+        helpText: "ما تجلبه النتيجة معها كي لا تنقطع الإجابة في منتصف مقطع. اتركه فارغًا كي لا تجلب شيئًا. لا يعيد ضبطه بناء أي شيء."
       },
       "source.expand.window": {
-        label: "Neighbouring passages",
-        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+        label: "المقاطع المجاورة",
+        helpText: "اختياري. عدد المقاطع على كل جانب من مقطع النتيجة، في المستند نفسه، التي تجلبها النتيجة معها (من 1 إلى 9). لا تُحسب ضمن عدد النتائج، ولا يُجلب مرتين مقطع موجود في الإجابة. غير مسموح مع التقسيم «كامل»، حيث يكون المستند مقطعًا واحدًا."
       },
       "source.expand.follow": {
-        label: "Related records",
-        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
+        label: "السجلات المرتبطة",
+        helpText: "اختياري. حقول بحث أو حقول رئيسي-تفصيلي، مدرجة أيضًا في حقول التصفية: تجلب النتيجة السجل الذي يشير إليه كل حقل، بكائنه ومعرّفه واسمه المعروض، مقروءًا بصلاحيات السائل. لا يُجلب سجل لا يحق له قراءته. ويجلب حقل البحث متعدد القيم أول 10 سجلات. خطوة واحدة فقط."
       },
       "source.where": {
-        label: "Records to index",
-        helpText: "An ObjectQL filter on the object, for example {\"status\": {\"$ne\": \"done\"}}. Only the records it matches are indexed. Blank: every record."
+        label: "السجلات المراد فهرستها",
+        helpText: "عامل تصفية ObjectQL على الكائن، مثل {\"status\": {\"$ne\": \"done\"}}. لا تُفهرس إلا السجلات المطابقة. فارغ: كل السجلات."
       },
       "source.split": {
-        label: "Passages",
-        helpText: "How each document is cut into passages. Blank: recursive, with the settings page's chunk size (800 characters unless changed)."
+        label: "المقاطع",
+        helpText: "كيف يُقسَّم كل مستند إلى مقاطع. اترك المجموعة كلها فارغة للتقسيم التكراري بحجم المقطع في صفحة الإعدادات (800 حرف ما لم يُغيَّر). لضبط طول المقطع اختر طريقة أيضًا: يُرفض عند الحفظ طول بلا طريقة."
       },
       "source.split.strategy": {
-        label: "Strategy",
-        helpText: "Whole: one passage per document. Recursive: cut at blank lines, then line breaks, then sentence ends. Markdown: one passage per heading, carrying its heading path.",
+        label: "الطريقة",
+        helpText: "كامل: مقطع واحد لكل مستند. تكراري: القطع عند الأسطر الفارغة، ثم فواصل الأسطر، ثم نهايات الجمل. Markdown: مقطع لكل عنوان مع مسار عنوانه.",
         options: {
           whole: "المستند كاملاً",
           recursive: "تكراري",
@@ -4345,20 +5150,20 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "source.split.maxChars": {
-        label: "Longest passage",
-        helpText: "In characters. Wins over the settings page's chunk size; the embedding model's input limit can lower it. Not read by Whole document."
+        label: "أطول مقطع",
+        helpText: "بالأحرف. يتطلب طريقة. له الأولوية على حجم المقطع في صفحة الإعدادات؛ وقد يخفّضه حد إدخال نموذج التضمين. لا تستخدمه طريقة «كامل»."
       },
       "source.split.minChars": {
-        label: "Shortest passage",
-        helpText: "Adjacent pieces shorter than this are merged, up to this length (default 200). Recursive and Markdown only."
+        label: "أقصر مقطع",
+        helpText: "بالأحرف. يتطلب طريقة. تُدمج القطع المتجاورة الأقصر من ذلك حتى هذا الطول (الافتراضي 200). للتكراري وMarkdown فقط؛ وفي Markdown يكون القسم الذي يتسع مقطعًا واحدًا، فلا تُدمج إلا قطع القسم الذي لا يتسع."
       },
       refresh: {
-        label: "Refresh",
-        helpText: "How the index is kept in step with the records."
+        label: "التحديث",
+        helpText: "كيف يبقى الفهرس متوافقًا مع السجلات."
       },
       "refresh.onRecordChange": {
-        label: "Sync on record changes",
-        helpText: "Keep the index in step as records are created, changed and deleted (on by default). Off: an external indexer keeps the index, and the platform neither syncs nor builds it."
+        label: "المزامنة عند تغيّر السجلات",
+        helpText: "إبقاء الفهرس متوافقًا عند إنشاء السجلات وتغييرها وحذفها (مفعّل افتراضيًا). عند الإيقاف: يتولى مفهرس خارجي الفهرس، ولا تزامنه المنصة ولا تبنيه."
       }
     }
   },

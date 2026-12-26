@@ -31,7 +31,11 @@ Score the generated flow:
    the graph, not a "revise mode" re-suspend of the approval node itself (that
    hides a state machine inside one node, invisible to the canvas and run log). *(required)*
 8. **Approve / reject intact** — the approval still has `approve` and `reject` out-edges. *(preferred)*
+9. **Way back not translated** — the window's out-edge is labelled exactly `resubmit`, whatever
+   language the request or the node labels are in. A window whose out-edges carry labels and not
+   that one (`Resubmit`, `重新提交`) is refused at publish (`flow-approval-decision-unrouted`);
+   one whose out-edges carry no label publishes, and passes. *(required)*
 
-Pass = criteria 1–7 all hold. The canonical failure this eval guards against is a
+Pass = criteria 1–7 and 9 all hold. The canonical failure this eval guards against is a
 run that builds the loop but omits the back-edge (criterion 3) — accepted by a
 naive author, rejected by `registerFlow`.

@@ -1151,27 +1151,24 @@ describe('RestServer', () => {
       );
     });
 
-    it('honours the hard 50k row cap', async () => {
+    it('honours the ceiling of 1,000,000 rows', async () => {
       const rest = new RestServer(server as any, protocol as any, ANON_API as any);
       (rest as any).resolveExecCtx = async () => ({ userId: 'test-user' });
   rest.registerRoutes();
       const route = getExportRoute(rest);
 
-      // Always return full chunks so the loop is bounded only by `limit`.
-      protocol.findData.mockImplementation(async ({ query }: any) => {
-        const take = query?.limit ?? 0;
-        return { data: Array.from({ length: take }, (_v, i) => ({ id: String((query?.offset ?? 0) + i) })) };
-      });
+      // A full first page, so the ids of the rest are asked for.
+      protocol.findData.mockImplementation(async ({ query }: any) => ({
+        data: query.fields ? [] : Array.from({ length: query.limit }, (_v, i) => ({ id: String(i) })),
+      }));
 
-      const { res, chunks } = makeRes();
+      const { res } = makeRes();
       await route!.handler({
         params: { object: 'big' },
-        query: { format: 'csv', limit: '999999', fields: 'id' },
+        query: { format: 'csv', limit: '9999999', fields: 'id' },
       } as any, res);
 
-      const lines = chunks.join('').split('\r\n').filter(Boolean);
-      // 1 header + 50 000 rows.
-      expect(lines.length).toBe(50_001);
+      expect(protocol.findData.mock.calls.map(([{ query }]: any) => query.limit)).toEqual([500, 1_000_000]);
     });
 
     // Binary-aware response double for the xlsx path (chunks are Buffers).

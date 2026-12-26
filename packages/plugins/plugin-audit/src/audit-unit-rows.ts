@@ -9,7 +9,7 @@
  * the other writers of a hosted database. Here the rows wait for the end of
  * the unit and go in one insert per table, inside the unit, just before it
  * commits (`openUnitOfWrite`, objectql). What a reader or an auditor finds is
- * what single inserts left:
+ * what single inserts in the unit left:
  *
  * - **Same rows.** A row is built when its write happens, by the writer that
  *   always built it; only the insert waits. It is written through the api of
@@ -34,21 +34,26 @@
  *   through a relation, nor a read made in a savepoint.
  * - **Same loss.** A row the database or a hook refuses is lost alone, with
  *   the activity row due after it, and is reported by the writer's own
- *   reporter: one `error` line per audited object, table and code. The save
- *   goes on, except where the refusal itself ended the transaction
- *   (PostgreSQL), and there the commit is refused as it always was.
+ *   reporter: one `error` line per audited object, table, code and set of lost
+ *   rows it names. The save goes on, except where the refusal itself ended the
+ *   transaction (PostgreSQL), and there the commit is refused as it always was.
+ *   Outside a transaction a single write, and each record of an update or a
+ *   delete of several, loses less ([#44844]): its two rows are sent together,
+ *   so there the activity row of a refused ledger row is stored. Not so for a
+ *   row held for an insert of several rows or an import (below): it is lost as
+ *   in a unit.
  *
  * [#44313] An insert of several rows outside any unit holds its audit rows the
  * same way, until it returns: `audit-batch-scope.ts`, which also says what
- * differs where nothing can roll back.
+ * differs where nothing can roll back, and who else asks for one.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { openUnitOfWrite, type OpenUnit } from '@objectstack/objectql/core';
-import { auditBatchOf, runAsAuditBatch, type AuditBatch } from './audit-batch-scope.js';
+import { AUDIT_BATCH_SLOT, auditBatchOf, runAsAuditBatch, type AuditBatch } from './audit-batch-scope.js';
 
-/** The two tables, in the order they are written: an activity row follows its ledger row. */
+/** The two tables, in the order held rows are written: an activity row follows its ledger row. */
 export type AuditTrailTable = 'sys_audit_log' | 'sys_activity';
 const TABLES: ReadonlySet<string> = new Set<AuditTrailTable>(['sys_audit_log', 'sys_activity']);
 
@@ -275,7 +280,8 @@ async function insertTogether(sys: LedgerApi, table: AuditTrailTable, rows: Row[
  * Install what the engine owes held rows: the time of the write on each one as
  * it is stored, an engine read, update or delete of either table writing the
  * rows its unit holds first, and an insert of several rows running as a holder
- * of its own ({@link runAsAuditBatch}). The last two are a middleware rather than a
+ * of its own ({@link runAsAuditBatch}), which the engine's {@link AUDIT_BATCH_SLOT}
+ * offers to other packages. The read and the insert are a middleware rather than a
  * hook: `count` and `aggregate` fire none. Registered for every object and not for the two, because
  * `hasObjectMiddleware` would make the analytics read of them give up its
  * native query for a gate that is none.
@@ -287,6 +293,7 @@ export function installAuditUnitHooks(engine: any, packageId: string, rows: Audi
     if (at !== undefined) ctx.input.data.created_at = at;
   };
   for (const object of TABLES) engine.registerHook('beforeInsert', dateHeldRow, { object, packageId, priority: DATE_PRIORITY });
+  engine[AUDIT_BATCH_SLOT] = (writes: () => Promise<void>): Promise<void> => runAsAuditBatch(engine, undefined, writes);
   if (typeof engine?.registerMiddleware !== 'function') return;
   engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
     if (TABLES.has(ctx?.object) && ctx.operation !== 'insert') {

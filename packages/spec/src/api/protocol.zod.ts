@@ -1300,9 +1300,11 @@ export const SaveMetaItemRequestSchema = lazySchema(() => z.object({
   force: z.boolean().optional().describe(
     'Destructive-change acknowledgement (`?force=true` on the REST door): '
     + 'skips the safety diff that refuses an `object` save whose body drops '
-    + 'fields or narrows types the stored item still carries (409 with the '
-    + 'findings otherwise). Only `object` saves reach that diff, so the '
-    + 'flag is inert for every other type. Absent = the guard runs.',
+    + 'fields or narrows types the stored item still carries, and an '
+    + '`object_extension` save whose body drops or retypes a live field of '
+    + 'the same package\'s extension (409 with the findings otherwise). Only '
+    + 'those two types reach that diff, so the flag is inert for every other '
+    + 'type. Absent = the guard runs.',
   ),
   mode: z.enum(['draft', 'publish']).optional().describe(
     'Per-item lifecycle (ADR-0005 drafts): `draft` stages the body as a '
@@ -1520,7 +1522,8 @@ export const SaveMetaItemResponseSchema = lazySchema(() => z.object({
 
 /**
  * One metadata item that still shows (or, after a type change, still filters
- * by) a field a refused `object` save would remove or retype — an entry of
+ * by) a field a refused `object` or `object_extension` save would remove or
+ * retype — an entry of
  * {@link DestructiveChangeIssueSchema}'s `stillShownBy`.
  */
 export const FieldStillShownBySchema = lazySchema(() => z.object({
@@ -1531,7 +1534,8 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
   ),
   name: z.string().describe(
     'The item\'s name, as the served list names it. One item can appear in more than one entry: a '
-    + 'dashboard once directly and once per `via` dataset, a view once per unfit `operator`.',
+    + 'dashboard once directly and once per `via` dataset, a view once per unfit `operator` and once '
+    + 'for its rules that compare two fields.',
   ),
   where: z.array(z.string()).describe(
     'Each position inside the item that names the field, as a path relative to the item as the '
@@ -1547,13 +1551,17 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
   ),
   operator: z.string().optional().describe(
     'On a `field_type_change` entry only: the filter operator, as the view rule spells it, that '
-    + 'no longer fits the new type (`filterOperatorFieldTypeFit` answers `unfit`).',
+    + 'no longer fits the new type (`filterOperatorFieldTypeFit` answers `unfit`). Absent on an entry '
+    + 'whose rules compare the field with another (`value: { $field }`): there the two types no '
+    + 'longer compare, and the operator is not at fault.',
   ),
 }));
 
 /**
- * One finding of the `409 DESTRUCTIVE_CHANGE` refusal of an `object` save (the
- * save door's destructive-change diff): an entry of the refusal's `issues[]`,
+ * One finding of the `409 DESTRUCTIVE_CHANGE` refusal of an `object` or an
+ * `object_extension` save (the save door's destructive-change diff; an
+ * extension save raises `field_removed` and `field_type_change` alone): an
+ * entry of the refusal's `issues[]`,
  * which every door relays verbatim beside the message — the REST `PUT` doors
  * as a top-level `issues`, the runtime dispatcher as `details.issues`, the MCP
  * draft door as `error.issues` on its refusal.
@@ -1561,7 +1569,7 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
 export const DestructiveChangeIssueSchema = lazySchema(() => z.object({
   code: z.string().describe(
     'What the save loses: `field_removed`, `field_type_change`, `field_required_no_default`, '
-    + '`currency_mode_to_record`, `currency_field_repointed`, `unit_code_field_declared` or `unit_mode_to_record`.',
+    + '`currency_mode_to_record`, `currency_field_repointed`, `home_amount_rate_source_changed`, `unit_code_field_declared` or `unit_mode_to_record`.',
   ),
   field: z.string().optional().describe('The field the finding is about.'),
   message: z.string().describe(
@@ -1586,11 +1594,14 @@ export const DestructiveChangeIssueSchema = lazySchema(() => z.object({
     + 'permission set), nor code outside the metadata. On `field_type_change`: each filter rule of a '
     + 'served `view` item bound to the saved object that names the field by its bare name and whose '
     + 'operator does not fit the new type, judged by `filterOperatorFieldTypeFit` (an operator is '
-    + 'unfit only where a declared-type door refuses it; a filter another door refuses, such as any '
-    + 'filter on a field retyped to `formula`, is not named). The rules read are a view item\'s '
+    + 'unfit only where a declared-type door refuses it; a filter another door refuses, such as one '
+    + 'that compares a field retyped to `formula` with a written value, is not named), and each rule that '
+    + 'compares the field with another (`value: { $field }`), on either side, when the types the save '
+    + 'would write cannot be compared (`crossFieldComparisonVerdict`; a `formula` never can). The '
+    + 'rules read are a view item\'s '
     + '`config.filter` (the canonical served shape), a flattened list overlay\'s own `filter`, and '
     + 'the `userFilters.tabs[].filter` of either, rules inside an any-of group included. Filters '
-    + 'elsewhere (datasets, dashboards, reports, flows), dotted paths, and comparands are not judged '
+    + 'elsewhere (datasets, dashboards, reports, flows), dotted paths, and written values are not judged '
     + 'there. The save does not edit any listed item.',
   ),
 }));
@@ -2655,7 +2666,13 @@ export const DeleteMetaItemRequestSchema = lazySchema(() => z.object({
     + 'removes the env-local row (no package stamp). A disabled package\'s '
     + 'row is never removed so: while an enabled package ships the item the '
     + 'env-local row beside it is, and otherwise the delete is refused `409 '
-    + 'RESOURCE_CONFLICT` until that package is enabled or named. Bound to two or more, '
+    + 'RESOURCE_CONFLICT` until that package is enabled or named. Nor is the '
+    + 'env-local row of a name whose every holder is disabled, one that ships '
+    + 'the item in code and stores no row included, where the read naming no '
+    + 'package hides that row with them: the delete is refused `409 '
+    + 'RESOURCE_CONFLICT` until such a package is enabled, as naming a '
+    + 'package does not reach that row (`403 NOT_OVERRIDABLE` comes first '
+    + 'where the same delete is refused so with the package enabled). Bound to two or more, '
     + 'one exception: a bundled type\'s member of a name no package ships in '
     + 'code, whose active rows a base package and one or more packages '
     + 'declaring it hold, with no package-unbound row beside them, is the '

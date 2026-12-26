@@ -398,6 +398,43 @@ describe('MCP resumeRun — (a) a paused screen flow is completed', () => {
     });
 });
 
+describe('MCP resumeRun — values that name the screen they answer (`screenNodeId`)', () => {
+    it('sent twice, are taken once: the second call is refused 409, the engine is not asked, and the run stays on its next screen', async () => {
+        const h = makeHarness();
+        const runId = await startPaused(h, WIZARD.name);
+        const call = { values: { subject: 'Step one' }, screenNodeId: 'screen_1' };
+
+        expect((await h.bridgeFor('u1').resumeRun(runId, call)).result).toMatchObject({ status: 'paused', screen: { nodeId: 'screen_2' } });
+        expect(h.engine.resume).toHaveBeenLastCalledWith(runId, { variables: call.values, screenNodeId: 'screen_1', ...RECORD_CHECK });
+
+        const refused = await refusalOf(h.bridgeFor('u1').resumeRun(runId, call));
+        expect(refused).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+        expect(refused.message).toContain("is not at screen 'screen_1', which these values are for");
+        expect(refused.message).toContain("now paused on screen 'screen_2'");
+        expect(h.engine.resume).toHaveBeenCalledTimes(1);
+
+        expect((await h.bridgeFor('u1').resumeRun(runId, { values: { priority: 'high' }, screenNodeId: 'screen_2' })).result.status).toBe('completed');
+    });
+
+    it('a run that moves on after this check is refused by the engine, 409', async () => {
+        const h = makeHarness();
+        const runId = await startPaused(h, WIZARD.name);
+        h.engine.resume.mockImplementationOnce(async () => ({ success: false, code: 'RESUME_IN_PROGRESS', error: 'moved on' }));
+        expect(await refusalOf(h.bridgeFor('u1').resumeRun(runId, { values: { subject: 'x' }, screenNodeId: 'screen_1' })))
+            .toMatchObject({ code: 'RESUME_IN_PROGRESS', status: 409 });
+    });
+
+    it('an id that is not a non-empty string is refused 400 before the run is read', async () => {
+        const h = makeHarness();
+        const runId = await startPaused(h);
+        h.engine.getRun.mockClear();
+        for (const screenNodeId of ['', 7, null]) {
+            expect((await refusalOf(h.bridgeFor('u1').resumeRun(runId, { values: {}, screenNodeId } as any))).status, String(screenNodeId)).toBe(400);
+        }
+        expect(h.engine.getRun).not.toHaveBeenCalled();
+    });
+});
+
 describe('MCP resumeRun — (b) a caller who may not resume is refused before the engine is asked', () => {
     it('ANOTHER user\'s run: 404, even for a caller who can read the record — and the run stays parked', async () => {
         const h = makeHarness();
@@ -1089,5 +1126,79 @@ describe('[ADR-0093 D8.1] MCP resumeRun — who continues a run of an organizati
             const done = await bridge(h, [...memberOf], extra).resumeRun(runId, { values: { subject: 'x' } });
             expect(done).toMatchObject({ ok: true, action: SCHEDULE.name });
         }
+    });
+});
+
+describe('MCP resumeRun — a run that shows no screen and only needs to be continued', () => {
+    /** u1's run, restored after the flow it called had ended: no screen, and values are not used. */
+    async function ready(organization?: string) {
+        // Nobody here holds the operator's read grant on runs.
+        const h = makeHarness({ security: { explain: async () => ({ allowed: false }) } });
+        const runId = await startPaused(h);
+        h.engine.runs.get(runId)!.screens = null;
+        const isSuspendedRunReadyToContinue = vi.fn(async (id: string) => h.engine.runs.get(id)?.status === 'paused');
+        Object.assign(h.engine, { isSuspendedRunReadyToContinue });
+        if (organization) Object.assign(h.engine, { suspendedRunOrganization: async () => ({ organizationId: organization }) });
+        h.engine.resume.mockImplementation(async (id: string, signal: any) => {
+            h.engine.runs.get(id)!.status = 'completed';
+            const variables = Object.keys(signal?.variables ?? {});
+            return { success: true, status: 'completed', durationMs: 1, ...(variables.length ? { unusedAnswer: { variables } } : {}) };
+        });
+        return { h, runId, isSuspendedRunReadyToContinue };
+    }
+
+    it('goes on with nothing sent', async () => {
+        const { h, runId } = await ready();
+        const done = await h.bridgeFor('u1').resumeRun(runId, {});
+        expect(done).toMatchObject({ ok: true, result: { status: 'completed' } });
+        expect(done.result).not.toHaveProperty('unusedAnswer');
+    });
+
+    it('sent values, goes on and hands the agent the names that were not used', async () => {
+        const { h, runId } = await ready();
+        const done = await h.bridgeFor('u1').resumeRun(runId, { values: { subject: 'changed' } });
+        expect(done).toMatchObject({ ok: true, result: { status: 'completed', unusedAnswer: { variables: ['subject'] } } });
+    });
+
+    // The access checks of the REST door for the same caller, before the run is said to be ready or not.
+    for (const [who, organization, caller] of [
+        ['another person', undefined, { userId: 'u2', systemPermissions: [] }],
+        ['a caller with no user', undefined, { systemPermissions: [] }],
+        ['its starter, no longer a member of its organization', 'org_a', { userId: 'u1', systemPermissions: [], accessible_org_ids: ['org_b'] }],
+    ] as const) {
+        it(`${who} is refused on both doors, and the run stays parked`, async () => {
+            const { h, runId, isSuspendedRunReadyToContinue } = await ready(organization);
+            const executionContext = { ...caller };
+            const mcp = await refusalOf(h.bridgeAs(executionContext).resumeRun(runId, {}));
+            expect(mcp).toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
+            expect(isSuspendedRunReadyToContinue).not.toHaveBeenCalled();
+            const rest = await h.dispatcher.handleAutomation(
+                `schedule_followup/runs/${runId}/resume`, 'POST', {}, { request: {}, environmentId: 'platform', executionContext } as any,
+            );
+            expect([401, 403, 404]).toContain(rest.response?.status);
+            expect(h.engine.resume).not.toHaveBeenCalled();
+            expect(h.engine.runs.get(runId)?.status).toBe('paused');
+        });
+    }
+
+    it('its starter, who can no longer read the record it is about, is refused, and the run stays parked', async () => {
+        const { h, runId } = await ready();
+        h.leads[0]!.owner = 'u2';
+        expect(await refusalOf(h.bridgeFor('u1').resumeRun(runId, {}))).toMatchObject({ code: 'RECORD_NOT_FOUND', status: 404 });
+        expect(h.engine.resume).not.toHaveBeenCalled();
+    });
+
+    it('a store that cannot say whether the run is ready refuses as unavailable, and the run stays parked', async () => {
+        const { h, runId, isSuspendedRunReadyToContinue } = await ready();
+        isSuspendedRunReadyToContinue.mockRejectedValue(Object.assign(new Error('The store cannot be read'), { code: 'STORE_UNAVAILABLE', status: 503 }));
+        expect(await refusalOf(h.bridgeFor('u1').resumeRun(runId, {}))).toMatchObject({ code: 'STORE_UNAVAILABLE', status: 503 });
+        expect(h.engine.resume).not.toHaveBeenCalled();
+    });
+
+    it('a run that waits for something else is still refused 409', async () => {
+        const { h, runId, isSuspendedRunReadyToContinue } = await ready();
+        isSuspendedRunReadyToContinue.mockResolvedValue(false);
+        expect(await refusalOf(h.bridgeFor('u1').resumeRun(runId, {}))).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+        expect(h.engine.resume).not.toHaveBeenCalled();
     });
 });

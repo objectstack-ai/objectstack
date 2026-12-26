@@ -131,7 +131,7 @@ JSON on the parent row, no separate table/FK:
 
 | Type | When to Use | Config |
 |:-|:-|:-|
-| `formula` | Computed on read: neither aggregatable nor a dataset or cube dimension (group key); both need a stored field of its return type with the same `expression` (objectstack-ui → Dashboards → Dataset-Bound Widgets) that reads only its own row (relationships.md → Computed column) | `expression` (CEL, `record.` prefixes), `returnType` (`'number' \| 'text' \| 'boolean' \| 'date' \| 'currency' \| 'percent'`); `'currency'` carries its own `currencyConfig`; `'percent'` is declared, never inferred: a fraction (`0.25` shows `25%`) unless its `max` is above 1; `scale` is its displayed decimal places |
+| `formula` | Computed on read: neither aggregatable nor a dataset or cube dimension (group key); both need a stored field of its return type with the same `expression` (objectstack-ui → Dashboards → Dataset-Bound Widgets) that reads only its own row (relationships.md → Computed column) | `expression` (CEL, `record.` prefixes), `returnType` (`'number' \| 'text' \| 'boolean' \| 'date' \| 'currency' \| 'percent'`); `'currency'` carries its own `currencyConfig`; `'percent'` is declared, never inferred, scaled as the `percent` type above; `scale` is its displayed decimal places |
 | `summary` | Roll-up over child records | `summaryOperations` ({ object, function, field? (none for `function: 'count'`), relationshipField?, filter? }) |
 | `autonumber` | Auto-incrementing display format (→ Autonumber) | `format` (shorthand) / `autonumberFormat` (canonical) |
 
@@ -236,6 +236,16 @@ a quantity beside a blank code (`ERR_UNIT_CODE_REQUIRED`). `unitDimension`
 dimension. The quantity stays a bare number. Convert free text stored earlier
 with `os migrate unit-codes`.
 
+`baseQuantity: { field, factorUsedField, factorField? }` (`'record'` only, same object):
+each write of the quantity also stores it in its base unit in `field` (a `readonly`
+`number` with a `scale` and its own `unitConfig`: `fixed` where every record has one base
+unit, which sums and rolls up) and the factor used in `factorUsedField` (`readonly`,
+`scale: 12` or none): 1.5 boxes of 200 store 300 pieces. The factor is the app's
+`factorField` value, else 1 for the base unit, else the two units' ratio (one dimension; a
+package unit has none); with none the write is refused (`ERR_UNIT_FACTOR_MISSING`), never
+converted by 1. A unit change on a record that holds an app factor carries the new factor,
+or `null` for the ratio. Earlier records: `os migrate recompute-base-quantities --object <name>` (`--apply` writes).
+
 ### Lookup (One-to-Many)
 
 <!-- os:check -->
@@ -313,8 +323,9 @@ Beyond `SKILL.md` § Field Type Selection:
   another field, worked out again when a field it reads changes. `'NOW()'`, CEL
   `now()` and an expression that reads what only the server knows (`label()`,
   `current_user.can()`, working days) stay empty until the save. The form does
-  not refill a field the person typed in or cleared; a field saved empty still
-  takes the default.
+  not refill a field the person typed in or cleared.
+- A record number nobody types (`REQ-0042`) is `autonumber`, never unique
+  text: a person who sees only some rows cannot know which numbers are taken.
 
 ## Changing a field that has data
 

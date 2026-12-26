@@ -17,7 +17,7 @@
  * SchemaRenderer context.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Card,
@@ -26,10 +26,10 @@ import {
   CardTitle,
   cn,
 } from '@object-ui/components';
-import { LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
+import { computeRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import type { GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { createSafeTranslation, pickLocalized, useLocalization } from '@object-ui/i18n';
-import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
+import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useInlineEdit, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './masterDetailTx';
 import { masterDetailBaseRecords } from './masterDetailVersions';
@@ -38,15 +38,21 @@ import { LinesLoadFailed } from './linesRead';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { SaveConfirming } from './SaveConfirming';
 import { useRepeatableSave } from './useRepeatableSave';
-import { lineFieldAccess } from './fieldWriteGate';
+import { fieldWriteGate, lineFieldAccess } from './fieldWriteGate';
+import { settleRows } from './computedRowCells';
+import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
+import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
+import { schemaDefaultValues } from './schemaDefaults';
+import { underLineHeader } from './lineHeader';
 import {
   mergeFilterNodes,
   filterRefusalSubject,
   toFilterNodeSafely,
   convertSortToQueryParams,
+  relatedCreateVisible,
   resolveAffordance,
   readWithheldFieldNames,
   refersToWithheldField,
@@ -122,6 +128,10 @@ function panelError(e: unknown, op: 'load' | 'save'): PanelError {
   return op === 'save' ? { message, failedSave: e } : { message };
 }
 
+/** The banner of a load that failed, not of a save. */
+const isFailedLoad = (error: PanelError | null): boolean =>
+  !!error && ('op' in error ? error.op === 'load' : 'message' in error && !('failedSave' in error));
+
 export interface LineItemsPanelSchema {
   type?: 'record:line_items';
   childObject: string;
@@ -141,6 +151,11 @@ export interface LineItemsPanelSchema {
    */
   title?: I18nLabel;
   readonly?: boolean;
+  /**
+   * Draw nothing, the title included, once the lines were read and there is
+   * none (objectstack#45681). Read only beside `readonly: true`.
+   */
+  hideEmpty?: boolean;
   minRows?: number;
   maxRows?: number;
   /**
@@ -368,6 +383,8 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     sortKey: string;
   } | null>(null);
   const heldReloadRef = useRef(false);
+  // The query the last run sent, whose answer the panel shows once it settled.
+  const sentQueryRef = useRef<Record<string, unknown> | null>(null);
   const [heldReplay, setHeldReplay] = useState(0);
   // objectui#11958 — on a page that declares `print`, the row cap is not
   // allowed to cut lines off in silence: a printed document that carries part
@@ -501,6 +518,12 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         .filter((n): n is string => typeof n === 'string'),
     }),
     [withheld, scopeFilter, schema.columns],
+  );
+  // objectstack#45681 — of those, whether the FILTER lost one. A withheld
+  // column never goes on the wire, so without this the lines were read as asked.
+  const filterLostAField = useMemo(
+    () => withheldNamesLeftOut(withheld, { filter: scopeFilter }).length > 0,
+    [withheld, scopeFilter],
   );
   const orderBy = useMemo(
     () => convertSortToQueryParams(schema.sort),
@@ -671,14 +694,16 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       const prunedListFilter = withheld.size > 0
         ? omitFilterFieldsNamed(listFilterNode, withheld, new Set<string>())
         : listFilterNode;
-      const res = await dataSource.find(schema.childObject, {
+      const query = {
         $filter:
           prunedListFilter === undefined
             ? parentScope
             : mergeFilterNodes(parentScope, prunedListFilter),
         ...(orderBy ? { $orderby: orderBy } : {}),
         ...(printing ? { $top: top + 1, $count: true } : { $top: top }),
-      });
+      };
+      sentQueryRef.current = query;
+      const res = await dataSource.find(schema.childObject, query);
       // objectui#10712 — a run a newer one has superseded (another `parentId`,
       // say, while this read was in flight) commits nothing: not the rows, not
       // their owner, not the banner, and not the end of the loading state the
@@ -782,6 +807,26 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   useEffect(() => {
     void load('inputs');
   }, [load, heldReplay, invalidationNonce]);
+
+  // objectstack#45359 — the record page asks this after a write nobody names
+  // (the assistant's). The lines are the panel's own question (the page's one
+  // request holds no line grid), so it sends its query again; the page tells it
+  // to load on the bus when a line differs. Lines being edited are left alone:
+  // the page asks nothing while an edit is open. Lines that failed to load are
+  // asked for too: any answer is news to them (objectstack#45464).
+  useRelatedReader({
+    windows: () => [],
+    readAgain: async () => {
+      const query = sentQueryRef.current;
+      const failed = linesRead ? isFailedLoad(error) : failedRead?.parentId === parentId;
+      if (!dataSource || !query || !(linesRead || failed) || dirty || loading || refreshing) return [];
+      const res = await dataSource.find(schema.childObject, query);
+      if (failed) return [schema.childObject];
+      const read = (res?.data ?? []) as Record<string, any>[];
+      const rowsRead = rowCap ? read.slice(0, rowCap.shown) : read;
+      return sameRelatedRows({ rows: original, total: rowCap?.total }, { rows: rowsRead, total: res?.total }) ? [] : [schema.childObject];
+    },
+  });
 
   const onChange = useCallback((next: Record<string, any>[]) => {
     if (lineSetRef.current !== lineSet) return;
@@ -929,10 +974,6 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // same two rows; until it arrives it reads the default bucket. With no
   // permission provider mounted the grant and the operation set read open, as
   // before.
-  const lineAddGranted = useMemo(
-    () => resolveAffordance('relatedNew', { objectSchema: childSchema as SchemaLike | null, objectName: schema.childObject, perms }).allowed,
-    [childSchema, schema.childObject, perms],
-  );
   const lineRemoveGranted = useMemo(
     () => resolveAffordance('relatedRowDelete', { objectSchema: childSchema as SchemaLike | null, objectName: schema.childObject, perms }).allowed,
     [childSchema, schema.childObject, perms],
@@ -941,7 +982,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // [ADR-0144 D2 as amended] The line columns whose amount follows the parent's
   // currency through this panel's relationship, in the code of the record
   // page's own record, when that record is the parent these lines hang under.
-  const { currency: tenantCurrency } = useLocalization();
+  const { currency: tenantCurrency, organizationTimezone: homeTimeZone } = useLocalization();
   const parentRow = record?.recordId != null && String(record.recordId) === String(parentId)
     ? (record.data as Record<string, unknown> | undefined)
     : undefined;
@@ -978,6 +1019,17 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     () => parentHandLockHolds(parentSchema, parentLockRow, { scope: predicateScope, parentObjectName: parentObject }),
     [parentSchema, parentLockRow, predicateScope, parentObject],
   );
+  // objectstack#45599 — a new line's `create.visibleWhen` reads the parent, by
+  // New's own function, when the page's record is that parent. A panel whose
+  // parent the page does not hold is not judged.
+  const lineAddGranted = useMemo(() => {
+    const verdict = resolveAffordance('relatedNew', { objectSchema: childSchema as SchemaLike | null, objectName: schema.childObject, perms });
+    return verdict.allowed && (!recordIsParent || relatedCreateVisible(verdict.predicates, {
+      record: parentLockRow,
+      fields: parentSchema?.fields,
+      scope: predicateScope,
+    }));
+  }, [childSchema, schema.childObject, perms, recordIsParent, parentLockRow, parentSchema, predicateScope]);
   const lineLookupAutofill = useMemo(
     () => lookupAutofillByField(childSchema?.fields as Record<string, unknown> | undefined),
     [childSchema],
@@ -987,6 +1039,25 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   const lineColumnHelp = useMemo(
     () => columnHelpByField(childSchema?.fields as Record<string, unknown> | undefined),
     [childSchema],
+  );
+
+  // objectstack#45389 — a new line starts on the child's static defaults, as in
+  // the entry form and the record page's body table: a default of a field this
+  // panel draws no column for is a value of the line, so a picker reads it.
+  const newRowValues = useMemo(
+    () => (childSchema ? schemaDefaultValues(childSchema, { currentUserId: perms.userId, homeCurrency: tenantCurrency, homeTimeZone }) : undefined),
+    [childSchema, perms.userId, tenantCurrency, homeTimeZone],
+  );
+
+  // The header the line pickers' filters read (objectstack#45389): the page's
+  // record as the user has it in an open edit. A panel under another record
+  // holds no header, and a saved line's path then reads the stored one.
+  const headerDraft = useInlineEdit()?.draft;
+  const pickerHeader = useMemo(
+    () => (recordIsParent && record?.data
+      ? { field: schema.relationshipField, record: { ...record.data, ...headerDraft } }
+      : undefined),
+    [recordIsParent, record?.data, headerDraft, schema.relationshipField],
   );
 
   const gridField = useMemo(
@@ -1015,7 +1086,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // Under the parent's hand lock (objectstack#38521) each hydrated
         // column whose child field owns no hand lock is locked; an authored column no child schema has answered for carries
         // no mark yet and is locked too (the hand lock fails closed).
-        columns: parentHandLocked ? lockColumnsByParentHandLock(columns) : columns,
+        columns: underLineHeader(parentHandLocked ? lockColumnsByParentHandLock(columns) : columns, pickerHeader),
         // The grid's `totalField` is the CHILD column summed (this block's
         // `amountField`), shown whenever one is named, exactly as
         // `MasterDetailForm` maps it. This block's own `totalField` is only
@@ -1037,7 +1108,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       } satisfies Partial<GridFieldMetadata>) as GridFieldMetadata;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `booleanLabel` keyed on its WORDS, see above
-    [schema, visibleColumns, childSchema, perms, lineAddGranted, lineRemoveGranted, parentHandLocked, booleanTrueWord, booleanFalseWord],
+    [schema, visibleColumns, childSchema, perms, lineAddGranted, lineRemoveGranted, parentHandLocked, pickerHeader, booleanTrueWord, booleanFalseWord],
   );
 
   // objectstack#45096 — the summed column, worked out when `columns` leaves it out.
@@ -1054,12 +1125,46 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     [perms, schema.childObject, childSchema],
   );
 
+  // A new line shows its computed defaults, and each follows the cells it
+  // reads, by the rules of the record form's lines. No edit of the user's, so
+  // the panel does not turn dirty for it.
+  const defaultsFacts = useCreateDefaultsFacts();
+  useLayoutEffect(() => {
+    if (saving || !linesRead) return;
+    const columns = [...(gridField.columns ?? []), ...offGridColumns];
+    const settled = settleRows(rows, {
+      childSchema,
+      relationshipField: schema.relationshipField,
+      facts: defaultsFacts,
+      columns,
+      canCreate: fieldWriteGate(perms, schema.childObject, 'create'),
+      recompute: (row) => computeRow(columns, row, tenantCurrency, lineColumnCurrencies, fieldAccess),
+    });
+    if (settled !== rows) setRows((prev) => (prev === rows ? settled : prev));
+  }, [rows, saving, linesRead, childSchema, schema.relationshipField, schema.childObject, defaultsFacts, gridField, offGridColumns, perms, tenantCurrency, lineColumnCurrencies, fieldAccess]);
+
   // The config hint names the property to set as code, and the property name
   // is never translated: the pack sentence carries a `{{property}}` hole, and
   // the hint renders the text on either side of it around the `<code>`.
   const [noChildObjectBefore, noChildObjectAfter] = t('form.lineItems.noChildObject', {
     property: '{{property}}',
   }).split('{{property}}');
+
+  // objectstack#45681 — an empty table is left out only on an answer: this
+  // record's lines were read and there is none. A refused filter, a withheld
+  // relationship, a missing parent, a load in flight and a failed read each
+  // keep the block, with their own words, so none of them reads as "no lines".
+  // So does a read whose filter lost a withheld field: it is no answer to the
+  // filter as written, and its notice is drawn in the block.
+  if (
+    schema.hideEmpty === true && schema.readonly === true
+    && linesRead && rows.length === 0
+    && !loading && !error && !filterRefusal && !relationshipFieldWithheld
+    && !filterLostAField
+    && schema.childObject && parentId && !heldForAnotherParent
+  ) {
+    return null;
+  }
 
   return (
     <UploadGateProvider gate={uploadGate}>
@@ -1068,12 +1173,12 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         <CardTitle className="text-sm font-medium">{pickLocalized(schema.title, language) || t('form.lineItems.title')}</CardTitle>
         {/* Why Save is off: beside the button, on its own line on a phone. */}
         {!schema.readonly && uploadGate.uploading && (
-          <div className="order-last basis-full sm:order-none sm:ml-auto sm:basis-auto">
+          <div className="order-last basis-full sm:order-none sm:ms-auto sm:basis-auto">
             <UploadInFlightNotice gate={uploadGate} />
           </div>
         )}
         {!schema.readonly && (
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="relative flex flex-wrap items-center justify-end gap-2">
             <SaveConfirming step={saveStep} />
             {saveStep?.is === 'stored' ? (
               // The lines as stored. ⛔ Never saves what is on screen: lines the
@@ -1206,6 +1311,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               columnHelp={lineColumnHelp}
               offGridColumns={offGridColumns}
               fieldAccess={fieldAccess}
+              newRowValues={newRowValues}
               readonly={schema.readonly}
               // No input while the save is in flight (objectui#10631): `save`
               // reloads the rows once the batch lands, so a line edited in the

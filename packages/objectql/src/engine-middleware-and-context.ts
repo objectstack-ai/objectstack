@@ -42,6 +42,7 @@ import { trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { READABLE_IDS_WRITE_IN_FLIGHT } from './engine-readable-ids-permission-formula.js';
 import { isDetachedUnitHandle, trioCommitQueueOf } from './unit-detach.js';
 import { bridgeAuthzInvalidation } from './authz-invalidation-bridge.js';
+import { droppingOwningCompanyReads } from './owning-company-stamp.js';
 import { settlingStoredWrite } from './stored-write-refusal.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { ORGANIZATION_OBJECT, SystemWriteOrganizationRequiredError, carriesOrganization, resolveSystemWriteOrganization, resolveTenantFieldName, type SystemWriteOrganizationDecision } from './tenancy/system-write-organization.js';
@@ -113,7 +114,11 @@ export class MiddlewareAndContextFacet {
   /** The body of `ObjectQL#registerMiddleware`; the method's docblock there is its contract. */
   static registerMiddleware(this: Pick<MiddlewareAndContextHost, 'logger' | 'middlewares'>, fn: EngineMiddleware, options?: EngineMiddlewareOptions): void {
     const withholdSearchFields = options?.withholdSearchFields;
-    this.middlewares.push({ fn, object: options?.object, ...(withholdSearchFields ? { withholdSearchFields } : {}) });
+    this.middlewares.push({
+      fn, object: options?.object,
+      ...(withholdSearchFields ? { withholdSearchFields } : {}),
+      ...(options?.judgesDelete === true ? { judgesDelete: true as const } : {}),
+    });
     this.logger.debug('Registered middleware', { object: options?.object, total: this.middlewares.length });
   }
 
@@ -192,7 +197,12 @@ export class MiddlewareAndContextFacet {
     };
     const run = () => withoutZoneWait(ctx, () => publishTrioHandleFor(this.txStore, ctx.context?.transaction, settled));
     // A stored write a hook refused completes first, and throws here.
-    await settlingStoredWrite(ctx, run, this.logger);
+    // [ADR-0117] A write ends what a transaction has read of the object for the
+    // owning company. A restore writes the rows of other objects too, and a name
+    // the registry does not know gets no entry of its own.
+    await (isWriteEpochOperation(ctx.operation)
+      ? droppingOwningCompanyReads(ctx.operation !== 'restore' && this.facade.registry.getObject(ctx.object) ? ctx.object : undefined, () => settlingStoredWrite(ctx, run, this.logger))
+      : settlingStoredWrite(ctx, run, this.logger));
     return ctx.result;
   }
 

@@ -15,7 +15,6 @@
     "system/AudienceConfig",
     "system/AuthConfig",
     "system/AuthPluginConfig",
-    "system/AuthProviderConfig",
     "system/AwarenessEvent",
     "system/AwarenessSession",
     "system/AwarenessUpdate",

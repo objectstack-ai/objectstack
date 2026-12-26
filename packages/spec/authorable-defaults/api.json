@@ -23,7 +23,7 @@
     "api/BatchConfig:enabled = true",
     "api/BatchConfig:maxRecordsPerBatch = 200",
     "api/BatchEndpointsConfig:enableBatchEndpoint = true",
-    "api/BatchEndpointsConfig:maxBatchSize = 200",
+    "api/BatchEndpointsConfig:maxBatchSize = 501",
     "api/BatchLoadingStrategy:associationLoading = \"batch\"",
     "api/BatchOptions:atomic = false",
     "api/BatchOptions:continueOnError = false",

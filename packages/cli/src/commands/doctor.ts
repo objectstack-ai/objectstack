@@ -2589,7 +2589,7 @@ export default class Doctor extends Command {
         // view, flow, app and dashboard in its package bodies and none at its
         // top level, so every check below skipped such an app and doctor
         // printed a clean bill of health. Envelope keys (`manifest`) are
-        // untouched, and a stack with no `packages[]` comes back by identity.
+        // untouched, and a stack with no `packages[]` has nothing to fold.
         const config: any = authoringRuleUnionStack(normalizeStackInput(rawConfig as Record<string, unknown>));
 
         // Protocol drift: installed platform outside the range the app declares.

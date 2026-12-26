@@ -69,6 +69,7 @@ import {
   optionLabelsOf,
   pageWithOptionValueLabels,
   VALUE_LABEL_SUFFIX,
+  withNotAnOption,
   withOptionValueLabels,
 } from './option-value-labels.js';
 import { SystemFieldName } from '@objectstack/spec/system';
@@ -877,6 +878,8 @@ export interface McpActionBridge {
   /**
    * [#15705] Continue a run that `runAction` answered with `status: 'paused'`
    * and a `screen`, submitting that screen's field values as `values`.
+   * `screenNodeId` names the screen they answer (`screen.nodeId`): the host
+   * refuses them, and moves nothing, when the run is on another one.
    *
    * The host admits the call only where `runAction` would admit starting the
    * same flow on the same record for this caller. That means the run was
@@ -897,7 +900,7 @@ export interface McpActionBridge {
    */
   resumeRun?(
     runId: string,
-    input: { values?: Record<string, unknown> } & AIActionConfirmation,
+    input: { values?: Record<string, unknown>; screenNodeId?: string } & AIActionConfirmation,
     door?: McpActionCallDoor,
     facts?: McpActionCallDoorFacts,
   ): Promise<unknown>;
@@ -2538,13 +2541,14 @@ const DELETE_RECORDS_TOOL = 'delete_records';
 /**
  * [#30891] The most records one `delete_records` call deletes.
  *
- * 200 is the bound the platform's other many-row delete door already applies
- * per request: REST `POST /data/:object/deleteMany` refuses more ids than
- * `RestServerConfig.batch.maxBatchSize`, whose default is 200. Like that
- * route, this tool deletes ONE ROW AT A TIME (each row its own engine delete,
- * so each row meets its own delete rules and cascade), so the cap also bounds
- * the length of one call. A selection that matches more answers how many
- * remain, and the next call continues.
+ * This door's own bound. The platform's other many-row delete door, REST
+ * `POST /data/:object/deleteMany`, is bounded by
+ * `RestServerConfig.batch.maxBatchSize`, whose default is higher (501, sized
+ * for a record saved with its lines). Like that route, this tool deletes ONE
+ * ROW AT A TIME (each row its own engine delete, so each row meets its own
+ * delete rules and cascade), so the cap also bounds the length of one call. A
+ * selection that matches more answers how many remain, and the next call
+ * continues.
  */
 export const DELETE_RECORDS_MAX_PER_CALL = 200;
 
@@ -4877,7 +4881,7 @@ export function registerObjectTools(
           // [#35138] …and the source of the page, composed from the read
           // that ran: object, filter, order, cut, expanded lookups, the
           // one-per-group reading, and the door's counted total.
-          const answer = withObjectQuerySource(withheld, await objectQuerySourceOf(bridge, {
+          const sourced = withObjectQuerySource(withheld, await objectQuerySourceOf(bridge, {
             object: objectName,
             where,
             orderBy,
@@ -4886,6 +4890,8 @@ export function registerObjectTools(
             ...(latestPer !== undefined ? { latestPer: { by: latestPer.by, orderBy: latestPer.orderBy } } : {}),
             records: countedTotalOf(result),
           }, labelDef));
+          // [#45413] …and the filter's values that are none of their field's options.
+          const answer = await withNotAnOption(sourced, [where], labelDef, () => sentenceLocalesOf(bridge));
           if (!diagnosed?.narrowed || !diagnosed.statement) return textResult(answer);
           return textResult(withDelegationNotice(answer, diagnosed.statement));
         } catch (err) {
@@ -5039,6 +5045,11 @@ export function registerObjectTools(
               aggregations,
               ...read,
             }, labelDef);
+            // [#45413] The answer with the values of its filters that are none
+            // of their field's options noted beside it.
+            const noted = (answer: unknown) => withNotAnOption(
+              answer, [where, ...aggregations.map((a) => a.filter)], labelDef, () => sentenceLocalesOf(bridge),
+            );
             // [#35138] Each lookup key's record named beside it, read as the
             // caller, for the groups served only: one rule for both paths,
             // applied after the cap or the cut.
@@ -5088,12 +5099,12 @@ export function registerObjectTools(
               // they cover are not stated; the cut is, beside the caller's
               // own order (an order the tool supplied is not the caller's).
               const source = await sourceOf({ orderBy, limit: cap });
-              return textResult(withObjectQuerySource({
+              return textResult(await noted(withObjectQuerySource({
                 rows: await labelServed(cut ? groups.slice(0, cap) : groups, fields),
                 totalGroups: answer.totalGroups,
                 ...(cut ? { truncated: true } : {}),
                 ...(Object.keys(currencies).length > 0 ? { currencies } : {}),
-              }, source));
+              }, source)));
             }
             const rows = (await aggregateFn(objectName, {
               where,
@@ -5111,12 +5122,12 @@ export function registerObjectTools(
             // Every group came back, so a bare count summed over them is the
             // records the figures cover, the groups past the cap included.
             const source = await sourceOf({ records: aggregateRecordsOf(rows, aggregations) });
-            return textResult(withObjectQuerySource({
+            return textResult(await noted(withObjectQuerySource({
               rows: await labelServed(servedGroups, fields),
               totalGroups: rows.length,
               ...(truncated ? { truncated: true } : {}),
               ...(Object.keys(currencies).length > 0 ? { currencies } : {}),
-            }, source));
+            }, source)));
           } catch (err) {
             // [#35138] …with what the call named that the caller's schema does not show.
             return recordReadErrorResult(
@@ -5522,10 +5533,21 @@ export function registerObjectTools(
                 objectName,
                 deleteRecordsRefusalMessage(objectName, resolved),
               );
+              // [#45413] A label in `where` selects other records than the
+              // person means, so the preview says so. The confirmed call reads
+              // no definition and carries no note.
+              const preview = where === undefined
+                ? deleteRecordsPreview(objectName, resolved)
+                : await withNotAnOption(
+                  deleteRecordsPreview(objectName, resolved),
+                  [where],
+                  (await localizedDefinitionOf(bridge, objectName, undefined)) ?? (await servedDefinitionOf(bridge, objectName)),
+                  () => sentenceLocalesOf(bridge),
+                );
               return {
                 content: [{
                   type: 'text' as const,
-                  text: jsonText({ error: refusal, preview: stated(deleteRecordsPreview(objectName, resolved)) }),
+                  text: jsonText({ error: refusal, preview: stated(preview as Record<string, unknown>) }),
                 }],
                 isError: true as const,
               };
@@ -5818,7 +5840,7 @@ export function registerActionTools(
       {
         description:
           'Continue a flow run that run_action (or an earlier resume_run) answered with result.status ' +
-          '"paused" and a screen: submit the screen\'s field values, keyed by each screen.fields[].name. The result ' +
+          '"paused" and a screen: submit the screen\'s field values, keyed by each screen.fields[].name, and its screenNodeId. The result ' +
           'has run_action\'s shape: the run completes, or pauses on its next screen. Only the user whose call ' +
           'started the run can resume it, gated as run_action is: for an action declared ' +
           'ai.requiresConfirmation: true the person is asked (you are answered status "pending_confirmation") and ' +
@@ -5843,6 +5865,9 @@ export function registerActionTools(
               data: 'values',
               fields: 'values',
               answers: 'values',
+              screen: 'screenNodeId',
+              screenId: 'screenNodeId',
+              nodeId: 'screenNodeId',
             },
           },
           {
@@ -5856,6 +5881,15 @@ export function registerActionTools(
                 'The screen\'s field values, keyed by field name (the names in screen.fields). Omit only when '
                 + 'every field on the screen is optional.',
               ),
+            screenNodeId: z
+              .string()
+              .min(1)
+              .optional()
+              .describe(
+                'The screen.nodeId of the screen the values answer. Always send it: once the run is on another '
+                + 'screen the call is refused and nothing is submitted. Without it the values go to whichever '
+                + 'screen the run is on.',
+              ),
             // [#34209] No confirmation member, as on `run_action`: a call
             // carrying it is refused with the same prescription.
           },
@@ -5865,14 +5899,14 @@ export function registerActionTools(
         annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       },
       async (args, extra) => {
-        const { runId, values } = args;
+        const { runId, values, screenNodeId } = args;
         if (!runId || typeof runId !== 'string') {
           return errorResult('runId is required');
         }
         try {
-          // [#34209] `values` only: the retired confirmation member is refused
+          // [#34209] `values` and the screen they answer: the retired confirmation member is refused
           // at the closed input, as on `run_action`.
-          const request = { values };
+          const request = { values, ...(screenNodeId !== undefined ? { screenNodeId } : {}) };
           // [#33712] As `run_action`: asked in place where the client can be.
           // [#34325] And the same door facts for a no-service refusal.
           const { door, facts } = actionCallDoorFor(server, extra);

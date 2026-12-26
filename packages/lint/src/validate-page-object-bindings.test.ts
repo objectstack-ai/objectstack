@@ -227,6 +227,7 @@ describe('which keys name an object', () => {
   it.each<[string, AnyRec, string[]]>([
     ['dataSource.object before the object prop', { ...grid('ops_ticket'), dataSource: { object: 'ghost' } }, ['.dataSource.object']],
     ['a grid\'s data.object before both', { ...grid('ops_ticket', { data: { provider: 'object', object: 'ghost' } }), dataSource: { object: 'ops_ticket' } }, ['.properties.data.object']],
+    ['a grid\'s data.object beside static rows it does not read', grid('ops_ticket', { data: { provider: 'object', object: 'ghost' }, staticData: [{ id: '1' }] }), ['.properties.data.object']],
     ['a list-view\'s data.object', { type: 'list-view', properties: { data: { provider: 'object', object: 'ghost' } } }, ['.properties.data.object']],
     ['an element\'s dataSource', { type: 'element:number', dataSource: { object: 'ghost' }, properties: { aggregate: 'count' } }, ['.dataSource.object']],
     ['a related list\'s Add picker', { type: 'record:related_list', properties: { objectName: 'ops_ticket', add: { picker: { object: 'ghost' } } } }, ['.properties.add.picker.object']],

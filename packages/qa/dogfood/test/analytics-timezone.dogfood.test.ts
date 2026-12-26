@@ -91,14 +91,17 @@ describe('dogfood: org timezone drives analytics date bucketing (#1982/#2018)', 
 
   // Set the org-wide timezone via the real settings route (NO explicit per-query
   // tz), then bucket — exercising settings → REST exec-context → analytics.
-  async function bucketsForOrgTz(tz: string): Promise<Record<string, number>> {
+  async function setOrgTz(tz: string): Promise<void> {
     const put = await stack.raw('/api/settings/localization', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ timezone: tz }),
     });
     expect(put.status).toBe(200);
+  }
 
+  async function bucketsForOrgTz(tz: string): Promise<Record<string, number>> {
+    await setOrgTz(tz);
     const res = await stack.apiAs(token, 'POST', '/analytics/dataset/query', {
       dataset: leadByDay,
       selection: { dimensions: ['created'], measures: ['cnt'] },
@@ -126,5 +129,31 @@ describe('dogfood: org timezone drives analytics date bucketing (#1982/#2018)', 
     // 2024-03-01 now lies between the boundary leads and the seed's own, so it
     // comes back as an empty bucket (#26893): present, and no lead counted.
     expect(la['2024-03-01']).toBe(0);
+  });
+
+  // [#45463] A page chart over an object asks this door. One of the three records
+  // was created on December 1 at 06:00 in Shanghai, which is November 30 in UTC.
+  it('POST /data/:object/query cuts its date groups on the days its filter names', async () => {
+    const ql = await stack.kernel.getServiceAsync<any>('objectql');
+    for (const created_at of ['2023-11-30T22:00:00.000Z', '2023-12-10T04:00:00.000Z', '2023-12-20T04:00:00.000Z']) {
+      await ql.insert(
+        'crm_lead',
+        { name: `month-end ${created_at}`, status: 'new', created_at },
+        { context: { isSystem: true, preserveAudit: true } },
+      );
+    }
+    const december = async (tz: string) => {
+      await setOrgTz(tz);
+      const res = await stack.apiAs(token, 'POST', '/data/crm_lead/query', {
+        where: { created_at: { $gte: '2023-12-01', $lte: '2023-12-31' } },
+        groupBy: [{ field: 'created_at', dateGranularity: 'month' }],
+        aggregations: [{ function: 'count', alias: 'cnt' }],
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as any;
+      return (body.data ?? body).records;
+    };
+    expect(await december('UTC')).toEqual([{ created_at: '2023-12', cnt: 2 }]);
+    expect(await december('Asia/Shanghai')).toEqual([{ created_at: '2023-12', cnt: 3 }]);
   });
 });

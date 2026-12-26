@@ -28,15 +28,13 @@
  * window's URL is kept at the router's, as `BrowserRouter` keeps it, because
  * that guard reads the window's URL to skip a link to the page already shown.
  *
- * objectstack#36905 — a permission set opens full-screen at its metadata
- * address (`StudioPermissionSetPage` in the area), and the overview on its own
- * route (`/studio/<package>/owd`); epic decision 12 keeps every departure
- * above guarded there.
+ * A permission set opens on its Access page (`/studio/<package>/access-sets`),
+ * and the overview on its own route (`/studio/<package>/owd`); epic decision 12
+ * keeps every departure above guarded there.
  *
- * Rendered through the real StudioDesignSurface + StudioMetadataArea +
- * StudioPermissionSetPage + PermissionMatrixEditPage stack (mocking only data
- * I/O, the area's other pages and heavy siblings), so the dirty report crosses
- * every real seam.
+ * Rendered through the real StudioDesignSurface, its Access section and the
+ * overview (mocking only data I/O, the area's pages and heavy siblings), so
+ * the dirty report crosses every real seam.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -46,7 +44,7 @@ import '@objectstack/lint';
 // record preview's `lazy()` detail entry: its first load is paid at collection too.
 import '@object-ui/plugin-detail';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 // First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
 import '@objectstack/formula/formula-return';
@@ -208,7 +206,7 @@ function SearchProbe() {
   return <output data-testid="router-search">{useLocation().search}</output>;
 }
 
-const SET_ADDRESS = '/studio/app.a/metadata/permission/set_a?package=app.a';
+const SET_ADDRESS = '/studio/app.a/access-sets?set=set_a';
 
 async function renderSurfaceAt(url: string) {
   window.history.replaceState(null, '', url);
@@ -226,12 +224,13 @@ async function renderSurfaceAt(url: string) {
   );
 }
 
-/** objectstack#36905 — the set's full-screen page at its metadata address. */
+/** The set's page in the Access group. */
 async function renderSurfaceOnSet() {
   await renderSurfaceAt(SET_ADDRESS);
-  // Wait for its matrix row so the whole editor (not just the header) has
+  // Wait for its object row so the whole page (not just the header) has
   // loaded before a test flips a cell.
-  await screen.findByText('a_account', undefined, { timeout: 8000 });
+  await screen.findByTestId('permission-set-object-row', undefined, { timeout: 8000 });
+  await waitFor(() => expect(screen.getByTestId('studio-access-set-body')).toHaveAttribute('aria-busy', 'false'));
 }
 
 /** objectstack#36905 — the overview's own route. */
@@ -257,12 +256,8 @@ async function leftAndGuardCleared(asked: number) {
   expect(confirmSpy).toHaveBeenCalledTimes(asked);
 }
 
-/**
- * The open set's machine name is its header title's tooltip (the Delegated
- * admin tab, kept mounted, lists every set name too), so "the matrix shows set
- * X" is asked of that header alone.
- */
-const inSetHeader = () => within(screen.getByTestId('permission-detail-header'));
+/** The set's page is on screen, on `set_a`. */
+const expectOnSet = () => expect(screen.getByTestId('studio-access-set-page')).toHaveAttribute('data-set', 'set_a');
 
 /** Edit a row of the (real) OWD overview. */
 async function dirtyTheOwdOverview() {
@@ -273,18 +268,16 @@ async function dirtyTheOwdOverview() {
   return owdPrivate;
 }
 
-/** Flip a cell in the open matrix so the editor reports dirty. */
+const readFlag = () => within(screen.getByTestId('permission-set-object-row')).getByTestId('permission-set-flag-allowRead');
+
+/** Flip a cell in the open set so the page reports dirty. */
 function dirtyTheMatrix() {
-  const row = screen.getByText('a_account').closest('tr')!;
-  // objectui#12456 — the bulk strip draws on the row under the pointer.
-  fireEvent.mouseEnter(row);
-  fireEvent.click(within(row).getByRole('button', { name: 'None' }));
+  fireEvent.click(readFlag());
 }
 
 const matrixEditSurvived = () => {
-  // Row "None" left Read unchecked — a remount would reload allowRead: true.
-  const row = screen.getByText('a_account').closest('tr')!;
-  expect(within(row).getByRole('checkbox', { name: 'a_account Read' })).not.toBeChecked();
+  // Read is left unticked: a remount would read `allowRead: true` again.
+  expect(readFlag()).not.toBeChecked();
 };
 
 describe('Studio — unsaved pillar edits guard (#2600)', () => {
@@ -296,7 +289,7 @@ describe('Studio — unsaved pillar edits guard (#2600)', () => {
     leave();
 
     expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(inSetHeader().getByTitle('set_a')).toBeInTheDocument();
+    expectOnSet();
     matrixEditSurvived();
 
     // Confirming the same departure discards and leaves; the unmounted
@@ -337,7 +330,7 @@ describe('Studio — unsaved pillar edits guard (#2600)', () => {
     confirmSpy.mockReturnValueOnce(false);
     openOwd();
     expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(inSetHeader().getByTitle('set_a')).toBeInTheDocument();
+    expectOnSet();
     matrixEditSurvived();
 
     confirmSpy.mockReturnValueOnce(true);
@@ -362,7 +355,7 @@ describe('Studio — unsaved pillar edits guard (#2600)', () => {
     confirmSpy.mockReturnValueOnce(false);
     fireEvent.click(screen.getByTestId('studio-package-back'));
     expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(inSetHeader().getByTitle('set_a')).toBeInTheDocument();
+    expectOnSet();
     matrixEditSurvived();
 
     confirmSpy.mockReturnValueOnce(true);
@@ -394,7 +387,7 @@ describe('a dirty pillar registers with the shell seam (objectui#13253)', () => 
     expect(screen.getByTestId('owd-internal-a_account').textContent).toBe(owdPrivate);
   });
 
-  it('a dirty matrix: a shell departure asks once, though the matrix and the surface both register', async () => {
+  it('a dirty matrix: a shell departure asks once, though the page and the surface could both register', async () => {
     await renderSurfaceOnSet();
     dirtyTheMatrix();
 

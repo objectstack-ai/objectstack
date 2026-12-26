@@ -44,6 +44,52 @@ export const SysJobRun = ObjectSchema.create({
   nameField: 'job_name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['job_name', 'status', 'started_at', 'duration_ms', 'attempt'],
 
+  // [#45722] "Run Again" on a run that failed: the job runs once more, as of
+  // now (`POST /api/v1/jobs/run-again`, `domains/jobs.ts` in
+  // `@objectstack/runtime`). No predicate can tell whether a run is its job's
+  // newest one, so the button also stands on an older failed run: the door then
+  // starts nothing and says which run is the newest. `degraded` is offered because a date-based flow that
+  // left failed records behind ends so.
+  actions: [
+    {
+      name: 'run_again',
+      label: 'Run Again',
+      icon: 'rotate-cw',
+      variant: 'secondary',
+      locations: ['record'],
+      type: 'api',
+      method: 'POST',
+      target: '/api/v1/jobs/run-again',
+      recordIdParam: 'run',
+      requiredPermissions: ['manage_platform_settings'],
+      visible: 'has(record.status) && (record.status == "failed" || record.status == "timeout" || record.status == "degraded")',
+      confirmText:
+        'Run {{ record.job_name }} again now? Its run of {{ record.started_at | datetime }} did not do all of its work. '
+        + 'It runs as of now, not for the day of that run. A flow that goes through records by date leaves out '
+        + 'the records it has already done. Any other job starts from the beginning, so it may repeat what it did '
+        + 'before it failed.',
+      successMessage: '{{ result.job }} has started. Its new run is in this list.',
+      onSuccess: { navigate: '/apps/setup/sys_job_run/view/recent?filter[job_name]=${result.job}', openIn: 'self' },
+      refreshAfter: true,
+    },
+  ],
+
+  // The Setup entry Job Runs opens this view, and the notice about a job that
+  // keeps failing links to it, filtered by the job (#45484): newest first, with
+  // the error in the list.
+  listViews: {
+    recent: {
+      type: 'grid',
+      name: 'recent',
+      label: 'Recent',
+      data: { provider: 'object', object: 'sys_job_run' },
+      columns: ['job_name', 'status', 'started_at', 'duration_ms', 'attempt', 'trigger', 'error'],
+      sort: [{ field: 'started_at', order: 'desc' }],
+      pagination: { pageSize: 50 },
+      emptyState: { title: 'No job runs', message: 'No background job has run yet.' },
+    },
+  },
+
   fields: {
     id: Field.text({ label: 'Run ID', required: true, readonly: true, group: 'System' }),
 

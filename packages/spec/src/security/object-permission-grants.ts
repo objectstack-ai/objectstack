@@ -43,6 +43,11 @@ import type { EffectiveObjectPermission, ObjectPermissionVerbTarget } from './pe
  *   read grants nothing. `modifyAllRecords` implies both. `manageRecycleBin`
  *   implies `allowRestoreOwnDeleted`. `allowDelete` does NOT imply either: a
  *   person who may delete may not thereby restore or purge.
+ * - **`allowDeleteOwn` is a separate cell, and it never answers
+ *   `allowDelete`** (ADR-0090 D5, note of 2026-12-24). `allowDelete` and
+ *   `modifyAllRecords` imply it, read bounds it, and the implication runs one
+ *   way: `true` here means "a record this person owns", so a reader that holds
+ *   no record must not offer or admit a delete on it.
  * - **An ABSENT entry is `false`, never an error.** An object no permission set
  *   mentions is an object with no grant; an effective map is allowed to omit it
  *   exactly as it is allowed to carry an all-`false` entry, and the two must
@@ -63,10 +68,38 @@ export function objectPermissionGrants(
     case 'allowCreate': return permission.allowCreate === true;
     case 'allowEdit': return read && (permission.allowEdit === true || modifyAll);
     case 'allowDelete': return read && (permission.allowDelete === true || modifyAll);
+    case 'allowDeleteOwn':
+      return read && (permission.allowDeleteOwn === true || permission.allowDelete === true || modifyAll);
     case 'allowTransfer': return permission.allowTransfer === true || modifyAll;
     case 'allowExport': return permission.allowExport === true && read;
     case 'manageRecycleBin': return read && (permission.manageRecycleBin === true || modifyAll);
     case 'allowRestoreOwnDeleted':
       return read && (permission.allowRestoreOwnDeleted === true || permission.manageRecycleBin === true || modifyAll);
   }
+}
+
+const OWN_DELETE_ON_WILDCARD_MESSAGE =
+  "allowDeleteOwn: true is refused on the '*' entry (ADR-0090 D5): it is granted object by object, and a "
+  + "stored '*' entry that carries it grants nothing. Name each object whose owner may delete their own records, "
+  + 'e.g. objects: { crm_task: { allowRead: true, allowDeleteOwn: true } }.';
+
+/**
+ * [ADR-0090 D5, note of 2026-12-24] `allowDeleteOwn: true` on the `'*'` entry
+ * is refused. The bit is granted object by object, because what it deletes
+ * takes the record's own detail lines with it: an object an app adds later
+ * must not take the grant from a wildcard nobody read again. The runtime half
+ * is `PermissionEvaluator.grantsOwnDelete` (`@objectstack/plugin-security`)
+ * and the effective map (`@objectstack/core`), which read no such bit off a
+ * stored `'*'` entry.
+ *
+ * Asked by `PermissionSetSchema` and by the customer's difference on an
+ * installed app's set (`PermissionExtensionSchema`), so the two save doors
+ * refuse one spelling with one sentence.
+ */
+export function checkOwnDeleteNotOnWildcard(
+  objects: Readonly<Record<string, { readonly allowDeleteOwn?: boolean } | undefined>>,
+  ctx: { addIssue(issue: { code: 'custom'; path: PropertyKey[]; message: string }): void },
+): void {
+  if (objects['*']?.allowDeleteOwn !== true) return;
+  ctx.addIssue({ code: 'custom', path: ['*', 'allowDeleteOwn'], message: OWN_DELETE_ON_WILDCARD_MESSAGE });
 }

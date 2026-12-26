@@ -15,9 +15,9 @@
 - 默认分支 push 即触发对外部署的仓,无验证层 ⛔ 不合并。
 - 验证层 = 部署以 CI 为闸、发布后探测线上面、失败自动回滚并立卡。
 - 该类仓落地判据是已发布且探测通过,⛔ 不是 MERGED;跟到发布为止。
-- 合并后工作流不在 PR 检查清单,读 PR 检查的规则对它全盲;按独立检查类登记分开读。
-- 答不了会不会坏的人闸只买延迟,⛔ 不以人闸代替探测。
-- 落地记账:座位贴落地清单即账本,逐轮即时记;确需全仓核对首选 `head:claude/` 过滤。
+- 合并后工作流不在 PR 检查清单,按独立检查类登记分开读。
+- ⛔ 不以人闸代替探测。
+- 落地记账:座位贴落地清单逐轮即时记;确需全仓核对首选 `head:claude/` 过滤。
 - 红/踢出处置在同一落地窗口做:机器输入是 merge-queue triage workflow 分诊评论。
 - 判据唯一来源是签名台账(锚点 issue),优先于现场判断;仅人工能升级台账。
 - 疑似新 flaky 只留提请,⛔ 不自行加表;纯计数不追记,仅改变修法作用域才记。
@@ -47,16 +47,17 @@
 
 - `merge=os-regen` 路径清单当场读 `grep os-regen .gitattributes`,唯一权威。
 - ⛔ 不把该清单抄进派发令当常量;文档产物同在清单、同样被吞。
-- 四步序已机械化 `bash scripts/pm/os-regen-merge.sh`,步骤以脚本为权威。
+- 四步序走 `bash scripts/pm/os-regen-merge.sh`。
 - 重生成后断言兄弟单条目都还在。
-- 更硬旁证是查上一单实现体完好:`git grep` 带引号精确名对 `origin/main` 与实现文件。
+- 再查上一单实现体完好:`git grep` 带引号精确名对 `origin/main` 与实现文件。
 
 ## B. 跟到 MERGED 为止
 
 - 车道 PM 的权责三件:验收(L1 清单)、首次入队、确认 MERGED;落地执行在案判决,非自批。
 - 首次入队:ACCEPT 后挂 6–9 分钟 flip 定点,到点核门禁 job 结论。
 - 绿(draft 不跑 `Test Core`/`Test UI`:ready 起跑,绿前不入队)即落地评论与 `pr_ready`+`automerge_enable` 一笔中继:`label-write --land`;未绿按阶梯重挂定点。`--land` 拒 `!`/`(narrowing)` PR,除非 head 上 dogfood 泳道(`needs:dogfood-battery`)为 success。
-- 写节流拒(exit 10) ⇒ 待 `node scripts/pm/write-pace.mjs --status` 现空槽再重试。
+- 写节流拒(exit 10) ⇒ `write-pace.mjs --status` 现空槽再重试。
+- CI 忙(exit 12)⇒ 含 `pr_ready`/`pr_update_branch` 的一笔整笔未发:到所印时刻原样重发。p0/p1、修 CI、发版不拦,维护者点名者挂 `ci:go-first`;数字只住 `ci-hold.mjs`。
 - CI success webhook 不可靠:⛔ 不坐等、不忙轮询。
 - undraft 429 ⇒ 卡记 `resets at`,到点一次重试裸 op(`rest-channel.md`),⛔ 不重发评论、不报阻塞。
 - 落地遭分类器拒 ⇒ 停手、报维护者、卡记命令与拒因;⛔ 不换拼法、不退回 ccr 绕过。
@@ -75,11 +76,11 @@
 - 同笔评论写清交付了什么、剩余归谁;摘态不补态写门拒收(`state-machine.md` 跨状态通则)。
 - 每次合并后重拉车道盘点对账预期状态。
 - 预期外从 open 消失的即被闭合关键词静默误关的卡;每次合并读 `sweep-closed-cards.mjs --pr N`。
-- 落地后再核一次落地判据:队列合并同走 os-regen,A 的静默吞并亦可发生。
+- 落地后再核一次落地判据:队列合并同会静默吞并(见 A)。
 - 验收要 staging 读数:合并后经中继派 cloud `deploy-staging.yml`,同合并仅一次,卡记运行号。
 - cloud 发版候选恰为其 `main` 最新提交 ⇒ 席可经中继起其 `test.yml` 强制全量(`force_tests: true`),同候选仅一次,卡记缘由与运行号;他候选由人起。
 - 送前核它 ref `main` 无在跑或排队 run(任何提交、来源):并发组后起取消前者,含每日全量;生产部署、tag、环境审批仍归维护者。
-- MERGED 不是终点:发版后义务见 `release-aftercare.md`。
+- 发版后义务见 `release-aftercare.md`。
 - PR 至 MERGED 每看一眼(唤醒/巡检/报告前)读检查与 `mergeable_state`,`unknown` 重读:`pr-state.mjs`。
 - `dirty` ⇒ 当即合 `origin/main` 推新提交,⛔ 不等冲突通知;未见非 `dirty` ⛔ 不报无需你做。此移 head 的撤挂重挂照 `contract-review.md` head 后移例外条。
 - MERGED 或关闭即退订,同刻把 `mode:cloud` 派的会话 `archive_session`:限卡终局且报告已过 L1,⛔ 合并前不归档。
@@ -98,13 +99,13 @@
 
 - 这种 PR 停 draft,正文写预期红清单:逐条失败测试名 + 报错签名。
 - 正文同写解除条件:依赖 PR 或锚卡修复合入;因 main 红停放者加行首 `Waits-on: main-red #n`。
-- 每个 CI-failure 事件与清单比对:签名匹配静默跳过,新签名才是真问题。
+- 每个 CI-failure 事件与清单比对:签名匹配跳过,新签名才是真问题。
 - 依赖合入后:末轮同步走中继 `pr_update_branch`(`rest-channel.md`)→ 红清零 → 转 ready → 入队。
 - 收 `Notify: main-green` 即照上行合 `origin/main`、删 `Waits-on:` 行,续走 §C 落地。
 
 ## D. 串行接力:多个已实现 PR 全碰生成物,一次只放行一个
 
 - 每棒一整圈:merge main + A 的四步 + AGENTS.md §10 所划受影响门禁 + 兄弟单断言复核。
-- 前棒回报写明共享文件改动性质:改名、提取变量、增补断言,还是纯追加。
+- 前棒回报写明共享文件改动性质:改名、提取变量、增补断言、纯追加。
 - PM 原样转告下一棒,要求两 PR 意图叠加,⛔ 不机械取一边。
 - 两棒散文互锁分工由 PM 指派,允许前棒留占位交接;PM 在两侧指令写明谁动、谁不动。

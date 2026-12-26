@@ -48,7 +48,8 @@ export function parentCurrencyFieldsOf(
  *    form does (objectstack#36249).
  *  - One that stores an object (an address, a location, a composite, …), or a
  *    file with no cell of its own (a video): the grid draws it as a list does,
- *    and does not open a text box over it (objectstack#45162).
+ *    and does not open a text box over it (objectstack#45162). An address is
+ *    edited part by part, and its `requiredParts` are read off it too.
  */
 export function currencyFieldDefsOf(
   childFields: Readonly<Record<string, unknown>> | null | undefined,

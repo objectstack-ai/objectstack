@@ -133,10 +133,10 @@ export const EmailTemplateDefinitionVariableSchema = lazySchema(() => z.object({
   name: z.string().describe(
     'Variable name as referenced in placeholders (snake_case or dotted path). When the template declares any '
     + 'variable, the path of a `currency:@path` argument must be one of them or lie under one.',
-  ),
-  type: z.enum(['string', 'number', 'boolean', 'date', 'url', 'user', 'record']).default('string'),
-  required: z.boolean().default(false),
-  description: z.string().optional().describe('Author hint shown in App Studio'),
+  ).meta({ title: 'Name' }),
+  type: z.enum(['string', 'number', 'boolean', 'date', 'url', 'user', 'record']).default('string').meta({ title: 'Type' }),
+  required: z.boolean().default(false).meta({ title: 'Required' }),
+  description: z.string().optional().describe('Author hint shown in App Studio').meta({ title: 'Description' }),
 }));
 export type EmailTemplateDefinitionVariable = z.input<typeof EmailTemplateDefinitionVariableSchema>;
 /** Post-parse shape of {@link EmailTemplateDefinitionVariable} — defaults applied, transforms run (ADR-0122). */

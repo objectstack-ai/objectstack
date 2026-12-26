@@ -112,6 +112,7 @@ const pt = {
     reset: "Redefinir",
     confirm: "Confirmar",
     close: "Fechar",
+    dismissNamed: 'Dispensar {{title}}',
     back: "Voltar",
     next: "Próximo",
     previous: "Anterior",
@@ -337,6 +338,23 @@ const pt = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Preencha os campos obrigatórios',
     requiredPromptDescription: 'Esta alteração torna obrigatórios os campos abaixo. Preencha-os para salvá-la.',
+    capabilitiesLoading: 'Carregando capacidades…',
+    storedValue: { vector: '[Vetor]', grid: '[Tabela]' },
+    geolocation: {
+      locating: 'Obtendo localização…',
+      useCurrent: 'Usar localização atual',
+      viewOnMap: 'Ver no mapa',
+      latitude: 'Latitude',
+      longitude: 'Longitude',
+      accuracy: 'Precisão: ±{{meters}} m',
+    },
+    signature: {
+      clear: 'Limpar',
+      none: 'Sem assinatura',
+      hint: 'Assine acima',
+      alt: 'Assinatura',
+      captured: 'Assinatura capturada',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: 'Abrir {{name}}',
@@ -353,6 +371,11 @@ const pt = {
       alt: 'Código QR',
       tooLong: 'Este valor é longo demais para um código QR.',
       failed: 'Não foi possível desenhar o código QR. Oculte-o e mostre-o novamente para tentar outra vez.',
+      placeholder: 'Digite o texto para o código QR',
+      length: 'O código QR contém {{count}} caracteres',
+      length_one: 'O código QR contém {{count}} caractere',
+      length_many: 'O código QR contém {{count}} de caracteres',
+      length_other: 'O código QR contém {{count}} caracteres',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -725,6 +748,8 @@ const pt = {
     clearCell: "Limpar",
     pasteNotValue: "O texto copiado não pode ir nesta célula.",
     pasteUnavailable: "O navegador não permitiu ler a área de transferência. Selecione a célula e pressione Ctrl+V (⌘V) para colar.",
+    cellHasNoEmpty: 'Esta célula só pode estar ativada ou desativada, então não pode ficar vazia.',
+    rangeSelected: '{{rows}} linhas e {{columns}} colunas selecionadas',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "Salvando…",
     cellSaved: "Salvo",
@@ -834,9 +859,18 @@ const pt = {
     yes: "Sim",
     no: "Não",
     systemFields: "Sistema",
+    rowHeight: {
+      current: 'Altura da linha: {{mode}}',
+      compact: 'Compacta',
+      short: 'Baixa',
+      medium: 'Média',
+      tall: 'Alta',
+      extraTall: 'Muito alta',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Sem acesso",
+      fieldGone: "{{column}} (o campo não existe mais)",
       sortUnsupported: "A ordenação por um campo relacionado ainda não é compatível",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -984,6 +1018,7 @@ const pt = {
     },
     refresh: "Atualizar",
     loading: "Carregando registros…",
+    notPermitted: 'Permissões insuficientes para ver a lista.',
     recordCount: "{{count}} registros",
     recordCount_one: "{{count}} registro",
     recordCount_many: "{{count}} de registros",
@@ -1007,6 +1042,13 @@ const pt = {
     sittingInQueueHint: "Mostrar apenas registros aguardando em uma fila para alguém assumir",
     userFilters: {
       allRecords: "Todos os registros",
+      noFields: 'Nenhum campo de filtro',
+      removeTab: 'Remover aba',
+      removeNamedTab: 'Remover a aba {{label}}',
+      addFilterTab: 'Adicionar aba de filtro',
+      addTabHint: 'Dê um nome a esta aba. Ela mantém os filtros aplicados agora e dura apenas esta sessão.',
+      tabName: 'Nome da aba',
+      addTab: 'Adicionar aba',
     },
     search: "Pesquisar",
     filter: "Filtrar",
@@ -1345,6 +1387,7 @@ const pt = {
   },
   view: {
     editViewConfig: "Editar configuração da vista",
+    selectView: 'Selecionar visualização',
     showViewConfig: "Ver configuração da vista",
     rename: "Renomear",
     duplicateView: "Duplicar visualização",
@@ -1417,6 +1460,8 @@ const pt = {
     exportColumnsNotServed: "O arquivo exportado não inclui estas colunas: {{columns}}. O registro relacionado não contém mais essa informação, ou informações desse tipo não podem ser exportadas. Oculte ou remova essas colunas para não ver mais esta mensagem.",
     exportColumnsNothingToWrite: "Estas colunas não contêm nada que possa ser exportado: {{columns}}. O registro relacionado não contém mais essa informação, ou informações desse tipo não podem ser exportadas. Oculte-as ou remova-as, mostre pelo menos outra coluna e exporte novamente.",
     exportNoFile: "Nenhum arquivo foi exportado. {{reasons}}",
+    exportFewerRecords: "O arquivo exportado contém {{held}} de {{total}} registros. Para exportar os demais, filtre a lista e exporte novamente.",
+    exportTooLarge: "Filtre a lista ou mostre menos colunas e exporte novamente. Nenhum arquivo foi criado, porque ficaria grande demais.",
     noObject: "Nenhum objeto indicado: defina {{property}} ou dataSource.object.",
   },
   designer: {
@@ -1619,6 +1664,7 @@ const pt = {
     preview: "Pré-visualização",
     submitComment: "Enviar (Ctrl+Enter)",
     sendComment: "Enviar",
+    sendReply: "Enviar resposta",
     writeComment: "Escreva um comentário…",
     subscribedTooltip: "Inscrito — clique para cancelar inscrição",
     unsubscribedTooltip: "Inscrever-se para notificações",
@@ -1853,6 +1899,16 @@ const pt = {
     panelToggles: "Painéis",
     history: "Histórico",
     historyEmpty: "Nenhum histórico ainda",
+    historyPopulated: '{{count}} campos preenchidos',
+    historyPopulated_one: '{{count}} campo preenchido',
+    historyPopulated_many: '{{count}} de campos preenchidos',
+    historyPopulated_other: '{{count}} campos preenchidos',
+    notPermitted: {
+      details: 'Permissões insuficientes para ver os detalhes.',
+      highlights: 'Permissões insuficientes para ver os destaques.',
+      quickActions: 'Permissões insuficientes para ver as ações rápidas.',
+      relatedList: 'Permissões insuficientes para ver a lista relacionada.',
+    },
     editRow: "Editar",
     deleteRow: "Excluir",
     deleteRowConfirmation: "Excluir “{{name}}”?",
@@ -2361,7 +2417,7 @@ const pt = {
     },
     objectData: {
       badge: "Dados",
-      description: "Recorte de dados definido pela URL — não vinculado a nenhuma visão salva.",
+      description: "Mostra apenas os registros que atendem aos filtros abaixo.",
       filteredBy: "Filtrado por",
       removeFilter: "Remover o filtro {{field}}",
       saveAsView: "Salvar como visão",
@@ -3126,6 +3182,7 @@ const pt = {
         outsideMode: "Exibições compartilhadas são alteradas em {{mode}}. Ative-o no menu do aplicativo para alterar esta exibição.",
         viewPendingDraft: "Esta exibição tem alterações não publicadas no App Studio. Publique ou descarte-as lá e depois altere-a aqui.",
         viewNotWritable: "Esta exibição vem de um pacote somente leitura, então não pode ser alterada aqui. Salve a lista como sua própria exibição.",
+        viewUnreadable: "Não foi possível ler a exibição, então ela não pode ser alterada agora. Recarregue a página e tente novamente.",
       },
       linkFilterRefused: 'O filtro deste link não foi aplicado. Ele cita um campo pelo qual você não pode filtrar aqui, então a lista mostra a visualização sem ele.',
       personalizedParts: {
@@ -3199,7 +3256,7 @@ const pt = {
       deleteDefaultViewConfirm: "Excluir a exibição \"{{name}}\"? Ela é a exibição padrão desta lista. Sem ela, a lista abre em \"{{next}}\" para todos que não fixaram outra exibição. Isso não pode ser desfeito.",
       restoreFactory: "Restaurar",
       restoreFactoryTitle: "Restaurar versão de fábrica",
-      restoreFactoryConfirm: "Restaurar a exibição \"{{name}}\" para a versão que o pacote fornece? Todos que usam esta exibição verão a versão de fábrica novamente, e o nome, a fixação e o padrão alterados aqui serão removidos.",
+      restoreFactoryConfirm: "Restaurar a exibição \"{{name}}\" para a versão que o pacote fornece? Todos que usam esta exibição verão a versão de fábrica novamente, e tudo o que foi alterado aqui, como o nome, as colunas e o filtro, será removido.",
       restoreFactoryDone: "Versão de fábrica de \"{{name}}\" restaurada",
       bulkDeleteConfirm: "Excluir {{count}} registros selecionados? Isso não pode ser desfeito.",
       bulkDeleteConfirm_one: "Excluir {{count}} registro selecionado? Isso não pode ser desfeito.",
@@ -3443,6 +3500,7 @@ const pt = {
       socialButton: "Continuar com {provider}",
       orText: "ou continue com e-mail",
       ssoButton: "Entrar com SSO",
+      ssoNoProviderText: 'Nenhum provedor de SSO está configurado para este domínio de e-mail.',
       ssoEmailRequiredText: "Informe seu e-mail de trabalho para entrar com SSO.",
       ssoOnlyDescription: "Entre com o logon único da sua organização",
       noSignInMethodText: "Nenhum método de login está disponível. Entre em contato com o administrador.",
@@ -3851,6 +3909,8 @@ const pt = {
     unauthorized: "Você não tem permissão para realizar esta ação.",
     forbidden: "Acesso negado.",
     unknown: "Ocorreu um erro inesperado.",
+    blockFailed: 'Falha ao exibir o componente',
+    namedBlockFailed: 'Falha ao exibir o componente "{{type}}"',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4525,7 +4585,7 @@ const pt = {
     requiredError: "{{label}} é obrigatório",
     placementIncomplete: "Escolha também {{label}}: os cargos precisam de uma unidade de negócio. Para convidar sem alocação, deixe os cargos vazios.",
     unresolvedParam: 'Não é possível exibir este parâmetro: o campo em que ele se baseia não está nos metadados do objeto, portanto o controle necessário não pode ser construído. Peça a um administrador para corrigir a definição da ação.',
-    carryOverHint: 'Mantido sem alterações (somente leitura)',
+    carryOverHint: 'Somente leitura',
     preflight: {
       heading: 'Antes de confirmar',
       waiting: 'Preencha {{fields}} para ver o que esta ação fará.',
@@ -4655,6 +4715,7 @@ const pt = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'Menu da conta',
+    unnamed: 'Usuário',
     profile: "Perfil",
     connectAiAssistant: "Conectar um assistente de IA",
     setup: "Configurações do sistema",
@@ -4902,6 +4963,7 @@ const pt = {
   shareDialog: {
     title: 'Compartilhar {{label}}',
     thisRecord: 'este registro',
+    thisConversation: 'esta conversa',
     description: 'Gere um link que qualquer pessoa (ou pessoas selecionadas) possa usar para abrir este registro. Os links podem ser revogados a qualquer momento.',
     whoCanAccess: 'Quem pode acessar',
     audienceLinkOnly: 'Qualquer pessoa com o link',
@@ -4953,6 +5015,7 @@ const pt = {
     noMessages: 'Esta conversa ainda não tem mensagens.',
     sharedObject: '{{object}} compartilhado',
     redactedFields: 'Alguns campos foram ocultados pelo proprietário: {{fields}}',
+    readOnlyShared: 'Somente leitura · Compartilhado via ObjectStack',
     linkedRecord: 'Registro vinculado',
     linkedUser: 'Usuário vinculado',
   },
@@ -6027,6 +6090,7 @@ const pt = {
   filterBuilder: {
     currency: 'Moeda',
     currencyNeedsAnd: 'Um valor em moeda só é comparado na moeda escolhida quando todas as condições devem ser atendidas (E).',
+    compareWithValue: 'Comparar com um valor',
     and: "E",
     or: "OU",
     clearAll: "Limpar tudo",
@@ -6255,12 +6319,14 @@ const pt = {
   flowRunner: {
     title: 'Entrada',
     submitting: 'Enviando…',
+    noDataSource: 'Esta etapa exibe um formulário de objeto, mas não há fonte de dados disponível.',
     saveAndContinue: 'Salvar e continuar',
     nextStep: 'Salvo — próxima etapa',
     completed: 'Fluxo "{{flow}}" concluído',
     waiting: 'O fluxo "{{flow}}" ainda não terminou. Ele está em espera e continuará quando a espera terminar.',
     alreadySubmitted: 'Seu envio anterior foi concluído. O fluxo avançou para esta etapa.',
     noLongerWaiting: 'Esta etapa pode já ter sido processada. Feche esta caixa de diálogo e verifique o registro antes de tentar novamente.',
+    answerNotUsed: 'O fluxo continuou, mas o que você informou aqui não foi usado.',
     savedRecordHidden: 'Seu registro foi salvo, mas você não tem acesso a ele, por isso o fluxo não pode continuar. Entre em contato com o administrador.',
     invalidScreenInput: 'Alguns valores desta etapa não foram aceitos. Verifique-os e tente novamente.',
     fieldNotAccepted: '{{field}}: este valor não é aceito',
