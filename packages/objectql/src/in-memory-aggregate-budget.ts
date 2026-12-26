@@ -14,9 +14,8 @@
  *
  * ## Which callers are held
  *
- * Every caller except a SYSTEM context (`context.isSystem === true`) and a
- * roll-up's own aggregate ({@link ROLLUP_AGGREGATE_OPTION}). That is what the
- * engine already knows, and the line its evaluation guards draw
+ * Every caller except a SYSTEM context (`context.isSystem === true`). That is
+ * what the engine already knows, and the line its evaluation guards draw
  * (`credential-evaluation-guard.ts`):
  *
  * - a read that comes through a door (a list, a dataset or page chart, a
@@ -24,8 +23,9 @@
  *   request is anonymous. An absent context is never the system (ADR-0118 D2),
  *   so it is held too;
  * - the platform's own work (a roll-up recompute, a sharing sweep, a job, an
- *   action body) says `isSystem`. A budget an operator set for the doors must
- *   not make a stored total or a grant fail.
+ *   action body) says `isSystem`, a roll-up inside a person's save too. A
+ *   budget an operator set for the doors must not make a stored total or a
+ *   grant fail.
  *
  * The context is judged, not the door: a hook that aggregates through its
  * `ctx.api` reads as the person whose write fired it, and is held as they are.
@@ -36,20 +36,6 @@
 
 import type { QueryAST } from '@objectstack/spec/data';
 import { refuseGroupedRowsOverBudget, resolveQueryReadLimits, type QueryReadLimitLogger } from '@objectstack/types';
-import { ROLLUP_AGGREGATE_OPTION } from './record-currency-aggregate-door.js';
-
-/** Who asked for the aggregate: the context it runs in and the read options it was given. */
-export interface GroupedRowsCaller {
-  readonly context?: { readonly isSystem?: unknown } | null;
-  readonly options?: unknown;
-}
-
-/** The budget this caller's rows are held to; `undefined` when none is set or the read is the platform's own. */
-function rowBudgetFor(caller: GroupedRowsCaller): number | undefined {
-  if (caller.context?.isSystem === true) return undefined;
-  if ((caller.options as Record<symbol, unknown> | null | undefined)?.[ROLLUP_AGGREGATE_OPTION] !== undefined) return undefined;
-  return resolveQueryReadLimits().rowBudget;
-}
 
 /**
  * Read the rows an aggregate groups in memory, held to the row budget. `read`
@@ -60,11 +46,11 @@ function rowBudgetFor(caller: GroupedRowsCaller): number | undefined {
 export async function readRowsToGroup<R>(
   object: string,
   ast: QueryAST,
-  caller: GroupedRowsCaller,
+  context: { readonly isSystem?: unknown } | null | undefined,
   read: (ast: QueryAST) => Promise<R[]>,
   logger?: QueryReadLimitLogger,
 ): Promise<R[]> {
-  const budget = rowBudgetFor(caller);
+  const budget = context?.isSystem === true ? undefined : resolveQueryReadLimits().rowBudget;
   if (budget === undefined) return read(ast);
   const rows = await read({ ...ast, limit: budget + 1 });
   if (rows.length > budget) refuseGroupedRowsOverBudget(object, budget, rows.length, logger);

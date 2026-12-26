@@ -1838,7 +1838,7 @@ export class DeleteAndAggregateFacet {
         delete rowsAst.having;
         // [#45810] …and held to the operator's row budget, which the door
         // judges on the groups and cannot judge on these rows.
-        const raw = await readRowsToGroup(object, rowsAst, { context: opCtx.context, options }, (rows) => driver.find(object, rows, aggregateOptions), this.logger);
+        const raw = await readRowsToGroup(object, rowsAst, opCtx.context, (budgeted) => driver.find(object, budgeted, aggregateOptions), this.logger);
         return applyHaving(applyInMemoryAggregation(raw, ast, tz, declaredFields), ast.having, havingColumnClasses);
       });
 
