@@ -558,6 +558,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Herkunft des Unternehmens",
         helpText: "Welche verknüpften Datensätze einem neuen Datensatz sein Unternehmen geben, z. B. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: Diese Lookup-Felder des Objekts werden der Reihe nach geprüft, und das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gilt; sonst das Unternehmen des Eigentümers. Ohne Angabe übernimmt ein Detaildatensatz das Unternehmen seines Master-Datensatzes, jeder andere das seines Eigentümers. Wird einmal gelesen, beim Anlegen des Datensatzes."
       },
+      "owningCompany.inheritFrom": {
+        label: "Lookup-Felder",
+        helpText: "Namen der Lookup-Felder dieses Objekts in der Reihenfolge, in der sie geprüft werden. Das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gibt es dem neuen Datensatz."
+      },
       sharingModel: {
         label: "Freigabemodell",
         helpText: "Organisationsweite Standardsichtbarkeit von Datensätzen für interne Benutzer. Ein benutzerdefiniertes Objekt, das es weglässt, gilt zur Laufzeit als private (ADR-0090 D1).",

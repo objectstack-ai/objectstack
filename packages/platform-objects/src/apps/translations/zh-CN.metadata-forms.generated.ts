@@ -558,6 +558,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "归属公司来源",
         helpText: "新记录的公司取自哪些相关记录，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：按顺序查看本对象的这些查找字段，取第一个已填写且其记录有公司的；都没有时取负责人的公司。不设置时，明细取主记录的公司，其他记录取负责人的公司。只在创建记录时读取一次。"
       },
+      "owningCompany.inheritFrom": {
+        label: "查找字段",
+        helpText: "本对象的查找字段名，按查看的先后顺序排列。第一个已填写且其记录有公司的，就作为新记录的公司来源。"
+      },
       sharingModel: {
         label: "共享模型",
         helpText: "面向内部用户的组织级默认记录可见性（OWD）。自定义对象若不声明，运行时按 private 处理（ADR-0090 D1）。",
