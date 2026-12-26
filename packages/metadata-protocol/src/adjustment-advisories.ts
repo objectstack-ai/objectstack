@@ -2,10 +2,10 @@
 
 /**
  * What saving a change to an installed app's permission set or position in
- * Setup has to say about the deployment's flows: the approval steps whose
- * person could make the step's write before the change and may not after it
- * (`flow-decider-write-ungranted`). The same finding, in the same shape, as a
- * permission set's own save answers (`SaveMetaItemResponseSchema.advisories`).
+ * Setup has to say about the deployment's flows: the
+ * steps of approval flows whose write is refused for somebody it was not
+ * refused for before (`flow-decider-write-ungranted`). The same finding, in the same shape, as a permission set's
+ * own save answers (`SaveMetaItemResponseSchema.advisories`).
  *
  * Two things differ from that save:
  *
@@ -15,12 +15,14 @@
  *  - the change is judged once it is stored. The rule reads the rights in force
  *    ({@link permissionSetsInForce}, {@link positionsInForce}) twice, over the
  *    registry's changes as they were listed before the write and as they are
- *    listed after it, and only what the second reading adds is answered. What
- *    was broken already is not this change's.
+ *    listed after it, and only what the second reading adds is answered, by
+ *    step and by person (`addedDeciderWriteFindings`). A change another
+ *    administrator stores at the same moment can count with this one.
  *
  * Nothing here fails, delays or undoes the write: the change is stored before
- * it is judged, and only the answer waits for the judgement. One that cannot be
- * made answers no finding and logs one warning.
+ * it is judged, and only the answer waits for the judgement. One that throws
+ * answers no finding and logs one warning. A store read that fails does not
+ * throw: the registry's items are judged alone, and the fold logs it.
  */
 
 import { APPROVAL_NODE_TYPE } from '@objectstack/spec/automation';
@@ -95,19 +97,15 @@ async function addedBy(
         list('permission', 'permissions'), list('position', 'positions'), list('object', 'objects'),
     ]);
     // The root entry, lazily: the save path imports lint's `/runtime` entry alone, which does not name this rule.
-    const { validateDeciderWriteUngranted } = await import('@objectstack/lint');
-    const judge = async (changes: AdjustmentRegistry) => validateDeciderWriteUngranted({
+    const { addedDeciderWriteFindings } = await import('@objectstack/lint');
+    const reading = async (changes: AdjustmentRegistry) => ({
         flows, objects,
         permissions: permissionSetsInForce(changes, permissions),
         positions: await positionsInForce(changes, positions),
     });
-    const after = await judge(registry);
-    if (after.length === 0) return [];
-    // Both readings hold the same flows in the same order, so a finding of one is found in the other by its place and text.
-    const key = (finding: { path: string; message: string }): string => JSON.stringify([finding.path, finding.message]);
-    const known = new Set((await judge(listingInstead(registry, written.type, before))).map(key));
     const toIssue = issueOf(written.userTextLocales ?? []);
-    return after.filter((finding) => !known.has(key(finding))).map((finding) => {
+    const added = addedDeciderWriteFindings(await reading(listingInstead(registry, written.type, before)), await reading(registry));
+    return added.map((finding) => {
         // A flow is named, not numbered: the caller has never seen the list it is an entry of.
         const [entry, index] = /^flows\[(\d+)\]/.exec(finding.path) ?? [];
         const flow = index === undefined ? undefined : (flows[Number(index)] as { name?: unknown }).name;
@@ -117,7 +115,7 @@ async function addedBy(
 
 /**
  * Run `write`, the save or the deletion of one stored change, and answer its
- * findings: those the write itself reports, then the flows the change breaks.
+ * findings: those the write itself reports, then those the change adds.
  * The package author's channel is not judged, as no save on it is.
  */
 export async function withAdjustmentAdvisories(

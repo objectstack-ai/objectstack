@@ -57,8 +57,8 @@
  * before this rule reads them, as a run does, so both are read here as they are
  * in force. The change itself is judged too: once it is stored, this rule reads
  * the flows of every package by the rights in force before it and after it, and
- * the change's answer names the steps it adds (`adjustment-advisories.ts`,
- * `@objectstack/metadata-protocol`). The CLI judges the app as it ships.
+ * the change's answer names the steps it adds ({@link addedDeciderWriteFindings};
+ * `adjustment-advisories.ts`, `@objectstack/metadata-protocol`). The CLI judges the app as it ships.
  *
  * ── An app of several packages ──────────────────────────────────────────────
  *
@@ -393,6 +393,14 @@ interface Refused extends Refusal {
   shown: string;
 }
 
+/** Who a write is refused for at one step. */
+interface RefusedAt {
+  /** Those a finding names, one finding each. */
+  named: Refused[];
+  /** Everyone it is refused for: `named`, and those that naming them would repeat. */
+  people: Refused[];
+}
+
 function refusedApprover(grants: Grants, position: string | undefined, write: FlowWrite): Refused[] {
   const { everyone } = grants;
   if (everyone === null) return [];
@@ -421,18 +429,13 @@ function refusedSubmitters(
   change: { object: string; verbs: readonly WriteVerb[] },
   write: FlowWrite,
   setLabel: (name: string) => string,
-): Refused[] {
+): RefusedAt {
   const { everyone } = grants;
-  if (everyone === null) return [];
+  if (everyone === null) return { named: [], people: [] };
   const starts = (sets: readonly SetRow[]): boolean =>
     sets.some((set) => change.verbs.some((verb) => set.objects.get(change.object)?.[verb] === true));
-  // Refused for everybody, whom a position's holders are part of: naming each
-  // position beside that would repeat it.
-  const refusedToAll = starts(everyone) ? refusalOf(everyone, write) : null;
-  if (refusedToAll) {
-    return [{ ...refusedToAll, who: 'position', name: EVERYONE_POSITION, shown: grants.positionLabel(EVERYONE_POSITION) }];
-  }
-  const refused: Refused[] = [];
+  const named: Refused[] = [];
+  const people: Refused[] = [];
   const throughPosition = new Set(everyone.map((set) => set.name));
   for (const name of grants.positionNames) {
     for (const set of grants.setNamesOf(name)) throughPosition.add(set);
@@ -440,14 +443,25 @@ function refusedSubmitters(
     if (own === 'unsaid' || own === 'unknown') continue;
     const held = withEveryone(own, everyone);
     const refusal = starts(held) ? refusalOf(held, write) : null;
-    if (refusal) refused.push({ ...refusal, who: 'position', name, shown: grants.positionLabel(name) });
+    if (!refusal) continue;
+    const person: Refused = { ...refusal, who: 'position', name, shown: grants.positionLabel(name) };
+    named.push(person);
+    people.push(person);
   }
   for (const set of grants.sets.values()) {
-    if (throughPosition.has(set.name) || !starts([set])) continue;
-    const refusal = refusalOf(withEveryone([set], everyone), write);
-    if (refusal) refused.push({ ...refusal, who: 'set', name: set.name, shown: setLabel(set.name) });
+    const held = withEveryone([set], everyone);
+    const refusal = starts(held) ? refusalOf(held, write) : null;
+    if (!refusal) continue;
+    const person: Refused = { ...refusal, who: 'set', name: set.name, shown: setLabel(set.name) };
+    if (!throughPosition.has(set.name) && starts([set])) named.push(person);
+    people.push(person);
   }
-  return refused;
+  // Refused for everybody, whom a position's holders are part of: naming each
+  // position beside that would repeat it.
+  const refusedToAll = starts(everyone) ? refusalOf(everyone, write) : null;
+  if (!refusedToAll) return { named, people };
+  const all: Refused = { ...refusedToAll, who: 'position', name: EVERYONE_POSITION, shown: grants.positionLabel(EVERYONE_POSITION) };
+  return { named: [all], people: [all, ...people] };
 }
 
 /** The container of a region node: its top-level ancestor's id, or its own at the top level. */
@@ -491,18 +505,20 @@ function isOnePackageRun(stack: AnyRec): boolean {
   return packagesOf(stack).length > 0 && isRec(stack.manifest) && stack.manifest.flows === stack.flows;
 }
 
-/**
- * Report every record write of an approval flow that the person it runs as may
- * not make. Returns findings (empty = clean).
- */
-export function validateDeciderWriteUngranted(stack: AnyRec): DeciderWriteUngrantedFinding[] {
-  const findings: DeciderWriteUngrantedFinding[] = [];
-  if (!isRec(stack)) return findings;
-  if (isOnePackageRun(stack)) return findings;
+/** One write that is refused for somebody, and as whom the step acts. */
+interface RefusedStep extends RefusedAt {
+  at: Omit<Parameters<typeof findingFor>[0], 'person'>;
+}
+
+/** Every refused write of the stack's approval flows, once for each actor it is refused for. */
+function refusedSteps(stack: AnyRec): RefusedStep[] {
+  const steps: RefusedStep[] = [];
+  if (!isRec(stack)) return steps;
+  if (isOnePackageRun(stack)) return steps;
   const itemsOf = (key: 'permissions' | 'positions'): AnyRec[] => acrossPackages(stack, key).map(({ item }) => item);
   const permissionSets = itemsOf('permissions');
   const flows = acrossPackages(stack, 'flows');
-  if (permissionSets.length === 0 || flows.length === 0) return findings;
+  if (permissionSets.length === 0 || flows.length === 0) return steps;
 
   const objects = new Map<string, AnyRec>();
   for (const object of [...objectsAsServed(stack).objects, ...acrossPackages(stack, 'objects').map(({ item }) => item)]) {
@@ -532,16 +548,45 @@ export function validateDeciderWriteUngranted(stack: AnyRec): DeciderWriteUngran
 
       for (const actor of actors.values()) {
         if (actor.kind === 'unknown') continue;
-        const refused = actor.kind === 'approver'
-          ? refusedApprover(grants, actor.position, write)
-          : change ? refusedSubmitters(grants, change, write, setLabel) : [];
-        for (const person of refused) {
-          findings.push(findingFor({ flow, flowName, label, path, regionTrail, write, object, actor, person, started: change !== null }));
+        let refused: RefusedAt | undefined;
+        if (actor.kind === 'approver') {
+          const people = refusedApprover(grants, actor.position, write);
+          refused = { named: people, people };
+        } else if (change) {
+          refused = refusedSubmitters(grants, change, write, setLabel);
         }
+        if (!refused?.people.length) continue;
+        steps.push({ ...refused, at: { flow, flowName, label, path, regionTrail, write, object, actor, started: change !== null } });
       }
     });
   });
-  return findings;
+  return steps;
+}
+
+/**
+ * Report every record write of an approval flow that the person it runs as may
+ * not make. Returns findings (empty = clean).
+ */
+export function validateDeciderWriteUngranted(stack: AnyRec): DeciderWriteUngrantedFinding[] {
+  return refusedSteps(stack).flatMap(({ at, named }) => named.map((person) => findingFor({ ...at, person })));
+}
+
+/**
+ * The findings of `after` that `before` does not account for: the two hold the
+ * same flows in the same order, and differ in the rights. They are compared by
+ * step and by person, not by sentence. A step that everybody was refused at is
+ * not new when a position is named for it afterwards, and one that is refused
+ * for one more person is new, also where the finding goes on naming everybody.
+ */
+export function addedDeciderWriteFindings(before: AnyRec, after: AnyRec): DeciderWriteUngrantedFinding[] {
+  const steps = refusedSteps(after).filter(({ named }) => named.length > 0);
+  if (steps.length === 0) return [];
+  const key = ({ path, actor }: RefusedStep['at'], person: Refused): string =>
+    JSON.stringify([path, actorKey(actor), person.who, person.name]);
+  const known = new Set(refusedSteps(before).flatMap(({ at, people }) => people.map((person) => key(at, person))));
+  return steps.flatMap(({ at, named, people }) => named
+    .filter((person) => (person.name === EVERYONE_POSITION ? people : [person]).some((one) => !known.has(key(at, one))))
+    .map((person) => findingFor({ ...at, person })));
 }
 
 function findingFor(at: {

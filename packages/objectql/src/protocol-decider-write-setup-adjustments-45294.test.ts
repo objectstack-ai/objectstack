@@ -341,6 +341,23 @@ describe('changing a right in Setup', () => {
     expect(await changeSet('buy_finance_set', MAY_EDIT)).toEqual({ published: 'written' });
   });
 
+  it('says nothing of a step everybody failed at before, when it is named for one position afterwards', async () => {
+    const CREATE = { allowRead: true, allowCreate: true };
+    const { save, changeSet } = await boot(CREATE);
+    await changeSet('buy_member', { objects: { buy_request: { allowCreate: true } } });
+    const started = approval({
+      type: 'autolaunched',
+      nodes: approval().nodes.map((node) => (node.id === 'start'
+        ? { ...node, config: { objectName: 'buy_request', triggerType: 'record-after-create' } } : node)),
+      edges: [{ id: 'e1', source: 'start', target: 'done' }, { id: 'e2', source: 'done', target: 'ask' },
+        { id: 'e3', source: 'ask', target: 'end', label: 'approve' }, { id: 'e4', source: 'ask', target: 'end', label: 'reject' }],
+    });
+    expect((await save('flow', started)).warned).toEqual(['everyone']);
+    // Creating a request is taken from everybody: finance still may, and could not edit one before either.
+    expect(await changeSet('buy_member', null)).not.toHaveProperty('advisories');
+    expect((await save('flow', { ...started, label: 'Renamed' })).warned).toEqual(['buy_finance']);
+  });
+
   it('answers none when the change is only judged and nothing is written', async () => {
     const { save, changeSet } = await boot(EDIT);
     await save('flow', approval());

@@ -185,10 +185,11 @@ export const PermissionSetAdjustmentAnswerSchema = lazySchema(() => z.object({
   confirmationRequired: z.boolean().describe('A widening is in the request and it does not confirm it'),
   holders: PermissionSetAdjustmentHoldersSchema,
   advisories: z.array(RuntimeAuthoringIssueSchema).optional().describe(
-    'What the saved change breaks: one `warning` for each approval step, of any package\'s flow, whose person could make the '
-    + 'step\'s write before the change and may not after it (`flow-decider-write-ungranted`). The same element and the same '
-    + 'rule as `SaveMetaItemResponseSchema.advisories`: the change is SAVED, no entry refuses it, and the key is absent when '
-    + 'there is nothing to report. A dry run judges no flow and never carries it',
+    'The approval flows the saved change breaks: one `warning` for each step, of any package\'s flow, whose write is refused '
+    + 'for somebody it was not refused for before (`flow-decider-write-ungranted`). A change another administrator saves at '
+    + 'the same moment can count with this one, and a finding of the row\'s own save stands beside them. The same element and '
+    + 'the same rule as `SaveMetaItemResponseSchema.advisories`: the change is SAVED, no entry refuses it, and the key is '
+    + 'absent when there is nothing to report. A dry run judges no flow and never carries it',
   ),
 }).strict().describe('What the permission-set adjustment door answers for a save or a dry run'));
 
