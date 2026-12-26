@@ -52,7 +52,7 @@ function declaredFields(child: unknown): Array<readonly [string, Record<string, 
  *  2. For a roll-up on Users, the first authored `user` field that holds one
  *     person.
  *  3. A column the platform adds and stamps (`created_by`, `organization_id`,
- *     `owning_business_unit_id`…), under any label: it says nothing about what
+ *     `owning_business_unit_id`, `owning_company_id`…), under any label: it says nothing about what
  *     the author meant. Of several, the first by name, so `created_by` before
  *     `updated_by` in whatever order they are declared.
  *  4. The first authored link that holds several records. No child row is

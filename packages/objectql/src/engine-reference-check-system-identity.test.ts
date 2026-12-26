@@ -115,7 +115,7 @@ const CALLER = () => ({
 
 describe('#12166 — the reference check is elevated, sudo()-shaped', () => {
     let engine: ObjectQL;
-    let seen: Array<{ operation: string; object: string; context: any }>;
+    let seen: Array<{ operation: string; object: string; context: any; fields?: unknown }>;
 
     beforeEach(async () => {
         engine = new ObjectQL({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } });
@@ -125,13 +125,21 @@ describe('#12166 — the reference check is elevated, sudo()-shaped', () => {
         for (const o of [acct, note, task]) engine.registry.registerObject(o as any, 'test');
         seen = [];
         engine.registerMiddleware(async (ctx: any, next: any) => {
-            seen.push({ operation: ctx.operation, object: ctx.object, context: ctx.context });
+            seen.push({ operation: ctx.operation, object: ctx.object, context: ctx.context, fields: ctx.ast?.fields });
             await next();
         });
     });
 
     const probeOf = (object: string) =>
         seen.find((s) => s.operation === 'find' && s.object === object)?.context;
+
+    it('the dependents probe reads the id and the reference of a referencing row, and nothing else of it', async () => {
+        const a = await engine.insert('acct', { name: 'Acme' }, { context: { isSystem: true } } as any);
+        await engine.delete('acct', { where: { id: a.id }, context: CALLER() } as any);
+
+        const probe = seen.find((s) => s.operation === 'find' && s.object === 'note');
+        expect(probe?.fields).toEqual(['id', 'account']);
+    });
 
     it('the dependents probe carries isSystem — AND keeps the caller\'s tenant, user and timezone', async () => {
         const a = await engine.insert('acct', { name: 'Acme' }, { context: { isSystem: true } } as any);

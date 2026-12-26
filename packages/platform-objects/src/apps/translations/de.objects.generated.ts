@@ -1292,7 +1292,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Art",
-        help: "Zur Gruppierung und für Berichte. Bei einer Einheit der Art „Unternehmen“ enthält das Formular auch das Unternehmensprofil: Firmenname, Steuernummer, Adresse, Bankkonto und Logo. Die Art ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
+        help: "Ein neuer Datensatz gehört zu einer Einheit der Art „Unternehmen“, in der Regel zur nächsten oberhalb seines Eigentümers; eine oberste Einheit, unter der es Unternehmen gibt, wird nie verwendet. Bei einer Einheit der Art „Unternehmen“ enthält das Formular auch das Unternehmensprofil: Firmenname, Steuernummer, Adresse, Bankkonto und Logo. Die anderen Arten dienen der Gruppierung und den Berichten. Die Art ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
         options: {
           company: "Unternehmen",
           division: "Sparte",

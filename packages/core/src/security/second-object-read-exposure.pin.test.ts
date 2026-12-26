@@ -321,6 +321,15 @@ const CALLERS: Record<string, Classification> = {
       "each target the decision before the engine reads it: the data door's `refuseUnservedRelationTarget`, the MCP " +
       "stdio data bridge's `enforceRelationTargetExposure` and the runtime `callData`'s `refuseUnservedRelationTargets`",
   },
+  // [#44081] The company of a new record (ADR-0117).
+  'packages/objectql/src/owning-company-stamp.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "names the object a declared source lookup points at, to read one column of the source record, the company it " +
+      'belongs to (`owning_company_id`), and write it on the record being created. It serves no field, no title, no order ' +
+      'and no match of the target. The reference check runs first, so a source the caller cannot read refuses the insert ' +
+      'as one that does not exist, before anything is stored. Pinned by `packages/objectql/src/owning-company-stamp.test.ts`',
+  },
   // [#44290] Whether the entries of an `updateEach` may be read together.
   'packages/objectql/src/engine-update-each.ts': {
     kind: 'not-a-served-read',
