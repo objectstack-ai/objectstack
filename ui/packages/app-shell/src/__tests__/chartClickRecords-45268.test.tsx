@@ -279,6 +279,12 @@ describe('a click on a bar of the comparison period (objectstack#45463)', () => 
     expect(await bars({ field: 'region' }, { kind: 'previousYear' }, during('year'))).toEqual([
       ['Apac', 'bd'], ['Emea', 'ce'], ['Emea × vs previous year', 'a'],
     ]);
+    // A hand-picked range: the same dates a year earlier (objectstack#46032).
+    const picked = { closed_on: { $gte: '2026-12-20', $lte: '2026-12-31' } };
+    const authored = { drillDown: { filter: { ...picked, region: '${event.category}' } } };
+    expect(await bars({ field: 'region' }, { kind: 'previousYear' }, picked, authored)).toEqual([
+      ['Emea × vs previous year', 'a'],
+    ]);
   });
 
   it('lists the records of a date group that only the period before has', async () => {
