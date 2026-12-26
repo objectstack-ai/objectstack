@@ -1841,6 +1841,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.form.missingField': '表单布局中声明了字段 {field}，但 schema 中不存在，已跳过。',
   'engine.form.inactiveRetained': '未生效：此字段不适用于当前设置。它的值仍会保存，保存可能因此被拒绝。清除即可移除。',
   'engine.form.inactiveRetainedClear': '清除值',
+  'engine.form.actionLayoutNoButtons': '这里没有设置按钮，所有动作都在“更多”菜单里。',
+  'engine.form.actionLayoutReset': '恢复动作原来的顺序',
   'engine.form.fallbackJson': '组件 {widget} 尚未注册自定义渲染器，暂时使用 JSON 编辑。',
   'engine.form.key': '键名',
   'engine.form.keyRequired': '键名必填',

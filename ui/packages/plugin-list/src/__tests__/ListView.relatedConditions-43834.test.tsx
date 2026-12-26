@@ -385,6 +385,15 @@ describe('「Filter by this column」 in the column menu', () => {
     expect(screen.getByTestId('filter-chip-account.industry')).toHaveTextContent('Account › Industry: Retail');
   });
 
+  // objectstack#45129
+  it.each(['password', 'secret'])('on a %s field opens the panel on the empty check, which the server accepts', async (type) => {
+    const { sent } = mountColumns({ columns: ['name', 'token'] }, { token: { type, label: 'Token' } });
+    await filterBy('token');
+    expect(within(await values()).getByTestId('filter-panel-values-operator')).toHaveTextContent('is empty');
+    await waitFor(() => expect(JSON.stringify(sent().at(-1))).toContain('token'));
+    expect(JSON.stringify(sent())).not.toContain('contains');
+  });
+
   it('reads nothing for a list nobody filters: the columns\' own definitions say what is offered', async () => {
     const { dataSource, sent } = mountColumns();
     const read = () => dataSource.getObjectSchema.mock.calls.map(([name]) => name);

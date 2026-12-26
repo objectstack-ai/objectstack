@@ -6,8 +6,9 @@
  * A grant is one object, record, recipient and source, plus the rule for a rule
  * grant. Real `ObjectQL`, real `SqlDriver`, the shipped object. The SQLite cell
  * always runs; the PostgreSQL cell is the one where two connections write at
- * once, and where a refused statement ends the transaction it ran in. No CI job
- * sets `OS_TEST_POSTGRES_URL` for this package, so there it is a named skip.
+ * once, and where a refused statement ends the transaction it ran in. It runs
+ * where `OS_TEST_POSTGRES_URL` is set, in CI in the `Temporal Conformance (live
+ * PG + MySQL)` job, and is a named skip otherwise.
  */
 
 import { createHash } from 'node:crypto';

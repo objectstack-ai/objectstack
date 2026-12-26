@@ -111,6 +111,18 @@ describe('GET /i18n/locales names the flows that read the chain (objectstack#438
         expect((await readLocales(service(), engine)).fallbackFlows).toEqual(['crm_convert']);
     });
 
+    /** [#44225] A flow is written in its own package's language, whatever the deployment's is. */
+    it('names the language of each flow whose package is written in another one than the deployment', async () => {
+        const declared = (codes: Record<string, string>) => service({ getPackageSourceLocale: (id: string) => codes[id] });
+        const mixed = await readLocales(declared({ 'com.example.hotcrm': 'zh-CN', 'com.example.gongdan': 'ja' }), engine);
+        expect(mixed.sourceLocale).toBe('zh-CN');
+        expect(mixed.fallbackFlows).toEqual(['gd_close', 'crm_convert']);
+        expect(mixed.flowSourceLocales).toEqual({ gd_close: 'ja' });
+        // Every flow written in the deployment's language: nothing to name.
+        const same = await readLocales(declared({ 'com.example.hotcrm': 'zh-CN' }), engine);
+        expect('flowSourceLocales' in same).toBe(false);
+    });
+
     it('is an empty list, not absent, when every package declares none', async () => {
         const data = await readLocales(service({ getPackageSourceLocale: () => undefined }), engine);
         expect(data.fallbackFlows).toEqual([]);

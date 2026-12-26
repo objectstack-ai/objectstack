@@ -11,9 +11,8 @@
  * The SQLite cell always runs. The PostgreSQL and MySQL cells run where
  * `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` is set and are named skips
  * otherwise. Each owns one schema (PostgreSQL) or database (MySQL), created
- * before and dropped after. No CI job provisions either variable for this
- * package, so both are red-capable and un-run in CI; the change that landed
- * this file carries its local run of the two.
+ * before and dropped after. CI sets both variables in the `Temporal
+ * Conformance (live PG + MySQL)` job.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

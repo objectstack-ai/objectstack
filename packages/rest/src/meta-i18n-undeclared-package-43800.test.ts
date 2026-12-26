@@ -208,3 +208,62 @@ describe('a package that declares Chinese as its source, read by a Traditional C
         expect(ticketLabels(await item(rest, 'object', 'gd_ticket', 'fr'))).toEqual(ENGLISH);
     });
 });
+
+/**
+ * [#44225] The reader is compared with the language the item's OWN package is
+ * written in, not with the deployment's: a Chinese reader of a Chinese
+ * deployment cannot read a Japanese package's text.
+ */
+describe('a package written in a third language, in a Chinese deployment that falls back to English', () => {
+    const JAPANESE = 'com.example.chumon';
+    const ORDER = {
+        ...TICKET(JAPANESE), label: '注文', pluralLabel: '注文一覧',
+        fields: {
+            title: { name: 'title', type: 'text', label: '件名' },
+            priority: { name: 'priority', type: 'select', label: '優先度', options: [{ value: 'high', label: '高い' }] },
+        },
+    };
+    const WRITTEN = ['注文', '注文一覧', '件名', '優先度', '高い'];
+    const rest = (bundles: Record<string, unknown> = { en: EN }, declared: object = { i18n: { defaultLocale: 'ja' } }) => {
+        const i18n = deployment();
+        i18n.setDefaultLocale('zh-CN');
+        i18n.setSourceLocale('zh-CN');
+        i18n.replacePackageTranslations(HOTCRM, {});
+        recordPackageSourceLocales(i18n, declared, JAPANESE);
+        i18n.replacePackageTranslations(JAPANESE, bundles as any);
+        return makeRest(i18n, {
+            object: ORDER,
+            app: { ...APP(JAPANESE), label: '注文管理', navigation: [{ id: 'nav_ticket', type: 'object', objectName: 'gd_ticket', label: '注文' }] },
+            view: { ...VIEW(JAPANESE), label: '未完了' },
+        });
+    };
+    const everyRead = async (server: RestServer, locale: string) => [
+        ticketLabels(await item(server, 'object', 'gd_ticket', locale)),
+        ticketLabels((await list(server, 'object', locale))[0]),
+        appLabels(await item(server, 'app', 'gd_app', locale)),
+        (await item(server, 'view', 'gd_ticket.open', locale)).label,
+    ];
+    const IN_ENGLISH = [ENGLISH, ENGLISH, ['Ticket desk', 'Tickets'], 'Open'];
+    const AS_WRITTEN = [WRITTEN, WRITTEN, ['注文管理', '注文'], '未完了'];
+
+    it.each(['zh-CN', 'zh-TW', 'en'])('a %s reader reads the English translation on every read', async (locale) => {
+        expect(await everyRead(rest(), locale)).toEqual(IN_ENGLISH);
+    });
+
+    it('a ja reader reads the Japanese text as written, not the English translation', async () => {
+        expect(await everyRead(rest(), 'ja')).toEqual(AS_WRITTEN);
+    });
+
+    it('a Chinese translation the package ships still answers first, and what it leaves out reads the English one', async () => {
+        const server = rest({ en: EN, 'zh-CN': { objects: { gd_ticket: { label: '订单', fields: { title: { label: '标题' } } } } } });
+        expect(ticketLabels(await item(server, 'object', 'gd_ticket', 'zh-CN'))).toEqual(['订单', 'Tickets', '标题', 'Priority', 'High']);
+    });
+
+    it('CONTROL — the same package declaring nothing: its text as written, as before', async () => {
+        expect(await everyRead(rest({ en: EN }, {}), 'zh-CN')).toEqual(AS_WRITTEN);
+    });
+
+    it('CONTROL — the same package declaring the deployment\'s language: its text as written, as before', async () => {
+        expect(await everyRead(rest({ en: EN }, { i18n: { sourceLocale: 'zh-CN' } }), 'zh-CN')).toEqual(AS_WRITTEN);
+    });
+});

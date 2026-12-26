@@ -96,6 +96,7 @@ import {
   resolveInProcessHookRefusal,
   type HookRefusalI18nSource,
 } from './hook-refusal-catalogue.js';
+import { hookAnswerBy } from './hook-refusal-unit-names.js';
 import { bodyErrorPositionFields } from './body-error-position.js';
 import { isRelayedSandboxRefusal } from './quickjs-runner.js';
 import { isHookResultNotCarried } from './hook-result-carry.js';
@@ -400,6 +401,7 @@ export function withInProcessHookTitle(
   const catalogued = typeof hook !== 'string' && hook.refusals !== undefined && hook.refusals !== null;
   return async function inProcessHookHandler(engineCtx: any): Promise<unknown> {
     if (engineCtx === null || typeof engineCtx !== 'object') return handler(engineCtx);
+    const answerBy = hookAnswerBy(hook);
     const surface = buildTitleSurface(engineCtx, ql, { kind: 'hook', name: hookName });
     const readTitle = async (field?: unknown): Promise<string | null> =>
       (await surface(field === undefined || field === null ? undefined : String(field), undefined)) ?? null;
@@ -435,7 +437,7 @@ export function withInProcessHookTitle(
     try {
       return await withoutZoneWait(engineCtx, () => handler(view));
     } catch (err: unknown) {
-      throw resolveInProcessHookRefusal(hook as Pick<Hook, 'name' | 'refusals'>, err, engineCtx, opts);
+      throw await resolveInProcessHookRefusal(hook as Pick<Hook, 'name' | 'refusals'>, err, engineCtx, { ...opts, answerBy });
     }
   };
 }
@@ -699,6 +701,7 @@ export function hookBodyRunnerFactory(
     let toldUnusedResultChange = false;
 
     return async function boundBodyHandler(engineCtx: any): Promise<void> {
+      const answerBy = hookAnswerBy(hook);
       // [#21520] The dispatch-side half of the binding refusal above: whatever
       // admitted this event (a wildcard, a global registration), a body does not
       // run on a stored-metadata table's event, so it never receives that row
@@ -776,7 +779,7 @@ export function hookBodyRunnerFactory(
         // body's throw is answered with the declared entry in the caller's
         // locale, or refused loudly when the catalogue cannot answer it.
         // Everything else leaves exactly as thrown.
-        const answered = resolveHookRefusal(hook, err, engineCtx, { i18n: opts.i18n, logger: opts.logger });
+        const answered = await resolveHookRefusal(hook, err, engineCtx, { i18n: opts.i18n, logger: opts.logger, answerBy });
         const origin = { kind: 'hook', name: hook.name } as const;
         logBodyThrow(opts, origin, answered, bodyErrorPositionFields(err, origin, body.source));
         throw answered;
@@ -919,7 +922,9 @@ export function actionBodyRunnerFactory(
         // exactly as a hook does: the body's throw is answered with the
         // declared entry in the caller's locale, or refused loudly when the
         // catalogue cannot answer it. Everything else leaves as thrown.
-        const answered = resolveActionRefusal(action, err, actionCtx, { i18n: opts.i18n, logger: opts.logger });
+        const answered = await resolveActionRefusal(action, err, actionCtx, {
+          i18n: opts.i18n, logger: opts.logger, ql: opts.ql, caller: doorCaller,
+        });
         const origin = { kind: 'action', name: action.name } as const;
         logBodyThrow(opts, origin, answered, bodyErrorPositionFields(err, origin, body.source));
         throw answered;

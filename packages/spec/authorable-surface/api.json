@@ -1099,6 +1099,7 @@
     "api/GetInstalledPackageResponse:success",
     "api/GetLocalesResponse:fallbackChain",
     "api/GetLocalesResponse:fallbackFlows",
+    "api/GetLocalesResponse:flowSourceLocales",
     "api/GetLocalesResponse:locales",
     "api/GetLocalesResponse:sourceLocale",
     "api/GetLooseItemCountsResponse:counts",

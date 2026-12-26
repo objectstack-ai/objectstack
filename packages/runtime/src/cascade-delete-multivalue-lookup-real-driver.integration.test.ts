@@ -69,13 +69,10 @@
  * green, which is exactly the state #18617 was filed against.
  *
  * ⚠️ Read the limit of that honestly: a named skip is a report, not coverage. A
- * cell that skips in every job is a cell that never runs, and the CI leg that
- * supplies the URL to THIS package does not exist yet — the `Temporal
- * Conformance (live PG + MySQL)` job runs driver-sql and metadata-protocol, not
- * `@objectstack/runtime`. The wiring is one build step and one run step in
- * `.github/workflows/ci.yml`; until it lands, this cell is red-CAPABLE and
- * un-run in CI, and `OS_EXPECT_LIVE_DIALECT_MATRIX=1` is what makes the
- * difference loud rather than silent the moment the leg arrives.
+ * cell that skips in every job is a cell that never runs. The CI leg that
+ * supplies the URL to this package is the runtime step of the `Temporal
+ * Conformance (live PG + MySQL)` job in `.github/workflows/ci.yml`; it sets
+ * `OS_EXPECT_LIVE_DIALECT_MATRIX=1`, so losing the URL there is a red.
  *
  * ## Isolation — a per-file schema, derived and never typed
  *

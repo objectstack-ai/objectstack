@@ -571,6 +571,10 @@ export function buildInPlaceViewConfig(
   const listState: PersonalViewListState = 'url' in state ? state : { url: {}, preference: state.preference };
   const built = buildPersonalViewConfig(objectName, draft, listState);
   if (!built.ok) return built;
+  // A board's block that the view leaves beside another type: a stored view
+  // names the lane field and the card fields in it or has none (objectstack#45521).
+  const board = picks.type !== 'kanban' && isRecord(built.config.kanban) ? built.config.kanban : undefined;
+  if (board && !(board.groupByField && Array.isArray(board.columns))) delete built.config.kanban;
   const mirrorKey = IN_PLACE_COLUMN_MIRRORS[picks.type];
   if (mirrorKey) {
     const block = isRecord(built.config[picks.type]) ? (built.config[picks.type] as Record<string, unknown>) : {};

@@ -3263,8 +3263,11 @@ export const FieldSchema = lazySchema(() => {
    * `requiredWhen` field is not refused: its gate is a predicate the parse
    * cannot judge, and the write door still refuses a create born inside it.
    * `liveness/field.json` carries its row.
+   *
+   * `.meta({ default: true })`, not `.default(true)`: the served schema says the
+   * switch is on while unset, and a parse writes nothing.
    */
-  showOnCreate: z.boolean().optional().describe('Ask for this field when a record is created. Absent or `true`: the field is on every create surface (the create dialog, the full-page create, an action-opened create). `false`: no create surface shows it; editing, the record page and lists still do, so a value is filled in after the record exists. Refused on a `required: true` field, with or without a `defaultValue`: a required field is always asked for on create. Keep the field on create, or drop `required`. A `requiredWhen` field is accepted, and its create is still refused when the predicate holds and the value is empty.'),
+  showOnCreate: z.boolean().optional().meta({ default: true }).describe('Ask for this field when a record is created. Absent or `true`: the field is on every create surface (the create dialog, the full-page create, an action-opened create). `false`: no create surface shows it; editing, the record page and lists still do, so a value is filled in after the record exists. Refused on a `required: true` field, with or without a `defaultValue`: a required field is always asked for on create. Keep the field on create, or drop `required`. A `requiredWhen` field is accepted, and its create is still refused when the predicate holds and the value is empty.'),
 
   /**
    * [#7728] "The declared value is never returned on the generic data path."

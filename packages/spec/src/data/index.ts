@@ -558,3 +558,8 @@ export * from './related-list-entry';
 // Feed & Activity Protocol — retains only the UI activity-timeline config enums
 // (FeedItemType / FeedFilterMode); the feed backend contracts were retired (ADR-0052 §5).
 export * from './feed.zod';
+
+// The one reading of an object's resolvable query-field set — shared by the
+// data door's field-existence checks and the engine's read-path undeclared-name
+// refusal, so the two decide a query name the one way.
+export * from './declared-field-set';
