@@ -36,6 +36,12 @@ vi.mock('../../views/studio-design/packageSummaryRead', () => ({
   fetchListedPackageSummaries: async () => packageDoors.listed,
 }));
 
+const translations = vi.hoisted(() => ({ written: [] as unknown[] }));
+vi.mock('../../views/metadata-admin/inspectors/fieldDisplayTranslation', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  writeFieldTranslations: async (what: unknown, packageId: string) => { translations.written.push([what, packageId]); },
+}));
+
 import {
   composeFieldGroups,
   saveObjectChange,
@@ -43,9 +49,10 @@ import {
   withoutGroupMarks,
   type ObjectChangeSaveDoors,
 } from '../designModeObjectSave';
+import { showTranslatedNames, withFieldEdit, withFieldPatches, type TranslatedNames } from '../designModeFieldEdits';
 import { DesignModeProvider, useDesignModeController } from '../designMode';
 import { draftPublishDoor } from '../../views/__tests__/draftPublishDoor-37440';
-import { objectChangeKey, objectChangeLabel, objectChangeName, objectChangeNotes, withObjectChangePart, type ObjectChange } from '../designModeObjectChange';
+import { objectChangeKey, objectChangeLabel, objectChangeName, objectChangeNotes, withObjectChangePart, type ObjectChange, type ObjectFieldEdit } from '../designModeObjectChange';
 import { editRecordTabsDraft, initialRecordTabsDraft, recordTabsCatalog } from '../../views/recordTabsConfigModel';
 
 const PKG = 'app.crm';
@@ -381,5 +388,114 @@ describe('objectstack#45521 — the fields created on the object\'s list', () =>
     const off = withObjectChangePart(null, { objectName: 'account', packageId: PKG }, 'newFields', { added, offRecordPage: true })!;
     expect(objectChangeNotes(off, t).savedNote).toContain('The record page has its own design');
     expect(objectChangeNotes(threeParts(), t)).toEqual({});
+  });
+});
+
+describe('objectstack#45521 — the fields changed on the object\'s list', () => {
+  const texts = { ...TEXTS, fieldGone: (name: string) => `gone ${name}` };
+  const GONE = { dialect: 'cel', source: 'false' };
+  const change = (edited: Record<string, Omit<ObjectFieldEdit, 'shown'>>) =>
+    withObjectChangePart(null, { objectName: 'account', packageId: PKG }, 'fieldEdits', {
+      edited: Object.fromEntries(Object.entries(edited).map(([name, edit]) => [name, { shown: edit.label ?? name, ...edit }])),
+    })!;
+  const fieldsOf = (doc: Record<string, unknown> | null) => doc!.fields as Record<string, unknown>;
+
+  it('are written over the field as stored: every key the form does not edit stays', async () => {
+    const s = store();
+    await saveObjectChange(change({ name: { own: true, label: 'Title', description: 'Work' } }), texts, s.doors);
+    expect(fieldsOf(s.published()).name).toEqual({ type: 'text', label: 'Title', group: 'main', description: 'Work' });
+    expect(s.calls.filter((call) => call.startsWith('publish'))).toEqual(['publish object']);
+    await saveObjectChange(change({ name: { own: true, description: null } }), texts, s.doors);
+    expect(fieldsOf(s.published()).name).not.toHaveProperty('description');
+  });
+
+  it('an option renamed keeps its other keys, one records hold is withdrawn, and one put back is offered again', () => {
+    const stored = { type: 'select', options: [{ value: 'a', label: 'A', icon: 'star', default: true }, { value: 'b', label: 'B' }, { value: 'c', label: 'C', visibleWhen: GONE }] };
+    expect(withFieldEdit(stored, {
+      shown: 'Stage', own: true, defaultValue: 'd',
+      options: [{ value: 'd', label: 'D', color: '#111111' }, { value: 'a', label: 'First' }, { value: 'c' }, { value: 'b', withdrawn: true }],
+    })).toEqual({
+      type: 'select',
+      defaultValue: 'd',
+      options: [{ value: 'd', label: 'D', color: '#111111' }, { value: 'a', label: 'First', icon: 'star' }, { value: 'c', label: 'C' }, { value: 'b', label: 'B', visibleWhen: GONE }],
+    });
+    // Withdrawn with a condition of its own, it has it again once put back.
+    const own = { dialect: 'cel', source: "record.country == 'cn'" };
+    const edited = (def: Record<string, unknown>, withdrawn: boolean) => withFieldEdit(def, { shown: 'Stage', own: true, options: [{ value: 'a', withdrawn }] });
+    const gone = { options: [{ value: 'a', visibleWhen: { dialect: 'cel', source: "false && (record.country == 'cn')" } }] };
+    expect(edited({ options: [{ value: 'a', visibleWhen: own }] }, true)).toEqual(gone);
+    expect(edited(gone, false)).toEqual({ options: [{ value: 'a', visibleWhen: own }] });
+    expect(edited({ options: [{ value: 'a' }], defaultValue: [] }, true)).toHaveProperty('defaultValue', []);
+    expect(withFieldEdit({ type: 'text', defaultValue: 'x' }, { shown: 'Note', own: true, defaultValue: null })).toEqual({ type: 'text' });
+  });
+
+  it.each<[string, Record<string, unknown>, unknown]>([
+    ['a list that names it', { defaultValue: ['a', 'b'] }, ['b']],
+    ['a list of it alone', { defaultValue: ['a'] }, undefined],
+    ['it as one value', { defaultValue: 'a' }, undefined],
+    ['its own mark', { options: [{ value: 'a', default: true }, { value: 'b' }] }, undefined],
+  ])('an option withdrawn from a multiple choice is no default any more: %s', (_what, def, left) => {
+    const next = withFieldEdit({ options: [{ value: 'a' }, { value: 'b' }], ...def }, { shown: 'Tags', own: true, options: [{ value: 'b' }, { value: 'a', withdrawn: true }] });
+    expect(next.defaultValue).toEqual(left);
+    expect(next.options).toEqual([{ value: 'b' }, { value: 'a', visibleWhen: GONE }]);
+  });
+
+  it('of an installed app patch its texts in the customization, and an emptied patch goes', async () => {
+    const s = store({ writable: false });
+    await saveObjectChange(change({ phone: { own: false, label: 'Mobile', options: [{ value: 'a', label: 'First' }] } }), texts, s.doors);
+    expect(s.extension()).toMatchObject({ extend: 'account', fieldPatches: { phone: { label: 'Mobile', options: { a: { label: 'First' } } } } });
+    expect(fieldsOf(s.published()).phone).toMatchObject({ label: 'Phone' });
+    expect(withFieldPatches({ phone: { description: 'Work' } }, { phone: { shown: 'Phone', own: false, description: null } }, ACCOUNT.fields, (name) => new Error(name))).toBeUndefined();
+  });
+
+  it('a field created and one of the customization\'s own changed go in one write', async () => {
+    const s = store({ writable: false });
+    const added = (name: string) => withObjectChangePart(null, { objectName: 'account', packageId: PKG }, 'newFields', { added: { [name]: { type: 'text', label: name } } })!;
+    await saveObjectChange(added('grade__c'), texts, s.doors);
+    await saveObjectChange({ ...added('level__c'), fieldEdits: change({ grade__c: { own: true, label: 'Rank' } }).fieldEdits }, texts, s.doors);
+    expect(s.extension()!.fields).toEqual({ grade__c: { type: 'text', label: 'Rank' }, level__c: { type: 'text', label: 'level__c' } });
+  });
+
+  it.each([true, false])('a field gone since is refused, nothing written (own package: %s)', async (writable) => {
+    const s = store({ writable });
+    await expect(saveObjectChange(change({ rank: { own: writable, label: 'Rank' } }), texts, s.doors)).rejects.toThrow('gone rank');
+    expect(s.calls.some((call) => call.startsWith('save'))).toBe(false);
+  });
+
+  it('a name typed over a translation goes to that language in the package written to, and leaves the object alone', async () => {
+    translations.written = [];
+    const s = store({ writable: false });
+    const i18n = { language: 'zh-CN', addResourceBundle: vi.fn() };
+    const doors = { ...s.doors, translated: (name: string, fields: TranslatedNames) => showTranslatedNames(i18n as never, name, fields) };
+    await saveObjectChange(change({ phone: { own: false, translation: { locale: 'zh-CN', label: '手机' } } }), texts, doors);
+    expect(translations.written).toEqual([[{ objectName: 'account', locale: 'zh-CN', fields: { phone: { label: '手机' } } }, `${PKG}.custom`]]);
+    // The page shows it without reading its translations again.
+    expect(i18n.addResourceBundle).toHaveBeenCalledWith('zh-CN', 'translation', { app: expect.objectContaining({ fields: { account: { phone: '手机' } } }) }, true, true);
+    expect(s.calls).toEqual([]);
+  });
+
+  it.each([true, false])('a name typed over a translation is not written when the rest is refused (own package: %s)', async (writable) => {
+    translations.written = [];
+    const s = store({ writable });
+    const { layered } = s.doors.client;
+    s.doors.client.layered = async (...asked) => ({ ...(await layered(...asked)) as object, overlayVersion: 'newer' });
+    const edits = change({ [writable ? 'name' : 'phone']: { own: writable, description: 'Work', translation: { locale: 'zh-CN', label: '名' } } });
+    await expect(saveObjectChange({ ...edits, publishedRead: Promise.resolve({ ifMatch: 'older' }) }, { ...texts, changedElsewhere: 'changed since' }, s.doors)).rejects.toThrow('changed since');
+    expect(translations.written).toEqual([]);
+    expect(s.calls.some((call) => call.startsWith('publish'))).toBe(false);
+    await saveObjectChange(edits, texts, s.doors);
+    expect(translations.written).toHaveLength(1);
+  });
+
+  it('are said on the bar after what is created, and are all it says otherwise', () => {
+    const t = ((_key: string, options: Record<string, string>) => options.defaultValue.replace('{{fields}}', options.fields ?? '')) as never;
+    const edits = change({ phone: { own: true, label: 'Mobile' } });
+    expect(objectChangeNotes(edits, t)).toEqual({
+      note: 'Not saved: changes to the field Mobile. Everyone sees them once you save.',
+      savedNote: 'Saved. The changes to the field Mobile now apply to everyone.',
+    });
+    const both = { ...edits, newFields: { added: { grade: { label: 'Grade' } } } };
+    expect(objectChangeNotes(both, t).note).toMatch(/^Not saved: new field Grade\..*changes to the field Mobile\./);
+    expect(objectChangeLabel(edits, t)).toBe('Field: Mobile');
   });
 });

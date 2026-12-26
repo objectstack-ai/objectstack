@@ -14804,9 +14804,12 @@ export function selfTest({ tier = 'full' } = {}) {
   // Ruling record 7146156389: the queue-path row decides per CARD. A path outside
   // `temporal_live` gets the full-battery sentence; a driver-sql path gets the queue build.
   const QUEUE_PATH_NOTE = 'and your paths hit `filter.temporal_live`';
-  const temporalLedger = ledgerRow('Temporal Conformance');
+  // The outside path is its own card: `temporal_live` holds all of packages/runtime/src.
+  const temporalOutsideCard = 'packages/services/service-i18n/src/i18n-route-ledger.ts';
+  const temporalLedger = jobFilteredSteps(liveWorkflows, [temporalOutsideCard]).rows
+    .find((r) => r.job.startsWith('Temporal Conformance')) ?? null;
   t(
-    "LIVE: a route-ledger.ts change schedules 'Temporal Conformance', outside temporal_live, so its row reads full-battery-only and SAYS so",
+    "LIVE: an i18n-route-ledger.ts change schedules 'Temporal Conformance', outside temporal_live, so its row reads full-battery-only and SAYS so",
     temporalLedger?.queueOutput === 'filter.temporal_live' && temporalLedger?.fullBatteryOnly === true
       && jobFilteredNotMeasuredLine(temporalLedger).includes(NOT_ON_PR) && plainRowLine(temporalLedger).includes(NOT_ON_PR),
   );

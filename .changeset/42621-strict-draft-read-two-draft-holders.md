@@ -17,6 +17,6 @@ A disabled package is no draft holder. Where one enabled package holds a draft b
 
 The MCP `get_metadata_item` tool reads the pending draft this way to pick its token, and has no package parameter, so it now answers this 409 too for such a name.
 
-This matches the doors that already refuse the same rows: the draft save, the per-item publish and the draft discard naming no package. Unchanged: a read that names its package (`?package=` / `packageId`) serves that package's draft, one draft holder is served as before, and the package-unbound draft is served where one is stored, except where the changeset `44343-read-beside-disabled-package-rows` serves an enabled package's draft instead.
+This matches the doors that already refuse the same rows: the draft save, the per-item publish and the draft discard naming no package. Unchanged: a read that names its package (`?package=` / `packageId`) serves that package's draft, one draft holder is served as before, and the package-unbound draft is served where one is stored, except where the changeset `44343-read-beside-disabled-package-rows` serves an enabled package's draft instead, and where the changeset `44158-stored-row-out-of-the-shippers-slot` refuses the read (`action`, `skill` and the other types it lists).
 
 To read one package's draft, name it: add `?package=<id>` on the REST door, or pass `packageId` in process.

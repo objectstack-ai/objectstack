@@ -285,6 +285,7 @@ export * from './utils/object-not-found.js';
 // `/meta` reads and the Change Owner doors refuse an object of a disabled
 // package with it. `@objectstack/metadata-protocol` re-exports it.
 export * from './utils/object-package-disabled.js';
+export * from './utils/object-fields-unjudgeable.js';
 
 // [#22777] The one walk that finds a filter's nested-relation conditions and
 // their target objects: the data door (`@objectstack/metadata-protocol`) and

@@ -220,9 +220,12 @@ describe('[#20808] a groupBy on a multi-value field, and a count_distinct on a J
 
   it('CONTROL scalar group keys and scalar distinct counts reach the driver, never these refusals', async () => {
     const shapes: ReadonlyArray<readonly [string, EngineAggregateOptions]> = [
-      ...['title', 'amount', 'status', 'owner', 'photo', 'not_declared'].map((f) =>
+      // A name the object does not declare no longer reaches these doors: the
+      // engine refuses an unresolvable field before any field-class door, so
+      // the scalar controls here are all declared fields.
+      ...['title', 'amount', 'status', 'owner', 'photo'].map((f) =>
         [`groupBy ${f}`, { groupBy: [f], aggregations: COUNT }] as const),
-      ...['title', 'amount', 'status', 'owner', 'photo', 'not_declared'].map((f) =>
+      ...['title', 'amount', 'status', 'owner', 'photo'].map((f) =>
         [`count_distinct ${f}`, { aggregations: distinct(f) }] as const),
       // `count` compares no value, so a JSON-stored column is countable.
       ...['meta', 'tags', 'labels'].map((f) =>

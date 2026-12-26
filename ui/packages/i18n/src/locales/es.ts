@@ -712,6 +712,8 @@ const es = {
     rowActions: "Acciones de fila",
     filterByColumn: "Filtrar por esta columna",
     hideColumn: "Ocultar columna",
+    moveColumnLeft: 'Mover a la izquierda',
+    moveColumnRight: 'Mover a la derecha',
     pageInfo: "Página {{current}} de {{total}}",
     firstPage: "Primera página",
     previousPage: "Página anterior",
