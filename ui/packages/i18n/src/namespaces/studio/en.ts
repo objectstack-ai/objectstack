@@ -554,6 +554,9 @@ const STUDIO_EN: Record<string, string> = {
   'designer.field.currency.rateFieldNone': '— Pick a number field —',
   'designer.field.currency.homeAmountHint': "When a record is saved, the server converts this amount into the organization's home currency at the exchange rate in force on the document date, and stores the result and the rate it used. Lists the read-only fields that can hold them: a dynamic-mode currency field for the amount, a number field for the rate.",
   'designer.field.currency.homeAmountHeld': 'Not saved yet: a home currency amount needs all three fields, or none. Still to pick: {missing}.',
+  'designer.field.currency.rateFrom': 'Take the rate from',
+  'designer.field.currency.rateFromNone': '— The document date —',
+  'designer.field.currency.rateFromHint': 'Optional, for a record that reverses or corrects another. While the lookup is filled, the amount converts at the rate the named record stored, and that record can no longer change what decides its rate. Lists the single-value lookups whose delete behavior is Restrict, with the amounts they reach that store a home currency amount.',
   // Object basics (no-selection default inspector)
   'designer.object.kind': 'Object',
   'designer.object.section.basic': 'Basic info',

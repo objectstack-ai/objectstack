@@ -34,10 +34,16 @@
  * together or none, so a pick that leaves one or two set is held here and
  * never committed (the autosave would send what the server refuses); one
  * inline hint names the pointers still to pick.
+ *
+ * A complete `homeAmount` may also declare `rateFrom`, `<lookup>.<amount>`: a
+ * record that reverses or corrects another takes over the rate that one
+ * stored. Its picker appears once the three pointers are set, and asks the
+ * spec's own refusals which pairs to offer.
  */
 
 import * as React from 'react';
 import { Button } from '@object-ui/components';
+import { homeAmountRateFromAmountError, homeAmountRateFromLookupError } from '@objectstack/spec/data';
 import { Plus } from 'lucide-react';
 import { InspectorSelectField, InspectorTextField } from './_shared.js';
 import { readFields, type FieldEntry } from '../previews/object-fields-io.js';
@@ -56,7 +62,12 @@ export interface HomeAmountDraft {
   field?: string;
   rateDate?: string;
   rateField?: string;
+  /** Optional: `LOOKUP.AMOUNT`, the amount whose stored rate is taken over while the lookup is filled. */
+  rateFrom?: string;
 }
+
+/** The three pointers a `homeAmount` needs. */
+type HomeAmountPointer = 'field' | 'rateDate' | 'rateField';
 
 export interface CurrencyConfigDraft {
   currencyMode?: CurrencyMode;
@@ -65,25 +76,25 @@ export interface CurrencyConfigDraft {
   homeAmount?: HomeAmountDraft;
 }
 
-/** The fields each `homeAmount` pointer may name, from {@link homeAmountCandidates}. */
+/** The fields each required `homeAmount` pointer may name, from {@link homeAmountCandidates}. */
 export interface HomeAmountCandidates {
   field: string[];
   rateDate: string[];
   rateField: string[];
 }
 
-/** The `homeAmount` pointers, in the editor's order. */
+/** The required `homeAmount` pointers, in the editor's order. */
 const HOME_AMOUNT_POINTERS = ['field', 'rateDate', 'rateField'] as const;
 
-/** The label key of each `homeAmount` pointer's picker. */
-const HOME_AMOUNT_POINTER_LABELS: Record<keyof HomeAmountDraft, string> = {
+/** The label key of each required `homeAmount` pointer's picker. */
+const HOME_AMOUNT_POINTER_LABELS: Record<HomeAmountPointer, string> = {
   field: 'designer.field.currency.homeField',
   rateDate: 'designer.field.currency.rateDate',
   rateField: 'designer.field.currency.rateField',
 };
 
-/** The pointers of `home` not set yet, in the editor's order. */
-function missingHomeAmountPointers(home: HomeAmountDraft | undefined): Array<keyof HomeAmountDraft> {
+/** The required pointers of `home` not set yet, in the editor's order. */
+function missingHomeAmountPointers(home: HomeAmountDraft | undefined): HomeAmountPointer[] {
   return HOME_AMOUNT_POINTERS.filter((key) => !home?.[key]);
 }
 
@@ -105,8 +116,9 @@ const homeAmountOf = (def: Record<string, unknown> | undefined): HomeAmountDraft
  * The fields of `entries` each `homeAmount` pointer of the amount `self` may
  * name: a stored `dynamic` `currency` field no other amount stores its home
  * amount in; a `date` / `datetime` document date; a `number` rate field with
- * scale 12 or none, not shared with an amount in another code field or on
- * another document date. The home and rate fields are engine-written.
+ * scale 12 or none, not shared with an amount in another code field, on
+ * another document date or with another `rateFrom` lookup. The home and rate
+ * fields are engine-written.
  */
 export function homeAmountCandidates(entries: readonly FieldEntry[], self: string): HomeAmountCandidates {
   const own = entries.find((e) => e.name === self)?.def;
@@ -114,11 +126,16 @@ export function homeAmountCandidates(entries: readonly FieldEntry[], self: strin
   const others = entries.filter((e) => e.name !== self && homeAmountOf(e.def));
   const homeTaken = new Set(others.map((e) => homeAmountOf(e.def)!.field));
   const rateDate = ownConfig?.homeAmount?.rateDate;
+  const rateFromLookup = (home: HomeAmountDraft | undefined) => home?.rateFrom?.split('.')[0];
   const rateTaken = new Set(
     others
       .filter((e) => {
         const config = e.def.currencyConfig as CurrencyConfigDraft;
-        return config.currencyField !== ownConfig?.currencyField || config.homeAmount!.rateDate !== rateDate;
+        return (
+          config.currencyField !== ownConfig?.currencyField ||
+          config.homeAmount!.rateDate !== rateDate ||
+          rateFromLookup(config.homeAmount) !== rateFromLookup(ownConfig?.homeAmount)
+        );
       })
       .map((e) => homeAmountOf(e.def)!.rateField),
   );
@@ -136,9 +153,49 @@ export function homeAmountCandidates(entries: readonly FieldEntry[], self: strin
   };
 }
 
+const fieldMapOf = (entries: readonly FieldEntry[]): Record<string, unknown> =>
+  Object.fromEntries(entries.map((e) => [e.name, e.def]));
+
+/**
+ * The lookups of `entries` a `rateFrom` of the amount `self` may start at, each
+ * with the object it references: single-valued, with `deleteBehavior:
+ * 'restrict'`, as `homeAmountRateFromLookupError` judges them.
+ */
+export function rateFromLookups(entries: readonly FieldEntry[], self: string): MasterDetailParent[] {
+  const fields = fieldMapOf(entries);
+  return entries
+    .filter((e) => homeAmountRateFromLookupError({ object: '', field: self, via: e.name, amount: '' }, fields) === undefined)
+    .map((e) => ({ via: e.name, reference: e.def.reference as string }));
+}
+
+/**
+ * The `<lookup>.<amount>` pairs a `rateFrom` of the amount `self` may name: one
+ * per amount of each looked-up object in `targetFields` (keyed by object name)
+ * that stores a rate, as `homeAmountRateFromAmountError` judges them. An object
+ * not read yet offers nothing.
+ */
+export function rateFromCandidates(
+  entries: readonly FieldEntry[],
+  self: string,
+  targetFields: Readonly<Record<string, readonly FieldEntry[]>>,
+): string[] {
+  // The judge holds an amount to those declared before it (two that store their
+  // rate in one column take it from one column); last, `self` is held to all.
+  const own = entries.filter((e) => e.name === self);
+  const fields = fieldMapOf([...entries.filter((e) => e.name !== self), ...own]);
+  return rateFromLookups(entries, self).flatMap(({ via, reference }) => {
+    const target = targetFields[reference] ?? [];
+    const targetMap = fieldMapOf(target);
+    return target
+      .filter((e) => homeAmountRateFromAmountError({ object: '', field: self, via, amount: e.name }, fields, reference, targetMap) === undefined)
+      .map((e) => `${via}.${e.name}`);
+  });
+}
+
 /**
  * `config` with one `homeAmount` pointer set, or deleted when `value` is
- * empty; `homeAmount` itself is deleted once no pointer is left.
+ * empty; `homeAmount` itself, an optional `rateFrom` included, is deleted once
+ * no required pointer is left.
  */
 export function setHomeAmountPointer(
   config: CurrencyConfigDraft,
@@ -149,7 +206,7 @@ export function setHomeAmountPointer(
   const next: HomeAmountDraft = { ...homeAmount };
   if (value) next[key] = value;
   else delete next[key];
-  return Object.keys(next).length > 0 ? { ...rest, homeAmount: next } : rest;
+  return missingHomeAmountPointers(next).length < HOME_AMOUNT_POINTERS.length ? { ...rest, homeAmount: next } : rest;
 }
 
 /** Whether a field def is a record-currency code field: `text` + the ISO 4217 domain. */
@@ -162,7 +219,7 @@ export function currencyCodeFieldCandidates(entries: readonly FieldEntry[], self
   return entries.filter((e) => e.name !== self && isCurrencyCodeFieldDef(e.def)).map((e) => e.name);
 }
 
-/** A `master_detail` field of this object and the parent object it names. */
+/** A relation field of this object and the object it names. */
 export interface MasterDetailParent {
   via: string;
   reference: string;
@@ -197,19 +254,14 @@ export function parentCurrencyCodeFieldCandidates(
 }
 
 /**
- * Every pointer the `record`-mode picker of `self` offers: this object's own
- * code fields, then the parent code fields reached through its `master_detail`
- * fields, read from each parent object (draft-overlaid, as every Studio picker
- * reads an object). A stored parent path through one of those relations is
- * kept while its parent is unread or the read failed, so it reads as the
- * author's pick rather than as missing; once the parent is read, a path to a
- * field it does not have is left out and reads as not found.
+ * The fields of the objects `names`, keyed by object name, each read once
+ * (draft-overlaid, as every Studio picker reads an object). An object is absent
+ * while it is unread and where its read failed.
  */
-export function useCurrencyCodeFieldCandidates(entries: readonly FieldEntry[], self: string, stored?: string): string[] {
+function useFieldsOfObjects(names: readonly string[]): Readonly<Record<string, readonly FieldEntry[]>> {
   const client = useMetadataClient();
-  const parents = masterDetailParents(entries, self);
-  const references = [...new Set(parents.map((p) => p.reference))].sort().join('\u0000');
-  const [parentFields, setParentFields] = React.useState<Readonly<Record<string, readonly FieldEntry[]>>>({});
+  const references = [...new Set(names)].sort().join('\u0000');
+  const [fieldsOf, setFieldsOf] = React.useState<Readonly<Record<string, readonly FieldEntry[]>>>({});
   React.useEffect(() => {
     if (!references) return;
     let cancelled = false;
@@ -220,7 +272,7 @@ export function useCurrencyCodeFieldCandidates(entries: readonly FieldEntry[], s
         .then((obj) => {
           if (cancelled || !obj) return;
           const read = readFields((obj as { fields?: unknown }).fields).entries;
-          setParentFields((prev) => ({ ...prev, [reference]: read }));
+          setFieldsOf((prev) => ({ ...prev, [reference]: read }));
         })
         .catch(() => {});
     }
@@ -228,15 +280,65 @@ export function useCurrencyCodeFieldCandidates(entries: readonly FieldEntry[], s
       cancelled = true;
     };
   }, [client, references]);
+  return fieldsOf;
+}
+
+/** The segment before the dot of a stored `<relation>.<field>` pointer. */
+const relationOf = (stored: string | undefined): string | undefined =>
+  stored && stored.indexOf('.') > 0 ? stored.slice(0, stored.indexOf('.')) : undefined;
+
+/**
+ * Every pointer the `record`-mode picker of `self` offers: this object's own
+ * code fields, then the parent code fields reached through its `master_detail`
+ * fields, read from each parent object (draft-overlaid, as every Studio picker
+ * reads an object). A stored parent path through one of those relations is
+ * kept while its parent is unread or the read failed, so it reads as the
+ * author's pick rather than as missing; once the parent is read, a path to a
+ * field it does not have is left out and reads as not found.
+ */
+export function useCurrencyCodeFieldCandidates(entries: readonly FieldEntry[], self: string, stored?: string): string[] {
+  const parents = masterDetailParents(entries, self);
+  const parentFields = useFieldsOfObjects(parents.map((p) => p.reference));
   const own = currencyCodeFieldCandidates(entries, self);
   const viaParent = parentCurrencyCodeFieldCandidates(parents, parentFields);
   const out = [...own, ...viaParent];
-  const dot = stored ? stored.indexOf('.') : -1;
-  if (stored && dot > 0 && !out.includes(stored)) {
-    const parent = parents.find((p) => p.via === stored.slice(0, dot));
+  const via = relationOf(stored);
+  if (stored && via && !out.includes(stored)) {
+    const parent = parents.find((p) => p.via === via);
     if (parent && !parentFields[parent.reference]) out.push(stored);
   }
   return out;
+}
+
+/**
+ * The pairs the `rateFrom` picker of `self` offers, for the `homeAmount` on
+ * screen: {@link rateFromCandidates} over the looked-up objects. A lookup of
+ * this object itself (`objectName`) is read from `entries`, unsaved edits
+ * included. A stored pair is kept while its object is unread, as
+ * {@link useCurrencyCodeFieldCandidates} keeps a parent path.
+ */
+export function useRateFromCandidates(
+  entries: readonly FieldEntry[],
+  self: string,
+  objectName: string | undefined,
+): (home: HomeAmountDraft | undefined) => string[] {
+  const lookups = rateFromLookups(entries, self);
+  const read = useFieldsOfObjects(lookups.map((l) => l.reference).filter((name) => name !== objectName));
+  return (home) => {
+    const onScreen = withHomeAmount(entries, self, home);
+    const targetFields = objectName ? { ...read, [objectName]: onScreen } : read;
+    const out = rateFromCandidates(onScreen, self, targetFields);
+    const lookup = lookups.find((l) => l.via === relationOf(home?.rateFrom));
+    if (home?.rateFrom && lookup && !targetFields[lookup.reference]) out.push(home.rateFrom);
+    return out;
+  };
+}
+
+/** `entries` with the `homeAmount` of the amount `self` replaced by the one on screen. */
+function withHomeAmount(entries: readonly FieldEntry[], self: string, home: HomeAmountDraft | undefined): FieldEntry[] {
+  return entries.map((e) =>
+    e.name === self ? { ...e, def: { ...e.def, currencyConfig: { ...(e.def.currencyConfig as object), homeAmount: home } } } : e,
+  );
 }
 
 /** `currency_code`, or `currency_code_2`, `_3`, … when the name is taken. */
@@ -283,6 +385,7 @@ export function CurrencyConfigField({
   candidates,
   homeCandidates,
   homeCandidatesFor,
+  rateFromFor,
   onCommit,
   onCreateCodeField,
   disabled,
@@ -302,6 +405,8 @@ export function CurrencyConfigField({
    * picked beside it. Absent, `homeCandidates` is used as it stands.
    */
   homeCandidatesFor?: (home: HomeAmountDraft | undefined) => HomeAmountCandidates;
+  /** The `rateFrom` pairs for the `homeAmount` on screen; absent, the picker is not drawn. */
+  rateFromFor?: (home: HomeAmountDraft | undefined) => string[];
   /** Write the whole config. */
   onCommit: (next: CurrencyConfigDraft) => void;
   /** Append a record-currency code field and point this amount at it, in one write. */
@@ -424,6 +529,21 @@ export function CurrencyConfigField({
                 </p>
               )}
               <p className="text-xs text-muted-foreground">{tr('designer.field.currency.homeAmountHint')}</p>
+              {rateFromFor && home && (missing.length === 0 || home.rateFrom) && (
+                <>
+                  <InspectorSelectField
+                    label={tr('designer.field.currency.rateFrom')}
+                    value={home.rateFrom ?? ''}
+                    options={[
+                      { value: '', label: tr('designer.field.currency.rateFromNone') },
+                      ...rateFromFor(home).map((path) => ({ value: path, label: path })),
+                    ]}
+                    onCommit={(v) => pickHomePointer('rateFrom', v)}
+                    disabled={disabled}
+                  />
+                  <p className="text-xs text-muted-foreground">{tr('designer.field.currency.rateFromHint')}</p>
+                </>
+              )}
             </div>
           )}
         </>
@@ -439,20 +559,20 @@ export function CurrencyConfigField({
 export function ObjectCurrencyConfigField({
   entries,
   self,
+  objectName,
   ...rest
 }: Omit<React.ComponentProps<typeof CurrencyConfigField>, 'candidates'> & {
   entries: readonly FieldEntry[];
   self: string;
+  /** The object `entries` belong to, which a lookup may reference too. */
+  objectName?: string;
 }) {
   const candidates = useCurrencyCodeFieldCandidates(entries, self, rest.config?.currencyField);
   const homeCandidatesFor = (home: HomeAmountDraft | undefined) =>
-    homeAmountCandidates(
-      entries.map((e) =>
-        e.name === self ? { ...e, def: { ...e.def, currencyConfig: { ...(e.def.currencyConfig as object), homeAmount: home } } } : e,
-      ),
-      self,
-    );
+    homeAmountCandidates(withHomeAmount(entries, self, home), self);
+  // Only a `record` amount that may declare a `homeAmount` draws that picker, so only it reads the looked-up objects.
+  const rateFromFor = useRateFromCandidates(rest.homeCandidates && rest.config?.currencyMode === 'record' ? entries : [], self, objectName);
   // Keyed by the field: a held partial `homeAmount` belongs to the field it was
   // picked on, never to the next field the inspector shows.
-  return <CurrencyConfigField key={self} homeCandidatesFor={homeCandidatesFor} {...rest} candidates={candidates} />;
+  return <CurrencyConfigField key={self} homeCandidatesFor={homeCandidatesFor} rateFromFor={rateFromFor} {...rest} candidates={candidates} />;
 }
