@@ -163,7 +163,8 @@ export interface FilterHelpersHost {
  * PostgreSQL reads a bound `true` as `'true'`, which a `bit` column refuses
  * (22P02). It reads `'1'` and `'0'` for both a `bit(1)` and a `boolean`, so
  * those are bound without asking the catalog which one the column is, and a
- * `boolean` answers what it always has. A managed object's column is always a
+ * `boolean` answers what it always has. A filter on a wider `bit(n)` never binds
+ * them: `assertExactKeyText` refused it. A managed object's column is always a
  * `boolean`, so nothing changes there.
  */
 function isExternalPostgresBoolean(
@@ -697,7 +698,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#compileFilters`; the method's docblock there is its contract. */
-  static compileFilters(this: Pick<FilterHelpersHost, 'applyFilterCondition' | 'applyNormalizedComparison' | 'assertOperatorAppliesToColumn' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'isOracle' | 'knex' | 'oracleRawUuidFieldsByObject' | 'remoteColumn' | 'temporalFieldKind' | 'managedObjectFields' | 'valueShapeFields'>, builder: Knex.QueryBuilder, filters: any, options?: DriverOptions) {
+  static compileFilters(this: Pick<FilterHelpersHost, 'applyFilterCondition' | 'applyNormalizedComparison' | 'assertOperatorAppliesToColumn' | 'booleanFields' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'isOracle' | 'knex' | 'managedObjectFields' | 'oracleRawUuidFieldsByObject' | 'remoteColumn' | 'temporalFieldKind' | 'valueShapeFields'>, builder: Knex.QueryBuilder, filters: any, options?: DriverOptions) {
     if (!filters) return;
 
     // [#5158] `where` is a `FilterCondition` OBJECT. It always was — the spec
@@ -811,7 +812,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#applyFilterCondition`; the method's docblock there is its contract. */
-  static applyFilterCondition(this: Pick<FilterHelpersHost, 'applyContainsLike' | 'applyCrossFieldComparison' | 'applyEmptyOperator' | 'applyFalseConstant' | 'applyFilterCondition' | 'applyJsonMembership' | 'applyLike' | 'applyLikePattern' | 'applyNormalizedComparison' | 'applyNowAnchorComparison' | 'applyNullSafeNegative' | 'applyTextOperatorOverNonTextColumn' | 'assertOperatorAppliesToColumn' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'fixedReadLeafSubquery' | 'isJsonColumn' | 'isMssql' | 'isMysql' | 'isNonTextColumn' | 'isOracle' | 'knex' | 'managedObjectFields' | 'mapSortField' | 'mssqlGuidColumnsByObject' | 'oracleRawUuidFieldsByObject' | 'readableIdsDriverName' | 'readableIdsSubquery' | 'remoteColumn' | 'temporalFieldKind' | 'valueShapeFields' | 'withWithheldFilterLog'>,
+  static applyFilterCondition(this: Pick<FilterHelpersHost, 'applyContainsLike' | 'applyCrossFieldComparison' | 'applyEmptyOperator' | 'applyFalseConstant' | 'applyFilterCondition' | 'applyJsonMembership' | 'applyLike' | 'applyLikePattern' | 'applyNormalizedComparison' | 'applyNowAnchorComparison' | 'applyNullSafeNegative' | 'applyTextOperatorOverNonTextColumn' | 'assertOperatorAppliesToColumn' | 'booleanFields' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'fixedReadLeafSubquery' | 'isJsonColumn' | 'isMssql' | 'isMysql' | 'isNonTextColumn' | 'isOracle' | 'knex' | 'managedObjectFields' | 'mapSortField' | 'mssqlGuidColumnsByObject' | 'oracleRawUuidFieldsByObject' | 'readableIdsDriverName' | 'readableIdsSubquery' | 'remoteColumn' | 'temporalFieldKind' | 'valueShapeFields' | 'withWithheldFilterLog'>,
     builder: Knex.QueryBuilder,
     condition: any,
     logicalOp: 'and' | 'or' = 'and',
