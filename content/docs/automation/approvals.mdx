@@ -1512,6 +1512,15 @@ notified, and the timeline says the decision was not applied. Every escalation w
 of kind `escalate` naming the configured action; it, the auto decision that
 follows it, and the escalation's notifications record no actor, because no
 person acted.
+
+With `reassign`, `escalateTo` takes the place of everyone still pending on the
+step. One person's approval stands for every slot it replaced and finishes the
+step; approvals recorded before the deadline still count. Where `escalateTo` is a
+position several people hold, each holder gets a slot, as with a `position`
+entry in `approvers`: `unanimous` waits for all of them, and `quorum` and
+`per_group` count them by `minApprovals`. Someone who approved before the
+deadline and takes over a slot is asked to approve once more.
+
 `timeoutHours` counts from the moment the request was submitted, and
 `clock` decides how its hours count:
 
