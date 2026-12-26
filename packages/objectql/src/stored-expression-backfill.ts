@@ -894,15 +894,18 @@ export interface StoredExpressionHoleSample {
  * The boot advisory: read the first {@link ADVISORY_SAMPLE_SIZE} rows of each
  * object declaring a stored computed field and answer the samples holding a
  * hole. Reads only; an object whose sample cannot be read or computed is left
- * out (the command, which walks every row, is the authority).
+ * out (the command, which walks every row, is the authority). Once `stopped`
+ * answers true no further object is read.
  */
 export async function sampleStoredExpressionHoles(
   engine: Pick<StoredExpressionBackfillEngine, 'getObject' | 'getConfigs' | 'find' | 'computeStoredExpressionsOver'>,
   onSkip?: (object: string, error: unknown) => void,
+  stopped?: () => boolean,
 ): Promise<StoredExpressionHoleSample[]> {
   const out: StoredExpressionHoleSample[] = [];
   const objects = typeof engine.getConfigs === 'function' ? Object.keys(engine.getConfigs()) : [];
   for (const object of objects) {
+    if (stopped?.()) break;
     const fields = storedExpressionFields(engine, object);
     if (fields.length === 0) continue;
     try {
@@ -936,12 +939,13 @@ export async function sampleStoredExpressionHoles(
 export async function announceStoredExpressionHoles(
   engine: Pick<StoredExpressionBackfillEngine, 'getObject' | 'getConfigs' | 'find' | 'computeStoredExpressionsOver'>,
   logger: StoredExpressionBackfillLogger & { debug?(msg: string, meta?: unknown): void },
+  stopped?: () => boolean,
 ): Promise<StoredExpressionHoleSample[]> {
   let samples: StoredExpressionHoleSample[] = [];
   try {
     samples = await sampleStoredExpressionHoles(engine, (object, err) => {
       logger.debug?.('[stored-expression] boot sample skipped', { object, error: (err as Error)?.message ?? String(err) });
-    });
+    }, stopped);
   } catch (err) {
     // An advisory must never be the reason a boot fails.
     logger.debug?.('[stored-expression] boot sample failed', { error: (err as Error)?.message ?? String(err) });

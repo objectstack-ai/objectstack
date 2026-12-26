@@ -111,6 +111,7 @@ const v2 = {
 async function bootOver(d: ReturnType<typeof makeDriver>) {
   const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
   const warn = vi.spyOn((kernel as unknown as { logger: { warn: (...a: unknown[]) => void } }).logger, 'warn');
+  const debug = vi.spyOn((kernel as unknown as { logger: { debug: (...a: unknown[]) => void } }).logger, 'debug');
   const store: Plugin = {
     name: 'qx-store-plugin', type: 'driver', version: '1.0.0',
     init: async (ctx: PluginContext) => { ctx.registerService('driver.memory', d.driver); },
@@ -125,6 +126,8 @@ async function bootOver(d: ReturnType<typeof makeDriver>) {
   await kernel.use(app);
   const writesBefore = d.writes.length;
   await kernel.bootstrap();
+  // [#46072] The advisory runs after the boot has answered; its debug line is the end of the read.
+  await vi.waitFor(() => expect(debug.mock.calls.map((c) => String(c[0]))).toContain('[summary-holes] boot sample'));
   const said = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.startsWith('[summary-holes]'));
   return { kernel, said, bootWrites: d.writes.slice(writesBefore) };
 }
@@ -172,6 +175,48 @@ describe('#34283 — a count/sum roll-up that arrives with a restart is announce
     } finally {
       await kernel.shutdown();
     }
+  });
+
+  it('[#46072] the boot does not wait for the read, and a teardown lets it end', async () => {
+    const d = makeDriver();
+    d.storeFor(CONTRACT).set('c1', { id: 'c1', title: 'acme' });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let sampling = 0;
+    const find = d.driver.find;
+    d.driver.find = async (object: string, ast: any) => {
+      if (object === CONTRACT && ast?.limit === ADVISORY_SAMPLE_SIZE) { sampling++; await held; }
+      return find(object, ast);
+    };
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+    const logger = (kernel as unknown as { logger: Record<'warn' | 'error', (...a: unknown[]) => void> }).logger;
+    const warn = vi.spyOn(logger, 'warn');
+    const error = vi.spyOn(logger, 'error');
+    await kernel.use({ name: 'qx-store-plugin', type: 'driver', version: '1.0.0', init: async (ctx: PluginContext) => { ctx.registerService('driver.memory', d.driver); } });
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use({ name: 'qx-app-plugin', version: '1.0.0', init: async () => {}, start: async (ctx: PluginContext) => { ctx.getService<ObjectQL>('objectql').registerApp(v2); } });
+    const said = () => warn.mock.calls.map((c) => String(c[0])).filter((m) => m.startsWith('[summary-holes]'));
+
+    await kernel.bootstrap();
+    await vi.waitFor(() => expect(sampling).toBe(1));
+    expect(said()).toEqual([]);
+
+    const down = kernel.shutdown();
+    release();
+    await down;
+    expect(said()).toHaveLength(1);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('[#46072] once stopped, no further object is read', async () => {
+    const find = vi.fn(async () => [{ id: 'a', invoice_count: null }]);
+    const engine = {
+      getConfigs: () => ({ one: {}, two: {} }),
+      getOwnedSummaryDescriptors: (object: string) => [{ parentObject: object, summaryField: 'invoice_count', childObject: INVOICE, fkField: 'contract', fn: 'count' as const }],
+      find,
+    };
+    await announceSummaryHoles(engine as never, { warn: vi.fn(), debug: vi.fn() } as never, () => find.mock.calls.length > 0);
+    expect(find).toHaveBeenCalledTimes(1);
   });
 
   it('CONTROL — an object it cannot read is skipped, never fails the boot, and is not named', async () => {
