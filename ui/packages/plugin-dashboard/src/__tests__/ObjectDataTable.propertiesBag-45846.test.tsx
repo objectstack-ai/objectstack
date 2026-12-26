@@ -142,6 +142,6 @@ describe('object-data-table in a page block draws the columns its bag names (obj
   it('opens the record behind the clicked row', async () => {
     await drawn({ columns: ['name'], drillDown: { enabled: true, mode: 'record' } });
     fireEvent.click(screen.getByText('Axle'));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Retired');
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Retired'));
   });
 });
