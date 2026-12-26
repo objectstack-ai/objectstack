@@ -51,8 +51,8 @@ import type { ObjectStackProtocolImplementation, MetadataAuditEntry } from './pr
 import { canonicalMetaType } from './protocol.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
 import { SysMetadataRepository, actionHeldOnlyOnOtherObjects, draftsWithheldBesideEnvironmentItem, type DraftWithholdingRegistry, holdsEnvironmentOwnAction, unboundItemDraftAddress } from './sys-metadata-repository.js';
-import { holdsDraft } from './protocol-draft-holders.js';
 import { packagelessContentPackage, shippingPackageIds } from './protocol-environment-rows.js';
+import { withoutHiddenRows } from './protocol-hidden-rows.js';
 import { disabledDraftAddressRefusal } from './protocol-save.js';
 import { resolveItemLockLazily } from './item-lock.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -507,27 +507,16 @@ export async function packagelessReadAddress(
 /**
  * What {@link strictDraftReadAddress} answers; the class method's docblock has
  * the first two members.
- *
- * [#43283, ADR-0150 D3] Of a name an enabled package ships, a disabled
- * package's draft is not the address where a package-unbound draft is stored
- * beside it: the read serves the package-unbound one, with no `version`
- * (`saveAddressesAnotherDraft`).
  */
 export interface StrictDraftReadAddress {
     readonly packageId: string | null;
     readonly bestEffort: boolean;
     /**
-     * [#43283] The draft at `packageId` is not the one a draft save naming no
-     * package addresses: that address is the disabled package's draft, where
-     * the save is refused and writes neither draft ([#42826]
-     * `disabledDraftAddressRefusal`, or an earlier refusal of the save). The
-     * read then serves no `version` ({@link readVersionToken}: a token is the
-     * save's address', and a read of another row serves `null`), never the
-     * disabled package's draft version beside the environment's content.
-     *
-     * [#43523] …and, with no draft of the disabled package stored, where the
-     * save would store the package-unbound draft in that package, beside its
-     * own published row: the save is refused there too.
+     * [#43283, #43523] The draft save naming no package would store the
+     * package-unbound draft in a disabled package, beside its own published
+     * row, and is refused ([#42826] `disabledDraftAddressRefusal`): every
+     * package that publishes the name is disabled. The read then serves no
+     * `version` ({@link readVersionToken}: a token is the save's address').
      */
     readonly saveAddressesAnotherDraft?: true;
 }
@@ -542,15 +531,6 @@ export async function strictDraftReadAddress(
     const singular = pluralToSingular(type);
     const address = await this.packagelessDraftAddress(singular, name, member);
     if (address.kind === 'ambiguous') return { packageId: null, bestEffort: true };
-    // [#43283, ADR-0150 D3, ADR-0146 D8 item 1] A disabled package holds no
-    // name, so its draft is none to serve: beside it the package-unbound draft
-    // is the read's, the customization of the enabled package that ships the
-    // name. With no such shipper that draft is hidden with its disabled holder
-    // (D3's 2026-11-26 note), and the address stays the withheld one.
-    if (address.key !== null && address.drafts.unbound && !holdsDraft(this, singular, name, address.key)
-        && [...shippingPackageIds(this.shippedArtifactsOf(singular, name))].some((shipper) => holdsDraft(this, singular, name, shipper))) {
-        return { packageId: null, bestEffort: false, saveAddressesAnotherDraft: true };
-    }
     // [#43523] The save's own judgment of where that draft would be stored
     // ({@link disabledDraftAddressRefusal}). An `action` is left as it was: its
     // draft address follows the object the draft binds.
@@ -582,7 +562,10 @@ export async function packagelessDraftAddress(
         drafts: { packageId: string | null; candidates: readonly string[]; unbound: boolean };
     }
 > {
-    const active = await this.packagelessAddress(type, name, member, 'active');
+    // [#43184] Read without the rows and drafts a disabled package's hold on
+    // the name hides ({@link withoutHiddenRows}).
+    const counted = await withoutHiddenRows(this, type, name, member, body);
+    const active = await counted.packagelessAddress(type, name, member, 'active');
     // [ADR-0150 D4, ruling 6902014292] An action draft whose body binds an
     // object no package's active row binds the name to is the environment's
     // own draft: the package-unbound draft, promoted into the package-unbound
@@ -592,7 +575,7 @@ export async function packagelessDraftAddress(
     // repository does; the doors that act on a stored draft ask it of the
     // package-unbound draft, where no package's own draft is the address.
     const drafts = active.candidates.length > 0 && type === 'action'
-        ? await this.packagelessAddress(type, name, member, 'draft')
+        ? await counted.packagelessAddress(type, name, member, 'draft')
         : undefined;
     const environmentOwnDraft = async (): Promise<boolean> => {
         if (drafts === undefined) return false;
@@ -607,7 +590,7 @@ export async function packagelessDraftAddress(
             if (!stored) return false;
             item = stored.body;
         }
-        return actionHeldOnlyOnOtherObjects(type, item, await this.readItemActiveRows(type, name));
+        return actionHeldOnlyOnOtherObjects(type, item, await counted.readItemActiveRows(type, name));
     };
     const environmentDraft = () => ({
         kind: drafts?.unbound ? 'draft' as const : 'none' as const, key: null, into: null,
@@ -618,7 +601,7 @@ export async function packagelessDraftAddress(
         if (body === undefined && await environmentOwnDraft()) return environmentDraft();
         return { kind: 'ambiguous', candidates: active.candidates };
     }
-    const draftRows = drafts ?? await this.packagelessAddress(type, name, member, 'draft');
+    const draftRows = drafts ?? await counted.packagelessAddress(type, name, member, 'draft');
     const own = active.packageId;
     if (own !== null) {
         if (draftRows.candidates.includes(own)) return { kind: 'draft', key: own, into: own, drafts: draftRows };
@@ -635,7 +618,7 @@ export async function packagelessDraftAddress(
     // the package-unbound ones, as in `resolveWriteHead`: this read also
     // returns the type's other spelling, whose rows may be bound.
     const published = active.unbound && draftRows.candidates.length === 1 && !draftRows.unbound
-        ? (await this.readItemActiveRows(type, name))
+        ? (await counted.readItemActiveRows(type, name))
             .filter((row) => !row.package_id && ((row as { bundle_member?: string | null }).bundle_member ?? null) === (overlayMemberValue(type, member) ?? null))
         : [];
     const address = unboundItemDraftAddress(

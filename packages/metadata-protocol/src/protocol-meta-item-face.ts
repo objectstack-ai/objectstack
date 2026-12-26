@@ -53,6 +53,7 @@ import { overlayMemberValue, overlayMemberWhere } from './migrations/overlay-ind
 import { disabledOnlyHolderOf, packagelessRowWithheldHolder } from './protocol-withheld-row-holder.js';
 import { isServedOverrideRowOf } from './served-override.js';
 import { servesEnvironmentRow } from './protocol-environment-row-beside-shippers.js';
+import { hidesActionDraft, readsDraftBesideHidden, shippedByDisabledPackage } from './protocol-hidden-rows.js';
 import { disabledRowHolderOf, rowReadBesideDisabled } from './protocol-read-beside-disabled-rows.js';
 import { isNameHolderRow, isNameHolderType, ownItemShippersOf } from './protocol-own-package-item.js';
 import {
@@ -595,6 +596,11 @@ export async function servedAddressJudgment(
     type: string, name: string, member?: string,
     options: { readonly refuseWithoutDisabled?: boolean; readonly draft?: boolean; readonly layers?: boolean } = {},
 ): Promise<{ kind: 'served'; packageId: string } | { kind: 'environment'; holder: string } | { kind: 'refused'; error: PackageScopedNameRefusedError } | undefined> {
+    // [#43184] Beside a disabled package that holds the name by its stored rows
+    // alone, a draft is read at the address the draft doors take
+    // ({@link readsDraftBesideHidden}).
+    const atDraftAddress = async (): Promise<boolean> => options.draft === true
+        && !shippedByDisabledPackage(host, type, name) && await readsDraftBesideHidden(host, type, name, member);
     const registryAddress = servedHolderAddressOf(host.engine?.registry, type, name);
     if (registryAddress !== undefined) {
         return options.draft !== true && await customizedByPackagelessRow(host, type, name, member, registryAddress)
@@ -603,8 +609,10 @@ export async function servedAddressJudgment(
             // hold the name only as stored rows, by the order they were
             // loaded: the rows name both, and refuse as they do with no
             // package disabled.
-            : await storedRowHoldersBeside(host, type, name, member, options, registryAddress) ?? { kind: 'served', packageId: registryAddress };
+            : await storedRowHoldersBeside(host, type, name, member, options, registryAddress)
+                ?? (await atDraftAddress() ? undefined : { kind: 'served', packageId: registryAddress });
     }
+    if (await atDraftAddress()) return undefined;
     return servedRowHolderOf(host, type, name, member, options);
 }
 
@@ -1204,7 +1212,14 @@ export async function withheldByDisable(
                         : await disabledRowHolderOf(host, request, item, prereadRows)));
     if (withheldHolder !== undefined) return { holder: withheldHolder };
     if (request.type === 'package' || (request.type === 'object' && request.state !== 'draft')) return undefined;
-    return withheldAction || isItemOfDisabledPackage(host.engine?.registry, item) ? { holder: undefined } : undefined;
+    if (withheldAction || isItemOfDisabledPackage(host.engine?.registry, item)) return { holder: undefined };
+    // [#43184, ADR-0150 D4] …and so is an action's draft of no package on an
+    // object only disabled packages use the name on, while an enabled one uses
+    // it on another ({@link hidesActionDraft}): no draft door acts on it.
+    const draft = request.type === 'action' && request.packageId === undefined && item != null
+        && (request.state === 'draft' || (item as { _draft?: unknown })._draft === true)
+        && [undefined, null, '', 'sys_metadata'].includes((item as { _packageId?: string | null })._packageId);
+    return draft && await hidesActionDraft(host, request.name, request.member, item) ? { holder: undefined } : undefined;
 }
 
 /** The body of `ObjectStackProtocolImplementation#readMetaItemFace`; the method's docblock there is its contract. */

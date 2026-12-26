@@ -30,6 +30,7 @@ import { pluralToSingular } from '@objectstack/spec/shared';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
+import { anyPackageDisabled, bodyOf, readsDraftBesideHidden, rowHoldersOf as storedRowHoldersOf } from './protocol-hidden-rows.js';
 import type { MetaItemFaceHost } from './protocol-meta-item-face.js';
 import { actionKeyHoldersOf } from './protocol-withheld-row-holder.js';
 import { rowMatchesOverlayWhere } from './protocol.js';
@@ -39,14 +40,6 @@ import { actionRowsBindingObjectOf, isPackageBoundRow } from './sys-metadata-rep
 type DisabledRowsHost = Pick<MetaItemFaceHost,
     'engine' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'declinesStoredRow' | 'rethrowUnlessMetadataStoreUnprovisioned'>;
 type ActiveRow = Awaited<ReturnType<DisabledRowsHost['readItemActiveRows']>>[number];
-
-/** Whether any installed package is disabled; with none, no judgment here reads a row. */
-function anyPackageDisabled(registry: any): boolean {
-    if (typeof registry?.isPackageDisabled !== 'function' || typeof registry.packageScopedHoldersOf !== 'function') return false;
-    return typeof registry.getAllPackages !== 'function'
-        || (registry.getAllPackages() as ReadonlyArray<{ enabled?: unknown; status?: unknown } | undefined>)
-            .some((pkg) => pkg?.enabled === false || pkg?.status === 'disabled');
-}
 
 /** The item's active rows at `member`, from `preread` when the caller read them; a store that is not provisioned holds none. */
 async function activeRowsAt(
@@ -63,36 +56,9 @@ async function activeRowsAt(
     }
 }
 
-/** The body of a stored row; `undefined` when it does not parse. */
-function bodyOf(row: { metadata?: unknown }): unknown {
-    try {
-        return typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
-    } catch {
-        return undefined;
-    }
-}
-
-/**
- * The packages `rows` make a holder of the name: each package a row is bound
- * to, less a customization pair of another holder (its rows are that
- * holder's, #32354) and, among the enabled ones, a row the reads decline.
- * `pairs`: the customization pairs set aside, which the registry may count.
- */
-function rowHoldersOf(host: DisabledRowsHost, type: string, name: string, rows: readonly ActiveRow[]): { enabled: string[]; disabled: string[]; pairs: string[] } {
-    const registry: any = host.engine?.registry;
-    const off = (id: string): boolean => registry.isPackageDisabled(id) === true;
-    const bound = rows.filter(isPackageBoundRow);
-    const known: string[] = [
-        ...(registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? []),
-        ...bound.map((row) => String(row.package_id)),
-    ];
-    const installed = installedManifestsOfEngine(host.engine);
-    const holding = bound.filter((row) => !known.some((id) => id !== row.package_id && pairsOf(id, installed).includes(String(row.package_id))));
-    return {
-        pairs: bound.filter((row) => !holding.includes(row)).map((row) => String(row.package_id)),
-        enabled: [...new Set(holding.filter((row) => !off(String(row.package_id)) && !host.declinesStoredRow(type, name, row)).map((row) => String(row.package_id)))],
-        disabled: [...new Set(holding.filter((row) => off(String(row.package_id))).map((row) => String(row.package_id)))],
-    };
+/** The packages `rows` make a holder of the name, less a row the reads decline. */
+function rowHoldersOf(host: DisabledRowsHost, type: string, name: string, rows: readonly ActiveRow[]): ReturnType<typeof storedRowHoldersOf> {
+    return storedRowHoldersOf(host.engine, type, name, rows, (row) => host.declinesStoredRow(type, name, row));
 }
 
 /** What holds a name beside a disabled package's stored row ({@link rowReadBesideDisabled}). */
@@ -139,14 +105,10 @@ export interface RowReadBesideDisabled {
  * of no package on the disabled package's object is hidden with that package,
  * and the name is then the enabled packages'.
  *
- * `draft`: the read is a draft read or a preview. A draft follows the draft
- * address, which the published rows of two or more holders, or of a holder and
- * its pair, do not decide: those answer `undefined` where a draft is stored
- * that no disable hides. With none, the preview is the published read, and is
- * judged as one. An action the holder ships
- * in code has no stored row of the holder's to bind a draft to, so a draft of
- * no package, or of the holder's own customization pair, is read at no
- * package's address, as it is with no disabled package's row stored.
+ * `draft`: the read is a draft read or a preview. Where the draft doors
+ * naming no package have a draft to act on, it is read at their address
+ * ({@link readsDraftBesideHidden}): `undefined`. With none, the preview is the
+ * published read, and is judged as one.
  */
 export async function rowReadBesideDisabled(
     host: DisabledRowsHost & Pick<MetaItemFaceHost, 'packagelessAddress'>,
@@ -168,23 +130,19 @@ export async function rowReadBesideDisabled(
     const registered: readonly string[] = isAction ? registry.packageScopedHoldersOf(type, name, null) ?? [] : [];
     const packageIds = [...new Set([...holders.enabled, ...registered.filter((id) => !holders.pairs.includes(id))])].sort();
     if (packageIds.length === 0) return undefined;
-    const installed = installedManifestsOfEngine(host.engine);
-    const drafts = draft ? await host.packagelessAddress(type, name, member, 'draft') : undefined;
-    const hidden = holders.disabled.flatMap((id) => [id, ...pairsOf(id, installed)]);
-    const showsDraft = drafts !== undefined && (drafts.unbound || drafts.candidates.some((id) => !hidden.includes(id)));
+    // [#43184] A draft is read at the address the draft doors take.
+    if (draft && await readsDraftBesideHidden(host, type, name, member)) return undefined;
     if (packageIds.length === 1) {
         const [holder] = packageIds;
-        const ownPairs = pairsOf(holder, installed);
-        const ships = isAction && shippingPackageIds(host.shippedArtifactsOf(type, name)).has(holder);
+        const ownPairs = pairsOf(holder, installedManifestsOfEngine(host.engine));
         if (holders.pairs.some((id) => ownPairs.includes(id))) {
-            return showsDraft || ships ? undefined : { packageIds, besideOwnPair: true, first: firstStoredOf(host, type, name, rows, [holder, ...ownPairs]) };
+            const ships = isAction && shippingPackageIds(host.shippedArtifactsOf(type, name)).has(holder);
+            return ships ? undefined : { packageIds, besideOwnPair: true, first: firstStoredOf(host, type, name, rows, [holder, ...ownPairs]) };
         }
-        if (ships && drafts !== undefined
-            && (drafts.unbound || drafts.candidates.some((id) => ownPairs.includes(id)))) return undefined;
         return { packageIds };
     }
     if (isAction) return { packageIds };
-    return showsDraft ? undefined : { packageIds, first: firstStoredOf(host, type, name, rows, holders.enabled) };
+    return { packageIds, first: firstStoredOf(host, type, name, rows, holders.enabled) };
 }
 
 /** Whose row is stored first of those bound to one of `packageIds` or to no package (`null`), less the rows the reads decline; `undefined` for none. */
