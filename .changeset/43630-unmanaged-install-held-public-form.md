@@ -1,6 +1,8 @@
 ---
 '@objectstack/spec': minor
 '@objectstack/metadata-protocol': patch
+'@objectstack/cloud-connection': patch
+'@objectstack/cli': patch
 ---
 
 fix(metadata-protocol): an unmanaged install of a package with a public form is no longer refused whole when another form holds the form's address
@@ -16,3 +18,4 @@ Installing a package as an editable copy (`installMode: 'unmanaged'`) used to ro
 - **Two forms of the same package over one address.** The first written keeps the link, and the others arrive without it.
 - **The answer says so.** `ImportUnmanagedPackageResponseSchema` (`@objectstack/spec/api`) has a new optional `notes` array, each entry `code: 'form_public_link_removed'` with the form's `type`, `name`, `label` and the `publicLink` it did not keep. It is the same entry the duplicate answer's `notes` uses, declared once for both. Absent when nothing was changed.
 - A refusal of any other cause still rolls the whole install back, as before.
+- **The install door and the CLI pass it on.** `POST /api/v1/marketplace/install-local` with `installMode: 'unmanaged'` relays the import's `notes` on its answer the way it relays `strippedLocks` (absent when there are none), and `os package install --install-mode unmanaged` prints them under `Items changed`, one line each as `TYPE.NAME: CODE — LINK`.
