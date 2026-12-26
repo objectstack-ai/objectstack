@@ -44,6 +44,10 @@ const fr = {
       takesChoice: 'Cette colonne n’a aucune option de ce nom.',
       takesYesNo: 'Cette colonne attend oui ou non.',
       undoneSome: 'Enregistrements rétablis : {{count}}. Non rétablis : {{left}}.',
+      selectedMissing: "{{count}} des {{total}} enregistrements sélectionnés n’existent plus, ou vous n’y avez pas accès.",
+      selectedMissing_one: "{{count}} des {{total}} enregistrements sélectionnés n’existe plus, ou vous n’y avez pas accès.",
+      selectedMissing_many: "{{count}} des {{total}} enregistrements sélectionnés n’existent plus, ou vous n’y avez pas accès.",
+      selectedMissing_other: "{{count}} des {{total}} enregistrements sélectionnés n’existent plus, ou vous n’y avez pas accès.",
     },
   },
 };
