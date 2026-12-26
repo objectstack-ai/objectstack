@@ -65,6 +65,7 @@ import type { ProtocolHost } from './protocol-host.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
 import type { ObjectStackProtocolImplementationStaticsHost } from './protocol.js';
+import { isPackageSourceItem } from './package-source-files.js';
 
 /**
  * [ADR-0168 D3.2] Is this registry item a stored row's registration rather
@@ -307,16 +308,21 @@ export class ProtocolWriteGatesFacet {
      * stays artifact-backed; so does a name another package ships
      * beside a stored row, read from every shipper ({@link shippedArtifactsOf})
      * when the first holder is a stored row.
+     *
+     * …and an item the project keeps in its own files is not one either
+     * ({@link isPackageSourceItem}): those files are the environment's
+     * authoring, which a publish rewrites, so no door seals them.
      */
-    static isArtifactBacked(host: Pick<ProtocolHost, 'isDeclaredCodeDatasource' | 'isNestedArtifactField' | 'lookupArtifactItem' | 'shippedArtifactsOf'>, type: string, name: string): boolean {
+    static isArtifactBacked(host: Pick<ProtocolHost, 'engine' | 'isDeclaredCodeDatasource' | 'isNestedArtifactField' | 'lookupArtifactItem' | 'shippedArtifactsOf'>, type: string, name: string): boolean {
         // `lookupArtifactItem` only returns items whose `_packageId` marks a
         // genuine code package (the `'sys_metadata'` rehydration sentinel is
         // excluded), and — via `SchemaRegistry.getArtifactItem` — is immune
         // to plain-key shadows hydrated from overlay rows.
         const artifact = host.lookupArtifactItem(type, name);
+        const managed = (item: unknown): boolean => !isStoredRowRegistration(item) && !isPackageSourceItem(host.engine, item);
         if (artifact !== undefined) {
-            if (!isStoredRowRegistration(artifact)) return true;
-            if (host.shippedArtifactsOf(type, name).some((shipped) => !isStoredRowRegistration(shipped))) return true;
+            if (managed(artifact)) return true;
+            if (host.shippedArtifactsOf(type, name).some(managed)) return true;
         }
         return host.isNestedArtifactField(type, name) || host.isDeclaredCodeDatasource(type, name);
     }

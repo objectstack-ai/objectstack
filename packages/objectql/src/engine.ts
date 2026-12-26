@@ -519,6 +519,8 @@ export class ObjectQL implements IObjectQLEngine {
 
   // Package manifests registry (for defaultDatasource lookup)
   private manifests = new Map<string, any>();
+  /** Packages kept as project files, set only by `os dev --studio-files`; read through metadata-protocol's `packageSourceFilesOf`. */
+  packageSourceFiles?: unknown;
 
   // [#28534] Where each ADR-0130 residual owner came from — see
   // {@link recordResidualOwner}.

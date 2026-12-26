@@ -2,15 +2,19 @@
 
 import path from 'path';
 import fs from 'fs';
+import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import chalk from 'chalk';
 import { bundleRequire, dynamicImport } from 'bundle-require';
 import type { Plugin } from 'esbuild';
-import { hasStackProvenance, stackConversionsOf, type ConversionNotice } from '@objectstack/spec';
+import { composeStacks, hasStackProvenance, stackConversionsOf, type ConversionNotice, type ObjectStackDefinition } from '@objectstack/spec';
 import { printErrorToStderr, printWarningToStderr } from './format.js';
 import { bundleHandlers, logicExportsPlugin, takeLogicExports, type HandlerBundling, type LogicExports } from './bundle-handlers.js';
 import { configLoadRefusal, isRawZodError, type EvaluatedConfigBundle } from './config-load-refusal.js';
+import {
+  PACKAGES_DIRECTORY, PackageDirectoryRefusal, fileOverlayPlugin, notAPackage, packageDirectoriesOf, type FileOverlay,
+} from './package-directories.js';
 
 export interface LoadedConfig {
   config: any;
@@ -84,6 +88,12 @@ export interface LoadedConfig {
    * bundle and are not listed.
    */
   loadedFiles: readonly string[];
+  /**
+   * The package folders that are part of the project with no import in the
+   * config (`packages/com.acme.leave`), which `os build` and `os dev` name:
+   * nothing in the config says they are there.
+   */
+  packageFolders: readonly string[];
 
   /**
    * What became of the hook, action and job definitions whose `handler` is a
@@ -765,6 +775,8 @@ export interface LoadConfigOptions {
    * @default false
    */
   authoredSource?: boolean;
+  /** Read the project as these files would leave it: how a Studio publish is judged before one is written. */
+  overlay?: FileOverlay;
 }
 
 /**
@@ -808,21 +820,99 @@ function authoredArgumentOf(value: unknown): unknown {
  * (`logicExportsPlugin`), which is how a function in a definition is traced to
  * its file afterwards; an app with no `logic/` folder is bundled as it was.
  *
+ * The project's own packages (`packages/ID/index.ts`, `./package-directories.ts`)
+ * are part of what the config exports from here on. A project with none is
+ * handed back untouched, and so is the load of the authored-source codemod,
+ * which rewrites one config's own source.
+ *
  * @param plugins esbuild plugins to bundle with (the authored-source shim)
+ * @param overlay the files as a Studio publish would leave them
  */
 export async function bundleConfigModule(
   absolutePath: string,
   plugins?: Plugin[],
+  overlay?: FileOverlay,
+): Promise<{ mod: any; loadedFiles: string[]; logicExports: LogicExports; packageFolders?: string[] }> {
+  const overlaid = overlay ? [fileOverlayPlugin(overlay)] : [];
+  const own = await bundleModule(absolutePath, [...(plugins ?? []), ...overlaid]);
+  if (plugins?.length) return own;
+  const root = path.dirname(absolutePath);
+  const alreadyLoaded = new Set(own.loadedFiles);
+  const directories = packageDirectoriesOf(root, overlay).filter(({ entry }) => !alreadyLoaded.has(entry));
+  if (directories.length === 0) return own;
+  // A folder that was there for another reason must not stop a build it was
+  // never part of, so it is left out with a warning. A Studio publish into it
+  // is another matter: left out, it would be answered as published.
+  const leaveOut = (why: string, judged: boolean): void => {
+    if (judged) throw new PackageDirectoryRefusal(why);
+    printWarningToStderr(`Not loaded as a package of this project: ${why}`);
+  };
+  const base: unknown = own.mod?.default ?? own.mod;
+  if (!hasStackProvenance(base)) {
+    const declared = directories.filter(({ id, declares }) => declares === id);
+    if (declared.length > 0) {
+      leaveOut(
+        `${declared.map(({ id }) => `${PACKAGES_DIRECTORY}/${id}`).join(', ')}. ${path.basename(absolutePath)} must export what `
+          + '`defineStack({ … })` returns for that: its default export is a plain object.',
+        declared.some(({ pending }) => pending),
+      );
+    }
+    return own;
+  }
+  const stacks: ObjectStackDefinition[] = [];
+  const packageFolders: string[] = [];
+  const loadedFiles = [...own.loadedFiles];
+  const logicExports = new Map(own.logicExports);
+  for (const directory of directories) {
+    if (directory.declares !== directory.id) {
+      leaveOut(notAPackage(directory), directory.pending);
+      continue;
+    }
+    const loaded = await bundleModule(directory.entry, overlaid, root);
+    const exported: unknown = loaded.mod?.default;
+    // What the text declares can still be overridden by a value spread after it.
+    const id = hasStackProvenance(exported) ? (exported as ObjectStackDefinition).manifest?.id : undefined;
+    if (id !== directory.id) {
+      leaveOut(notAPackage(directory, id), directory.pending);
+      continue;
+    }
+    stacks.push(exported as ObjectStackDefinition);
+    packageFolders.push(`${PACKAGES_DIRECTORY}/${directory.id}`);
+    loadedFiles.push(...loaded.loadedFiles);
+    for (const [value, from] of loaded.logicExports) logicExports.set(value, from);
+  }
+  if (stacks.length === 0) return own;
+  // The project's own stack last: the artifact keeps its identity (`manifest`).
+  const composed = composeStacks([...stacks, base as ObjectStackDefinition], { manifest: 'preserve' });
+  return { mod: { ...own.mod, default: composed }, loadedFiles, logicExports, packageFolders };
+}
+
+/**
+ * One module graph, bundled and evaluated: {@link bundleConfigModule}'s own,
+ * and each package's.
+ *
+ * @param bundleIn where the bundled file is written while it is evaluated, when
+ *   not beside the entry: a package judged before it is written has no folder yet
+ */
+async function bundleModule(
+  absolutePath: string,
+  plugins: Plugin[],
+  bundleIn?: string,
 ): Promise<{ mod: any; loadedFiles: string[]; logicExports: LogicExports }> {
   const cwd = process.cwd();
   const logic = logicExportsPlugin(absolutePath);
-  const allPlugins = [...(plugins ?? []), ...(logic ? [logic] : [])];
+  const allPlugins = [...plugins, ...(logic ? [logic] : [])];
   let bundle: EvaluatedConfigBundle | undefined;
   try {
     const { mod, dependencies } = await bundleRequire({
       filepath: absolutePath,
       cwd,
       external: BUNDLE_REQUIRE_EXTERNALS,
+      ...(bundleIn === undefined ? {} : {
+        getOutputFile: (_entry: string, format: string) => path.join(
+          bundleIn, `objectstack.package.bundled_${randomBytes(6).toString('hex')}.${format === 'esm' ? 'mjs' : 'cjs'}`,
+        ),
+      }),
       ...(allPlugins.length > 0 ? { esbuildOptions: { plugins: allPlugins } } : {}),
       require: (outfile, ctx) => {
         const file = outfile.startsWith('file:') ? fileURLToPath(outfile) : outfile;
@@ -924,9 +1014,10 @@ export async function loadConfig(source?: string, options?: LoadConfigOptions): 
   const absolutePath = resolveConfigPath(source);
   const start = Date.now();
 
-  const { mod, loadedFiles, logicExports } = await bundleConfigModule(
+  const { mod, loadedFiles, logicExports, packageFolders = [] } = await bundleConfigModule(
     absolutePath,
     options?.authoredSource ? [authoredSourcePlugin(absolutePath)] : undefined,
+    options?.overlay,
   );
 
   const baseConfig = mod.default || mod;
@@ -1009,6 +1100,7 @@ export async function loadConfig(source?: string, options?: LoadConfigOptions): 
     stackProvenance,
     stackConversions,
     loadedFiles,
+    packageFolders,
     handlerBundling,
   };
 }

@@ -61,7 +61,8 @@ import {
 // `scope` narrowed to `project` — judged whole at the top of `installPackage`.
 import { PackageInstallManifestSchema } from '@objectstack/spec/api';
 import type { ImportUnmanagedPackageResponse, InstallPackageRequest, InstallPackageResponse } from '@objectstack/spec/api';
-import { ManifestSchema, deriveNamespaceFromPackageId, manifestIdRefusal } from '@objectstack/spec/kernel';
+import { ManifestSchema, deriveNamespaceFromPackageId, isCustomerLayerPackage, manifestIdRefusal } from '@objectstack/spec/kernel';
+import { PackageSourceRefusal, type PackageSourceFiles } from './package-source-files.js';
 // [ADR-0146 D3] The pair-shaped-id predicate, asked before the namespace default.
 import { customizationPairManifestRefusal } from './protocol-customization-package.js';
 
@@ -245,6 +246,14 @@ export interface InstallPackageDoorMembers {
      * primitive.
      */
     admitOrganizationCustomization?: boolean;
+    /**
+     * `true` at the door Studio creates a package through: on a host that keeps
+     * the project's packages as files (`package-source-files.ts`), a new
+     * package is written there and not to `sys_packages`. It changes nothing
+     * on any other host, nor for a customization package or an install over an
+     * installed one, which stay stored.
+     */
+    asProjectFiles?: boolean;
 }
 
 /** The body of `ObjectStackProtocolImplementation#installPackage`; the method's docblock there is its contract. */
@@ -460,6 +469,22 @@ export async function installPackage(
         delivered: [manifest],
         getInstalled: (id) => this.engine.registry.getPackage?.(id),
     });
+
+    const packageFiles = request.asProjectFiles === true
+        ? (this.engine as { packageSourceFiles?: PackageSourceFiles }).packageSourceFiles
+        : undefined;
+    if (packageFiles && !isCustomerLayerPackage(manifest.id) && !this.engine.registry.getPackage?.(manifest.id)) {
+        if (Object.keys(request.settings ?? {}).length > 0) {
+            throw new PackageSourceRefusal(
+                'not-writable-as-file',
+                `Cannot create package '${manifest.id}' with \`settings\`: a package of this project is created as files, `
+                    + 'and settings are not written there. Leave them out and set them once the package exists.',
+            );
+        }
+        await packageFiles.create(manifest);
+        const created = this.engine.registry.getPackage?.(manifest.id);
+        return { package: created as any, message: `Created package: ${manifest.id} in ${packageFiles.directoryOf(manifest.id)}` };
+    }
 
     // [#21243] What the registry holds for this id BEFORE the write, so a
     // failed persist below can put exactly that back. Read here because the

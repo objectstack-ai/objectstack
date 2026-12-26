@@ -15,6 +15,7 @@ import {
   type ConversionNotice,
 } from '@objectstack/spec';
 import { loadConfig, namedExportRejectionHints } from '../utils/config.js';
+import { packageFoldersNote, readFileOverlay } from '../utils/package-directories.js';
 import { collectSeedFiles, datasetsOf, placeSeedFiles } from '../utils/bundle-seed-files.js';
 import { collectConnectorSpecFiles, placeConnectorSpecFiles } from '../utils/bundle-connector-spec-files.js';
 import { judgeSeedRecordValues } from '../utils/seed-record-values.js';
@@ -145,6 +146,12 @@ export default class Compile extends Command {
     'no-runtime-bundle': Flags.boolean({
       description: '[deprecated] Auto-skip is now the default. Pass --no-runtime-bundle to fail loudly if any callable still requires the legacy bundle.',
       default: false,
+      hidden: true,
+    }),
+    // How `os dev --studio-files` has a publish judged before a file is written
+    // (`studio-files/compile.ts`). A flag, so nothing exported in a shell sets it.
+    'file-overlay': Flags.string({
+      description: '[internal] Compile the project as the files named in this JSON file would leave it.',
       hidden: true,
     }),
     'update-access-matrix': Flags.boolean({
@@ -355,7 +362,7 @@ export default class Compile extends Command {
     try {
       // 1. Load Configuration
       if (!flags.json) printStep('Loading configuration...');
-      const loaded = await loadConfig(args.config);
+      const loaded = await loadConfig(args.config, flags['file-overlay'] ? { overlay: readFileOverlay(flags['file-overlay']) } : undefined);
       const { config, absolutePath, duration, namedExports } = loaded;
       // 1a. [#20367 ruling B] One authoring shape: refuse a default export no
       //     stack producer built, BEFORE any other judgement — the `STACK_*`
@@ -377,6 +384,12 @@ export default class Compile extends Command {
       if (!flags.json) {
         printKV('Config', path.relative(process.cwd(), absolutePath));
         printKV('Load time', `${duration}ms`);
+      }
+      if (loaded.packageFolders.length > 0) {
+        const note = packageFoldersNote(path.basename(absolutePath), loaded.packageFolders);
+        // stdout is the payload's under `--json`; a folder that is left out is told on stderr there too.
+        if (flags.json) console.error(note);
+        else printInfo(note);
       }
       // 1c. A metadata file no import reaches — the call `os validate` makes at
       //     its step 1c. Reports, never refuses.

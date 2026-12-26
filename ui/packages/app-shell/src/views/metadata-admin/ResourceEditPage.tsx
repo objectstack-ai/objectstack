@@ -2138,6 +2138,11 @@ function MetadataResourceEditPageImpl({
   // not fall through to the client heuristic.
   const resettableVerdict: boolean | undefined = layered?.resettable;
   const isResetSemantic = !createMode && (resettableVerdict ?? isArtifactItem);
+  // What that verb removes: the stored row, or, for an item authored in a
+  // package this server keeps as project files, its file. The second has no
+  // row (`overlay` is null), and the envelope says there is nothing to reset to.
+  const removable = !!layered?.overlay
+    || (layered?.code != null && layered.resettable === false && !isArtifactItem);
 
   // ── Can THIS item be written? Decided once, read by every gate below ────
   //
@@ -3672,7 +3677,7 @@ function MetadataResourceEditPageImpl({
           onAfter={() => setReloadKey((k) => k + 1)}
         />
       )}
-      {!createMode && canWrite && layered?.overlay && lockDeletable && (
+      {!createMode && canWrite && removable && lockDeletable && (
         <Button
           variant="ghost"
           size="sm"

@@ -81,6 +81,7 @@ vi.mock('./serve.js', () => ({ resolveAuthBaseUrl: () => undefined }));
 // dynamic loads inside function bodies. The watch loop under test calls none of
 // them; a factory answers each, so no case could pay a dist transform inside a
 // clocked window if one ever did.
+vi.mock('@objectstack/spec/migrations', () => ({}));
 vi.mock('@objectstack/service-settings', () => ({}));
 vi.mock('@objectstack/metadata-protocol', () => ({}));
 vi.mock('@objectstack/metadata', () => ({}));
@@ -94,6 +95,7 @@ vi.mock('@objectstack/platform-objects/plugin', () => ({}));
 vi.mock('@objectstack/plugin-security', () => ({}));
 
 import Dev from './dev.js';
+import { packageFoldersNote } from '../utils/package-directories.js';
 
 interface WatchOpts {
   cwd: string;
@@ -123,13 +125,15 @@ const REFUSED_STDOUT = [
   '',
 ].join('\n');
 const STDERR_LINE = '  ⚠ FIXTURE-STDERR: a line the compile wrote to stderr';
+/** The one line of a passing compile the watcher prints, coloured as a terminal gets it. */
+const FOLDERS = packageFoldersNote('objectstack.config.ts', ['packages/com.acme.leave']);
 const PROGRESS = '  → FIXTURE-PROGRESS: Writing artifact...';
 
 /**
  * A stand-in for `bin/run.js`, invoked as `node <fixture> compile --output <artifact>`.
  * It writes `<artifact>.stdio.json` first (fd 1 / fd 2 identity), then performs `mode`.
  */
-function fixtureSource(mode: 'refuse-stdout' | 'refuse-both' | 'succeed'): string {
+function fixtureSource(mode: 'refuse-stdout' | 'refuse-both' | 'succeed' | 'succeed-with-folders'): string {
   return `
 import { fstatSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -138,8 +142,9 @@ mkdirSync(dirname(out), { recursive: true });
 const id = (fd) => { const s = fstatSync(fd); return { dev: s.dev, ino: s.ino }; };
 writeFileSync(out + '.stdio.json', JSON.stringify({ argv: process.argv.slice(2), fd1: id(1), fd2: id(2) }));
 const mode = ${JSON.stringify(mode)};
-if (mode === 'succeed') {
+if (mode.startsWith('succeed')) {
   process.stdout.write(${JSON.stringify(PROGRESS + '\n')});
+  if (mode === 'succeed-with-folders') process.stdout.write(${JSON.stringify(`\u001b[34m  ℹ ${FOLDERS}\u001b[39m\n`)});
   writeFileSync(out, '{}');
   process.exit(0);
 }
@@ -160,7 +165,7 @@ let sigtermBaseline: unknown[] = [];
 
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'os-dev-watch-refusal-'));
-  for (const mode of ['refuse-stdout', 'refuse-both', 'succeed'] as const) {
+  for (const mode of ['refuse-stdout', 'refuse-both', 'succeed', 'succeed-with-folders'] as const) {
     fixtures[mode] = join(root, `${mode}.mjs`);
     writeFileSync(fixtures[mode], fixtureSource(mode));
   }
@@ -275,6 +280,14 @@ describe('os dev watcher: a refused recompile shows the refusal (#23820)', () =>
     expect(printed, told).toHaveLength(2);
     expect(told).not.toContain('FIXTURE-PROGRESS');
     expect(landed).toEqual(['src/objects/task.object.ts']);
+  });
+
+  it('names the package folders a successful recompile loaded that the config does not import, and nothing else of its output', async () => {
+    const { printed } = await recompileOnce('succeed-with-folders');
+    const told = printed.join('\n---\n');
+    expect(printed, told).toHaveLength(3);
+    expect(printed[2], told).toBe(`  ℹ ${FOLDERS}`);
+    expect(told).not.toContain('FIXTURE-PROGRESS');
   });
 
   it('CONTROL: --verbose still inherits both streams, and the failure line does not repeat what is already on screen', async () => {

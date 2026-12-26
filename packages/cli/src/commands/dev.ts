@@ -7,7 +7,7 @@ import dotenvFlow from 'dotenv-flow';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { printHeader, printKV, printStep, printError } from '../utils/format.js';
+import { printHeader, printInfo, printKV, printStep, printError } from '../utils/format.js';
 import { redactConnectionUrl } from '../utils/connection-display.js';
 import { databaseDriverFlag } from '../utils/database-driver-flag.js';
 import {
@@ -16,6 +16,8 @@ import {
   assessArtifactStaleness,
   formatMtimeGap,
 } from '../utils/dev-restart.js';
+import { writeStudioFilesChannel } from '../studio-files/plugin.js';
+import { packageFoldersNoteIn, projectPackagesOf } from '../utils/package-directories.js';
 import {
   isOrganizationOwnershipRequiredMessage,
   upgradeDevelopmentDatabase,
@@ -412,6 +414,12 @@ export default class Dev extends Command {
       allowNo: true,
     }),
 
+    'studio-files': Flags.boolean({
+      description:
+        'Keep the packages you create in Studio as files in this project: a publish writes packages/ID/ instead of the database, and an edit to those files is served without a restart. Objects, list views and apps only; publishing anything else in such a package is refused.',
+      default: false,
+    }),
+
     // ── Runtime overrides (mirror `os start`) ────────────────────────
     // These let `os dev` consume a pre-built artifact and arbitrary
     // storage/auth without an `objectstack.config.ts` in the cwd. When
@@ -527,6 +535,16 @@ export default class Dev extends Command {
     // own compiled output wherever it lives, so the config joins the boot that
     // serves it, and the child is told the path so it recognises it too.
     const configCompiledTo = pinnedArtifact || !configExists ? undefined : artifactPath;
+
+    // Studio's publishes are written beside the config and rebuilt into this
+    // artifact: with no config there is nowhere to write, and an artifact this
+    // command does not build must never be overwritten by one it does.
+    if (flags['studio-files'] && configCompiledTo === undefined) {
+      printError(configExists
+        ? '--studio-files needs the artifact this project builds: remove --artifact (or a remote OS_ARTIFACT_PATH).'
+        : '--studio-files needs a project: no objectstack.config.ts here.');
+      process.exit(1);
+    }
 
     if (packageName === 'all' && (configExists || flags.artifact)) {
       // `Config:` only when the cwd config takes part in this boot — the same
@@ -715,6 +733,7 @@ export default class Dev extends Command {
           artifactPath,
           configPath,
           srcDir: path.resolve(process.cwd(), 'src'),
+          packageDirs: projectPackagesOf(process.cwd()).map(({ entry }) => path.dirname(entry)),
         });
         if (stale) {
           const relArtifact = path.relative(process.cwd(), artifactPath);
@@ -879,6 +898,7 @@ export default class Dev extends Command {
         ...(flags['auth-secret'] ? { OS_AUTH_SECRET: flags['auth-secret'] } : {}),
       };
       applyFreshHomeChannel(localEnv, freshHome);
+      writeStudioFilesChannel(localEnv, flags['studio-files']);
       // [#31547] The database `-d` (or `--fresh`) chose is one the ceremony the
       // ownership refusal names does not find on its own, and the driver and
       // token the two flags above put here are not in the developer's shell:
@@ -1086,6 +1106,8 @@ export default class Dev extends Command {
           binPath,
           verbose: flags.verbose,
           autoRestart: flags.restart,
+          // With `--studio-files` the server takes these itself, in place.
+          watchPackages: !flags['studio-files'],
           onRebuildLanded: flags.restart
             ? (label) => coordinator.requestRestart(label)
             : undefined,
@@ -1170,6 +1192,8 @@ export default class Dev extends Command {
     verbose?: boolean;
     /** Whether a successful rebuild auto-restarts the serve child (#5148). */
     autoRestart: boolean;
+    /** Whether the project's own packages (`packages/ID/`) are watched here too. */
+    watchPackages: boolean;
     /** Called after a rebuild landed on disk (label = what changed). */
     onRebuildLanded?: (label: string) => void;
   }): void {
@@ -1178,6 +1202,9 @@ export default class Dev extends Command {
       const srcDir = path.resolve(opts.cwd, 'src');
       const watchPaths: string[] = [opts.configPath];
       if (fs.existsSync(srcDir)) watchPaths.push(srcDir);
+      if (opts.watchPackages) {
+        watchPaths.push(...projectPackagesOf(opts.cwd).map(({ entry }) => path.dirname(entry)));
+      }
 
       const watcher = chokidar.watch(watchPaths, {
         // Shared with the boot-time staleness check (#5148) so both judge
@@ -1239,9 +1266,11 @@ export default class Dev extends Command {
         // refusal. What is shown is the compile's whole output, unfiltered —
         // the lines `pnpm build` prints, in the same words — because picking
         // "the refusal" out of it would mean parsing another command's text
-        // face here. A successful compile's output is still discarded, so that
-        // path prints exactly what it did. `--verbose` keeps inheriting both
-        // streams, so the output is already on screen and nothing is repeated.
+        // face here. A successful compile's output is still discarded, but for
+        // the package folders it loaded that the config does not import: one
+        // that appears while `os dev` runs is named at the rebuild that adds
+        // it. `--verbose` keeps inheriting both streams, so the output is
+        // already on screen and nothing is repeated.
         // `maxBuffer` is raised because a pipe that fills spawnSync's 1 MiB
         // default kills the child: a large but successful compile would turn
         // into a failed one.
@@ -1280,6 +1309,8 @@ export default class Dev extends Command {
               '  ⚠ auto-restart is off (--no-restart): the running server keeps the build it booted with — restart dev to apply',
             ));
           }
+          const packageFolders = packageFoldersNoteIn(r.stdout?.toString() ?? '');
+          if (packageFolders) printInfo(packageFolders);
           const objectsNow = readArtifactObjects();
           if (objectsNow) {
             const prior = knownObjects;

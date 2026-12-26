@@ -771,7 +771,9 @@ function renderWiredStackKeys(appRequires: readonly string[] = []): string {
     `  // those exports to the stack. \`objectstack generate view NAME\` adds a file`,
     `  // and one export line, and the view is part of this stack with no edit to`,
     `  // this file. A directory that is not wired here is never loaded, and`,
-    `  // \`objectstack validate\` neither counts nor checks what it holds.`,
+    `  // \`objectstack validate\` neither counts nor checks what it holds. The one`,
+    `  // exception is a package this project holds: a folder in \`packages\` named`,
+    `  // after the id its index.ts declares is loaded with no line here.`,
     ...SCAFFOLD_WIRED_BARRELS.map((b) => `  ${b.stackKey}: exportsOf(${b.stackKey}),`),
   ].join('\n');
 }

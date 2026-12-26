@@ -16,6 +16,8 @@
  * lifecycle gate together, which is the only way the two can't drift apart.
  */
 
+import { packageSourceFilesOf, type PackageSourceFiles } from './package-source-files.js';
+
 /**
  * The engine surface this predicate reads. Structural on purpose — it is
  * satisfied by the real `ObjectQLEngine`, by `MetadataHostEngine`, and by the
@@ -23,6 +25,8 @@
  * dependency on `@objectstack/objectql`.
  */
 export interface PackageWritabilityEngine {
+    /** The packages kept in the project's own files, where a host keeps any ({@link PackageSourceFiles}). */
+    packageSourceFiles?: PackageSourceFiles;
     /** Booted code packages, keyed by manifest id (`registerApp` populates it). */
     manifests?: { has?(id: string): boolean };
     registry?: {
@@ -73,6 +77,9 @@ export const READ_ONLY_PACKAGE_SCOPES: readonly string[] = ['system', 'cloud'];
 export function isWritablePackage(engine: unknown, packageId: string | null | undefined): boolean {
     if (!packageId) return false;
     const e = engine as PackageWritabilityEngine | null | undefined;
+    // A package the project keeps in its own files → writable: a publish
+    // writes the files, so booting it from them does not make it read-only.
+    if (packageSourceFilesOf(e, packageId)) return true;
     // Booted code package → read-only artifact source.
     if (e?.manifests?.has?.(packageId)) return false;
     // Installed / platform package → read-only by manifest scope.

@@ -63,6 +63,7 @@ import { isOriginGatedType } from './packaged-base-regime.js';
 import { isServedOverrideRowOf, type ServedOverrideRow } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { isOwnPackageItemRow } from './protocol-own-package-item.js';
+import { packageSourceFilesOf } from './package-source-files.js';
 import { PERMISSION_SET_ADJUSTMENT_LOCK_REASON, isSetupOnlyPermissionSetAdjustmentType } from './protocol-permission-set-adjustment-judge.js';
 import { POSITION_ADJUSTMENT_LOCK_REASON, isSetupOnlyPositionAdjustmentType } from './protocol-position-adjustment-judge.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
@@ -162,7 +163,10 @@ export function servedLockState(
         lockReason: itemLock.lockReason ?? setupOnlyReason,
         lockSource: itemLock.lockSource,
         lockDocsUrl: itemLock.lockDocsUrl,
-        provenance,
+        // An item whose published definition is a file of a package created on
+        // this server is authored here, as a stored row of such a package is:
+        // the registry's `package` says only how it was loaded.
+        provenance: packageSourceFilesOf(this.engine, packageId) ? 'org' : provenance,
         packageId,
         packageVersion,
         editable,

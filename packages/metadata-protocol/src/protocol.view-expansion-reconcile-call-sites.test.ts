@@ -28,7 +28,9 @@
  *     call is pinned with its member in `protocol.register-item-call-sites.test.ts`,
  *     where the expansion's registration sits in the reconcile.
  *
- * Every write is routed; the census has no exception kind. (The orphan
+ * Every write that can touch a live row is routed; the census has no exception
+ * kind for one. A write that says `state: 'draft'` at its own call is recorded
+ * as that, and a case below reads it there. (The orphan
  * adoption's rebinding, `reassignOrphanedMetadata`, was the last one routed;
  * it retired with its door, #38150.) A new write with no route turns this
  * red, and the only way to green it is to route that write.
@@ -156,7 +158,9 @@ type Route =
      * transaction and hands the rows it wrote back: each caller calls `then`
      * after the commit, and `then` both writes through and heals.
      */
-    | { readonly handedTo: 'module callers'; readonly then: 'healOldShapeFormRowRemovals' | 'healStoredFormRows' };
+    | { readonly handedTo: 'module callers'; readonly then: 'healOldShapeFormRowRemovals' | 'healStoredFormRows' }
+    /** [#45441] The write names `state: 'draft'` itself, always: no draft is in the registry, so nothing there follows it. */
+    | { readonly draftOnly: true };
 
 // [#28355] A door's write lives in its `…Unaudited` body; the public door of the same name
 // only wraps it with the refusal audit, so the member is the body's name.
@@ -182,6 +186,9 @@ const WRITES: ReadonlyArray<{ readonly member: string; readonly verb: string; re
     // a created one removed and healed.
     { member: 'putBack', verb: 'repo.put(', route: { sameMember: 'applyRegistryWriteThrough' } },
     { member: 'putBack', verb: 'repo.delete(', route: { sameMember: 'restoreArtifactRegistryView' } },
+    // [#45441] A draft published into its package's own files: the reload of those files registered what
+    // is live, and only the draft row is removed.
+    { member: 'publishDraftsToPackageFiles', verb: 'repo.delete(', route: { draftOnly: true } },
     // [ADR-0159 D5] A `form` save, publish or delete removes (or re-saves) the old-shape `view` row of
     // its name in the same transaction; each door heals the registry from the rows handed back.
     { member: 'applyOldShapeFormRowRemovals', verb: 'repo.delete(', route: { handedTo: 'module callers', then: 'healOldShapeFormRowRemovals' } },
@@ -225,10 +232,24 @@ describe('[#23198] every stored-row write in protocol.ts and its modules reaches
         }
     });
 
+    it('[#45441] a draft-only write says so at its own call', () => {
+        const rows = WRITES.filter((row) => 'draftOnly' in row.route);
+        expect(rows.length, 'the draft-only writes').toBeGreaterThan(0);
+        for (const row of rows) {
+            for (const write of writes.filter((w) => w.member === row.member && w.verb === row.verb)) {
+                const call = write.scanned.text.slice(write.offset, write.scanned.text.indexOf(');', write.offset));
+                expect(call, `${row.member}: ${row.verb}`).toMatch(/^\s*state: 'draft',/m);
+            }
+        }
+    });
+
     it('a write handed to its callers reaches the write-through in each of them', () => {
         for (const row of WRITES) {
             if (!('handedTo' in row.route) || row.route.handedTo !== 'callers') continue;
-            const callers = codeMatches(new RegExp(`\\b${SELF}\\.${row.member}\\(`));
+            // [#45441] The package-file publish only judges (`judgeOnly: true`): that call writes no row.
+            const callers = codeMatches(new RegExp(`\\b${SELF}\\.${row.member}\\(`))
+                .filter(({ scanned, offset }) => !(scanned.file === 'protocol-package-file-publish.ts'
+                    && /^[^;]*judgeOnly: true \}\)/.test(scanned.text.slice(offset))));
             expect(callers.length, `${row.member}: its callers`).toBeGreaterThan(0);
             for (const call of callers) {
                 const { end } = memberAt(call.scanned, call.offset);
@@ -296,6 +317,7 @@ describe('[#29985] the census reads the modules the split moved bodies to', () =
                 'protocol-form-writes.ts: applyOldShapeFormRowRemovals',
                 'protocol-form-writes.ts: applyOldShapeFormRowRemovals',
                 'protocol-form-writes.ts: restoreOldShapeFormRowRemovals',
+                'protocol-package-file-publish.ts: publishDraftsToPackageFiles',
                 'protocol-package-move-in.ts: undoLanded',
                 'protocol-packageless-overlay-migration.ts: migratePackagelessOverlays',
                 'protocol-stored-form-apply.ts: writeStoredFormCopies',
