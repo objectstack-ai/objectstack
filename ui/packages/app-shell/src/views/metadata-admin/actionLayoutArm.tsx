@@ -76,9 +76,9 @@ export function ActionLayoutArmNotice({
     <div
       role="note"
       data-testid="action-layout-no-buttons"
-      className="flex flex-wrap items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1.5"
+      className="flex flex-wrap items-center gap-2 rounded border border-warning/40 bg-warning-subtle px-2 py-1.5"
     >
-      <p className="min-w-0 flex-1 basis-48 text-xs leading-snug text-amber-700 dark:text-amber-400">
+      <p className="min-w-0 flex-1 basis-48 text-xs leading-snug text-warning-subtle-foreground">
         {t('engine.form.actionLayoutNoButtons', locale)}
       </p>
       {!readOnly && (

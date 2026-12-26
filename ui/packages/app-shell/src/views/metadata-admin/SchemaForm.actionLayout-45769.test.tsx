@@ -32,7 +32,7 @@ const schema = { type: 'object', properties: { actionLayout: served.properties.a
 let draft: Record<string, unknown>;
 function Harness({ initial, issues, readOnly }: { initial: Record<string, unknown>; issues?: SchemaFormIssue[]; readOnly?: boolean }) {
   const [value, setValue] = React.useState(initial);
-  draft = value;
+  React.useEffect(() => { draft = value; }, [value]);
   return (
     <SchemaForm
       schema={schema}

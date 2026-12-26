@@ -41,7 +41,7 @@ const served = z.toJSONSchema(ListViewSchema as unknown as z.ZodType, { unrepres
 let draft: Record<string, any>;
 function Harness({ field, initial }: { field: string; initial: Record<string, unknown> }) {
   const [value, setValue] = React.useState(initial);
-  draft = value;
+  React.useEffect(() => { draft = value; }, [value]);
   const { visibleWhen: _gate, ...drawn } = row(field);
   return (
     <SchemaForm
