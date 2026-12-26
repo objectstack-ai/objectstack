@@ -787,7 +787,7 @@ describe('[#35761] list_metadata_items with contract: true answers the type\'s c
     const drilled = await call(authoring, 'list_metadata_items', { type: 'flow', contract: true, contractPath: '/properties/name' });
     expect(drilled.isError).toBe(false);
     expect(drilled.body).toEqual({ type: 'flow', contract: { form: 'full', path: '/properties/name', schema: { type: 'string' } } });
-    expect(calls.map(([name]) => name)).not.toContain('getMetaItems');
+    expect(calls.map((c) => (c as [string])[0])).not.toContain('getMetaItems');
   });
 
   it('an answer is written without indentation', async () => {
