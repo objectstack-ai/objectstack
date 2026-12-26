@@ -34,7 +34,7 @@ const TASK = {
     },
 };
 
-interface Row { id?: string; title: string }
+interface Row { id?: string | null; title: string }
 const rowsOf = (total: number): Row[] => Array.from({ length: total }, (_, i) => ({ id: String(i + 1), title: `t${i + 1}` }));
 
 /** `failAt`: the read that fails, from 1. `between` runs after each read. `object`: what the definition adds. */
@@ -148,7 +148,12 @@ describe('[#45725] the records that change while the file is written', () => {
         expect(findData.mock.calls.every(([{ query }]: any) => query.fields === undefined)).toBe(true);
     });
 
-    it('a virtual object is read by offset: its service takes no long list of ids', async () => {
+    it('records without an id behind the first page are read by offset too', async () => {
+        const { get } = boot(rowsOf(12_000).map((row, i) => (i % 1_000 === 999 ? { ...row, id: null } : row)));
+        expect(await lines(await get('format=csv', 500))).toHaveLength(12_000);
+    });
+
+    it('an object of an external datasource is read by offset: its service takes no long list of ids', async () => {
         const { get, findData } = boot(rowsOf(12_000), { object: { external: { remoteName: 'Tasks' } } });
         expect(await lines(await get('format=csv'))).toHaveLength(12_000);
         expect(findData.mock.calls.every(([{ query }]: any) => query.where === undefined)).toBe(true);
@@ -195,6 +200,27 @@ describe('[#45725] a deployment with read limits', () => {
         const { get } = boot(table, { between: () => { table.unshift({ id: `new${++added}`, title: 'new' }); } });
         const rows = (await lines(await get('format=csv', 500))).filter((row) => !row.startsWith('new'));
         expect(rows).toEqual(rowsOf(12_000).map((row) => `${row.id},${row.title}`));
+    });
+
+    // Records without an id, and an external object: 24 full pages, and no read past the budget.
+    it.each(['12000', '12100'])('pages by offset: 12,000 records within a row budget of %s', async (budget) => {
+        vi.stubEnv('OS_DATA_QUERY_ROW_BUDGET', budget);
+        const { get } = boot(rowsOf(12_000), { object: { external: { remoteName: 'tasks' } } });
+        const res = await get('format=csv', 500);
+        expect(res.status).toBe(200);
+        expect(await lines(res)).toHaveLength(12_000);
+    });
+
+    it.each([
+        ['listed', {}],
+        ['paged by offset', { external: { remoteName: 'tasks' } }],
+    ])('%s: more records than the row budget are refused, also with a larger `limit`', async (_name, object) => {
+        vi.stubEnv('OS_DATA_QUERY_ROW_BUDGET', '11999');
+        for (const limit of ['', '&limit=100000']) {
+            const res = await boot(rowsOf(12_000), { object }).get(`format=csv${limit}`, 500);
+            expect(res.status).toBe(400);
+            expect(await res.json()).toMatchObject({ code: 'QUERY_ROW_BUDGET_EXCEEDED' });
+        }
     });
 
     it('a list longer than the row budget is refused in the budget\'s own words', async () => {

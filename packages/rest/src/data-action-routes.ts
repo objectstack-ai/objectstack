@@ -58,7 +58,7 @@ import { ListImportJobsRequestSchema } from '@objectstack/spec/api';
 // The export door's ceiling is read the same way; the lists of the Console read it too.
 import { EXPORT_MAX_ROWS, IMPORT_JOB_MAX_ROWS } from '@objectstack/spec/api';
 import { isFilterAST, parseFilterAST } from '@objectstack/spec/data';
-import { runImport, type ImportDocumentSummary, type ImportRunSummary, type RunImportOptions } from '@objectstack/core';
+import { isFederatedObject, runImport, type ImportDocumentSummary, type ImportRunSummary, type RunImportOptions } from '@objectstack/core';
 import {
     buildFieldMetaMap,
     referenceFieldNames,
@@ -1684,7 +1684,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // Localized object display label (e.g. 合同) — drives the
                 // suggested download filename below.
                 let objectLabel: string | undefined;
-                let virtual = false;
+                let federated = false;
                 // Field metadata comes from the same place `findData` resolves
                 // the object: `getMetaItem` is registry-first (DB fallback), so
                 // it returns the live `ObjectSchema` whose `fields` is an object
@@ -1725,7 +1725,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     if (typeof schema?.label === 'string' && schema.label.length > 0) {
                         objectLabel = schema.label;
                     }
-                    virtual = schema?.external != null;
+                    federated = isFederatedObject(schema);
                     metaMap = buildFieldMetaMap(schema);
                     if (!fields || fields.length === 0) {
                         // [#24143] The default columns are the fields the object
@@ -1923,8 +1923,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // order of the file. Pages by offset repeat a record for each one
                 // that is added in front of them while the file is written, so
                 // the rest is listed once and then read by id. Unset where the
-                // records carry no id, and for a virtual object, whose service
-                // takes the ids in an address: such an object is read by offset.
+                // records carry no id, and for an object of an external datasource,
+                // whose service may take the ids in an address: read by offset.
                 let listed: unknown[] | undefined;
                 // One read, or as many as the deployment's read limits ask for. A
                 // list as long as the row budget is counted, and one read more is
@@ -1947,7 +1947,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 while (exported < limit && !(listed && skip >= listed.length)) {
                     const ids = listed?.slice(skip, skip + Math.min(chunkSize, EXPORT_ID_BATCH));
-                    const take = ids ? ids.length : Math.min(chunkSize, limit - exported);
+                    const take = ids ? ids.length : Math.min(chunkSize, limit - exported, Math.max(1, rowBudget - skip));
                     const result: any = await readRecords(take, ids ? 0 : skip, { ids, count: !ids });
                     let read = recordsOf(result);
                     if (ids) {
@@ -2077,12 +2077,13 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     if (bytes > EXPORT_MAX_BYTES) throw exportTooLarge();
                     const isFirst = firstChunk;
                     firstChunk = false;
-                    if (!ids && rows.length < take) break;
-                    if (isFirst && !virtual && exported < limit && result?.hasMore !== false
+                    // At the row budget the count decides: one read more is refused.
+                    if (!ids && (rows.length < take || (skip >= rowBudget && result?.hasMore === false))) break;
+                    if (isFirst && !federated && exported < limit && result?.hasMore !== false
                         && read.every((row) => row?.id != null)) {
                         const { ids: all, hasMore, total } = await listIds();
                         for (const row of read) all.delete(row.id);
-                        if (!all.has(undefined)) {
+                        if ([...all].every((id) => id != null)) {
                             const room = limit - exported;
                             listed = [...all].slice(0, room);
                             skip = 0;

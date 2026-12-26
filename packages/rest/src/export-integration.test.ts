@@ -920,9 +920,11 @@ describe('[#45725] an export of more than one page — real engine + protocol in
 
   // The engine answers such a record with `id: null`, never without the key.
   it.each([
-    ['an external table', { external: { remoteName: 'code' } }],
-    ['a table', {}],
-  ])('%s without an `id` column: all 700 rows', async (_name, extra) => {
+    ['an external table', { external: { remoteName: 'code' } }, ''],
+    ['a table', {}, ''],
+    ['an external table, on a row budget of 700,', { external: { remoteName: 'code' } }, '700'],
+  ])('%s without an `id` column: all 700 rows', async (_name, extra, budget) => {
+    vi.stubEnv('OS_DATA_QUERY_ROW_BUDGET', budget);
     const { engine, route } = await boot();
     const knex = (engine as any).drivers.values().next().value.knex;
     await knex.schema.createTable('code', (t: any) => { t.string('code'); t.string('name'); });

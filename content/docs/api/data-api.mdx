@@ -249,10 +249,13 @@ with the same `filter` and `search`, or export by a filter that matches fewer.
 
 Each record is in the file once, also when others are added while it is written:
 the server lists the ids of the matching records and reads the records by id. One
-that is deleted meanwhile, or no longer matches, is left out. Records that carry no
-`id` for the caller, and those of a
-[virtual object](/docs/data-modeling/virtual-objects), are read page by page
-instead, so there a record can be in the file twice when others are added.
+that is deleted meanwhile, or no longer matches, is left out. Two kinds of records are
+read page by page instead, so there one can be in the file twice when others are added,
+and missing when others are deleted: records that carry no `id` for the caller, and
+those of an object with an `external` binding, which is a table of an
+[external datasource](/docs/data-modeling/external-datasources), an
+[OData](/docs/data-modeling/odata-datasources) entity set or a
+[virtual object](/docs/data-modeling/virtual-objects).
 
 The answer begins when the file is complete, so a proxy in front of the server has
 to wait that long. A million rows of a few columns took 43 seconds as csv and 45 as
@@ -266,10 +269,14 @@ Ask for fewer rows with `filter` or `limit`, or for fewer columns with `fields`.
 
 An export meets the deployment's
 [read limits](#read-limits-a-deployment-may-set) in the reads it is made of, not as one
-read. Within `OS_DATA_MAX_PAGE_SIZE` it reads more often and holds the same records.
-One of more records than `OS_DATA_QUERY_ROW_BUDGET` is refused with
-`400 QUERY_ROW_BUDGET_EXCEEDED`: export by a filter that matches fewer, or name a
-`limit` within the budget. `OS_DATA_DEFAULT_PAGE_SIZE` does not touch an export.
+read:
+
+- `OS_DATA_MAX_PAGE_SIZE`: it reads more often. The ids are then listed page by page,
+  so a record can be missing from the file when others are deleted during the listing.
+- `OS_DATA_QUERY_ROW_BUDGET`: an export of more records than the budget is refused with
+  `400 QUERY_ROW_BUDGET_EXCEEDED`, unless its `limit` is within the budget. Export by a
+  filter that matches fewer, or name such a `limit`.
+- `OS_DATA_DEFAULT_PAGE_SIZE` does not touch an export.
 
 A read that fails while the file is written answers its error, never a file
 with the rows so far.
@@ -772,7 +779,7 @@ permission, see [permission sets](/docs/permissions/permission-sets).
 | `orderby` | `field:asc,other:desc`, or that sort as JSON |
 | `fields` | A comma list of columns, in order; one may be [a field of the related record](#an-export-may-carry-a-field-of-the-related-record). Default: the visible fields the caller may read |
 | `limit` | The most rows to write. Without it, every matching row; at most 1,000,000 |
-| `page` | How many rows the server reads at a time. It never changes the file |
+| `page` | How many rows the server reads at a time: 500 by default, at most 5,000, and no more than the deployment's read limits allow. Records read by `id` come at most 500 at a time. It never changes the file |
 | `header` | `false` leaves out the header row (`csv` and `xlsx`) |
 | `locale` | The language of the header row and of yes / no values, when the request has no `Accept-Language` header |
 | `template` | `true` answers an `xlsx` import template instead of the data |
