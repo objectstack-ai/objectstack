@@ -25,7 +25,7 @@ import type { ApprovalDecisionProgress } from '../../hooks/useRecordApprovals.js
  *     drawn from is not part of the tally, so the caller may pass the eligible
  *     approver count to show beside it;
  *   - `per_group` (countersign) — `got` satisfied groups of `need`, plus one
- *     tick per entry of `groups`.
+ *     tick per entry of `groups`, by its `label` where the server names it.
  *
  * `first_response` nodes carry no `decision_progress` (one decision finalizes
  * them), so there is no fourth shape: a caller renders this only when the
@@ -130,7 +130,7 @@ export const DecisionProgressIndicator: React.FC<DecisionProgressIndicatorProps>
               title={`${g.got}/${g.need}`}
             >
               {g.satisfied ? <Check className="h-3 w-3" /> : <Circle className="h-2.5 w-2.5" />}
-              {g.group} {g.got}/{g.need}
+              {g.label || g.group} {g.got}/{g.need}
             </Badge>
           ))}
         </div>

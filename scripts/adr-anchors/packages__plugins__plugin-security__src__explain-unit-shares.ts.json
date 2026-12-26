@@ -1,0 +1,7 @@
+{
+  "file": "packages/plugins/plugin-security/src/explain-unit-shares.ts",
+  "adrs": [
+    "ADR-0170"
+  ],
+  "invariant": "ADR-0170 D4: the access explanation takes from plugin-sharing's unitGrants service whether a grant row that names a business unit reaches the person, and decides nothing itself. A row it has no answer for is neutral."
+}

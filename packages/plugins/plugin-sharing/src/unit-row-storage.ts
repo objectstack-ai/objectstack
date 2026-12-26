@@ -49,7 +49,7 @@ export interface UnitRowFacts {
   readonly transactions: boolean;
   /** The driver locks the rows a read returns (`supports.lockRows`). */
   readonly rowLocks: boolean;
-  /** The driver takes a lock request that does not wait for a held row. */
+  /** The driver takes a lock request that does not wait for a held row (`supports.skipLockedRows`). */
   readonly lockWithoutWaiting: boolean;
   /** The driver evaluates the grant subquery for units (`UnitSharedRecordIds`). */
   readonly unitLeaf: boolean;
@@ -106,9 +106,7 @@ export function readUnitRowFacts(engine: UnitRowEngine): UnitRowFacts {
     onDefaultDatasource: driver !== undefined && driver === defaultDriver,
     transactions: driverSupportsTransactions(driver),
     rowLocks: driver?.supports?.lockRows === true,
-    // No driver can declare one yet: the declaration is ADR-0170's own to add
-    // (D5, "a published driver option beside `lockRows`"). It is read here then.
-    lockWithoutWaiting: false,
+    lockWithoutWaiting: driver?.supports?.skipLockedRows === true,
     unitLeaf: driverEvaluatesFixedReadLeaf(driver, 'UnitSharedRecordIds'),
     lockedReadsCurrent: CURRENT_LOCKED_READS.has(dialect),
     provedDialect: PROVED_DIALECTS.has(dialect),

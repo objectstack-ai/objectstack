@@ -637,7 +637,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * same host record `dependsOn` reads — and every entry whose value is empty
    * left out (`resolveLookupFilters`). A one-hop path (`account.cb_market`)
    * reads the lookup's target row once per id, unless the record already
-   * holds it expanded; the queries wait for that read and go out once, with
+   * holds it expanded or the host holds that row itself (a line's header,
+   * `withLineHeader`); the queries wait for that read and go out once, with
    * the value in them.
    *
    * The referenced fields are not `dependsOn` parents and gate nothing. A
@@ -673,6 +674,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     editedRecord,
     recordBeingEdited?.hopObjects,
     dataSource,
+    recordBeingEdited?.hopRows,
   );
   const recordReadsPending = recordHops.pending;
   const resolvedFiltersKey = filtersReadRecord && lookupFilters

@@ -19,8 +19,12 @@ export interface FieldCurrencyConfig {
    * field reached through that `master_detail` (ADR-0144 D2 as amended).
    */
   currencyField?: string;
-  /** `record` mode only (ADR-0144 D5): where the engine stores the amount in the home currency. */
-  homeAmount?: { field?: string; rateDate?: string; rateField?: string };
+  /**
+   * `record` mode only (ADR-0144 D5): where the engine stores the amount in the
+   * home currency. `rateFrom` is `LOOKUP.AMOUNT`: while the record fills that
+   * lookup, the rate is the one the named record stored, not the document date's.
+   */
+  homeAmount?: { field?: string; rateDate?: string; rateField?: string; rateFrom?: string };
 }
 
 /**
@@ -150,10 +154,12 @@ export interface HomeAmountSource {
   readonly amountField: string;
   /** That amount's `currencyConfig.currencyField`: the code it is in. */
   readonly codeField: string;
-  /** `homeAmount.rateDate`: the document date that picked the rate. */
+  /** `homeAmount.rateDate`: the document date that picked the rate, unless {@link rateFromField} is filled. */
   readonly rateDateField: string;
   /** `homeAmount.rateField`: the rate the engine used. */
   readonly rateField: string;
+  /** The lookup of `homeAmount.rateFrom`: while it is filled, the rate is the named record's. */
+  readonly rateFromField?: string;
 }
 
 /**
@@ -172,7 +178,8 @@ export function homeAmountSourceOf(
     const home = config?.homeAmount;
     if (codeField === undefined || !home || home.field !== name) continue;
     if (typeof home.rateDate !== 'string' || typeof home.rateField !== 'string') continue;
-    return { amountField, codeField, rateDateField: home.rateDate, rateField: home.rateField };
+    const rateFromField = typeof home.rateFrom === 'string' ? home.rateFrom.split('.')[0] : undefined;
+    return { amountField, codeField, rateDateField: home.rateDate, rateField: home.rateField, ...(rateFromField ? { rateFromField } : {}) };
   }
   return undefined;
 }

@@ -2688,9 +2688,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // objectstack#45359 — the record page asks this after a write nobody names
   // (the assistant's). A list showing its first rows in its declared order takes
   // them from the page's one request; any other window is the list's own query,
-  // sent again.
+  // sent again. A list that failed to load asks too: any answer is news to it
+  // (objectstack#45464).
   const showsFirstRows = windowed && fetchPage === 0 && !fetchSortSpec && tabFilterNode === undefined && !!referenceField;
-  const showsOwnRows = !!api && !dataProvided && rowsWanted && !loading && !loadFailure;
+  const showsOwnRows = !!api && !dataProvided && rowsWanted && !loading;
   useRelatedReader({
     windows: () => (showsOwnRows && showsFirstRows ? [{ object: api!, field: referenceField!, top: effectivePageSize }] : []),
     readAgain: async () => {
@@ -2711,6 +2712,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         const result: any = await dataSource.find(api!, sentQuery.current);
         read = { rows: rowsOf(result), total: result?.total };
       }
+      if (loadFailure) return [api!];
       return sameRelatedRows({ rows: relatedData, total: windowed ? total : null }, read) ? [] : [api!];
     },
   });

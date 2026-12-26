@@ -48,6 +48,8 @@ import {
   type AuthoringRuleContext,
 } from '@objectstack/lint';
 
+import { stateViewContainerObjects } from './stack-collections.js';
+
 /**
  * The leading `collection[N]` of a finding path — the ONE coordinate that
  * differs between the two views of a single finding. `objects[3].fields.x`
@@ -364,7 +366,11 @@ export function runPerPackageAuthoringRules(run: {
 
   const alreadyReported = new Set(run.unionFindings.map(findingKey));
   for (const pkg of packageEntries) {
-    const asStack = packageBodyAsStack(pkg.body, artifactPackageEntries);
+    // The union run's own statement of a container's object: a body's `views`
+    // reach no union run when the top level carries a `views` of its own. The
+    // entries beside the body are stated too, so a list a sibling or the top
+    // level gives an object that way is a name this run can resolve.
+    const asStack = stateViewContainerObjects(packageBodyAsStack(pkg.body, artifactPackageEntries));
     const pkgFindings = runAuthoringRules(run.command, {
       normalized: asStack,
       parsed: asStack,

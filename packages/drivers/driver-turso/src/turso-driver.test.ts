@@ -452,6 +452,7 @@ describe('TursoDriver Capabilities', () => {
       'batchSchemaSync',
       'lockRows',
       'queryDateGranularity',
+      'skipLockedRows',
       'transactionsUnsupported',
     ]);
   });
@@ -489,6 +490,16 @@ describe('TursoDriver Capabilities', () => {
     expect(remote.supports.lockRows).toBe(false);
     const local = new TursoDriver({ url: ':memory:' });
     expect(local.supports.lockRows).toBe(true);
+  });
+
+  it('reports skipLockedRows on in local mode only', () => {
+    const remote = new TursoDriver({ url: 'libsql://test-db.turso.io', authToken: 'test-token' });
+    expect(remote.supports.skipLockedRows).toBe(false);
+    const local = new TursoDriver({ url: ':memory:' });
+    expect(local.supports.skipLockedRows).toBe(true);
+    const replica = new TursoDriver({ url: 'file:./never-opened.db', syncUrl: 'libsql://test-db.turso.io', authToken: 'test-token' });
+    expect(replica.transportMode).toBe('replica');
+    expect(replica.supports).toMatchObject({ lockRows: true, skipLockedRows: false });
   });
 
   it('does NOT advertise native date-granularity in remote mode (avoids the "[object Object]" aggregate 500)', () => {

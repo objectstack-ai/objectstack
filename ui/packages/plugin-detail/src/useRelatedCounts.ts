@@ -9,7 +9,7 @@
 import * as React from 'react';
 import { RelatedCountStore, useRelatedCountVersion } from '@object-ui/components';
 import { resolveFilterPlaceholders, type FieldContainerLike, type FilterTokenScope } from '@object-ui/core';
-import { useFilterScope } from '@object-ui/react';
+import { useFilterScope, useRelatedReader } from '@object-ui/react';
 import { relatedCardId, type RelatedCardId } from './synth/relatedArrangement';
 
 /**
@@ -144,6 +144,16 @@ export interface RelatedCountsSource {
   fieldsOf?: (objectName: string) => FieldContainerLike;
 }
 
+/** What {@link useRelatedCounts} reads besides the source of the counts. */
+export interface RelatedCountsOptions extends RelatedCountsSource {
+  /**
+   * Whether the page draws the list of relationship `id` in full now (its tab is
+   * open): that list compares its own rows and total after the assistant's turn,
+   * so its number is not asked a second time. Called when the turn is over.
+   */
+  isOpen?: (id: RelatedCardId) => boolean;
+}
+
 interface CountingDataSource {
   find: (objectName: string, query: any) => Promise<any>;
   getObjectSchema?: (objectName: string) => Promise<any>;
@@ -175,12 +185,14 @@ function resolveTargets(targets: readonly RelatedCountTarget[], scope: FilterTok
  *
  * With `warmSchemas`, each child's definition is read beside its count, so the
  * card's row read that follows finds it in the adapter's cache instead of
- * spending a round trip of its own on it.
+ * spending a round trip of its own on it. `count` is the store's `fetch`, or
+ * its `recount` for numbers already on screen.
  */
 async function countTargets(
   targets: readonly ResolvedTarget[],
   source: RelatedCountsSource,
   warmSchemas: boolean,
+  count: (...args: Parameters<typeof RelatedCountStore.fetch>) => Promise<unknown> = RelatedCountStore.fetch,
 ): Promise<void> {
   const ds = asCountingSource(source.dataSource);
   const parentKey = parentKeyOf(source.parentId);
@@ -205,7 +217,7 @@ async function countTargets(
       // arity is read first, as the tab strip does — never probed and
       // corrected afterwards, since the store keeps the first answer it gets.
       const fields = held !== undefined ? held : await read;
-      await RelatedCountStore.fetch(probe, target.objectName, target.relationshipField, parentKey, target.filter, fields);
+      await count(probe, target.objectName, target.relationshipField, parentKey, target.filter, fields);
     }),
   );
 }
@@ -268,7 +280,7 @@ const targetsKeyOf = (targets: readonly ResolvedTarget[]): string =>
  */
 export function useRelatedCounts(
   targets: readonly RelatedCountTarget[],
-  source: RelatedCountsSource,
+  source: RelatedCountsOptions,
 ): RelatedCounts {
   const scope = useFilterScope();
   // Re-render on every store change; the effect below re-counts what an
@@ -356,6 +368,21 @@ export function useRelatedCounts(
     // identity); `storeVersion` re-runs the effect after an invalidation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ds, parentKey, targetsKey, storeVersion]);
+
+  // objectstack#45464 — after a write nobody can name (the assistant's), the
+  // numbers the record page's one request did not answer are counted again. The
+  // open list compares its own total. Over a source without that request the
+  // numbers stay, as a tab's do (`page:tabs`).
+  useRelatedReader({
+    windows: () => [],
+    readAgain: async () => {
+      if (typeof (ds as { getRecordPage?: unknown } | null)?.getRecordPage !== 'function') return [];
+      const due = resolved.filter((t) => !source.isOpen?.(t.id)
+        && !RelatedCountStore.isReading(t.objectName, t.relationshipField, parentKey, t.filter));
+      await countTargets(due, { parentId: parentKey, dataSource: ds, fieldsOf: source.fieldsOf }, false, RelatedCountStore.recount);
+      return [];
+    },
+  });
 
   // A settled parent draws from the store when the drawer steps back to it.
   React.useEffect(() => {

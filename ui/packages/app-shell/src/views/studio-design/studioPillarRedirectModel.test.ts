@@ -112,12 +112,12 @@ describe('every retired pillar address lands on the page that replaced it (objec
     expect(redirectOf(`/studio/${P}/access?surface=permission%3Asales_rep`)).toEqual({ kind: 'access', packageId: P });
     expect(redirectOf(`/studio/${PAIR}/access`)).toEqual({ kind: 'access', packageId: P });
     expect(accessPillarRedirect(P, '?surface=permission%3Asales_rep')).toBe(
-      `/studio/${P}/metadata/permission/sales_rep?package=${P}`,
+      `/studio/${P}/access-sets?set=sales_rep`,
     );
     expect(accessPillarRedirect(P, '?surface=permission%3Asales_rep', { setHeldIn: PAIR })).toBe(
-      `/studio/${PAIR}/metadata/permission/sales_rep?package=${PAIR}`,
+      `/studio/${PAIR}/access-sets?set=sales_rep`,
     );
-    expect(accessPillarRedirect(P, '')).toBe(`/studio/${P}/metadata/permission?package=${P}`);
+    expect(accessPillarRedirect(P, '')).toBe(`/studio/${P}/access-sets`);
     expect(accessPillarRedirect(P, '?surface=owd%3Aoverview')).toBe(`/studio/${P}/owd`);
   });
 

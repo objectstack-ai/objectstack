@@ -80,8 +80,10 @@ export interface ObjectDraft {
    * By field name, the digits a numeric column declares: 12 and 2 for a
    * `decimal(12,2)`, a `scale` of 0 for a whole number. Said beside
    * `definition` and not in it: a field that declares digits refuses a write
-   * that needs more of them, and that is the author's to choose. A field is
-   * absent where its column declares none, or ones a field cannot declare.
+   * that needs more of them, and in a draft that is the author's to choose. An
+   * import stores them on the fields it saves
+   * ({@link IExternalDatasourceService.importObject}). A field is absent where
+   * its column declares none, or ones a field cannot declare.
    */
   digits?: Record<string, { precision?: number; scale: number }>;
   /**
@@ -91,7 +93,10 @@ export interface ObjectDraft {
    * For a field that is absent nothing is claimed.
    */
   lowest?: Record<string, number>;
-  /** Columns whose mapping is lossy or unknown, surfaced for human review. */
+  /**
+   * Columns whose mapping is lossy or unknown, or whose digits a field cannot
+   * declare, surfaced for human review.
+   */
   review: Array<{ column: string; remoteType: string; note: string }>;
 }
 
@@ -138,7 +143,11 @@ export interface ImportObjectResult {
   name: string;
   /** The persisted object definition (parseable by `ObjectSchema`). */
   definition: Record<string, unknown>;
-  /** Review notes carried over from the draft (lossy/unknown column mappings). */
+  /**
+   * Review notes: the draft's (lossy/unknown column mappings) and, when the
+   * import replaces an object that read the table already, one for each field
+   * that now takes fewer digits than before.
+   */
   review: ObjectDraft['review'];
 }
 
@@ -184,9 +193,10 @@ export interface IExternalDatasourceService {
    * Persist a remote table as a live, runtime-origin federated `Object` so it
    * is immediately queryable — the backend of the Studio "Import as Object"
    * action (ADR-0015 §6.4, Addendum runtime persona). Builds the draft via
-   * {@link generateObjectDraft}, applies the import overrides, and writes it
-   * through the metadata store. Requires a writable metadata store: throws when
-   * none is wired (e.g. a GitOps-only / read-only deployment).
+   * {@link generateObjectDraft}, stores on each number field the digits its
+   * column declares ({@link ObjectDraft.digits}), applies the import overrides,
+   * and writes it through the metadata store. Requires a writable metadata
+   * store: throws when none is wired (e.g. a GitOps-only / read-only deployment).
    */
   importObject(
     datasource: string,

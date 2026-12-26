@@ -73,6 +73,22 @@ export interface GridCellFacts {
    * Absent ⇒ the value as a string.
    */
   toText?: (value: unknown) => string;
+  /** What this cell takes instead (a date with the year first, a record copied from a list), said where `fromText` reads no value. */
+  textRefusal?: string;
+  /**
+   * A value this cell's text cannot stand for (the record behind a name), as an
+   * opaque string copied beside the text, or `undefined` where the text is
+   * enough (objectstack#45404). Only a list of the same site reads it back.
+   */
+  toToken?: (value: unknown) => string | undefined;
+  /**
+   * The value a token written by `toToken`, of this cell or another, stands
+   * for in this one, or `undefined` when it stands for none here: the pasted
+   * text is then read with `fromText`.
+   */
+  fromToken?: (token: string) => unknown;
+  /** The cell is read-only whatever record it is on: a paste names its column once. */
+  readOnlyColumn?: boolean;
   /**
    * Where this cell's editor draws: `below` opens it as a panel under the
    * cell, which keeps showing its value (a picker: a list, a calendar); absent
@@ -114,6 +130,38 @@ export interface GridReferenceCells {
   openRecord: (objectName: string, recordId: string) => void;
 }
 
+/** One record a range write changes. */
+export interface GridRangeRow {
+  row: any;
+  /** The row as it was when the paste or the clear was asked. */
+  startedOn: any;
+  /** The fields to write, by column key. */
+  changes: Record<string, unknown>;
+}
+
+/** One cell a range write left as it was, and why, in the reader's language. */
+export interface GridRangeRefusal {
+  row: any;
+  columnKey: string;
+  reason: string;
+}
+
+/** A block pasted into the list, or a selected range cleared (objectstack#45404). */
+export interface GridRangeWrite {
+  kind: 'paste' | 'clear';
+  /** The records to change, each once; empty when no covered cell takes a value. */
+  rows: GridRangeRow[];
+  /** Cells the table left out before asking. */
+  skipped: GridRangeRefusal[];
+  /** Covered columns that are read-only on every record. */
+  readOnlyColumns: string[];
+  /** Copied rows and columns that fall outside the rows and columns shown. */
+  rowsOutside: number;
+  columnsOutside: number;
+  /** Bring a cell into view and select it. */
+  reveal: (row: any, columnKey: string) => void;
+}
+
 export interface GridCellSelection {
   /**
    * The host's facts for one cell. The table asks for them when the reader
@@ -142,6 +190,15 @@ export interface GridCellSelection {
    * on its own guards that write with this row's version.
    */
   confirmCommit?: (row: any, columnKey: string, value: unknown, startedOn?: any) => Promise<boolean> | null | undefined;
+  /**
+   * Save a range write (objectstack#45404), asking what must be asked first,
+   * and tell the reader what became of it. Resolves the cells it could not
+   * write, which the table marks, or `null` when the reader called it off and
+   * nothing was written. It does not reject. Called with no `rows` too, to say
+   * why nothing was written. Absent ⇒ a range is selected and copied, and never
+   * written.
+   */
+  saveRange?: (write: GridRangeWrite) => Promise<GridRangeRefusal[] | null>;
   /**
    * Whether a row's record no longer exists, asked when a finished read left
    * out a row whose refused edit the table still keeps (objectstack#45197). The

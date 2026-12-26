@@ -58,10 +58,6 @@ const STUDIO_EN: Record<string, string> = {
   'perm.bulk.all': 'All',
   'perm.bulk.none': 'None',
   'perm.bulk.allTip': 'Grant every column except Export, which is granted only by its own checkbox',
-  // objectstack#35061 — the folded matrix (content column under 1000 px): the
-  // six non-CRUD permissions sit behind each row's "More permissions".
-  'perm.more.col': 'More permissions',
-  'perm.more.count': '{count} on',
   // objectstack#26187 — the record-scope pickers (ADR-0057 D1 access depth).
   'perm.scope.unset': 'Not set',
   'perm.scope.value.own': 'Own',
@@ -558,6 +554,9 @@ const STUDIO_EN: Record<string, string> = {
   'designer.field.currency.rateFieldNone': '— Pick a number field —',
   'designer.field.currency.homeAmountHint': "When a record is saved, the server converts this amount into the organization's home currency at the exchange rate in force on the document date, and stores the result and the rate it used. Lists the read-only fields that can hold them: a dynamic-mode currency field for the amount, a number field for the rate.",
   'designer.field.currency.homeAmountHeld': 'Not saved yet: a home currency amount needs all three fields, or none. Still to pick: {missing}.',
+  'designer.field.currency.rateFrom': 'Take the rate from',
+  'designer.field.currency.rateFromNone': '— The document date —',
+  'designer.field.currency.rateFromHint': 'Optional, for a record that reverses or corrects another. While the lookup is filled, the amount converts at the rate the named record stored, and that record can no longer change what decides its rate. Lists the single-value lookups whose delete behavior is Restrict, with the amounts they reach that store a home currency amount.',
   // Object basics (no-selection default inspector)
   'designer.object.kind': 'Object',
   'designer.object.section.basic': 'Basic info',
@@ -1245,7 +1244,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.refusal.rule': 'the rule “{rule}”',
   'engine.studio.refusal.policy': 'the policy “{policy}”',
   'engine.studio.refusal.policyClause': '{clause} on the policy “{policy}”',
-  'engine.studio.held.celInvalidSet': 'an expression in this permission set has an error to fix',
   // objectstack#26730 — the Interfaces pillar's refusal strip, for a dashboard
   // widget and a report's properties; a refused publish kept on its Pending
   // changes entry, and the toast that announces it.
@@ -3270,15 +3268,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.access.created': 'Permission set “{label}” created',
   'engine.studio.access.title': 'Permission matrix',
   'engine.studio.access.subtitle': 'Object permissions · field-level read/write',
-  'engine.studio.access.bannerTitle':
-    'Only this app’s objects are listed here, and saving changes only this app’s grants — grants from other apps stay as they are. Changes go live when you press Save in the page header, as in Data and Interfaces.',
-  'engine.studio.access.banner': 'This app’s objects · live on save',
-  // objectstack#29674 — the note on an open set the base's pair adds: its matrix lists the base's objects too.
-  'engine.studio.access.bannerPair': 'This app’s and {package}’s objects · live on save',
-  // objectstack#35018 — the open set's origin in the builder's words (the Studio title note).
-  'engine.studio.access.origin.app': 'Included with the app',
-  'engine.studio.access.bannerTitlePair':
-    'This permission set is part of the customization of {package}, so {package}’s objects are listed as well as this app’s, and saving changes only these grants — grants from other apps stay as they are. Changes go live when you press Save in the page header.',
   // objectui#11781 — a read-only package saves no draft; objectui#12453 makes this the header link's title.
   'engine.studio.access.bannerTitleReadOnly':
     'Only this app’s objects are listed here. This app is read-only: you can view its permission sets but not change them.',
@@ -3319,19 +3308,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.access.emptyMain': 'No permission sets in this package yet.',
   // objectui#12456 — the open set's item header and its five tabs.
   'engine.studio.access.tab.objects': 'Object permissions',
-  'engine.studio.access.tab.capabilities': 'System features',
-  'engine.studio.access.tab.rls': 'Record scope rules',
-  'engine.studio.access.tab.tabs': 'Menu visibility',
-  'engine.studio.access.tab.admin': 'Delegated admin',
-  'engine.studio.access.grantedOne': '{count} object granted',
-  'engine.studio.access.grantedOther': '{count} objects granted',
-  'engine.studio.access.overridesOne': '{count} field override',
-  'engine.studio.access.overridesOther': '{count} field overrides',
-  'engine.studio.access.objectCountOne': '{count} object',
-  'engine.studio.access.objectCountOther': '{count} objects',
-  'engine.studio.access.objectCountFiltered': '{shown} of {count} objects',
-  'engine.studio.access.more': 'More actions',
-  'engine.studio.access.colOwd': 'Who can see which records',
   'engine.studio.access.legend.create': 'Create',
   'engine.studio.access.legend.read': 'Read',
   'engine.studio.access.legend.edit': 'Edit',
@@ -3436,9 +3412,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.access.createTakenNoLabel': 'This package already has a permission set with the identifier “{name}”. Open it, or choose another identifier.',
   'engine.studio.access.createTakenElsewhere': 'A permission set with the identifier “{name}” already exists outside this package: {label}. Choose another identifier.',
   'engine.studio.access.createDraftTaken': 'A draft permission set with the identifier “{name}” already exists. Choose another identifier.',
-  'engine.studio.access.discardConfirm': 'Discard the pending draft of “{item}”? The published set stays as it is; only its unpublished changes are removed.',
-  'engine.studio.access.discardConfirmUnpublished': 'Discard “{item}”? It has never been published, so discarding its draft removes the set.',
-  'engine.studio.access.discardFailed': 'Could not discard the draft',
   // Studio creates over a taken identifier: the Automations, App and Data creates
   // (objectstack#26917), and the "Open" every create's refusal offers.
   'engine.studio.create.openExisting': 'Open “{label}”',
@@ -3869,7 +3842,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.jobPreview.paused': 'Paused',
   'engine.jobPreview.retries': 'retries: {count}',
   'engine.jobPreview.retriesBackoff': 'retries: {count} ({backoff} backoff)',
-  'engine.jobPreview.timeout': 'timeout: {duration}',
+  'engine.jobPreview.timeout': 'time limit: {duration}',
   'engine.jobPreview.concurrency': 'concurrency: {count}',
   'engine.jobPreview.schedule': 'Schedule',
   'engine.jobPreview.every': 'Every',
@@ -3885,9 +3858,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.jobPreview.handler': 'Handler',
   'engine.jobPreview.noHandler': 'No handler bound — the job will be a no-op.',
   'engine.jobPreview.switchedOff': 'Switched off, so no runs are scheduled.',
-  'engine.jobPreview.pull': 'Pulls data',
-  'engine.jobPreview.pullMapping': 'Field mapping',
-  'engine.jobPreview.pullNoMapping': 'No field mapping chosen, so there is nothing to pull.',
+  'engine.jobPreview.pull': 'Import',
+  'engine.jobPreview.pullMapping': 'Import mapping',
+  'engine.jobPreview.pullNoMapping': 'No import mapping chosen, so there is nothing to import.',
   'engine.jobPreview.ownScript': 'Runs its own script.',
   // objectui#10862 (slice 2: the admin previews and the CEL lint advisories) —
   // the designer's own words in `AppPreview`, `BookPreview`,
@@ -6153,7 +6126,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.changeFullHint': 'Every sync reads and writes every record, so it suits small tables',
   'engine.studio.sync.steady': 'A number or date that never changes',
   'engine.studio.sync.steadyHint': 'Every record has it and it is never edited, such as a serial number or the creation date. A record where it is empty, or a date before 1900, is not copied.',
-  'engine.studio.sync.markFullHint': 'This table has no deletion flag the sync can read, so each sync reads the whole table.',
+  'engine.studio.sync.flag': 'Shows that it was deleted',
+  'engine.studio.sync.flagHint': 'A record is marked as deleted when this column is filled with anything but 0 or No.',
+  'engine.studio.sync.flagEmptyHint': 'This column was empty in every record tested. A record is marked as deleted as soon as it holds anything, even 0 or No written as text.',
+  'engine.studio.sync.flagBitHint': 'If this column is of type bit in the database, choose another one for now: the sync would mark every record as deleted.',
+  'engine.studio.sync.flagNeededHint': 'The sync can be created once a column is chosen. If no column shows which records were deleted, keep those records here, or go back to step 2 and read all records.',
+  'engine.studio.sync.flagNone': 'No such column: read all records each time',
+  'engine.studio.sync.markFullHint': 'Each sync reads all records and marks the ones that are gone from the source. If the source keeps its deleted records and only flags them, choose the column with the flag.',
   'engine.studio.sync.storedAs': 'Saved as {name}',
   'engine.studio.sync.summary': '{cadence}, changed records are copied from {table} in {source} into {name}. They are read-only here; edit them in the source system.',
   'engine.studio.sync.summaryFull': '{cadence}, all records are copied from {table} in {source} into {name}. They are read-only here; edit them in the source system.',
@@ -6248,6 +6227,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.whichChanged': 'Only changed ones ({field})',
   'engine.studio.sync.whichAllHint': 'Can find records deleted at the source. More records mean more calls to the service.',
   'engine.studio.sync.whichChangedHint': 'Filled in all {n} records tested.',
+  'engine.studio.sync.whichChangedFlag': 'Filled in all {n} records tested. Finds records deleted at the source only if one of its columns says so; you choose that column in the last step.',
   'engine.studio.sync.whichChangedBlind': 'Filled in all {n} records tested. Does not find records deleted at the source.',
   'engine.studio.sync.since': 'Start-time parameter',
   'engine.studio.sync.sinceHint': 'The parameter by which the service sends only records changed after a time. The service\'s API documentation names it.',

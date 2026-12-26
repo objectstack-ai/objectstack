@@ -740,6 +740,8 @@ const ko = {
     clearCell: "지우기",
     pasteNotValue: "복사한 텍스트는 이 셀에 넣을 수 없습니다.",
     pasteUnavailable: "브라우저가 클립보드 읽기를 허용하지 않았습니다. 셀을 선택하고 Ctrl+V(⌘V)를 눌러 붙여넣으세요.",
+    cellHasNoEmpty: '이 셀은 켜짐 또는 꺼짐만 가능하므로 비울 수 없습니다.',
+    rangeSelected: '{{rows}}행 {{columns}}열을 선택했습니다',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "저장 중…",
     cellSaved: "저장됨",

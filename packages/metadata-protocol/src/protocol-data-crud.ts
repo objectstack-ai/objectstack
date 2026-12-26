@@ -661,6 +661,10 @@ export class ProtocolDataCrudFacet {
                 // validated above on both branches (#4254 gate).
                 search: options.search,
                 searchFields: options.searchFields,
+                // [#45463] The filter reads a bare day in this zone, so the
+                // groups are cut on its days too. An anonymous request
+                // carries none and groups in UTC.
+                timezone: options.context?.timezone,
                 context: options.context,
             };
             const records = await host.engine.aggregate(request.object, aggregateQuery);

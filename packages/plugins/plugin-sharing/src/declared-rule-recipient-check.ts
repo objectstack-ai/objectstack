@@ -21,7 +21,9 @@
  * so each organization that has holders costs one expansion there. A delete
  * follows per 200 holders to withdraw from. A `field` rule's recipients are
  * named on each record and follow that record's own writes, and a `user` rule's
- * recipient is part of its version, so the grants of neither are read.
+ * recipient is part of its version, so neither's holders are judged. Both kinds
+ * name people, so a row of theirs that names a business unit (ADR-0170) is no
+ * grant of the rule: one grouped read asks for such rows, and they are removed.
  *
  * ## Failures
  *
@@ -38,6 +40,9 @@ const DELETE_CHUNK = 200;
 
 /** Holders judged by one {@link DeclaredRuleRecipientCheckPort.reachAcross} call, for the same reason. */
 export const REACH_PAGE = 500;
+
+/** The `recipient_type`s of a grant row that names a business unit. */
+const UNIT_WORDS = ['business_unit', 'unit_and_subordinates'];
 
 /** Does the rule reach `user` in `organization`? */
 export type RecipientReach = (organization: string, user: string) => boolean;
@@ -70,7 +75,18 @@ export async function withdrawRetiredRecipientsOfDeclaredRule(
   projections: readonly SharingRuleRow[],
 ): Promise<number> {
   const first = projections[0];
-  if (!first || first.recipient_type === 'field' || first.recipient_type === 'user') return 0;
+  if (!first) return 0;
+  if (first.recipient_type === 'field' || first.recipient_type === 'user') {
+    const units = { source: 'rule', source_id: first.id, recipient_type: { $in: UNIT_WORDS } };
+    const held = await port.aggregate({
+      where: units,
+      groupBy: ['recipient_id'],
+      aggregations: [{ function: 'count', field: 'recipient_id', alias: 'grants' }],
+    });
+    if (!Array.isArray(held) || held.length === 0) return 0;
+    await port.deleteGrants(units);
+    return held.length;
+  }
 
   const groups = await port.aggregate({
     where: { source: 'rule', source_id: first.id },

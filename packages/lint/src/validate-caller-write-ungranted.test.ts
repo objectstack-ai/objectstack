@@ -43,6 +43,22 @@ const flowStack = (flow: Record<string, unknown>, permissions: unknown[], action
 
 const node = (id: string, type: string, config: Record<string, unknown>) => ({ id, type, label: id, config });
 
+describe('validateCallerWriteUngranted · a delete the invoker is granted on their own records only', () => {
+  const deleting = (task: Record<string, boolean>, wild: Record<string, boolean> = {}) => validate(flowStack(
+    { nodes: [node('rm', 'delete_record', { objectName: 'crm_task', filter: { id: '{x}' } })] },
+    [{ name: 'sales_rep', label: 'Sales Rep', objects: { crm_deal: { allowRead: true }, crm_task: task, ...(wild.allowRead ? { '*': wild } : {}) } }],
+  ));
+
+  it('is still reported, and the message says for whose records', () => {
+    const [finding, ...rest] = deleting({ allowRead: true, allowDeleteOwn: true });
+    expect(rest).toEqual([]);
+    expect(finding.message).toContain('`allowDeleteOwn`');
+    expect(finding.message).not.toContain('its invokers are refused');
+    expect(deleting({ allowRead: true })[0].message).toContain('so its invokers are refused');
+    expect(deleting({ allowRead: true, allowDelete: true })).toEqual([]);
+  });
+});
+
 describe('validateCallerWriteUngranted · the declarative update', () => {
   it("warns on an `operation: 'update'` action whose object's only set lacks allowEdit", () => {
     const findings = validate(updateStack([readOnly]));

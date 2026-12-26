@@ -25,9 +25,9 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * Conventions:
  *  - `object_name` is the short object name (e.g. `account`, `lead`).
  *  - `recipient_type` mirrors `RecordShareRecipientType` from
- *    `@objectstack/spec/contracts` (`user` is enforced today;
- *    `group`/`position` and the two business-unit words are persisted
- *    for forward-compatibility).
+ *    `@objectstack/spec/contracts`. The gates read `user` rows, and a
+ *    rule's rows for the two business-unit words (ADR-0170);
+ *    `group`/`position` are persisted for forward-compatibility.
  *  - `source = 'manual'` rows are created by a user via the REST
  *    `POST /data/:object/:id/shares` endpoint. `source = 'rule'` rows
  *    are materialised by the sharing-rule evaluator (future); the
@@ -94,9 +94,12 @@ export const SysRecordShare = ObjectSchema.create({
       name: 'granted_to_me',
       label: 'Granted to Me',
       data: { provider: 'object', object: 'sys_record_share' },
-      columns: ['record_id', 'access_level', 'source', 'granted_by', 'created_at'],
+      // [ADR-0170 D4] What reaches the reader, by name or through one of their
+      // business units: the server answers their own id here with both
+      // (`own-share-read.ts`). So no recipient type is named, and the recipient
+      // columns say which of the two a row is.
+      columns: ['record_id', 'access_level', 'recipient_type', 'recipient_id', 'source', 'granted_by', 'created_at'],
       filter: [
-        { field: 'recipient_type', operator: 'equals', value: 'user' },
         { field: 'recipient_id', operator: 'equals', value: '{current_user_id}' },
       ],
       sort: [{ field: 'created_at', order: 'desc' }],

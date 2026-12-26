@@ -4,16 +4,16 @@
  * objectstack#28573 (ADR-0146 D6) — "New similar" on a read-only base's
  * permission set: what the strip above the set says once the clone door
  * answered, and the navigation state the copy's landing rides on. Moved out
- * of the deleted Access pillar unchanged (objectstack#36905): the set's
- * full-screen page (its ⋯ menu) and the list of sets (a base row's action)
- * both land here, and say the same thing.
+ * of the deleted Access pillar unchanged (objectstack#36905): the set's page
+ * (its ⋯ menu) and the list of sets (a base row's action) both land here, and
+ * say the same thing.
  */
 
 import * as React from 'react';
 import { Copy } from 'lucide-react';
 import { permissionSetCloneNoticeText, type PermissionSetCloned } from '../metadata-admin/permission-set-clone.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
-import { studioMetadataItemAddress } from './studioAddress.js';
+import { studioAccessSetPath } from './access/studioAccessAddress.js';
 
 /**
  * What the strip says: the copy the clone door saved (shown on that copy, in
@@ -53,7 +53,7 @@ export function readNewSimilarArrival(state: unknown, packageId: string): NewSim
 
 /**
  * What a clone door's answer does: open the copy where it says the copy
- * landed — its metadata address, with the strip riding the navigation — or,
+ * landed (its Access page, with the strip riding the navigation) or,
  * for an answer that names no copy or no package, say so where the person is.
  * The landing is never derived from the source.
  */
@@ -73,9 +73,7 @@ export function newSimilarOutcome(
   };
   return {
     open: {
-      to: studioMetadataItemAddress(copy.package, 'permission', copy.name, {
-        query: `package=${encodeURIComponent(copy.package)}`,
-      }),
+      to: studioAccessSetPath(copy.package, copy.name),
       state: { [NEW_SIMILAR_ARRIVAL_STATE]: landed },
     },
   };

@@ -38,38 +38,12 @@ export function objectChartGroup(groupBy: unknown): ObjectChartGroup | undefined
  * value is no key of that granularity (the group without a date, or a stored
  * value a client-side grouping left as it was).
  *
- * The answer a chart over an object draws is bucketed in UTC, whatever zone the
- * organization or the viewer is in, so the bounds of a date-time field are the
- * bucket's UTC instants. Bare days would be read in the organization's zone
- * there and select the records of a shifted range. A date field holds calendar
- * days and is compared with days: an instant would be moved to a day by a zone.
+ * The bounds are calendar days, for a date and for a date-time field: the server
+ * groups by the organization's days, and reads a bare day in a list filter in
+ * the same zone.
  */
-export async function dateGroupCondition(
-  key: unknown,
-  group: ObjectChartGroup,
-  objectName: string | undefined,
-  dataSource: unknown,
-): Promise<Record<string, unknown> | undefined> {
+export function dateGroupCondition(key: unknown, group: ObjectChartGroup): Record<string, unknown> | undefined {
   if (!group.granularity || typeof key !== 'string') return undefined;
   const span = bucketKeyToCalendarRange(key, group.granularity as BucketGranularity);
-  if (!span) return undefined;
-  const bound = (await storesDays(group.field, objectName, dataSource))
-    ? (day: string) => day
-    : (day: string) => `${day}T00:00:00.000Z`;
-  return { $gte: bound(span.start), $lt: bound(span.end) };
-}
-
-/** Whether the object declares the field a calendar day (`date`). */
-async function storesDays(field: string, objectName: string | undefined, dataSource: unknown): Promise<boolean> {
-  const source = dataSource as {
-    getObjectSchema?: (name: string) => Promise<{ fields?: Record<string, { type?: string }> } | undefined>;
-  } | undefined;
-  if (!objectName || typeof source?.getObjectSchema !== 'function') return false;
-  try {
-    return (await source.getObjectSchema(objectName))?.fields?.[field]?.type === 'date';
-  } catch {
-    // The object could not be read: take the field for a date-time, the type
-    // whose records the bare day bounds would get wrong.
-    return false;
-  }
+  return span ? { $gte: span.start, $lt: span.end } : undefined;
 }

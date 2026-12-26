@@ -17,7 +17,14 @@ import {
   type ErrorCodeFields,
 } from '../../utils/format.js';
 import { StandardErrorCode } from '@objectstack/spec/api';
-import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { bootSchemaStack, compositionBeforeWriting } from '../../utils/schema-migrate.js';
+import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  installedPackagesOf,
+  printInstalledPackages,
+  verifiedRunIncomplete,
+  verifiedRunRefusal,
+} from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
@@ -105,6 +112,15 @@ async function confirm(question: string): Promise<boolean> {
  * retypes every media column in the database on the strength of the gate,
  * does not run. A name the deployment does not declare is refused
  * (`OBJECT_NOT_FOUND`) rather than scanned as nothing.
+ *
+ * The apps installed on the deployment (`os package install`, Setup) are
+ * composed as the served boot registers them, and their records are converted
+ * and checked with the rest. A full-scope `--apply` is refused, naming the app,
+ * while one of them could not be read: the flag would vouch for its records,
+ * and the column step would retype its columns. The refusal is given on a boot
+ * that writes nothing, before the boot that writes. A directory with neither a
+ * config nor a compiled artifact composes nothing, installed apps included,
+ * and is refused as before.
  */
 export default class MigrateFilesToReferences extends Command {
   static override description =
@@ -228,19 +244,57 @@ export default class MigrateFilesToReferences extends Command {
       printStep(apply ? 'Booting data stack (APPLY mode)…' : 'Booting data stack (dry run)…');
     }
 
+    // The flag and the column step vouch for every table, the installed apps'
+    // included. Asked twice: before the writing boot, when nothing was written,
+    // and after it, when its schema sync may have created missing tables and columns.
+    type Composition = Awaited<ReturnType<typeof compositionBeforeWriting>>;
+    const refusal = (composition: Composition, beforeWriting: boolean) =>
+      apply && !narrowed
+        ? verifiedRunRefusal(composition, 'their records cannot be checked, and the flag and the column step would vouch for them.',
+            describeUnloadableHostConfig(composition, { noDdlExecuted: beforeWriting }),
+            beforeWriting
+              ? 'Nothing was written.'
+              : 'No value was converted, no column was moved and no flag was recorded; the boot before this check may have '
+                + 'created missing tables and columns.')
+        : null;
+    const refuse = async (refused: { error: string; message: string }, composition: Composition): Promise<void> => {
+      if (flags.json) {
+        await emitJson({ ...refused, installedPackages: installedPackagesOf(composition) }, 0, { compact: true });
+      } else {
+        printInstalledPackages(composition, 'Its records are not converted or checked.');
+        printError(refused.message);
+      }
+      this.exit(1);
+    };
+
     let stack;
     try {
+      // The deployment's composition with the apps installed on it, whose
+      // datasources are connected as `os serve` connects them. Without a config
+      // or a compiled artifact it composes nothing (`plan`'s rule).
+      const composed = {
+        jsonOutput: flags.json,
+        databaseUrl: flags['database-url'],
+        composeHostStack: true,
+        composeInstalledPackages: true,
+        composeDeclaredDatasources: true,
+      };
+      if (apply && !narrowed) {
+        const composition = await compositionBeforeWriting(composed);
+        const refused = refusal(composition, true);
+        if (refused !== null) { await refuse(refused, composition); return; }
+      }
       // [#21391] The dry run boots READ-ONLY, the boot `os migrate plan`
       // takes: `deferSchemaDdl` holds schema DDL back on every SQL datasource,
       // and `readOnlyProbe` keeps a missing sqlite file from being created.
       // `--apply` keeps the plain boot: the tables must exist before it writes.
       stack = await bootSchemaStack({
-        jsonOutput: flags.json,
-        databaseUrl: flags['database-url'],
+        ...composed,
         extraPlugins: await buildDataMigrationPlugins({ storage: true }),
         ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
       });
     } catch (error: any) {
+      if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
@@ -271,6 +325,9 @@ export default class MigrateFilesToReferences extends Command {
       // candidates it covers, so a name this registry does not declare would
       // be dropped without a word, and the run would read as clean.
       refuseUndeclaredObjects(flags.object, loadedObjects);
+      // Asked again of what this boot read, before the first conversion: the ledger may have changed since.
+      const refused = refusal(stack.composition, false);
+      if (refused !== null) { await refuse(refused, stack.composition); return; }
       const narrowedNote = isNarrowedRun(flags.object)
         ? narrowedFlagNote('files-to-references', flags.object, apply)
         : null;
@@ -323,10 +380,17 @@ export default class MigrateFilesToReferences extends Command {
         json: flags.json,
       });
 
+      // A host config that could not be loaded leaves the answer as incomplete as an unread app does.
+      const incomplete = verifiedRunIncomplete(stack.composition, 'The self-check passed',
+        describeUnloadableHostConfig(stack.composition));
+
       if (flags.json) {
         if (narrowedNote) logger.info(narrowedNote);
         await emitJson({
           database: stack.dbLabel,
+          installedPackages: installedPackagesOf(stack.composition),
+          // What a full-scope `--apply` is refused over here, or `null`: the check did not cover it.
+          incomplete: incomplete?.error ?? null,
           apply,
           // [#21644] Recorded in the document, so a narrowed run cannot be
           // mistaken for a full one (the shape `os migrate duplicates` keeps).
@@ -366,6 +430,7 @@ export default class MigrateFilesToReferences extends Command {
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printInstalledPackages(stack.composition, 'Its records were not converted or checked.');
       console.log('');
       console.log(formatBackfillReport(result.backfill));
       console.log('');
@@ -396,6 +461,8 @@ export default class MigrateFilesToReferences extends Command {
               'file/image value is rejected rather than warned about. ' +
               '(Set OS_ALLOW_LAX_MEDIA_VALUES=1 to re-open leniency while diagnosing.)',
           );
+        } else if (incomplete !== null) {
+          printWarning(`${incomplete.answer} ${incomplete.refused}`);
         } else if (result.backfill.converted > 0) {
           printInfo(
             `Dry run only — ${result.backfill.converted} value(s) would be converted. ` +
@@ -413,10 +480,12 @@ export default class MigrateFilesToReferences extends Command {
         printWarning(
           apply
             ? 'The migration flag was recorded as NOT verified — collection and strict enforcement stay closed. Fix the records listed above and re-run.'
-            : 'Fix the records listed above, then re-run (and finally with --apply).',
+            : incomplete !== null
+              ? `Fix the records listed above, then re-run. ${incomplete.refused}`
+              : 'Fix the records listed above, then re-run (and finally with --apply).',
         );
       }
-      this.renderColumnStep(columnMove);
+      this.renderColumnStep(columnMove, incomplete?.refused ?? null);
 
       console.log(chalk.dim(`  ${timer.display()}`));
       console.log('');
@@ -555,8 +624,11 @@ export default class MigrateFilesToReferences extends Command {
     };
   }
 
-  /** The human-mode half of {@link runColumnStep}. JSON mode reports the same facts. */
-  private renderColumnStep(outcome: ColumnStepOutcome): void {
+  /**
+   * The human-mode half of {@link runColumnStep}. JSON mode reports the same facts.
+   * `applyRefused` says what a full-scope `--apply` waits for, when it would be refused.
+   */
+  private renderColumnStep(outcome: ColumnStepOutcome, applyRefused: string | null): void {
     if (outcome.skipped === 'gate_not_passed' || outcome.report === null) {
       if (outcome.skipped === 'narrowed_run') {
         printInfo(
@@ -616,7 +688,7 @@ export default class MigrateFilesToReferences extends Command {
     } else if (!report.apply) {
       printInfo(
         `Dry run — every abort pre-check passed and nothing was executed. ${report.outcomes.length} ` +
-          'column(s) would move. Take a backup, then re-run with --apply.',
+          `column(s) would move. ${applyRefused ?? 'Take a backup, then re-run with --apply.'}`,
       );
     } else if (outcome.stampError) {
       printError(

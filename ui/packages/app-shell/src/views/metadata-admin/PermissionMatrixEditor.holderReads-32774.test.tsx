@@ -5,9 +5,7 @@
  * reading, where more than one holder serves the set's name (ADR-0150 D3/D5):
  *
  *  - item 2: "New similar" clones the holder the editor shows: the dialog gets
- *    that holder's package where the name alone does not address it, and a
- *    Studio host is told the same package (`onCloneSourceRead`) for its own
- *    clone dialog;
+ *    that holder's package where the name alone does not address it;
  *  - item 7: the published list the holder is read from is read again with the
  *    set (a publish), so a holder that arrived while the editor was open is
  *    counted, ⛔ not only after a remount.
@@ -88,6 +86,11 @@ vi.mock('@object-ui/fields', async (importOriginal) => ({
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 import { t } from './i18n';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
+import '@objectstack/metadata-core';
 
 afterEach(() => {
   cleanup();
@@ -130,45 +133,6 @@ describe('"New similar" clones the holder the editor shows (objectstack#32774 it
     cleanup();
     publishedSets = ENV_AND_PACKAGE;
     expect(await cloneSource('?scope=environment')).toBe('');
-  });
-
-  it('tells a Studio host the package its own clone dialog names', async () => {
-    const onCloneSourceRead = vi.fn();
-    publishedSets = ENV_AND_PACKAGE;
-    clientImpl = makeClient();
-    render(
-      <MemoryRouter initialEntries={['/studio/com.acme.crm/access']}>
-        <PermissionMatrixEditPage
-          type="permission"
-          name="sales_rep"
-          packageId="com.acme.crm"
-          embedded
-          studio={{ tab: 'objects', onTabChange: () => {}, onCloneSourceRead }}
-        />
-      </MemoryRouter>,
-    );
-    await waitFor(() => expect(onCloneSourceRead).toHaveBeenLastCalledWith('sales_rep', 'com.acme.crm'));
-    cleanup();
-
-    // CONTROL: one holder — the name alone.
-    onCloneSourceRead.mockClear();
-    publishedSets = ONE;
-    clientImpl = makeClient();
-    render(
-      <MemoryRouter initialEntries={['/studio/com.acme.crm/access']}>
-        <PermissionMatrixEditPage
-          type="permission"
-          name="sales_rep"
-          packageId="com.acme.crm"
-          embedded
-          studio={{ tab: 'objects', onTabChange: () => {}, onCloneSourceRead }}
-        />
-      </MemoryRouter>,
-    );
-    await waitFor(() => expect(onCloneSourceRead).toHaveBeenCalled());
-    // Past the load that reads the holder (the case above settles within it).
-    await new Promise((r) => setTimeout(r, 200));
-    expect(onCloneSourceRead.mock.calls.every(([, pkg]) => pkg === undefined)).toBe(true);
   });
 });
 
