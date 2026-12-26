@@ -373,6 +373,23 @@ describe('MasterDetailForm: typing in one header field moves the lines by that f
     await waitFor(() => expect(offered()).toEqual(OPEN));
   });
 
+  it('a header field nobody filled on a new document reads as empty from the first paint', async () => {
+    const ds = makeDS('draft');
+    ds.getObjectSchema.mockImplementation(async (obj: string) => (obj === PARENT
+      ? { name: PARENT, fields: { ...PARENT_SCHEMA.fields, ref: { type: 'text', label: 'Ref', required: true }, [EXTRA]: { label: 'Extra', type: 'text' } } }
+      : childSchema({})) as any);
+    const { container } = mount(ds, [{ childObject: CHILD, relationshipField: 'order', initialRows: 1, columns: [{ name: 'qty', label: 'Qty', type: 'number', requiredWhen: "parent.extra != 'EU'" }] }] as any, 'create', ['ref', 'status', EXTRA]);
+    await waitFor(() => expect(container.querySelector('[data-cell="0-0"]')).toBeTruthy());
+    const flagged = () => container.querySelector('[data-cell="0-0"]')!.getAttribute('aria-invalid');
+    // Refused on the empty reference: a new line's empty cells are judged from here on.
+    fireEvent.click(screen.getByTestId('md-form-submit'));
+    fireEvent.change(container.querySelector('[data-cell="0-0"]')!, { target: { value: '1' } });
+    fireEvent.change(container.querySelector('[data-cell="0-0"]')!, { target: { value: '' } });
+    await waitFor(() => expect(flagged()).toBe('true'));
+    fireEvent.change(container.querySelector(`[name="${EXTRA}"]`)!, { target: { value: 'EU' } });
+    await waitFor(() => expect(flagged()).toBeNull());
+  });
+
   describe('the document totals', () => {
     const taxed = [{ childObject: CHILD, relationshipField: 'order', columns: [{ name: 'qty', label: 'Qty', type: 'number' }], amountField: 'qty' }];
     const totals = () => ['md-tax', 'md-grand-total'].map((id) => screen.getByTestId(id).textContent);

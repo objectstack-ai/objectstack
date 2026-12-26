@@ -285,7 +285,7 @@ const zh = {
       lineItem: '明细行',
       rowTitle: '{{title}} — 第 {{row}} 行',
       applyRow: '应用',
-      openLineChanged: '尚未保存：打开的明细行有改动。请先在该行中点击“{{apply}}”或“{{cancel}}”，再保存。',
+      openLineChanged: '打开的明细行有尚未应用的改动。请先在该行中点击“{{apply}}”或“{{cancel}}”。',
       editorDescription: '填写记录及其明细行，然后保存。',
       noChildObject: '此集合未配置子对象：请将 {{property}} 设为其所列行所属的对象。',
       schemaUnavailable: '无法加载 {{object}} 的对象结构，因此此集合没有可显示的列。请检查该对象是否存在且可读，然后重新加载。',

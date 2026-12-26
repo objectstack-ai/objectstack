@@ -414,7 +414,7 @@ const en = {
       lineItem: 'Line item',
       rowTitle: '{{title}} — row {{row}}',
       applyRow: 'Apply',
-      openLineChanged: 'Not saved: the open line has changes. Choose {{apply}} or {{cancel}} there, then save.',
+      openLineChanged: 'The open line has changes that are not applied. Choose {{apply}} or {{cancel}} there first.',
       editorDescription: 'Enter the record and its line items, then save.',
       // A collection's configuration hints (objectui#11160): no `childObject`
       // (the twin of `lineItems.noChildObject`, which names the panel), a

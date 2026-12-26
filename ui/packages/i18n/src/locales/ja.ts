@@ -273,7 +273,7 @@ const ja = {
       lineItem: "明細行",
       rowTitle: "{{title}} — {{row}} 行目",
       applyRow: "適用",
-      openLineChanged: "保存されていません。開いている明細に変更があります。明細で「{{apply}}」または「{{cancel}}」を選んでから保存してください。",
+      openLineChanged: "開いている明細に、まだ適用していない変更があります。先に明細で「{{apply}}」または「{{cancel}}」を選んでください。",
       editorDescription: "レコードとその明細行を入力してから、保存してください。",
       noChildObject: "このコレクションには子オブジェクトが設定されていません。{{property}} に、行を一覧表示するオブジェクトを設定してください。",
       schemaUnavailable: "{{object}} のスキーマを読み込めなかったため、このコレクションには表示する列がありません。オブジェクトが存在し読み取り可能であることを確認してから、再読み込みしてください。",

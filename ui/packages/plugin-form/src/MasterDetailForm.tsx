@@ -57,7 +57,7 @@ import { headerAsStored, taxPercentOf, useHeaderAsStored, type StoredHeader } fr
 import { MasterDetailFrameContext } from './masterDetailFrame';
 import { useFormChromeTranslation } from './formChrome';
 import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
-import { OpenLineNotice, OpenLinePending, useOpenLineHold } from './openLineHold';
+import { OpenLineNotice, OpenLinePending, lineAsOpened, lineNowAt, useOpenLineHold } from './openLineHold';
 import { FormSlotStore, type FormSlotHandoff, type FormSlotRequest } from './formSlots';
 import {
   buildMasterDetailBatch,
@@ -746,7 +746,8 @@ interface HeaderRecordFeed extends StoredHeader {
   /**
    * The header object's definition itself, landed with its field names: the
    * line that names a created record reads its name field off it
-   * (objectstack#44210). `undefined` until then.
+   * (objectstack#44210), and the header's reading as stored its fields.
+   * `undefined` until then.
    */
   objectSchema: unknown;
   /**
@@ -765,9 +766,9 @@ interface HeaderRecordFeed extends StoredHeader {
   report: (values: Readonly<Record<string, unknown>>) => void;
 }
 
-function createHeaderRecordFeed(opening: Record<string, unknown>): HeaderRecordFeed {
+function createHeaderRecordFeed(opening: Record<string, unknown>, isNew: boolean): HeaderRecordFeed {
   const feed: HeaderRecordFeed = {
-    record: opening, values: null, objectFields: null, objectHandLock: undefined, objectClosedStates: undefined, objectFieldGroups: undefined, objectSchema: undefined, objectSchemaAnswer: undefined, seq: 0, listeners: new Set(),
+    isNew, record: opening, values: null, objectFields: null, objectHandLock: undefined, objectClosedStates: undefined, objectFieldGroups: undefined, objectSchema: undefined, objectSchemaAnswer: undefined, seq: 0, listeners: new Set(),
     report: (values) => {
       feed.values = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
       feed.listeners.forEach((listener) => listener('values'));
@@ -2113,7 +2114,15 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // persists everything on the parent Save (no separate backend write here).
   // `isNew` marks a row created by "Add" in list/form mode — cancelling the
   // editor without applying discards that empty row.
-  const [expanded, setExpanded] = useState<{ entryId: string; rowIdx: number; isNew?: boolean } | null>(null);
+  const [expanded, setExpanded] = useState<{ entryId: string; rowIdx: number; opening: number; place: unknown; isNew?: boolean } | null>(null);
+  // Names each opening, so the form drawn for one goes with its line when the line moves.
+  const openingsRef = useRef(0);
+  const openRow = useCallback((entryId: string, rowIdx: number, isNew?: boolean) => {
+    openingsRef.current += 1;
+    const sortField = entries.find((e) => e.id === entryId)?.sortField;
+    const place = sortField && rowStateRef.current[entryId]?.rows[rowIdx]?.[sortField];
+    setExpanded({ entryId, rowIdx, isNew, opening: openingsRef.current, place });
+  }, [entries]);
   // objectui#10853 — the collection the row editor is open on. The editor holds
   // its draft in its own form, not in `rowState`, so the rows alone cannot say
   // that collection is being edited; the bus re-read reads this instead.
@@ -2328,11 +2337,19 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   const setRows = useCallback((entryId: string, rows: Record<string, any>[]) => {
     if (linesOwnerRef.current !== linesOwner) return;
     nextEntryStarted(true);
+    // The open full form goes with its line, and closes with it.
+    const before = rowStateRef.current[entryId]?.rows ?? [];
+    const sortField = entries.find((e) => e.id === entryId)?.sortField;
+    setExpanded((cur) => {
+      if (cur?.entryId !== entryId) return cur;
+      const rowIdx = lineNowAt(before, rows, cur.rowIdx, sortField);
+      return rowIdx < 0 ? null : { ...cur, rowIdx };
+    });
     setRowState((prev) => ({
       ...prev,
       [entryId]: { ...prev[entryId], rows, original: prev[entryId]?.original ?? [] },
     }));
-  }, [nextEntryStarted, linesOwner]);
+  }, [nextEntryStarted, linesOwner, entries]);
 
   const settleLines = useCallback<MasterDetailLinesProps['settleLines']>((entryId, from, settled) => {
     setRowState((prev) => (prev[entryId]?.rows === from ? { ...prev, [entryId]: { ...prev[entryId], rows: settled } } : prev));
@@ -2355,8 +2372,11 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // body scrolls in its own box and the bar sits below it. See `masterDetailFrame`.
   const frame = useContext(MasterDetailFrameContext);
   const [headerDirty, setHeaderDirty] = useState(false);
-  const openLine = useOpenLineHold(expanded ? `${expanded.entryId}-${expanded.rowIdx}` : null);
-  const { reportDirty: reportOpenLineDirty, refuseSave: openLineRefusesSave } = openLine;
+  const openLine = useOpenLineHold(expanded ? expanded.opening : null);
+  const { reportDirty: reportOpenLineDirty, refuse: openLineRefuses } = openLine;
+  // In a tabbed document the open line can be in a tab that is not shown: mark it.
+  const refusedEntry = openLine.refused ? expanded?.entryId : undefined;
+  useEffect(() => { slotStore.refuse(refusedEntry === undefined ? [] : [refusedEntry]); }, [slotStore, refusedEntry]);
   // The user's first change in the header or in the row editor also starts a
   // page's next entry (`usePageCreate`).
   const reportHeaderDirty = useCallback((dirty: boolean) => {
@@ -2395,7 +2415,8 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
 
   const expandedRow =
     expanded ? rowState[expanded.entryId]?.rows?.[expanded.rowIdx] : undefined;
-  const expandedDetail = expanded ? entries.find((e) => e.id === expanded.entryId)?.config : undefined;
+  const expandedEntry = expanded ? entries.find((e) => e.id === expanded.entryId) : undefined;
+  const expandedDetail = expandedEntry?.config;
 
   const defaultsFacts = useCreateDefaultsFacts();
   // The open row editor's answer to "did somebody empty this field".
@@ -2438,30 +2459,27 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
    * until the form is applied, so no save writes it and no total counts it.
    */
   const addRowViaForm = useCallback((entryId: string) => {
+    if (openLineRefuses()) return;
     nextEntryStarted(true);
     const childObject = entries.find((e) => e.id === entryId)?.config.childObject;
     const line = { ...(childObject ? newRowValuesByChild[childObject] : undefined), [UNTOUCHED_NEW_ROW]: true };
+    openRow(entryId, rowStateRef.current[entryId]?.rows.length ?? 0, true);
     setRowState((prev) => {
       const cur = prev[entryId] ?? { rows: [], original: [] };
-      const rows = [...cur.rows, line];
-      setExpanded({ entryId, rowIdx: rows.length - 1, isNew: true });
-      return { ...prev, [entryId]: { ...cur, rows } };
+      return { ...prev, [entryId]: { ...cur, rows: [...cur.rows, line] } };
     });
-  }, [nextEntryStarted, entries, newRowValuesByChild]);
+  }, [nextEntryStarted, entries, newRowValuesByChild, openRow, openLineRefuses]);
 
   /** Editor cancelled: drop the row if it was a freshly-added (empty) one. */
   const cancelRowEdit = useCallback(() => {
-    setExpanded((cur) => {
-      if (cur?.isNew) {
-        setRowState((prev) => {
-          const s = prev[cur.entryId];
-          if (!s) return prev;
-          return { ...prev, [cur.entryId]: { ...s, rows: s.rows.filter((_, j) => j !== cur.rowIdx) } };
-        });
-      }
-      return null;
+    setExpanded(null);
+    if (!expanded?.isNew) return;
+    setRowState((prev) => {
+      const s = prev[expanded.entryId];
+      if (!s) return prev;
+      return { ...prev, [expanded.entryId]: { ...s, rows: s.rows.filter((_, j) => j !== expanded.rowIdx) } };
     });
-  }, []);
+  }, [expanded]);
 
   /**
    * Built-in feedback so a save is NEVER silent (a silent success looks broken
@@ -2810,7 +2828,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       if (batchInFlightRef.current) {
         throw new Error('This save was not sent: another save of this form was still in progress.');
       }
-      if (openLineRefusesSave()) {
+      if (openLineRefuses()) {
         releaseSave();
         return OCC_SAVE_KEPT_EDITING;
       }
@@ -2824,7 +2842,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       setSaveTried(false);
       return OCC_SAVE_KEPT_EDITING;
     },
-    [pageCreate, once, writeBatch, releaseSave, openLineRefusesSave],
+    [pageCreate, once, writeBatch, releaseSave, openLineRefuses],
   );
 
   // The parent form renders WITHOUT its own submit button — the master-detail
@@ -2888,7 +2906,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   if (!headerReadRef.current || headerReadRef.current.key !== headerFeedKey || headerReadRef.current.source !== dataSource) {
     const feed = headerReadRef.current?.key === headerFeedKey
       ? headerReadRef.current.feed
-      : createHeaderRecordFeed(headerOpening);
+      : createHeaderRecordFeed(headerOpening, !headerReadsRecord);
     headerReadRef.current = {
       key: headerFeedKey,
       source: dataSource,
@@ -2988,7 +3006,10 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         taxRateField={taxRateField}
         headerRecord={headerRecord}
         declaredHeaderFieldNames={declaredHeaderFields(schema)}
-        onRowExpand={(entryId, rowIdx) => setExpanded({ entryId, rowIdx })}
+        onRowExpand={(entryId, rowIdx) => {
+          const isOpen = expanded?.entryId === entryId && expanded.rowIdx === rowIdx;
+          if (!isOpen && !openLineRefuses()) openRow(entryId, rowIdx);
+        }}
         onAddViaForm={addRowViaForm}
         recomputeLineRef={recomputeLineRef}
         parentObjectName={schema.objectName}
@@ -3042,7 +3063,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                   page's boundary, and the document typed so far is drawn anew. */}
               <Suspense fallback={<OpenLinePending />}>
               <LineObjectForm
-                key={`row-${expanded.entryId}-${expanded.rowIdx}`}
+                key={`row-${expanded.opening}`}
                 header={headerRecord}
                 relationshipField={expandedDetail.relationshipField}
                 childSchema={childSchemas[expandedDetail.childObject]}
@@ -3054,14 +3075,16 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                   mode: idOf(expandedRow) == null ? 'create' : 'edit',
                   connectComputedDefaults: (form: ComputedDefaultsForm) => { rowEditorRef.current = form; },
                   // No recordId → ObjectForm uses initialData (no backend fetch).
-                  initialData: rowForEditor(expandedRow ?? {}, childSchemas[expandedDetail.childObject]),
+                  initialData: rowForEditor(lineAsOpened(expandedRow ?? {}, expandedEntry?.sortField, expanded.place), childSchemas[expandedDetail.childObject]),
                   ...(expandedDetail.formFields?.length ? { fields: expandedDetail.formFields } : {}),
                   submitText: t('form.masterDetail.applyRow'),
                   // Non-persisting: return the values; the atomic batch on the
                   // parent Save does the real write.
                   submitHandler: async (values: any) => values,
                   onSuccess: (values: any) => {
-                    applyRowEdit(expanded.entryId, expanded.rowIdx, values);
+                    const sortField = expandedEntry?.sortField;
+                    const { [sortField ?? '']: place, ...typed } = values;
+                    applyRowEdit(expanded.entryId, expanded.rowIdx, Object.is(place, expanded.place) ? typed : values);
                     setExpanded(null);
                   },
                   onCancel: cancelRowEdit,

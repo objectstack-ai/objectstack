@@ -26,14 +26,23 @@ import type { HeldHeader } from './lineHeader';
 /** A header its host keeps outside React state, with its object's served definition once that has landed. */
 export interface StoredHeader extends HeldHeader {
   objectSchema: unknown;
+  /** A create form's header: no record is read for it. */
+  isNew: boolean;
 }
 
 /**
  * The header as a save of the form would store it. A blank the form holds for a
- * field stored as null is that null, and so is one an insert stores as null.
+ * field stored as null is that null, and so is one an insert stores as null. A
+ * new record's field nobody filled is null too, as an insert stores it; one that
+ * declares a default and that the form does not hold is left out, for the server
+ * fills it.
  */
-export function headerAsStored({ record, values, objectSchema }: StoredHeader): Record<string, unknown> {
+export function headerAsStored({ record, values, objectSchema, isNew }: StoredHeader): Record<string, unknown> {
   const out = { ...record };
+  if (isNew) {
+    const fields = (objectSchema as { fields?: Record<string, { defaultValue?: unknown }> } | undefined)?.fields ?? {};
+    for (const [name, field] of Object.entries(fields)) if (field?.defaultValue === undefined) out[name] ??= null;
+  }
   for (const [name, value] of Object.entries(values ?? {})) {
     const blank = value === '' && (record[name] == null || isStoredAsNull(name, value, (objectSchema ?? {}) as BlankableSchema));
     out[name] = blank ? null : value;

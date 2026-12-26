@@ -413,14 +413,21 @@ describe('a document saved while the full form of a new line is open', () => {
       expect(await save(1)).toEqual([]);
     });
 
-    it('another line opened after it holds nothing of its own', async () => {
-      const { save } = start({ inlineMode: 'form' }, [...STORED, { ...STORED[0], id: 'l2', name: 'Second' }]);
+    it('another line, and Add, wait for it too, and an open line nobody changed gives way', async () => {
+      const { save, apply } = start({ inlineMode: 'form' }, [...STORED, { ...STORED[0], id: 'l2', name: 'Second' }]);
       await open(0);
       type('name', 'Other');
       fireEvent.click(screen.getByTestId('line-items-expand-1'));
-      await waitFor(() => expect(edited('name')!.value).toBe('Second'));
-      expect(await save(1)).toEqual([]);
+      await waitFor(() => expect(held()).toMatch(/Apply.*Cancel/));
+      await addLine();
+      expect(edited('name')!.value).toBe('Other');
+      expect(screen.queryByTestId('line-items-expand-2')).toBeNull();
+      await apply();
       expect(held()).toBe('');
+      await open(0);
+      fireEvent.click(screen.getByTestId('line-items-expand-1'));
+      await waitFor(() => expect(edited('name')!.value).toBe('Second'));
+      expect((await save(1)).map((op) => op.data)).toEqual([{ name: 'Other' }]);
     });
 
     it('waits for the code of a field by itself, and the document stays as typed', async () => {
@@ -448,6 +455,75 @@ describe('a document saved while the full form of a new line is open', () => {
       await save(1);
       await waitFor(() => expect(editor()).toBeNull());
     });
+  });
+});
+
+describe.each([
+  ['', LINE],
+  [', in a collection that numbers its lines', { ...LINE, fields: { ...LINE.fields, position: { type: 'number', label: 'Position' } } }],
+])('the open full form keeps its line (objectstack#45671)%s', (_label, line) => {
+  const at = (n: number, name: string) => ({ id: `l${n}`, name, days: n, price: n, quote: 'q1', position: n - 1 });
+  const start = (inlineMode: 'form' | 'grid' = 'form') =>
+    mount({ inlineMode, columns: [{ name: 'name' }, { name: 'price' }], formFields: ['name', 'days', 'price'] }, {}, line, { stored: [at(1, 'One'), at(2, 'Two'), at(3, 'Three')] });
+  const openAt = async (row: number, name: string) => {
+    fireEvent.click(await screen.findByTestId(`line-items-expand-${row}`));
+    await waitFor(() => expect(edited('name')?.value).toBe(name));
+  };
+  const remove = (row: number) => fireEvent.click(screen.getByTestId(`line-items-remove-${row}`));
+  const type = (value: string) => fireEvent.change(edited('name')!, { target: { value } });
+  const submit = async () => {
+    fireEvent.submit(editor()!.querySelector('form')!);
+    await waitFor(() => expect(editor()).toBeNull());
+  };
+  const names = () => [...document.querySelectorAll('[data-testid^="line-items-expand-"]')].map((b) => b.closest('tr')!.textContent!.match(/[A-Z][a-z]+/)?.[0]);
+
+  it('Apply lands on it after an earlier line is removed', async () => {
+    const { save } = start();
+    await openAt(1, 'Two');
+    type('Second');
+    remove(0);
+    await waitFor(() => expect(names()).toEqual(['Two', 'Three']));
+    expect(edited('name')!.value).toBe('Second');
+    await submit();
+    expect(names()).toEqual(['Second', 'Three']);
+    const ops = (await save()) as Array<{ object: string; action: string; id?: string; data?: Record<string, unknown> }>;
+    expect(ops.filter((op) => op.action === 'delete').map((op) => op.id)).toEqual(['l1']);
+    expect(ops.find((op) => op.id === 'l2')?.data).toMatchObject({ name: 'Second', ...('position' in line.fields ? { position: 0 } : {}) });
+    expect(ops.find((op) => op.id === 'l3')?.data?.name).toBeUndefined();
+  });
+
+  it('Apply lands on it after it is moved', async () => {
+    start('grid');
+    const cells = () => [0, 1, 2].map((row) => cell(row, 0)?.value);
+    await openAt(1, 'Two');
+    type('Second');
+    fireEvent.dragStart(screen.getByTestId('line-items-drag-1'));
+    fireEvent.drop(screen.getByTestId('line-items-drag-2').closest('tr')!);
+    await waitFor(() => expect(cells()).toEqual(['One', 'Three', 'Two']));
+    expect(edited('name')!.value).toBe('Second');
+    await submit();
+    expect(cells()).toEqual(['One', 'Three', 'Second']);
+  });
+
+  it('Cancel of a line just added takes that one out', async () => {
+    start();
+    await screen.findByTestId('line-items-expand-2');
+    await addLine();
+    await waitFor(() => expect(edited('name')).toBeTruthy());
+    remove(0);
+    fireEvent.click(editor()!.querySelector('button')!);
+    await waitFor(() => expect(editor()).toBeNull());
+    expect(names()).toEqual(['Two', 'Three']);
+  });
+
+  it('closes with it, and holds no save after that', async () => {
+    const { save } = start();
+    await openAt(1, 'Two');
+    type('Second');
+    remove(1);
+    await waitFor(() => expect(editor()).toBeNull());
+    const ops = (await save()) as Array<{ action?: string; id?: string }>;
+    expect(ops.filter((op) => op.action === 'delete').map((op) => op.id)).toEqual(['l2']);
   });
 });
 
