@@ -518,7 +518,8 @@ async function explainForCallerSettledOnce(
   };
 
   // [ADR-0170 D4] One reader for the whole explanation, a batch included: it
-  // reads the explained person's units once, and is dropped with it.
+  // reads the explained person's units once, and is dropped with it. The name
+  // is `UNIT_GRANTS_SERVICE` in plugin-sharing, which registers it.
   let unitGrants: { read(request: { object: string; userId?: string; rows: readonly UnitShareRow[]; askedBy: unknown }): Promise<Array<UnitShareAnswer | null>> } | undefined;
 
   /**

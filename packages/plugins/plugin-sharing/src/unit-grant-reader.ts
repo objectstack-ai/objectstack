@@ -24,7 +24,8 @@ import { unitGrantsCount } from './unit-share-arms.js';
 /**
  * The kernel service the access explanation asks: `forOperation()` makes the
  * {@link UnitGrantReader} of one explanation. ⛔ The service holds no reader,
- * because a reader holds a person's units.
+ * because a reader holds a person's units. Kernel-internal, not a request
+ * surface.
  */
 export const UNIT_GRANTS_SERVICE = 'unitGrants';
 

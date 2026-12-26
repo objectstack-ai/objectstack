@@ -25,7 +25,11 @@
  *
  * Only a conjunct the caller wrote is answered so. One under `$or` or `$not`,
  * one that names another id, and one inside a scope a policy added (its
- * `'policy'` provenance mark) stay exactly as written.
+ * `'policy'` provenance mark) stay exactly as written, and so does the
+ * caller's own id in any other spelling than a plain value or `{ $eq }`.
+ *
+ * ⛔ So every scope the platform adds to a read of this table carries the
+ * `'policy'` mark: a conjunct without one is read as the caller's.
  *
  * ## Units
  *

@@ -35,6 +35,11 @@ const ADMIN_SET = PermissionSetSchema.parse({
   name: 'units_admin', label: 'Units admin', systemPermissions: ['manage_users'],
   objects: { [DEAL]: { allowRead: true, viewAllRecords: true }, sys_business_unit: { allowRead: true } },
 });
+/** Explains other people's access, and reads the records a member reads. */
+const HELPDESK_SET = PermissionSetSchema.parse({
+  name: 'units_helpdesk', label: 'Units helpdesk', systemPermissions: ['manage_users'],
+  objects: { [DEAL]: { allowRead: true }, sys_business_unit: { allowRead: true } },
+});
 /** As {@link ADMIN_SET}, and may not read business units, as a member may not. */
 const AUDITOR_SET = PermissionSetSchema.parse({
   name: 'units_auditor', label: 'Units auditor', systemPermissions: ['manage_users'],
@@ -69,7 +74,7 @@ beforeAll(async () => {
     },
   } as Plugin);
   await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
-  await kernel.use(new SecurityPlugin({ defaultPermissionSets: [MEMBER_SET, ADMIN_SET, AUDITOR_SET], fallbackPermissionSet: MEMBER_SET.name }));
+  await kernel.use(new SecurityPlugin({ defaultPermissionSets: [MEMBER_SET, ADMIN_SET, HELPDESK_SET, AUDITOR_SET], fallbackPermissionSet: MEMBER_SET.name }));
   await kernel.bootstrap();
   ql = kernel.getService<ObjectQL>('objectql');
   security = kernel.getService('security');
@@ -186,6 +191,41 @@ describe('[ADR-0170 D4] explain: a record shared with a business unit', () => {
     const { record } = decision.layers.find(({ layer }) => layer === 'sharing')!;
     expect(record).toMatchObject({ outcome: 'admitted', rules: [{ via: 'members of unit "east"', effect: 'admits' }] });
     expect(JSON.stringify(decision)).not.toContain('Unit east');
+  });
+
+  describe('an asker who cannot read the record is answered as for an id no record has', () => {
+    const HELPDESK = { userId: 'usr_helpdesk', tenantId: ORG, positions: [], permissions: [HELPDESK_SET.name] };
+    /** The whole answer, with the id asked about taken out of it. */
+    const answer = async (request: Record<string, unknown>, context: unknown, id: string) =>
+      JSON.stringify(await security.explain({ object: DEAL, ...request }, context)).replaceAll(id, 'ID');
+    const stored = async (unitId: string) => {
+      await unit('east');
+      await unit('west');
+      await join(ANN, 'east');
+      await deal('d1');
+      await write('sys_sharing_rule', {
+        id: 'rule_east', name: 'east_deals', label: 'East deals', object_name: DEAL, recipient_type: 'business_unit', recipient_id: unitId,
+        access_level: 'edit', active: true, organization_id: ORG,
+      });
+      await share('d1', 'business_unit', unitId, { access_level: 'edit' });
+    };
+
+    it.each(['read', 'update', 'delete', 'transfer'] as const)('on their own %s: no rule, no unit', async (operation) => {
+      await stored('west');
+      const about = (recordId: string) => answer({ operation, recordId }, as(ANN), recordId);
+      expect(await about('d1')).toBe(await about('d0'));
+      expect(await about('d1')).not.toMatch(/west|rule_east|east_deals|share\(s\)/i);
+      const batch = await security.explain({ object: DEAL, operation, recordIds: ['d1', 'd0'] }, as(ANN));
+      expect(JSON.stringify(batch)).not.toMatch(/west|rule_east|east_deals/i);
+    });
+
+    it.each(['read', 'update'] as const)('on the %s of a person the unit row does admit', async (operation) => {
+      await stored('east');
+      expect((await sharingOf('d1', operation)).rules).toMatchObject([{ name: 'east_deals', effect: 'admits' }]);
+      const about = (recordId: string) => answer({ operation, recordId, userId: ANN }, HELPDESK, recordId);
+      expect(await about('d1')).toBe(await about('d0'));
+      expect(await about('d1')).not.toMatch(/Unit east|rule_east|east_deals/);
+    });
   });
 
   it('reads the units once for a batch of records', async () => {
