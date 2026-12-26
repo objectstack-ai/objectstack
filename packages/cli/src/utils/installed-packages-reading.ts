@@ -407,6 +407,46 @@ export function verifiedRunIncomplete(
 }
 
 /**
+ * The boot options of a data command that rewrites rows, over a composition
+ * that reads the installed apps. A dry run boots read-only. An `--apply` run
+ * boots with its schema DDL held back and flushes it before it writes
+ * ({@link flushBeforeWriting}), as `os migrate apply` does: an installed app's
+ * objects are registered on `kernel:ready`, after a plain boot's sync, and
+ * only a boot that holds its DDL back binds them to their driver
+ * (`measureComposedCoverage`). Unbound, their JSON columns read back as the
+ * stored text, so an empty list stored as `'[]'` was not found. A transport
+ * that cannot hold DDL back skips the sync, and each object is still bound.
+ */
+export function rewritingBoot(apply: boolean): {
+  deferSchemaDdl: true;
+  readOnlyProbe?: true;
+  deferredDdlUnsupported?: 'skip-schema-sync';
+} {
+  return apply
+    ? { deferSchemaDdl: true, deferredDdlUnsupported: 'skip-schema-sync' }
+    : { deferSchemaDdl: true, readOnlyProbe: true };
+}
+
+/**
+ * Run the schema work a {@link rewritingBoot} held back, on an `--apply` run,
+ * before the first row is written: the missing tables and columns a plain
+ * boot would have created. The stack is shut down when it fails.
+ */
+export async function flushBeforeWriting<S extends { flushSchemaDdl(): Promise<unknown>; shutdown(): Promise<void> }>(
+  stack: S,
+  apply: boolean,
+): Promise<S> {
+  if (!apply) return stack;
+  try {
+    await stack.flushSchemaDdl();
+  } catch (error) {
+    await stack.shutdown();
+    throw error;
+  }
+  return stack;
+}
+
+/**
  * [#44990] Say on each destructive entry of a drift report that `os migrate
  * apply` refuses it for now, in the place of a driver's own apply limit: the
  * column may be one the unread package uses, so no line may name the command

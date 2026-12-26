@@ -16,6 +16,14 @@ import {
   errorCodeFields,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  flushBeforeWriting,
+  installedPackagesOf,
+  printInstalledPackages,
+  rewritingBoot,
+  verifiedRunIncomplete,
+} from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
@@ -58,6 +66,14 @@ async function confirm(question: string): Promise<boolean> {
  * the write would store NULL over it. Idempotent: a re-run with nothing
  * listed is the verification. No `sys_migration` flag is recorded: nothing
  * gates on the run.
+ *
+ * The apps installed on the deployment (`os package install`, Setup) are
+ * composed as the served boot registers them, and their tables are walked.
+ * While one of them could not be read, or the host config could not be
+ * loaded, the run goes on over what loads, names what it could not read, and
+ * never answers "nothing to fill" (`verifiedRunIncomplete`); `--json` carries
+ * `installedPackages` and `incomplete`. Nothing is refused: this run records
+ * no flag, and a rewrite of the rows it reads loses nothing of an unread app.
  */
 export default class MigrateStoredExpressions extends Command {
   static override description =
@@ -166,14 +182,21 @@ export default class MigrateStoredExpressions extends Command {
 
     let stack;
     try {
-      // The dry run boots read-only, as `summary-nulls` does; `--apply` keeps
-      // the plain boot, because the tables and columns must exist before it writes.
-      stack = await bootSchemaStack({
+      // The dry run boots read-only, as `summary-nulls` does; `--apply` holds
+      // its DDL back and runs it before it writes, because the tables and
+      // columns must exist then (`rewritingBoot`). The deployment's composition
+      // with the apps installed on it, whose datasources are connected as `os
+      // serve` connects them; without a config or a compiled artifact it
+      // composes nothing (`plan`'s rule).
+      stack = await flushBeforeWriting(await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
+        composeHostStack: true,
+        composeInstalledPackages: true,
+        composeDeclaredDatasources: true,
         extraPlugins: await buildDataMigrationPlugins(),
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
-      });
+        ...rewritingBoot(apply),
+      }), apply);
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
@@ -215,13 +238,26 @@ export default class MigrateStoredExpressions extends Command {
       const gap = report.failures.length > 0 || report.skippedRows > 0 || report.truncated;
       const pending = report.nullRows + (report.changed ? report.staleRows : 0);
 
+      // What the walk could not read: an installed app, or the host config that says which apps there are.
+      const incomplete = verifiedRunIncomplete(stack.composition, 'No stored computed field value to write found',
+        describeUnloadableHostConfig(stack.composition));
+
       if (flags.json) {
-        await emitJson({ database: stack.dbLabel, apply, report, duration: timer.elapsed() });
+        await emitJson({
+          database: stack.dbLabel,
+          installedPackages: installedPackagesOf(stack.composition),
+          // Why the walk does not cover the whole deployment, or `null`.
+          incomplete: incomplete?.error ?? null,
+          apply,
+          report,
+          duration: timer.elapsed(),
+        });
         if (gap) this.exit(1);
         return;
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printInstalledPackages(stack.composition, 'Its tables were not walked.');
       console.log('');
       // The report's dry-run line claims no row or table; on a SQLite file the read-only boot's
       // connect may still have switched the journal mode (its header, no row), so the note follows.
@@ -242,6 +278,8 @@ export default class MigrateStoredExpressions extends Command {
         printSuccess(`Wrote ${report.writtenRows} row(s). Re-run any time — it only rewrites rows that still differ.`);
       } else if (!apply && pending > 0) {
         printInfo(`Dry run only — ${pending} value(s) would be written. Re-run with --apply.`);
+      } else if (incomplete !== null) {
+        printWarning(incomplete.answer);
       } else {
         printSuccess('Nothing to fill — every stored computed field already holds its expression\'s value.');
       }
