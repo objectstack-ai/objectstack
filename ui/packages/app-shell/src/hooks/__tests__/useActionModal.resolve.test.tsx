@@ -28,15 +28,11 @@
  * normalization step is covered separately in `useActionModal.test.ts`.
  */
 
-import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, cleanup, render, screen, within } from '@testing-library/react';
 import React from 'react';
 import { ActionProvider, MetadataCtx } from '@object-ui/react';
 import { PageTitleHostContext } from '@object-ui/components';
-import { CAP_REACT_PAGES, disableCapability, enableCapability } from '@object-ui/core';
-// The react tier's runtime, which a `kind: 'react'` page loads on demand: paid
-// here, during collection, and not inside a case's clock.
-import '@object-ui/react-runtime';
 import { useActionModal } from '../useActionModal';
 
 const LOG_CALL_PAGE = { name: 'log_call', type: 'utility', label: 'Log a Call' };
@@ -206,15 +202,16 @@ describe('useActionModal — a modal target names a page, only (objectstack#6739
  */
 describe('useActionModal — a page opened from an action shows its title once (objectstack#45856)', () => {
   const BODY = 'Pick the new owner';
-  const react = { name: 'handover', label: 'Hand over', kind: 'react', regions: [], source: `function Page() { return <p>${BODY}</p>; }` };
+  // The react tier is off here, so this page's body is the tier's notice. The
+  // title is the page frame's, drawn the same with the tier on or off.
+  const TIER_OFF = 'React pages are disabled on this deployment';
+  const react = { name: 'handover', label: 'Hand over', kind: 'react', regions: [], source: 'function Page() { return null; }' };
   const html = { name: 'handover', label: 'Hand over', kind: 'html', regions: [], source: `<flex><p>${BODY}</p></flex>` };
   const full = {
     name: 'handover', label: 'Hand over', kind: 'full',
     regions: [{ name: 'main', components: [{ type: 'element:text', properties: { content: BODY } }] }],
   };
 
-  beforeAll(() => enableCapability(CAP_REACT_PAGES));
-  afterAll(() => disableCapability(CAP_REACT_PAGES));
   afterEach(cleanup);
 
   /** The page behind its action, opened by the real handler. `hostDrawsTitle`: what the page behind the dialog was told. */
@@ -233,7 +230,7 @@ describe('useActionModal — a page opened from an action shows its title once (
     );
     await act(async () => { void open(target); });
     const dialog = within(await screen.findByRole('dialog'));
-    await dialog.findByText(BODY);
+    await dialog.findByText(page.kind === 'react' ? TIER_OFF : BODY);
     return dialog.getAllByRole('heading', { name: 'Hand over' }).map((h) => h.tagName);
   }
 
