@@ -90,11 +90,19 @@ export async function runUnitUpgrade(h) {
       id: record(i), created_at: now, updated_at: now, organization_id: template.organization_id, created_by: template.created_by, updated_by: template.updated_by, owner_id: template.owner_id,
       name: `Policy ${i}`, segment: ['declared', 'none', 'stored', 'none'][i % 4], amount: i % 977,
     }));
+    // PostgreSQL loads millions of rows several times faster without the indexes, and builds them after.
+    const indexes = args.dialect !== 'pg' ? [] : (await db.raw(
+      `select i.relname as name, c.conname as constraint, coalesce(pg_get_constraintdef(c.oid), pg_get_indexdef(i.oid)) as definition
+         from pg_index x join pg_class i on i.oid = x.indexrelid left join pg_constraint c on c.conindid = i.oid
+        where x.indrelid = to_regclass(?) and not x.indisprimary`, [SHARES],
+    )).rows;
+    for (const x of indexes) await db.raw(x.constraint ? 'alter table ?? drop constraint ??' : 'drop index ??', x.constraint ? [SHARES, x.name] : [x.name]);
     await loader.load(SHARES, matched * PEOPLE, (n) => {
       const r = Math.floor(n / PEOPLE);
       const row = pattern[r % 2 === 0 ? DECLARED : storedId];
       return grantFor({ ...row, id: `${row.id} ${n % PEOPLE}`, recipient_type: 'user', recipient_id: person(n % PEOPLE) }, record(r * 2));
     });
+    for (const x of indexes) await (x.constraint ? db.raw(`alter table ?? add constraint ?? ${x.definition}`, [SHARES, x.name]) : db.raw(x.definition));
     // An earlier release records another version of the declared rule: none reads the same here.
     await db(MARKERS).where({ rule: DECLARED }).del();
     await h.analyze(db, [OBJECT, SHARES, 'sys_user', 'sys_member', 'sys_business_unit', 'sys_business_unit_member'], { settle: true });

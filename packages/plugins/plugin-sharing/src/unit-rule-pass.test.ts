@@ -492,6 +492,34 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     expect(await t.rowsOf()).toHaveLength(1);
   });
 
+  it('many person rows go from one record to a later one, and one written behind the removal goes too', async () => {
+    await boot();
+    await t.unit(1);
+    const records = await t.deals(3);
+    await t.rule();
+    const row = (i: number, record: string) => ({
+      id: `shr_p${i}`, grant_key: `p${i}`, object_name: DEAL, record_id: record, recipient_type: 'user', recipient_id: `u_${i}`,
+      access_level: 'read', source: 'rule', source_id: RULE, organization_id: ORG,
+    });
+    const driver = t.one.driver as any;
+    for (let i = 0; i < 18_000; i += 100) {
+      await driver.bulkCreate('sys_record_share', Array.from({ length: 100 }, (_, n) => row(i + n, records[Math.floor(i / 6_000)]!)));
+    }
+    const real = driver.deleteMany.bind(driver);
+    const removed: number[] = [];
+    driver.deleteMany = async (object: string, ...rest: any[]) => {
+      const count = await real(object, ...rest);
+      if (object !== 'sys_record_share') return count;
+      if (removed.push(count) === 1) await driver.create('sys_record_share', row(18_000, records[0]!), rest[1]);
+      return count;
+    };
+    expect(await t.evaluate()).toMatchObject({ grantsCreated: 3, grantsRevoked: 18_001 });
+    // The first 10,000 end on the second record, whose rows go with them.
+    expect(removed).toEqual([12_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1]);
+    expect((await t.rowsOf()).map(({ recipient_type, record_id }) => [recipient_type, record_id]).sort())
+      .toEqual(records.map((record) => ['business_unit', record]).sort());
+  }, 60_000);
+
   /** The transaction open on the engine each time a grant is written or removed. */
   const transactionsOfGrants = () => {
     const seen = new Set<string>();
