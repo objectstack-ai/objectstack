@@ -17,7 +17,9 @@ import { withRestOfPage, type RestOfPage } from '../rest-of-page.js';
 
 const details = (properties: Record<string, unknown>, node: Record<string, unknown> = {}) => ({ type: 'record:details', ...node, properties });
 const HEAD = details({ sections: [{ group: 'head' }, { label: 'By name', fields: ['code', { field: 'owner' }] }] });
+const OTHER = details({ sections: [{ group: 'not_drawn' }] });
 const REST = details({ sections: [{ group: 'more' }, { group: '*' }] });
+const LINE = { type: 'element:text' };
 const page = (...components: unknown[]) => ({ type: 'record', regions: [{ name: 'main', components }] });
 
 /** What each `'*'` of a page was told, in page order; `undefined` for one told nothing. */
@@ -48,11 +50,31 @@ describe('withRestOfPage', () => {
     ['a card in a container', page({ type: 'page:section', properties: { children: [{ type: 'page:card', properties: { children: [HEAD] } }] } }, REST)],
     ["a card's footer", page({ type: 'page:card', properties: { children: [], footer: [HEAD] } }, REST)],
     ["a stored card's body", page({ type: 'page:card', properties: { body: [HEAD] } }, REST)],
+    ['a stored card that holds both, in the body it draws', page({ type: 'page:card', properties: { body: [HEAD], children: [OTHER] } }, REST)],
+    ['a stored section that holds both, in the children it draws', page({ type: 'page:section', properties: { body: [OTHER], children: [HEAD] } }, REST)],
+    ['a tab of `tabs`', page({ type: 'tabs', items: [{ value: 'a', label: 'A', content: [] }, { value: 'b', label: 'B', content: HEAD }] }, REST)],
+    ['a panel of `accordion`', page({ type: 'accordion', properties: { items: [{ value: 'a', title: 'A', content: [HEAD] }] } }, REST)],
+    ["a card's header", page({ type: 'card', header: HEAD, children: [REST] })],
+    ["a dialog's content", page({ type: 'dialog', trigger: { type: 'button' }, content: [{ type: 'flex', children: [HEAD] }] }, REST)],
+    ["a page of a type that is not a page node's", { type: 'list', regions: [{ name: 'main', components: [HEAD, REST] }] }],
     ['another region', { type: 'record', regions: [{ name: 'main', components: [REST] }, { name: 'aside', components: [HEAD] }] }],
     ['a page of children', { type: 'page', children: [HEAD, { type: 'flex', children: [REST] }] }],
     ['flat blocks', page({ type: 'record:details', sections: HEAD.properties.sections }, { type: 'record:details', sections: [{ group: '*' }] })],
   ])('finds the other block in %s', (_where, tree) => {
     expect(told(tree).map(names)).toEqual([OF_HEAD]);
+  });
+
+  it.each<[string, (block: unknown) => unknown]>([
+    ['a tab of `tabs`', (block) => ({ type: 'tabs', items: [{ value: 'a', content: [] }, { value: 'b', content: [LINE, block] }] })],
+    ['a single node in a panel', (block) => ({ type: 'accordion', properties: { items: [{ value: 'a', content: block }] } })],
+    ["a card's header", (block) => ({ type: 'card', header: block })],
+  ])('tells a \'*\' that stands in %s, and leaves the rest of the container as it is', (_where, around) => {
+    const authored = page(HEAD, around(REST));
+    const before = JSON.stringify(authored);
+    const out = withRestOfPage(authored);
+    expect(told(authored).map(names)).toEqual([OF_HEAD]);
+    expect(JSON.stringify(authored)).toBe(before);
+    expect(JSON.parse(JSON.stringify(out, (key, value) => (key === 'restOfPage' ? undefined : value)))).toEqual(JSON.parse(before));
   });
 
   it('counts the body a block draws with no sections: its fields, else the highlight fields', () => {
@@ -78,6 +100,15 @@ describe('withRestOfPage', () => {
     const [one, two] = told(page(tab, REST));
     expect(one?.earlier).toEqual([]);
     expect(two?.earlier).toEqual([{ conditions: ['false', gate], requiredPermissions: ['see_it'] }]);
+  });
+
+  it('lists the earlier ones in the order the page draws them, and reads a condition only where one is drawn by', () => {
+    const star = (gate: string) => details({ sections: [{ group: '*' }] }, { visibleWhen: gate });
+    const card = { type: 'card', footer: [star('footer')], children: [star('body')], header: star('header') };
+    expect(told(page(card, REST)).at(-1)?.earlier.map((block) => block.conditions)).toEqual([['header'], ['body'], ['footer']]);
+    // An accordion draws every panel; only an item of `page:tabs` has a condition.
+    const accordion = { type: 'page:accordion', properties: { items: [{ label: 'A', visibleWhen: 'false', children: [star('own')] }] } };
+    expect(told(page(accordion, REST)).at(-1)?.earlier.map((block) => block.conditions)).toEqual([['own']]);
   });
 
   it('returns a page it has nothing to tell as it is, and changes no input', () => {

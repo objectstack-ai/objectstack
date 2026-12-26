@@ -365,6 +365,24 @@ describe('several details blocks on one page', () => {
     expect(drawnBy(authored([tabs, REMAINDER]))).toEqual(['More', 'v-note', 'Other', 'v-remark']);
   });
 
+  it('a block in a closed tab of `tabs` counts', () => {
+    const tabs = { type: 'tabs', defaultValue: 'a', items: [
+      { value: 'a', label: 'A', content: [LINES] },
+      { value: 'b', label: 'B', content: [HEAD] },
+    ] };
+    expect(drawnBy(authored([tabs, REMAINDER]))).toEqual(['More', 'v-note', 'Other', 'v-remark']);
+  });
+
+  it('a page of kind html is read whole too', () => {
+    const html = (source: string) => provide(<SchemaRenderer schema={{ type: 'home', kind: 'html', object: OBJECT, source } as any} />, {});
+    const remainder = `<record:details sections={[{ "group": "more" }, { "group": "*" }]} />`;
+    const head = `<record:details sections={[{ "group": "head" }]} />`;
+    expect(drawnBy(html(`<flex>${head}${remainder}</flex>`))).toEqual(EACH_ONCE);
+    cleanup();
+    const closed = `<tabs defaultValue="a" items={[{ "value": "a", "label": "A", "content": [] }, { "value": "b", "label": "B", "content": [${JSON.stringify({ type: 'record:details', sections: [{ group: 'head' }] })}] }]} />`;
+    expect(drawnBy(html(`<flex>${closed}${remainder}</flex>`))).toEqual(['More', 'v-note', 'Other', 'v-remark']);
+  });
+
   it('a field another block lists by name counts, and so do the highlight fields of a block that names nothing', () => {
     expect(drawnBy(authored([details([{ fields: ['project'] }]), details([REST])]))).toEqual(
       ['v-project', 'Head', 'v-customer', 'More', 'v-note', 'Other', 'v-remark']);
@@ -394,7 +412,24 @@ describe('several details blocks on one page', () => {
       expect.arrayContaining(['Head', 'v-customer', 'v-project', 'Other', 'v-remark']));
   });
 
-  it("two blocks that hold '*' draw the rest once: the first one shown", () => {
+  it("a field a block's own `hideFields` drops stays that block's, whether it names it or draws the rest", () => {
+    // `customer` is of the group the head names; `remark` is of the rest the first '*' draws.
+    expect(drawnBy(authored([details([{ group: 'head' }], {}, { hideFields: ['customer'] }), REMAINDER]))).toEqual(
+      ['Head', 'v-project', 'More', 'v-note', 'Other', 'v-remark']);
+    cleanup();
+    expect(drawnBy(authored([details([{ group: 'head' }, REST], {}, { hideFields: ['remark'] }), REMAINDER]))).toEqual(
+      ['Head', 'v-customer', 'v-project', 'More', 'v-note']);
+  });
+
+  it("two '*' blocks: the first in page order draws the rest, also in a tab nobody opened", () => {
+    const tabs = { type: 'page:tabs', properties: { items: [
+      { value: 'a', label: 'A', children: [LINES] },
+      { value: 'b', label: 'B', children: [details([REST])] },
+    ] } };
+    expect(drawnBy(authored([tabs, REMAINDER]))).toEqual(['More', 'v-note']);
+  });
+
+  it("two blocks that hold '*' draw the rest once: the first one not hidden", () => {
     const [one, two] = [details([{ group: 'head' }, REST]), details([{ group: 'more' }, REST])];
     const first = ['Head', 'v-customer', 'v-project', 'Other', 'v-remark', 'More', 'v-note'];
     const second = ['More', 'v-note', 'Other', 'v-remark'];

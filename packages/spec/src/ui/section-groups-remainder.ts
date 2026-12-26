@@ -13,7 +13,7 @@
  * the ungrouped fields. A field another section lists by name is not drawn
  * again. [#45872] The other sections are those of every `record:details` block
  * of the page that shows the same record; of several blocks that hold `'*'`, the
- * first one shown draws the rest. It is what lets an authored page show the fields another
+ * first in page order that is not hidden draws the rest. It is what lets an authored page show the fields another
  * package adds to the object, without the page naming them.
  *
  * The spelling and the rules are `relatedLists`' (`RELATED_LISTS_REMAINDER`,

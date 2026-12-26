@@ -20,13 +20,14 @@
  */
 
 import { isSectionGroupsRemainder } from '@objectstack/spec/browser-safe';
+import { nodeSlotValues, nodeSlotsFor } from '@object-ui/types';
 import { columnIdentity } from './column-identity.js';
 import { isPlainObject } from './is-plain-object.js';
 import { isElementDataSourceConfig } from '../data-scope/element-data-source.js';
 
-/** An earlier block that holds `'*'`: it draws the rest where the reader sees it. */
+/** An earlier block that holds `'*'`: it draws the rest unless the page hides it from the reader. */
 export interface EarlierRest {
-  /** Every `visibleWhen` in front of the block: its own and its containers'. */
+  /** Every `visibleWhen` in front of the block: its own, its containers' and its tabs'. */
   conditions: readonly unknown[];
   /** The block's `requiredPermissions`: a reader without them sees no field of it. */
   requiredPermissions: readonly string[];
@@ -46,14 +47,6 @@ export interface RestOfPage {
 
 type Node = Record<string, unknown>;
 
-/**
- * Where a page nests its nodes, in reading order: a page's `regions`, a
- * region's `components`, a container's `children`, the `items` of tabs and
- * accordions, a card's `footer`. `body` is the stored spelling a container
- * still draws when it has no `children`.
- */
-const NESTING_KEYS = ['regions', 'components', 'children', 'body', 'items', 'footer'] as const;
-
 /** The bag a key is read from: `properties` wins over the node, as `SchemaRenderer` hoists it. */
 function bagOf(node: Node, key: string): Node {
   const { properties } = node;
@@ -61,12 +54,49 @@ function bagOf(node: Node, key: string): Node {
 }
 const read = (node: Node, key: string): unknown => bagOf(node, key)[key];
 
-/** The same node with `key` replaced in the bag it is read from. */
-function withKey(node: Node, key: string, value: unknown): Node {
-  return bagOf(node, key) === node
-    ? { ...node, [key]: value }
-    : { ...node, properties: { ...(node.properties as Node), [key]: value } };
+/** The same holder with the value at `path` replaced. */
+function replaceAt(holder: unknown, [key, ...rest]: readonly (string | number)[], value: unknown): unknown {
+  const next = rest.length > 0 ? replaceAt((holder as Node)[key], rest, value) : value;
+  if (Array.isArray(holder)) return holder.map((entry, index) => (index === key ? next : entry));
+  return { ...(holder as Node), [key]: next };
 }
+
+/** The same node with the value at `path` replaced, in the bag its first key is read from. */
+function withValue(node: Node, path: readonly (string | number)[], value: unknown): Node {
+  return bagOf(node, String(path[0])) === node
+    ? replaceAt(node, path, value) as Node
+    : { ...node, properties: replaceAt(node.properties, path, value) };
+}
+
+/** The slots a renderer draws above its `children`; the others stand below, a `footer` last. */
+const LEADING_SLOTS: ReadonlySet<string> = new Set(['trigger', 'header']);
+
+/**
+ * Where a node nests other nodes, in the order it draws them: `children`, and
+ * the slots its type declares (`nodeSlotsFor` in `@object-ui/types`, the one
+ * declaration). The root is a page too, whatever its `type` says.
+ *
+ * A `body` declared as retired is the stored spelling of `children`, and one of
+ * the two is drawn: `page:card` draws `body` first, the other containers
+ * `children`.
+ */
+function nestingPaths(node: Node, isRoot: boolean): string[] {
+  const declared = typeof node.type === 'string' ? nodeSlotsFor(node.type) : [];
+  const slots = [...new Set([...(isRoot ? nodeSlotsFor('page') : []), ...declared.filter((slot) => !slot.retired)].map((slot) => slot.path))];
+  const drawsBody = declared.some((slot) => slot.retired && slot.path === 'body')
+    && (node.type === 'page:card' ? (read(node, 'body') ?? null) !== null : !read(node, 'children'));
+  return [
+    ...slots.filter((path) => LEADING_SLOTS.has(path)),
+    drawsBody ? 'body' : 'children',
+    ...slots.filter((path) => !LEADING_SLOTS.has(path) && path !== 'footer'),
+    ...slots.filter((path) => path === 'footer'),
+  ];
+}
+
+const gated = (conditions: readonly unknown[], holder: unknown): readonly unknown[] => {
+  const gate = (holder as Node | undefined)?.visibleWhen;
+  return gate === undefined || gate === null ? conditions : [...conditions, gate];
+};
 
 /**
  * Hand every `record:details` block of a tree to `visit`, in the order the page
@@ -87,18 +117,21 @@ function mapDetails(
     }
     if (!isPlainObject(value) || ancestors.has(value)) return value;
     const node = value as Node;
-    const own = node.visibleWhen === undefined || node.visibleWhen === null ? conditions : [...conditions, node.visibleWhen];
+    const own = gated(conditions, node);
     let next = node;
     if (node.type === 'record:details') {
       next = visit(node, own);
     } else {
       ancestors.add(node);
-      for (const key of NESTING_KEYS) {
-        if (key === 'body' && Array.isArray(read(node, 'children'))) continue;
-        const nested = read(node, key);
-        if (nested === null || typeof nested !== 'object') continue;
-        const walked = walk(nested, own);
-        if (walked !== nested) next = withKey(next, key, walked);
+      // What `SchemaRenderer` hands the renderer: `properties` over the node.
+      const hoisted = isPlainObject(node.properties) ? { ...node, ...node.properties } : node;
+      for (const path of nestingPaths(node, node === root)) {
+        for (const { segments, value: nested } of nodeSlotValues(hoisted, path)) {
+          // An item of `page:tabs` carries its own `visibleWhen`; no other slot's holder has one.
+          const tab = node.type === 'page:tabs' && path !== 'children' ? (read(node, 'items') as unknown[])[segments[1] as number] : undefined;
+          const walked = walk(nested, gated(own, tab));
+          if (walked !== nested) next = withValue(next, segments, walked);
+        }
       }
       ancestors.delete(node);
     }
@@ -165,7 +198,8 @@ function readBlock(block: Node, conditions: readonly unknown[]): DetailsBlock {
  * returned as it is.
  *
  * What the blocks name is read as written: a block, a group or a field the
- * reader does not see stays where the page put it.
+ * reader does not see, or that the block's `hideFields` drops, stays where the
+ * page put it.
  *
  * @param drawn collects each node that changed, under the node it replaces, for
  *   a host that draws the page's blocks one by one (Studio's design canvas).
@@ -195,6 +229,6 @@ export function withRestOfPage<Page>(page: Page, drawn?: Map<object, object>): P
     };
     const sections = (read(node, 'sections') as unknown[]).map((section) =>
       isSectionGroupsRemainder(section) ? { ...(section as Node), restOfPage } : section);
-    return withKey(node, 'sections', sections);
+    return withValue(node, ['sections'], sections);
   }, drawn) as Page;
 }

@@ -175,9 +175,12 @@ then the fields in no group. So a group of yours shows under its own heading, an
 did not place comes last. The sections of every `record:details` block on the page that shows
 the same record count, wherever the block stands (above a list, in a tab, in a card), so on a
 page with fields above and below a list your field shows once, in the group you placed it in.
-What a block names stays its own also where a condition hides that block or group. A block
-bound to another record with `dataSource` does not count. If several blocks ask for the rest,
-the first one shown draws it. Sections that only list fields by name show those fields and no others.
+What a block names or would draw stays its own, also where a condition hides that block or
+group and where the block's `hideFields` drops the field: no other block draws it instead. A
+block bound to another record with `dataSource` does not count. If several blocks ask for the
+rest, the first one in page order draws it, even when it stands in a tab nobody has opened; a
+block that a condition hides, or whose `requiredPermissions` the reader lacks, leaves it to the
+next one. Sections that only list fields by name show those fields and no others.
 
 **You place only what you bring.** A field of the target or of another package (also one
 you redeclare to relabel it), a group key the target already declares, or a list (or a
