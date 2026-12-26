@@ -705,6 +705,7 @@ const fr = {
         keep: "peut toujours : {{what}}, par {{source}}",
         keepPosition: "occupe aussi le poste « {{position}} », qui comprend également cet ensemble d’autorisations",
         objects: "{{verbs}} ({{objects}})", fieldsRead: "voir des champs ({{fields}})", fieldsEdit: "modifier des champs ({{fields}})",
+        deleteOwn: "supprimer ses propres enregistrements, lignes comprises ({{objects}})", restoreOwn: "restaurer ses propres suppressions ({{objects}})",
         apps: "voir des applications ({{apps}})", system: "utiliser des autorisations système ({{permissions}})",
         records: "les enregistrements visibles par défaut ({{object}}) passent de « {{from}} » à « {{to}} »",
         rec: { private: "seulement les siens", read: "tous à consulter, les siens à modifier", public: "tous à consulter et à modifier" },
@@ -719,8 +720,8 @@ const fr = {
           baseline: "« {{set}} », que tous les membres ont", derived: "« {{set}} », que son statut lui donne",
         },
         cell: {
-          allowRead: "consulter", allowCreate: "créer", allowEdit: "modifier", allowDelete: "supprimer", allowDeleteOwn: "supprimer ses propres enregistrements", allowExport: "exporter",
-          allowTransfer: "changer le propriétaire", allowRestoreOwnDeleted: "restaurer ses propres suppressions", manageRecycleBin: "gérer la corbeille",
+          allowRead: "consulter", allowCreate: "créer", allowEdit: "modifier", allowDelete: "supprimer", allowExport: "exporter",
+          allowTransfer: "changer le propriétaire", manageRecycleBin: "gérer la corbeille",
           viewAllRecords: "consulter tous les enregistrements", modifyAllRecords: "modifier tous les enregistrements", viewAllFields: "consulter tous les champs", other: "utiliser d’autres autorisations",
         },
         notice: {
