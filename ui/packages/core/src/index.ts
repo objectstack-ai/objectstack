@@ -405,6 +405,9 @@ export * from './utils/without-denied-fields.js';
 // One implementation, imported by BOTH the row query and the tab-badge count
 // probe — objectui#8882 is what two of them cost.
 export * from './utils/parent-scope.js';
+// What the other `record:details` blocks of a page draw, for `{ group: '*' }` (objectstack#45872).
+export { withRestOfPage } from './utils/rest-of-page.js';
+export type { RestOfPage } from './utils/rest-of-page.js';
 // The other half of a view's field appetite: the fields its PREDICATES read,
 // which the column-derived `$select` never asked the server for.
 export * from './utils/predicate-fields.js';
