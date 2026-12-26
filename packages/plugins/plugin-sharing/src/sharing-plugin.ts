@@ -136,6 +136,9 @@ import { reportPrivateObjectsWithoutReadableOwner } from './private-object-owner
 import { reconcileAdjustedDefaultVisibilityAtBoot, type AdjustedVisibilityRegistry } from './adjusted-default-visibility-reconcile.js';
 import { OwnedObjectBypassError } from './bypass-objects.js';
 import { reportUnitRowStorageAtBoot } from './unit-row-storage.js';
+import { CallerUnits } from './caller-units.js';
+import { OWN_SHARE_READ_OBJECT, ownShareRead } from './own-share-read.js';
+import { UNIT_GRANTS_SERVICE, UnitGrantReader, type UnitGrantsService } from './unit-grant-reader.js';
 
 /**
  * One page of the boot's organization enumeration. A PAGE size, not a cap: the
@@ -1108,6 +1111,10 @@ export class SharingServicePlugin implements Plugin {
         },
       });
       ctx.registerService('sharing', this.service);
+      // [ADR-0170 D4] What a grant row that names a business unit gives a
+      // person, for the access explanation in plugin-security.
+      const unitGrants: UnitGrantsService = { forOperation: () => new UnitGrantReader(engine as SharingEngine, ctx.logger as any) };
+      ctx.registerService(UNIT_GRANTS_SERVICE, unitGrants);
 
       // [ADR-0142 D1] The authored queue tables' name guards — data hygiene on
       // tables this plugin owns — and the boot report of an authored queue a
@@ -1195,7 +1202,7 @@ export class SharingServicePlugin implements Plugin {
       // SecurityPlugin boots only with this middleware installed
       // (plugin-security's sharing floor refuses it otherwise). The share-link
       // service below is registered beside it.
-      const mw = buildSharingMiddleware(this.service, ctx.logger as any, pluginMessageTranslator(ctx));
+      const mw = buildSharingMiddleware(this.service, ctx.logger as any, pluginMessageTranslator(ctx), () => new CallerUnits(engine as SharingEngine, ctx.logger as any));
       if (typeof engine.registerMiddleware === 'function') {
         engine.registerMiddleware(mw, { object: '*' });
         // [#27175] The by-id write gate now meets every by-id write, so a
@@ -1960,6 +1967,12 @@ export function buildSharingMiddleware(
    * catalog. See {@link userFacingWriteDenial}.
    */
   messageTranslator?: () => ValidationMessageTranslator | undefined,
+  /**
+   * [ADR-0170 D2] A person's business units, a new reader for each operation.
+   * Without it a person's own read of `sys_record_share` is the rows that name
+   * them or that they granted. {@link SharingServicePlugin} always passes it.
+   */
+  callerUnits?: () => CallerUnits,
 ): EngineMiddleware {
   return async function sharingMiddleware(ctx: OperationContext, next: () => Promise<void>) {
     const op = ctx.operation;
@@ -1969,30 +1982,22 @@ export function buildSharingMiddleware(
     if (op === 'find' || op === 'findOne' || op === 'count' || op === 'aggregate') {
       // [ADR-0111 D5] `sys_record_share` sits on the sharing BYPASS list (the
       // enforcement queries must not recurse through their own gate), which
-      // used to leave its read surface wide open — any authenticated caller
+      // used to leave its read surface wide open: any authenticated caller
       // could enumerate every share row via `/data/sys_record_share` ("who can
-      // see what", plus the share ids the revoke gate protects). Non-system
-      // callers without sharing-admin capability are scoped to rows that NAME
-      // them (as recipient or grantor); principal-less callers see nothing.
-      // The Setup admin views hold `manage_sharing` (seeded into
-      // `admin_full_access`; `manage_platform_settings` honoured as the legacy
-      // gate those pages used) and keep the tenant-wide list.
-      if (ctx.object === 'sys_record_share' && !exec?.isSystem) {
-        const caps: string[] = Array.isArray(exec?.systemPermissions) ? exec.systemPermissions : [];
-        if (!caps.includes('manage_sharing') && !caps.includes('manage_platform_settings')) {
-          const selfScope = exec?.userId
-            ? { $or: [{ recipient_id: exec.userId }, { granted_by: exec.userId }] }
-            : { id: '__deny_all__' };
-          const ast: any = ctx.ast ?? {};
-          // [#8430] Same two marks as the general read merge below — this
-          // branch is a merge boundary too, and its scope is as
-          // platform-authored as any sharing filter.
-          markFilterSubtreeProvenance(selfScope, 'policy');
+      // see what", plus the share ids the revoke gate protects). What a
+      // non-system caller is served instead, and what "granted to me" means in
+      // its filter, is `own-share-read.ts`.
+      if (ctx.object === OWN_SHARE_READ_OBJECT && !exec?.isSystem) {
+        const ast: any = ctx.ast ?? {};
+        const own = await ownShareRead(exec, ast.where, (ctx.options as any)?.where, callerUnits?.());
+        if (own.where !== ast.where || own.scope) {
+          // [#8430] The caller's half of the two marks, as in the general read
+          // merge below; the module above marks what it adds.
           vouchCallerWhereBeforeRewrite(ast, ctx.options);
           // [ADR-0155 plan step 6] `where` only, as in the general read merge
           // below: the AST's `filter` key is not walked by the executor seam
           // and no driver reads it, so the scope is no longer mirrored there.
-          ast.where = composeAnd(ast.where, selfScope);
+          ast.where = own.scope ? composeAnd(own.where, own.scope) : own.where;
           ctx.ast = ast;
         }
         return next();

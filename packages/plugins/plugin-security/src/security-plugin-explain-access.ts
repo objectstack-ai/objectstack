@@ -75,6 +75,7 @@ import type { ExplainDecision, ExplainOperation, PermissionSet } from '@objectst
 import type { SecurityPlugin } from './security-plugin.js';
 import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unreadableUnderCallerRead } from './security-plugin.js';
 import { ExplainUserNotFoundError, PermissionDeniedError } from './errors.js';
+import type { UnitShareAnswer, UnitShareRow } from './explain-unit-shares.js';
 import { withEngineTimezone } from './engine-context-timezone.js';
 import {
   declaresAllRecords, externalGrantHolder, externalGrantPatch, grantRowPolicySpeaks, type GrantHolder,
@@ -516,6 +517,11 @@ async function explainForCallerSettledOnce(
     return { filter: await delegatedSharingReadFilter.call(this, o, { sets, context: c }, { sets: delegatorSets, context: del.context }) };
   };
 
+  // [ADR-0170 D4] One reader for the whole explanation, a batch included: it
+  // reads the explained person's units once, and is dropped with it. The name
+  // is `UNIT_GRANTS_SERVICE` in plugin-sharing, which registers it.
+  let unitGrants: { read(request: { object: string; userId?: string; rows: readonly UnitShareRow[]; askedBy: unknown }): Promise<Array<UnitShareAnswer | null>> } | undefined;
+
   /**
    * [#29112] The engine's deps for one explanation: of the record `rid`, or
    * object-level when `rid` is `undefined`. Only the record-grained members
@@ -685,6 +691,13 @@ async function explainForCallerSettledOnce(
         // manager — the exact behaviour this binding had before the gate.
         ? { listRecordShares: (o: string, rid: string) => sharing.listShares(o, rid, { isSystem: true }) }
         : {}),
+      // [ADR-0170 D4] …and what a row among them that names a business unit
+      // gives the explained person, from the service that enforces it. The
+      // units' names are read as the person asking may read them.
+      unitShares: async (o, rows, c) => {
+        unitGrants ??= this.resolveKernelService?.('unitGrants')?.forOperation();
+        return await unitGrants?.read({ object: o, userId: c?.userId, rows, askedBy: callerContext }) ?? [];
+      },
       // [ADR-0155 ② ruled R2] Whether share grants count on the object at all:
       // the sharing service's own verdict, asked of it, never restated here.
       ...(sharing && typeof sharing.shareGrantsInertReason === 'function'
