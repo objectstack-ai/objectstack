@@ -15,12 +15,16 @@
  *    hold something unsaved: then a Reload button is offered;
  *  - a delegated administrator is offered only the choice of people, with a
  *    department inside their own;
- *  - 「Don't show again」 takes one click and is kept.
+ *  - 「Don't show again」 takes one click and is kept;
+ *  - the line never moves a page that is drawn (objectstack#45875): it lies
+ *    over the page its reads answered on, and stands above the pages opened
+ *    after that one.
  */
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import type { DelegableScope } from '@object-ui/auth';
 import { SaveNotConfirmedError } from '@object-ui/core';
 
@@ -148,7 +152,20 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const mount = () => render(<UnheldPositionsNotice packageId={ERP} appLabel="HotERP" />);
+let goTo: ReturnType<typeof useNavigate>;
+function Navigator() {
+  goTo = useNavigate();
+  return null;
+}
+const mount = () =>
+  render(<UnheldPositionsNotice packageId={ERP} appLabel="HotERP" />, {
+    wrapper: ({ children }) => (
+      <MemoryRouter initialEntries={[`/apps/${ERP}/item`]}>
+        <Navigator />
+        {children}
+      </MemoryRouter>
+    ),
+  });
 /** The notice's reads have answered and it has drawn what they say: `count` position reads were made by now. */
 async function readsDrawn(count = 1) {
   await waitFor(() => expect(list).toHaveBeenCalledTimes(count));
@@ -224,6 +241,63 @@ describe('the line', () => {
     mount();
     await readsDrawn();
     expect(screen.getByTestId('unheld-positions-notice')).toHaveTextContent('「HotERP」有 2 个岗位还没有人担任。');
+  });
+});
+
+// objectstack#45875 — out of the flow is the `fixed` class: jsdom lays nothing out,
+// and `e2e/live/unheld-positions-line.spec.ts` measures the rows in a browser.
+describe('the page under the line stays where it was drawn', () => {
+  const line = () => screen.getByTestId('unheld-positions-notice');
+  const open = (path: string) => act(async () => { await goTo(`/apps/${ERP}/${path}`); });
+
+  it('an answer that arrives on a drawn page lies over it, and stays there while that page is open', async () => {
+    mount();
+    expect(screen.queryByTestId('unheld-positions-notice')).toBeNull();
+    await readsDrawn();
+    expect(line()).toHaveClass('fixed');
+    // Another view of the same list keeps the list's own header on screen.
+    await open('item/view/open_items');
+    expect(line()).toHaveClass('fixed');
+    await open('item/view/all?recordId=r1');
+    expect(line()).toHaveClass('fixed');
+  });
+
+  it('stands above the next page the person opens, and above every page after it, with no further read', async () => {
+    mount();
+    await readsDrawn();
+    await open('item/record/r1');
+    expect(line()).not.toHaveClass('fixed');
+    expect(line()).toHaveTextContent('HotERP has 2 positions');
+    await open('item');
+    expect(line()).not.toHaveClass('fixed');
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(describeDelegableScope).toHaveBeenCalledTimes(1);
+  });
+
+  it('lies over the page that is open when the reads answer, not the one they were asked on', async () => {
+    let answer: (report: DelegableScope) => void = () => {};
+    describeDelegableScope.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    mount();
+    await waitFor(() => expect(describeDelegableScope).toHaveBeenCalled());
+    await open('item/record/r1');
+    await act(async () => answer(tenantAdmin()));
+    // The record page is drawn by now, so the line lies over it as well.
+    expect(line()).toHaveClass('fixed');
+    await open('item');
+    expect(line()).not.toHaveClass('fixed');
+  });
+
+  it('keeps its place when the counts are read again after an assignment', async () => {
+    mount();
+    await readsDrawn();
+    await open('order');
+    behind.innerHTML = '<main><form></form></main>';
+    await openDialog();
+    fireEvent.click(within(rowOf('clerk')).getByTestId('unheld-positions-assign-self'));
+    await screen.findByTestId('unheld-positions-reload');
+    fireEvent.click(screen.getByTestId('unheld-positions-done'));
+    await waitFor(() => expect(line()).toHaveTextContent('1 position nobody'));
+    expect(line()).not.toHaveClass('fixed');
   });
 });
 
