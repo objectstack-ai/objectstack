@@ -36,6 +36,25 @@ import { deGeneratedSourceHashes } from './de.source-hashes.generated.js';
 import { koGeneratedSourceHashes } from './ko.source-hashes.generated.js';
 
 /**
+ * What Setup's Job Runs list calls the job this plugin schedules (#45905):
+ * HAND-AUTHORED, under `jobName_` and the job's stored name
+ * (`MAILBOX_SYNC_JOB`), which the console's `job-ref` cell looks up.
+ */
+const jobNames = {
+  en: { 'jobName_mailbox:imap-sync': 'Fetch mail from the mailboxes' },
+  'zh-CN': { 'jobName_mailbox:imap-sync': '从邮箱收取邮件' },
+  'ja-JP': { 'jobName_mailbox:imap-sync': 'メールボックスからメールを受信' },
+  'es-ES': { 'jobName_mailbox:imap-sync': 'Recibir el correo de los buzones' },
+  'zh-Hant': { 'jobName_mailbox:imap-sync': '從郵件信箱收取郵件' },
+  ar: { 'jobName_mailbox:imap-sync': 'جلب الرسائل من صناديق البريد' },
+  fr: { 'jobName_mailbox:imap-sync': 'Relever le courrier des boîtes aux lettres' },
+  'pt-BR': { 'jobName_mailbox:imap-sync': 'Buscar e-mails das caixas de correio' },
+  ru: { 'jobName_mailbox:imap-sync': 'Получение писем из почтовых ящиков' },
+  de: { 'jobName_mailbox:imap-sync': 'E-Mails aus den Postfächern abrufen' },
+  ko: { 'jobName_mailbox:imap-sync': '메일함에서 메일 가져오기' },
+} satisfies Record<string, NonNullable<TranslationData['messages']>>;
+
+/**
  * ## The provenance companions are READ here, not merely recorded
  *
  * `os i18n extract --source-hashes` writes `<locale>.source-hashes.generated.ts`
@@ -62,18 +81,18 @@ import { koGeneratedSourceHashes } from './ko.source-hashes.generated.js';
  * superseded draft is the bug; `check:i18n-stale-fill`'s UNSERVED PROVENANCE
  * verdict fails the build if a committed companion stops being consulted here.
  */
-const enSource: TranslationData = { objects: enObjects };
+const enSource: TranslationData = { objects: enObjects, messages: jobNames.en };
 
 export const MailboxTranslations: TranslationBundle = {
   en: enSource,
-  'zh-CN': withSourceFallback({ objects: zhCNObjects }, enSource, undefined, zhCNGeneratedSourceHashes),
-  'ja-JP': withSourceFallback({ objects: jaJPObjects }, enSource, undefined, jaJPGeneratedSourceHashes),
-  'es-ES': withSourceFallback({ objects: esESObjects }, enSource, undefined, esESGeneratedSourceHashes),
-  'zh-Hant': withSourceFallback({ objects: zhHantObjects }, enSource, undefined, zhHantGeneratedSourceHashes),
-  'ar': withSourceFallback({ objects: arObjects }, enSource, undefined, arGeneratedSourceHashes),
-  'fr': withSourceFallback({ objects: frObjects }, enSource, undefined, frGeneratedSourceHashes),
-  'pt-BR': withSourceFallback({ objects: ptBRObjects }, enSource, undefined, ptBRGeneratedSourceHashes),
-  'ru': withSourceFallback({ objects: ruObjects }, enSource, undefined, ruGeneratedSourceHashes),
-  'de': withSourceFallback({ objects: deObjects }, enSource, undefined, deGeneratedSourceHashes),
-  'ko': withSourceFallback({ objects: koObjects }, enSource, undefined, koGeneratedSourceHashes),
+  'zh-CN': withSourceFallback({ objects: zhCNObjects, messages: jobNames['zh-CN'] }, enSource, undefined, zhCNGeneratedSourceHashes),
+  'ja-JP': withSourceFallback({ objects: jaJPObjects, messages: jobNames['ja-JP'] }, enSource, undefined, jaJPGeneratedSourceHashes),
+  'es-ES': withSourceFallback({ objects: esESObjects, messages: jobNames['es-ES'] }, enSource, undefined, esESGeneratedSourceHashes),
+  'zh-Hant': withSourceFallback({ objects: zhHantObjects, messages: jobNames['zh-Hant'] }, enSource, undefined, zhHantGeneratedSourceHashes),
+  'ar': withSourceFallback({ objects: arObjects, messages: jobNames.ar }, enSource, undefined, arGeneratedSourceHashes),
+  'fr': withSourceFallback({ objects: frObjects, messages: jobNames.fr }, enSource, undefined, frGeneratedSourceHashes),
+  'pt-BR': withSourceFallback({ objects: ptBRObjects, messages: jobNames['pt-BR'] }, enSource, undefined, ptBRGeneratedSourceHashes),
+  'ru': withSourceFallback({ objects: ruObjects, messages: jobNames.ru }, enSource, undefined, ruGeneratedSourceHashes),
+  'de': withSourceFallback({ objects: deObjects, messages: jobNames.de }, enSource, undefined, deGeneratedSourceHashes),
+  'ko': withSourceFallback({ objects: koObjects, messages: jobNames.ko }, enSource, undefined, koGeneratedSourceHashes),
 };

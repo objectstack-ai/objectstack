@@ -114,6 +114,10 @@
  * The served `viewer.can_send_back` hides Send back on such a step, so a
  * caller meets this only through a door the page does not gate.
  *
+ * [#45905] `jobName_approvals-sla-escalation` is what Setup's Job Runs list
+ * calls the job this plugin schedules: `jobName_` and the job's stored name
+ * (`ESCALATION_JOB_NAME`), looked up by the console's `job-ref` cell. No holes.
+ *
  * `approvalActionNoNextStep` is the refusal of an approve, a reject, a
  * send-back past the revision limit or a resubmit whose step has no branch for
  * it, as the person who asked reads it (the thrown error's `userMessage`,
@@ -181,6 +185,7 @@ type Messages = NonNullable<TranslationData['messages']>;
 
 /** The authored ids, as `en` spells them — every other locale carries exactly these. */
 const enSentences = {
+  'jobName_approvals-sla-escalation': 'Handle overdue approvals',
   approvalRequestedTitle: 'Approval requested',
   approvalRequestedBody: 'A decision on {{object}} {{record}} is waiting on you.',
   approvalReminderTitle: 'Approval reminder',
@@ -385,6 +390,7 @@ export type ApprovalMessageId = keyof typeof enMessages;
 type ShippedMessages = Readonly<Record<ApprovalMessageId, string>>;
 
 export const zhCNMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': '处理逾期审批',
   approvalRequestedTitle: '新的审批请求',
   approvalRequestedBody: '{{object}} {{record}} 正在等待您的审批决定。',
   approvalReminderTitle: '审批提醒',
@@ -526,6 +532,7 @@ export const zhCNMessages: ApprovalMessages = {
 };
 
 export const jaJPMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': '期限を過ぎた承認の処理',
   approvalRequestedTitle: '承認依頼',
   approvalRequestedBody: '{{object}} {{record}} について、あなたの承認判断が必要です。',
   approvalReminderTitle: '承認のリマインダー',
@@ -667,6 +674,7 @@ export const jaJPMessages: ApprovalMessages = {
 };
 
 export const esESMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': 'Gestionar las aprobaciones vencidas',
   approvalRequestedTitle: 'Aprobación solicitada',
   approvalRequestedBody: 'Una decisión sobre {{object}} {{record}} está pendiente de usted.',
   approvalReminderTitle: 'Recordatorio de aprobación',
@@ -808,6 +816,7 @@ export const esESMessages: ApprovalMessages = {
 };
 
 export const zhHantMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': '處理逾期核准',
   approvalRequestedTitle: '已要求核准',
   approvalRequestedBody: '{{object}} {{record}} 正在等待你的核准決定。',
   approvalReminderTitle: '核准提醒',
@@ -949,6 +958,7 @@ export const zhHantMessages: ApprovalMessages = {
 };
 
 export const arMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': 'معالجة الموافقات المتأخرة',
   approvalRequestedTitle: 'مطلوب موافقتك',
   approvalRequestedBody: 'قرار بشأن {{object}} {{record}} بانتظارك.',
   approvalReminderTitle: 'تذكير بالموافقة',
@@ -1090,6 +1100,7 @@ export const arMessages: ApprovalMessages = {
 };
 
 export const frMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': 'Traiter les approbations en retard',
   approvalRequestedTitle: 'Approbation demandée',
   approvalRequestedBody: 'Une décision sur {{object}} {{record}} vous attend.',
   approvalReminderTitle: 'Rappel d’approbation',
@@ -1231,6 +1242,7 @@ export const frMessages: ApprovalMessages = {
 };
 
 export const ptBRMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': 'Tratar aprovações atrasadas',
   approvalRequestedTitle: 'Aprovação solicitada',
   approvalRequestedBody: 'Uma decisão sobre {{object}} {{record}} está aguardando você.',
   approvalReminderTitle: 'Lembrete de aprovação',
@@ -1372,6 +1384,7 @@ export const ptBRMessages: ApprovalMessages = {
 };
 
 export const ruMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': 'Обработка просроченных согласований',
   approvalRequestedTitle: 'Требуется согласование',
   approvalRequestedBody: 'Решение по {{object}} {{record}} ждёт вас.',
   approvalReminderTitle: 'Напоминание о согласовании',
@@ -1513,6 +1526,7 @@ export const ruMessages: ApprovalMessages = {
 };
 
 export const deMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': 'Überfällige Genehmigungen bearbeiten',
   approvalRequestedTitle: 'Genehmigung angefordert',
   approvalRequestedBody: 'Eine Entscheidung zu {{object}} {{record}} wartet auf Sie.',
   approvalReminderTitle: 'Genehmigungserinnerung',
@@ -1654,6 +1668,7 @@ export const deMessages: ApprovalMessages = {
 };
 
 export const koMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': '기한이 지난 승인 처리',
   approvalRequestedTitle: '승인 요청',
   approvalRequestedBody: '{{object}} {{record}}에 대한 결정이 회원님을 기다리고 있습니다.',
   approvalReminderTitle: '승인 알림',

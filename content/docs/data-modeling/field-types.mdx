@@ -1336,6 +1336,21 @@ namespace, or a list that cannot be read, draws the stored key.
 `sys_setting.key` and `sys_platform_setting.key` declare both. The face only reads. The field stays
 a text field, and nothing else is stored.
 
+### Naming a platform job (`job-ref`)
+
+A `text` field that stores the name a background job is scheduled under can declare
+`widget: 'job-ref'`. A list cell and the record page then draw a platform job by its name in the
+reader's language: "Update access after a date has passed" where the row stores
+`sharing_passed_dates_recompute`. The tooltip is the same name.
+
+The package that schedules the job gives the name, as the message `jobName_` followed by the stored
+name in its translations (`messages`). A job without that message, such as an app's own job or a
+scheduled flow, is drawn as stored. Nothing is read for the face: it looks in the translations the
+console has already loaded.
+
+`sys_job_run.job_name` and `sys_job.name` declare it. The face only reads. The field stays a text
+field, and a filter or a search still takes the stored name.
+
 ### A widget's face on the record heading
 
 A `text` field that declares `widget: 'recipient-picker'` or `widget: 'object-ref'` is drawn
