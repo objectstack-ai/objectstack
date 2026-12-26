@@ -84,8 +84,9 @@ that window into the dataset query's time dimension for the executor to shift.
 A half-open `{ "$gte": … }`, an exclusive `$lt`, or no date condition at all
 leaves nothing to shift, and the widget surfaces the executor's error instead of
 rendering a comparison that silently isn't one. An `object-metric` tile and an
-`object-chart` (the inline path, no dataset) draw their number without a
-comparison instead.
+`object-chart` (the inline path, no dataset) read an exclusive `$lt` as an end
+too; with no window closed on both ends they draw their number without a
+comparison.
 
 ### Trend label i18n
 

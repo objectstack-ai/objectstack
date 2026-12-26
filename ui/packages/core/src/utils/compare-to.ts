@@ -24,7 +24,7 @@ import { resolveDateMacros, resolvePeriodKeyTokens } from './date-macros.js';
  * the ADR-0021 dataset path and on this legacy inline object-provider path.
  *
  * - `kind: 'previousPeriod'` — the window just before the current one, by
- *   `previousWindow` (`@objectstack/spec/shared`), the one statement of the rule
+ *   `previousWindow` (`@objectstack/spec/browser-safe`), the one statement of the rule
  *   the executor reads too: a window of whole calendar months (a month, a
  *   quarter, a year) steps back by that many months, any other window by its
  *   number of days. On the inline path the window is the one the filter's date
