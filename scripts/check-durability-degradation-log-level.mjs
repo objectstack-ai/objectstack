@@ -750,7 +750,8 @@ const FAILURE_PROPAGATION_SITES = new Map([
 // two are literally the same bytes. The consumer rendered a bare id as "this
 // record has no attachment" (ADR-0110 D3). The rule's name says "invention",
 // but what it protects is DISTINGUISHABILITY — not whether the returned value
-// is spelled like a zero.
+// is spelled like a zero. So the fix asks the error's type or reports the
+// failure once; it never invents a different empty.
 //
 // This is a SEPARATE criterion, not another row in the empty-value table, and
 // the distinction is load-bearing: `inventedEmptyValue` judges an expression on
@@ -4419,6 +4420,9 @@ function baselineEntryKey(e) {
  * purpose. Two rules, two verdicts, two ledgers: a shared file would make
  * "which rule licensed this?" unanswerable without reading the script, and a
  * seam fixed for one reason would go stale against the other.
+ *
+ * Unlike the log-level ledger, its steady state is NOT empty: a reviewed-
+ * legitimate seam stays. Read the entries and their reasons, never the count.
  */
 function loadReadInventionBaseline() {
     if (!existsSync(READ_INVENTION_BASELINE_PATH)) return { entries: [] };
