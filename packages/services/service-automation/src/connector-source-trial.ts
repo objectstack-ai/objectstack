@@ -302,14 +302,26 @@ function saysMore(result: Rec, records: number): boolean {
 
 const isLink = (value: unknown): value is string => typeof value === 'string' && (/^https?:\/\//i.test(value) || value.startsWith('/'));
 
-/** The query parameters a link is signed by: they change on every request, and the rest of the link does not. */
-const SIGNED_BY = /^(x-(amz|goog)-.+|sig|signature|(\w+_)?token|expires?|policy|key-pair-id|hash|hmac|st|se)$/i;
+/**
+ * The query parameters a link is signed by on their own: they change on every
+ * request, and the rest of the link does not. `token` also names stable download
+ * and invitation links, and a signature in the path is not a query parameter.
+ */
+const SIGNS = /^(?:x-(?:amz|goog|oss)-.+|q-(?:sign-algorithm|ak|sign-time|key-time|header-list|url-param-list|signature)|sig|\w*signature|(?:\w+_)?token|\w*(?:access|auth|refresh|session|download|upload)token|__token__|\w*expires?|hmac|hdnts|key-pair-id)$/i;
+/**
+ * Parameters that name a file or a time more often than they sign one. They
+ * are stripped only beside a signature: `?hash=…` alone tells one file from
+ * another, and `?policy=…` alone names a policy.
+ */
+const SIGNS_BESIDE = /^(?:hash|policy|st|se|e)$/i;
 /** A link without what signs it; any other value as it is. */
 function unsigned(value: unknown): unknown {
     if (!isLink(value) || !value.includes('?')) return value;
     const at = value.indexOf('?');
     const query = value.slice(at + 1).split('&');
-    const kept = query.filter((part) => !SIGNED_BY.test(part.split('=')[0]));
+    const name = (part: string): string => part.split('=')[0];
+    const signed = query.some((part) => SIGNS.test(name(part)));
+    const kept = query.filter((part) => !SIGNS.test(name(part)) && !(signed && SIGNS_BESIDE.test(name(part))));
     return kept.length === query.length ? value : `${value.slice(0, at)}?${kept.join('&')}`;
 }
 const isSigned = (value: unknown): boolean => unsigned(value) !== value;

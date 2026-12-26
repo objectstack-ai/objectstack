@@ -816,7 +816,13 @@ follow. Send the test again with the `paging` the source's own documentation nam
 
 **Records with no id** are told apart by their other fields, and a field that changes
 with every request can make the answer wrong either way: after the first sync, compare
-the number of records with the source's.
+the number of records with the source's. A link is compared without what signs it
+(`sig`, `signature`, `token`, `expires`, `X-Amz-…`, `X-Goog-…`, `X-Oss-…`,
+`q-signature`, `hdnts` and the like); `hash`, `policy`, `st`, `se` and `e` name a file or
+a time more often than they sign one and are removed only beside a signature. A `token`
+is always taken for a signature, and a signature in the path, a signed link encoded
+inside another parameter or a text, and a relative link with no leading `/` are not
+recognised.
 
 **A source that counts its pages from 0** is named `zero_based`: a pull asks for page 1
 first, so it would leave out the first page. The test finds this in the answer, or by

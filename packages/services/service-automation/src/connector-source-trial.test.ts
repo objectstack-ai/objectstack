@@ -491,6 +491,13 @@ describe('whether every page can be read', () => {
             ['a signed link, before a name with spaces', (n, call) => ({ link: `https://x.test/f/${n}?sig=${call}`, file_name: `my file ${n}.pdf` })],
             ['a signed link too long to be a key', (n, call) => ({ link: `https://x.test/f/${n}?X-Amz-Signature=${String(call).repeat(300)}&X-Amz-Date=${call}`, file_name: `my file ${n}.pdf` })],
             ['a signed link inside a list', (n, call) => ({ title: `T${n}`, files: [{ url: `/f/${n}?token=${call}` }] })],
+            ['an Alibaba OSS V4 signed link', (n, call) => ({ link: `https://x.test/f/${n}?x-oss-signature=${call}&x-oss-expires=17`, file_name: `my file ${n}.pdf` })],
+            ['a Tencent COS signed link', (n, call) => ({ link: `https://x.test/f/${n}?q-signature=s${call}&q-sign-time=${call}`, file_name: `my file ${n}.pdf` })],
+            ['a Qiniu expiry beside its token', (n, call) => ({ link: `https://x.test/f/${n}?e=${call}&token=k` })],
+            ['an Akamai token', (n, call) => ({ link: `https://x.test/f/${n}?hdnts=exp=17~hmac=${call}`, file_name: `my file ${n}.pdf` })],
+            ['an Akamai __token__', (n, call) => ({ link: `https://x.test/f/${n}?__token__=${call}`, file_name: `my file ${n}.pdf` })],
+            ['a camel-case access token', (n, call) => ({ link: `https://x.test/f/${n}?accessToken=${call}`, file_name: `my file ${n}.pdf` })],
+            ['a camel-case auth token', (n, call) => ({ link: `https://x.test/f/${n}?authToken=${call}`, file_name: `my file ${n}.pdf` })],
             ['another text', (n, call) => ({ ticket: `t${call}-${n}`, file_name: `f${n}.pdf`, size: n % 3 })],
             ['another text, before a name with spaces', (n, call) => ({ ticket: `t${call}-${n}`, file_name: `my file ${n}.pdf` })],
             ['a number', (n, call) => ({ views: call * 100 + n, title: `T ${n}` })],
@@ -510,6 +517,9 @@ describe('whether every page can be read', () => {
             ['a label, beside an id', (n) => ({ id: `c${n}`, line: on(n, 5, DAYS) }), 5],
             ['nothing, and the link is told by its token only', (n, call) => ({ link: `https://x.test/f?token=${call}-${n}`, file_name: `my file ${n}.pdf` }), 5],
             ['nothing, and the link is signed', (n, call) => ({ link: `https://x.test/f/${n}?sig=${call}`, file_name: `my file ${n}.pdf` }), 5],
+            ['a hash in a link, beside a status that repeats', (n) => ({ link: `https://files.test/download?hash=${n}`, status: 'open' }), 2],
+            ['a policy in a link, beside a status that repeats', (n) => ({ link: `https://files.test/download?policy=p${n}`, status: 'open' }), 2],
+            ['st and se in a link, beside a status that repeats', (n) => ({ link: `https://files.test/download?st=2020&se=2021&id=${n}`, status: 'open' }), 2],
         ])('a source that pages is proven beside what repeats on every page: %s', async (_what, make, size) => {
             expect((await states(make, { pages: true, size })).slice(0, 2)).toEqual(['proven', 'proven']);
         });
@@ -532,6 +542,14 @@ describe('whether every page can be read', () => {
             expect(await keys((n) => `X-Amz-Date=2&X-Amz-Signature=a${n}`)).toEqual(['file_name', 'link']);
             expect(await keys((n) => `access_token=a${n}`)).toEqual(['file_name', 'link']);
             expect(await keys((n) => `id=${n}`)).toEqual(['link', 'file_name']);
+            expect(await keys((n) => `hash=a${n}`)).toEqual(['link', 'file_name']);
+            expect(await keys((n) => `policy=a${n}`)).toEqual(['link', 'file_name']);
+            expect(await keys((n) => `hash=a${n}&expires=17`)).toEqual(['file_name', 'link']);
+            expect(await keys((n) => `st=2020&se=2021&id=${n}`)).toEqual(['link', 'file_name']);
+            expect(await keys((n) => `x-oss-signature=a${n}`)).toEqual(['file_name', 'link']);
+            expect(await keys((n) => `q-signature=a${n}`)).toEqual(['file_name', 'link']);
+            expect(await keys((n) => `accessToken=a${n}`)).toEqual(['file_name', 'link']);
+            expect(await keys((n) => `authToken=a${n}`)).toEqual(['file_name', 'link']);
         });
     });
 
