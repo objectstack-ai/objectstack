@@ -92,11 +92,15 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
         await before();
         await t.deals(4);
         await t.rule();
-        await t.rule({ id: 'srule_position', name: 'for_one', recipient_type: 'user', recipient_id: `${UNIT}_u0` });
+        await t.rule({ id: 'srule_person', name: 'for_one', recipient_type: 'user', recipient_id: `${UNIT}_u0` });
         const later = await boot({ unitRows: true });
         await t.evaluate(later);
-        await later.rules.evaluateRule('srule_position', SYSTEM);
-        expect(await kinds('srule_position')).toEqual({ user: 4 });
+        await later.rules.evaluateRule('srule_person', SYSTEM);
+        expect(await kinds('srule_person')).toEqual({ user: 4 });
+        await t.create('sys_record_share', {
+          id: 'shr_by_hand', grant_key: 'by_hand', object_name: DEAL, record_id: 'd00000', recipient_type: 'user', recipient_id: 'u_one',
+          access_level: 'read', source: 'manual', source_id: 'by_hand', organization_id: ORG,
+        });
         const { knex } = later.driver as unknown as { knex: { on(event: 'query', heard: (query: { sql: string; bindings: unknown[] }) => void): void; raw(sql: string, bindings: unknown[]): Promise<unknown> } };
         const asked: Array<{ sql: string; bindings: unknown[] }> = [];
         knex.on('query', ({ sql, bindings }) => { if (/from [`"]sys_record_share[`"]/.test(sql) && !/^explain/i.test(sql)) asked.push({ sql, bindings }); });
@@ -244,6 +248,8 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
         await upkeepOn(next).beforeBootPasses();
         await startDeclared(next);
         expect(await kinds(DECLARED)).toEqual({ business_unit: 3 });
+        await upkeepOn(next).beforeBootPasses();
+        expect((await new RulePassProgress(next.ql as never).rows()).get(DECLARED)!.owed).toBe(false);
       });
     });
 
