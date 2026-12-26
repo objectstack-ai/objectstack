@@ -20,6 +20,7 @@ import { inFlightTurnOf, markStoppedTurns, requestTurnStop, turnStopUrl, type In
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
 import { userTurnHasExtras, userTurnParts, userTurnPartsOf, type ChatFilePart, type ChatTurnExtras } from './chat/userTurn';
 import { withoutNarration } from './chat/roundNarration';
+import { useKeptThread } from './keptThread';
 import {
   holdsTurnEnd,
   markWindowStart,
@@ -990,6 +991,8 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // objectstack#44342 — the turns known here to have more than one answer. Kept
   // for the chat's life: a Retry takes the answers off the screen.
   const carriedOnTurnsRef = useRef(new Set<string>());
+  // What outlives the thread when a rerun or a redraw replaces it (see `keptThread.ts`).
+  const kept = useKeptThread<SdkChatMessage>();
 
   // Build a transport for API mode that posts to the configured endpoint and
   // forwards conversation/system/model metadata in the request body.
@@ -1082,31 +1085,29 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     // caused it is named.
     messages: isApiMode && aiInitialMessages.length > 0 ? aiInitialMessages : undefined,
     onFinish: isApiMode ? stoppedTurn.onFinish : undefined,
-    onData: isApiMode ? onStreamedData : undefined,
+    onData: isApiMode
+      ? (part) => {
+          onStreamedData(part);
+          kept.noteStreamedPart(part, stoppedTurn.sentTurnRef.current.turnId);
+        }
+      : undefined,
     onError: isApiMode
       ? (err: Error) => {
           // The POST was rejected before any reply streamed (see sendAwareFetch).
           // The AI SDK keeps the optimistic user message; drop it so a never-sent
           // turn isn't left looking "sent". The composer restores the text and
           // surfaces the error; reconcile-on-error leaves it unsuppressed.
-          // A Retry of a carried-on turn asks a question the server holds: it stays.
+          // A refused Retry or Regenerate puts back the thread it was pressed on.
           if ((err as { notSent?: boolean }).notSent) {
             const chat = chatRef.current;
-            const cur = chat?.messages as Array<{ role?: string }> | undefined;
-            if (
-              chat?.setMessages &&
-              cur &&
-              !stoppedTurn.sentTurnRef.current.carriedOn &&
-              cur.length > 0 &&
-              cur[cur.length - 1]?.role === 'user'
-            ) {
-              // The SDK's own `setMessages`, reached through `chatRef` — NOT
-              // the narrowed wrapper the hook returns (objectui#8342). The
-              // value is the SDK's own live `messages` minus its last element,
-              // so it is already `UIMessage[]`; re-checking it here would only
-              // pay for a guarantee the source already carries.
-              chat.setMessages(cur.slice(0, -1));
-            }
+            const cur = (chat?.messages ?? []) as SdkChatMessage[];
+            const thread = kept.afterRefusal(cur, stoppedTurn.sentTurnRef.current.carriedOn === true);
+            // The SDK's own `setMessages`, reached through `chatRef` — NOT
+            // the narrowed wrapper the hook returns (objectui#8342). The
+            // value is the SDK's own `messages`, now or before the rerun,
+            // so it is already `UIMessage[]`; re-checking it here would only
+            // pay for a guarantee the source already carries.
+            if (thread) chat?.setMessages?.(thread);
             // A rejected send (esp. a 429 quota block) means the usage picture
             // changed — refresh the indicator so it reflects the wall the user
             // just hit (ADR-0057 #8).
@@ -1201,13 +1202,17 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // that started its turn.
   // A turn the person stopped is marked on its last message (`stopTurn.ts`).
   // The message the assistant's view starts at is marked too.
+  // The drafts a turn saved are listed under its answer, also once the stored
+  // thread has replaced the streamed one.
   const apiMessages: ObjectChatMessage[] = markWindowStart(
     markStoppedTurns(
-      assignTurnIds(
-        uiMessagesToChatMessages(aiMessages, {
-          isStreaming: isLoading,
-        }),
-        restoredTurnIds,
+      kept.draw(
+        assignTurnIds(
+          uiMessagesToChatMessages(aiMessages, {
+            isStreaming: isLoading,
+          }),
+          restoredTurnIds,
+        ),
       ),
       stoppedTurnIds,
     ),
@@ -1221,6 +1226,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   useEffect(() => noteTurnEnds(apiMessages));
   useEffect(() => noteTurnEnds(conversationRead?.messages), [conversationRead, noteTurnEnds]);
 
+  const { noteSend, noteRerun, noteReplaced } = kept;
   const sendMessage = useCallback(
     (content: string, _files?: File[], fileParts?: readonly ChatFilePart[], extras?: ChatTurnExtras) => {
       const trimmed = content.trim();
@@ -1232,11 +1238,12 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
         ...apiMessages,
         { id: generateUniqueId('msg'), role: 'user', content: trimmed },
       ];
+      noteSend();
       aiSendMessage({ parts });
       setApiInput('');
       onSend?.(trimmed, nextMessages);
     },
-    [aiSendMessage, onSend, apiMessages],
+    [aiSendMessage, noteSend, onSend, apiMessages],
   );
 
   // A resume adds no user message: the SDK sends the conversation as it
@@ -1253,9 +1260,10 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   const resumeAvailable = resumeAddressesLastAnswer(aiMessages) && !resumeOvertaken;
   const resumeTurn = useCallback(
     (turnId: string) => {
+      noteSend();
       void aiSendMessage(undefined, resumeTurnRequest(turnId));
     },
-    [aiSendMessage],
+    [aiSendMessage, noteSend],
   );
 
   // Retry and Regenerate. The server knows the turn, and answers from its store
@@ -1267,8 +1275,9 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     const messageId = aiMessages[asked]?.id;
     const turnId = messageId && questionTurnId(messageId, restoredTurnIds);
     if (turnId && aiMessages.length > asked + 2) carriedOnTurnsRef.current.add(turnId);
+    noteRerun(aiMessages, turnId || null);
     void regenerate(turnId && carriedOnTurnsRef.current.has(turnId) ? { messageId } : undefined);
-  }, [isLoading, aiMessages, restoredTurnIds, regenerate]);
+  }, [isLoading, aiMessages, restoredTurnIds, regenerate, noteRerun]);
 
   // objectui#8342 — the honest half of the deliberately-loose surface. The
   // published member takes `unknown[]`; the SDK's own `setMessages` takes only
@@ -1284,9 +1293,10 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
         turnId === undefined ? [] : [[id, turnId] as const],
       );
       if (turnIds.length > 0) setRestoredTurnIds((held) => new Map([...held, ...turnIds]));
+      noteReplaced();
       aiSetMessages(taken.messages);
     },
-    [aiSetMessages],
+    [aiSetMessages, noteReplaced],
   );
 
   const clear = useCallback(() => {
