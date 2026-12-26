@@ -1775,7 +1775,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // a trailing "+ add field" column header. `null` for every runtime table, so
   // existing tables render unchanged.
   const fieldAuthoring = useGridFieldAuthoring();
-  const addColumnEnabled = !!fieldAuthoring?.onAddColumn;
+  const addColumnEnabled = !!(fieldAuthoring?.onAddColumn || fieldAuthoring?.onAddColumnFrom);
   const editColumnEnabled = !!fieldAuthoring?.onEditColumn;
   // A host that takes the header click (Studio selects the field) asks for a
   // visible caret onto the column menu, so sort and hide stay one click away.
@@ -5111,6 +5111,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                       col.align === 'center' && 'text-center',
                       isFit && 'whitespace-nowrap',
                       'group bg-background',
+                      fieldAuthoring?.columnMarks?.[col.accessorKey] && fieldAuthoring.markedColumnClassName,
                       // `relative` anchors the resize handle; a sticky cell is
                       // already its own positioning context, so only add it when
                       // the column isn't right-pinned (else it clobbers sticky).
@@ -5243,10 +5244,14 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 <TableHead className="w-10 bg-background px-1 text-center">
                   <button
                     type="button"
-                    onClick={fieldAuthoring!.onAddColumn}
+                    onClick={(event) => {
+                      if (fieldAuthoring!.onAddColumnFrom) fieldAuthoring!.onAddColumnFrom(event.currentTarget);
+                      else fieldAuthoring!.onAddColumn!();
+                    }}
                     title={fieldAuthoring!.addColumnLabel ?? 'Add field'}
                     aria-label={fieldAuthoring!.addColumnLabel ?? 'Add field'}
                     data-testid="grid-add-column"
+                    data-grid-add-column=""
                     className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   >
                     <Plus className="h-4 w-4" />
@@ -5673,6 +5678,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                             key={colIndex} 
                             className={cn(
                               col.cellClassName,
+                              fieldAuthoring?.columnMarks?.[col.accessorKey] && fieldAuthoring.markedColumnClassName,
                               // Figures line up digit under digit (objectstack#35548).
                               col.align === 'right' && 'text-right tabular-nums',
                               col.align === 'center' && 'text-center',

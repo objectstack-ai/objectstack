@@ -1167,6 +1167,17 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
       defaultValue: 'true',
       help: 'When a request of this step is rejected, recalled or abandoned, put the record back to its values before the save that started the approval. Only an approval started by an update of the record has values to put back.',
     }),
+    // [#45520] `defaultValue` mirrors the spec's `.default('platform')`.
+    cfg('outcomeNotice', 'Who tells the submitter the outcome', 'select', {
+      options: [
+        { value: 'platform', label: 'The platform (default)' },
+        { value: 'flow', label: 'This flow' },
+        { value: 'flow_on_approve', label: 'This flow if approved, the platform if rejected' },
+        { value: 'flow_on_reject', label: 'This flow if rejected, the platform if approved' },
+      ],
+      defaultValue: 'platform',
+      help: 'Choose this flow when it sends the submitter its own notice, so that they are not told twice. The platform does not check that the flow really sends something.',
+    }),
     cfg('approvalStatusField', 'Status field', 'reference', {
       ref: { kind: 'object-field', objectSource: '$trigger' },
       placeholder: 'approval_status',

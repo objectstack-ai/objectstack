@@ -135,7 +135,7 @@ import { reportPrimaryRecordArmAtBoot } from './primary-record-read-arm.js';
 import { reportPrivateObjectsWithoutReadableOwner } from './private-object-owner-report.js';
 import { reconcileAdjustedDefaultVisibilityAtBoot, type AdjustedVisibilityRegistry } from './adjusted-default-visibility-reconcile.js';
 import { OwnedObjectBypassError } from './bypass-objects.js';
-import { reportUnitRowStorageAtBoot } from './unit-row-storage.js';
+import { reportUnitRowStorageAtBoot, storesUnitRows } from './unit-row-storage.js';
 import { CallerUnits } from './caller-units.js';
 import { OWN_SHARE_READ_OBJECT, ownShareRead } from './own-share-read.js';
 import { UNIT_GRANTS_SERVICE, UnitGrantReader, type UnitGrantsService } from './unit-grant-reader.js';
@@ -679,7 +679,11 @@ export class SharingServicePlugin implements Plugin {
 
     const makeHandler = (event: string) => async (hookCtx: any) => {
       const deleted = event === 'afterDelete';
-      await rebindOrWarn();
+      // [ADR-0170 D5] ⛔ Then nothing here may wait for the chain: a pass on it may be waiting for what this
+      // write's transaction holds, the rule's row, or on SQLite the connection. All of it runs after the commit.
+      const afterCommitAlone = this.ruleService?.passFollowsCommit?.() === true;
+      if (!afterCommitAlone) await rebindOrWarn();
+      else if (!this.ruleGrantsBootReconciled) await repeatAfterCommit(engine, hookCtx, 'rule-rebind', [], rebindOrWarn);
       // [#4433] Skip only while the boot backfill still owes this table a
       // pass. Declared-rule seeding and package bootstrap run before
       // `kernel:bootstrapped`, and that pass reconciles every rule, so
@@ -695,7 +699,7 @@ export class SharingServicePlugin implements Plugin {
         ? hookCtx.previous as Record<string, unknown>
         : null;
       const current = deleted ? null : { ...(previous ?? {}), ...(data && typeof data === 'object' ? data : {}) };
-      if (event !== 'afterInsert') {
+      if (event !== 'afterInsert' || afterCommitAlone) {
         await repeatAfterCommit(engine, hookCtx, `rule-rebind:${ruleId}`, [], async () => {
           await rebindOrWarn();
           try {
@@ -712,6 +716,7 @@ export class SharingServicePlugin implements Plugin {
           }
         });
       }
+      if (afterCommitAlone) return;
       try {
         await scheduleReconcile(ruleId, deleted, previous, current);
       } catch (err: any) {
@@ -1667,7 +1672,9 @@ export class SharingServicePlugin implements Plugin {
     // [ADR-0170 P3] How a grant to a business unit is stored here, and why, in
     // one line. Before the rule passes below, whose rows it is about.
     ctx.hook('kernel:bootstrapped', () => {
-      if (this.service) reportUnitRowStorageAtBoot(this.engine as any, ctx.logger as any);
+      if (!this.service) return;
+      // Before the first rule pass below, which stores its rows by this answer.
+      if (storesUnitRows(reportUnitRowStorageAtBoot(this.engine as any, ctx.logger as any))) this.ruleService?.storeUnitRows();
     });
 
     // [#2926 ③] Materialize sharing grants for rows already present at boot.

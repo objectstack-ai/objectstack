@@ -51,6 +51,7 @@ import {
 } from '@objectstack/spec/data';
 import type { EngineAggregateOptions, EngineCountOptions } from '@objectstack/spec/data';
 import { malformedFilterArrayError } from './protocol-data-request-shapes.js';
+import { assertExpandProjectionsExist } from './protocol-expand-projections.js';
 import {
     RESERVED_LIST_QUERY_PARAMS,
     assertQueryParamArity,
@@ -390,6 +391,8 @@ export class ProtocolDataCrudFacet {
             // of the `internal: true` walk below, so nothing about a withheld
             // target is judged, named or read.
             options.expand = host.servedExpand(request.object, options.expand, 0);
+            // [#43835] …and what is left of the tree has its nested projections judged.
+            assertExpandProjectionsExist(host.engine, request.object, options.expand, slotParam('expand'));
             if (Object.keys(options.expand).length === 0) delete options.expand;
         }
 

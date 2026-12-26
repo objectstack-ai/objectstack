@@ -167,6 +167,7 @@ import { validateActionBodyCapabilities } from './validate-action-body-capabilit
 import { validateBodyUpdateOptions } from './validate-body-update-options.js';
 import { validateBodyDeleteOptions } from './validate-body-delete-options.js';
 import { validateAsyncHookResultWrites } from './validate-async-hook-result-writes.js';
+import { validateHookInsertResults } from './validate-hook-insert-results.js';
 import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
@@ -3876,6 +3877,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       'The rule parses the body with the TypeScript compiler, which loads at no runtime door; the runtime itself warns ' +
       'once per hook when a run of an async hook changed the result.',
     run: (stack, ctx) => validateAsyncHookResultWrites(stack, ctx),
+  },
+  // An `afterInsert` hook whose L2 body sets `ctx.result` to a value that is no
+  // record (`hook-insert-result-not-record`): the caller gets the stored record
+  // instead. Advisory: the insert succeeds. The CLI's alone for the reason above;
+  // the engine warns at run time.
+  {
+    name: 'validateHookInsertResults',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-hook-insert-results.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason:
+      'The rule parses the body with the TypeScript compiler, which loads at no runtime door; the engine itself warns ' +
+      'on every insert whose hooks left no record.',
+    run: (stack, ctx) => validateHookInsertResults(stack, ctx),
   },
   // #5178 — the residual half of #5029, which registering `ajv-formats` does
   // NOT close: under `strict: false` a MISSPELLED format name (`emial`) is

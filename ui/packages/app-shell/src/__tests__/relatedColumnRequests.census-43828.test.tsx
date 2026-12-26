@@ -202,6 +202,8 @@ const exportCsv = async (server: Mounted) => {
   fireEvent.click(await screen.findByRole('button', { name: /export/i }));
   fireEvent.click(await screen.findByRole('button', { name: /export as csv/i }));
   await asked(server, 'exportDownload');
+  // objectstack#45725 — after the download, one read for how many records match.
+  await waitFor(() => expect(server.calls.some((call) => call.door === 'find' && call.query?.$top === 0)).toBe(true));
 };
 
 const GROUPED = { grouping: { fields: [{ field: 'status', order: 'asc' }] } };
@@ -456,6 +458,9 @@ describe('a list without a related column sends the request it always sent', () 
   }
 });
 
+/** objectstack#45725 — the count read after a download names no column. */
+const COUNT_AFTER_EXPORT = { door: 'find' };
+
 const UNCHANGED: Record<string, unknown> = {
   'list view, as a table': {
     plain: [
@@ -497,10 +502,12 @@ const UNCHANGED: Record<string, unknown> = {
     plain: [
       { door: 'find', select: ['id', 'name', 'customer', 'amount', 'updated_at'], expand: ['customer'] },
       { door: 'exportDownload', fields: ['name', 'customer', 'amount'] },
+      COUNT_AFTER_EXPORT,
     ],
     joined: [
       { door: 'find', select: ['id', 'name', 'customer', 'joined.total', 'updated_at'], expand: ['customer'] },
       { door: 'exportDownload', fields: ['name', 'customer'] },
+      COUNT_AFTER_EXPORT,
     ],
   },
   "grid's own load": {
@@ -525,10 +532,12 @@ const UNCHANGED: Record<string, unknown> = {
     plain: [
       { door: 'find', select: ['id', 'name', 'customer', 'amount'], expand: ['customer'] },
       { door: 'exportDownload', fields: ['name', 'customer', 'amount'] },
+      COUNT_AFTER_EXPORT,
     ],
     joined: [
       { door: 'find', select: ['id', 'name', 'customer', 'joined.total'], expand: ['customer'] },
       { door: 'exportDownload', fields: ['name', 'customer'] },
+      COUNT_AFTER_EXPORT,
     ],
   },
   'related list': {
@@ -581,6 +590,7 @@ const ROSTER: Record<string, { writes: number; why: string }> = {
   'packages/app-shell/src/console/workbench/peopleDirectory.ts': { writes: 2, why: "a person's fixed fields, in the list and on the card" },
   'packages/app-shell/src/views/RecordDetailView.tsx': { writes: 3, why: 'reader' },
   'packages/app-shell/src/views/metadata-admin/previews/PagePreview.tsx': { writes: 1, why: 'reader' },
+  'packages/app-shell/src/views/objectViewNewField.tsx': { writes: 1, why: "the projection the list built, less the fields created and not saved yet" },
   'packages/app-shell/src/views/record-preview/RecordPreviewCard.tsx': { writes: 1, why: 'reader' },
   'packages/app-shell/src/views/recordPageReread.ts': { writes: 2, why: "the relations the record page's own read expands, handed on as they are" },
   'packages/core/src/adapters/ApiDataSource.ts': { writes: 2, why: 'an adapter: it sends what the surface asked' },

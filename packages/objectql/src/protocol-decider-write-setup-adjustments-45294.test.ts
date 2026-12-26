@@ -11,6 +11,9 @@
  * Test-path resolution: the protocol is `@objectstack/metadata-protocol`'s
  * `dist/` and the rule `@objectstack/lint`'s, so a change there is read here
  * after those packages are rebuilt.
+ *
+ * And the other way round: a change made in Setup answers the approval steps it
+ * breaks, with the write that makes it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceObject } from '@objectstack/spec/data';
@@ -131,19 +134,21 @@ async function boot(finance: Record<string, unknown> = READ) {
     await protocol.installPackage({ manifest: { id, name: namespace, version: '0.1.0', type: 'app', namespace, dependencies: { [BUYING]: '^1' } } });
   }
   /** Setup's write of one difference, pinned to the row it read (`null`: none). */
-  const setup = async (type: 'permission_extension' | 'position_extension', name: string, item: Record<string, unknown> | null) => {
+  const setup = async (
+    type: 'permission_extension' | 'position_extension', name: string, item: Record<string, unknown> | null, over: Record<string, unknown> = {},
+  ) => {
     let parentVersion: string | null = null;
     try {
       const read = await protocol.getMetaItem({ type, name, packageId: PAIR });
       parentVersion = read?.item && typeof read?.version === 'string' ? read.version : null;
     } catch { /* no row yet */ }
-    const write = { name, packageId: PAIR, item, parentVersion, actor: 'usr_admin' };
+    const write = { name, packageId: PAIR, item, parentVersion, actor: 'usr_admin', ...over };
     return type === 'position_extension' ? protocol.writePositionAdjustment(write) : protocol.writePermissionSetAdjustment(write);
   };
-  const changeSet = (name: string, cells: Record<string, unknown> | null) =>
-    setup('permission_extension', name, cells && { extend: name, package: BUYING, basedOn: '1.0.0', ...cells });
-  const changePosition = (difference: Record<string, unknown> | null) =>
-    setup('position_extension', 'buy_finance', difference && { extend: 'buy_finance', ...difference });
+  const changeSet = (name: string, cells: Record<string, unknown> | null, over?: Record<string, unknown>) =>
+    setup('permission_extension', name, cells && { extend: name, package: BUYING, basedOn: '1.0.0', ...cells }, over);
+  const changePosition = (difference: Record<string, unknown> | null, over?: Record<string, unknown>) =>
+    setup('position_extension', 'buy_finance', difference && { extend: 'buy_finance', ...difference }, over);
   /** Save an item of the customer's own package: who the warning names, and what the save read. */
   const save = async (type: 'flow' | 'permission', item: { name: string } & Record<string, unknown>) => {
     const before = reads;
@@ -272,5 +277,108 @@ describe('what the save costs, and what it survives', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect((await save('flow', approval())).warned).toEqual(['buy_finance']);
     expect(warn.mock.calls.flat().join(' ')).toContain('could not read what was changed in Setup');
+  });
+});
+
+describe('changing a right in Setup', () => {
+  const NO_EDIT = { objects: { buy_request: { allowEdit: false } } };
+  const MAY_EDIT = { objects: { buy_request: { allowEdit: true } } };
+  const rules = (answer: any) => (answer.advisories ?? []).map((a: any) => a.rule);
+
+  it('answers the approval step a permission set change breaks, as the flow\'s own save words it', async () => {
+    const { protocol, save, changeSet } = await boot(EDIT);
+    await save('flow', approval());
+    const answer = await changeSet('buy_finance_set', NO_EDIT, { userTextLocales: ['zh-CN'] });
+    const next = await protocol.saveMetaItem({
+      type: 'flow', name: 'our_request_approval', item: approval({ label: 'Request approval' }), packageId: OURS, userTextLocales: ['zh-CN'],
+    });
+    const [expected] = next.advisories.filter((a: any) => a.rule === RULE);
+    expect(expected.userMessage).toMatch(/[\u4e00-\u9fff]/);
+    // The flow is named: the caller never saw the list it is an entry of.
+    expect(answer).toEqual({ published: 'written', advisories: [{ ...expected, path: 'flows.our_request_approval.nodes[2]' }] });
+  });
+
+  it('answers the step a position change breaks, and the step restoring the position breaks', async () => {
+    const taken = await boot(EDIT);
+    await taken.save('flow', approval());
+    const removed = await taken.changePosition({ removeSets: ['buy_finance_set'] }, { userTextLocales: ['zh-CN'] });
+    expect(rules(removed)).toEqual([RULE]);
+    expect(removed.advisories[0].userMessage).toMatch(/[\u4e00-\u9fff]/);
+
+    const given = await boot();
+    await given.changePosition({ addSets: [{ name: 'buy_editor_set', package: BUYING }] });
+    await given.save('flow', approval());
+    const restored = await given.changePosition(null);
+    expect(restored.published).toBe('deleted');
+    expect(rules(restored)).toEqual([RULE]);
+  });
+
+  it('answers the step restoring a permission set breaks', async () => {
+    const { save, changeSet } = await boot();
+    await changeSet('buy_finance_set', MAY_EDIT);
+    await save('flow', approval());
+    const restored = await changeSet('buy_finance_set', null);
+    expect(restored.published).toBe('deleted');
+    expect(rules(restored)).toEqual([RULE]);
+  });
+
+  it('judges the flows of every package, the app\'s own included', async () => {
+    const { engine, save, changeSet } = await boot(EDIT);
+    await save('flow', approval());
+    engine.registry.registerItem('flow', approval({ name: 'buy_request_approval' }) as any, 'name' as any, BUYING);
+    const { advisories } = await changeSet('buy_finance_set', NO_EDIT);
+    expect(advisories.map((a: any) => a.path).sort()).toEqual([
+      'flows.buy_request_approval.nodes[2]', 'flows.our_request_approval.nodes[2]',
+    ]);
+  });
+
+  it('says nothing of a step the change repairs, leaves alone, or finds broken already', async () => {
+    const { save, changeSet, changePosition } = await boot();
+    await save('flow', approval());
+    expect(await changeSet('buy_editor_set', NO_EDIT)).toEqual({ published: 'written' });
+    expect(await changePosition({ removeSets: ['buy_finance_set'] })).toEqual({ published: 'written' });
+    expect(await changePosition(null)).toEqual({ published: 'deleted' });
+    expect(await changeSet('buy_finance_set', MAY_EDIT)).toEqual({ published: 'written' });
+  });
+
+  it('says nothing of a step everybody failed at before, when it is named for one position afterwards', async () => {
+    const CREATE = { allowRead: true, allowCreate: true };
+    const { save, changeSet } = await boot(CREATE);
+    await changeSet('buy_member', { objects: { buy_request: { allowCreate: true } } });
+    const started = approval({
+      type: 'autolaunched',
+      nodes: approval().nodes.map((node) => (node.id === 'start'
+        ? { ...node, config: { objectName: 'buy_request', triggerType: 'record-after-create' } } : node)),
+      edges: [{ id: 'e1', source: 'start', target: 'done' }, { id: 'e2', source: 'done', target: 'ask' },
+        { id: 'e3', source: 'ask', target: 'end', label: 'approve' }, { id: 'e4', source: 'ask', target: 'end', label: 'reject' }],
+    });
+    expect((await save('flow', started)).warned).toEqual(['everyone']);
+    // Creating a request is taken from everybody: finance still may, and could not edit one before either.
+    expect(await changeSet('buy_member', null)).not.toHaveProperty('advisories');
+    expect((await save('flow', { ...started, label: 'Renamed' })).warned).toEqual(['buy_finance']);
+  });
+
+  it('answers none when the change is only judged and nothing is written', async () => {
+    const { save, changeSet } = await boot(EDIT);
+    await save('flow', approval());
+    expect(await changeSet('buy_finance_set', NO_EDIT, { judgeOnly: true })).toEqual({ published: 'judged' });
+  });
+
+  it('is saved all the same when the flows cannot be judged, and the log says so once', async () => {
+    const { engine, protocol, save, changeSet, changePosition } = await boot(EDIT);
+    await save('flow', approval());
+    const listItems = engine.registry.listItems.bind(engine.registry) as (...args: any[]) => any[];
+    vi.spyOn(engine.registry as any, 'listItems').mockImplementation((...args: any[]) => {
+      if (args[0] === 'flow') throw new Error('registry is rebuilding');
+      return listItems(...args);
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const unjudged = () => warn.mock.calls.flat().filter((line) => String(line).includes('could not be judged'));
+    expect(await changeSet('buy_finance_set', NO_EDIT)).toEqual({ published: 'written' });
+    expect(unjudged()).toEqual([expect.stringContaining(`permission set 'buy_finance_set'`)]);
+    const stored = await protocol.getMetaItem({ type: 'permission_extension', name: 'buy_finance_set', packageId: PAIR });
+    expect(stored.item.objects).toEqual(NO_EDIT.objects);
+    expect(await changePosition({ removeSets: ['buy_finance_set'] })).toEqual({ published: 'written' });
+    expect(unjudged()).toHaveLength(2);
   });
 });

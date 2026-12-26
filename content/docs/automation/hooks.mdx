@@ -186,7 +186,7 @@ optional, not a value to compare.
 rest** — CEL has no ordering or arithmetic over `null`, so the condition faults and
 the write fails. `os build` and the publish gate refuse the unguarded form. That
 holds for the columns the platform adds as well: `owner_id`, `created_by`,
-`updated_by`, `owning_business_unit_id`, `queue` and `organization_id` are `null` on
+`updated_by`, `owning_business_unit_id`, `owning_company_id`, `queue` and `organization_id` are `null` on
 a row a system write, a seed or a guest left them empty in, and a `synced` object's
 `_sync_` columns can be `null` too (`_sync_deleted_at` always is, for now), so write
 `record.owner_id != null && record.owner_id > 'a'`. `created_at` and `updated_at`
@@ -589,6 +589,13 @@ abort the write nor have its writes rolled back with it. Inside a unit of work
   committed, so its `ctx.api` reads see the triggering write. A
   `transaction()` opened inside the unit joins it, so its return is no commit
   ([above](#what-ctxapitransaction-joins-and-where-it-stops)).
+  When a commit releases several of these runs, they start in the order of
+  their writes, one after the other, and other requests are served in between.
+  A run does not wait for the one before it to finish, and a later one can start
+  after the write has answered. A document saved with
+  ten lines can release a run for each line, so give the hook a
+  [`condition`](#the-condition-gate): it then runs only for the writes that
+  concern it.
 - **The unit rolls back:** the hook **never runs**. It does not announce a
   write that did not survive, so an `async` hook is the one to give an effect
   outside the engine. To react to a write that was refused, use a blocking

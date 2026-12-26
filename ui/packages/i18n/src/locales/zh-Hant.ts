@@ -1455,6 +1455,8 @@ const zhHant = {
     exportColumnsNotServed: '匯出的檔案不含這些列：{{columns}}。關聯的記錄裡已經沒有這項內容，或者這類內容不能匯出。隱藏或移除這些列後，不會再出現此提示。',
     exportColumnsNothingToWrite: '這些列沒有可以匯出的內容：{{columns}}。關聯的記錄裡已經沒有這項內容，或者這類內容不能匯出。請隱藏或移除這些列，保留至少一個其他列，再重新匯出。',
     exportNoFile: '沒有匯出檔案。{{reasons}}',
+    exportFewerRecords: '匯出的檔案只有 {{total}} 條記錄中的 {{held}} 條。要匯出其餘的記錄，請篩選列表後再匯出。',
+    exportTooLarge: '請篩選列表，或者減少顯示的欄位，然後再匯出。這次沒有生成檔案，因為它會太大。',
     noObject: '未指定物件：請設定 {{property}} 或 dataSource.object。',
   },
   designer: {
@@ -6204,6 +6206,7 @@ const zhHant = {
     waiting: '流程「{{flow}}」尚未結束，正在等待。等待結束後會繼續。',
     alreadySubmitted: '上一步已提交成功，流程已進入當前步驟。',
     noLongerWaiting: '這一步可能已經處理完成。請關閉對話方塊，確認記錄後再重試。',
+    answerNotUsed: '流程已繼續，但您在這裡填寫的內容沒有被使用。',
     savedRecordHidden: '記錄已儲存，但您沒有檢視它的權限，因此流程無法繼續。請聯絡管理員。',
     invalidScreenInput: '這一步有些值未被接受。請檢查後重試。',
     fieldNotAccepted: '{{field}}：此值不被接受',

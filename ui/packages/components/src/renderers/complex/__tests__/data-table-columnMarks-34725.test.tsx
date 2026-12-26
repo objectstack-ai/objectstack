@@ -51,6 +51,20 @@ describe('data-table draws GridFieldAuthoring.columnMarks after the header label
     expect(screen.getAllByTestId('mark')).toHaveLength(1);
   });
 
+  it('markedColumnClassName is laid on the header and the cells of a marked column alone (objectstack#45521)', () => {
+    const { rerender } = render(
+      <GridFieldAuthoringProvider value={{ columnMarks: { renew_count: 'New' }, markedColumnClassName: 'marked' }}>
+        {table()}
+      </GridFieldAuthoringProvider>,
+    );
+    expect(header('Renewals')).toHaveClass('marked', 'bg-background');
+    expect(screen.getByRole('cell', { name: '2' })).toHaveClass('marked');
+    expect(header('Title')).not.toHaveClass('marked');
+    expect(screen.getByRole('cell', { name: /Moby Dick/ })).not.toHaveClass('marked');
+    rerender(<GridFieldAuthoringProvider value={{ columnMarks: { renew_count: 'New' } }}>{table()}</GridFieldAuthoringProvider>);
+    expect(header('Renewals')).not.toHaveClass('marked');
+  });
+
   it('outside the provider, no marks', () => {
     render(table());
     expect(screen.queryByTestId('mark')).toBeNull();

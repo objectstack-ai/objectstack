@@ -1292,7 +1292,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "類型",
-        help: "用於分類和報表。類型為「公司」的單位，表單上還可以填寫公司資料：公司全名、稅號、註冊地址、銀行帳號和徽標。類型不會改變該單位在組織中的位置和覆蓋範圍。",
+        help: "新記錄歸屬於類型為「公司」的業務單位，通常是負責人往上最近的一個；下面還有公司的頂層單位不會被使用。類型為「公司」的單位，表單上還可以填寫公司資料：公司全名、稅號、註冊地址、銀行帳號和徽標。其他類型用於分類和報表。類型不會改變該單位在組織中的位置和覆蓋範圍。",
         options: {
           company: "公司",
           division: "事業部",
@@ -3890,6 +3890,13 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "更新時間"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "重新執行",
+        confirmText: "現在重新執行 {{ record.name }} 嗎？它最近一次執行（{{ record.last_run_at | datetime }}）沒有完成全部工作。重新執行以目前時間為準，不會補做那一天的工作。依日期逐筆處理記錄的流程會略過已處理好的記錄；其他任務從頭開始，失敗前已做過的部分可能會重複。",
+        successMessage: "{{ result.job }} 已啟動，新的執行就在此清單中。"
+      }
     }
   },
   sys_job_run: {
@@ -3948,6 +3955,13 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           title: "尚無任務執行記錄",
           message: "還沒有背景工作執行過。"
         }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "重新執行",
+        confirmText: "現在重新執行 {{ record.job_name }} 嗎？它在 {{ record.started_at | datetime }} 的那次執行沒有完成全部工作。重新執行以目前時間為準，不會補做那一天的工作。依日期逐筆處理記錄的流程會略過已處理好的記錄；其他任務從頭開始，失敗前已做過的部分可能會重複。",
+        successMessage: "{{ result.job }} 已啟動，新的執行就在此清單中。"
       }
     }
   },

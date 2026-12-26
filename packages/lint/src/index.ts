@@ -1151,7 +1151,7 @@ export type {
 
 export { validateNavAccess, NAV_OBJECT_UNGRANTED } from './validate-nav-access.js';
 export type { NavAccessFinding, NavAccessSeverity } from './validate-nav-access.js';
-export { validateDeciderWriteUngranted, FLOW_DECIDER_WRITE_UNGRANTED } from './validate-decider-write-ungranted.js';
+export { validateDeciderWriteUngranted, addedDeciderWriteFindings, FLOW_DECIDER_WRITE_UNGRANTED } from './validate-decider-write-ungranted.js';
 export type { DeciderWriteUngrantedFinding, DeciderWriteUngrantedSeverity } from './validate-decider-write-ungranted.js';
 export { validateCallerWriteUngranted, ACTION_CALLER_WRITE_UNGRANTED } from './validate-caller-write-ungranted.js';
 export type {
@@ -1319,6 +1319,7 @@ export { BODY_UPDATE_FIELDS_AS_OPTIONS } from './validate-body-update-options.js
 export { BODY_DELETE_OPTIONS_INVALID } from './validate-body-delete-options.js';
 export { BODY_UNRUNNABLE_WRITE } from './validate-body-unrunnable-writes.js';
 export { HOOK_ASYNC_RESULT_WRITE } from './validate-async-hook-result-writes.js';
+export { HOOK_INSERT_RESULT_NOT_RECORD } from './validate-hook-insert-results.js';
 // [#38690] The sandbox's gate census the capability rule judges by, exported so
 // the CLI's hook-body extractor pins its inference against this table itself
 // rather than a copy: the rule judges a lowered body, so every gate it reads

@@ -44,7 +44,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_id: {
         label: "Destinatário",
-        help: "ID do usuário, grupo ou cargo que recebe o acesso"
+        help: "ID do usuário, grupo, cargo ou unidade de negócios que recebe o acesso"
       },
       access_level: {
         label: "Nível de acesso",

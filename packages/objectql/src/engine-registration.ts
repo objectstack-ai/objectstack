@@ -145,7 +145,7 @@ export function objectExtensionContribution(ext: any): {
     name: string; fields: unknown; fieldPatches: unknown; label: unknown; pluralLabel: unknown;
     description: unknown; validations: unknown; indexes: unknown; place: unknown;
     fieldGroups: unknown; relatedLists: unknown; actionLayout: unknown; sharingModel: unknown;
-    basedOn?: unknown;
+    owningCompany: unknown; basedOn?: unknown;
   };
   priority: number;
 } {
@@ -167,6 +167,9 @@ export function objectExtensionContribution(ext: any): {
       // applied by the registry fold after every contributor's
       // fields are merged (`applyExtensionPlacements`).
       place: ext.place,
+      // [ADR-0117] Its lookups for the list a new record's company is read
+      // from, applied by the same fold (`foldInheritFrom`).
+      owningCompany: ext.owningCompany,
       // [ADR-0146 D10] The whole arrangement the paired `.custom`
       // package declares — applied by the registry fold, last
       // (`applyCustomArrangement`), which skips any other

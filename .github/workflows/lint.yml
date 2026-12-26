@@ -231,13 +231,27 @@ concurrency:
 # The number is a SPEED FLOOR, not a stall detector (#45432). It was 1000, and
 # never acted when checkouts ran to their 20-25 minute budget (5 in the week to
 # 2026-12-25). actions/checkout prints no rate, but ci.yml's history fetches of
-# the same hours do: they received at ~190 KiB/s all the while. A full-ref fetch
-# here is over 1 GiB, so it needs ~800 KB/s to end inside the budget: one under
-# 500 KB/s cannot, and a healthy one runs at tens of MiB/s. A new connection
+# the same hours do: they received at ~190 KiB/s all the while. A new connection
 # from the same runner was normal in 9 of 10 cases, which is what the retry
 # buys. The slowest healthy wait for the pack is ~15 s, so 120 s cuts no server
-# that is still counting. The CHECKOUT BUDGET stays the outer wall. ci.yml
-# sets the same two values.
+# that is still counting; a request shorter than 120 s is never cut.
+#
+# THE PRICE: a slow transfer that would have ended is now cut too.
+#   - A full-ref fetch (`fetch-depth: 0`) is about 1.30 GiB, so it needs 930 KB/s
+#     to end in 25 minutes and 1,160 KB/s to end in 20. Under 500 KB/s it takes
+#     47 minutes or more: nothing that could have ended is lost.
+#   - A depth-1 checkout (`lint-eslint` here, most of ci.yml) is about 153 MiB:
+#     about 14 minutes at 190 KiB/s, 5 just under the floor. ci.yml's history
+#     fetch is about 123 MiB: 11 and 4 minutes. Those could end inside their
+#     budgets, and are now cut and tried again. In 20 sampled green runs that is
+#     2 of 621 steps (704 s and 861 s), against losses of 5 to 30 minutes each.
+# Healthy transfers run at tens of MiB/s. Three cut attempts with their waits
+# take about 430 s, inside every checkout and job budget; those stay the outer
+# wall.
+# ci.yml, governed-surface-guard.yml, fleet-write.yml, docs-drift-check.yml,
+# pr-automation.yml and validate-deps.yml set the same two values;
+# scripts/ci/fetch-history.selftest.sh compares them. ⛔ release.yml does not: it
+# pushes, and a push cut on the way has no retry.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: '500000'
   GIT_HTTP_LOW_SPEED_TIME: '120'
@@ -3376,12 +3390,13 @@ jobs:
 
       # History fetch self-test (#34561). ci.yml's five "Fetch this commit's
       # history and the base branch" steps run scripts/ci/fetch-history.sh, and
-      # its one property that a healthy run never exercises is the stall bound:
+      # its one property that a healthy run never exercises is its two bounds:
       # an attempt that writes nothing is killed with its process group and
-      # retried, and one that keeps moving is not. A stub `git fetch` plays a
-      # silent hang, a hang after progress, a slow transfer and fast failures
-      # against a throwaway upstream, and the last section pins that all five
-      # ci.yml steps call the script. Offline; ~40 s.
+      # retried, and one that curl cuts under the speed floor is retried. A stub
+      # `git fetch` plays a silent hang, a hang after progress, a slow transfer,
+      # curl's cut and fast failures against a throwaway upstream, and the last
+      # sections pin that all five ci.yml steps call the script and that every
+      # workflow with the speed floor sets the same values. Offline; ~40 s.
       - name: History fetch self-test
         id: history-fetch-self-test
         continue-on-error: true
@@ -4891,11 +4906,12 @@ jobs:
     # one retry inside the same total gains nothing (the hazard is flat).
     # Healthy runs pay nothing for it: max 435 s over 3,576 checkouts of this
     # workflow after the incident. The queries are in #29980's dev report.
-    # A transfer too slow to end inside this budget at all is cut inside git by
-    # the workflow `env:` block above, and actions/checkout retries it within
-    # this budget (#34994, #45432), so the budget only binds one that moves
-    # faster than that floor. `lint-eslint` checks out
-    # at depth 1 since then and keeps the same budget, unchanged.
+    # A transfer under the speed floor of the workflow `env:` block above is cut
+    # inside git, and actions/checkout retries it within this budget (#34994,
+    # #45432), so the budget only binds one that moves faster than that floor. A
+    # full-history fetch that slow could not have ended here. `lint-eslint`
+    # checks out at depth 1 since then and keeps the same budget, unchanged: its
+    # slow fetch could have ended here, and is cut all the same.
     # The one exception is `typecheck-workspace`: its body budget is 35, and
     # 35 + 20 = 55 is already the cap the `lint` job argues, so that lane
     # keeps 20 until its body is faster or the fetch is narrowed (#22034).

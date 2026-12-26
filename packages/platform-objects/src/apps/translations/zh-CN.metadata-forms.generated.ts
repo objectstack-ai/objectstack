@@ -554,6 +554,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           none: "无 — 无逐条记录所有者，两个锚点都没有"
         }
       },
+      owningCompany: {
+        label: "归属公司来源",
+        helpText: "新记录的公司取自哪些相关记录，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：按顺序查看本对象的这些查找字段，取第一个已填写且其记录有公司的；都没有时取负责人的公司。不设置时，明细取主记录的公司，其他记录取负责人的公司。只在创建记录时读取一次。"
+      },
+      "owningCompany.inheritFrom": {
+        label: "查找字段",
+        helpText: "本对象的查找字段名，按查看的先后顺序排列。第一个已填写且其记录有公司的，就作为新记录的公司来源。"
+      },
       sharingModel: {
         label: "共享模型",
         helpText: "面向内部用户的组织级默认记录可见性（OWD）。自定义对象若不声明，运行时按 private 处理（ADR-0090 D1）。",
@@ -669,11 +677,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       actionLayout: {
         label: "动作布局",
-        helpText: "本对象动作的顺序及哪些显示为按钮，按作用域分：pinned（最多 3 个按钮，按顺序）和 more（「更多」菜单的顺序；两者都没写的动作按默认顺序排在后面）。未设置时，各处仍按动作的排序选按钮。"
+        helpText: "本对象的哪些动作显示为按钮，以及所有动作的顺序。留空时，各处按动作原来的顺序选出按钮。"
       },
       "actionLayout.list": {
         label: "列表",
-        helpText: "列表页工具栏，写作 {\"pinned\": [...], \"more\": [...]}：放在列表工具栏上的动作名称；$import / $export 只能放在 pinned。最多固定 3 个。未固定时，页面仍显示自己的导入 / 导出菜单。os validate 会拒绝不是本对象动作、或未放在列表工具栏上的名称；这样的名称什么也不显示。"
+        helpText: "列表页的工具栏。填写放在这里的动作的 API 名称，其他名称什么也不显示。$import 和 $export 代表导入和导出，只能作为按钮。不写这两项时，页面显示自己的导入导出菜单。"
       },
       "actionLayout.list.pinned": {
         label: "按钮",
@@ -685,7 +693,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.record": {
         label: "记录",
-        helpText: "记录页头（记录页、侧边预览、手机底栏），写作 {\"pinned\": [...], \"more\": [...]}：放在记录页头或其「更多」菜单中的动作名称。最多固定 3 个。os validate 会拒绝不是本对象动作、或未放在记录页上的名称；这样的名称什么也不显示。"
+        helpText: "记录的顶部：记录页、侧边预览和手机上的操作栏。填写放在记录页上的动作的 API 名称，其他名称什么也不显示。"
       },
       "actionLayout.record.pinned": {
         label: "按钮",
@@ -697,7 +705,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.selection": {
         label: "选中项",
-        helpText: "网格选中两行或以上时显示的选中栏（本对象的每个网格视图都显示），写作 {\"pinned\": [...], \"more\": [...]}：放在 selection 的动作名。最多固定 3 个；[] 不固定任何动作，所有动作（包括删除）都进入选中栏的「更多」。设置后，视图自己的批量动作定义排在「更多」最前；未设置时排在选中栏最前。os validate 会拒绝不是本对象动作、或未放在 selection 的名称；这样的名称不会显示。"
+        helpText: "在表格中选中两行或以上时出现的操作栏。填写放在这里的动作的 API 名称，其他名称什么也不显示。设置之后，视图自己的批量动作排在“更多”的最前面。"
       },
       "actionLayout.selection.pinned": {
         label: "按钮",
@@ -1467,10 +1475,12 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case，环境内唯一"
       },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "大家看到的视图名称。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "用一句话告诉大家这个视图显示什么。"
       },
       type: {
         label: "类型",
@@ -1478,7 +1488,23 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       data: {
         label: "数据",
-        helpText: "数据源——如：{\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "视图的数据行从哪里来。"
+      },
+      "data.provider": {
+        label: "来源",
+        helpText: "读取某个对象的记录，或显示一份固定的数据行。",
+        options: {
+          object: "一个对象",
+          value: "固定列表"
+        }
+      },
+      "data.object": {
+        label: "对象",
+        helpText: "视图显示哪个对象的记录。"
+      },
+      "data.items": {
+        label: "数据行",
+        helpText: "固定列表里的数据行。"
       },
       columns: {
         label: "列",
@@ -1622,22 +1648,363 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "可选的每页条数"
       },
       kanban: {
-        label: "看板"
+        label: "看板",
+        helpText: "看板和卡片的显示方式。"
+      },
+      "kanban.groupByField": {
+        label: "分列字段",
+        helpText: "看板按这个字段的每个选项显示一列，通常选状态字段。"
+      },
+      "kanban.lanes": {
+        label: "显示哪几列",
+        helpText: "要显示的列，按此顺序排列。填写每个选项存储的值，不是它的名称。留空则每个选项一列。值不在其中的记录归入“未分类”。"
+      },
+      "kanban.columns": {
+        label: "卡片字段",
+        helpText: "每张卡片在标题下面显示的字段。"
+      },
+      "kanban.titleField": {
+        label: "标题字段",
+        helpText: "用作卡片标题的字段。留空则显示记录名称。"
+      },
+      "kanban.summarizeField": {
+        label: "列合计",
+        helpText: "选一个数字字段，每列的顶部显示它的合计。设置了下面的列底统计时不显示。"
+      },
+      "kanban.summary": {
+        label: "列底统计",
+        helpText: "每列底部显示的一个数字，例如数量或平均值。"
+      },
+      "kanban.summary.type": {
+        label: "统计方式",
+        helpText: "底部显示哪种数字。",
+        options: {
+          none: "无",
+          count: "计数",
+          sum: "求和",
+          avg: "平均值",
+          min: "最小值",
+          max: "最大值"
+        }
+      },
+      "kanban.summary.field": {
+        label: "字段",
+        helpText: "用来计算的字段。求和、平均值、最小值和最大值都需要它。"
+      },
+      "kanban.showFieldLabels": {
+        label: "显示字段名称",
+        helpText: "在每个值旁边写出字段名称。默认开启，可以关闭。"
+      },
+      "kanban.hideEmptyFields": {
+        label: "隐藏空字段",
+        helpText: "不显示没有值的字段。默认开启，可以关闭。"
+      },
+      "kanban.cardFooter": {
+        label: "卡片上的数量",
+        helpText: "显示在每张卡片底部的数量，大于零时才显示。"
+      },
+      "kanban.cardFooter.comments": {
+        label: "未解决的评论",
+        helpText: "这条记录还有多少条评论没有解决。"
+      },
+      "kanban.cardFooter.attachments": {
+        label: "附件",
+        helpText: "这条记录带有多少个附件。对象需要允许添加附件。"
       },
       calendar: {
-        label: "日历"
+        label: "日历",
+        helpText: "哪些字段决定记录在日历上的位置，以及显示方式。"
+      },
+      "calendar.startDateField": {
+        label: "开始日期字段",
+        helpText: "日历把每条记录放在这个日期上。"
+      },
+      "calendar.endDateField": {
+        label: "结束日期字段",
+        helpText: "跨多天的记录的最后一天。留空则每条记录占一天。"
+      },
+      "calendar.titleField": {
+        label: "标题字段",
+        helpText: "日历条目上的文字。留空则显示记录名称。"
+      },
+      "calendar.colorField": {
+        label: "颜色字段",
+        helpText: "每个条目使用这个字段中所选选项的颜色。"
+      },
+      "calendar.allDayField": {
+        label: "全天字段",
+        helpText: "选一个是/否字段。值为“是”的条目排在当天最上方，不带具体时间。"
+      },
+      "calendar.initialDate": {
+        label: "打开时的日期",
+        helpText: "留空则打开今天。填 first_record 打开最早的记录，填 next_record 打开从今天起的下一条记录，也可以填 {next_month_start} 这样的日期词。"
       },
       gantt: {
-        label: "甘特图"
+        label: "甘特图",
+        helpText: "哪些字段组成任务条，以及大家可以在图上做什么。"
+      },
+      "gantt.startDateField": {
+        label: "开始日期字段",
+        helpText: "任务条从这个日期开始。"
+      },
+      "gantt.endDateField": {
+        label: "结束日期字段",
+        helpText: "任务条到这个日期结束。"
+      },
+      "gantt.titleField": {
+        label: "标题字段",
+        helpText: "任务在任务列表和任务条上显示的名称。"
+      },
+      "gantt.progressField": {
+        label: "进度字段",
+        helpText: "0 到 100 的百分比，任务条按它填充。"
+      },
+      "gantt.dependenciesField": {
+        label: "前置任务字段",
+        helpText: "记录这个任务要等哪些任务完成的字段。图上会在它们之间画线。"
+      },
+      "gantt.colorField": {
+        label: "颜色字段",
+        helpText: "每个任务条使用这个字段中所选选项的颜色。"
+      },
+      "gantt.parentField": {
+        label: "父级字段",
+        helpText: "指出上级任务的字段。设置后，任务列表按树形显示。"
+      },
+      "gantt.typeField": {
+        label: "行类型字段",
+        helpText: "值为 task、summary、milestone 或 group 的字段，决定这一行怎么画。"
+      },
+      "gantt.baselineStartField": {
+        label: "计划开始字段",
+        helpText: "任务原计划开始的日期。两个计划日期都有时，图上会在任务条旁边画出原计划。"
+      },
+      "gantt.baselineEndField": {
+        label: "计划结束字段",
+        helpText: "任务原计划结束的日期。"
+      },
+      "gantt.groupByField": {
+        label: "分组字段",
+        helpText: "这个字段的值相同的任务归在同一个标题下。"
+      },
+      "gantt.resourceView": {
+        label: "显示工作量",
+        helpText: "不显示任务条，改为显示每个人或每项资源的工作量。需要设置资源字段。"
+      },
+      "gantt.assigneeField": {
+        label: "资源字段",
+        helpText: "任务的工作量算在哪个人或哪项资源上。"
+      },
+      "gantt.effortField": {
+        label: "工作量字段",
+        helpText: "选一个数字字段，表示任务算多少工作量。留空则每个任务算 1。"
+      },
+      "gantt.capacity": {
+        label: "容量",
+        helpText: "一个人或一项资源最多能承担多少工作量，超出部分会标出来。留空则为 1。"
+      },
+      "gantt.tooltipFields": {
+        label: "悬停提示字段",
+        helpText: "鼠标停在任务条上时显示的字段，按此顺序排列。字段名写成列表，例如 [\"status\", \"owner\"]。"
+      },
+      "gantt.quickFilters": {
+        label: "快速筛选",
+        helpText: "图上方的筛选菜单，每行一个。“选项”留空时，直接使用该字段自己的选项。"
+      },
+      "gantt.quickFilters.field": {
+        label: "字段"
+      },
+      "gantt.quickFilters.label": {
+        label: "显示名称"
+      },
+      "gantt.quickFilters.options": {
+        label: "选项"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "缩放到筛选结果",
+        helpText: "筛选之后，自动把日期范围调到剩下的任务。默认开启，可以关闭。"
+      },
+      "gantt.viewMode": {
+        label: "时间粒度",
+        helpText: "打开图时，每一列代表多长时间。",
+        options: {
+          day: "天",
+          week: "周",
+          month: "月",
+          quarter: "季度",
+          year: "年"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "边框颜色字段",
+        helpText: "存放颜色的字段，例如 red 或 #ff0000。任务条会加上这个颜色的边框，例如用来标出逾期的任务。"
+      },
+      "gantt.lockField": {
+        label: "锁定字段",
+        helpText: "选一个是/否字段。值为“是”的任务条可以打开，但不能移动、改变长度或连线。"
+      },
+      "gantt.objectField": {
+        label: "行对象字段",
+        helpText: "用于混合显示多个对象的记录的图：存放该行所属对象 API 名称的字段。打开这一行时，会打开对应的记录。"
+      },
+      "gantt.summaryExtent": {
+        label: "上级任务条的长度",
+        helpText: "上级任务条的日期从哪里来。留空则取自下级任务。上级任务自己没有日期时，总是取自下级任务。",
+        options: {
+          children: "取自下级任务",
+          self: "取自自己的日期"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "从第几层开始折叠",
+        helpText: "这一层及以下的任务一开始是折叠的。最上层是 0。留空则全部展开。"
+      },
+      "gantt.dependencyTypes": {
+        label: "连线类型",
+        helpText: "允许选择连线的类型，例如“开始到开始”。默认开启。如果前置任务字段只存放先后顺序，请关闭。"
+      },
+      "gantt.timeZone": {
+        label: "时区",
+        helpText: "图使用的时区，例如 Asia/Shanghai。留空则与其他页面相同。"
+      },
+      "gantt.exportFileName": {
+        label: "导出文件名",
+        helpText: "导出的 PNG 或 PDF 文件名的开头，后面会加上时间。"
+      },
+      "gantt.interactions": {
+        label: "允许的修改",
+        helpText: "有权编辑记录的人可以在图上做什么。每一项默认开启，可以关闭。"
+      },
+      "gantt.interactions.move": {
+        label: "移动任务条",
+        helpText: "把任务条拖到其他日期。"
+      },
+      "gantt.interactions.resize": {
+        label: "改变长度",
+        helpText: "拖动任务条的开始或结束位置。"
+      },
+      "gantt.interactions.progress": {
+        label: "设置进度",
+        helpText: "拖动任务条上的进度。"
+      },
+      "gantt.interactions.link": {
+        label: "连接任务",
+        helpText: "添加和删除任务之间的连线。"
+      },
+      "gantt.timeSegments": {
+        label: "班次",
+        helpText: "把每一天分成几个班次。时间粒度为天时使用。"
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "一天的开始时间",
+        helpText: "第一个班次的开始时间，例如 08:00。留空则从零点开始。"
+      },
+      "gantt.timeSegments.bands": {
+        label: "一天的班次",
+        helpText: "从一天的开始时间起，按顺序列出各个班次。时间写成 08:00 的形式。"
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "键"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "显示名称"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "开始"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "结束"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "颜色"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "标出零点",
+        helpText: "班次跨过零点时，在零点画一条虚线。默认开启，可以关闭。"
       },
       gallery: {
-        label: "画廊"
+        label: "画廊",
+        helpText: "每张卡片显示什么，以及卡片的大小。"
+      },
+      "gallery.coverField": {
+        label: "图片字段",
+        helpText: "卡片封面取自哪个图片或附件字段。"
+      },
+      "gallery.coverFit": {
+        label: "图片显示方式",
+        helpText: "铺满封面时，图片会被裁切。完整显示时，图片缩小放在标题旁边，适合标志和图标。",
+        options: {
+          cover: "铺满封面",
+          contain: "完整图片"
+        }
+      },
+      "gallery.cardSize": {
+        label: "卡片大小",
+        helpText: "卡片最初的大小。大家可以在工具栏里自己调整。",
+        options: {
+          small: "小",
+          medium: "中",
+          large: "大"
+        }
+      },
+      "gallery.titleField": {
+        label: "标题字段",
+        helpText: "用作卡片标题的字段。留空则显示记录名称。"
+      },
+      "gallery.visibleFields": {
+        label: "卡片字段",
+        helpText: "每张卡片在标题下面显示的字段。"
       },
       timeline: {
-        label: "时间线"
+        label: "时间线",
+        helpText: "哪些字段决定记录在时间线上的位置，以及条目怎么分组。"
+      },
+      "timeline.startDateField": {
+        label: "开始日期字段",
+        helpText: "每条记录按这个日期排在时间线上。"
+      },
+      "timeline.endDateField": {
+        label: "结束日期字段",
+        helpText: "与开始日期不同时，条目会同时显示两个日期。"
+      },
+      "timeline.titleField": {
+        label: "标题字段",
+        helpText: "时间线条目上的文字。"
+      },
+      "timeline.groupByField": {
+        label: "分组字段",
+        helpText: "值相同的条目放在一起。留空则按日期分组，例如“今天”和“本周”。"
+      },
+      "timeline.colorField": {
+        label: "颜色字段",
+        helpText: "每个条目使用这个字段中所选选项的颜色。"
       },
       chart: {
-        label: "图表"
+        label: "图表",
+        helpText: "图表显示什么。需要一个数据集和至少一个度量。"
+      },
+      "chart.chartType": {
+        label: "图表类型",
+        helpText: "数字用哪种图表显示。留空则为柱状图。",
+        options: {
+          bar: "柱状图",
+          line: "折线图",
+          pie: "饼图",
+          area: "面积图",
+          scatter: "散点图"
+        }
+      },
+      "chart.dataset": {
+        label: "数据集",
+        helpText: "图表从哪个数据集读取数字。"
+      },
+      "chart.dimensions": {
+        label: "维度",
+        helpText: "数字按什么分组，填写数据集中的名称。"
+      },
+      "chart.values": {
+        label: "度量",
+        helpText: "要显示的数字，填写数据集中的名称。"
       },
       userFilters: {
         label: "用户筛选器",
@@ -1726,10 +2093,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "行颜色",
         helpText: "允许用户在工具栏中配置行着色。布尔开关——着色规则本身在视图级的 `rowColor` 配置中。默认关闭：行着色需显式开启。"
       },
-      "userActions.buttons": {
-        label: "按钮",
-        helpText: "要在工具栏中显示的自定义操作按钮 ID"
-      },
       addRecord: {
         label: "添加记录",
         helpText: "添加记录入口配置"
@@ -1740,7 +2103,12 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "addRecord.position": {
         label: "位置",
-        helpText: "添加记录按钮的位置：`top`（工具栏，默认）、`bottom`（列表下方）或 `both`"
+        helpText: "添加记录按钮的位置：`top`（工具栏，默认）、`bottom`（列表下方）或 `both`",
+        options: {
+          top: "工具栏中",
+          bottom: "列表下方",
+          both: "两处都有"
+        }
       },
       showRecordCount: {
         label: "显示记录数",
@@ -3627,15 +3995,15 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       errorHandling: {
         label: "错误处理",
-        helpText: "节点失败时的处理方式（fail / retry / continue）"
+        helpText: "节点失败时的处理方式（fail / retry / continue_on_error）"
       },
       "errorHandling.strategy": {
         label: "步骤失败时",
-        helpText: "“停止”会结束这次运行并报错；“继续”目前和“停止”效果相同。“重试”会从第一步重新运行整个流程；等待、审批或屏幕之后的失败不会重试。",
+        helpText: "“停止”会结束这次运行并报错。“重试”会从第一步重新运行整个流程；等待、审批或屏幕之后的失败不会重试。“继续”会把这一步记为失败，然后运行下一步；但如果失败的是判断、审批、屏幕或等待步骤，运行仍会结束。",
         options: {
           fail: "停止",
           retry: "重试",
-          continue: "继续"
+          continue_on_error: "继续"
         }
       },
       "errorHandling.maxRetries": {

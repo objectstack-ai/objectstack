@@ -63,15 +63,15 @@ const NIGHTLY_SCRIPT = 'test:e2e:live:nightly';
 /**
  * The whole run's wall budget: backend boot (≤ 300 s by start-backend.sh's
  * own deadline), the Console build (~2 min on a hosted runner), the language
- * walk (~2 min measured locally) and the specs (~3 min of test time measured
- * locally, one worker). 30 minutes, the sum of the four budgets below, keeps
+ * walk (~4 min on a hosted runner) and the specs (~3 min of test time measured
+ * locally, one worker). 32 minutes, the sum of the four budgets below, keeps
  * the nightly shard's 45-minute limit out of reach, so a hang fails as this
  * test, with its report, and not as a killed shard with none.
  */
-const RUN_BUDGET_MS = 30 * 60_000;
+const RUN_BUDGET_MS = 32 * 60_000;
 const BACKEND_BUDGET_MS = 6 * 60_000;
 const BUILD_BUDGET_MS = 8 * 60_000;
-const LANGUAGE_BUDGET_MS = 6 * 60_000;
+const LANGUAGE_BUDGET_MS = 8 * 60_000;
 const SPECS_BUDGET_MS = 10 * 60_000;
 
 /** A port the OS hands out (a listen on port 0), as `showcase-smoke.live.test.ts` does and for its reason. */

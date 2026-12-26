@@ -191,6 +191,12 @@ print is then refused until it is. The remote endpoint is never logged beyond
 its scheme and host, since it may carry a token; the browser token is never
 logged, shown in the engine's status, or echoed in an error.
 
+A host that boots many kernels against one remote browser can compose the plugin
+with `probeAtStart: false`. Its boots then contact no browser, and the first
+print opens it: until then `status()` reads `unprobed`, and a browser that does
+not answer is reported by that print (`SERVICE_UNAVAILABLE` / 503) instead of at
+startup. A missing or misconfigured placement is still reported at startup.
+
 Chinese, Japanese and Korean text prints with whatever fonts the browser's host
 has: install a CJK font there (for example `fonts-noto-cjk`), or those
 characters print as empty boxes.
@@ -358,7 +364,7 @@ before a session is minted or a browser is started, in this order:
 | Order | Condition | `code` / `status` |
 |:---|:---|:---|
 | 1 | The caller is not a signed-in user acting for themselves (system, agent, service or guest principal; a sign-in held by an authentication policy) | `PERMISSION_DENIED` / 403 |
-| 2 | The engine is not ready (`status()` says why) | `SERVICE_UNAVAILABLE` / 503 |
+| 2 | The engine cannot print (`status()` is neither `ready` nor `unprobed`, and says why) | `SERVICE_UNAVAILABLE` / 503 |
 | 3 | No such page | `RESOURCE_NOT_FOUND` / 404 |
 | 3 | The page is not a record page of the object (`type: 'record'`, that `object`), or declares no `print` | `VALIDATION_ERROR` / 400 |
 | 4 | The record does not exist, or the caller cannot read it | `RECORD_NOT_FOUND` / 404 |

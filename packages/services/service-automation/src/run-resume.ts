@@ -82,6 +82,7 @@ import {
 import { isEngineBuilt, tellsEndOf } from './engine-resume.js';
 import { handedOverBy, keptResultSignal } from './handed-over-result.js';
 import { namedForCaller, refuseOtherScreen } from './resume-named-screen.js';
+import { noted, setAside, withUnusedAnswer } from './unused-answer.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
@@ -680,7 +681,7 @@ export async function expandDeclaredLookups(this: Pick<RunResumeHost, 'recordExp
     }
 }
 
-/** The body of {@link AutomationEngine.resume}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link AutomationEngine.resume}; that method's docblock is its contract. */
 export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 'resumeInternal'>, runId: string, signal?: ResumeSignal): Promise<AutomationResult> {
     const gated = await this.refuseGatedResume(runId, signal);
     // A continuation past a cancelled `map` item is that map's own pause's to
@@ -699,7 +700,8 @@ export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 're
     // A pause with no field contract — `wait`, `approval`, a message-only
     // or object-form screen — asks for nothing an empty submission lacks, so
     // a `wait` that waits for a signal continues on it.
-    return this.resumeInternal(runId, signal ?? {}, false);
+    const sent = noted(signal ?? {});
+    return withUnusedAnswer(await this.resumeInternal(runId, sent, false), sent);
 }
 
 /**
@@ -1909,8 +1911,10 @@ export async function resumeInternal(
             return missing;
         }
         const refused = await refuseTakenPause.call(this, run, signal);
-        if (refused && 'continueWith' in refused) signal = refused.continueWith;
-        else if (refused) return refused;
+        if (refused && 'continueWith' in refused) {
+            setAside(signal);
+            signal = refused.continueWith;
+        } else if (refused) return refused;
         // The rest of the run, and every write it makes, goes on in the
         // record-change chain the run was started in.
         adoptRunRecordChangeChain(run.context);
@@ -2245,7 +2249,10 @@ export async function resumeInternal(
                 // as it is, and refused below.
                 const kept = keptResultSignal(run, whoResumes(signal));
                 if (kept) {
-                    if (setsNothingReserved(signal, run.nodeId)) signal = kept;
+                    if (setsNothingReserved(signal, run.nodeId)) {
+                        setAside(signal);
+                        signal = kept;
+                    }
                 } else {
                     const waiting = await refuseUnendedCalledRun.call(this, run, childRunId);
                     if (waiting) return { ...waiting, durationMs: Date.now() - run.startTime };
@@ -2351,6 +2358,7 @@ export async function resumeInternal(
         // value or a branch in its place, and an earlier call's result does not
         // stand for it. After the checks above, so what they refuse is refused.
         if (calledRunGaveNothing) {
+            setAside(signal);
             signal = whoResumes(signal);
             variables = new Map(Object.entries(run.variables));
             clearCallResult(variables, flow, node);

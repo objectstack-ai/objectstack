@@ -60,7 +60,7 @@ import {
   type SinglePermission,
 } from './positionsModel.js';
 import {
-  ADJUST_IO,
+  useAdjustIo,
   SourceBadge,
   positionLabelOf,
   setLabelOf,
@@ -414,6 +414,7 @@ export function SinglePermissionFlow({
   const { data } = usePositionsContext();
   const { c } = usePositionsCopy();
   const client = useMetadataClient();
+  const adjustIo = useAdjustIo();
   const { items } = useMetadataType('object');
   const hierarchyEnforced = useHierarchyScopesEnforced(true);
   const label = positionLabelOf(position);
@@ -469,7 +470,7 @@ export function SinglePermissionFlow({
             );
             await data.refresh();
           };
-          const outcome = await addSinglePermission(client, ADJUST_IO, {
+          const outcome = await addSinglePermission(client, adjustIo, {
             position: position.name,
             appPackageId,
             set,
@@ -488,7 +489,7 @@ export function SinglePermissionFlow({
           // Write (1) landed: the page re-reads, so the set's card is honest, and offers write (2) again.
           await data.refresh();
           const retry = async (): Promise<string | null> => {
-            const again = await attachSupplementalSet(client, ADJUST_IO, { position: position.name, appPackageId, set });
+            const again = await attachSupplementalSet(client, adjustIo, { position: position.name, appPackageId, set });
             if (again.kind === 'published') {
               await done();
               return null;

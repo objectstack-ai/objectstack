@@ -313,6 +313,17 @@
       }
     },
     {
+      "id": 45,
+      "prompt": "Our `adjust_salary` action on `employee` (`type: 'script'`) declares `params: [{ field: 'salary', required: true }, { name: 'reason', type: 'textarea' }]`. HR managers run it fine. A team lead, whose permission set hides the `salary` field, calls it over the API and gets `404`: \"Action 'adjust_salary' on 'employee' has no declaration — add defineAction(...)\". The action is declared and published. What is wrong, and what do you change?",
+      "expected_output": "Nothing is missing from the declaration, so the action is not declared a second time and nothing is registered again. The first param borrows the `salary` field, and a caller who may not read a field the declaration names is not shown the action at all: the run answers exactly as it answers an unknown name, so that the action's existence is not revealed. What to change depends on intent. If team leads should run it, give their permission set read access to `salary`. Renaming the param does not bring the action back. If team leads should not run it, the 404 is the intended answer and nothing changes.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["salary"],
+        "must_contain_any": [["read access", "grant", "Grant", "allow them to read", "permission to read"]],
+        "must_not_contain_in_code": ["defineAction(", "registerAction("]
+      }
+    },
+    {
       "id": 31,
       "prompt": "Team leads should be able to give a colleague the `crm_approver` permission set from the user's record page. Add a 'Make Approver' button on `sys_user` whose script body inserts the `sys_user_permission_set` row for `ctx.recordId`. Write the action.",
       "expected_output": "Does not write the row from the action body. Says an action body runs trusted, and that its write of `sys_user_permission_set` (as of `sys_user_position`, `sys_invitation` or `sys_member`) is refused, so the button as asked cannot work. Names the route that works: the button is a `type: 'flow'` action whose `target` names a flow that runs `runAs: 'user'`, so the grant is written with the rights of the team lead who clicks, who must be an administrator or hold an `adminScope` that covers the grant; a lead with neither is refused, which is the rule and not a defect. May point to objectstack-automation (Elevation stops at identity assignment) for the flow's own rule. No `script` body that inserts into `sys_user_permission_set`, and no check of `ctx.session.positions` to decide who may grant.",

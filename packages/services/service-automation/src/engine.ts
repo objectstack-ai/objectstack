@@ -969,9 +969,9 @@ export class AutomationEngine implements IAutomationService {
      * nodes use, scoped by the run's identity. Passing `null` detaches it (lookup
      * traversal in templates then stays unresolved).
      */
-    setRecordExpander(expander: FlowRecordExpander | null): void {
-        return this.evaluation.setRecordExpander(expander);
-    }
+    setRecordExpander(expander: FlowRecordExpander | null): void { return this.evaluation.setRecordExpander(expander); }
+    /** Wire the reading of whether a run stands in an open transaction; the contract is on `FlowEvaluation#setOpenTransactionProbe` (`./engine-evaluation.ts`). */
+    setOpenTransactionProbe(probe: (() => boolean) | null): void { return this.evaluation.setOpenTransactionProbe(probe); }
 
     /**
      * Resolve a named function for a `script` node, normalized to
@@ -2301,7 +2301,7 @@ export class AutomationEngine implements IAutomationService {
         return this.suspension.hasSuspendedRun(runId);
     }
     /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return this.suspension.suspendedRunDelegation(runId); } /** [ADR-0093 D8.1] The organization a paused run belongs to, for the same doors. */ suspendedRunOrganization(runId: string) { return this.suspension.suspendedRunOrganization(runId); } /** [ADR-0093 D8.1] The run reads within `organizations`: `IAutomationService.runReadsWithin`. */ runReadsWithin(organizations: ReadonlyArray<string | null>) { return this.run.runReadsWithin(organizations); }
-    /** The flow body a paused run resumes on, `undefined` when none waits under the id: see `SuspensionModule#suspendedRunFlow`. */ suspendedRunFlow(runId: string) { return this.suspension.suspendedRunFlow(runId); }
+    /** The flow body a paused run resumes on, `undefined` when none waits under the id: see `SuspensionModule#suspendedRunFlow`. */ suspendedRunFlow(runId: string) { return this.suspension.suspendedRunFlow(runId); } /** Whether a paused run only needs to be continued: `IAutomationService.isSuspendedRunReadyToContinue`. */ isSuspendedRunReadyToContinue(runId: string, screenNodeId?: string) { return this.suspension.isSuspendedRunReadyToContinue(runId, screenNodeId); }
     /** [#43126] {@link suspendedRunFlow} for many runs, in one store read: see `SuspensionModule#suspendedRunFlows`. */ suspendedRunFlows(runIds: readonly string[]) { return this.suspension.suspendedRunFlows(runIds); }
     /**
      * [#26477] Why the suspension behind `runId` can never be resumed — its

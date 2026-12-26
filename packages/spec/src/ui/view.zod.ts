@@ -2783,8 +2783,8 @@ export const GanttQuickFilterSchema = lazySchema(() => strictObject({
   surface: 'this gantt quick filter',
   history: VIEW_HISTORY,
 }, {
-  field: z.string().describe('Record field / dot-path the dimension filters on'),
-  label: z.string().optional().describe('Trigger label (falls back to the field label)'),
+  field: z.string().describe('Record field / dot-path the dimension filters on').meta({ title: 'Field' }),
+  label: z.string().optional().describe('Trigger label (falls back to the field label)').meta({ title: 'Label' }),
   options: z.array(z.union([
     z.string(),
     strictObject({
@@ -2798,7 +2798,7 @@ export const GanttQuickFilterSchema = lazySchema(() => strictObject({
       value: z.union([z.string(), z.number()]),
       label: z.string().optional(),
     }),
-  ])).optional().describe('Explicit option override for fixed enums'),
+  ])).optional().describe('Explicit option override for fixed enums').meta({ title: 'Options' }),
 }));
 
 /**
@@ -2910,11 +2910,11 @@ export const GanttConfigSchema = lazySchema(() => strictObject({
       history: VIEW_HISTORY,
       aliases: { name: 'label', title: 'label', from: 'start', to: 'end' },
     }, {
-      key: z.string().optional().describe("Stable band id (e.g. 'day', 'night'); the renderer defaults to band plus the index"),
-      label: z.string().describe('Display label for the band header (e.g. Day shift, Night shift)'),
-      start: z.string().describe("Band start, 'HH:mm' (24h)"),
-      end: z.string().describe("Band end, 'HH:mm'; when end is not after start the band crosses midnight"),
-      color: z.string().optional().describe('Accent color (any CSS color) for the column tint'),
+      key: z.string().optional().describe("Stable band id (e.g. 'day', 'night'); the renderer defaults to band plus the index").meta({ title: 'Key' }),
+      label: z.string().describe('Display label for the band header (e.g. Day shift, Night shift)').meta({ title: 'Label' }),
+      start: z.string().describe("Band start, 'HH:mm' (24h)").meta({ title: 'Start' }),
+      end: z.string().describe("Band end, 'HH:mm'; when end is not after start the band crosses midnight").meta({ title: 'End' }),
+      color: z.string().optional().describe('Accent color (any CSS color) for the column tint').meta({ title: 'Color' }),
     })).describe('Ordered bands covering the 24h shift-day, beginning at dayStart'),
     showMidnight: z.boolean().optional().describe('Draw the dashed calendar-midnight (00:00) cue inside cross-midnight bands; renderer default true'),
   }).optional().describe('Shift segmentation for the day-mode timeline: splits each shift-day (starting at dayStart) into the configured bands — a two-tier header (date over band), per-band tints and drag/resize snapping to band boundaries. No shift concept is hardcoded; bands are pure config. Off when omitted'),
@@ -3661,7 +3661,11 @@ const ListViewShapeSchema = lazySchema(() => strictObject({
     + 'baseline order; `hiddenFields` subtracts from it and `fieldOrder` orders what survives. '
     + '`hiddenFields` and `fieldOrder` cannot add a field omitted here. An empty list declares '
     + 'no projection, so neither of them applies: which columns show is then left to the '
-    + 'renderer (objectui\'s `ListView` grid derives the object\'s default columns).',
+    + 'renderer (objectui\'s `ListView` grid derives the object\'s default columns). '
+    + 'On a phone a table list draws each record as a card that follows the columns it shows, in '
+    + 'the same order: the first money column is the amount, the next three columns are the line '
+    + 'under the title, so order the columns to change the card. A list with no columns takes its '
+    + 'card from the object\'s `highlightFields`.',
   ),
   filter: z.array(ViewFilterElementSchema).optional().describe('Filter criteria (JSON Rules)'),
   /**

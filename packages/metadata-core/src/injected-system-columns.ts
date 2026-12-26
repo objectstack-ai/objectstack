@@ -39,7 +39,7 @@
  *
  *  - registry-backed → the schema AFTER `applySystemFields`, carrying
  *    `created_at` / `created_by` / `updated_at` / `updated_by` /
- *    `organization_id` / `owner_id` / `owning_business_unit_id` even when the
+ *    `organization_id` / `owner_id` / `owning_business_unit_id` / `owning_company_id` even when the
  *    author declared none of them;
  *  - overlay-backed (a `sys_metadata` row, or a MetadataService body) → the
  *    stored document VERBATIM, so every one of those columns was simply absent.
@@ -68,6 +68,7 @@ export {
   TENANT_SCOPE_FIELD_DEF,
   OWNER_FIELD_DEF,
   OWNING_BUSINESS_UNIT_FIELD_DEF,
+  OWNING_COMPANY_FIELD_DEF,
   QUEUE_FIELD_DEF,
   injectedSystemColumnDefs,
   platformProvisionsStorage,

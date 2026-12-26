@@ -45,7 +45,7 @@ import {
 } from '../designModeObjectSave';
 import { DesignModeProvider, useDesignModeController } from '../designMode';
 import { draftPublishDoor } from '../../views/__tests__/draftPublishDoor-37440';
-import { objectChangeKey, objectChangeLabel, objectChangeName, withObjectChangePart, type ObjectChange } from '../designModeObjectChange';
+import { objectChangeKey, objectChangeLabel, objectChangeName, objectChangeNotes, withObjectChangePart, type ObjectChange } from '../designModeObjectChange';
 import { editRecordTabsDraft, initialRecordTabsDraft, recordTabsCatalog } from '../../views/recordTabsConfigModel';
 
 const PKG = 'app.crm';
@@ -74,7 +74,7 @@ const TEXTS = {
 };
 
 /** A store of the object's published document; the layered read answers it, a publish promotes the draft. */
-function store(opts: { writable?: boolean; pending?: boolean } = {}) {
+function store(opts: { writable?: boolean; pending?: boolean; effective?: Record<string, unknown> } = {}) {
   const { _packageId: _p, actions: _a, ...doc } = ACCOUNT;
   let published: Record<string, unknown> = structuredClone(doc);
   let extension: Record<string, unknown> | null = null;
@@ -90,7 +90,7 @@ function store(opts: { writable?: boolean; pending?: boolean } = {}) {
       },
       layered: async () => {
         calls.push('layered');
-        return { code: structuredClone(published), ...(opts.pending ? { draft: { name: 'account' } } : {}) };
+        return { code: structuredClone(published), effective: opts.effective, ...(opts.pending ? { draft: { name: 'account' } } : {}) };
       },
       save: async (type, _name, body) => {
         calls.push(`save ${type}`);
@@ -331,5 +331,55 @@ describe('an object changed by someone else since its change was first staged is
     // The change stays staged, its pin kept for the next Save.
     expect(held.object!.value?.pins).toEqual(PINS);
     expect(await held.object!.value!.publishedRead).toEqual(pin);
+  });
+});
+
+describe('objectstack#45521 — the fields created on the object\'s list', () => {
+  const added = { grade: { type: 'text', label: 'Grade' } };
+  const texts = { ...TEXTS, fieldTaken: (name: string) => `taken ${name}` };
+  const change = (names: Record<string, Record<string, unknown>> = added) =>
+    withObjectChangePart(null, { objectName: 'account', packageId: PKG }, 'newFields', { added: names })!;
+
+  it('go after the fields the object has, in one write with what else is staged for it', async () => {
+    const s = store();
+    await saveObjectChange({ ...threeParts(), newFields: { added } }, texts, s.doors);
+    const fields = s.published().fields as Record<string, unknown>;
+    expect(Object.keys(fields)).toEqual(['name', 'phone', 'site', 'grade']);
+    expect(fields.grade).toEqual(added.grade);
+    expect(s.calls.filter((call) => call.startsWith('publish'))).toEqual(['publish object']);
+  });
+
+  it('of an installed object go into its customization, the package left as it is', async () => {
+    const s = store({ writable: false });
+    await saveObjectChange(change({ grade__c: added.grade }), texts, s.doors);
+    expect(s.extension()).toMatchObject({ extend: 'account', fields: { grade__c: added.grade } });
+    expect(Object.keys(s.published().fields as object)).toEqual(['name', 'phone', 'site']);
+    await saveObjectChange(change({ level__c: added.grade }), texts, s.doors);
+    expect(Object.keys(s.extension()!.fields as object)).toEqual(['grade__c', 'level__c']);
+  });
+
+  it.each([true, false])('a name taken since is refused, nothing written over it (own package: %s)', async (writable) => {
+    const s = store({ writable });
+    await expect(saveObjectChange(change({ phone: added.grade }), texts, s.doors)).rejects.toThrow('taken phone');
+    expect(s.calls.some((call) => call.startsWith('save'))).toBe(false);
+  });
+
+  it('a name another package\'s field took since is refused as well: the served object has it, the stored one does not', async () => {
+    const s = store({ effective: { name: 'account', fields: { grade: { type: 'number' } } } });
+    await expect(saveObjectChange(change(), texts, s.doors)).rejects.toThrow('taken grade');
+    expect(s.calls.some((call) => call.startsWith('save'))).toBe(false);
+  });
+
+  it('say on the bar what is not saved, and once saved who has them and where they are not shown', () => {
+    const t = ((_key: string, options: Record<string, string>) =>
+      options.defaultValue.replace('{{fields}}', options.fields ?? '')) as never;
+    const both = change({ ...added, level: { type: 'text' } });
+    expect(objectChangeNotes(both, t)).toEqual({
+      note: 'Not saved: new field Grade, level. Everyone sees it once you save.',
+      savedNote: 'Saved. Everyone now has the field Grade, level.',
+    });
+    const off = withObjectChangePart(null, { objectName: 'account', packageId: PKG }, 'newFields', { added, offRecordPage: true })!;
+    expect(objectChangeNotes(off, t).savedNote).toContain('The record page has its own design');
+    expect(objectChangeNotes(threeParts(), t)).toEqual({});
   });
 });

@@ -25,7 +25,7 @@ A flow declares `runAs`, and for approvals this is the decision that keeps it sa
 
 In Studio, open the flow and, with no step selected, set **Run as** in the Configuration panel. **User** is `runAs: 'user'` and **System** is `runAs: 'system'`.
 
-When you save the flow, the platform warns about a step that writes something the person it runs as may not write, and names the step and the person (`flow-decider-write-ungranted`). When you save a permission set, it warns the same way about the flows of the set's own package that the change breaks. It reads an installed app's permission sets and positions with the changes made to them in Setup, but making such a change does not warn yet: save the flow again after one. It is a warning, not a refusal, and it does not see everything, such as a permission set granted directly to a person: `os explain flow-decider-write-ungranted` lists what is not judged.
+When you save the flow, the platform warns about a step that writes something the person it runs as may not write, and names the step and the person (`flow-decider-write-ungranted`). When you save a permission set, it warns the same way about the flows of the set's own package that the change breaks. It reads an installed app's permission sets and positions with the changes made to them in Setup. When you make such a change in Setup, it warns about the flows of every package that the change breaks. It is a warning, not a refusal, and it does not see everything, such as a permission set granted directly to a person: `os explain flow-decider-write-ungranted` lists what is not judged.
 
 A run that resolves **no** triggering user has nothing to scope to, so under the default `runAs: 'user'` its data operations are **refused** — declare `system` to make the elevation explicit and intended. `os lint` rejects the shapes it can prove at authoring time (`flow-runas-unscoped`, covering schedule / time-relative / api triggers), and the engine warns at run setup before refusing.
 
@@ -878,7 +878,8 @@ second one for the opening.
 If a flow has a `notify` node beside its approval node only to tell the
 approvers that a request is waiting, remove that node: those approvers are now
 told twice. Keep `notify` nodes that address someone else, such as a watcher,
-or that report the decision to anyone but the submitter.
+or that report the decision: [Let the flow tell the submitter](#outcome-notice)
+says how the submitter hears it once.
 </Callout>
 
 <Callout type="info">
@@ -911,9 +912,89 @@ escalation's own submitter notice (`approval.sla_breached`, which names the
 action taken), so `notifySubmitter: false` still means the submitter hears
 nothing about it.
 
-If a flow ends with a `notify` node whose only job is to tell the submitter
-the decision, remove that node: the submitter is now told twice.
+A flow that ends with its own `notify` node to the submitter tells them twice.
+Remove that node if it says nothing more than the platform's notice. If it says
+more, keep it and set `outcomeNotice`, below.
 </Callout>
+
+### Let the flow tell the submitter the outcome [#outcome-notice]
+
+Set `outcomeNotice` on the approval node when the flow sends its own outcome
+notice, for example one that says what to do next. The platform then sends the
+submitter nothing for that outcome, in the inbox or by e-mail.
+
+| `outcomeNotice` | The request is approved | The request is rejected |
+| :--- | :--- | :--- |
+| `platform` (default) | the platform tells the submitter | the platform tells the submitter |
+| `flow` | your flow tells them | your flow tells them |
+| `flow_on_approve` | your flow tells them | the platform tells them |
+| `flow_on_reject` | the platform tells them | your flow tells them |
+
+Choose the value by what your edges really do. If the `approve` edge only tells
+the finance team, the submitter still needs the platform's notice there, so the
+value is `flow_on_reject`, not `flow`. With `flow`, put a `notify` node on both
+edges:
+
+```ts
+nodes: [
+  // …
+  { id: 'review', type: 'approval', label: 'Finance Review',
+    config: { approvers: [{ type: 'position', value: 'finance_manager' }], outcomeNotice: 'flow' } },
+  { id: 'tell_approved', type: 'notify', label: 'Tell the requester: approved',
+    config: {
+      recipients: [{ dialect: 'cel', source: 'record.requested_by' }],
+      channels: ['inbox', 'email'],
+      title: 'Your request was approved',
+      message: 'Upload the signed copy to finish.',
+    } },
+  { id: 'tell_rejected', type: 'notify', label: 'Tell the requester: rejected',
+    config: {
+      recipients: [{ dialect: 'cel', source: 'record.requested_by' }],
+      channels: ['inbox', 'email'],
+      title: 'Your request was rejected',
+      message: 'Correct it and submit it again.',
+    } },
+],
+edges: [
+  // …
+  { id: 'e_approve', source: 'review', target: 'tell_approved', label: 'approve' },
+  // A recall takes this edge too: the condition keeps the notice for a real rejection.
+  { id: 'e_reject', source: 'review', target: 'tell_rejected', label: 'reject',
+    condition: 'vars.review.decision != "recall"' },
+],
+```
+
+In Studio, select the approval step and set **Outcome Notice**.
+
+What to know before you set it:
+
+- **The platform does not check that the flow sends anything.** An edge without
+  a `notify` node, or one that a condition skips, leaves the submitter with no
+  notice.
+- **A recall takes the `reject` edge.** Without the condition above, a submitter
+  who withdraws their own request is told that it was rejected.
+- **Name the submitter from the record.** After a decision the flow runs as the
+  person who decided, so `current_user` is the approver there. The platform's
+  notice goes to the person who submitted; if your record names someone else,
+  such as a requester whose assistant pressed Submit, only that person is told.
+- **List `email` in `channels`** if the submitter should still get an e-mail.
+- **Several approval steps:** the step whose decision ends the approval counts,
+  a step inside a `subflow` included. Set it on every step whose decision can
+  end the approval: a rejection at a first step without it sends both notices.
+- **A request that is already open** keeps the setting it was opened with.
+- **If your `notify` node fails**, the submitter is not told. Without a fault
+  edge the flow run fails and the approver's answer says so (`RESUME_FAILED`);
+  the decision stands. With a fault edge the flow goes on, so put a second
+  `notify` node on that edge if the notice matters.
+
+Two automatic decisions have a notice of their own, which this setting does not
+change:
+
+- **An escalation** (`auto_approve` or `auto_reject`) takes the same edge, so
+  your `notify` node runs too. Set `escalation.notifySubmitter: false` to leave
+  the message to your flow.
+- **A rejection because the request was sent back too often** (`maxRevisions`)
+  still sends the platform's "Approval auto-rejected" notice beside your flow's.
 
 ### Mount the approvals inbox in your app
 
@@ -1512,6 +1593,15 @@ notified, and the timeline says the decision was not applied. Every escalation w
 of kind `escalate` naming the configured action; it, the auto decision that
 follows it, and the escalation's notifications record no actor, because no
 person acted.
+
+With `reassign`, `escalateTo` takes the place of everyone still pending on the
+step. One person's approval stands for every slot it replaced and finishes the
+step; approvals recorded before the deadline still count. Where `escalateTo` is a
+position several people hold, each holder gets a slot, as with a `position`
+entry in `approvers`: `unanimous` waits for all of them, and `quorum` and
+`per_group` count them by `minApprovals`. Someone who approved before the
+deadline and takes over a slot is asked to approve once more.
+
 `timeoutHours` counts from the moment the request was submitted, and
 `clock` decides how its hours count:
 
@@ -1751,6 +1841,13 @@ context, so it can move such a record: the `pending` of a new approval takes a
 document off a closed `approved`. That is why the platform asks more of an
 approval on such an object, and what this section describes. In an application
 where no object declares `closedStates`, none of it applies and nothing is read.
+
+On the record page, the tag beside the record's name says that the latest
+request was rejected or returned. It goes once the record is closed on another
+value: an invoice that was rejected and then cancelled reads as cancelled, if
+its object declares `cancelled` as a closed state. A record that is closed
+because it was rejected keeps the tag. The Approvals tab lists every request in
+each case.
 
 ### Which approvals are judged, and when
 

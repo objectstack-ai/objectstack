@@ -545,6 +545,14 @@ reached through the `@object-ui/i18n/namespaces/grid-range` subpath. There is no
 frame: `@object-ui/plugin-grid`'s list fetches it once its cells can be selected,
 and says a sentence in English until it has landed.
 
+## The `list-fields` namespace — creating a field on a list
+
+`list.newField.*`, the words of **New field** on an object's list, lives in
+[`src/namespaces/list-fields/`](./src/namespaces/list-fields/index.ts), reached
+through the `@object-ui/i18n/namespaces/list-fields` subpath. app-shell's list
+page fetches it only for a person who may create a field there, and offers the
+entry once it has landed.
+
 ## The `settings-pages` namespace — three single pages' strings
 
 `linkedAccounts.*` (the account app's Linked accounts page),
