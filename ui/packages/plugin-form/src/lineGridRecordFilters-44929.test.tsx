@@ -17,6 +17,9 @@
  *
  * Measured through the three hosts that edit child records in place: the entry
  * form, the record page's body table in its edit state and `record:line_items`.
+ *
+ * objectstack#45414 — the same three hosts for the child field's other picker
+ * keys: `dependsOn`, and a person field's `lookupFilters`.
  */
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -29,7 +32,8 @@ import { RecordBodyTableEditor, RecordEditSessionContext } from './RecordBodyTab
 import { hydrateColumns } from './deriveMasterDetail';
 
 registerAllFields();
-afterEach(cleanup);
+// A pick is remembered per browser, and the next picker asks for it by id.
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 const LINE = {
   name: 'order_line',
@@ -73,6 +77,7 @@ const ROWS: Record<string, Record<string, unknown>[]> = {
   sales_order: [{ id: 'o1', name: 'Order 1', customer: 'c1' }],
   order_line: [{ id: 'l1', order: 'o1', product: 'pa', special_price: 'sa', region: 'north', qty: 1 }],
   customer: [{ id: 'c1', name: 'Acme' }, { id: 'c2', name: 'Globex' }],
+  sys_user: [{ id: 'u1', name: 'Uma Reyes', department: 'sales' }, { id: 'u2', name: 'Vic Stone', department: 'hr' }],
   product: [{ id: 'pa', name: 'Pump A', family: 'pumps' }, { id: 'pb', name: 'Valve B', family: 'valves' }],
   special_price: [
     { id: 'sa', name: 'Price for A', status: 'approved', product: 'pa', family: 'pumps', region: 'north', customer: 'c1' },
@@ -84,11 +89,13 @@ const ROWS: Record<string, Record<string, unknown>[]> = {
 
 function matches(row: Record<string, unknown>, filter: Record<string, unknown> = {}): boolean {
   return Object.entries(filter).every(([k, v]) =>
-    v && typeof v === 'object' && '$in' in v ? (v as { $in: unknown[] }).$in.includes(row[k]) : row[k] === v);
+    v && typeof v === 'object' && '$in' in v ? (v as { $in: unknown[] }).$in.includes(row[k])
+      : v && typeof v === 'object' && '$ne' in v ? row[k] !== v.$ne : row[k] === v);
 }
 
 function source(line = LINE) {
   const filters: Record<string, unknown>[] = [];
+  const peopleFilters: Record<string, unknown>[] = [];
   const hopReads: unknown[] = [];
   const ds = {
     getObjectSchema: vi.fn(async (name: string) =>
@@ -96,6 +103,7 @@ function source(line = LINE) {
     find: vi.fn(async (name: string, params?: { $filter?: Record<string, unknown> }) => {
       // The candidate query, not the read of the names the cells hold.
       if (name === 'special_price' && params?.$filter && !('id' in params.$filter)) filters.push(params.$filter);
+      if (name === 'sys_user' && !('id' in (params?.$filter ?? {}))) peopleFilters.push(params?.$filter ?? {});
       const data = (ROWS[name] ?? []).filter((r) => matches(r, params?.$filter)).map((r) => ({ ...r }));
       return { data, total: data.length };
     }),
@@ -106,7 +114,7 @@ function source(line = LINE) {
     create: vi.fn(), update: vi.fn(), delete: vi.fn(), batchTransaction: vi.fn(),
     onMutation: () => () => {},
   };
-  return { ds, filters, hopReads };
+  return { ds, filters, peopleFilters, hopReads };
 }
 type Source = ReturnType<typeof source>['ds'];
 
@@ -143,7 +151,7 @@ const pickInHeader = async (name: 'Acme' | 'Globex' | null) => {
   await act(async () => { fireEvent.click(option); });
   await waitFor(() => expect(header().textContent).toContain(name));
 };
-const HOSTS: Array<[string, (ds: Source) => React.ReactElement, typeof stageOnPage]> = [
+const HOSTS: Array<[string, (ds: Source, more?: { name: string }[]) => React.ReactElement, typeof stageOnPage]> = [
   ['the entry form', (ds) => (
     <MasterDetailForm
       dataSource={ds as never}
@@ -158,11 +166,11 @@ const HOSTS: Array<[string, (ds: Source) => React.ReactElement, typeof stageOnPa
       <RecordBodyTableEditor objectName="order_line" relationshipField="order" />
     </RecordEditSessionContext.Provider>
   )), stageOnPage],
-  ['record:line_items', (ds) => recordPage(ds, (
+  ['record:line_items', (ds, more = []) => recordPage(ds, (
     <LineItemsPanel
       schema={{
         childObject: 'order_line', relationshipField: 'order', parentObject: 'sales_order', parentId: 'o1',
-        columns: [{ name: 'product' }, { name: 'special_price' }, { name: 'qty' }],
+        columns: [{ name: 'product' }, { name: 'special_price' }, { name: 'qty' }, ...more],
       }}
     />
   )), stageOnPage],
@@ -394,5 +402,136 @@ describe('only the derivation from the child object opts a column in (objectstac
     await act(async () => { fireEvent.click(await screen.findByTestId('lookup-trigger')); });
     await waitFor(() => expect(offered()).toEqual(['Price for A', 'Price for A, south', 'Price for B']));
     expect(filters).toEqual([{ status: 'approved' }]);
+  });
+});
+
+describe.each(HOSTS)('%s offers what the line\'s form offers for the other picker keys (objectstack#45414)', (_host, element) => {
+  const scopedLine = (dependsOn: unknown[] | undefined) => ({
+    ...LINE,
+    fields: {
+      ...LINE.fields,
+      special_price: { type: 'lookup', label: 'Special Price', reference: 'special_price', allowCreate: false, ...(dependsOn ? { dependsOn } : {}) },
+      agent: { type: 'user', label: 'Agent', lookupFilters: [{ field: 'department', operator: 'eq', value: 'sales' }] },
+    },
+  }) as unknown as typeof LINE;
+  /** The lookup cells, the waiting ones included. */
+  const lookups = () => within(screen.getByTestId('line-items')).queryAllByTestId(/^lookup-trigger/);
+  const price = (line: number) => lookups()[line * 2 + 1];
+  const click = async (el: HTMLElement) => { await act(async () => { fireEvent.click(el); }); };
+
+  async function mount(dependsOn: unknown[] | undefined) {
+    const all = source(scopedLine(dependsOn));
+    render(<SchemaRendererContext.Provider value={{ dataSource: all.ds } as never}>{element(all.ds, [{ name: 'agent' }])}</SchemaRendererContext.Provider>);
+    await screen.findByTestId('line-items');
+    await waitFor(() => expect(within(price(0)).getByText('Price for A')).toBeTruthy());
+    await click(screen.getByTestId('line-items-add'));
+    await waitFor(() => expect(lookups()).toHaveLength(4));
+    return all;
+  }
+
+  it('dependsOn: a line offers what fits its parent cell, and waits while that cell is empty', async () => {
+    const { filters } = await mount(['product']);
+    await click(price(0));
+    await waitFor(() => expect(offered()).toEqual(['Price for A', 'Price for A, south', 'Draft for A']));
+    expect(filters).toEqual([{ product: 'pa' }]);
+    await click(price(0));
+
+    expect((price(1) as HTMLButtonElement).disabled).toBe(true);
+    expect(price(1).textContent).toContain('Select Product first');
+    await click(lookups()[2]);
+    await click(await screen.findByRole('option', { name: /Valve B/ }));
+    await click(price(1));
+    await waitFor(() => expect(offered()).toEqual(['Price for B']));
+    expect(filters.slice(1)).toEqual([{ product: 'pb' }]);
+  });
+
+  it('dependsOn: another parent empties the pick on that line, as on the record form, and on no other', async () => {
+    await mount(['product']);
+    await click(lookups()[2]);
+    await click(await screen.findByRole('option', { name: /Pump A/ }));
+    await click(price(1));
+    await click(await screen.findByRole('option', { name: /Price for A, south/ }));
+    await waitFor(() => expect(price(1).textContent).toContain('Price for A, south'));
+
+    await click(lookups()[0]);
+    await click(await screen.findByRole('option', { name: /Valve B/ }));
+    await waitFor(() => expect(price(0).textContent).not.toContain('Price for A'));
+    expect(price(1).textContent).toContain('Price for A, south');
+  });
+
+  it('dependsOn naming the header scopes a line not saved yet by the header too', async () => {
+    const { filters } = await mount([{ field: 'order', param: 'sales_order' }]);
+    await click(price(0));
+    await waitFor(() => expect(filters).toEqual([{ sales_order: 'o1' }]));
+    await click(price(0));
+    expect((price(1) as HTMLButtonElement).disabled).toBe(false);
+    await click(price(1));
+    await waitFor(() => expect(filters.length).toBeGreaterThan(1));
+    expect(filters.at(-1)).toEqual({ sales_order: 'o1' });
+  });
+
+  it("a person cell applies the field's lookupFilters", async () => {
+    const { peopleFilters } = await mount(undefined);
+    const grid = screen.getByTestId('line-items');
+    const column = [...grid.querySelectorAll('thead th')].findIndex((th) => th.textContent?.includes('Agent'));
+    await click(grid.querySelectorAll('tbody tr')[0].children[column].querySelector<HTMLElement>('[data-cell]')!);
+    await waitFor(() => expect(screen.getByTestId('line-items-user-panel').textContent).toContain('Uma Reyes'));
+    expect(screen.getByTestId('line-items-user-panel').textContent).not.toContain('Vic Stone');
+    expect(peopleFilters[0]).toEqual({ department: 'sales', banned: { $ne: true } });
+  });
+
+  it('CONTROL: a lookup that declares neither key offers every record', async () => {
+    const { filters } = await mount(undefined);
+    await click(price(1));
+    await waitFor(() => expect(offered()).toHaveLength(ROWS.special_price.length));
+    // An unscoped query carries no filter, so none was recorded.
+    expect(filters).toEqual([]);
+  });
+});
+
+describe('dependsOn naming the header, in the entry form (objectstack#45414)', () => {
+  const byHeader = {
+    ...LINE,
+    fields: {
+      order: LINE.fields.order,
+      special_price: { type: 'lookup', label: 'Special Price', reference: 'special_price', dependsOn: ['order'] },
+      note: { type: 'text', label: 'Note' },
+    },
+  };
+  function mountEntry(schema: Record<string, unknown>) {
+    const all = source(byHeader as never);
+    render(
+      <SchemaRendererContext.Provider value={{ dataSource: all.ds } as never}>
+        <MasterDetailForm
+          dataSource={all.ds as never}
+          schema={{
+            objectName: 'sales_order', fields: ['name'], ...schema,
+            details: [{ childObject: 'order_line', relationshipField: 'order', columns: [{ name: 'special_price' }], formFields: ['special_price', 'note'] }],
+          } as never}
+        />
+      </SchemaRendererContext.Provider>,
+    );
+    return all;
+  }
+  const gated = () => screen.queryAllByTestId('lookup-trigger-gated');
+
+  it("the full form of a line not saved yet reads the header's id", async () => {
+    const { filters } = mountEntry({ mode: 'edit', recordId: 'o1' });
+    await screen.findByTestId('line-items-expand-0');
+    await act(async () => { fireEvent.click(screen.getByTestId('line-items-add')); });
+    await act(async () => { fireEvent.click(await screen.findByTestId('line-items-expand-1')); });
+    const picker = await within(await screen.findByTestId('md-row-form')).findByLabelText(/Special Price/);
+    await act(async () => { fireEvent.click(picker); });
+    await waitFor(() => expect(filters.at(-1)).toEqual({ order: 'o1' }));
+    expect(gated()).toEqual([]);
+  });
+
+  it('under a header not saved yet the cell waits: no record can belong to it', async () => {
+    const { filters } = mountEntry({ mode: 'create' });
+    const add = await screen.findByTestId('line-items-add');
+    if (gated().length === 0) await act(async () => { fireEvent.click(add); });
+    await waitFor(() => expect(gated().length).toBeGreaterThan(0));
+    expect(gated()[0].textContent).toContain('Select Order first');
+    expect(filters).toEqual([]);
   });
 });

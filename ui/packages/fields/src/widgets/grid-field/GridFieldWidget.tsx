@@ -20,7 +20,6 @@ import { formatDate, formatDateTime, getDisplayTimeZone, isOptionWithdrawn, reso
 import { useDisplayLocale, useLocalization, formatDisplayNumber } from '@object-ui/i18n';
 import { currencySymbol } from '../../currency.js';
 import { LookupField } from '../LookupField.js';
-import { RECORD_BEING_EDITED_KEY, type LookupFilterEntry } from '../lookupRecordReference.js';
 import {
   amountCurrencyOf,
   pickedAmountCurrencyOf,
@@ -59,6 +58,7 @@ import { GridAddressCell, missingAddressParts } from './GridAddressCell.js';
 import { GridObjectValue, objectPaperText, objectTypeOf } from './GridObjectValue.js';
 import { PAPER_FRAME_ATTRIBUTE, paperSheet, staysWhole } from './gridPaper.js';
 import { usePaperFace } from './paperFace.js';
+import { dependentsEmptied, dependsOnLabelsOf, pickerKeysOf } from './lineDependents.js';
 import { LineKeys, lineIdOf } from './lineKeys.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { useAdornmentInset } from '../adornmentInset.js';
@@ -1057,21 +1057,28 @@ function GridFieldBody({
    * Merge a field patch into a row. `rowIdx === rows.length` targets the
    * entry line an empty grid draws once the form refused it (`hasGhost`) —
    * editing it materialises a new real row. Computed columns are recomputed
-   * for the touched row on every change.
+   * for the touched row on every change, and a lookup or person picked under
+   * another parent is emptied (`dependentsEmptied`), save one this line locks
+   * or one the host filled with a computed default, which follows by itself.
    */
   const applyPatch = useCallback(
-    (rowIdx: number, patch: Row) => {
+    (rowIdx: number, written: Row) => {
       const isGhost = rowIdx >= rows.length;
+      const held = isGhost ? blankRow() : rows[rowIdx];
+      const edited = { ...held, ...written };
+      const hostFilled = hostFilledCells(held);
+      const patch = { ...written, ...dependentsEmptied(allColumns, held, written, (c) =>
+        c.name in hostFilled || cellRulesOf(c, edited, booleanColumns, contextRecord, fieldAccess).readonly) };
       if (isGhost) {
         if (maxRows != null && rows.length >= maxRows) return;
-        const line = computeRow(workedOutColumns, { ...blankRow(), ...patch }, tenantCurrency, columnCurrencies, fieldAccess);
+        const line = computeRow(workedOutColumns, { ...held, ...patch }, tenantCurrency, columnCurrencies, fieldAccess);
         lineKeys.set(line, lineKeys.entry);
         emit([...rows, line]);
         return;
       }
       emit(rows.map((r, i) => (i === rowIdx ? lineKeys.carry(r, computeRow(workedOutColumns, { ...touched(r), ...patch }, tenantCurrency, columnCurrencies, fieldAccess)) : r)), false);
     },
-    [rows, workedOutColumns, maxRows, blankRow, emit, tenantCurrency, columnCurrencies, fieldAccess, lineKeys],
+    [rows, allColumns, workedOutColumns, maxRows, blankRow, emit, tenantCurrency, columnCurrencies, booleanColumns, contextRecord, fieldAccess, lineKeys],
   );
 
   const applyCell = useCallback(
@@ -1978,16 +1985,6 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
       );
     }
     if (c.type === 'lookup') {
-      // The child field's picker keys, carried onto the column in memory by
-      // `@object-ui/plugin-form`'s column derivation (objectstack#41749; the
-      // spec's inline column declares neither): the cell's candidates and its
-      // "+ New" follow the field's declaration, as on the record form. A
-      // `{ $record }` entry reads the line being edited, unsaved cells
-      // included, where that derivation stamped the column
-      // (objectstack#44929); on any other column the picker leaves it out.
-      const picker = c as GridColumn & {
-        lookupFilters?: LookupFilterEntry[]; allowCreate?: boolean; [RECORD_BEING_EDITED_KEY]?: unknown;
-      };
       return (
         <LookupField
           value={val}
@@ -1999,10 +1996,10 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
           compact
           field={{
             reference: c.reference, displayField: c.displayField, idField: c.idField, multiple: c.multiple, options: c.options, placeholder: '—',
-            lookupFilters: picker.lookupFilters, allowCreate: picker.allowCreate,
-            [RECORD_BEING_EDITED_KEY]: picker[RECORD_BEING_EDITED_KEY],
+            ...pickerKeysOf(c),
           } as any}
           dependentValues={ruleRecordOf(booleanColumns, row)}
+          dependsOnLabels={dependsOnLabelsOf(c, columns)}
           disabled={locked}
           // The published `error` slot, not a hand-rolled attribute: LookupField
           // already puts `aria-invalid` on its own focusable trigger from it.
@@ -2081,7 +2078,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
       );
     }
     if (c.type === 'user') {
-      const field = { name: c.name, type: 'user', label: c.label, multiple: c.multiple } as any;
+      const field = { name: c.name, type: 'user', label: c.label, multiple: c.multiple, ...pickerKeysOf(c) } as any;
       return (
         <GridPanelCell<any>
           value={val ?? null}
@@ -2095,7 +2092,8 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
           panelTestId="line-items-user-panel"
         >
           {({ draft, setDraft, commit }) => (
-            <UserField inCell value={draft} onChange={(next: any) => setDraft(next)} onCommit={commit} field={field} dataSource={cellSource} />
+            <UserField inCell value={draft} onChange={(next: any) => setDraft(next)} onCommit={commit} field={field} dataSource={cellSource}
+              dependentValues={ruleRecordOf(booleanColumns, row)} dependsOnLabels={dependsOnLabelsOf(c, columns)} />
           )}
         </GridPanelCell>
       );
