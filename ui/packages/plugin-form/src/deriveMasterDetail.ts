@@ -33,6 +33,7 @@ import {
   isExpressionComputedField,
   isOptionWithdrawn,
   quantityUnitCodePointers,
+  recordFieldsRead,
   resolveDependsOnFields,
   withUnitCodePointer,
 } from '@object-ui/core';
@@ -819,9 +820,9 @@ export function placingGroupOverrides(
   };
 }
 
-/** The names a computed column's arithmetic reads: `qty`, or `record.qty`. */
-export const operandsOf = (expr: unknown): string[] =>
-  typeof expr === 'string' ? (expr.match(/[A-Za-z_]\w*/g) ?? []).filter((name) => name !== 'record') : [];
+/** The names a computed column's expression reads on the line, `qty` or `record.qty`; not the functions it calls. */
+export const operandsOf = (expr: unknown): readonly string[] =>
+  typeof expr === 'string' ? recordFieldsRead(expr) ?? expr.match(/[A-Za-z_]\w*/g) ?? [] : [];
 
 /**
  * The columns a line grid works out for its total without drawing them

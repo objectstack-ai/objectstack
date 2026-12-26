@@ -9,7 +9,8 @@
 /**
  * objectstack#45942 — the total a form writes on the parent is the sum of the
  * amounts the server stored, also where the grid could not work an amount out:
- * its expression calls a function, or its column was authored with a type.
+ * its expression reads a linked record, or its column was authored with a type.
+ * Where the grid can (objectstack#45360), the save writes the total once.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -26,6 +27,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const ARITHMETIC = 'record.qty * record.price';
 const ROUNDED = 'double(round(record.qty * record.price * 100)) / 100';
+const LINKED = 'record.qty * record.product.price';
 const UNTYPED = [{ name: 'item' }, { name: 'qty' }, { name: 'price' }, { name: 'amount' }];
 const TYPED = [
   { name: 'item', label: 'Item', type: 'text' },
@@ -130,7 +132,7 @@ async function save(host: keyof typeof hosts, container: HTMLElement) {
 
 describe.each(['form', 'panel'] as const)('the %s', (host) => {
   it.each([
-    ['an amount that calls a function', ROUNDED, UNTYPED],
+    ['an amount over a linked record', LINKED, UNTYPED],
     ['an amount column authored with a type', ARITHMETIC, TYPED],
   ])('writes the total with a new line on %s', async (_case, expression, columns) => {
     const { dataSource, stored, sumOf } = server(expression);
@@ -143,7 +145,7 @@ describe.each(['form', 'panel'] as const)('the %s', (host) => {
   });
 
   it('writes the total with a stored line whose quantity changed', async () => {
-    const { dataSource, stored, sumOf } = server(ROUNDED);
+    const { dataSource, stored, sumOf } = server(LINKED);
     const { container } = hosts[host](dataSource, UNTYPED);
     const qty = await screen.findByDisplayValue('3');
     await act(async () => { fireEvent.change(qty, { target: { value: '5' } }); });
@@ -152,11 +154,15 @@ describe.each(['form', 'panel'] as const)('the %s', (host) => {
     expect(sumOf('q1')).toBe(175);
   });
 
-  it('CONTROL: writes once where the grid works the amount out', async () => {
-    const { dataSource, stored } = server(ARITHMETIC);
+  it.each([
+    ['arithmetic', ARITHMETIC],
+    ['a function call', ROUNDED],
+  ])('writes once where the grid works the amount out: %s', async (_case, expression) => {
+    const { dataSource, stored } = server(expression);
     const { container } = hosts[host](dataSource, UNTYPED);
     await screen.findByDisplayValue('Lamp');
     await addLine(container, 2);
+    expect(screen.getByTestId('line-items-total').textContent).toBe('225');
     await save(host, container);
     await waitFor(() => expect(stored.quote.q1.total).toBe(225));
     expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1);
@@ -165,7 +171,7 @@ describe.each(['form', 'panel'] as const)('the %s', (host) => {
 
   it('says so when the total is refused, and the lines stay saved', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { dataSource, stored } = server(ROUNDED);
+    const { dataSource, stored } = server(LINKED);
     dataSource.update.mockRejectedValue(new Error('This record is closed'));
     const onSuccess = vi.fn();
     const { container } = hosts[host](dataSource, UNTYPED, onSuccess);
@@ -180,7 +186,7 @@ describe.each(['form', 'panel'] as const)('the %s', (host) => {
 });
 
 it('a create writes the total on the record it created', async () => {
-  const { dataSource, stored, sumOf } = server(ROUNDED);
+  const { dataSource, stored, sumOf } = server(LINKED);
   const onSuccess = vi.fn();
   const { container } = render(
     <MasterDetailForm

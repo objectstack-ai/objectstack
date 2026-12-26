@@ -47,6 +47,7 @@ import {
   ExpressionEngine,
   analyzeRelationshipTraversals,
   callsWorkingDayFunction,
+  SCOPE_ROOTS,
   collectCelRootIdentifiers,
   isUnparseableDate,
   parseCelToAst,
@@ -94,6 +95,9 @@ interface ExpressionReads {
   readonly readsDay: boolean;
   readonly readsUser: boolean;
   readonly recordFields: readonly string[];
+  /** Reads a field through a member of the record (`record.product.price`). */
+  readonly readsThrough: boolean;
+  readonly roots: readonly string[];
 }
 
 const readsBySource = new Map<string, ExpressionReads>();
@@ -151,10 +155,34 @@ function readsOf(source: string): ExpressionReads {
     readsDay: DAY_FUNCTIONS.some((name) => calls.has(name)),
     readsUser: osMembers.includes('user') || names.some((name) => USER_ROOTS.includes(name)),
     recordFields: membersOf(source, 'record'),
+    readsThrough: (analyzeRelationshipTraversals(source, 'record')?.traversals.size ?? 0) > 0,
+    roots: names,
   };
   if (readsBySource.size >= MAX_CACHED_SOURCES) readsBySource.clear();
   readsBySource.set(source, reads);
   return reads;
+}
+
+/**
+ * The names of the record's own fields `source` reads, `record.qty` and the
+ * bare `qty` an inline column may write, functions and literals left out.
+ * `null` when it does not parse.
+ */
+export function recordFieldsRead(source: string): readonly string[] | null {
+  const { parses, recordFields, roots } = readsOf(source);
+  const bare = roots.filter((root) => !(SCOPE_ROOTS as readonly string[]).includes(root));
+  return parses ? [...new Set([...recordFields, ...bare])] : null;
+}
+
+/**
+ * Is `source` settled by the record's own fields alone, so that whoever holds
+ * them gets the server's answer (objectstack#45360)? Not where it follows a
+ * reference, reads the user or the day, or calls what only the server answers.
+ */
+export function readsOnlyOwnFields(source: string): boolean {
+  const reads = readsOf(source);
+  return reads.parses && !reads.serverOnly && !reads.readsDay && !reads.readsUser && !reads.readsThrough
+    && reads.roots.every((root) => root === 'record');
 }
 
 /**

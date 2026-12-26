@@ -697,6 +697,7 @@ const zh = {
       noItemsAddHint: '暂无条目，点击“{{label}}”开始添加。',
       optionalColumns: '可选列',
       computed: '自动计算',
+      totalAwaitsSave: '没有金额的明细行会在保存时计入合计',
       openRow: '打开行',
       duplicateRow: '复制行',
       removeRow: '删除行',

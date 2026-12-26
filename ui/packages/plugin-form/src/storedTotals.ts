@@ -11,9 +11,10 @@
  *
  * A form writes the total in the same batch as the lines, summed from the
  * amounts it holds. Where the server computes the amount, the form may hold
- * none: the expression calls a function the grid does not evaluate, or the
- * column was authored with a type and is not worked out. Such a line counted
- * as 0 in the total, and stayed out of it.
+ * none: the expression reads more than the line, a linked record's price for
+ * one (objectstack#45360), or the column was authored with a type and is not
+ * worked out. Such a line counted as 0 in the total, and stayed
+ * out of it.
  */
 
 import { isExpressionComputedField } from '@object-ui/core';

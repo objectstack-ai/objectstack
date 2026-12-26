@@ -689,6 +689,7 @@ const pt = {
       noItemsAddHint: "Ainda não há itens — clique em “{{label}}” para começar.",
       optionalColumns: "Colunas opcionais",
       computed: "Calculado",
+      totalAwaitsSave: "Os itens de linha sem valor são somados ao total ao salvar",
       openRow: "Abrir linha",
       duplicateRow: "Duplicar linha",
       removeRow: "Remover linha",

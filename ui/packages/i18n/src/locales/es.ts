@@ -694,6 +694,7 @@ const es = {
       noItemsAddHint: "Aún no hay elementos: haga clic en «{{label}}» para empezar.",
       optionalColumns: "Columnas opcionales",
       computed: "Calculado",
+      totalAwaitsSave: "Las líneas de detalle sin importe se suman al total al guardar",
       openRow: "Abrir fila",
       duplicateRow: "Duplicar fila",
       removeRow: "Quitar fila",
