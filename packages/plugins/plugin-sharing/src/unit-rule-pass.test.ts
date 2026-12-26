@@ -8,7 +8,8 @@
  * database.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openTransactionKind } from '@objectstack/objectql';
 import { RulePassProgress } from './rule-pass-progress.js';
 import { shareGrantKey } from './share-grant-row.js';
 import { RULE_WRITE_OBJECTS } from './unit-rule-rows.js';
@@ -81,6 +82,23 @@ describe('[ADR-0170 D1] what a pass stores', () => {
     await t.rule({ recipient_type: 'user', recipient_id: 'u_one' });
     await t.evaluate();
     expect((await t.rowsOf()).map((row) => row.recipient_type)).toEqual(['user', 'user']);
+  });
+
+  it('a rule on an object that cannot serve rows for a unit is refused, and rows for people do not serve it instead', async () => {
+    await boot({ unitRows: false });
+    await t.unit(2);
+    await t.deals(3);
+    await t.rule();
+    await t.evaluate();
+    expect(await t.rowsOf()).toHaveLength(6);
+    const later = await t.boot({ unitRows: true });
+    const { supports } = later.driver as unknown as { supports: { fixedReadLeaves: string[] } };
+    vi.spyOn(later.driver, 'supports', 'get').mockReturnValue({
+      ...supports, fixedReadLeaves: supports.fixedReadLeaves.filter((leaf) => leaf !== 'UnitSharedRecordIds'),
+    } as never);
+    await expect(t.evaluate(later)).rejects.toMatchObject({ code: 'SHARING_NOT_ENABLED', status: 422 });
+    expect(await t.rowsOf()).toEqual([]);
+    expect((await t.read('sys_sharing_rule_pass'))[0]!.owed).toBeTruthy();
   });
 
   it('criteria the engine refuses match nothing, and the rows go', async () => {
@@ -414,12 +432,91 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     });
   });
 
+  it('a lowered level leaves an entry too, and an entry the store refuses does not fail the rule write', async () => {
+    await boot();
+    await t.unit(1);
+    await t.deals(3);
+    await t.rule({ access_level: 'edit' });
+    await t.evaluate();
+    await keepAnAuditTrail();
+    const save = (data: Record<string, unknown>) => t.one.ql.update('sys_sharing_rule', { id: RULE, ...data }, { context: SYSTEM } as never);
+    await save({ access_level: 'read' });
+    const entries = await t.read('sys_audit_log');
+    expect(entries.map((entry) => [entry.action, JSON.parse(entry.metadata)])).toEqual([['update', {
+      event: 'sharing_rule.rows_lowered', rule: RULE, name: 'open_deals', reason: 'lowered to read', lowered: 3,
+    }]]);
+
+    const driver = t.one.driver as any;
+    const create = driver.create.bind(driver);
+    driver.create = async (object: string, ...rest: any[]) => {
+      if (object === 'sys_audit_log') throw new Error('the trail is full');
+      return create(object, ...rest);
+    };
+    await save({ active: false });
+    expect(await t.rowsOf()).toEqual([]);
+    expect(await t.read('sys_audit_log')).toHaveLength(1);
+    expect(t.one.log.some((line) => JSON.stringify(line).includes('the audit entry for 3 row(s)'))).toBe(true);
+  });
+
+  /** The transaction open on the engine each time a grant is written or removed. */
+  const transactionsOfGrants = () => {
+    const seen = new Set<string>();
+    const ql = t.one.ql as any;
+    for (const verb of ['insert', 'delete'] as const) {
+      const real = ql[verb].bind(ql);
+      ql[verb] = (object: string, ...rest: any[]) => {
+        if (object === 'sys_record_share') seen.add(openTransactionKind(ql));
+        return real(object, ...rest);
+      };
+    }
+    return seen;
+  };
+
+  it('the pass of a rule for people is not held in the transaction of the rule write either', async () => {
+    await boot();
+    await t.deals(3);
+    await t.rule({ recipient_type: 'user', recipient_id: 'u_1' });
+    await t.evaluate();
+    const seen = transactionsOfGrants();
+    const save = (data: Record<string, unknown>) => t.one.ql.update('sys_sharing_rule', { id: RULE, ...data }, { context: SYSTEM } as never);
+    await save({ recipient_id: 'u_2' });
+    expect((await t.rowsOf()).map((row) => row.recipient_id)).toEqual(['u_2', 'u_2', 'u_2']);
+    await t.one.ql.delete('sys_sharing_rule', { where: { id: RULE }, context: SYSTEM } as never);
+    expect(await t.rowsOf()).toEqual([]);
+    expect([...seen]).toEqual(['none']);
+  });
+
+  it('and leaves the rule owed when the server stops before that pass', async () => {
+    await boot();
+    await t.deals(3);
+    await t.rule({ recipient_type: 'user', recipient_id: 'u_1' });
+    await t.evaluate();
+    t.one.rules.evaluateRule = async () => { throw new Error('the process stops here'); };
+    await t.one.ql.update('sys_sharing_rule', { id: RULE, active: false }, { context: SYSTEM } as never);
+    expect((await t.read('sys_sharing_rule_pass'))[0]!.owed).toBeTruthy();
+  });
+
+  it('nor is that of a declared rule for people in the transaction of its switch', async () => {
+    await boot({ declared: [declaredRule({ recipientType: 'user', recipientId: 'u_1' })] });
+    const ids = await t.deals(3);
+    await t.evaluate(t.one, DECLARED);
+    const seen = transactionsOfGrants();
+    await t.one.ql.insert('sys_metadata_activation',
+      { id: 'act_1', metadata_type: 'sharing_rule', name: DECLARED, active: false }, { context: SYSTEM } as never);
+    expect(await t.rowsOf(DECLARED)).toEqual([]);
+    await t.one.ql.update('sys_metadata_activation', { id: 'act_1', active: true }, { context: SYSTEM } as never);
+    expect(await recordsOf(DECLARED)).toEqual(ids);
+    expect([...seen]).toEqual(['none']);
+    expect((await t.read('sys_sharing_rule_pass'))[0]!.owed).toBeFalsy();
+  });
+
   it('is undone with its removal when either fails', async () => {
     await boot();
     await t.unit(1);
     await t.deals(3);
     await t.rule();
     await t.evaluate();
+    await keepAnAuditTrail();
     const driver = t.one.driver as any;
     const real = driver.deleteMany.bind(driver);
     driver.deleteMany = async (object: string, ...rest: any[]) => {
@@ -436,6 +533,7 @@ describe('[ADR-0170 D5] a write of the rule', () => {
       await t.one.rules.deleteRule(RULE, SYSTEM);
       throw new Error('the caller gave up');
     }, SYSTEM as never)).rejects.toThrow('the caller gave up');
+    expect(await t.read('sys_audit_log')).toEqual([]);
     expect(await t.read('sys_sharing_rule')).toHaveLength(1);
     expect(await t.rowsOf()).toHaveLength(3);
   });

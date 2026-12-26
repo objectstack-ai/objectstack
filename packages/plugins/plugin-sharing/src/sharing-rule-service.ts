@@ -779,9 +779,15 @@ export class SharingRuleService implements ISharingRuleService {
     bindSharingRuleActivationReconcile(engine, this, { requireTransaction: true });
   }
 
-  /** Is the pass of `rule` one that runs only after the commit of the transaction open now? */
-  passFollowsCommit(rule: Pick<SharingRuleRow, 'object_name' | 'recipient_type'>): boolean {
-    return this.unitRules?.covers(rule) === true && awaitsCommit(this.engine);
+  /**
+   * Does the pass a rule write asks for wait for the commit of the transaction open
+   * now? Under unit rows every rule write has a transaction, because a hook on it asks
+   * for one, and a pass inside would hold it open for as long as the rule is large,
+   * whomever the rule names. The write leaves the rule owed, so a stop in between
+   * costs nothing.
+   */
+  passFollowsCommit(): boolean {
+    return this.unitRules !== undefined && awaitsCommit(this.engine);
   }
 
   /**
@@ -1590,6 +1596,10 @@ export class SharingRuleService implements ISharingRuleService {
       const isServed = async () => (await this.declaredRules(SYSTEM_CTX, { name }, 'refuse')).length > 0;
       // Inside the switch's transaction the pass waits for the repeat after its commit.
       if ((await this.unitRules.followSwitch(rule, isServed)) === 'off' || staysOwed) return;
+    } else if (this.unitRules && staysOwed) {
+      // The same for a rule that names people ({@link passFollowsCommit}).
+      await this.oweWholePass([name]);
+      return;
     }
     // Read before the switch is: a pass begun or called for after that reading
     // may have seen the rule switched on again, and what it recorded stands.

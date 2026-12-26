@@ -203,6 +203,58 @@ for (const database of DATABASES) {
         expect(await t.rowsOf(DECLARED)).toEqual([]);
         expect(await owed(DECLARED)).toBe(false);
       }, 60_000);
+
+      it('and a page that finds that row removed puts it back before it writes', async () => {
+        await boot({ declared: [declaredRule()] });
+        await t.deals(450);
+        let saved: ReturnType<typeof watched<void>> | undefined;
+        t.one.atRecordLock('after', async () => {
+          // As the start of a server that does not declare the rule does, between two pages.
+          t.one.atRuleLock(() => other.driver.deleteMany('sys_sharing_rule_pass', { object: 'sys_sharing_rule_pass', where: { rule: DECLARED } } as never));
+          t.one.atRecordLock('after', async () => {
+            saved = watched(t.sent(() => other.ql.insert('sys_metadata_activation',
+              { id: 'act_1', metadata_type: 'sharing_rule', name: DECLARED, active: false }, { context: SYSTEM } as never)));
+            await pause(REACHES_THE_LOCK_MS);
+            expect(saved.state.ended).toBe(false);
+          });
+        });
+        await t.evaluate(t.one, DECLARED);
+        await saved!.done;
+        expect(await t.rowsOf(DECLARED)).toEqual([]);
+        expect(await t.read('sys_sharing_rule_pass', { rule: DECLARED })).toHaveLength(1);
+      }, 60_000);
+    });
+
+    describe('a statement the database refuses in the rule write', () => {
+      /** The table `object` is stored in is gone, so the database refuses every statement on it. */
+      const drop = (object: string) => (t.one.driver as any).execute(`DROP TABLE ${object}`);
+
+      it('for the audit entry: the rule write and its removal are stored', async () => {
+        await boot();
+        await t.deals(3);
+        await t.rule();
+        await t.evaluate();
+        const text = (name: string) => ({ name, type: 'text', label: name });
+        // Known to the server, and never created in the database.
+        other.ql.registerObject({
+          name: 'sys_audit_log', label: 'Audit', isSystem: true, systemFields: { tenant: false },
+          fields: Object.fromEntries(['action', 'user_id', 'actor', 'object_name', 'tenant_id', 'metadata'].map((name) => [name, text(name)])),
+        } as never);
+        await saveRule({ active: false });
+        expect((await t.read('sys_sharing_rule'))[0]!.active).toBeFalsy();
+        expect(await t.rowsOf()).toEqual([]);
+      }, 60_000);
+
+      it('before the removal: both are stored or neither is', async () => {
+        await boot();
+        await t.deals(3);
+        await t.rule();
+        await t.evaluate();
+        await drop('sys_sharing_rule_pass');
+        await saveRule({ active: false }).catch(() => {});
+        const on = Boolean((await t.read('sys_sharing_rule'))[0]!.active);
+        expect(await t.rowsOf()).toHaveLength(on ? 3 : 0);
+      }, 60_000);
     });
 
     it('two servers that run the rule at once store one row for each record', async () => {

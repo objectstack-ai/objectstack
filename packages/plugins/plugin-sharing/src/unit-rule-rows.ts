@@ -39,7 +39,7 @@
  */
 
 import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
-import { resolveTenantFieldName } from '@objectstack/objectql';
+import { resolveTenantFieldName, runInSavepoint } from '@objectstack/objectql';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { accessLevelRank } from './share-grant-row.js';
 import { awaitsCommit, reportError } from './after-commit-repeat.js';
@@ -59,9 +59,6 @@ const AUDIT_TABLE = 'sys_audit_log';
 
 /** Organizations named in one condition; past it the records are told apart after the read. */
 const ORGANIZATIONS_IN_FILTER = 200;
-
-/** The parts of a rule that say whether its rows name a unit. */
-type RuleShape = Pick<SharingRuleRow, 'object_name' | 'recipient_type'>;
 
 /** What the rule service answers for these passes: its own rules, unchanged. */
 export interface UnitRuleHost {
@@ -96,15 +93,27 @@ interface Actor { readonly userId?: string }
 export class UnitRuleRows {
   constructor(private readonly host: UnitRuleHost) {}
 
-  /** Is what `rule` gives stored as rows that name its unit? */
-  covers(rule: RuleShape | null | undefined): boolean {
-    return rule != null && UNIT_WORDS.includes(rule.recipient_type) && unitGrantsCount(this.host.engine, rule.object_name);
+  /**
+   * Is what `rule` gives stored as rows that name its unit? Also where its object
+   * cannot serve such a row: it is refused there ({@link refusalOf}), and never served
+   * by rows that name people.
+   */
+  covers(rule: Pick<SharingRuleRow, 'recipient_type'> | null | undefined): boolean {
+    return rule != null && UNIT_WORDS.includes(rule.recipient_type);
+  }
+
+  /** Why a rule for a unit on `object` gives nothing, or `null` (ADR-0170 D3, "Where it cannot run"). */
+  private refusalOf(object: string): string | null {
+    if (unitGrantsCount(this.host.engine, object)) return null;
+    return `A sharing rule for a business unit on '${object}' would never share anything: the storage of '${object}' cannot `
+      + 'match a person to a business unit. Share with a position, a team or users instead, or switch the rule off.';
   }
 
   /** The row whose lock orders the writes of `rule` and the pages of its passes. */
   private orderingRow(rule: SharingRuleRow): UnitRulePassPort['ordering'] {
     return this.host.isDeclared(rule)
-      ? { object: SHARING_RULE_PASS_OBJECT, where: { rule: rule.id } }
+      // The start of a server that does not declare the rule removes this row (`declared-rule-backfill.ts`).
+      ? { object: SHARING_RULE_PASS_OBJECT, where: { rule: rule.id }, restore: () => this.host.passes().require(rule.id) }
       : { object: RULE_TABLE, where: { id: rule.id } };
   }
 
@@ -149,17 +158,16 @@ export class UnitRuleRows {
    */
   async followSwitch(rule: SharingRuleRow, served: () => Promise<boolean>): Promise<'on' | 'off'> {
     const { engine } = this.host;
-    let removed = 0;
     const on = await engine.transaction(async (context) => {
       const holder = await this.host.passes().hold(rule.id);
       // Read under the lock: a switch the other way has committed, or waits for this one.
       if (await served()) return true;
       await this.host.passes().release(rule.id, holder);
-      removed = await unitRuleDriver(engine, SHARE_TABLE)
+      const removed = await unitRuleDriver(engine, SHARE_TABLE)
         .deleteMany(SHARE_TABLE, { object: SHARE_TABLE, where: rowsOf(rule.id) } as never, inTransaction(context));
+      await this.audit(rule, { removed }, 'switched off');
       return false;
     }, SYSTEM_CTX, { require: true });
-    if (!on) await this.audit(rule, removed, 'switched off');
     return on ? 'on' : 'off';
   }
 
@@ -167,6 +175,9 @@ export class UnitRuleRows {
    * A stored rule's row was updated or deleted, in this transaction, which holds
    * it. Rows that no longer say what the rule gives go, or are lowered, now.
    * ⛔ A failure is thrown: the rule write and this are stored together or not at all.
+   *
+   * Rows that name people are left to the pass after the commit, as without unit
+   * rows, and the rule is owed that pass from here on.
    */
   async followRuleWrite(
     previous: Record<string, unknown> | null,
@@ -177,11 +188,11 @@ export class UnitRuleRows {
     const { host } = this;
     const before = previous && host.fromStored({ ...previous, id });
     const after = current && host.fromStored({ ...current, id });
-    // Without the row as it was, nothing says that the rule had no such rows.
-    if (before && !this.covers(before) && !this.covers(after)) return;
     const same = (a: SharingRuleRow, b: SharingRuleRow) => host.versionOf(a) === host.versionOf(b);
     if (before && after && same(before, after)) return;
     if (after) await host.passes().owe([id]);
+    // Without the row as it was, nothing says that the rule had no rows that name a unit.
+    if (before && !this.covers(before) && !this.covers(after)) return;
 
     const { engine } = host;
     await engine.transaction(async (context) => {
@@ -190,14 +201,15 @@ export class UnitRuleRows {
       if (before && after && same({ ...before, access_level: after.access_level }, after)) {
         // A raised level gives more, which is the pass's to write.
         if (accessLevelRank(after.access_level) >= accessLevelRank(before.access_level)) return;
-        await driver.updateMany(
+        const lowered = await driver.updateMany(
           SHARE_TABLE, query({ ...rowsOf(id), access_level: { $ne: after.access_level } }), { access_level: after.access_level }, inTransaction(context),
         );
+        await this.audit(after, { lowered }, `lowered to ${after.access_level}`, actor);
         return;
       }
       const removed = await driver.deleteMany(SHARE_TABLE, query(rowsOf(id)), inTransaction(context));
       const why = !after ? 'deleted' : after.active ? 'changed' : 'switched off';
-      await this.afterCommit(() => this.audit(after ?? before ?? { id, name: id }, removed, why, actor));
+      await this.audit(after ?? before ?? { id, name: id }, { removed }, why, actor);
     }, SYSTEM_CTX, { require: true });
   }
 
@@ -221,6 +233,11 @@ export class UnitRuleRows {
       if (refusal) throw new SharingRuleObjectNotEnforcedError(rule.object_name, refusal);
     }
     const pass = new UnitRulePass(this.portFor(rules, options));
+    const unserved = options.off || half === 'revoke' ? null : this.refusalOf(rule.object_name);
+    if (unserved) {
+      await this.audit(rule, { removed: (await pass.removePeople()).removedInBulk }, 'not served');
+      throw new SharingRuleObjectNotEnforcedError(rule.object_name, unserved);
+    }
     // A rule that names a day has no place: its answer for a record moves with the day.
     const place = criteriaReadsADay(rule.criteria) ? undefined : options.place;
     let answer: UnitRulePassAnswer;
@@ -231,7 +248,7 @@ export class UnitRuleRows {
       if (!options.place) await host.passes().owe([rule.id]);
       throw error;
     }
-    await this.audit(rule, answer.removedInBulk, options.off ? 'switched off' : 'recomputed');
+    await this.audit(rule, { removed: answer.removedInBulk }, options.off ? 'switched off' : 'recomputed');
     const expandedUsers = options.off || half === 'revoke' ? 0 : await this.peopleReached(rules);
     if (!answer.overtaken) await options.place?.finish();
     return resultOf(rule, answer, expandedUsers);
@@ -351,30 +368,37 @@ export class UnitRuleRows {
     return result ?? resultOf(rule, NOTHING, 0);
   }
 
-  private async afterCommit(body: () => Promise<void>): Promise<void> {
-    const { engine } = this.host;
-    if (typeof engine.runAwaitedAfterOpenUnitsCommit === 'function') await engine.runAwaitedAfterOpenUnitsCommit(body);
-    else await body();
-  }
-
-  /** One entry for rows a statement removed: the rule, why, and how many. Never fails what it reports. */
-  private async audit(rule: Pick<SharingRuleRow, 'id' | 'name' | 'organization_id'>, removed: number, why: string, actor: Actor = {}): Promise<void> {
+  /**
+   * One entry for the rows a statement removed or lowered: the rule, why, and how
+   * many. Inside a rule write it is stored with that statement, in a savepoint, so
+   * that an entry the database refuses is logged and does not fail the write.
+   */
+  private async audit(
+    rule: Pick<SharingRuleRow, 'id' | 'name' | 'organization_id'>,
+    count: { readonly removed: number } | { readonly lowered: number },
+    why: string,
+    actor: Actor = {},
+  ): Promise<void> {
     const { engine, logger } = this.host;
+    const gone = 'removed' in count;
+    const rows = gone ? count.removed : count.lowered;
     // The audit trail is a package a deployment may leave out; then there is nothing to write to.
-    if (removed === 0 || !engine.getSchema?.(AUDIT_TABLE)) return;
+    if (rows === 0 || !engine.getSchema?.(AUDIT_TABLE)) return;
     try {
-      await engine.insert(AUDIT_TABLE, {
-        action: 'delete',
+      await runInSavepoint(engine, () => engine.insert(AUDIT_TABLE, {
+        action: gone ? 'delete' : 'update',
         object_name: SHARE_TABLE,
         ...(actor.userId ? { user_id: actor.userId, actor: actor.userId } : {}),
         ...(rule.organization_id ? { tenant_id: rule.organization_id } : {}),
-        metadata: JSON.stringify({ event: 'sharing_rule.rows_removed', rule: rule.id, name: rule.name, reason: why, removed }),
-      }, { context: SYSTEM_CTX });
+        metadata: JSON.stringify({
+          event: gone ? 'sharing_rule.rows_removed' : 'sharing_rule.rows_lowered', rule: rule.id, name: rule.name, reason: why, ...count,
+        }),
+      }, { context: SYSTEM_CTX }));
     } catch (error) {
       logger?.warn?.(
-        `[sharing-rule] the audit entry for ${removed} row(s) of sharing rule '${rule.name ?? rule.id}' was not written; the rows were `
-          + 'removed. Remedy: restore write access to sys_audit_log, and keep this line as the record.',
-        { rule: rule.id, removed, reason: why, error: (error as Error)?.message },
+        `[sharing-rule] the audit entry for ${rows} row(s) of sharing rule '${rule.name ?? rule.id}' was not written; the rows were `
+          + `${gone ? 'removed' : 'lowered'}. Remedy: restore write access to sys_audit_log, and keep this line as the record.`,
+        { rule: rule.id, ...count, reason: why, error: (error as Error)?.message },
       );
     }
   }

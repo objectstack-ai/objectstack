@@ -85,6 +85,8 @@ export interface UnitServer extends Server {
    * a page holds the whole file from its first lock, the rule's, so `before` is there.
    */
   atRecordLock(when: 'before' | 'after', step: () => Promise<unknown>): void;
+  /** Run `step` once in the next page, before it asks for the row that orders the rule. */
+  atRuleLock(step: () => Promise<unknown>): void;
 }
 
 export interface UnitDatabaseOptions {
@@ -111,18 +113,19 @@ export async function bootUnitDatabase(database: Database, options: UnitDatabase
     server.rules.keepRulePasses(new RulePassProgress(server.ql as never));
     if (wanted.unitRows !== false) server.rules.storeUnitRows({ patienceMs: wanted.patienceMs ?? 10_000 });
 
-    const steps: { before?: () => Promise<unknown>; after?: () => Promise<unknown> } = {};
+    const steps: { rule?: () => Promise<unknown>; before?: () => Promise<unknown>; after?: () => Promise<unknown> } = {};
     const driver = server.driver as unknown as { find: DriverFind };
     const find = driver.find.bind(server.driver);
     driver.find = async (object, query, opts) => {
       if (opts?.skipLockedRows !== true) return find(object, query, opts);
-      const take = (when: 'before' | 'after') => { const step = steps[when]; steps[when] = undefined; return step?.(); };
+      const take = (when: 'rule' | 'before' | 'after') => { const step = steps[when]; steps[when] = undefined; return step?.(); };
+      if (object !== DEAL) await take('rule');
       if ((object === DEAL) !== (database.id === 'sqlite')) await take('before');
       const rows = await find(object, query, opts);
       if (object === DEAL) await take('after');
       return rows;
     };
-    const unit: UnitServer = { ...server, atRecordLock: (when, step) => { steps[when] = step; } };
+    const unit: UnitServer = { ...server, atRecordLock: (when, step) => { steps[when] = step; }, atRuleLock: (step) => { steps.rule = step; } };
     servers.push(unit);
     return unit;
   };

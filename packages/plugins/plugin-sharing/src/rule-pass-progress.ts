@@ -52,6 +52,10 @@
  * Keeping the place is bookkeeping beside the pass. A write of it that fails is
  * logged and the pass goes on: a place not written costs work at the next
  * boot, never access.
+ *
+ * Not so for a declared rule whose rows name a business unit (ADR-0170 D5): its
+ * row here also orders its writes, so {@link RulePassProgress.require} and
+ * {@link RulePassProgress.hold} throw when they cannot have it.
  */
 
 import { randomUUID } from 'node:crypto';

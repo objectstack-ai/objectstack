@@ -99,8 +99,16 @@ export interface UnitRulePassPort {
   readonly engine: UnitRuleEngine;
   /** The rule, one row per organization it is served in when it is declared. */
   readonly rules: readonly SharingRuleRow[];
-  /** The row whose lock orders the pass and the writes of the rule. */
-  readonly ordering: { readonly object: string; readonly where: Record<string, unknown> };
+  /**
+   * The row whose lock orders the pass and the writes of the rule. With `restore` its
+   * absence says nothing of the rule: it is put back, and no page runs without it.
+   * Without, the row is the rule itself, and its absence says that the rule is gone.
+   */
+  readonly ordering: {
+    readonly object: string;
+    readonly where: Record<string, unknown>;
+    restore?(): Promise<void>;
+  };
   /** The rule as it stands now, read afresh: its active rows, none when it is off or gone. Rejects when it cannot be read. */
   now(): Promise<readonly SharingRuleRow[]>;
   /** The version of a rule row; a page writes only while it is the one the pass began with. */
@@ -161,8 +169,8 @@ type Row = Record<string, unknown>;
 /** What a transaction of the pass came to. */
 type Page<T> =
   | { readonly state: 'done'; readonly value: T }
-  /** Another transaction holds the rule's ordering row. */
-  | { readonly state: 'rule held' }
+  /** Another transaction holds the rule's ordering row, or (`absent`) it has to be put back first. */
+  | { readonly state: 'rule held'; readonly absent?: true }
   /** The database refused a statement because of another transaction; nothing of the page is stored. */
   | { readonly state: 'conflict' };
 
@@ -241,6 +249,20 @@ export class UnitRulePass {
   /** The rule is off: remove every row it has, once the lock on it confirms that it still is. */
   async removeAll(): Promise<UnitRulePassAnswer> {
     return this.removeEveryRow((rules) => rules.length === 0);
+  }
+
+  /**
+   * The rule's object cannot serve a row that names a unit: remove the rows that name
+   * people, which must not serve the rule in their place (ADR-0170 D3).
+   */
+  async removePeople(): Promise<UnitRulePassAnswer> {
+    try {
+      await this.removeForeignRows();
+    } catch (error) {
+      if (!(error instanceof Overtaken)) throw error;
+      return this.answer(true);
+    }
+    return this.answer(false);
   }
 
   /** Is the rule, read under its lock, the one this pass began with? */
@@ -547,8 +569,12 @@ export class UnitRulePass {
         const driver = unitRuleDriver(engine, ordering.object);
         const query = this.query(ordering.object, ordering.where, ['id']);
         const [locked] = await driver.find(ordering.object, query, { ...options, lockRows: true, skipLockedRows: true });
-        // Left out but there: another transaction holds it. Not there: the rule is gone, and nothing can bring it back.
-        if (!locked && (await driver.find(ordering.object, query, options)).length > 0) return { state: 'rule held' };
+        if (!locked) {
+          // Left out but there: another transaction holds it.
+          if ((await driver.find(ordering.object, query, options)).length > 0) return { state: 'rule held' };
+          // ⛔ Not there, and not the rule itself: another server may have removed it, and a page has no order without it.
+          if (ordering.restore) return { state: 'rule held', absent: true };
+        }
         return { state: 'done', value: await body({ options, rules: await this.port.now() }) };
       }, SYSTEM_CTX, { require: true });
     } catch (error) {
@@ -562,6 +588,16 @@ export class UnitRulePass {
       const outcome = await page();
       if (outcome.state !== 'rule held') return outcome;
       await this.wait();
+      if (outcome.absent) await this.restoreOrderingRow();
+    }
+  }
+
+  private async restoreOrderingRow(): Promise<void> {
+    try {
+      await this.port.ordering.restore!();
+    } catch (error) {
+      // Another writer put it back at the same moment, or holds it: the next try sees which.
+      if (!isLockConflict(error)) throw error;
     }
   }
 
