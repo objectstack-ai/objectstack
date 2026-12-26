@@ -3890,6 +3890,13 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Updated At"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "Run Again",
+        confirmText: "Run {{ record.name }} again now? Its last run, of {{ record.last_run_at | datetime }}, did not do all of its work. It runs as of now, not for the day of that run. A flow that goes through records by date leaves out the records it has already done. Any other job starts from the beginning, so it may repeat what it did before it failed.",
+        successMessage: "{{ result.job }} has started. Its new run is in this list."
+      }
     }
   },
   sys_job_run: {
@@ -3948,6 +3955,13 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           title: "No job runs",
           message: "No background job has run yet."
         }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Run Again",
+        confirmText: "Run {{ record.job_name }} again now? Its run of {{ record.started_at | datetime }} did not do all of its work. It runs as of now, not for the day of that run. A flow that goes through records by date leaves out the records it has already done. Any other job starts from the beginning, so it may repeat what it did before it failed.",
+        successMessage: "{{ result.job }} has started. Its new run is in this list."
       }
     }
   },

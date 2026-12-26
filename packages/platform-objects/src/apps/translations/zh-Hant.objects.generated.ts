@@ -3890,6 +3890,13 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "更新時間"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "重新執行",
+        confirmText: "現在重新執行 {{ record.name }} 嗎？它最近一次執行（{{ record.last_run_at | datetime }}）沒有完成全部工作。重新執行以目前時間為準，不會補做那一天的工作。依日期逐筆處理記錄的流程會略過已處理好的記錄；其他任務從頭開始，失敗前已做過的部分可能會重複。",
+        successMessage: "{{ result.job }} 已啟動，新的執行就在此清單中。"
+      }
     }
   },
   sys_job_run: {
@@ -3948,6 +3955,13 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           title: "尚無任務執行記錄",
           message: "還沒有背景工作執行過。"
         }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "重新執行",
+        confirmText: "現在重新執行 {{ record.job_name }} 嗎？它在 {{ record.started_at | datetime }} 的那次執行沒有完成全部工作。重新執行以目前時間為準，不會補做那一天的工作。依日期逐筆處理記錄的流程會略過已處理好的記錄；其他任務從頭開始，失敗前已做過的部分可能會重複。",
+        successMessage: "{{ result.job }} 已啟動，新的執行就在此清單中。"
       }
     }
   },
