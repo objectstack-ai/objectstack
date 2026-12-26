@@ -137,12 +137,36 @@ self.addEventListener('sync', (event) => {
 ${options.notifications ? NOTIFICATION_HANDLERS : ''}`;
 }
 
+// Shared by both strategies.
+const FRESH = `
+// How a cached script is answered. Chromium stores the script's compiled code
+// beside a cached answer, and before version 161 a garbage collection in this
+// worker could fail such an answer after its body had arrived: the page saw
+// net::ERR_ABORTED and "Failed to fetch dynamically imported module"
+// (https://crbug.com/587018903). Those versions get a new Response around the
+// cached body, which carries no compiled code. Every other browser gets the
+// cached object: compiling again costs about 60 ms a page (objectstack#45776).
+// Once Chrome 161 is the oldest version we support, remove this block and
+// answer with the cached object at every call of fresh().
+// Edge, Android and the web views say Chrome/NN too; Chrome on iOS says CriOS.
+const CHROME_VERSION = /Chrome\\/(\\d+)/.exec(self.navigator?.userAgent ?? '');
+const DROPS_CACHED_SCRIPTS = CHROME_VERSION !== null && Number(CHROME_VERSION[1]) < 161;
+function fresh(cached) {
+  if (!DROPS_CACHED_SCRIPTS) return cached;
+  return new Response(cached.body, {
+    status: cached.status,
+    statusText: cached.statusText,
+    headers: cached.headers,
+  });
+}
+`;
+
 function offlineFirstSource(o: { cacheName: string; precache: string[]; apiPrefix: string; syncTag: string }): string {
   return `const CACHE = ${JSON.stringify(o.cacheName)};
 const PRECACHE = ${JSON.stringify(o.precache)};
 const API_PREFIX = ${JSON.stringify(o.apiPrefix)};
 const SYNC_TAG = ${JSON.stringify(o.syncTag)};
-
+${FRESH}
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)));
   self.skipWaiting();
@@ -176,11 +200,11 @@ self.addEventListener('fetch', (event) => {
 
   // Cache-first for shell assets
   event.respondWith(
-    caches.match(req).then((cached) => cached || fetch(req).then((res) => {
+    caches.match(req).then((cached) => (cached ? fresh(cached) : fetch(req).then((res) => {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(req, copy));
       return res;
-    })),
+    }))),
   );
 });`;
 }
@@ -224,7 +248,7 @@ function storable(res) {
 // (nor the reverse), so the two writers would evict each other on every load.
 // Lookups also ignore \`Vary\`, so an entry stored with request headers still hits.
 const MATCH = { ignoreVary: true };
-
+${FRESH}
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
@@ -259,7 +283,7 @@ async function cacheFirst(event) {
   const cache = await caches.open(CACHE);
   const key = event.request.url;
   const cached = await cache.match(key, MATCH);
-  if (cached) return cached;
+  if (cached) return fresh(cached);
   const res = await fetch(event.request);
   if (storable(res)) event.waitUntil(cache.put(key, res.clone()));
   return res;
@@ -275,7 +299,7 @@ async function networkFirst(event) {
     return res;
   } catch (error) {
     const cached = await cache.match(key, MATCH);
-    if (cached) return cached;
+    if (cached) return fresh(cached);
     throw error;
   }
 }

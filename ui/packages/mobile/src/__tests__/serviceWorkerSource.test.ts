@@ -79,7 +79,12 @@ type PutModel = 'vary' | 'url';
 
 function bootWorker(
   source: string,
-  options: { network?: NetworkAnswer; caches?: Record<string, Record<string, string>>; put?: PutModel } = {},
+  options: {
+    network?: NetworkAnswer;
+    caches?: Record<string, Record<string, string>>;
+    put?: PutModel;
+    userAgent?: string;
+  } = {},
 ) {
   const listeners = new Map<string, Listener[]>();
   // cache name -> URL -> the entries stored under that URL (more than one only through Vary).
@@ -102,8 +107,13 @@ function bootWorker(
   });
 
   type MatchOptions = { ignoreVary?: boolean; cacheName?: string };
-  const lookup = (entries: Map<string, CacheEntry[]> | undefined, req: RequestLike, opts: MatchOptions) =>
-    entries?.get(keyOf(req))?.find((entry) => varyMatches(entry, req, opts.ignoreVary))?.res.clone();
+  // Every object `match` gave the worker, to tell it from the one the worker answers with.
+  const matched: Response[] = [];
+  const lookup = (entries: Map<string, CacheEntry[]> | undefined, req: RequestLike, opts: MatchOptions) => {
+    const hit = entries?.get(keyOf(req))?.find((entry) => varyMatches(entry, req, opts.ignoreVary))?.res.clone();
+    if (hit) matched.push(hit);
+    return hit;
+  };
   const store1 = (entries: Map<string, CacheEntry[]>, req: RequestLike, res: Response) => {
     const kept =
       options.put === 'url' ? [] : (entries.get(keyOf(req)) ?? []).filter((entry) => !varyMatches(entry, req));
@@ -142,6 +152,7 @@ function bootWorker(
   const windows: any[] = [];
   const self = {
     location: new URL(`${SCOPE}service-worker.js`),
+    navigator: { userAgent: options.userAgent ?? '' },
     registration: { scope: SCOPE, showNotification: vi.fn(async () => {}) },
     skipWaiting: vi.fn(async () => {}),
     clients: {
@@ -180,6 +191,7 @@ function bootWorker(
     windows,
     fetchImpl,
     requested,
+    matched,
     setOnline: (value: boolean) => {
       online = value;
     },
@@ -427,6 +439,67 @@ describe("'app-shell' worker — cache hits under `Vary: Origin`", () => {
     sw.setOnline(false);
     const { answer } = await sw.fetch(icon, PAGE);
     expect(await (answer as Response).text()).toBe(`network:${icon}`);
+  });
+});
+
+describe('a script answered from the cache', () => {
+  // https://crbug.com/587018903, fixed in Chromium 161: a cached script answered
+  // as the cached object itself can fail after its body arrived. The defect needs
+  // the browser's own garbage collection, so this pins the shape that avoids it.
+  // It can go with `fresh()` once Chrome 161 is the oldest version we support.
+  const chrome = (version: number) =>
+    `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Safari/537.36`;
+  const script = () =>
+    basic('export default 1', {
+      status: 203,
+      statusText: 'Kept',
+      headers: { 'Content-Type': 'text/javascript', 'X-Build': 'b1' },
+    });
+  const places = [
+    { from: 'a hashed asset', source: () => appShell('b1'), path: 'assets/lazy-Jj121212.js', online: true },
+    { from: 'another file in scope, offline', source: () => appShell('b1'), path: 'extra.js', online: false },
+    { from: "the 'offline-first' worker's shell", source: () => getServiceWorkerSource(), path: 'app.js', online: true },
+  ];
+
+  async function answerFromCache({ source, path, online }: (typeof places)[number], userAgent: string) {
+    const sw = bootWorker(source(), { network: script, userAgent });
+    const url = `${SCOPE}${path}`;
+    await sw.fetch(url);
+    expect(sw.matched).toHaveLength(0);
+    sw.setOnline(online);
+    const answer = (await sw.fetch(url)).answer as Response;
+    expect(sw.matched).toHaveLength(1);
+    return { answer, cached: sw.matched[0] };
+  }
+
+  it.each(places.flatMap((place) => [159, 160].map((version) => ({ ...place, version }))))(
+    'is a new Response with the cached body, status and headers in Chrome $version: $from',
+    async ({ version, ...place }) => {
+      const { answer, cached } = await answerFromCache(place, chrome(version));
+      expect(answer).not.toBe(cached);
+      expect({ status: answer.status, statusText: answer.statusText, headers: [...answer.headers] }).toEqual({
+        status: 203,
+        statusText: 'Kept',
+        headers: [
+          ['content-type', 'text/javascript'],
+          ['x-build', 'b1'],
+        ],
+      });
+      expect(await answer.text()).toBe('export default 1');
+    },
+  );
+
+  it.each([
+    ['Chrome 161', chrome(161)],
+    ['Firefox', 'Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0'],
+    ['Safari', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'],
+    ['Chrome on iOS', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/160.0.0.0 Mobile/15E148 Safari/604.1'],
+    ['a browser that names no version', ''],
+  ])('is the cached object itself in %s, which keeps its compiled code', async (_browser, userAgent) => {
+    for (const place of places) {
+      const { answer, cached } = await answerFromCache(place, userAgent);
+      expect(answer, place.from).toBe(cached);
+    }
   });
 });
 
