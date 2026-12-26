@@ -501,6 +501,36 @@ describe('a script answered from the cache', () => {
       expect(answer, place.from).toBe(cached);
     }
   });
+
+  // The 'offline-first' worker caches every answer to a GET, these two kinds included.
+  // A test cannot make an opaque answer; `Response.error()` has its status 0.
+  const redirected = () => {
+    const res = basic('export default 1');
+    // `clone()` drops the mark, so each copy gets it again.
+    const mark = (r: Response): Response =>
+      Object.defineProperties(r, { redirected: { value: true }, clone: { value: () => mark(new Response('export default 1')) } });
+    return mark(res);
+  };
+  it.each([
+    ["another origin's file with status 0", () => Response.error()],
+    ['an answer after a redirect', redirected],
+  ])('is the cached object itself for %s, in Chrome 159 too', async (_kind, network) => {
+    const sw = bootWorker(getServiceWorkerSource(), { network, userAgent: chrome(159) });
+    const url = 'https://cdn.example.com/lib.js';
+    await sw.fetch(url, { mode: 'no-cors' });
+    const { answer } = await sw.fetch(url, { mode: 'no-cors' });
+    expect(sw.matched).toHaveLength(1);
+    expect(answer).toBe(sw.matched[0]);
+  });
+
+  it('keeps an answer without a body: status 204 in Chrome 159', async () => {
+    const network = () => new Response(null, { status: 204 });
+    const sw = bootWorker(getServiceWorkerSource(), { network, userAgent: chrome(159) });
+    await sw.fetch(`${SCOPE}none`);
+    const answer = (await sw.fetch(`${SCOPE}none`)).answer as Response;
+    expect(answer).not.toBe(sw.matched[0]);
+    expect([answer.status, answer.body]).toEqual([204, null]);
+  });
 });
 
 describe('notification handlers', () => {

@@ -148,11 +148,15 @@ const FRESH = `
 // cached object: compiling again costs about 60 ms a page (objectstack#45776).
 // Once Chrome 161 is the oldest version we support, remove this block and
 // answer with the cached object at every call of fresh().
+// Two kinds stay the cached object everywhere, because a new Response loses what
+// they need: status 0, another origin's file asked for without CORS, which the
+// constructor refuses, and an answer after a redirect, whose relative addresses
+// resolve against the address it ended at.
 // Edge, Android and the web views say Chrome/NN too; Chrome on iOS says CriOS.
 const CHROME_VERSION = /Chrome\\/(\\d+)/.exec(self.navigator?.userAgent ?? '');
 const DROPS_CACHED_SCRIPTS = CHROME_VERSION !== null && Number(CHROME_VERSION[1]) < 161;
 function fresh(cached) {
-  if (!DROPS_CACHED_SCRIPTS) return cached;
+  if (!DROPS_CACHED_SCRIPTS || cached.status === 0 || cached.redirected) return cached;
   return new Response(cached.body, {
     status: cached.status,
     statusText: cached.statusText,
