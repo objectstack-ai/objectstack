@@ -13,6 +13,7 @@ import {
   type SelectOption,
   type CurrencyConfig,
 } from './field.zod';
+import { fieldForm } from './field.metadata-form';
 import { parseFilterAST } from './filter.zod';
 import { ObjectSchema } from './object.zod';
 import { FormSelectOptionSchema } from '../ui/view.zod';
@@ -876,6 +877,18 @@ describe('FieldSchema', () => {
         const issue = result.success ? undefined : result.error.issues.find((i) => i.path.join('.') === 'nullLabel');
         expect(issue?.message, type).toContain("'number', 'currency', 'percent', 'formula', 'summary'");
       }
+    });
+
+    it('is offered in the field form on exactly the types the schema accepts it on', () => {
+      const refused = (type: string) => {
+        const result = FieldSchema.safeParse({ type, nullLabel: 'Unlimited' });
+        return !result.success && result.error.issues.some((i) => i.path.join('.') === 'nullLabel');
+      };
+      const rows = (fieldForm.sections ?? []).flatMap((s) => s.fields ?? []) as Array<{ field?: string; visibleWhen?: unknown }>;
+      const row = rows.find((r) => typeof r === 'object' && r.field === 'nullLabel');
+      const list = /data\.type in \[([^\]]*)\]/.exec(JSON.stringify(row?.visibleWhen))?.[1] ?? '';
+      const offered = [...list.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+      expect(offered.sort()).toEqual(FieldType.options.filter((type) => !refused(type)).sort());
     });
 
     it('has no default: an unauthored field carries no key', () => {

@@ -18,7 +18,7 @@ feat(spec,ui): a number, currency, percent, formula or summary field can show a 
 
 Clause-②: yes (widening)
 Metadata-protocol: added
-Skills-docs: follow-up owed — skills/objectstack-data/rules/field-types.md
+Skills-docs: follow-up #46045
 
 A field takes `nullLabel`: the word shown where the value is `null`, in place of the dash. `{ type: 'currency', nullLabel: 'Unlimited' }` reads "Unlimited" on a record whose limit nobody set. The key is accepted on `number`, `currency`, `percent`, `formula` and `summary` fields and refused on every other type, with a message that names the five.
 
