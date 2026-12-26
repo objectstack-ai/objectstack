@@ -199,6 +199,17 @@ const MULTILINE_EDITOR_FIELD_TYPES: ReadonlySet<string> = new Set([
 ] as const satisfies readonly FieldType[]);
 
 /**
+ * Field types whose empty value may carry a word of its own (`nullLabel`): the
+ * numeric types and the two computed types that draw through their faces. An
+ * empty amount can mean something (no limit, not agreed yet), and these are
+ * the faces that read the key. Admitting another type means teaching its
+ * read-only faces first.
+ */
+const NULL_LABEL_FIELD_TYPES: ReadonlySet<string> = new Set([
+  'number', 'currency', 'percent', 'formula', 'summary',
+] as const satisfies readonly FieldType[]);
+
+/**
  * Field types whose value is a calendar instant that can PASS — the set on
  * which the deadline semantic (`dueLike` / `settledWhen`) is authorable
  * (objectui#11815, maintainer ruling D: declared-only overdue).
@@ -2317,6 +2328,28 @@ export const FieldSchema = lazySchema(() => {
   percentDisplay: z.enum(['bar', 'plain']).optional().describe('How a `percent` field, or a `formula` whose `returnType` is `percent`, is displayed read-only (list cells, record page). Absent = the renderer default, a progress bar beside the percentage; `bar` = pin the progress bar; `plain` = the percentage as text alone, with no bar, for a rate or a probability rather than progress. Display only: the stored value, its validation and its decimal places (`scale`) are unchanged.'),
 
   /**
+   * The word shown where this field's value is `null`, in place of the dash: a
+   * credit limit nobody set reads "Unlimited". It follows
+   * `DatasetDimensionSchema.nullLabel` and `GroupingFieldSchema.nullLabel`,
+   * the display name of the null bucket, one level down: here it names the
+   * null VALUE of a field on one record.
+   *
+   * Plain text, as `label` and `placeholder` are on a field; the reader's
+   * language comes from the field's translation entry
+   * (`objects.<object>.fields.<field>.nullLabel`), served on this key.
+   *
+   * Display only: the value stays `null` in the API, in filters, sorts,
+   * reports and exports. Only `null` draws it. A value the answer does not
+   * carry at all (a create form, a row read without the column) keeps the
+   * dash, because nobody has said it is empty.
+   *
+   * A formula that cannot be computed also reads `null` (a fault in the
+   * expression, or a related record this reader may not read), and no reader
+   * can tell the two apart, so the describe tells the author.
+   */
+  nullLabel: z.string().optional().describe('Word shown where the value is `null`, instead of a dash — e.g. `Unlimited` on a limit nobody set. Valid only on `number`, `currency`, `percent`, `formula` and `summary` fields; drawn in list cells, on the record page and in read-only form fields. Translated by the field\'s translation entry (`nullLabel`). Display only: the value stays `null` in the API, filters, sorting, reports and exports. A formula that cannot be computed also reads `null` (a fault in the expression, or a related record the reader may not read) and shows this word too, so declare it on a formula only where `null` means nothing else.'),
+
+  /**
    * Media Constraints (ADR-0104 D3 wave 2)
    *
    * Apply to the media family — `file`, `image`, `avatar`, `video`, `audio`.
@@ -4234,6 +4267,22 @@ export const FieldSchema = lazySchema(() => {
         `and this field is \`${field.type}\`: its widget renders no rows-sized ` +
         'editor surface, so the declaration would parse and change nothing. ' +
         'Drop the key, or use a multiline editor type.',
+    });
+  }
+
+  // `nullLabel` is authorable only where a read-only face draws it
+  // (NULL_LABEL_FIELD_TYPES): on any other type it would parse and show
+  // nothing, the declared-but-inert shape ADR-0078 keeps out. No schema
+  // default, so `undefined` always means "not authored".
+  if (field.nullLabel !== undefined && !NULL_LABEL_FIELD_TYPES.has(field.type)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['nullLabel'],
+      message:
+        '`nullLabel` is only valid on '
+        + `${[...NULL_LABEL_FIELD_TYPES].map((t) => `'${t}'`).join(', ')} fields, and this field is `
+        + `\`${field.type}\`: no screen would show the word, so an empty value would still read as a dash. `
+        + 'Delete the key. For a choice field, declare an option that carries the word and make it the default.',
     });
   }
 

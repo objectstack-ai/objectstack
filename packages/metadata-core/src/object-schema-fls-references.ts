@@ -177,7 +177,7 @@ function namesDeniedField(name: string, denied: ReadonlySet<string>): boolean {
  */
 const PROSE_KEYS: ReadonlySet<string> = new Set([
     'label', 'pluralLabel', 'description', 'title', 'message', 'helpText', 'inlineHelpText',
-    'placeholder', 'confirmText', 'successMessage', 'errorMessage', 'outcomeMessages',
+    'placeholder', 'nullLabel', 'confirmText', 'successMessage', 'errorMessage', 'outcomeMessages',
     'relatedListTitle', 'inlineTitle', 'icon',
 ]);
 
@@ -947,7 +947,7 @@ export const FIELD_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     name: keep, label: keep, type: keep, description: keep, format: keep, required: keep,
     storage: keep, searchable: keep, multiple: keep, unique: keep, maxLength: keep,
     minLength: keep, valueDomain: keep, rows: keep, precision: keep, scale: keep, min: keep,
-    max: keep, useGrouping: keep, percentDisplay: keep, accept: keep, maxSize: keep, picklist: keep, reference: keep,
+    max: keep, useGrouping: keep, percentDisplay: keep, nullLabel: keep, accept: keep, maxSize: keep, picklist: keep, reference: keep,
     deleteBehavior: keep, transferBehavior: keep, inlineEdit: keep, inlineTitle: keep, relatedList: keep,
     relatedListTitle: keep, lookupPageSize: keep, allowCreate: keep, returnType: keep,
     language: keep, step: keep, currencyConfig: keep, dimensions: keep, trackHistory: keep,

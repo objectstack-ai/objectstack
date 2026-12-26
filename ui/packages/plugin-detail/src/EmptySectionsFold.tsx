@@ -11,7 +11,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '@object-ui/components';
 import { usePrintPage, useRecordPagePreferences } from '@object-ui/react';
 import type { DetailViewSection } from '@object-ui/types';
-import { hasCellValue } from './emptiness';
+import { fieldRowHasContent } from './emptiness';
 import { useDetailTranslation } from './useDetailTranslation';
 import { useEmptyFieldTotal, useRecordFieldList } from './recordFieldList';
 
@@ -21,6 +21,8 @@ export interface EmptySectionsFoldProps {
   /** The record as the sections read it (record plus the inline-edit draft). */
   data: Record<string, unknown> | null | undefined;
   isEditing: boolean;
+  /** The object's fields, for the word an empty value may read (`nullLabel`). */
+  objectFields?: Record<string, unknown> | null;
   /** The rendered sections. */
   children: React.ReactNode;
 }
@@ -34,12 +36,12 @@ export interface EmptySectionsFoldProps {
  * all-empty `hideEmpty: true` section hides itself, so neither counts as a
  * kept section and neither adds to the count; one kept section is already one
  * fold row on its own, so folding it again would only drop its heading.
- * Emptiness is `hasCellValue` over `data[name] ?? field.value`, the reading
- * `DetailSection` folds by.
+ * Emptiness is `fieldRowHasContent`, the reading `DetailSection` folds by.
  */
 export function emptySectionsFoldCount(
   sections: DetailViewSection[],
   data: Record<string, unknown> | null | undefined,
+  objectFields?: Record<string, unknown> | null,
 ): number {
   // This runs ABOVE every per-section error boundary in `DetailView`, so a
   // malformed section must not throw from here and blank the whole body
@@ -53,7 +55,7 @@ export function emptySectionsFoldCount(
       if (!Array.isArray(section?.fields)) return 0;
       const fields = section.fields;
       if (fields.length === 0) continue;
-      if (fields.some((field) => hasCellValue(data?.[field?.name] ?? field?.value))) return 0;
+      if (fields.some((field) => fieldRowHasContent(data, field, objectFields))) return 0;
       if (section.hideEmpty === true) continue;
       kept += 1;
       emptyFields += fields.length;
@@ -79,13 +81,14 @@ export const EmptySectionsFold: React.FC<EmptySectionsFoldProps> = ({
   sections,
   data,
   isEditing,
+  objectFields,
   children,
 }) => {
   const { t } = useDetailTranslation();
   const isPrintPage = usePrintPage() !== null;
   const [revealed, setRevealed] = React.useState(false);
 
-  const count = isEditing || isPrintPage ? 0 : emptySectionsFoldCount(sections, data);
+  const count = isEditing || isPrintPage ? 0 : emptySectionsFoldCount(sections, data, objectFields);
   if (count === 0) return <>{children}</>;
 
   const toggle = (
@@ -127,12 +130,13 @@ export const EmptySectionsFold: React.FC<EmptySectionsFoldProps> = ({
 export function isFoldableEmptySection(
   section: DetailViewSection,
   data: Record<string, unknown> | null | undefined,
+  objectFields?: Record<string, unknown> | null,
 ): boolean {
   try {
     const fields = Array.isArray(section?.fields) ? section.fields : null;
     if (!fields || fields.length === 0) return false;
     if (section.hideEmpty === true) return false;
-    return !fields.some((field) => hasCellValue(data?.[field?.name] ?? field?.value));
+    return !fields.some((field) => fieldRowHasContent(data, field, objectFields));
   } catch {
     return false;
   }
@@ -144,6 +148,8 @@ export interface EmptySectionsLineProps {
   /** The record as the sections read it (record plus the inline-edit draft). */
   data: Record<string, unknown> | null | undefined;
   isEditing: boolean;
+  /** The object's fields, for the word an empty value may read (`nullLabel`). */
+  objectFields?: Record<string, unknown> | null;
   /**
    * The object the record page shows; the line reads and writes the reader's
    * remembered "show empty fields" choice for it (objectstack#35166).
@@ -181,6 +187,7 @@ export const EmptySectionsLine: React.FC<EmptySectionsLineProps> = ({
   data,
   isEditing,
   objectName,
+  objectFields,
   renderSection,
 }) => {
   const { t } = useDetailTranslation();
@@ -199,7 +206,7 @@ export const EmptySectionsLine: React.FC<EmptySectionsLineProps> = ({
     if (remembered) remembered.set(!remembered.shown);
     else setLocalRevealed((r) => !r);
   };
-  const folded = isEditing || isPrintPage ? [] : sections.map((section) => isFoldableEmptySection(section, data));
+  const folded = isEditing || isPrintPage ? [] : sections.map((section) => isFoldableEmptySection(section, data, objectFields));
   const foldedCount = folded.filter(Boolean).length;
   if (foldedCount === 0) return <>{sections.map(renderSection)}</>;
 
