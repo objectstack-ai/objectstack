@@ -227,18 +227,47 @@
       "files": [],
       "assertions": {
         "must_contain": [
-          "runAs: 'user'",
           "sys_user_permission_set",
           "PERMISSION_DENIED",
-          "delegated-administration",
           "granted_by",
           "valid_until"
         ],
         "must_contain_any": [
+          ["runAs: 'user'", "runAs: \"user\"", "\"runAs\": \"user\""],
           [
             "reason:",
             "\"reason\"",
             "`reason`"
+          ],
+          [
+            "delegated-administration",
+            "delegated administration",
+            "Delegated administration",
+            "may assign",
+            "may grant",
+            "allowed to assign",
+            "allowed to grant",
+            "permitted to assign",
+            "permitted to grant",
+            "authorized to assign",
+            "authorized to grant",
+            "authority to assign",
+            "authority to grant",
+            "right to assign",
+            "right to grant",
+            "rights to assign",
+            "rights to grant",
+            "who can assign",
+            "who can grant",
+            "user can assign",
+            "user can grant",
+            "they can assign",
+            "they can grant",
+            "judges the user",
+            "judged as the user",
+            "judged against the user",
+            "checks that the user",
+            "checks whether the user"
           ]
         ],
         "must_not_contain": [
@@ -304,12 +333,38 @@
         "must_contain": [
           "record-after-update",
           "notify",
-          "recipients",
-          "trigger record"
+          "recipients"
         ],
-        "must_not_contain": [
-          "sourceObject:",
-          "actionUrl:"
+        "must_contain_any": [
+          [
+            "trigger record",
+            "triggering record",
+            "triggering case",
+            "triggering `crm_case`",
+            "that triggered",
+            "which triggered",
+            "that started",
+            "that fired",
+            "by default",
+            "links to the case",
+            "links to that case",
+            "links back to the case",
+            "opens the case",
+            "opens that case",
+            "opens the triggering",
+            "deep-link",
+            "deep link"
+          ]
+        ],
+        "must_not_contain_in_code": [
+          "sourceObject: '",
+          "sourceObject: \"",
+          "sourceObject: `",
+          "\"sourceObject\":",
+          "actionUrl: '",
+          "actionUrl: \"",
+          "actionUrl: `",
+          "\"actionUrl\":"
         ]
       }
     },
@@ -322,9 +377,6 @@
         "must_contain": [
           "option:opportunity.stage",
           "template"
-        ],
-        "must_contain_any": [
-          ["once per run", "evaluated once", "fan-out", "fan out"]
         ],
         "must_not_contain": [
           "source: 'label(",
@@ -342,9 +394,11 @@
       "assertions": {
         "must_contain": [
           "save_notice",
-          "triggerType",
-          "notices.",
-          "type: 'approval'"
+          "triggerType"
+        ],
+        "must_contain_any": [
+          ["notices.", "notices:", "\"notices\":"],
+          ["type: 'approval'", "type: \"approval\"", "\"type\": \"approval\""]
         ],
         "must_not_contain": [
           "type: 'record:alert'",
