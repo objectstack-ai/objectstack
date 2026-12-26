@@ -86,7 +86,7 @@ import { applyDroppedFieldsHeader, handleRouteError, logUnexpectedRouteError, ma
 // [#24348] The shared ADR-0112 nested envelope for the import doors' control
 // opt-out refusal — the flat sibling-`code` dialect the doors' older answers
 // use is ratcheted down by `check:route-envelope`.
-import { answerVariesByLanguage, applyRetryAfter, LOCALIZED_ANSWER_VARY, resolveThrownHttpError, sendError as sendEnvelopeError, sendOk } from '@objectstack/types';
+import { answerVariesByLanguage, applyRetryAfter, LOCALIZED_ANSWER_VARY, resolveQueryReadLimits, resolveThrownHttpError, sendError as sendEnvelopeError, sendOk } from '@objectstack/types';
 // [#26594] The read path's ONE no-row answer, for a row that left the caller's
 // sight between the record read and the projection.
 import { recordNotFoundError } from '@objectstack/core';
@@ -428,6 +428,8 @@ interface DataExportAuditSurface {
 interface ExportPageMarkers {
     hasMore?: unknown;
     total?: unknown;
+    /** `hasMore` speaks of the list the rows are read from, not of a page. */
+    listed?: boolean;
 }
 
 /**
@@ -435,10 +437,13 @@ interface ExportPageMarkers {
  * over when it is complete, so until then it waits in the server's memory, and a
  * number of rows does not bound it: a million rows of thirty columns are 3 GB.
  */
-const EXPORT_MAX_BYTES = 150 * 1024 * 1024;
+const EXPORT_MAX_BYTES = 150_000_000;
+
+/** [#45725] The most ids one read names, the engine's own bound (`REFERENCE_PROBE_BATCH`): SQL Server takes 2,100. */
+const EXPORT_ID_BATCH = 500;
 
 const exportTooLarge = () => Object.assign(
-    new Error(`The exported file would be larger than ${EXPORT_MAX_BYTES / 1024 / 1024} MB, so no file was made. `
+    new Error(`The exported file would be larger than ${EXPORT_MAX_BYTES / 1_000_000} MB, so no file was made. `
         + 'Ask for fewer rows with "filter" or "limit", or for fewer columns with "fields".'),
     { status: 413, code: 'PAYLOAD_TOO_LARGE' },
 );
@@ -460,9 +465,12 @@ function recordsOf(result: any): any[] {
  * own page markers decide — `hasMore` first, then `total` — and a read that
  * answers neither (a protocol with no page metadata) cannot rule more rows out,
  * so the file reads as truncated rather than as complete.
+ *
+ * [#45725] A list that was cut leaves rows out also of a file below the limit: a
+ * record deleted since it was listed makes the file one row shorter.
  */
 function exportTruncatedAtLimit(rowCount: number, limit: number, lastPage: ExportPageMarkers | undefined): boolean {
-    if (rowCount < limit) return false;
+    if (rowCount < limit && !(lastPage?.listed && lastPage.hasMore === true)) return false;
     if (lastPage?.hasMore === true) return true;
     if (lastPage?.hasMore === false) return false;
     if (typeof lastPage?.total === 'number') return lastPage.total > rowCount;
@@ -1419,7 +1427,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     // Writes the file as it reads; the xlsx path pipes exceljs' streaming
     // writer straight onto the response. The HTTP adapter hands the file over
     // when this handler ends, so the finished file waits in memory
-    // (`EXPORT_MAX_ROWS` bounds it).
+    // (`EXPORT_MAX_BYTES` bounds it).
     // Filename suggests `${objectLabel}-${YYYYMMDD}-${HHMMSS}.${ext}` for
     // browsers (localized label via RFC 5987 `filename*`, ASCII fallback
     // from the API name — see exportContentDisposition).
@@ -1575,7 +1583,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // refuses a fractional window (`?page=100.5` was a `take` of
                 // 100.5, answered 400 naming `limit`, a parameter the caller
                 // never wrote).
-                const chunkSize = Math.min(MAX_CHUNK, Math.max(50, q.page != null ? Math.trunc(Number(q.page)) || 500 : 500));
+                const { maxPageSize = Infinity, rowBudget = Infinity } = resolveQueryReadLimits();
+                const chunkSize = Math.min(MAX_CHUNK, Math.max(50, q.page != null ? Math.trunc(Number(q.page)) || 500 : 500),
+                    // [#45725] What the deployment refuses in one read is not asked for.
+                    maxPageSize, rowBudget);
                 // Colour cells only for xlsx within the style cap; decided
                 // before the first byte. A caller's own limit decides it here,
                 // and a file without one by what the first read says matches.
@@ -1673,6 +1684,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // Localized object display label (e.g. 合同) — drives the
                 // suggested download filename below.
                 let objectLabel: string | undefined;
+                let virtual = false;
                 // Field metadata comes from the same place `findData` resolves
                 // the object: `getMetaItem` is registry-first (DB fallback), so
                 // it returns the live `ObjectSchema` whose `fields` is an object
@@ -1713,6 +1725,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     if (typeof schema?.label === 'string' && schema.label.length > 0) {
                         objectLabel = schema.label;
                     }
+                    virtual = schema?.external != null;
                     metaMap = buildFieldMetaMap(schema);
                     if (!fields || fields.length === 0) {
                         // [#24143] The default columns are the fields the object
@@ -1863,7 +1876,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 const readRecords = async (
                     take: number,
                     offset: number,
-                    { ids, idsOnly }: { ids?: unknown[]; idsOnly?: boolean } = {},
+                    { ids, idsOnly, count = true }: { ids?: unknown[]; idsOnly?: boolean; count?: boolean } = {},
                 ): Promise<any> => {
                     const expand = idsOnly ? [] : expandFields;
                     const findArgs: ServerScopedDataRequest<FindDataRequest> = {
@@ -1899,6 +1912,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                                 : {}),
                             limit: take,
                             offset,
+                            ...(count ? {} : { count }),
                         },
                         ...(environmentId ? { environmentId } : {}),
                         ...(context ? { context } : {}),
@@ -1909,13 +1923,32 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // order of the file. Pages by offset repeat a record for each one
                 // that is added in front of them while the file is written, so
                 // the rest is listed once and then read by id. Unset where the
-                // records carry no id: such an object is read by offset.
+                // records carry no id, and for a virtual object, whose service
+                // takes the ids in an address: such an object is read by offset.
                 let listed: unknown[] | undefined;
+                // One read, or as many as the deployment's read limits ask for. A
+                // list as long as the row budget is counted, and one read more is
+                // refused in the budget's own words.
+                const listIds = async (): Promise<{ ids: Set<unknown>; hasMore?: unknown; total?: unknown }> => {
+                    const ids = new Set<unknown>();
+                    for (let offset = 0; ;) {
+                        const take = Math.min(maxPageSize, limit - offset, Math.max(1, rowBudget - offset));
+                        const page: any = await readRecords(take, offset, {
+                            idsOnly: true, count: offset + take >= Math.min(limit, rowBudget),
+                        });
+                        const rows = recordsOf(page);
+                        for (const row of rows) ids.add(row?.id);
+                        offset += take;
+                        if (offset >= limit || rows.length < take || page?.hasMore === false) {
+                            return { ids, hasMore: page?.hasMore, total: page?.total };
+                        }
+                    }
+                };
 
                 while (exported < limit && !(listed && skip >= listed.length)) {
-                    const ids = listed?.slice(skip, skip + chunkSize);
+                    const ids = listed?.slice(skip, skip + Math.min(chunkSize, EXPORT_ID_BATCH));
                     const take = ids ? ids.length : Math.min(chunkSize, limit - exported);
-                    const result: any = await readRecords(take, ids ? 0 : skip, { ids });
+                    const result: any = await readRecords(take, ids ? 0 : skip, { ids, count: !ids });
                     let read = recordsOf(result);
                     if (ids) {
                         // A record deleted since it was listed is not there.
@@ -2045,14 +2078,15 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     const isFirst = firstChunk;
                     firstChunk = false;
                     if (!ids && rows.length < take) break;
-                    if (isFirst && exported < limit && result?.hasMore !== false) {
-                        const list: any = await readRecords(limit, 0, { idsOnly: true });
-                        const written = new Set(read.map((row) => row?.id));
-                        const all = recordsOf(list).map((row) => row?.id);
-                        if (!written.has(undefined) && !all.includes(undefined)) {
-                            listed = all.filter((id) => !written.has(id)).slice(0, limit - exported);
+                    if (isFirst && !virtual && exported < limit && result?.hasMore !== false
+                        && read.every((row) => row?.id != null)) {
+                        const { ids: all, hasMore, total } = await listIds();
+                        for (const row of read) all.delete(row.id);
+                        if (!all.has(undefined)) {
+                            const room = limit - exported;
+                            listed = [...all].slice(0, room);
                             skip = 0;
-                            exportLastPage = { hasMore: list?.hasMore, total: list?.total };
+                            exportLastPage = { hasMore: all.size > room || hasMore, total, listed: true };
                         }
                     }
                 }

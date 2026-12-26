@@ -243,20 +243,33 @@ and is refused with `MAX_RECORDS_EXCEEDED` rather than cut.
 
 `GET /data/:object/export` and `POST /data/:object/export` write every matching
 row into one file, up to 1,000,000. `limit` asks for fewer, and a larger `limit`
-is read as 1,000,000. The `X-Export-Limit` header says which number held. An answer
-of exactly that many rows may have left some out: ask the list for its `total`
+is read as 1,000,000. The `X-Export-Limit` header says which number held. When more
+records match than that, the others are not in the file: ask the list for its `total`
 with the same `filter` and `search`, or export by a filter that matches fewer.
 
-Each record is in the file once, also when others are added while it is written.
-One that is deleted meanwhile, or no longer matches, may be left out. The answer begins when the file is
-complete, which takes about half a minute for a million rows of a few columns, so
-a proxy in front of the server has to wait that long. A workbook of that size
-opens in Excel, whose sheets hold 1,048,576 rows, but takes long to load and to
-sort; csv suits another program better.
+Each record is in the file once, also when others are added while it is written:
+the server lists the ids of the matching records and reads the records by id. One
+that is deleted meanwhile, or no longer matches, is left out. Records that carry no
+`id` for the caller, and those of a
+[virtual object](/docs/data-modeling/virtual-objects), are read page by page
+instead, so there a record can be in the file twice when others are added.
+
+The answer begins when the file is complete, so a proxy in front of the server has
+to wait that long. A million rows of a few columns took 43 seconds as csv and 45 as
+xlsx on a server with four cores, and five such workbooks at once took almost four
+minutes. A workbook of that size opens in Excel, whose sheets hold 1,048,576 rows,
+but takes long to load and to sort; csv suits another program better.
 
 One file holds at most 150 MB, because it waits in the memory of the server until
 it is complete. A larger one is not made: the answer is `413 PAYLOAD_TOO_LARGE`.
 Ask for fewer rows with `filter` or `limit`, or for fewer columns with `fields`.
+
+An export meets the deployment's
+[read limits](#read-limits-a-deployment-may-set) in the reads it is made of, not as one
+read. Within `OS_DATA_MAX_PAGE_SIZE` it reads more often and holds the same records.
+One of more records than `OS_DATA_QUERY_ROW_BUDGET` is refused with
+`400 QUERY_ROW_BUDGET_EXCEEDED`: export by a filter that matches fewer, or name a
+`limit` within the budget. `OS_DATA_DEFAULT_PAGE_SIZE` does not touch an export.
 
 A read that fails while the file is written answers its error, never a file
 with the rows so far.

@@ -12,7 +12,9 @@
  * The most rows one file of `GET` / `POST /api/v1/data/:object/export` holds.
  *
  * A request without `limit` gets every matching row up to here, and a larger
- * `limit` is read as this one. A list that offers the export compares it with
+ * `limit` is read as this one. Two bounds can refuse a file of fewer rows: its
+ * size, 150 MB, and the deployment's row budget (`OS_DATA_QUERY_ROW_BUDGET`).
+ * A list that offers the export compares it with
  * the number of records it shows, and says so when the file holds fewer.
  */
 export const EXPORT_MAX_ROWS = 1_000_000;

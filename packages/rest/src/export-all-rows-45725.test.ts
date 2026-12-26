@@ -14,9 +14,10 @@
  * answers is the server's to decide.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import { EXPORT_MAX_ROWS } from '@objectstack/spec/api';
+import { planQueryReadWindow, resolveQueryReadLimits } from '@objectstack/types';
 import { RestServer } from './rest-server';
 // The server reaches `@objectstack/objectql` only through a dynamic import inside a
 // handler; paid here at module scope so the first load lands during collection,
@@ -36,22 +37,26 @@ const TASK = {
 interface Row { id?: string; title: string }
 const rowsOf = (total: number): Row[] => Array.from({ length: total }, (_, i) => ({ id: String(i + 1), title: `t${i + 1}` }));
 
-/** `failAt`: the read that fails, from 1. `between` runs after each read. */
-function boot(table: Row[], { failAt = Infinity, failure = new Error('connection lost') as unknown, between = () => {} } = {}) {
+/** `failAt`: the read that fails, from 1. `between` runs after each read. `object`: what the definition adds. */
+function boot(table: Row[], { failAt = Infinity, failure = new Error('connection lost') as unknown, between = () => {}, object = {} } = {}) {
     let reads = 0;
     const recordDataExport = vi.fn().mockResolvedValue(undefined);
     const protocol: any = {
-        getMetaItems: vi.fn().mockResolvedValue({ items: [TASK] }),
-        getMetaItem: vi.fn().mockResolvedValue({ type: 'object', name: 'task', item: TASK }),
-        findData: vi.fn(async ({ query: { offset = 0, limit, where, fields } }: any) => {
+        getMetaItems: vi.fn().mockResolvedValue({ items: [{ ...TASK, ...object }] }),
+        getMetaItem: vi.fn().mockResolvedValue({ type: 'object', name: 'task', item: { ...TASK, ...object } }),
+        findData: vi.fn(async ({ query: { offset = 0, limit, where, fields, count } }: any) => {
             reads += 1;
+            // The deployment's read limits, judged as the platform's own `findData` judges them.
+            planQueryReadWindow({ surface: 'list', object: 'task', limit, offset }, resolveQueryReadLimits());
             if (reads >= failAt) throw failure;
             const listed = where?.id ?? where?.$and?.[1].id;
             const ids = listed && new Set(listed.$in);
             // By id in no order, as a database answers without `orderBy`.
             const held = ids ? table.filter((row) => ids.has(row.id)).reverse() : table;
             const records = held.slice(offset, offset + limit).map((row) => (fields ? { ...('id' in row ? { id: row.id } : {}) } : row));
-            const answer = { object: 'task', records, total: held.length, hasMore: offset + records.length < held.length };
+            const answer = count === false
+                ? { object: 'task', records, hasMore: records.length === limit }
+                : { object: 'task', records, total: held.length, hasMore: offset + records.length < held.length };
             between();
             return answer;
         }),
@@ -139,13 +144,76 @@ describe('[#45725] the records that change while the file is written', () => {
         const { get, findData } = boot(rowsOf(12_000).map(({ title }) => ({ title })));
         expect(await lines(await get('format=csv&fields=title'))).toHaveLength(12_000);
         expect(findData.mock.calls.every(([{ query }]: any) => query.where === undefined)).toBe(true);
+        // A table without the column is not asked for it.
+        expect(findData.mock.calls.every(([{ query }]: any) => query.fields === undefined)).toBe(true);
+    });
+
+    it('a virtual object is read by offset: its service takes no long list of ids', async () => {
+        const { get, findData } = boot(rowsOf(12_000), { object: { external: { remoteName: 'Tasks' } } });
+        expect(await lines(await get('format=csv'))).toHaveLength(12_000);
+        expect(findData.mock.calls.every(([{ query }]: any) => query.where === undefined)).toBe(true);
+    });
+
+    it('a read by id names at most 500 ids, whatever `page` says, and counts nothing', async () => {
+        const { get, findData } = boot(rowsOf(12_000));
+        await get('format=csv', 5_000);
+        const byId = findData.mock.calls.map(([{ query }]: any) => query).filter((query: any) => query.where);
+        expect(Math.max(...byId.map((query: any) => query.where.id.$in.length))).toBe(500);
+        expect(byId.every((query: any) => query.count === false)).toBe(true);
+    });
+
+    it('a file from a list that was cut is not whole, also when a listed record is deleted', async () => {
+        const table = rowsOf(12_000);
+        let reads = 0;
+        const { get, recordDataExport } = boot(table, { between: () => { if (++reads === 2) table.splice(9_000, 1); } });
+        expect(await lines(await get('format=csv&limit=10000'))).toHaveLength(9_999);
+        expect(recordDataExport).toHaveBeenCalledWith(expect.objectContaining({ rowCount: 9_999, truncated: true }));
+    });
+});
+
+describe('[#45725] a deployment with read limits', () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.each([
+        ['a page size of 1,000', { OS_DATA_MAX_PAGE_SIZE: '1000' }],
+        ['a page size below the 500 rows of a read', { OS_DATA_MAX_PAGE_SIZE: '300' }],
+        ['a row budget as long as the list', { OS_DATA_QUERY_ROW_BUDGET: '12000' }],
+        ['both', { OS_DATA_MAX_PAGE_SIZE: '1000', OS_DATA_QUERY_ROW_BUDGET: '12500' }],
+    ])('%s: 12,000 of 12,000, each once', async (_name, env) => {
+        for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+        const { get, recordDataExport } = boot(rowsOf(12_000));
+        const res = await get('format=csv', 500);
+        expect(res.status).toBe(200);
+        expect(await lines(res)).toEqual(rowsOf(12_000).map((row) => `${row.id},${row.title}`));
+        expect(recordDataExport).toHaveBeenCalledWith(expect.objectContaining({ truncated: false }));
+    });
+
+    it('a record added while the list is read page by page repeats none', async () => {
+        vi.stubEnv('OS_DATA_MAX_PAGE_SIZE', '1000');
+        const table = rowsOf(12_000);
+        let added = 0;
+        const { get } = boot(table, { between: () => { table.unshift({ id: `new${++added}`, title: 'new' }); } });
+        const rows = (await lines(await get('format=csv', 500))).filter((row) => !row.startsWith('new'));
+        expect(rows).toEqual(rowsOf(12_000).map((row) => `${row.id},${row.title}`));
+    });
+
+    it('a list longer than the row budget is refused in the budget\'s own words', async () => {
+        vi.stubEnv('OS_DATA_QUERY_ROW_BUDGET', '5000');
+        const res = await boot(rowsOf(12_000)).get('format=csv', 500);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ code: 'QUERY_ROW_BUDGET_EXCEEDED', error: expect.stringContaining('5000') });
+    });
+
+    it('a limit of the caller within the budget is served', async () => {
+        vi.stubEnv('OS_DATA_QUERY_ROW_BUDGET', '5000');
+        expect(await lines(await boot(rowsOf(12_000)).get('format=csv&limit=5000', 500))).toHaveLength(5_000);
     });
 });
 
 describe('[#45725] a file is bounded by its bytes', () => {
     it.each(['csv', 'json'])('%s: refused with the way out, and the reading stops', async (format) => {
         // 200 KB a record: 1,000 of them are more than the 150 MB.
-        const long = 'x'.repeat(200 * 1024);
+        const long = 'x'.repeat(200_000);
         const { get, findData, recordDataExport } = boot(rowsOf(5_000).map((row) => ({ ...row, title: long })));
         const res = await get(`format=${format}`, 500);
         expect(res.status).toBe(413);
