@@ -6330,6 +6330,7 @@ const pt = {
     waiting: 'O fluxo "{{flow}}" ainda não terminou. Ele está em espera e continuará quando a espera terminar.',
     alreadySubmitted: 'Seu envio anterior foi concluído. O fluxo avançou para esta etapa.',
     noLongerWaiting: 'Esta etapa pode já ter sido processada. Feche esta caixa de diálogo e verifique o registro antes de tentar novamente.',
+    answerNotUsed: 'O fluxo continuou, mas o que você informou aqui não foi usado.',
     savedRecordHidden: 'Seu registro foi salvo, mas você não tem acesso a ele, por isso o fluxo não pode continuar. Entre em contato com o administrador.',
     invalidScreenInput: 'Alguns valores desta etapa não foram aceitos. Verifique-os e tente novamente.',
     fieldNotAccepted: '{{field}}: este valor não é aceito',

@@ -6331,6 +6331,7 @@ const fr = {
     waiting: 'Le flux « {{flow}} » n’est pas encore terminé. Il est en attente et reprendra à la fin de l’attente.',
     alreadySubmitted: 'Votre envoi précédent a abouti. Le flux est passé à cette étape.',
     noLongerWaiting: 'Cette étape a peut-être déjà été traitée. Fermez cette boîte de dialogue et vérifiez l’enregistrement avant de réessayer.',
+    answerNotUsed: 'Le flux s’est poursuivi, mais ce que vous avez saisi ici n’a pas été utilisé.',
     savedRecordHidden: 'Votre enregistrement a été sauvegardé, mais vous n’y avez pas accès : le flux ne peut pas continuer. Contactez votre administrateur.',
     invalidScreenInput: 'Certaines valeurs de cette étape n’ont pas été acceptées. Vérifiez-les et réessayez.',
     fieldNotAccepted: '{{field}} : cette valeur n’est pas acceptée',

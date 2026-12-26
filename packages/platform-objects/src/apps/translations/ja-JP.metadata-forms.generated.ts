@@ -669,11 +669,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       actionLayout: {
         label: "アクションの配置",
-        helpText: "このオブジェクトのアクションの順序と、どれをボタンにするかをスコープごとに指定します：pinned（ボタン最大 3 個、表示順）と more（「その他」メニューの順序。どちらにも書かれていないアクションは既定の順序で後ろに続きます）。未設定の場合、各画面は従来どおりアクションの order でボタンを選びます。"
+        helpText: "このオブジェクトのどのアクションをボタンとして表示するか、および全アクションの並び順。空欄の場合、各場所はアクションの通常の順序に従ってボタンを選びます。"
       },
       "actionLayout.list": {
         label: "リスト",
-        helpText: "リストページのツールバー。{\"pinned\": [...], \"more\": [...]} の形で書きます：リストのツールバーに配置されたアクション名。$import / $export は pinned にのみ書けます。固定は最大 3 個。固定しない場合も、ページは独自のインポート / エクスポートメニューを表示します。os validate は、このオブジェクトのアクションでない名前やリストのツールバーに配置されていない名前を拒否します。そのような名前は何も表示しません。"
+        helpText: "リストページのツールバー。ここに配置されているアクションの API 名を指定します。それ以外の名前は何も表示しません。$import と $export はインポートとエクスポートを表し、ボタンにのみ指定できます。この 2 つがない場合、ページは独自のメニューを表示します。"
       },
       "actionLayout.list.pinned": {
         label: "ボタン",
@@ -685,7 +685,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.record": {
         label: "レコード",
-        helpText: "レコードヘッダー（レコードページ、サイドプレビュー、スマートフォンの下部バー）。{\"pinned\": [...], \"more\": [...]} の形で書きます：レコードヘッダーまたはその「その他」メニューに配置されたアクション名。固定は最大 3 個。os validate は、このオブジェクトのアクションでない名前やレコードページに配置されていない名前を拒否します。そのような名前は何も表示しません。"
+        helpText: "レコードの上部。レコードページ、サイドプレビュー、スマートフォンのバーが対象です。レコードページに配置されているアクションの API 名を指定します。それ以外の名前は何も表示しません。"
       },
       "actionLayout.record.pinned": {
         label: "ボタン",
@@ -697,7 +697,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.selection": {
         label: "選択",
-        helpText: "グリッドで 2 行以上を選択したときに表示される選択バー（このオブジェクトのすべてのグリッドビューに表示）。{\"pinned\": [...], \"more\": [...]} の形で、selection に配置したアクション名を書きます。固定は最大 3 件。[] は何も固定せず、削除を含むすべてのアクションがバーの「その他」に入ります。設定すると、ビュー独自の一括アクション定義は「その他」の先頭に、未設定ならバーの先頭に並びます。os validate は、このオブジェクトのアクションでない名前や selection に配置されていない名前を拒否します。そのような名前は表示されません。"
+        helpText: "表で 2 行以上を選択すると現れるバー。ここに配置されているアクションの API 名を指定します。それ以外の名前は何も表示しません。設定すると、ビューの一括アクションは「その他」の先頭に並びます。"
       },
       "actionLayout.selection.pinned": {
         label: "ボタン",
@@ -1467,10 +1467,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case、environment ごとに一意"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "このビューの表示名。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "このビューが何を表示するかを伝える一文。"
       },
       type: {
         label: "型",
@@ -1478,7 +1480,23 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       data: {
         label: "データ",
-        helpText: "データソース — 例: {\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "ビューの行の取得元。"
+      },
+      "data.provider": {
+        label: "取得元",
+        helpText: "オブジェクトのレコードを読み取るか、固定の行リストを表示します。",
+        options: {
+          object: "オブジェクト",
+          value: "固定リスト"
+        }
+      },
+      "data.object": {
+        label: "オブジェクト",
+        helpText: "ビューがレコードを表示するオブジェクト。"
+      },
+      "data.items": {
+        label: "行",
+        helpText: "固定リストの行。"
       },
       columns: {
         label: "列",
@@ -1622,22 +1640,363 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "選択できるページサイズ"
       },
       kanban: {
-        label: "カンバン"
+        label: "カンバン",
+        helpText: "ボードとカードの表示方法。"
+      },
+      "kanban.groupByField": {
+        label: "列の分け方",
+        helpText: "ボードはこの項目の選択肢ごとに 1 列を表示します。通常はステータスの項目です。"
+      },
+      "kanban.lanes": {
+        label: "表示する列",
+        helpText: "表示する列を、この順に並べます。選択肢の名前ではなく、保存される値を書きます。空欄の場合、すべての選択肢に列があります。それ以外の値を持つレコードは「未分類」に入ります。"
+      },
+      "kanban.columns": {
+        label: "カードの項目",
+        helpText: "各カードのタイトルの下に表示する項目。"
+      },
+      "kanban.titleField": {
+        label: "タイトルフィールド",
+        helpText: "各カードの見出しになる項目。空欄の場合はレコード名です。"
+      },
+      "kanban.summarizeField": {
+        label: "列の合計",
+        helpText: "数値の項目。各列の上部にその合計を表示します。下の「列の集計」を設定すると表示されません。"
+      },
+      "kanban.summary": {
+        label: "列の集計",
+        helpText: "各列の下部に表示する数値。件数や平均など。"
+      },
+      "kanban.summary.type": {
+        label: "集計方法",
+        helpText: "どの数値を表示するか。",
+        options: {
+          none: "なし",
+          count: "件数",
+          sum: "合計",
+          avg: "平均",
+          min: "最小",
+          max: "最大"
+        }
+      },
+      "kanban.summary.field": {
+        label: "項目",
+        helpText: "数値の計算に使う項目。合計、平均、最小、最大には必要です。"
+      },
+      "kanban.showFieldLabels": {
+        label: "項目名を表示",
+        helpText: "各項目の値の横に項目名を表示します。オフにしない限りオンです。"
+      },
+      "kanban.hideEmptyFields": {
+        label: "空の項目を隠す",
+        helpText: "値のない項目を表示しません。オフにしない限りオンです。"
+      },
+      "kanban.cardFooter": {
+        label: "カードの件数表示",
+        helpText: "各カードの下部に表示する件数。0 より大きいときに表示します。"
+      },
+      "kanban.cardFooter.comments": {
+        label: "未解決のコメント",
+        helpText: "レコードのコメントスレッドのうち、まだ解決していない数。"
+      },
+      "kanban.cardFooter.attachments": {
+        label: "添付ファイル",
+        helpText: "レコードに添付されたファイルの数。オブジェクトで添付ファイルを許可している必要があります。"
       },
       calendar: {
-        label: "カレンダー"
+        label: "カレンダー",
+        helpText: "レコードをカレンダー上のどこに置くかを決める項目と、その見え方。"
+      },
+      "calendar.startDateField": {
+        label: "開始日フィールド",
+        helpText: "カレンダーは各レコードをこの日付に置きます。"
+      },
+      "calendar.endDateField": {
+        label: "終了日フィールド",
+        helpText: "複数日にわたるレコードの最終日。空欄の場合、レコードは 1 日分になります。"
+      },
+      "calendar.titleField": {
+        label: "タイトルフィールド",
+        helpText: "予定に表示する文字。空欄の場合はレコード名です。"
+      },
+      "calendar.colorField": {
+        label: "色のフィールド",
+        helpText: "各予定は、この項目で選ばれた選択肢の色になります。"
+      },
+      "calendar.allDayField": {
+        label: "終日フィールド",
+        helpText: "はい/いいえの項目。「はい」の予定は、時刻なしでその日の一番上に表示されます。"
+      },
+      "calendar.initialDate": {
+        label: "最初に開く日付",
+        helpText: "空欄の場合、カレンダーは今日を開きます。最も古いレコードは first_record、今日以降の次のレコードは next_record と書きます。{next_month_start} のような日付の語も使えます。"
       },
       gantt: {
-        label: "ガント"
+        label: "ガント",
+        helpText: "バーを構成する項目と、チャート上でできる操作。"
+      },
+      "gantt.startDateField": {
+        label: "開始日フィールド",
+        helpText: "各バーはこの日付から始まります。"
+      },
+      "gantt.endDateField": {
+        label: "終了日フィールド",
+        helpText: "各バーはこの日付で終わります。"
+      },
+      "gantt.titleField": {
+        label: "タイトルフィールド",
+        helpText: "タスク一覧とバーに表示するタスクの名前。"
+      },
+      "gantt.progressField": {
+        label: "進捗フィールド",
+        helpText: "0 から 100 までのパーセント。バーはその分だけ塗られます。"
+      },
+      "gantt.dependenciesField": {
+        label: "先行タスクフィールド",
+        helpText: "このタスクが待つタスクを示す項目。チャートはその間に線を引きます。"
+      },
+      "gantt.colorField": {
+        label: "色のフィールド",
+        helpText: "各バーは、この項目で選ばれた選択肢の色になります。"
+      },
+      "gantt.parentField": {
+        label: "親フィールド",
+        helpText: "親タスクを示す項目。タスク一覧がツリー表示になります。"
+      },
+      "gantt.typeField": {
+        label: "行の種類フィールド",
+        helpText: "値が task、summary、milestone、group のいずれかの項目。行の描き方を決めます。"
+      },
+      "gantt.baselineStartField": {
+        label: "計画開始日フィールド",
+        helpText: "タスクの開始予定日。計画の日付が両方あると、バーの横に計画を描きます。"
+      },
+      "gantt.baselineEndField": {
+        label: "計画終了日フィールド",
+        helpText: "タスクの終了予定日。"
+      },
+      "gantt.groupByField": {
+        label: "グループ化フィールド",
+        helpText: "この項目の値が同じタスクを、1 つの見出しの下にまとめます。"
+      },
+      "gantt.resourceView": {
+        label: "作業負荷を表示",
+        helpText: "タスクのバーの代わりに、人やリソースごとの作業量を表示します。リソースフィールドが必要です。"
+      },
+      "gantt.assigneeField": {
+        label: "リソースフィールド",
+        helpText: "作業負荷でタスクを数える対象の人またはリソース。"
+      },
+      "gantt.effortField": {
+        label: "工数フィールド",
+        helpText: "数値の項目。作業負荷でタスクをどれだけ数えるかを決めます。空欄の場合、各タスクは 1 です。"
+      },
+      "gantt.capacity": {
+        label: "上限",
+        helpText: "1 人または 1 つのリソースが受け持てる作業負荷。超えた分には印が付きます。空欄の場合は 1 です。"
+      },
+      "gantt.tooltipFields": {
+        label: "ツールチップの項目",
+        helpText: "バーにポインターを合わせたときに表示する項目。この順に並びます。項目名を [\"status\", \"owner\"] のようなリストで入力します。"
+      },
+      "gantt.quickFilters": {
+        label: "クイックフィルター",
+        helpText: "チャートの上に表示するフィルターメニュー。1 行につき 1 つです。選択肢を空のままにすると、項目自身の選択肢が出ます。"
+      },
+      "gantt.quickFilters.field": {
+        label: "項目"
+      },
+      "gantt.quickFilters.label": {
+        label: "表示名"
+      },
+      "gantt.quickFilters.options": {
+        label: "選択肢"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "絞り込んだタスクに合わせる",
+        helpText: "絞り込んだ後、残ったタスクに日付の範囲を合わせます。オフにしない限りオンです。"
+      },
+      "gantt.viewMode": {
+        label: "時間の単位",
+        helpText: "チャートを開いたとき、1 列が表す期間。",
+        options: {
+          day: "日",
+          week: "週",
+          month: "月",
+          quarter: "四半期",
+          year: "年"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "枠線の色フィールド",
+        helpText: "red や #ff0000 のような色を持つ項目。バーにその色の枠線が付きます。たとえば期限切れのタスクに使います。"
+      },
+      "gantt.lockField": {
+        label: "ロックフィールド",
+        helpText: "はい/いいえの項目。「はい」のバーは開けますが、移動、長さの変更、リンクはできません。"
+      },
+      "gantt.objectField": {
+        label: "行のオブジェクトフィールド",
+        helpText: "複数のオブジェクトのレコードを混ぜたチャート用。行が属するオブジェクトの API 名を持つ項目です。行を開くと、そのレコードが開きます。"
+      },
+      "gantt.summaryExtent": {
+        label: "親バーの長さ",
+        helpText: "親タスクのバーの日付をどこから取るか。空欄の場合はサブタスクから取ります。自分の日付がない親タスクは、常にサブタスクから取ります。",
+        options: {
+          children: "サブタスクから",
+          self: "自分の日付から"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "折りたたみを始める階層",
+        helpText: "この階層以下のタスクは、最初は折りたたまれています。一番上の階層は 0 です。空欄の場合はすべて開いています。"
+      },
+      "gantt.dependencyTypes": {
+        label: "リンクの種類",
+        helpText: "「開始から開始」など、リンクの種類を選べるようにします。既定でオンです。先行タスクフィールドが順序だけを保存する場合はオフにします。"
+      },
+      "gantt.timeZone": {
+        label: "タイムゾーン",
+        helpText: "チャートのタイムゾーン。例: Asia/Shanghai。空欄の場合は他のページと同じです。"
+      },
+      "gantt.exportFileName": {
+        label: "エクスポートのファイル名",
+        helpText: "エクスポートした PNG または PDF のファイル名の先頭部分。その後に時刻が付きます。"
+      },
+      "gantt.interactions": {
+        label: "変更できる内容",
+        helpText: "レコードを編集できる人がチャート上でできる操作。どれもオフにしない限りオンです。"
+      },
+      "gantt.interactions.move": {
+        label: "バーの移動",
+        helpText: "バーを別の日付へドラッグします。"
+      },
+      "gantt.interactions.resize": {
+        label: "長さの変更",
+        helpText: "バーの始まりまたは終わりをドラッグします。"
+      },
+      "gantt.interactions.progress": {
+        label: "進捗の設定",
+        helpText: "バーの進捗をドラッグします。"
+      },
+      "gantt.interactions.link": {
+        label: "タスクのリンク",
+        helpText: "タスク間の線を追加、削除します。"
+      },
+      "gantt.timeSegments": {
+        label: "シフト",
+        helpText: "1 日をシフトに分けます。時間の単位が「日」のときに使われます。"
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "1 日の始まり",
+        helpText: "最初のシフトが始まる時刻。例: 08:00。空欄の場合、1 日は午前 0 時に始まります。"
+      },
+      "gantt.timeSegments.bands": {
+        label: "1 日のシフト",
+        helpText: "1 日の始まりから順に並べたシフト。時刻は 08:00 のように書きます。"
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "キー"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "表示名"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "開始"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "終了"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "色"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "午前 0 時の印",
+        helpText: "午前 0 時をまたぐシフトに、その位置の破線を引きます。オフにしない限りオンです。"
       },
       gallery: {
-        label: "ギャラリー"
+        label: "ギャラリー",
+        helpText: "各カードに表示する内容と、カードの大きさ。"
+      },
+      "gallery.coverField": {
+        label: "画像フィールド",
+        helpText: "各カードのカバーに使う画像または添付ファイルの項目。"
+      },
+      "gallery.coverFit": {
+        label: "画像の合わせ方",
+        helpText: "カバー全体に広げると画像は切り取られます。画像全体を表示すると、タイトルの横に小さく描かれ、ロゴやアイコンに向いています。",
+        options: {
+          cover: "カバー全体に広げる",
+          contain: "画像全体"
+        }
+      },
+      "gallery.cardSize": {
+        label: "カードの大きさ",
+        helpText: "最初のカードの大きさ。各自がツールバーで変更できます。",
+        options: {
+          small: "小",
+          medium: "中",
+          large: "大"
+        }
+      },
+      "gallery.titleField": {
+        label: "タイトルフィールド",
+        helpText: "各カードの見出しになる項目。空欄の場合はレコード名です。"
+      },
+      "gallery.visibleFields": {
+        label: "カードの項目",
+        helpText: "各カードのタイトルの下に表示する項目。"
       },
       timeline: {
-        label: "タイムライン"
+        label: "タイムライン",
+        helpText: "レコードをタイムライン上のどこに置くかを決める項目と、エントリのまとめ方。"
+      },
+      "timeline.startDateField": {
+        label: "開始日フィールド",
+        helpText: "各レコードはこの日付でタイムラインに並びます。"
+      },
+      "timeline.endDateField": {
+        label: "終了日フィールド",
+        helpText: "開始日と異なる場合、エントリに両方の日付を表示します。"
+      },
+      "timeline.titleField": {
+        label: "タイトルフィールド",
+        helpText: "エントリに表示する文字。"
+      },
+      "timeline.groupByField": {
+        label: "グループ化フィールド",
+        helpText: "値が同じエントリをまとめます。空欄の場合は「今日」「今週」のように日付でまとめます。"
+      },
+      "timeline.colorField": {
+        label: "色のフィールド",
+        helpText: "各エントリは、この項目で選ばれた選択肢の色になります。"
       },
       chart: {
-        label: "チャート"
+        label: "チャート",
+        helpText: "グラフに描く内容。データセットと、1 つ以上のメジャーが必要です。"
+      },
+      "chart.chartType": {
+        label: "グラフの種類",
+        helpText: "数値の描き方。空欄の場合は棒グラフです。",
+        options: {
+          bar: "棒グラフ",
+          line: "折れ線グラフ",
+          pie: "円グラフ",
+          area: "面積グラフ",
+          scatter: "散布図"
+        }
+      },
+      "chart.dataset": {
+        label: "データセット",
+        helpText: "グラフが数値を読み取るデータセット。"
+      },
+      "chart.dimensions": {
+        label: "ディメンション",
+        helpText: "数値をまとめる単位。データセット内の名前で指定します。"
+      },
+      "chart.values": {
+        label: "メジャー",
+        helpText: "描く数値。データセット内の名前で指定します。"
       },
       userFilters: {
         label: "ユーザーフィルター",
@@ -1726,10 +2085,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "行の色",
         helpText: "ツールバーから行の色分けを設定することをユーザーに許可します。ブール値の切り替えです——色分けのルール自体はビュー単位の `rowColor` ブロックにあります。既定でオフ：行の色分けはオプトインです。"
       },
-      "userActions.buttons": {
-        label: "ボタン",
-        helpText: "ツールバーに表示するカスタムアクションボタンの ID"
-      },
       addRecord: {
         label: "レコードを追加",
         helpText: "レコード追加の入口の設定"
@@ -1740,7 +2095,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "addRecord.position": {
         label: "位置",
-        helpText: "レコード追加ボタンの位置：`top`（ツールバー、既定）、`bottom`（一覧の下）、または `both`"
+        helpText: "レコード追加ボタンの位置：`top`（ツールバー、既定）、`bottom`（一覧の下）、または `both`",
+        options: {
+          top: "ツールバー",
+          bottom: "リストの下",
+          both: "両方"
+        }
       },
       showRecordCount: {
         label: "レコード数を表示",

@@ -6335,6 +6335,7 @@ const es = {
     waiting: 'El flujo «{{flow}}» aún no ha terminado. Está en espera y continuará cuando termine la espera.',
     alreadySubmitted: 'Su envío anterior se completó. El flujo ha avanzado a este paso.',
     noLongerWaiting: 'Es posible que este paso ya se haya procesado. Cierre este cuadro de diálogo y revise el registro antes de volver a intentarlo.',
+    answerNotUsed: 'El flujo continuó, pero lo que introdujo aquí no se utilizó.',
     savedRecordHidden: 'Su registro se guardó, pero no tiene acceso a él, por lo que el flujo no puede continuar. Contacte con su administrador.',
     invalidScreenInput: 'Algunos valores de este paso no se aceptaron. Revíselos e inténtelo de nuevo.',
     fieldNotAccepted: '{{field}}: este valor no se acepta',

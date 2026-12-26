@@ -61,6 +61,7 @@ import { SummaryRecomputeError, cascadeStoppedRefusal } from './summary-errors.j
 import { withoutDeletedSelfParents } from './summary-aggregate.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { DeleteHookResultNotWriteShapeError, isDeleteResultShape } from './verb-hook-result-shape.js';
+import { refuseUnanswerableWrite } from './stored-write-refusal.js';
 import { redactBoundStatement } from '@objectstack/types';
 import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
 import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
@@ -1051,12 +1052,13 @@ export class DeleteAndAggregateFacet {
           // `typeof` tests and never a truthiness check — a lenient guard here
           // would refuse exactly the answers `metadata-protocol`'s
           // `deleteData` turns into its 404.
+          // A delete that is done is told so and finished first.
           if (!isDeleteResultShape(hookContext.result)) {
-            throw new DeleteHookResultNotWriteShapeError({
+            refuseUnanswerableWrite(this, new DeleteHookResultNotWriteShapeError({
               object,
               event: 'afterDelete',
               result: hookContext.result,
-            });
+            }), hookContext, { engine: result, stored: isDeleteResultShape(result) && Boolean(result) }, opCtx.context);
           }
 
           // [#27581] The delete is complete: release the handles the removed

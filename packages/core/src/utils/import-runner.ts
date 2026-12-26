@@ -3,6 +3,8 @@
 import { randomUUID } from 'node:crypto';
 import { coerceRow, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
+import type { HookContext } from '@objectstack/spec/data';
+import { storedHookRow } from '../stored-hook-row.js';
 import { createUnitResolver } from './import-unit-names.js';
 import { renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
@@ -21,7 +23,7 @@ import {
 // The match-key refusal moved to `match-key.ts` with the rest of the shared
 // match rule; re-exported here so this module's public surface is unchanged.
 export { multiValueMatchKeyRefusal };
-import { declaredUserMessage, isUniqueViolationError, isEngineDuplicateRecordEnvelope, mapDataError, sandboxBusinessMessage, isSandboxOrigin, isSandboxOwnFault, resolveThrownHttpError, UNDECLARED_HOOK_REFUSAL_CODE } from '@objectstack/types';
+import { declaredUserMessage, storedWriteOf, isUniqueViolationError, isEngineDuplicateRecordEnvelope, mapDataError, sandboxBusinessMessage, isSandboxOrigin, isSandboxOwnFault, resolveThrownHttpError, UNDECLARED_HOOK_REFUSAL_CODE } from '@objectstack/types';
 
 /**
  * import-runner — the shared row-processing core for bulk import.
@@ -98,6 +100,22 @@ import { declaredUserMessage, isUniqueViolationError, isEngineDuplicateRecordEnv
  * describe says. An update-mode preview runs no `readonlyWhen` or
  * primary-key strip (the `ValidateDataResponseSchema` limit), so a matched
  * row's dry run can name fewer fields than its commit.
+ *
+ * ## A row that is stored counts as stored
+ *
+ * A write can answer an error although its row is in the store: an `after*` hook
+ * left an answer the engine cannot give, and nothing took the write back. The
+ * error says so ({@link storedNote}). Such a row is `created` or `updated`, and
+ * carries the error's sentence and code as a note. It is never sent again, by a
+ * retry or by the row-by-row pass after a failed batch, so a driver that takes a
+ * second row under one id (the in-memory one) does not get it twice.
+ *
+ * It is in the undo log by its id. A row created alone, as one whose key the
+ * database makes is, has the id of the record the engine stored
+ * ({@link storedRecordOf}). A row of a batch has the id it was sent with,
+ * because one error answers for the whole batch and names one of its records at
+ * most. So where a `beforeInsert` hook of the app gave such a row another id,
+ * the row names the id it was sent with, and an undo does not find the record.
  */
 
 export type ImportAction = 'created' | 'updated' | 'skipped' | 'failed';
@@ -108,6 +126,7 @@ export interface ImportRowResult {
   action: ImportAction;
   id?: string;
   field?: string;
+  /** Why the row failed; on an `ok` row, the note that it is stored although its write answered an error. */
   error?: string;
   code?: string;
   /**
@@ -685,6 +704,30 @@ export function toFailedResult(rowNo: number, err: unknown, objectName: string):
     row: rowNo, ok: false, action: 'failed', error: message, code: String(code),
     ...(field != null && field !== '' ? { field: String(field) } : {}),
   };
+}
+
+/**
+ * The note on a row that is stored although its write answered an error: an
+ * `after*` hook left an answer the engine cannot give (`storedWriteOf`). The row
+ * counts as `created` or `updated` and is never sent again. Its `error` is the
+ * sentence the create door answers for the same write, and its `code` that
+ * door's code. `undefined` for every other error, a refusal of a write to
+ * another object among them: of that write this row says nothing.
+ */
+function storedNote(err: unknown, objectName: string): Pick<ImportRowResult, 'code' | 'error'> | undefined {
+  if (storedWriteOf(err)?.object !== objectName) return undefined;
+  const door = mapDataError(err, objectName).body;
+  return { code: String(door.code), error: declaredUserMessage(err) ?? String(door.error) };
+}
+
+/**
+ * The record that a create of ONE row stored although it answered `err`: the row
+ * as the engine kept it before the first hook, which holds the id the database
+ * made. Not for a batch, whose one error is about one of its rows.
+ */
+function storedRecordOf(err: unknown): unknown {
+  const write = storedWriteOf(err);
+  return write && storedHookRow(write as HookContext).result;
 }
 
 /**
@@ -1629,6 +1672,9 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // recompute exhausted retries (framework#3147). The rows ARE written; we mark
   // them created-with-a-warning code rather than failing (or re-writing) them.
   let flushSummaryStale = false;
+  // A refusal of a stored write is no blip, whatever words are in it (an object
+  // named `network_link`): sent again, the row would be stored twice.
+  const isTransientError = (e: unknown) => storedNote(e, objectName) === undefined && defaultIsTransientError(e);
   const isUncertainOutcome = (e: unknown) =>
     defaultIsTransientError(e) || (e as { code?: unknown } | null)?.code === 'ERR_BULK_RESULT_MISMATCH';
   // A post-write summary recompute failure (ERR_SUMMARY_RECOMPUTE) means the
@@ -1666,12 +1712,15 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       return false;
     }
   };
-  const reportCreated = ({ index, rowNo }: PendingCreate, record: unknown, drops: readonly DroppedFieldsEvent[] | undefined): void => {
+  const reportCreated = (
+    { index, rowNo }: Pick<PendingCreate, 'index' | 'rowNo'>, record: unknown, drops: readonly DroppedFieldsEvent[] | undefined,
+    note?: Pick<ImportRowResult, 'code' | 'error'>,
+  ): void => {
     const id = extractRecordId(record);
     okCount++; created++;
     if (collectUndo && id != null) undoLog.created.push(id);
     results[index] = { row: rowNo, ok: true, action: 'created', id,
-      ...(flushSummaryStale ? { code: 'SUMMARY_RECOMPUTE_FAILED' } : {}),
+      ...(note ?? (flushSummaryStale ? { code: 'SUMMARY_RECOMPUTE_FAILED' } : {})),
       ...rowDrops(drops) };
   };
   /** [#44981] Write one row whose key the database makes: one attempt, whatever it answers (module docblock). */
@@ -1686,6 +1735,8 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     } catch (e) {
       const recovered = recoverSummaryStale(e);
       if (recovered) return reportCreated(row, recovered[0], undefined); // record written; summary stale
+      const note = storedNote(e, objectName);
+      if (note) return reportCreated(row, storedRecordOf(e), undefined, note); // record written; its answer refused
       errCount++;
       results[row.index] = isAnswerMissing(e, objectName)
         ? { row: row.rowNo, ok: false, action: 'failed', code: 'IMPORT_ROW_OUTCOME_UNKNOWN', error: outcomeUnknownMessage() }
@@ -1720,6 +1771,8 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     // carries only the record. A row a retry found already committed has no
     // entry: the response that would have carried its report was lost.
     const dropsByRow = new Map<Record<string, any>, readonly DroppedFieldsEvent[] | undefined>();
+    // The note of each row a refused batch stored, keyed the same way.
+    const notesByRow = new Map<Record<string, any>, ReturnType<typeof storedNote>>();
     // Recheck helper shared by both write paths: on attempt > 1 split the
     // chunk into rows that already landed (by id) and rows still to create.
     const splitByExisting = async (chunk: Array<Record<string, any>>) => {
@@ -1740,6 +1793,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
         // the issue's suggested 100-500 rows/batch must not translate into
         // one oversized multi-row INSERT statement.
         batchSize: Math.min(progressEvery, MAX_CREATE_BATCH_SIZE),
+        isTransientError,
         // Partial-success path (framework#3172): per-row verdicts from one
         // call; a bad row never degrades the batch.
         ...(canPartialCreate ? {
@@ -1807,8 +1861,12 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
               } catch (e) {
                 // Records written but summary recompute failed: recover them.
                 const recovered = recoverSummaryStale(e);
-                if (!recovered) throw e;
-                createdRecords = recovered;
+                // Records written but their answer refused: every one is stored
+                // under the id it was sent with, so none goes on to `writeOne`.
+                const note = recovered ? undefined : storedNote(e, objectName);
+                if (!recovered && !note) throw e;
+                if (note) for (const row of toCreate) notesByRow.set(row, note);
+                createdRecords = recovered ?? toCreate;
               }
             }
             // Surface a short/non-array createManyData return as a failed batch
@@ -1853,8 +1911,11 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     );
     for (const res of writeResults) {
       const row = batch[res.index];
+      const note = res.ok ? notesByRow.get(row.data) : storedNote(res.error, objectName);
       if (res.ok) {
-        reportCreated(row, res.record, dropsByRow.get(row.data));
+        reportCreated(row, res.record, dropsByRow.get(row.data), note);
+      } else if (note) {
+        reportCreated(row, row.data, undefined, note); // stored under the id it was sent with
       } else {
         errCount++;
         results[row.index] = toFailedResult(row.rowNo, res.error, objectName);
@@ -2019,16 +2080,19 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
               const patch = updatePatch(data, matchedKeySet, target);
               let res2: unknown;
               let updateSummaryStale = false;
+              let note: ReturnType<typeof storedNote>;
               let updateDrops: readonly DroppedFieldsEvent[] | undefined;
               try {
-                res2 = await withTransientRetry(() => p.updateData({ object: objectName, id: target.id, data: patch, context: rowCtx, ...(environmentId ? { environmentId } : {}) }));
+                res2 = await withTransientRetry(() => p.updateData({ object: objectName, id: target.id, data: patch, context: rowCtx, ...(environmentId ? { environmentId } : {}) }), { isTransientError });
                 updateDrops = responseDrops(res2); // [#20701] read off the response, never off a recovered record
               } catch (e) {
                 // Record updated but summary recompute failed (framework#3147):
                 // the update landed, so recover rather than fail the row.
                 const recovered = recoverSummaryStale(e);
-                if (!recovered) throw e;
-                res2 = recovered[0]; updateSummaryStale = true;
+                // Record updated but its answer refused: it landed as well.
+                note = recovered ? undefined : storedNote(e, objectName);
+                if (!recovered && !note) throw e;
+                res2 = recovered?.[0]; updateSummaryStale = recovered !== null;
               }
               const id = extractRecordId(res2) ?? String(target.id);
               okCount++; updated++;
@@ -2036,7 +2100,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
                 undoLog.updated.push({ id: String(target.id), before: captureBefore(target, patch) });
               }
               results[i] = { row: rowNo, ok: true, action: 'updated', id,
-                ...(updateSummaryStale ? { code: 'SUMMARY_RECOMPUTE_FAILED' } : {}),
+                ...(note ?? (updateSummaryStale ? { code: 'SUMMARY_RECOMPUTE_FAILED' } : {})),
                 ...rowDrops(updateDrops) };
             } else if (canBulkCreate) {
               // Buffer — the actual write happens in a batched flush below.
@@ -2047,11 +2111,16 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
               // and the batched create path (bulkWrite's internal retry) — a
               // single `fetch failed` blip must not silently drop the row
               // (framework#3150).
-              const res2 = await withTransientRetry(() => p.createData({ object: objectName, data, context: rowCtx, ...(environmentId ? { environmentId } : {}) }));
-              const id = extractRecordId(res2);
-              okCount++; created++;
-              if (collectUndo && id != null) undoLog.created.push(id);
-              results[i] = { row: rowNo, ok: true, action: 'created', id, ...rowDrops(responseDrops(res2)) };
+              let res2: unknown;
+              let note: ReturnType<typeof storedNote>;
+              try {
+                res2 = await withTransientRetry(() => p.createData({ object: objectName, data, context: rowCtx, ...(environmentId ? { environmentId } : {}) }), { isTransientError });
+              } catch (e) {
+                note = storedNote(e, objectName);
+                if (!note) throw e;
+                res2 = storedRecordOf(e) ?? data;
+              }
+              reportCreated({ index: i, rowNo }, res2, note ? undefined : responseDrops(res2), note);
             }
           }
         }

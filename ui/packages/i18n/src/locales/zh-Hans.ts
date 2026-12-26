@@ -6209,6 +6209,7 @@ const zh = {
     waiting: '流程「{{flow}}」尚未结束，正在等待。等待结束后会继续。',
     alreadySubmitted: '上一步已提交成功，流程已进入当前步骤。',
     noLongerWaiting: '这一步可能已经处理完成。请关闭对话框，确认记录后再重试。',
+    answerNotUsed: '流程已继续，但您在这里填写的内容没有被使用。',
     savedRecordHidden: '记录已保存，但您没有查看它的权限，因此流程无法继续。请联系管理员。',
     invalidScreenInput: '这一步有些值未被接受。请检查后重试。',
     fieldNotAccepted: '{{field}}：此值不被接受',

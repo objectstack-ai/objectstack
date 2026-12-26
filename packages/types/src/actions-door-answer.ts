@@ -56,6 +56,7 @@ import { INTERNAL_ERROR_MESSAGE, looksLikeInternalErrorLeak } from './error-leak
 import { isNativeErrorName } from './native-error-name.js';
 import { isServerFault } from './server-fault-log.js';
 import { sandboxBusinessMessage } from './sandbox-business-message.js';
+import { storedWriteOf } from './stored-write-refusal.js';
 import { demotedDeclaredCode, resolveThrownHttpError } from './thrown-http-error.js';
 import { validationFailureDetails } from './validation-failure.js';
 
@@ -321,7 +322,7 @@ export function actionsDoorAnswerOf(err: unknown, objectName?: string): ActionsD
     // One fault keeps its `userMessage`: a write the action made is stored,
     // and its answer was refused. The platform wrote that sentence, and a
     // caller who does not read it sends the action again.
-    const stored = isStoredWriteRefusal(err) ? boundedDeclaredUserMessage(err) : undefined;
+    const stored = storedWriteOf(err) ? boundedDeclaredUserMessage(err) : undefined;
     return { ...faultAnswer(operatorLines), ...(stored !== undefined ? { userMessage: stored } : {}) };
   }
 
@@ -381,16 +382,6 @@ export function actionsDoorAnswerOf(err: unknown, objectName?: string): ActionsD
   // `details`, the exact shape @objectstack/client normalizes to
   // `err.code` / `err.fields` (#3927).
   return thrownAnswer(err, 400, operatorLines);
-}
-
-/**
- * Is `err` the refusal of a write that is stored? The sandbox marks the error
- * object itself (`stored-write-mark.ts`, `@objectstack/runtime`, the same
- * registered symbol), so nothing an action body throws can be taken for one.
- */
-function isStoredWriteRefusal(err: unknown): boolean {
-  return typeof err === 'object' && err !== null
-    && (err as Record<symbol, unknown>)[Symbol.for('objectstack.storedWriteRefusal')] !== undefined;
 }
 
 function faultAnswer(operatorLines: string[]): ActionsDoorAnswer {
