@@ -69,6 +69,7 @@ export default defineStack({
 |:---|:---|
 | Object label / plural / description | `objects.<name>.label` / `pluralLabel` / `description` |
 | Field labels, help text, placeholders | `objects.<name>.fields.<field>.label` / `help` / `placeholder` |
+| The word a field shows for an empty value | `objects.<name>.fields.<field>.nullLabel` — read only where the field authors a [`nullLabel`](/docs/data-modeling/field-types#a-word-for-an-empty-value) |
 | Inline child-grid heading (drawn on the parent's form) | `objects.<parent>._sections.<group>.label` — the label of the parent's field group that places the child. The child field's `inlineTitle` key retired in 19.1 |
 | A related list's title on the parent's record page | `objects.<parent>._relatedLists.<list>.label` — the `label` of the parent's `relatedLists` entry, or of the entry the paired `.custom` package's arrangement writes for it, also when the parent is another package's object. The child field's `relatedListTitle` key retired in 19.1 |
 | Picklist option labels | `objects.<name>.fields.<field>.options.<value>` |
