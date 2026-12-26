@@ -715,6 +715,8 @@ const ru = {
     rowActions: "Действия со строкой",
     filterByColumn: "Фильтровать по этому столбцу",
     hideColumn: "Скрыть столбец",
+    moveColumnLeft: 'Переместить влево',
+    moveColumnRight: 'Переместить вправо',
     pageInfo: "Страница {{current}} из {{total}}",
     firstPage: "Первая страница",
     previousPage: "Предыдущая страница",

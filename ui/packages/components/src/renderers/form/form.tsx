@@ -3051,7 +3051,7 @@ ComponentRegistry.register('form',
         // runs on its own wherever no option widget prunes first — a field
         // `visibleWhen` keeps unmounted, the built-in `select` branch — so
         // `undefined` here saved the stale pair this effect exists to drop.
-        if (!isValueStillOffered(current, visible)) {
+        if (!isValueStillOffered(current, visible, opts)) {
           form.setValue(name, Array.isArray(current) ? [] : null, {
             shouldValidate: false,
             shouldDirty: true,

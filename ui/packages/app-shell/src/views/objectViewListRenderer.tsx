@@ -18,7 +18,7 @@ import type { ListViewPreference } from './listDraftStore.js';
 const ObjectChart = lazy(() =>
   import('@object-ui/plugin-charts').then((m) => ({ default: m.ObjectChart })),
 );
-import { ListView, type ListEffectiveFilter, type ListFieldCreation, type ListToolbarTrailingState } from '@object-ui/plugin-list';
+import { ListView, type ListEffectiveFilter, type ListFieldCreation, type ListFieldEditing, type ListToolbarTrailingState } from '@object-ui/plugin-list';
 import type { ListColumn, ListViewSchema, TreeViewConfig } from '@object-ui/types';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
 import type { useAuth } from '@object-ui/auth';
@@ -27,8 +27,7 @@ import { useLocalization, type useObjectLabel, type useObjectTranslation } from 
 import { resolveManagedByEmptyState } from '../utils/managedByEmptyState.js';
 import { usePreviewDrafts } from '../preview/PreviewModeContext.js';
 import { withUnpublishedObjectReads } from '../preview/unpublishedObjectReads.js';
-import type { ObjectNewFieldsPart } from '../layout/designModeObjectChange.js';
-import { stagedFieldsDataSource } from './objectViewNewField.js';
+import { stagedFieldsDataSource, type StagedFields } from './objectViewNewField.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import type { DataSource } from '@object-ui/types';
 import { actionRendersAt } from '@object-ui/types';
@@ -140,6 +139,7 @@ export function useObjectViewListRenderer({
     bulkChangeOwnerOffered,
     onEffectiveFilterChange,
     fieldCreation,
+    fieldEditing,
     stagedFields,
 }: {
     objectName: string | undefined;
@@ -250,8 +250,10 @@ export function useObjectViewListRenderer({
     onEffectiveFilterChange?: (report: ListEffectiveFilter) => void;
     /** objectstack#45521 — creating a field from 「Add column」, for a reader who may (`./objectViewNewField.tsx`). */
     fieldCreation?: ListFieldCreation;
-    /** objectstack#45521 — the fields created and not saved yet, drawn as empty columns and never asked of the server. */
-    stagedFields?: ObjectNewFieldsPart['added'];
+    /** objectstack#45521 — editing a column's field from its header menu, for the same reader. */
+    fieldEditing?: ListFieldEditing;
+    /** objectstack#45521 — the fields created or edited and not saved yet: a created one is an empty column, never asked of the server. */
+    stagedFields?: StagedFields;
 }) {
     // objectstack#35551 — the host hands fresh closures every render; the list
     // reads the latest through a ref, and re-renders only when one appears or goes.
@@ -377,7 +379,7 @@ export function useObjectViewListRenderer({
 
     // objectstack#45521 — a field created here and not saved yet is a field
     // only a draft has, so the list reads it the way the preview's drafts are
-    // read. One wrapper per source and staged set, as above.
+    // read; an edited one is read as it will be saved. One wrapper per source and staged set, as above.
     const stagedReadsRef = useRef<{ ds: DataSource; fields: unknown; wrapped: DataSource } | null>(null);
     const stagedReads = useCallback((ds: DataSource): DataSource => {
         if (!stagedFields) return ds;
@@ -641,7 +643,7 @@ export function useObjectViewListRenderer({
          */
         const summaryColumns = columnsWithSummaries(listColumns.columns as ListColumn[] | string[] | undefined, listDraft.draft.summaries) as ListViewSchema['columns'];
         const summaryPickFields = offersSummaryPick
-            ? declaredColumnFields(listColumns.columns as ListColumn[] | string[] | undefined)?.filter((field) => !stagedFields?.[field])
+            ? declaredColumnFields(listColumns.columns as ListColumn[] | string[] | undefined)?.filter((field) => !stagedFields?.added?.[field])
             : undefined;
         const pickDraftSummary = (field: string, summary: ColumnSummary | null): boolean => {
             const own = columnSummaryOf(listColumns.columns as ListColumn[] | string[] | undefined, field);
@@ -1336,6 +1338,7 @@ export function useObjectViewListRenderer({
                 conditionRowEnd={hasPhoneTitle ? <ViewBarLead store={rowEndStore} /> : undefined}
                 exportGrantLink={exportGrantLink}
                 fieldCreation={fieldCreation}
+                fieldEditing={fieldEditing}
                 dataSource={ds}
             />
         );
@@ -1358,7 +1361,7 @@ export function useObjectViewListRenderer({
                 {drawList}
             </RowCommentDots>
         );
-    }, [fieldCreation, stagedReads, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
+    }, [fieldCreation, fieldEditing, stagedReads, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
 
     return { renderListView };
 }

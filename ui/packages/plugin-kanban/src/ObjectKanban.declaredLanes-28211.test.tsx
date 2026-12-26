@@ -55,14 +55,14 @@ const ROWS = [
   { id: 'd4', name: 'Deal lost', stage: 'lost' },
 ];
 
-function makeDataSource() {
+function makeDataSource(options: object[] = STAGE_OPTIONS) {
   return {
     find: vi.fn().mockResolvedValue({ data: ROWS, total: ROWS.length }),
     findOne: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
-    getObjectSchema: vi.fn().mockResolvedValue(OBJECT_SCHEMA),
+    getObjectSchema: vi.fn().mockResolvedValue({ ...OBJECT_SCHEMA, fields: { ...OBJECT_SCHEMA.fields, stage: { ...OBJECT_SCHEMA.fields.stage, options } } }),
   } as any;
 }
 
@@ -116,5 +116,20 @@ describe('the board draws the declared lanes (objectstack#28211)', () => {
     expect(within(lost).getByRole('button', { expanded: false })).toBeInTheDocument();
     expect(lost.textContent).not.toContain('Deal lost');
     expect(within(laneNamed(container, 'New')!).queryByRole('button', { expanded: false })).toBeNull();
+  });
+});
+
+describe('a lane whose option was removed from the field (objectstack#45521)', () => {
+  it('is drawn while a card is in it, and not once none is', async () => {
+    const removed = { visibleWhen: { dialect: 'cel', source: 'false' } };
+    const options = [...STAGE_OPTIONS.map((o) => (o.value === 'working' ? { ...o, ...removed } : o)), { value: 'typo', label: 'Typo', ...removed }];
+    const { container } = render(
+      <SchemaRendererProvider dataSource={makeDataSource(options)}>
+        <SchemaRenderer schema={{ type: 'object-kanban', objectName: 'lanes_deal', groupBy: 'stage' } as any} />
+      </SchemaRendererProvider>,
+    );
+    await waitFor(() => expect(laneNamed(container, 'Working')?.textContent).toContain('Deal in working'));
+    expect(laneNamed(container, 'New')).toBeDefined();
+    expect(laneNamed(container, 'Typo')).toBeUndefined();
   });
 });

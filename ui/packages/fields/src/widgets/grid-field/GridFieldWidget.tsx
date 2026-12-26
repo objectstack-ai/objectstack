@@ -16,7 +16,7 @@ import {
   TooltipTrigger,
 } from '@object-ui/components';
 import { Plus, Trash2, SlidersHorizontal, Maximize2, Copy, GripVertical, Info } from 'lucide-react';
-import { formatDate, formatDateTime, getDisplayTimeZone, resolveFieldRuleState, subscribeDisplayTimeZone, toDisplayDate, type FieldRulePredicate } from '@object-ui/core';
+import { formatDate, formatDateTime, getDisplayTimeZone, isOptionWithdrawn, resolveFieldRuleState, subscribeDisplayTimeZone, toDisplayDate, type FieldRulePredicate } from '@object-ui/core';
 import { useDisplayLocale, useLocalization, formatDisplayNumber } from '@object-ui/i18n';
 import { currencySymbol } from '../../currency.js';
 import { LookupField } from '../LookupField.js';
@@ -2023,7 +2023,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
     if (c.type === 'select') {
       return (
         <GridSelectCell
-          options={(c.options || []).map((o) => ({ value: String(o.value), label: o.label }))}
+          options={(c.options || []).filter((o) => !isOptionWithdrawn(o as { visibleWhen?: unknown }) || String(o.value) === String(val)).map((o) => ({ value: String(o.value), label: o.label }))}
           value={val}
           onPick={(v) => act.setCell(rowIdx, c, v)}
           disabled={locked}

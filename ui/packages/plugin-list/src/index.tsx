@@ -37,6 +37,7 @@ export type { ConditionCandidateField } from './ListView';
 // compare it against the `en` pack from a package that depends on both.
 export { LIST_DEFAULT_TRANSLATIONS } from './ListView';
 export type { ListViewProps, ListViewHandle, ListViewRowGroup, ListFieldCreation, ListExportDoor, ListToolbarTrailingState } from './ListView';
+export type { ListFieldEditing } from './components/FieldEditPopover';
 export type { ExportGrantLink } from './exportGrant';
 // objectstack#39085 — what `onEffectiveFilterChange` tells a host.
 export type { ListEffectiveFilter } from './listEffectiveFilter';

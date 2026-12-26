@@ -81,7 +81,12 @@ import {
 } from './declared-rule-reconcile.js';
 import { reconcileRuleInPages, type DesiredRecipients } from './rule-page-reconcile.js';
 import { findOrphanedRuleGrants } from './orphaned-rule-grants.js';
-import { withdrawRetiredRecipientsOfDeclaredRule, type RecipientReach } from './declared-rule-recipient-check.js';
+import {
+  readHoldersOfDeclaredRules,
+  withdrawRetiredRecipientsOfDeclaredRule,
+  type DeclaredRuleHolder,
+  type RecipientReach,
+} from './declared-rule-recipient-check.js';
 import { ActivationLedgerUnreadError, type FailedLedgerReadAnswer } from './ownership-queue-service.js';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import { RulePassUnconfirmedError, runRulePass, type RulePassRun } from './rule-pass-second-reading.js';
@@ -1382,7 +1387,7 @@ export class SharingRuleService implements ISharingRuleService {
    */
   private async declaredRules(
     context: ExecutionContext,
-    filter: RuleSelection & { name?: string },
+    filter: RuleSelection & { name?: string; names?: ReadonlySet<string> },
     onFailedLedgerRead?: FailedLedgerReadAnswer,
   ): Promise<SharingRuleRow[]> {
     if (!this.declaredSource) return [];
@@ -1390,6 +1395,7 @@ export class SharingRuleService implements ISharingRuleService {
     if (filter.object) rules = rules.filter((r) => r.object === filter.object);
     if (filter.activeOnly) rules = rules.filter((r) => r.active);
     if (filter.name !== undefined) rules = rules.filter((r) => r.name === filter.name);
+    if (filter.names) rules = rules.filter((r) => filter.names!.has(r.name));
     if (filter.recipientType) rules = rules.filter((r) => r.recipientType === filter.recipientType);
     if (filter.recipientIds) rules = rules.filter((r) => filter.recipientIds!.has(String(r.recipientId)));
     const scopes = this.declaredScopesFor(context);
@@ -2643,7 +2649,51 @@ export class SharingRuleService implements ISharingRuleService {
     options: { shouldStop?: () => boolean } = {},
   ): Promise<number> {
     if (this.declaredScopes === null) return 0;
-    const projections = await this.declaredRules(SYSTEM_CTX, { name });
+    return this.withdrawFromRetiredRecipients(await this.declaredRules(SYSTEM_CTX, { name }), options);
+  }
+
+  /**
+   * {@link withdrawDeclaredRuleGrantsFromRetiredRecipients} for the rules
+   * `names` holds, as one check to call per rule: the activation ledger, the
+   * stored rows that hold a declared name and the holders of the rules' grants
+   * are read here, once for all of them. When they cannot be read together,
+   * each check reads for its own rule, so one failure is one rule's.
+   */
+  async declaredRuleRecipientChecks(
+    names: ReadonlySet<string>,
+  ): Promise<(name: string, options?: { shouldStop?: () => boolean }) => Promise<number>> {
+    if (this.declaredScopes === null || names.size === 0) return async () => 0;
+    const { engine } = this;
+    const byName = new Map<string, SharingRuleRow[]>();
+    let held: Map<string, DeclaredRuleHolder[]> | undefined;
+    try {
+      for (const projection of await this.declaredRules(SYSTEM_CTX, { names })) {
+        const projections = byName.get(projection.name);
+        if (projections) projections.push(projection);
+        else byName.set(projection.name, [projection]);
+      }
+      if (typeof engine.aggregate === 'function') {
+        const judged = [...byName.values()].map((projections) => projections[0]).filter((rule) => !this.unitRules?.covers(rule));
+        held = await readHoldersOfDeclaredRules(
+          (query) => engine.aggregate!('sys_record_share', query, { context: SYSTEM_CTX }),
+          judged,
+        );
+      }
+    } catch {
+      return (name, options) => this.withdrawDeclaredRuleGrantsFromRetiredRecipients(name, options);
+    }
+    return async (name, options) => {
+      const projections = byName.get(name) ?? [];
+      return this.withdrawFromRetiredRecipients(projections, options, projections[0] && held?.get(String(projections[0].id)));
+    };
+  }
+
+  /** The check of one declared rule, given as its projections; `held` is its holders when they were read already. */
+  private async withdrawFromRetiredRecipients(
+    projections: readonly SharingRuleRow[],
+    options: { shouldStop?: () => boolean } = {},
+    held?: readonly DeclaredRuleHolder[],
+  ): Promise<number> {
     // [ADR-0170 D5] A row that names the unit is right whoever is in the unit.
     if (this.unitRules?.covers(projections[0])) return 0;
     const { engine } = this;
@@ -2654,6 +2704,7 @@ export class SharingRuleService implements ISharingRuleService {
     }
     return withdrawRetiredRecipientsOfDeclaredRule({
       aggregate: (query) => engine.aggregate!('sys_record_share', query, { context: SYSTEM_CTX }),
+      held,
       expandRecipient: (rule) => this.expandRecipient(rule),
       reachAcross: (rule, users) => this.recipientReachAcross(rule, users),
       grantScope: ruleGrantScope,

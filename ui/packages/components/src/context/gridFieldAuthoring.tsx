@@ -62,6 +62,23 @@ export interface GridFieldAuthoring {
    * (objectstack#34725). Omit for no marks.
    */
   columnMarks?: Readonly<Record<string, React.ReactNode>>;
+  /**
+   * A column's name while it is changed and not saved, keyed as `columnMarks`
+   * is: drawn in place of the header's own (objectstack#45521).
+   */
+  columnLabels?: Readonly<Record<string, string>>;
+  /**
+   * The last entry of the column menu, for the columns `offers` answers: what a
+   * host changes about the column's field from there (objectstack#45521).
+   * `onSelect` runs once the menu is closed.
+   */
+  columnMenuEntry?: {
+    readonly label: string;
+    /** Whom the change reaches, said beside the label. */
+    readonly note?: string;
+    readonly offers: (fieldName: string) => boolean;
+    readonly onSelect: (fieldName: string) => void;
+  };
   /** Laid on the header and the cells of a column with a mark, over their own background. Omit to mark the header alone. */
   markedColumnClassName?: string;
 }
