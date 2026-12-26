@@ -145,4 +145,29 @@ describe('audit writers — the clean-up of expired records is not recorded (#45
     const [trace] = await engine.find(TRACE, { where: { name: 'gone:withdependents' }, ...SYSTEM });
     expect(await recorded(String(trace.id))).toEqual(CREATED_ONLY);
   });
+
+  it.each(['beforeDelete', 'afterDelete'] as const)(
+    'a record an app\'s %s hook deletes during the clean-up is recorded, of another object and of the same one',
+    async (phase) => {
+      const other = await create(TRACE, { name: `${phase}-other` });
+      const same = await create(NOTICE, { name: `${phase}-same`, over_since: new Date().toISOString() });
+      const expired = await create(NOTICE, { name: `${phase}-expired`, over_since: PASSED });
+      const hookPackage = `${HARNESS_PACKAGE}.${phase}`;
+      engine.registerHook(phase, async (ctx: any) => {
+        if (String(ctx.input.id) !== expired) return;
+        await engine.delete(TRACE, { ...ctx.input.options, where: { id: other } });
+        await engine.delete(NOTICE, { ...ctx.input.options, where: { id: same } });
+      }, { object: NOTICE, packageId: hookPackage });
+      try {
+        expect((await sweep()).errors).toEqual([]);
+      } finally {
+        engine.unregisterHooksByPackage(hookPackage);
+      }
+
+      for (const [object, id] of [[NOTICE, expired], [TRACE, other], [NOTICE, same]]) expect(await exists(object, id)).toBe(false);
+      expect(await recorded(expired)).toEqual(CREATED_ONLY);
+      expect(await recorded(other)).toEqual(CREATED_AND_DELETED);
+      expect(await recorded(same)).toEqual(CREATED_AND_DELETED);
+    },
+  );
 });

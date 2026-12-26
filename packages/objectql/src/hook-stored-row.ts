@@ -57,25 +57,39 @@ export type { StoredHookRow } from '@objectstack/core';
 
 const EXPIRED_MARK: unique symbol = Symbol('objectql.expiredRowDelete');
 
-/**
- * [ADR-0057 §3.3] The lifecycle service's mark on a delete it issues because a
- * record's declared time is over: spread into that delete's options. It is kept
- * with the row and answered as {@link StoredHookRow.expired}, which the audit
- * writer reads.
- *
- * On the options, never on the context: a cascade hands its context to the
- * deletes it issues and a hook's `ctx.api` inherits it, while the options are
- * this one call's. So what goes with an expired record is recorded as ever.
- * Its key is a symbol of this module, so no options a door, a body or an app
- * builds carry it. ⛔ Not re-exported by `index.ts` or `core.ts`.
- */
-export const EXPIRED_ROW_DELETE = Object.freeze({ [EXPIRED_MARK]: true });
+/** The records one delete of the lifecycle service names: an object, and the ids. */
+interface ExpiredRows {
+  readonly object: string;
+  /** Absent only where the engine cannot read rows, so the service deletes by the cutoff and has no ids. */
+  readonly ids?: ReadonlySet<string>;
+}
 
-/** The mark as the delete behind an `afterDelete` context carries it. Read before the first handler of that phase runs. */
+/**
+ * [ADR-0057 §3.3] The lifecycle service's mark on a delete it issues because
+ * the declared time of `ids` is over: spread into that delete's options. It is
+ * kept with the row and answered as {@link StoredHookRow.expired}, which the
+ * audit writer reads.
+ *
+ * It names the records, and holds for those alone: {@link expiredMark} compares
+ * it with the row each `afterDelete` is about. So what goes with an expired
+ * record, or is deleted in the course of its delete, is recorded as ever.
+ *
+ * On the options, never on the context, which a cascade hands to the deletes it
+ * issues and a hook's `ctx.api` inherits. ⛔ Not re-exported by `index.ts` or
+ * `core.ts`.
+ */
+export function expiredRowDelete(object: string, ids?: readonly unknown[]): object {
+  const rows: ExpiredRows = Object.freeze({ object, ...(ids ? { ids: new Set(ids.map(String)) } : {}) });
+  return { [EXPIRED_MARK]: rows };
+}
+
+/** Whether the row an `afterDelete` context is about is one its delete's mark names. Read before the first handler of that phase runs. */
 function expiredMark(event: string, context: HookContext): { expired?: true } {
   if (event !== 'afterDelete') return {};
-  const options = (context.input as { options?: { [EXPIRED_MARK]?: unknown } } | undefined)?.options;
-  return options?.[EXPIRED_MARK] === true ? { expired: true } : {};
+  const { id, options } = (context.input ?? {}) as { id?: unknown; options?: { [EXPIRED_MARK]?: ExpiredRows } };
+  const rows = options?.[EXPIRED_MARK];
+  if (!rows || rows.object !== context.object) return {};
+  return !rows.ids || rows.ids.has(String(id)) ? { expired: true } : {};
 }
 
 const BEFORE_WITH_PRE_IMAGE: ReadonlySet<string> = new Set(['beforeUpdate', 'beforeDelete']);

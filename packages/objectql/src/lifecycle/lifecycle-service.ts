@@ -7,7 +7,7 @@ import { redactPropagatedDriverFault } from '@objectstack/types';
 import { parseLifecycleDuration } from './duration.js';
 import { takesSignedExpiry, type SignedExpiryRegistryLike } from './signed-expiry-scope.js';
 import { isFederatedUnprovisionedInjectedColumn } from '../federated-object.js';
-import { EXPIRED_ROW_DELETE } from '../hook-stored-row.js';
+import { expiredRowDelete } from '../hook-stored-row.js';
 import type {
   DanglingReferenceAuditOptions,
   DanglingReferenceReport,
@@ -49,7 +49,7 @@ import type {
  *     afterDelete hook PER REAPED ROW, not one per object per sweep.
  *   - [§3.3] The sweep's own deletes are neither audited nor activity-logged,
  *     whoever declared the object: every delete here carries
- *     {@link EXPIRED_ROW_DELETE}, and the audit writer leaves such a row out. A
+ *     {@link expiredRowDelete}, and the audit writer leaves such a row out. A
  *     new delete on this path carries it too. What the engine removes or clears
  *     WITH an expired record (a cascade, a lookup set to null) did not expire
  *     itself, and stays audited.
@@ -1845,7 +1845,7 @@ export class LifecycleService {
       }
       if (typeof engine.find !== 'function') {
         if (guards.length > 0) return false; // a guarded object is never blind-deleted
-        await engine.delete(object, { where: { id: { $in: batch } }, multi: true, context: { ...SYSTEM_CTX }, ...EXPIRED_ROW_DELETE });
+        await engine.delete(object, { where: { id: { $in: batch } }, multi: true, context: { ...SYSTEM_CTX }, ...expiredRowDelete(object, batch) });
         continue;
       }
       const rows = await engine.find(object, { where: { id: { $in: batch } }, limit: batch.length, context: { ...SYSTEM_CTX } });
@@ -1855,7 +1855,7 @@ export class LifecycleService {
         confirmed = confirmed.filter((row) => kept.has(idKey(row.id)!));
       }
       for (const row of confirmed) {
-        await engine.delete(object, { where: { id: row.id }, multi: true, context: { ...SYSTEM_CTX }, ...EXPIRED_ROW_DELETE });
+        await engine.delete(object, { where: { id: row.id }, multi: true, context: { ...SYSTEM_CTX }, ...expiredRowDelete(object, [row.id]) });
       }
       if (confirmed.length < (rows ?? []).length) return false;
     }
@@ -2355,7 +2355,7 @@ export class LifecycleService {
     const reapWhere = async (where: Record<string, unknown>): Promise<number | undefined> =>
       canReadRows
         ? this.batchedReap(engine, object, guards, where)
-        : countDeleted(await engine.delete(object, { where, multi: true, context: { ...SYSTEM_CTX }, ...EXPIRED_ROW_DELETE }));
+        : countDeleted(await engine.delete(object, { where, multi: true, context: { ...SYSTEM_CTX }, ...expiredRowDelete(object) }));
 
     if (partition === null) {
       accumulate(await reapWhere({ [field]: { $lt: cutoff }, ...scope }));
@@ -2465,7 +2465,7 @@ export class LifecycleService {
           where: { id: row.id },
           multi: true,
           context: { ...SYSTEM_CTX },
-          ...EXPIRED_ROW_DELETE,
+          ...expiredRowDelete(object, [row.id]),
         });
       }
       total += confirmed.length;
