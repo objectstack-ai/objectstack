@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectKernel, type PluginContext } from '@objectstack/core';
 import { SysSharingRuleBackfill } from './objects/index.js';
 import { SharingServicePlugin } from './sharing-plugin.js';
-import { UNIT_ROW_UPKEEP_JOB_NAME } from './unit-row-upgrade.js';
+import { UNIT_ROW_UPKEEP_JOB_NAME, UnitRowUpkeep } from './unit-row-upgrade.js';
 import { storingPersonRows } from './unit-row-storage.testkit.js';
 import { RULE_WRITE_OBJECTS } from './unit-rule-rows.js';
 import { DEAL, ORG } from './__tests__/rule-pass.testkit.js';
@@ -19,7 +19,7 @@ let t: UnitDatabase;
 let plugin: SharingServicePlugin;
 let listening: () => Promise<void>;
 let warnings: () => string[];
-afterEach(async () => { await t?.close(); });
+afterEach(async () => { vi.restoreAllMocks(); await t?.close(); });
 
 /** Starts the plugin over a deployment of five records and a unit of four, up to the first pass, and answers the kinds of row the rule has. */
 async function start({ found = async () => {}, seeds = async () => {}, unitRows = true, jobs }: { found?: () => Promise<unknown>; seeds?: () => Promise<unknown>; unitRows?: boolean; jobs?: unknown } = {}) {
@@ -117,6 +117,19 @@ describe('[ADR-0170 D7] the check between starts', () => {
     expect(jobs.cancel).toHaveBeenCalledWith(UNIT_ROW_UPKEEP_JOB_NAME);
   });
 
+  it('follows a look before the passes of the start', async () => {
+    const look = vi.spyOn(UnitRowUpkeep.prototype, 'beforeBootPasses').mockImplementation(async () => {
+      expect((await t.rowsOf(RULE)).map((row) => row.recipient_type)).toEqual(['user']);
+    });
+    await start({ found: async () => {
+      await t.create('sys_record_share', {
+        id: 'shr_old', grant_key: 'old', object_name: DEAL, record_id: 'd00000', recipient_type: 'user', recipient_id: 'bu_sales_u0',
+        access_level: 'read', source: 'rule', source_id: RULE, organization_id: ORG,
+      });
+    } });
+    expect(look).toHaveBeenCalledTimes(1);
+  });
+
   it('is not made where grants are stored for each person', async () => {
     const jobs = jobService();
     await start({ jobs, unitRows: false });
@@ -136,11 +149,21 @@ describe('[ADR-0170 D7] the check between starts', () => {
         access_level: 'read', source: 'rule', source_id: 'srule_person', organization_id: ORG,
       });
       await t.rule({ id: 'srule_far', name: 'far', object_name: 'elsewhere' });
+      const text = (label: string) => ({ type: 'text', label });
+      t.one.ql.registerObject({ name: 'elsewhere', label: 'Elsewhere', sharingModel: 'private', fields: { stage: text('Stage'), owner_id: text('Owner'), organization_id: text('Organization') } } as never);
+      await t.one.ql.syncObjectSchema('elsewhere');
       const forObject = t.one.ql.getDriverForObject.bind(t.one.ql);
-      vi.spyOn(t.one.ql, 'getDriverForObject').mockImplementation((object: string) => (object === 'elsewhere' ? { name: 'far', supports: {} } as never : forObject(object)));
+      const { supports } = t.one.driver as unknown as { supports: { fixedReadLeaves: string[] } };
+      const far = Object.create(t.one.driver, {
+        supports: { value: { ...supports, fixedReadLeaves: supports.fixedReadLeaves.filter((leaf) => leaf !== 'UnitSharedRecordIds') } },
+      });
+      vi.spyOn(t.one.ql, 'getDriverForObject').mockImplementation((object: string) => (object === 'elsewhere' ? far : forObject(object)));
     } });
     expect((await t.rowsOf('srule_person')).map((row) => row.recipient_type)).toEqual(Array(5).fill('user'));
     expect(warnings().filter((message) => message.includes('shares nothing'))).toEqual([expect.stringContaining("'far' shares nothing")]);
+    const another = { id: 'srule_new', organization_id: ORG, name: 'another', label: 'Another', object_name: 'elsewhere', criteria_json: '{"stage":"open"}', recipient_type: 'business_unit', recipient_id: UNIT, access_level: 'read', active: true };
+    const context = { userId: 'u_admin', organizationId: ORG, tenantId: ORG, positions: [], permissions: [] };
+    await expect(t.one.ql.insert('sys_sharing_rule', another, { context } as never)).rejects.toMatchObject({ code: 'SHARING_NOT_ENABLED' });
   });
 
   it('and the switch of a declared rule asks for a transaction, as every write of a rule does', async () => {

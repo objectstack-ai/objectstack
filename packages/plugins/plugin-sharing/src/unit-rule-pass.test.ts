@@ -492,7 +492,7 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     expect(await t.rowsOf()).toHaveLength(1);
   });
 
-  it('many person rows go from one record to a later one, and one written behind the removal goes too', async () => {
+  it('many person rows go from one record to a later one, and what is behind the removal or on another object goes too', async () => {
     await boot();
     await t.unit(1);
     const records = (await t.deals(3)).sort();
@@ -505,21 +505,23 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     for (let i = 0; i < 18_000; i += 100) {
       await driver.bulkCreate('sys_record_share', Array.from({ length: 100 }, (_, n) => row(i + n, records[Math.floor(i / 6_000)]!)));
     }
+    await driver.create('sys_record_share', { ...row(18_001, records[0]!), object_name: 'elsewhere', recipient_type: 'business_unit' });
     const real = driver.deleteMany.bind(driver);
     const removed: number[] = [];
     driver.deleteMany = async (object: string, ...rest: any[]) => {
       const count = await real(object, ...rest);
       if (object !== 'sys_record_share') return count;
+      expect(rest[0].where).toMatchObject({ source: 'rule', source_id: RULE });
       if (removed.push(count) === 1) await driver.create('sys_record_share', row(18_000, records[0]!), rest[1]);
       return count;
     };
     const find = vi.spyOn(t.one.driver, 'find');
-    expect(await t.evaluate()).toMatchObject({ grantsCreated: 3, grantsRevoked: 18_001 });
+    expect(await t.evaluate()).toMatchObject({ grantsCreated: 3, grantsRevoked: 18_002 });
     // Each look begins behind the last one, so none passes over what is gone already.
     expect(find.mock.calls.filter(([object, query]) => object === 'sys_record_share' && query.offset !== undefined)
       .map(([, query]) => (query.where as any).record_id)).toEqual([undefined, { $gt: records[1] }]);
     // The first 10,000 end on the second record, whose rows go with them.
-    expect(removed).toEqual([12_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1]);
+    expect(removed).toEqual([12_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2]);
     expect((await t.rowsOf()).map(({ recipient_type, record_id }) => [recipient_type, record_id]).sort())
       .toEqual(records.map((record) => ['business_unit', record]).sort());
   }, 60_000);

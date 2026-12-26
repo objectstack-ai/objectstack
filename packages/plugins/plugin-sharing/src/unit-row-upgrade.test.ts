@@ -272,8 +272,10 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
         const [one, two] = await Promise.all([upkeep.run(), upkeep.run()]);
         expect(two).toBe(one);
         for (const over of [{ bootPassesDone: () => false }, { shouldStop: () => true }]) {
+          later.reads.length = 0;
           const report = await upkeepOn(later, over).run();
           expect(report).toEqual({ ...NOTHING, stopped: true });
+          expect(later.reads).toEqual([]);
           expect(unitRowUpkeepOutcome(report)).toMatchObject({ outcome: 'degraded' });
         }
         expect(unitRowUpkeepOutcome(one)).toBeUndefined();
@@ -384,6 +386,7 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
         expect(await upkeep.run()).toEqual(NOTHING);
         expect(await kinds()).toEqual({});
         const evaluate = vi.spyOn(later.rules, 'evaluateRule');
+        await new RulePassProgress(later.ql as never).owe([RULE]);
         expect(await upkeep.run()).toEqual(NOTHING);
         expect(evaluate).not.toHaveBeenCalled();
       });
