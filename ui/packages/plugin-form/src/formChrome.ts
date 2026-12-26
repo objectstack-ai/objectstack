@@ -104,6 +104,8 @@ const FORM_CHROME_DEFAULTS = {
   'form.lineItems.untouchedNotSaved': '{{count}} blank line was not saved',
   'form.lineItems.untouchedNotSaved_one': '{{count}} blank line was not saved',
   'form.lineItems.untouchedNotSaved_other': '{{count}} blank lines were not saved',
+  // The total a save could not bring up to the lines it stored (objectstack#45942).
+  'form.lineItems.totalNotSaved': 'The lines were saved, but the total could not be updated',
   'detail.bodyTableRow': 'Row {{row}}',
 };
 

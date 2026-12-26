@@ -51,15 +51,26 @@
  *    body carrying any is refused, naming the sets: an app's permission set
  *    is adjusted only through Setup (ADR-0168 D3.3), and the save door this
  *    install writes through refuses any change of the row;
+ *  - `translations`, the export's bundles (#43949): each language one
+ *    `translation` item of the pair, named and merged by
+ *    `packageTranslationItems` (`@objectstack/metadata-protocol`), the
+ *    conversion the unmanaged install runs. A bundle carries no item name, so
+ *    the item is named by the pair's `namespace` and the language
+ *    (`<namespace>_<locale>`, `showcase_custom_zh_cn`): a second install saves
+ *    over the same items, so the texts are there once, and the bundles of one
+ *    language — one per item the source pair held, in the order the server
+ *    merged them there — are merged into one item, so no text either served is
+ *    lost. An item the target pair holds under another name is left as it is,
+ *    as every other item the body does not carry;
  *  - the package's own keys, classified by `UNMANAGED_INSTALL_KEY_DISPOSITIONS`
  *    (`@objectstack/spec/kernel`), the one table of a package body's
  *    non-collection keys: `identity` / `base` keys describe the package, `door`
  *    keys are this door's (seed `data` is reported as not loaded), and
  *    `deployment` keys are read by a stack's boot and by no install.
  *
- * Every other key that carries content — code, a `translations` bundle, a
- * contribution the item rows cannot hold, an artifact envelope, a key the
- * table does not classify — is refused before anything is written, naming
+ * Every other key that carries content — code, a contribution the item rows
+ * cannot hold, an artifact envelope, a key the table does not classify — is
+ * refused before anything is written, naming
  * each key: an export of a pair never writes one, and dropping it would be the
  * silent partial install this door exists to refuse.
  *
@@ -107,6 +118,7 @@ import { ITEM_KEY_DISCRIMINATORS, itemDiscriminator } from '@objectstack/metadat
 import { ASSEMBLED_VIEW_ITEMS_KEY, deriveViewContainerObject, isAggregatedViewContainer } from '@objectstack/spec/ui';
 import { CUSTOM_ACCESS_KEYS } from '@objectstack/spec/data';
 import { appAccessSideOf } from '@objectstack/core';
+import { packageTranslationItems } from '@objectstack/metadata-protocol';
 
 /**
  * The collection a pair's object extensions travel in, and the metadata type
@@ -166,6 +178,10 @@ export type PairInstallPlan =
 
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** [#43949] The body key whose bundles are written as `translation` items ({@link packageTranslationItems}). */
+const TRANSLATIONS_KEY = 'translations';
+const TRANSLATION_TYPE = 'translation';
 
 /** The keys of a pair body that are NOT items and whose content no pair install can write. */
 const REFUSED_DISPOSITIONS: ReadonlySet<string> = new Set(['code', 'uncopyable', 'envelope', 'converted']);
@@ -294,6 +310,23 @@ export function planCustomizationPairInstall(
         .filter((adjustment) => adjustment.refusal === 'always')
         .map((adjustment) => [adjustment.key, adjustment] as const));
     Object.entries(body).forEach(([key, value], keyIndex) => {
+        // [#43949] The export's bundles, one `translation` item per language,
+        // named by the package's namespace (module doc, "What the body carries").
+        if (key === TRANSLATIONS_KEY && unmanagedInstallValueCarries(value)) {
+            const namespace = body.namespace;
+            if (typeof namespace !== 'string' || namespace === '') {
+                problems.push(`\`${key}\` is written as one translation item per language, named after the package's `
+                    + '`namespace`, and the body declares none');
+                return;
+            }
+            packageTranslationItems(value, namespace, problems).forEach(({ name, locale, body: item }, index) => {
+                ranked.push({
+                    type: TRANSLATION_TYPE, name, item, path: `${key}.${locale}`,
+                    rank: [loadOrderOf(TRANSLATION_TYPE), keyIndex, index],
+                });
+            });
+            return;
+        }
         const type = pairItemTypeOfKey(key);
         if (type === undefined) {
             if (!unmanagedInstallValueCarries(value)) return;

@@ -211,7 +211,7 @@ const result = AnalyticsEndpoint.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **kind** | `Enum<'previousPeriod' \| 'previousYear'>` | ✅ | Comparison window: previousPeriod (equal-length, immediately before) or previousYear (the same window one calendar year back) |
+| **kind** | `Enum<'previousPeriod' \| 'previousYear'>` | ✅ | Comparison window: previousPeriod (just before this one: whole calendar months step back by that many months, any other window by its number of days) or previousYear (the same window one calendar year back) |
 | **dimension** | `string` | optional | Time dimension to shift; omit when the selection has exactly one dated time dimension |
 
 
@@ -368,7 +368,7 @@ This schema accepts one of the following structures:
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **kind** | `Enum<'previousPeriod' \| 'previousYear'>` | ✅ | Comparison window: previousPeriod (equal-length, immediately before) or previousYear (the same window one calendar year back) |
+| **kind** | `Enum<'previousPeriod' \| 'previousYear'>` | ✅ | Comparison window: previousPeriod (just before this one: whole calendar months step back by that many months, any other window by its number of days) or previousYear (the same window one calendar year back) |
 | **dimension** | `string` | optional | Time dimension to shift; omit when the selection has exactly one dated time dimension |
 
 ### Nested Shape: `DatasetSelection.totals`
