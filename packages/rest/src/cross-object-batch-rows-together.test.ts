@@ -93,7 +93,7 @@ async function rig(mode: 'together' | 'one by one', objects: unknown[] = [ORDER,
   };
   const lines = async (): Promise<any[]> => (await engine.find('t_line', { orderBy: [{ field: 'code', order: 'asc' }] }, SYSTEM));
   const total = async (name = 'o') => (await engine.findOne('t_order', { where: { name } }, SYSTEM))?.total;
-  return { engine, batch, lines, total };
+  return { engine, rest, batch, lines, total };
 }
 
 const header = (name = 'o') => ({ object: 't_order', action: 'create', data: { name } });
@@ -291,6 +291,11 @@ describe('[#46004] POST /batch: a hook with `batch: true`', () => {
     const ways: Array<(r: Rig, order: { id: string }) => Promise<unknown>> = [
       (r, order) => protocol(r).createManyData({ object: 't_line', records: records(order) }),
       (r, order) => protocol(r).insertManyData({ object: 't_line', records: records(order) }),
+      async (r, order) => {
+        const door = r.rest.getRoutes().find((each: any) => each.method === 'POST' && each.path === '/api/v1/data/:object/import')!;
+        const res: any = { header: () => res, status: () => res, json: (body: any) => { expect(body.created).toBe(3); return res; } };
+        await door.handler({ params: { object: 't_line' }, body: { format: 'json', rows: records(order) } } as any, res);
+      },
       (r, order) => r.engine.insertMany('t_line', records(order), SYSTEM),
       (r, order) => r.engine.insert('t_line', records(order), SYSTEM),
     ];
