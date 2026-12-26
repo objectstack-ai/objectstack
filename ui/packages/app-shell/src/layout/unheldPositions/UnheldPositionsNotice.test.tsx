@@ -22,6 +22,7 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
@@ -154,7 +155,10 @@ afterEach(() => {
 
 let goTo: ReturnType<typeof useNavigate>;
 function Navigator() {
-  goTo = useNavigate();
+  const navigate = useNavigate();
+  useEffect(() => {
+    goTo = navigate;
+  });
   return null;
 }
 const mount = () =>
