@@ -96,22 +96,53 @@ function unknownKeyVerdict(key: string, value: unknown): string {
 /**
  * The key a verdict tells the author to write instead: the rename it guesses,
  * the canonical visibility key, or a retired key's successor (`events` has none).
+ * A lower-case "use `X`" is an aside about something else ("to hide the whole
+ * component, use `visibleWhen`", said of `disabled`), so it names no successor.
  */
 const insteadIn = (verdict: string): string | undefined =>
-  /(?:Did you mean `[^`]+` → |the canonical key is |[Uu]se (?:the sibling )?)`([^`]+)`/.exec(verdict)?.[1];
-
-/** Is `key` a prop of this block type, written one level too high? */
-function isPropOf(type: string | undefined, key: string): boolean {
-  const shape = type === undefined ? undefined : PROPS_ROWS[type]?.shape;
-  return shape !== undefined && Object.prototype.hasOwnProperty.call(shape, key);
-}
+  /(?:Did you mean `[^`]+` → |the canonical key is |Use |use the sibling |Rename the key to )`([^`]+)`/.exec(verdict)?.[1];
 
 /** A `retiredKey()` tombstone's issue: `invalid_type` expecting `never`. */
 const isRetired = (issue: LintZodIssue): boolean =>
   issue.code === 'invalid_type' && (issue as { readonly expected?: unknown }).expected === 'never';
 
-function unknownKeyHint(key: string, type: string | undefined, verdict: string): string {
-  if (isPropOf(type, key)) {
+const hasOwn = (o: object, key: string): boolean => Object.prototype.hasOwnProperty.call(o, key);
+
+interface RetiredProp {
+  /** The tombstone's prescription. */
+  readonly retired: string;
+  /** What it says to write instead, as a path on the node (`dataSource.object`, `properties.resizable`), or nothing. */
+  readonly instead?: string;
+}
+
+/**
+ * What this block type's props say about `key`, written one level too high:
+ * a live prop, or a retired one, whose tombstone is a member of the row too
+ * and refuses it inside `properties` with the prescription returned here.
+ */
+function propOf(type: string | undefined, key: string): 'live' | RetiredProp | undefined {
+  const shape = type === undefined ? undefined : PROPS_ROWS[type]?.shape;
+  if (shape === undefined || !hasOwn(shape, key)) return undefined;
+  // A tombstone refuses every value, so any one asks the question.
+  const issue = (shape[key] as NodeSchema).safeParse('').error?.issues.find((i) => i.path.length === 0 && isRetired(i));
+  if (issue === undefined) return 'live';
+  // The codemod rewrites `properties`, not a key written beside it.
+  const end = issue.message.indexOf(' Run `os migrate meta');
+  const retired = end > 0 ? issue.message.slice(0, end) : issue.message;
+  const instead = insteadIn(retired);
+  // The prescription speaks from inside `properties`, so a prop it names is written there.
+  return {
+    retired,
+    ...(instead !== undefined && { instead: hasOwn(shape, instead) ? `properties.${instead}` : instead }),
+  };
+}
+
+function unknownKeyHint(key: string, type: string | undefined, verdict: string, prop: 'live' | RetiredProp | undefined): string {
+  if (typeof prop === 'object') {
+    return `Do not move \`${key}\` into \`properties\`, where it is refused: ${prop.retired}` +
+      (prop.instead?.startsWith('properties.') ? ` Write \`${prop.instead.slice('properties.'.length)}\` inside \`properties\`, not beside it.` : '');
+  }
+  if (prop === 'live') {
     return `Move \`${key}\` into \`properties\`: it is a prop of \`${type}\`, and props are written there.`;
   }
   const rename = /Did you mean `[^`]+` → `([^`]+)`\?/.exec(verdict)?.[1];
@@ -166,13 +197,14 @@ export function validateNestedComponentNodes(stack: AnyRec): NestedComponentNode
         if (issue.path.length === 0 && issue.code === 'unrecognized_keys') {
           for (const key of issue.keys ?? []) {
             const verdict = unknownKeyVerdict(key, component[key]);
+            const prop = propOf(type, key);
             report(
               key,
               `${verdict} Directly in a region this block would be refused; inside another block it is saved, ` +
                 `and \`${key}\` may do nothing on the page.`,
-              unknownKeyHint(key, type, verdict),
-              isPropOf(type, key) ? 'prop' : 'key',
-              insteadIn(verdict),
+              unknownKeyHint(key, type, verdict, prop),
+              prop === 'live' ? 'prop' : 'key',
+              typeof prop === 'object' ? prop.instead : insteadIn(verdict),
             );
           }
           continue;

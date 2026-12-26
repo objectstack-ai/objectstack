@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { PageComponentSchema, pageComponentSlotPositions } from '@objectstack/spec/ui';
+import { ComponentPropsMap, PageComponentSchema, pageComponentSlotPositions } from '@objectstack/spec/ui';
 import { runAuthoringRules } from './authoring-rules.js';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import { COMPONENT_NODE_INVALID, validateNestedComponentNodes } from './validate-nested-component-nodes.js';
@@ -85,6 +85,37 @@ describe('a nested component is judged for its own keys', () => {
     const own = judge(card({ type: 'acme:timeline', entries: [] }))[0]!;
     expect(own.hint).toMatch(/if your own component reads it, write it inside `properties`/);
     expect(judge(card({ type: 'acme:timeline', properties: { entries: [] } }))).toEqual([]);
+  });
+
+  it('never sends a RETIRED prop to `properties`, where its own tombstone refuses it', () => {
+    const rows = Object.entries(ComponentPropsMap) as Array<[string, { shape?: Record<string, { safeParse(v: unknown): { error?: { issues: Array<{ expected?: unknown }> } } }> }]>;
+    const retired = rows.flatMap(([type, row]) => Object.entries(row.shape ?? {})
+      .filter(([, prop]) => prop.safeParse('').error?.issues[0]?.expected === 'never')
+      .map(([key]) => [type, key] as const));
+    expect(retired).toContainEqual(['element:number', 'object']);
+    for (const [type, key] of retired) {
+      const found = judge(card({ type, [key]: 'x' })).find((f) => f.path === `${CHILD}.${key}`);
+      // A live node key (`aria`) is judged as itself.
+      if (found === undefined || !found.message.startsWith('Unrecognized')) continue;
+      expect(found.hint, `${type}.${key}`).toMatch(/^Do not move `[^`]+` into `properties`, where it is refused: \S/);
+      expect(found.hint, `${type}.${key}`).not.toContain('os migrate meta');
+      expect(found.userTextParams.problem, `${type}.${key}`).toBe('key');
+    }
+    const [number] = judge(card({ type: 'element:number', object: 'crm_account' }));
+    expect(number!.hint).toContain('Use `dataSource.object` on the component node');
+    expect(number!.userTextParams.suggestion).toBe('dataSource.object');
+    // A successor that is itself a prop: the hint and the sentence say where it goes.
+    for (const [key, instead] of [['resizableColumns', 'resizable'], ['defaultSort', 'sort']]) {
+      const [grid] = judge(card({ type: 'object-grid', [key!]: 'x' }));
+      expect(grid!.hint).toContain(` Write \`${instead}\` inside \`properties\`, not beside it.`);
+      expect(grid!.userTextParams.suggestion).toBe(`properties.${instead}`);
+    }
+  });
+
+  it('offers no key that a prescription names for something else', () => {
+    const [f] = judge(card(text({ disabled: true })));
+    expect(f!.message).toContain('to hide the whole section or component, use `visibleWhen`');
+    expect(f!.userTextParams.suggestion).toBe('');
   });
 });
 
