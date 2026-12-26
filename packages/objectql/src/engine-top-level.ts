@@ -144,6 +144,8 @@ const DISPATCHABLE_HOOK_EVENTS: ReadonlySet<string> = new Set([
   'beforeInsert', 'afterInsert',
   'beforeUpdate', 'afterUpdate',
   'beforeDelete', 'afterDelete',
+  // [#45882] Around a recycle-bin restore, once per row of the entry (`recycle-bin/restore-hooks.ts`).
+  'beforeRestore', 'afterRestore',
 ]);
 
 /**
@@ -176,16 +178,15 @@ const ENGINE_OPERATION_VERBS: Record<OperationContext['operation'], boolean> = {
   // narrowing of `registerHook` this verb does not make. The permanent delete
   // still fires `beforeDelete` / `afterDelete`.
   purge: false,
-  // [#30237] The recycle bin's restore names no hook pair either, for the same
-  // reason: inside the namespace `beforeRestore` / `afterRestore` would be
-  // refused at registration. A restore runs no insert hook (ADR-0148 D2).
-  restore: false,
+  // [#45882] The recycle bin's restore names a hook pair, and the engine
+  // dispatches it. A restore still runs no insert hook (ADR-0148 D2).
+  restore: true,
 };
 
 /**
  * [#17713] The engine's own lifecycle-event NAMESPACE — `before`/`after` × every
- * verb in {@link ENGINE_OPERATION_VERBS} that names a hook pair. Fourteen names,
- * of which {@link DISPATCHABLE_HOOK_EVENTS} is the eight the engine actually
+ * verb in {@link ENGINE_OPERATION_VERBS} that names a hook pair. Sixteen names,
+ * of which {@link DISPATCHABLE_HOOK_EVENTS} is the ten the engine actually
  * dispatches.
  */
 const ENGINE_LIFECYCLE_HOOK_EVENTS: ReadonlySet<string> = new Set(

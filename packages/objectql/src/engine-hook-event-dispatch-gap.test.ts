@@ -38,11 +38,12 @@
  * warns and still registers, because `triggerHooks` is public and a plugin
  * dispatching its own events is the legitimate reading #3195 recorded as the
  * reason not to reject. The preservation half is pinned here too: the refusal
- * narrows the accept set by six names, not down to eight.
+ * narrows the accept set by six names, not down to ten.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ObjectQL, HOOK_EVENT_DISPATCH_VOCABULARY } from './engine';
+import { HookEvent } from '@objectstack/spec/data';
 import type {
   EngineAggregateOptions,
   EngineCountOptions,
@@ -118,9 +119,13 @@ describe('[#17713] the registerHook accept set vs the engine dispatch set', () =
       ]);
     });
 
-    it('the namespace is before/after × the seven engine operation verbs', () => {
-      expect(lifecycleNamespace.size).toBe(14);
-      expect(dispatchable.size).toBe(8);
+    it('the namespace is before/after × the eight engine operation verbs that name a hook pair', () => {
+      expect(lifecycleNamespace.size).toBe(16);
+      expect(dispatchable.size).toBe(10);
+    });
+
+    it('[#45882] the engine dispatches exactly the events an author may list', () => {
+      expect([...dispatchable].sort()).toEqual([...HookEvent.options].sort());
     });
   });
 

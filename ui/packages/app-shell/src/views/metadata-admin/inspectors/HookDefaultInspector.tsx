@@ -91,6 +91,7 @@ const WRITE_EVENTS = [
   'beforeInsert', 'afterInsert',
   'beforeUpdate', 'afterUpdate',
   'beforeDelete', 'afterDelete',
+  'beforeRestore', 'afterRestore',
   'beforeUpdateMany', 'afterUpdateMany',
   'beforeDeleteMany', 'afterDeleteMany',
 ];

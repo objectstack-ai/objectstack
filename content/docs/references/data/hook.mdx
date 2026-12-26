@@ -31,7 +31,7 @@ const result = HookSchema.parse(data);
 | **name** | `string` | ✅ | Hook unique name (snake_case) |
 | **label** | `string` | optional | Description of what this hook does |
 | **object** | `string \| string[]` | ✅ | Target object(s) |
-| **events** | `Enum<'beforeFind' \| 'afterFind' \| 'beforeInsert' \| 'afterInsert' \| 'beforeUpdate' \| 'afterUpdate' \| 'beforeDelete' \| 'afterDelete'>[]` | ✅ | Lifecycle events |
+| **events** | `Enum<'beforeFind' \| 'afterFind' \| 'beforeInsert' \| 'afterInsert' \| 'beforeUpdate' \| 'afterUpdate' \| 'beforeDelete' \| 'afterDelete' \| 'beforeRestore' \| 'afterRestore'>[]` | ✅ | Lifecycle events |
 | **handler** | `string` | optional | The code of the hook: a function exported by a file in `logic/`, with `capabilities` beside it. `os build` bundles it with its imports into `body` and fails when it cannot. Also accepted: an inline function without `capabilities` (lowered from its text, capabilities inferred), and the name of a function of the package (string, what a build leaves when it cannot lower an inline function). |
 | **capabilities** | `Enum<'api.read' \| 'api.write' \| 'api.transaction' \| 'crypto.uuid' \| 'log' \| 'email.send' \| 'activity.append'>[]` | optional | What the function in `handler` may use, the same tokens as `body.capabilities` (`[]` when it uses nothing). Required for a function to be bundled into `body`; refused beside `body` or a handler name. The build refuses a capability the code uses and this list does not name. |
 | **memoryMb** | `integer` | optional | Memory limit of the function in `handler`, in megabytes (1 to 256; 32 when absent); the build moves it into `body.memoryMb`. Refused without a `handler` function that has `capabilities` beside it: a hand-written `body` states its own. |
@@ -110,7 +110,7 @@ L2 sandboxed JS body — runs inside an isolated VM with declared capabilities
 | :--- | :--- | :--- | :--- |
 | **id** | `string` | optional | Unique execution ID for tracing |
 | **object** | `string` | ✅ |  |
-| **event** | `Enum<'beforeFind' \| 'afterFind' \| 'beforeInsert' \| 'afterInsert' \| 'beforeUpdate' \| 'afterUpdate' \| 'beforeDelete' \| 'afterDelete'>` | ✅ |  |
+| **event** | `Enum<'beforeFind' \| 'afterFind' \| 'beforeInsert' \| 'afterInsert' \| 'beforeUpdate' \| 'afterUpdate' \| 'beforeDelete' \| 'afterDelete' \| 'beforeRestore' \| 'afterRestore'>` | ✅ |  |
 | **input** | `Record<string, any>` | ✅ | Mutable input parameters |
 | **result** | `any` | optional | Operation result (After hooks only) |
 | **previous** | `Record<string, any>` | optional | Record state before operation |
@@ -123,7 +123,7 @@ L2 sandboxed JS body — runs inside an isolated VM with declared capabilities
 | **transaction** | `any` | optional | Database transaction handle |
 | **ql** | `any` | ✅ | ObjectQL Engine Reference |
 | **api** | `any` | optional | Cross-object data access (IScopedContext — `object(name)` + `transaction(cb)`) |
-| **notice** | `any` | optional | Tell the person who made THIS insert/update what the save set in motion: `ctx.notice(message)` hands one non-empty string to the write's own `onNotice` listener, answered as the create/update `notice`. Bound by the engine on every insert/update dispatch (a no-op when nothing listens); absent on find/delete |
+| **notice** | `any` | optional | Tell the person who made THIS insert/update what the save set in motion: `ctx.notice(message)` hands one non-empty string to the write's own `onNotice` listener, answered as the create/update `notice`. Bound by the engine on every insert/update dispatch (a no-op when nothing listens); absent on find/delete/restore |
 | **text** | `any` | optional | Answer one of the hook's declared texts: `await ctx.text(KEY, params?)` returns the sentence in the organization's language (translated through hooks.`<hook>`.texts.`<key>`.message, the declared message as the fallback, holes filled from params). Bound by the runtime on every path a hook runs on; a key the hook does not declare rejects the call |
 | **user** | `{ id?: string; name?: string; email?: string; organizationId?: string }` | optional | Current user info shortcut |
 
@@ -193,6 +193,8 @@ L2 sandboxed JS body — runs inside an isolated VM with declared capabilities
 * `afterUpdate`
 * `beforeDelete`
 * `afterDelete`
+* `beforeRestore`
+* `afterRestore`
 
 
 ---

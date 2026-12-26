@@ -25,6 +25,7 @@ describe('HookEvent', () => {
         'beforeInsert', 'afterInsert',
         'beforeUpdate', 'afterUpdate',
         'beforeDelete', 'afterDelete',
+        'beforeRestore', 'afterRestore',
       ];
 
       writeEvents.forEach(event => {

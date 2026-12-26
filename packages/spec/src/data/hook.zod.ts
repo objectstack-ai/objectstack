@@ -466,6 +466,44 @@ export type HookText = z.input<typeof HookTextSchema>;
  *
  * The `before*` events carry no such caveat: they run before the write is
  * issued, and throwing from one refuses the operation.
+ *
+ * ## `beforeRestore` / `afterRestore`: a recycle-bin restore (#45882)
+ *
+ * Restoring an entry of the recycle bin (ADR-0148) writes its records back as
+ * they stood. No insert hook runs. An app's rule about a restored record goes
+ * on these two events; an app that lists neither has its records restored
+ * without being asked.
+ *
+ *   - **When.** Once for every record of the entry, each on its own object: the
+ *     deleted record first, then the records its delete took along, in the
+ *     order the entry keeps them. `beforeRestore` runs for all of them after
+ *     the platform's own checks (an id or a unique value in use, a missing
+ *     parent, a closed document) and before the first write. A throw refuses
+ *     the whole restore, answered as an insert hook's refusal is, and the
+ *     entry stays in the bin. `afterRestore` runs for all of them once the
+ *     records and the references to them are written, before the parents'
+ *     roll-up fields are recomputed and before `data.record.restored` is
+ *     announced, as `afterInsert` runs on an insert. A throw undoes the restore.
+ *   - **What the hook gets.** An insert hook's context, so one body may list
+ *     `beforeInsert` and `beforeRestore`: `input` is the whole record as it
+ *     will be written, `previous` is `null` in a `condition` and absent on
+ *     `ctx`, and `result` is the stored record on `afterRestore`. `created_at`
+ *     and `created_by` are the record's own; a `secret` field is empty,
+ *     because the delete released it. `ctx.user` is the person who restores.
+ *     `ctx.notice` is absent: call it as `ctx.notice?.(…)` in a shared body.
+ *   - **`beforeRestore` cannot change the record.** A hook that leaves another
+ *     value on `input` refuses the restore with `ERR_HOOK_CHANGED_RESTORED_ROW`,
+ *     naming the fields. A shared body makes its change only when `ctx.event`
+ *     is `beforeInsert`. To change a restored record, write it through
+ *     `ctx.api` from `afterRestore`. A change to `result` there reaches nobody:
+ *     a restore answers ids, not records.
+ *   - **One unit of work.** The restore runs in one transaction when all its
+ *     objects are on the recycle bin's datasource and that datasource has
+ *     transactions. `ctx.api` reads and writes in it, and a throw rolls back
+ *     what the hooks wrote too. Otherwise a throw takes back each record and
+ *     reference the restore wrote, one by one, and what a hook itself wrote
+ *     through `ctx.api` stays; an `async: true` `afterRestore` hook then starts
+ *     at once, and may have run for a restore that a later hook undid.
  */
 export const HookEvent = z.enum([
   // Read — one event per read, regardless of shape. `beforeFind`/`afterFind`
@@ -493,6 +531,10 @@ export const HookEvent = z.enum([
   'beforeInsert', 'afterInsert',
   'beforeUpdate', 'afterUpdate',
   'beforeDelete', 'afterDelete',
+
+  // Recycle bin — one restored record per dispatch (#45882). No insert hook
+  // runs on a restore. Contract in the docblock above.
+  'beforeRestore', 'afterRestore',
 ]);
 
 /**
@@ -696,7 +738,7 @@ export const HookSchema = lazySchema(() => strictObject(
    * never reach the caller.
    *
    * That waiting is for a WRITE event's hook (`afterInsert` / `afterUpdate` /
-   * `afterDelete`). A rollback does not undo a read, so an async `afterFind`
+   * `afterDelete` / `afterRestore`). A rollback does not undo a read, so an async `afterFind`
    * hook starts when the read is dispatched, outside the unit, whatever the
    * unit it was read in does next.
    */
@@ -1010,6 +1052,7 @@ export const HookContextSchema = lazySchema(() => z.object({
    * - update (single id): { id: ID, data: Record, options: see PHASE below }
    * - update (bulk, multi:true) — before, PER MATCHED ROW: { id: ID, data: Record, options: EngineUpdateOptions }
    * - update (bulk, multi:true) — after, PER MATCHED ROW: { id: ID, data: Record, options: DriverOptions }
+   * - restore (one context per restored record): { data: Record, options: { context } }, the same in both phases
    * - delete (single id): { id: ID, options: see PHASE below }
    * - delete (bulk, multi:true) — before, PER MATCHED ROW: { id: ID, options: EngineDeleteOptions }
    * - delete (bulk, multi:true) — after, PER MATCHED ROW: { id: ID, options: DriverOptions }
@@ -1259,7 +1302,8 @@ export const HookContextSchema = lazySchema(() => z.object({
 
   /**
    * Data Snapshot
-   * The state of the record BEFORE the operation (for update/delete).
+   * The state of the record BEFORE the operation (for update/delete). Absent
+   * on insert and on a recycle-bin restore, which have no record before them.
    */
   previous: z.record(z.string(), z.unknown()).optional().describe('Record state before operation'),
 
@@ -1401,7 +1445,9 @@ export const HookContextSchema = lazySchema(() => z.object({
    *    child keeping `'record'`, when the caller's scope narrows it (a child
    *    the caller may not read or delete), when the child's driver has no
    *    `deleteMany` or is a floored external driver, and when the child
-   *    object is the organization object; so one cascade can show both.
+   *    object is the organization object; so one cascade can show both. A
+   *    recycle-bin restore of more than one record is `'per-row'` too, and its
+   *    `index` counts the records of one object.
    *  - `index` — 0-based position within that fan-out; always 0 when
    *    `mode` is `'record'`. `index === 0` is how a handler does batch-scoped
    *    work exactly once instead of N times.
@@ -1973,7 +2019,8 @@ export const HookContextSchema = lazySchema(() => z.object({
    *   listens: a write no person is waiting on (a seed, an import, a flow
    *   node's write), and a per-object bulk write, passes no listener, and then
    *   the call sets nothing.
-   *   Absent on `find` and `delete` dispatches, whose answers carry no notice.
+   *   Absent on `find`, `delete` and restore dispatches, whose answers carry no
+   *   notice.
    * - A refused write answers its error, never a notice, even if a `before*`
    *   hook set one first. A nested write a hook or a flow makes inside this one
    *   carries its own options, so its notice never reaches this answer.
@@ -1985,7 +2032,7 @@ export const HookContextSchema = lazySchema(() => z.object({
     .describe(
       'Tell the person who made THIS insert/update what the save set in motion: `ctx.notice(message)` hands one '
       + 'non-empty string to the write\'s own `onNotice` listener, answered as the create/update `notice`. Bound '
-      + 'by the engine on every insert/update dispatch (a no-op when nothing listens); absent on find/delete',
+      + 'by the engine on every insert/update dispatch (a no-op when nothing listens); absent on find/delete/restore',
     ),
 
   /**
