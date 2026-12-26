@@ -122,7 +122,7 @@ import { useObjectViewViewCrud, useRuntimeCreateApp } from './objectViewViewCrud
 import { mayManageViews, sharedViewItemKey, useBuiltInListStaging, useSharedViewStaging, useViewSharing } from './objectViewViewSharing.js';
 import { useDesignModeActive, useDesignModeChange } from '../layout/designMode.js';
 import { sharedMappingDoors } from './objectViewSharedMapping.js';
-import { useObjectViewNewField, useStagedPersonalColumns, viewWithColumn, viewWithoutStaged, listStateWithoutStaged } from './objectViewNewField.js';
+import { useObjectViewNewField, useStagedPersonalColumns, viewWithColumn, viewWithoutStaged, listStateWithoutStaged, boardWithoutStaged } from './objectViewNewField.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import {
     PERSONAL_VIEW_OBJECT,
@@ -952,12 +952,16 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const personalViewsReady = personalViews.status === 'ready';
     const personalGrant = (action: 'create' | 'update') => !perms.isLoaded || perms.can(PERSONAL_VIEW_OBJECT, action);
     const canUpdatePersonalView = activeIsPersonal && personalViewsReady && personalGrant('update');
+    /** A board's changed settings as one of the reader's own views may store them. */
+    const boardToStore = () => (listDraft.draft.kanban
+        ? { kanban: kanbanDraftToSave(activeView, objectDef, boardWithoutStaged(listDraft.draft.kanban, newField.stagedFields)) }
+        : {});
     const handleSaveToPersonalView = async () => {
         if (!activeView || !activeIsPersonal) return;
         const built = buildPersonalViewConfig(objectDef.name, storableView, listStateWithoutStaged({
             ...readSavedListState(),
             preference: draftPreferenceOf(activeView.id),
-            display: draftDisplay,
+            display: { ...draftDisplay, ...boardToStore() },
         }, newField.stagedFields));
         if (!built.ok) {
             toast.error(t('form.saveError'), { description: t(FILTER_FOLD_REFUSAL_KEYS[built.reason]) });
@@ -1237,7 +1241,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         // a board's changed settings.
         const saveAsDisplay = {
             ...(listDraft.draft.rowColor !== undefined ? { rowColor: listDraft.draft.rowColor } : {}),
-            ...(listDraft.draft.kanban ? { kanban: kanbanDraftToSave(activeView, objectDef, listDraft.draft.kanban) } : {}),
+            ...boardToStore(),
         };
         const built = buildInPlaceViewConfig(
             objectDef.name,

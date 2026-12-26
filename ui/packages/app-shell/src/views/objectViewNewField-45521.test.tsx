@@ -22,6 +22,7 @@ vi.mock('./studio-design/customizeOverride', async (importOriginal) => ({
 }));
 
 import {
+  boardWithoutStaged,
   listStateWithoutStaged,
   recordPageTakesNewFields,
   stagedFieldsDataSource,
@@ -32,6 +33,8 @@ import {
   type NewFieldTarget,
   type ObjectViewNewField,
 } from './objectViewNewField';
+import { layKanbanDraft, type KanbanDraft } from './listDraftStore';
+import { kanbanDraftToSave } from './objectViewOptions';
 import { buildViewTabs } from './objectViewTabs';
 import { DesignModeProvider, useDesignModeController, type DesignModeValue } from '../layout/designMode';
 
@@ -126,18 +129,35 @@ describe('objectstack#45521 — where the new column goes', () => {
       display: {
         viewType: 'kanban',
         rowColor: { field: 'grade' },
-        kanban: { groupByField: 'grade', columns: ['name', 'grade'], laneSummary: { field: 'grade' }, lanes: null },
       },
     };
     expect(listStateWithoutStaged(state, { grade: {} })).toStrictEqual({
       preference: { addedFields: ['phone'] },
       url: { grouping: undefined },
       toolbarFilters: { conditions: [['phone', 'in', ['grade']]], chipsChanged: true },
-      display: { viewType: 'kanban', kanban: { columns: ['name'], lanes: null } },
+      display: { viewType: 'kanban' },
     });
     const kept = { display: { rowColor: null } };
     expect(listStateWithoutStaged(kept, { grade: {} })).toStrictEqual(kept);
     expect(listStateWithoutStaged(state, undefined)).toBe(state);
+  });
+
+  it('a board they save keeps its own lanes: those of a lane field that is not saved go with it', () => {
+    const staged = { stage: {}, paid: {} };
+    const stored = (own: object, board: KanbanDraft) => layKanbanDraft({ ...own }, boardWithoutStaged(board, staged));
+    const own = { groupByField: 'status', lanes: ['new', 'paid'] };
+    expect(stored(own, { groupByField: 'stage', lanes: null })).toStrictEqual(own);
+    expect(stored(own, { groupByField: 'stage', lanes: ['one'] })).toStrictEqual(own);
+    // A lane is an option's value, whatever a field not saved yet is called.
+    expect(stored(own, { lanes: ['paid'] })).toStrictEqual({ groupByField: 'status', lanes: ['paid'] });
+    expect(stored(own, { groupByField: 'owner', lanes: null })).toStrictEqual({ groupByField: 'owner' });
+    expect(stored(own, { columns: ['name', 'stage'], summary: { function: 'sum', field: 'paid' }, hideEmptyFields: false }))
+      .toStrictEqual({ ...own, columns: ['name'], hideEmptyFields: false });
+    expect(boardWithoutStaged({ groupByField: 'stage' }, staged)).toBeUndefined();
+    // A view that names no lane field keeps the one its board draws.
+    const object = { fields: { status: { type: 'select', options: [{ value: 'new' }] } } };
+    expect(kanbanDraftToSave({}, object, boardWithoutStaged({ groupByField: 'stage', showFieldLabels: false }, staged)))
+      .toMatchObject({ groupByField: 'status', showFieldLabels: false });
   });
 
   it('a hidden column is shown again; the column objects of a view stay objects', () => {

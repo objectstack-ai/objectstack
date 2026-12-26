@@ -36,6 +36,7 @@ import { studioPackageId } from '../utils/appRoute.js';
 import { createPreviewFormDataSource } from '../utils/previewFormDataSource.js';
 import { studioItemPath } from './studio-design/studioAddress.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
+import type { KanbanDraft } from './listDraftStore.js';
 import type { PersonalViewListState } from './personalViews.js';
 
 const ListNewFieldForm = lazy(() => import('./ListNewFieldForm.js'));
@@ -102,20 +103,28 @@ export function listStateWithoutStaged<T extends Partial<PersonalViewListState>>
     }
     if (state.display) {
         // A key left out is the view's own; one left empty would take the view's away.
-        const { rowColor, kanban, ...display } = state.display;
-        out.display = {
-            ...display,
-            ...(rowColor !== undefined && !isStaged(rowColor?.field) ? { rowColor } : {}),
-            ...(kanban
-                ? {
-                    kanban: Object.fromEntries(Object.entries(kanban)
-                        .filter(([, value]) => !isStaged(value) && !isStaged(columnName(value)))
-                        .map(([key, value]) => [key, Array.isArray(value) ? value.filter((entry) => !isStaged(columnName(entry))) : value])),
-                }
-                : {}),
-        };
+        const { rowColor, ...display } = state.display;
+        out.display = { ...display, ...(rowColor !== undefined && !isStaged(rowColor?.field) ? { rowColor } : {}) };
     }
     return out;
+}
+
+/**
+ * A board's unsaved settings (`ListDraft.kanban`) as they may be stored now,
+ * likewise. A lane field that goes takes its `lanes` with it: they are values
+ * of that field. Cleaned before `kanbanDraftToSave` names the board's own lane.
+ */
+export function boardWithoutStaged(board: KanbanDraft | undefined, staged: ObjectNewFieldsPart['added'] | undefined): KanbanDraft | undefined {
+    if (!board || !staged) return board;
+    const isStaged = (name: unknown) => typeof name === 'string' && Object.prototype.hasOwnProperty.call(staged, name);
+    const { groupByField, lanes, columns, ...rest } = board;
+    const kept = {
+        ...('groupByField' in board && !isStaged(groupByField) ? { groupByField } : {}),
+        ...('lanes' in board && !isStaged(groupByField) ? { lanes } : {}),
+        ...('columns' in board ? { columns: Array.isArray(columns) ? columns.filter((column) => !isStaged(columnName(column))) : columns } : {}),
+        ...Object.fromEntries(Object.entries(rest).filter(([, value]) => !isStaged(value) && !isStaged(columnName(value)))),
+    };
+    return Object.keys(kept).length > 0 ? kept : undefined;
 }
 
 /**
