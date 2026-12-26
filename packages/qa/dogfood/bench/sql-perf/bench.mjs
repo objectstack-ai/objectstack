@@ -31,6 +31,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect, createServer } from 'node:net';
 import { runUnitRules } from './unit-rules.mjs';
+import { runUnitUpgrade } from './unit-upgrade.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APP_DIR = resolve(HERE, 'app');
@@ -64,6 +65,7 @@ function parseArgs(argv) {
     unitRules: false,
     unitRows: false,
     unitRecords: 1_000_000,
+    unitUpgrade: undefined,
   };
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].split('=');
@@ -89,8 +91,9 @@ function parseArgs(argv) {
       case '--unit-rules': out.unitRules = true; break;
       case '--unit-rows': out.unitRows = true; break;
       case '--unit-records': out.unitRecords = Number(val()); break;
+      case '--unit-upgrade': out.unitUpgrade = Number(val()); break;
       case '--help': case '-h':
-        console.log('usage: bench.mjs --dialect sqlite|pg|mysql --scale N [--iterations 20] [--warmup 3] [--pg-url URL] [--mysql-url URL] [--work-dir DIR] [--out DIR] [--only scenario,...] [--shares N] [--db-latency-ms N] [--grants-cache-ttl-ms N] [--sql-log] [--unit-rules [--unit-records N] [--unit-rows]]');
+        console.log('usage: bench.mjs --dialect sqlite|pg|mysql --scale N [--iterations 20] [--warmup 3] [--pg-url URL] [--mysql-url URL] [--work-dir DIR] [--out DIR] [--only scenario,...] [--shares N] [--db-latency-ms N] [--grants-cache-ttl-ms N] [--sql-log] [--unit-rules [--unit-records N] [--unit-rows]] [--unit-upgrade N]');
         process.exit(0);
         break;
       default: throw new Error(`unknown argument: ${argv[i]}`);
@@ -105,9 +108,12 @@ function parseArgs(argv) {
   if (!Number.isInteger(out.unitRecords) || out.unitRecords < 20_000) throw new Error('--unit-records must be an integer >= 20000');
   if (out.unitRules && (out.shares || out.dbLatencyMs || out.only)) throw new Error('--unit-rules is a run of its own: it takes no --shares, --db-latency-ms or --only');
   if (out.unitRows && !out.unitRules) throw new Error('--unit-rows is a variant of --unit-rules: give both');
-  if (out.unitRows && out.dialect === 'sqlite') throw new Error('--unit-rows loads grants while the server runs, so it needs --dialect pg or mysql');
+  if (out.unitRows && out.dialect !== 'mysql') throw new Error('--unit-rows needs --dialect mysql: elsewhere the product stores such rows itself, and --unit-rules measures them');
+  if (out.unitUpgrade !== undefined && (!Number.isInteger(out.unitUpgrade) || out.unitUpgrade < 1000)) throw new Error('--unit-upgrade must be an integer >= 1000');
+  if (out.unitUpgrade && out.dialect === 'mysql') throw new Error('--unit-upgrade needs --dialect pg or sqlite: on MySQL grants to a unit are stored for each person');
+  if (out.unitUpgrade && (out.unitRules || out.shares || out.dbLatencyMs || out.only)) throw new Error('--unit-upgrade is a run of its own: it takes no --unit-rules, --shares, --db-latency-ms or --only');
   // A start reads every grant a rule made, and the unit-rule leg seeds millions.
-  out.bootTimeoutMs ??= out.unitRules ? 900_000 : 240_000;
+  out.bootTimeoutMs ??= out.unitRules || out.unitUpgrade ? 900_000 : 240_000;
   // A run with a non-default leg writes its own result files, never over the baseline's.
   out.suffix = [
     out.shares ? `shares${out.shares}` : '',
@@ -550,7 +556,7 @@ async function fixtureIndexes(db) {
 
 async function prepareMysqlDatabase() {
   const mysql = driverRequire('mysql2/promise');
-  const dbName = `os_sqlperf_${args.unitRules ? 'units' : args.scale}`;
+  const dbName = `os_sqlperf_${args.unitUpgrade ? 'upgrade' : args.unitRules ? 'units' : args.scale}`;
   const admin = await mysql.createConnection(args.mysqlUrl);
   try {
     await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
@@ -563,7 +569,7 @@ async function prepareMysqlDatabase() {
 
 async function preparePgDatabase() {
   const { Client } = driverRequire('pg');
-  const dbName = `os_sqlperf_${args.unitRules ? 'units' : args.scale}`;
+  const dbName = `os_sqlperf_${args.unitUpgrade ? 'upgrade' : args.unitRules ? 'units' : args.scale}`;
   const admin = new Client({ connectionString: args.pgUrl });
   await admin.connect();
   await admin.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
@@ -578,7 +584,7 @@ async function preparePgDatabase() {
 async function prepareDatabase() {
   if (args.dialect === 'pg') return withDeadline(preparePgDatabase(), 60_000, 'creating the PostgreSQL database');
   if (args.dialect === 'mysql') return withDeadline(prepareMysqlDatabase(), 60_000, 'creating the MySQL database');
-  const file = join(args.workDir, `bench-${args.unitRules ? 'units' : args.scale}.sqlite`);
+  const file = join(args.workDir, `bench-${args.unitUpgrade ? 'upgrade' : args.unitRules ? 'units' : args.scale}.sqlite`);
   for (const f of [file, `${file}-wal`, `${file}-shm`]) rmSync(f, { force: true });
   return `file:${file}`;
 }
@@ -820,6 +826,14 @@ async function main() {
   if (args.grantsCacheTtlMs !== undefined) measureEnv.OS_AUTHZ_GRANTS_CACHE_TTL_MS = String(args.grantsCacheTtlMs);
   if (args.sqlLog) { measureEnv.DEBUG = 'knex:query'; measureEnv.DEBUG_COLORS = 'no'; }
 
+  if (args.unitUpgrade) {
+    log(`dialect=${args.dialect} upgrade of ${args.unitUpgrade} grants, work=${args.workDir}`);
+    await runUnitUpgrade({
+      args, log, commit, measureEnv, label: `${args.dialect}-upgrade`, ADMIN, MEMBER_PASSWORD: MEMBER.password,
+      withDeadline, dbTime, analyze, loaderFor, connect: knexFor, prepareDatabase, bootServer, stopServer, call, signIn, provisionMember,
+    });
+    return;
+  }
   if (args.unitRules) {
     log(`dialect=${args.dialect} unit rules, ${args.unitRecords} records, work=${args.workDir}`);
     await runUnitRules({

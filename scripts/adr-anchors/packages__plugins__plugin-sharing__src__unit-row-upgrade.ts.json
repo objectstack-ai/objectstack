@@ -1,0 +1,7 @@
+{
+  "file": "packages/plugins/plugin-sharing/src/unit-row-upgrade.ts",
+  "adrs": [
+    "ADR-0170"
+  ],
+  "invariant": "ADR-0170 D7 and P2, on the five lines of ADR-0169 D4: moving stored grants from rows of people to rows of units is each rule's whole pass and is never declared over, because a server of an earlier release puts rows of people back with no signal. One server looks every few minutes and runs the pass of a unit rule that has a row naming a person, whose recorded version is the earlier release's, or that is owed a pass nobody runs. It also removes rows that name a unit under no served rule for one, leaving alone what a server of another release may declare. Lengthening the interval lengthens the bound the documentation states."
+}

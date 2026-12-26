@@ -794,6 +794,20 @@ export class SharingRuleService implements ISharingRuleService {
     return this.unitRules?.covers(rule) === true;
   }
 
+  /**
+   * [ADR-0170 D3, "Where it cannot run"] Why `rule` would never share anything though its
+   * object is under record sharing: it names a unit, and the object's storage cannot match a
+   * person to one. `null` for every other rule, and where grants are stored for each person.
+   */
+  unitRuleRefusal(rule: Pick<SharingRuleRow, 'object_name' | 'recipient_type'>): string | null {
+    return this.unitRules?.covers(rule) ? this.unitRules.refusalOf(rule.object_name) : null;
+  }
+
+  /** [ADR-0170 D7] Remove the rows that name a unit under `sourceId`, when that is no served rule for one. Answers how many went. */
+  async withdrawUnservedUnitRows(sourceId: string): Promise<number> {
+    return await this.unitRules?.withdrawUnserved(sourceId) ?? 0;
+  }
+
   /** The rules on `object` that name a unit, as they are now; a read that fails rejects. */
   private async unitRulesOn(object: string): Promise<SharingRuleRow[]> {
     const stored = await this.readEveryRow('sys_sharing_rule', { object_name: object, recipient_type: { $in: [...UNIT_WORDS] } }, RULE_ROW_FIELDS);
@@ -1129,6 +1143,12 @@ export class SharingRuleService implements ISharingRuleService {
       const stored: any = Array.isArray(existing) ? existing[0] : undefined;
       if (!stored || stored.object_name !== input.object) {
         const refusal = this.sharing.sharingRuleObjectRefusal(input.object);
+        if (refusal) throw new SharingRuleObjectNotEnforcedError(input.object, refusal);
+      }
+      // [ADR-0170 D3] The same for a rule for a business unit where the object's storage
+      // cannot match a person to one, also when only the recipient changes.
+      if (!stored || stored.object_name !== input.object || stored.recipient_type !== input.recipientType) {
+        const refusal = this.unitRuleRefusal({ object_name: input.object, recipient_type: input.recipientType });
         if (refusal) throw new SharingRuleObjectNotEnforcedError(input.object, refusal);
       }
       // [#33912] A `user` recipient is materialised verbatim into every
@@ -3494,8 +3514,8 @@ export class SharingRuleService implements ISharingRuleService {
     if (this.emptyUnitExpansionSeen.has(key)) return;
     this.emptyUnitExpansionSeen.add(key);
     this.logger?.warn?.(
-      '[sharing-rule] active business-unit rule expands to NO recipients — it grants nobody and ' +
-        'will materialise no shares (logged once per rule per process). Check that the business ' +
+      '[sharing-rule] active business-unit rule expands to NO recipients — nobody sees a record ' +
+        'through it now (logged once per rule per process). Check that the business ' +
         'unit exists and is active, that its `sys_business_unit_member` rows are within their ' +
         '`effective_from` / `effective_to` dates, and that they carry the same ' +
         'organization_id as the rule — membership rows written by seed replay or by an elevated ' +

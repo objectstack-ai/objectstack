@@ -62,8 +62,10 @@ export const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], per
 
 /** Records settled in one transaction. Small, because their rows stay locked while it runs. */
 const SETTLE_CHUNK = 200;
-/** Person rows removed in one transaction. */
+/** Person rows removed in one transaction, when they are named by their ids. */
 const REMOVE_CHUNK = 1000;
+/** Person rows removed in one transaction, when they are named by the records they are on. */
+const REMOVE_RANGE = 10_000;
 /** How long a pass waits for held rows with nothing settled before it fails. */
 export const PATIENCE_MS = 10_000;
 const FIRST_PAUSE_MS = 50;
@@ -151,6 +153,7 @@ export class UnitRulePassIncompleteError extends Error {
     super(
       `[sharing-rule] the recompute of sharing rule '${name}' did not finish: `
         + `${held === 0 ? 'the rule itself was' : `${held} record(s) were`} held by another transaction the whole time, `
+        + `${held === 0 ? 'most likely by another server that is recomputing the same rule and will finish it, ' : ''}`
         + `so the rule may not be applied to every record yet. Remedy: once that work has ended, ${RULE_PASS_REMEDY}.`,
     );
     this.name = 'UnitRulePassIncompleteError';
@@ -547,25 +550,43 @@ export class UnitRulePass {
   /**
    * Remove what the rule still has beside its unit rows: the person rows an earlier
    * version stored, and rows on an object it no longer names.
+   *
+   * ⛔ Not by reading the next rows from the start each time: PostgreSQL passes over
+   * every row removed before it, until it has cleaned up behind the pass, and the time
+   * grows with the square of their number. So the rows on the rule's object go from
+   * one record to a later one, and the last loop takes what is left, which is little.
    */
   private async removeForeignRows(): Promise<void> {
-    const where = {
-      source: 'rule', source_id: this.rule.id,
-      $or: [{ recipient_type: { $nin: [...UNIT_WORDS] } }, { object_name: { $ne: this.rule.object_name } }],
-    };
-    const [any] = await this.port.engine.find(SHARE_TABLE, { where, fields: ['id'], limit: 1, context: SYSTEM_CTX });
-    while (any) {
-      const removed = await this.untilDone(() => this.underRuleLock(async ({ options, rules }) => {
-        if (!this.unchanged(rules)) throw new Overtaken();
-        const share = unitRuleDriver(this.port.engine, SHARE_TABLE);
-        const rows = await share.find(SHARE_TABLE, { ...this.query(SHARE_TABLE, where, ['id']), limit: REMOVE_CHUNK } as DriverQuery, options);
-        if (rows.length > 0) await share.deleteMany(SHARE_TABLE, this.query(SHARE_TABLE, { id: { $in: rows.map(idOf) } }), options);
-        return rows.length;
-      }));
-      if (removed === 0) return;
-      this.counts.grantsRevoked += removed;
-      this.bulk += removed;
+    const object = this.rule.object_name;
+    const own = { source: 'rule', source_id: this.rule.id };
+    const people = { recipient_type: { $nin: [...UNIT_WORDS] } };
+    const share = unitRuleDriver(this.port.engine, SHARE_TABLE);
+    const range = { ...own, ...people, object_name: object };
+    for (let after: Record<string, unknown> | undefined; ;) {
+      const last = (await share.find(SHARE_TABLE, {
+        ...this.query(SHARE_TABLE, { ...range, ...(after && { record_id: after }) }, ['record_id']),
+        orderBy: [{ field: 'record_id', order: 'asc' }], offset: REMOVE_RANGE - 1, limit: 1,
+      } as DriverQuery, inTransaction({})))[0]?.record_id;
+      if (last === undefined) break;
+      await this.removeRows(share, { ...range, record_id: { ...after, $lte: last } });
+      after = { $gt: last };
     }
+    const left = { ...own, $or: [people, { object_name: { $ne: object } }] };
+    for (;;) {
+      const found = await share.find(SHARE_TABLE, { ...this.query(SHARE_TABLE, left, ['id']), limit: REMOVE_RANGE } as DriverQuery, inTransaction({}));
+      if (found.length === 0) return;
+      for (const chunk of chunksOf(found.map(idOf), REMOVE_CHUNK)) await this.removeRows(share, { ...left, id: { $in: chunk } });
+    }
+  }
+
+  /** The rows `where` names, in one transaction that holds the rule. */
+  private async removeRows(share: UnitRuleDriver, where: Record<string, unknown>): Promise<void> {
+    const removed = await this.untilDone(() => this.underRuleLock(async ({ options, rules }) => {
+      if (!this.unchanged(rules)) throw new Overtaken();
+      return share.deleteMany(SHARE_TABLE, this.query(SHARE_TABLE, where), options);
+    }));
+    this.counts.grantsRevoked += removed;
+    this.bulk += removed;
   }
 
   private query(object: string, where: Record<string, unknown>, fields?: string[]): DriverQuery {
