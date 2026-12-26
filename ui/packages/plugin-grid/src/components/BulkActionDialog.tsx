@@ -130,6 +130,12 @@ export interface BulkActionDialogProps {
    * shrinking the selection.
    */
   skippedCount?: number;
+  /**
+   * Selected records left out of a Delete because the caller may delete only
+   * the records they own (ADR-0148 D2). Said apart
+   * from {@link skippedCount}: the reason is the person, not the record.
+   */
+  notOwnedCount?: number;
 }
 
 type Step = 'params' | 'confirm' | 'running' | 'result';
@@ -156,6 +162,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   runAction,
   runAggregate,
   skippedCount = 0,
+  notOwnedCount = 0,
 }) => {
   const { t } = useObjectTranslation();
   // The viewer's display locale, the one every date, number and currency
@@ -394,6 +401,32 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
     return row ? affectedRecordName(objectDef, row, id) : id;
   };
 
+  // [#3067] The selection shrank because this action's `visible` excluded some
+  // records, or because the caller does not own them (ADR-0148 D2). Say it here
+  // rather than let the count silently disagree with what the user ticked, and
+  // under the list: above it, the list reads as the records left out.
+  const noticeClass = noEligibleRows ? undefined : 'text-muted-foreground text-xs';
+  const skipNotices = skippedCount > 0 || notOwnedCount > 0 ? (
+    <>
+      {skippedCount > 0 && (
+        <div className={noticeClass} data-testid="bulk-skipped-notice">
+          {t('grid.bulk.skippedIneligible', {
+            count: skippedCount,
+            defaultValue: `${skippedCount} selected record(s) are not eligible for this action and will be skipped.`,
+          })}
+        </div>
+      )}
+      {notOwnedCount > 0 && (
+        <div className={noticeClass} data-testid="bulk-not-owned-notice">
+          {t('grid.bulk.skippedNotOwned', {
+            count: notOwnedCount,
+            defaultValue: `${notOwnedCount} selected record(s) are not owned by you and will be skipped.`,
+          })}
+        </div>
+      )}
+    </>
+  ) : null;
+
   const title = def.label ?? def.name;
   const previewRows = rows.slice(0, 5);
   const restCount = Math.max(0, rows.length - previewRows.length);
@@ -446,12 +479,16 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
           if (popperOpenAtPointerDown.current) e.preventDefault();
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="text-start">
           <DialogTitle className="flex items-center gap-2">
             {step === 'running' && <Loader2 className="h-4 w-4 animate-spin" />}
             {title}
           </DialogTitle>
-          {step === 'confirm' && (
+          {step === 'confirm' && noEligibleRows && skipNotices && (
+            // No record is left to act on: why is the whole message.
+            <DialogDescription asChild><div>{skipNotices}</div></DialogDescription>
+          )}
+          {step === 'confirm' && !(noEligibleRows && skipNotices) && (
             <DialogDescription>
               {bulkConfirmText(def.confirmText, { count: rows.length, params, values, lookupLabels }, displayLocale, tenantCurrency) ?? t('grid.bulk.confirmDefault', { count: rows.length, defaultValue: `This will apply to ${rows.length} record(s).` })}
             </DialogDescription>
@@ -520,34 +557,28 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                 </div>
               </div>
             )}
-            <div className="text-muted-foreground">
-              {t('grid.bulk.affectedRecords', { count: rows.length, defaultValue: `Affected records (${rows.length}):` })}
-            </div>
-            {/* [#3067] The selection shrank because this action's `visible`
-                excluded some records. Say it here rather than let the count
-                silently disagree with what the user ticked. */}
-            {skippedCount > 0 && (
-              <div className="text-muted-foreground text-xs" data-testid="bulk-skipped-notice">
-                {t('grid.bulk.skippedIneligible', {
-                  count: skippedCount,
-                  defaultValue: `${skippedCount} selected record(s) are not eligible for this action and will be skipped.`,
-                })}
-              </div>
+            {!noEligibleRows && (
+              <>
+                <div className="text-muted-foreground">
+                  {t('grid.bulk.affectedRecords', { count: rows.length, defaultValue: `Affected records (${rows.length}):` })}
+                </div>
+                <ScrollArea className="flex max-h-32 flex-col rounded border bg-muted/30 p-2">
+                  <ul className="text-xs space-y-1">
+                    {previewRows.map((r, i) => (
+                      <li key={String(r.id ?? i)} className="break-words">
+                        • {affectedRecordName(objectDef, r, t('grid.bulk.rowFallback', { index: i + 1, defaultValue: `Row ${i + 1}` }))}
+                      </li>
+                    ))}
+                    {restCount > 0 && (
+                      <li className="text-muted-foreground">
+                        {t('grid.bulk.andMore', { count: restCount, defaultValue: `… and ${restCount} more` })}
+                      </li>
+                    )}
+                  </ul>
+                </ScrollArea>
+                {skipNotices}
+              </>
             )}
-            <ScrollArea className="flex max-h-32 flex-col rounded border bg-muted/30 p-2">
-              <ul className="text-xs space-y-1">
-                {previewRows.map((r, i) => (
-                  <li key={String(r.id ?? i)} className="break-words">
-                    • {affectedRecordName(objectDef, r, t('grid.bulk.rowFallback', { index: i + 1, defaultValue: `Row ${i + 1}` }))}
-                  </li>
-                ))}
-                {restCount > 0 && (
-                  <li className="text-muted-foreground">
-                    {t('grid.bulk.andMore', { count: restCount, defaultValue: `… and ${restCount} more` })}
-                  </li>
-                )}
-              </ul>
-            </ScrollArea>
             {Object.keys(values).length > 0 && (
               <div className="rounded border bg-muted/30 p-2 text-xs space-y-0.5">
                 {Object.entries(values).map(([k, v]) => {

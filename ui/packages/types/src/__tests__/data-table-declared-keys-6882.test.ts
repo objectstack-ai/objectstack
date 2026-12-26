@@ -188,6 +188,13 @@ type _IsRowEditableShape = Expect<Equal<Declared<DataTableSchema>['isRowEditable
 type _IsRowEditableLooseReturnIsRefused = Expect<Equal<Declared<DataTableSchema>['isRowEditable'], ((row: any) => boolean | undefined) | undefined>>;
 
 /**
+ * ADR-0148 D2 — `isRowDeletable`: the per-row Delete verdict `RelatedList`
+ * hands the table. Pinned as an exact shape, as `isRowEditable` above.
+ */
+type _IsRowDeletableIsDeclared = Expect<IsDeclaredOn<'isRowDeletable'>>;
+type _IsRowDeletableShape = Expect<Equal<Declared<DataTableSchema>['isRowDeletable'], ((row: any) => boolean) | undefined>>;
+
+/**
  * objectstack#35548 — the fifth schema-level runtime slot, `summaryRow`: the
  * per-column summary row `ObjectGrid` hands the table. Pinned as an exact
  * shape: `data-table.tsx` reads `lead` and `cells[accessorKey]`.
@@ -273,17 +280,17 @@ describe('objectui#6882 — DataTableSchema declares the two keys data-table rea
     expect(issues.map((issue) => issue.path.join('.'))).toEqual(['summaryRow']);
   });
 
-  it('the zod mirror refuses an authored `isRowEditable` by name: it is a runtime slot (objectstack#27365)', () => {
+  it.each(['isRowEditable', 'isRowDeletable'])('the zod mirror refuses an authored `%s` by name: it is a runtime slot (objectstack#27365, ADR-0148 D2)', (key) => {
     for (const authored of [false, 'row.owner == user.id', { action: 'toast' }]) {
       const result = DataTableMirror.safeParse({
         type: 'data-table',
         columns: [{ header: 'Name', accessorKey: 'name' }],
         data: [],
-        isRowEditable: authored,
+        [key]: authored,
       });
       expect(result.success).toBe(false);
       const issues = result.success ? [] : result.error.issues;
-      expect(issues.map((issue) => issue.path.join('.'))).toEqual(['isRowEditable']);
+      expect(issues.map((issue) => issue.path.join('.'))).toEqual([key]);
     }
   });
 });

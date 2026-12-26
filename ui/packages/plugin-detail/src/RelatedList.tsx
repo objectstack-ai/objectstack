@@ -93,6 +93,9 @@ import {
   toFilterNodeSafely,
   userActionPredicates,
   resolveAffordance,
+  deletesOwnRowsOnly,
+  ownRowDeleteField,
+  ownRowDeleteOf,
   isDeadlineSettled,
   isActionSwitchedOff,
   ActionRunner,
@@ -2102,6 +2105,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           projection.add(declaredName);
         }
       }
+      // ADR-0148 D2 — the owner, where the caller may delete only the rows they
+      // own: the row menu and the bulk Delete tell their rows by it.
+      const ownerField = ownRowDeleteField({ objectSchema, objectName: relatedObjectName, perms, userId: perms?.userId });
+      if (ownerField && !redactedFields.has(ownerField) && readable(ownerField)) projection.add(ownerField);
       // [objectstack#37891] The child object's `highlightFields` (ADR-0085).
       // On a phone the enlarged tab's grid draws each row as a card whose
       // amount and subtitle are those fields, in that order, whether or not a
@@ -2236,6 +2243,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       if (known && perms?.isLoaded && relatedObjectName && !perms.checkField(relatedObjectName, field, 'read')) continue;
       projection.add(field);
     }
+    // ADR-0148 D2 — the owner the row Delete is offered by, as the list's own projection asks it.
+    const ownerField = ownRowDeleteField({ objectSchema, objectName: relatedObjectName, perms, userId: perms?.userId });
+    if (ownerField && !redactedFields.has(ownerField)
+        && (!perms?.isLoaded || perms.checkField(relatedObjectName, ownerField, 'read'))) projection.add(ownerField);
     return Array.from(projection);
   }, [compact, objectSchema, objectName, api, perms, redactedFields, compactChipField, compactNameField]);
   /** The field that names a row of this list: the compact card's stand-in, else the child's own name field, unless redacted. */
@@ -4108,9 +4119,17 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // (unrestricted object, no provider) keeps the default-allow answer.
   const tabDeleteOps = api ? perms?.getObjectApiOperations?.(api) : undefined;
   const tabBulkDeleteServed = !Array.isArray(tabDeleteOps) || tabDeleteOps.includes('bulk');
+  //
+  // ADR-0148 D2 — a caller who may delete only the rows they own is offered it
+  // too: the grid leaves the other rows out before it hands them on.
+  const deletesOwnOnly = deletesOwnRowsOnly({ objectName: api, perms, userId: perms?.userId });
+  const ownDelete = React.useMemo(
+    () => ownRowDeleteOf('relatedRowDelete', { objectSchema, objectName: api, perms, userId: perms?.userId }),
+    [objectSchema, api, perms],
+  );
   const tabBulkDelete = !!onRowDelete
     && tabBulkDeleteServed
-    && resolveAffordance('relatedRowDelete', { objectSchema, objectName: api, perms }).allowed;
+    && (resolveAffordance('relatedRowDelete', { objectSchema, objectName: api, perms }).allowed || ownDelete !== null);
   const viewSchema = React.useMemo(() => {
     if (schema) return schema;
 
@@ -4234,6 +4253,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           rowActions: hasRowActions,
           onRowEdit,
           onRowDelete: onRowDelete ? handleDeleteRow : undefined,
+          // Only the caller's own rows, from the first frame: until the child's
+          // definition is here no row is known to be theirs.
+          ...(deletesOwnOnly ? { isRowDeletable: (row: any) => !!ownDelete?.owns(row) } : {}),
           rowEditPredicates,
           rowDeletePredicates,
           onRowClick: handleRowClick,
@@ -4251,7 +4273,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       default:
         return { type: 'div', children: 'No view configured' };
     }
-  }, [type, paginatedData, tableColumns, effectiveColumns, schema, effectivePageSize, hasRowActions, hasCustomRowActions, rowActions, onRowAction, onRowEdit, onRowDelete, handleDeleteRow, handleRowClick, isMobile, compact, enlargedFace, api, objectSchema, activeSort, handleTableSort, bodyTable, bodyTableOverflows, bodyTableColumnsOmitted, bodyTableColumnCap, bodySummaryRow, ownRelationshipId, tabColumnState, tabList, tabConditions.summaries, tabInlineEdit, face.gallery]);
+  }, [type, paginatedData, tableColumns, effectiveColumns, schema, effectivePageSize, hasRowActions, hasCustomRowActions, rowActions, onRowAction, onRowEdit, onRowDelete, handleDeleteRow, deletesOwnOnly, ownDelete, handleRowClick, isMobile, compact, enlargedFace, api, objectSchema, activeSort, handleTableSort, bodyTable, bodyTableOverflows, bodyTableColumnsOmitted, bodyTableColumnCap, bodySummaryRow, ownRelationshipId, tabColumnState, tabList, tabConditions.summaries, tabInlineEdit, face.gallery]);
 
   const enlargedGrid = enlargedFace && !schema && (type === 'grid' || type === 'table');
 
