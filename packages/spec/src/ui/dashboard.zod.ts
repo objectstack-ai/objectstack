@@ -392,12 +392,12 @@ const COMPARE_TO_OFFSET_RETIRED =
   + 'ADR-0049 enforce-or-remove) — the analytics executor never had an `offset` concept, so on the '
   + 'ADR-0021 dataset path this arm did not shift a window, it threw '
   + '(`compareTo requires a timeDimension "undefined"`) and took the whole widget down with it. '
-  + "Write the kind instead: `compareTo: { kind: 'previousPeriod' }` for the equal-length window "
-  + "immediately before, `compareTo: { kind: 'previousYear' }` for the same window a calendar year "
+  + "Write the kind instead: `compareTo: { kind: 'previousPeriod' }` for the window just "
+  + "before this one, `compareTo: { kind: 'previousYear' }` for the same window a calendar year "
   + "back — `{ offset: '1y' }` is exactly `previousYear`. For any other duration "
   + "(`'7d'`, `'1M'`, …) there is no faithful one-key rewrite: state the window you want on the "
-  + "widget's own `filter` and compare it with `previousPeriod`, which shifts by whatever length "
-  + 'that window resolves to. '
+  + "widget's own `filter` and compare it with `previousPeriod`, which steps whole calendar months "
+  + '(a month, a quarter, a year) back by that many months, and any other window back by its number of days. '
   + 'The `1y` case left `os migrate meta` with the protocol-16.x conversions: apply it by hand, or run the tool '
   + 'on a release that still carries the conversion — https://objectstack.ai/docs/protocol-upgrade; the other durations you re-state yourself.';
 
@@ -1262,8 +1262,13 @@ export const DashboardWidgetSchema = lazySchema(() => strictObject({
    * widgets show a secondary value + arrow, chart widgets render a
    * muted/dashed overlay series.
    *
-   * - `kind: 'previousPeriod'` — the equal-length window immediately before
-   *   the resolved one.
+   * - `kind: 'previousPeriod'` — the window just before the resolved one. A
+   *   window of whole calendar months (a month, a quarter, a year) steps back by
+   *   that many months, so March is compared with February; any other window (a
+   *   week, the last 30 days, a hand-picked range) steps back by its number of
+   *   days. Only the days are read: a rolling window that covers exactly whole
+   *   months is compared as whole months. The rule is `previousWindow`
+   *   (`shared/previous-window.ts`).
    * - `kind: 'previousYear'` — the same window shifted back one calendar year.
    * - `dimension` — OPTIONAL. Which time dimension's window to shift; omit it
    *   and the executor resolves it (see below).
@@ -1349,7 +1354,7 @@ export const DashboardWidgetSchema = lazySchema(() => strictObject({
      * (`DatasetCompareTo.kind`).
      */
     kind: z.enum(['previousPeriod', 'previousYear'])
-      .describe('Comparison window: previousPeriod (equal-length, immediately before) or previousYear (−1 calendar year)'),
+      .describe('Comparison window: previousPeriod (just before this one: whole calendar months step back by that many months, any other window by its number of days) or previousYear (−1 calendar year)'),
     /**
      * The time dimension (by name) whose window is shifted. Omit it when the
      * selection has exactly one dated time dimension — the executor resolves it
