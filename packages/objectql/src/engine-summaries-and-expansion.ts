@@ -49,6 +49,7 @@ import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary
 import { conversionsPassed, convertedFields, type ConvertingAmount } from './summary-computed-values.js';
 import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
+import { rowsSavedTogether, RowsToldApartError, type WriteBeside } from './insert-rows-together.js';
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, hookMatchesObject, hookNamesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
@@ -103,6 +104,15 @@ export interface SummaryBatchScope {
    * operation that could read the pre-batch value (`summary-batch-current-reads.ts`).
    */
   readsCurrent: boolean;
+  /** [#32500] While one insert stores rows its caller would send one by one: their object, whether anything can be pending for them, and whether a read has told the two apart. */
+  together?: { object: string; watched: boolean; told: boolean };
+  /**
+   * [#32500] Run `insert`, which stores rows of `object` together. One by one,
+   * what an earlier row left pending would be asked for before each read of a
+   * later one. So the same question is asked here as if it were pending: a read
+   * the total decides (a permission or a sharing rule that names it) refuses the insert with {@link RowsToldApartError}.
+   */
+  storingTogether: <T>(object: string, insert: () => Promise<T>) => Promise<T>;
   /** [#44239] Runs one operation's own work inside this scope ({@link SummariesAndExpansionFacet.runInSummaryBatch}). */
   around: (op: OperationContext, executor: () => Promise<any>) => Promise<any>;
   /** [#44239] Runs what is pending when a read's final filter, as the driver is handed it, could tell the difference: `around` saw it before the `beforeFind` hooks and the masters' read scopes. */
@@ -390,13 +400,28 @@ async function runRecorded(
 /** [#44239] In a `readsCurrent` scope, could `op` tell what is pending from what is stored ({@link needsPendingRollUps})? */
 function readsPending(host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'logger' | 'summaryBatchStore'>, scope: SummaryBatchScope, op: Pick<OperationContext, 'object' | 'operation' | 'ast'>): boolean | Promise<boolean> {
   if (!scope.readsCurrent) return false;
-  const reads: RollUpReads = {
+  return needsPendingRollUps(op, [...scope.entries.values()].map((entry) => entry.childObject), rollUpReadsOf(host, scope));
+}
+
+/** What {@link needsPendingRollUps} reads, from this engine and `scope`. */
+function rollUpReadsOf(host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'logger' | 'summaryBatchStore'>, scope: SummaryBatchScope): RollUpReads {
+  return {
     descriptorsOf: (object) => host.getSummaryDescriptors(object),
     fieldsOf: (object) => host._registry.getObject(object)?.fields as ReturnType<RollUpReads['fieldsOf']>,
     hooksOn: (event) => host.facade['hooks'].get(event) ?? [],
     accessReadsOf: (entry) => accessReadsOf(host, scope, entry),
   };
-  return needsPendingRollUps(op, [...scope.entries.values()].map((entry) => entry.childObject), reads);
+}
+
+/** [#32500] The objects whose rows a read has told apart, by the roll-up index it happened under: forgotten when the metadata changes. */
+const toldApart = new WeakMap<object, Set<string>>();
+
+/** [#32500] Refuse the insert that stores rows together when `op`, work it causes, could tell ({@link SummaryBatchScope.storingTogether}). Only a read the total decides: the platform's permission gate reads the whole parent for each row, and judges by filters; what an app's hook may look at is judged before (`insert-rows-together.ts`). */
+async function refuseToldApart(host: Parameters<typeof rollUpReadsOf>[0], scope: SummaryBatchScope, op: Pick<OperationContext, 'object' | 'operation' | 'ast'>): Promise<void> {
+  const { together } = scope;
+  if (!together?.watched || (op.operation === 'insert' && op.object === together.object)) return;
+  together.told ||= await needsPendingRollUps(op, [together.object], rollUpReadsOf(host, scope), true);
+  if (together.told) throw new RowsToldApartError(together.object);
 }
 
 /** The table the sharing rules are stored in: a write of it may change what the rules' hook decides by. */
@@ -704,6 +729,24 @@ export class SummariesAndExpansionFacet {
     if (descriptors.length === 0) return [];
     const { read } = ruleReadsOf(this);
     return descriptors.filter((d) => read.has(ruleReadKey(d.parentObject, d.summaryField)));
+  }
+
+  /** The body of `ObjectQL#rowsSavedTogether`: `insert-rows-together.ts`, over this engine's hooks, objects and roll-ups. */
+  static rowsSavedTogether(this: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'summaryIndex' | 'txStore'>, name: string, beside: readonly WriteBeside[] = []): readonly string[] | undefined {
+    // An unknown object is refused by its write, not here. Inside an open unit
+    // the caller could not take a refused save back before it runs again.
+    if (this.txStore.getStore() || !this._registry.getObject(name)) return undefined;
+    const object = this.facade['resolveObjectName'](name);
+    this.getSummaryDescriptors(object); // builds the index `toldApart` is kept by
+    if (this.summaryIndex && toldApart.get(this.summaryIndex)?.has(object)) return undefined;
+    const { hooks } = hooksAndFunctionsHost.of(this.facade);
+    return rowsSavedTogether(object, beside.map((write) => ({ ...write, object: this.facade['resolveObjectName'](write.object) })), {
+      descriptorsOf: (child) => this.getSummaryDescriptors(child),
+      fieldsOf: (name) => this._registry.getObject(name)?.fields as never,
+      hooksOn: (event) => hooks.get(event) ?? [],
+      readByRules: () => ruleReadsOf(this).read,
+      hasOwnMiddleware: (name) => this.facade.hasObjectMiddleware(name),
+    });
   }
 
   /** The body of `ObjectQL#getOwnedSummaryDescriptors`; the method's docblock there is its contract. */
@@ -1088,8 +1131,21 @@ export class SummariesAndExpansionFacet {
       closed: false, transaction: writeTransactionOf(this, undefined), entries: new Map(),
       readsCurrent: options?.readsCurrent === true, failures: [],
       converted: new Map(), conversionsEnded: 0, accessReads: new Map(),
+      storingTogether: async (object, insert) => {
+        const together = scope.together = { object, watched: scope.readsCurrent && this.getSummaryDescriptors(object).length > 0, told: false };
+        try {
+          const stored = await insert();
+          // A hook of the platform may have swallowed the refusal.
+          if (together.told) throw new RowsToldApartError(object);
+          return stored;
+        } finally {
+          scope.together = undefined;
+          if (together.told && this.summaryIndex) toldApart.set(this.summaryIndex, (toldApart.get(this.summaryIndex) ?? new Set()).add(object));
+        }
+      },
       settle: () => settleEarly(this, scope, () => scope.readsCurrent),
       beforeRawCommand: async () => {
+        if (scope.together?.watched) { scope.together.told = true; throw new RowsToldApartError(scope.together.object); }
         await settleEarly(this, scope, () => scope.readsCurrent || pendingConverts(this, scope));
         endConversions(scope);
         scope.accessReads.clear();
@@ -1101,7 +1157,10 @@ export class SummariesAndExpansionFacet {
         if (passed.size > 0) scope.converted.set(convertedRowKey(object, id, execCtx), passed);
       },
       around: (op, executor) => SummariesAndExpansionFacet.runInSummaryBatch.call(this, scope, op, executor),
-      beforeDriverRead: (op) => settleEarly(this, scope, () => readsPending(this, scope, op)),
+      beforeDriverRead: async (op) => {
+        await refuseToldApart(this, scope, op);
+        await settleEarly(this, scope, () => readsPending(this, scope, op));
+      },
     };
     // The recorded recomputes, run once the callback has settled — outside
     // the scope, so each parent write recomputes ITS parents at once, in
@@ -1159,6 +1218,7 @@ export class SummariesAndExpansionFacet {
   static async runInSummaryBatch(this: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getOwnedSummaryDescriptors' | 'getSummaryDescriptors' | 'isClosedUnitHandle' | 'logger' | 'summaryBatchStore' | 'summaryIndex' | 'summaryRetryOptions' | 'txStore' | 'update'>, scope: SummaryBatchScope, op: OperationContext, executor: () => Promise<any>): Promise<any> {
     const deletes = op.operation === 'delete' || op.operation === 'purge';
     const deletesParent = deletes && this.getOwnedSummaryDescriptors(op.object).length > 0;
+    await refuseToldApart(this, scope, op);
     await settleEarly(this, scope, () => deletesParent || readsPending(this, scope, op));
     if (deletesParent) return await outsideScope(this, scope, executor);
     const writes = deletes || op.operation === 'insert' || op.operation === 'update';
