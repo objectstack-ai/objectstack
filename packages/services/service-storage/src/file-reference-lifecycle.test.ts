@@ -1838,6 +1838,57 @@ describe('an anonymous write carries no file (#25694, ruling C at every anonymou
       expect((await overriddenRefusalFor(resolverThrows, 'zh-CN')).message).toBe(sentence('zh-CN'));
     });
 
+    describe('a failing i18n service is logged, and the refusal is still answered (#39768)', () => {
+      /** Refuses `writes` guest writes behind one installation, and answers every message with the logger's calls. */
+      async function refusalsBehind(getI18n: () => any, locale: string, writes = 1) {
+        const logger = silentLogger();
+        const engine = fakeEngine({ registry: LABELLED, files: [file()] });
+        installFileReferenceHooks(engine, () => fakeStorage(), logger, vi.fn(async () => true), getI18n);
+        const messages: string[] = [];
+        for (let i = 0; i < writes; i += 1) {
+          const err = await refusedBy(write(engine, 'insert', { image: 'file_a' }, `p${i}`, {
+            session: guestSession, context: { ...GUEST, locale },
+          }));
+          const answered = resolveThrownHttpError(err);
+          expect({ status: answered.status, code: answered.code }).toEqual({ status: 400, code: 'VALIDATION_FAILED' });
+          expect(err?.fields).toEqual([expect.objectContaining({ field: 'image', code: 'invalid_value', label: 'Photo' })]);
+          messages.push(err.fields[0].message as string);
+        }
+        return { messages, warn: logger.warn };
+      }
+      const localesDown = () => ({
+        ...i18nOver({ en: {}, 'zh-CN': {} }),
+        getLocales: vi.fn((): string[] => { throw new Error('locale store down'); }),
+      });
+
+      it('a getLocales() that throws: the sentence is served in the requested tag, and t is asked with it', async () => {
+        const t = vi.fn((key: string) => key);
+        const i18n = { ...localesDown(), t };
+        // `zh-cn` is not negotiated to `zh-CN` here: the service could not say it holds one.
+        const { messages } = await refusalsBehind(() => i18n, 'zh-cn');
+        expect(messages).toEqual([sentence('zh-CN')]);
+        expect(messages[0]).not.toBe(sentence());
+        expect(t).toHaveBeenCalledWith('validation.field.anonymous_write_file_refused', 'zh-cn');
+      });
+
+      it.each([
+        ['a getLocales() that throws', () => localesDown(), 'locale store down'],
+        ['a resolver that throws', () => { throw new Error('no i18n here'); }, 'no i18n here'],
+      ])('%s is warned about once however often the write is refused, with nothing of the request', async (_kind, getI18n, reason) => {
+        const { messages, warn } = await refusalsBehind(getI18n, 'zh-cn', 3);
+        expect(messages).toEqual([sentence('zh-CN'), sentence('zh-CN'), sentence('zh-CN')]);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][0]).toContain(reason);
+        // Neither the visitor's language tag nor the value of the refused field.
+        expect(JSON.stringify(warn.mock.calls)).not.toMatch(/zh-cn|file_a/i);
+      });
+
+      it('CONTROL: a service that answers is not warned about', async () => {
+        const { warn } = await refusalsBehind(() => i18nOver({ en: {}, 'zh-CN': {} }), 'zh-CN');
+        expect(warn).not.toHaveBeenCalled();
+      });
+    });
+
     it('a zh-CN caller reads the zh-CN sentence', async () => {
       const message = await refusalFor({ ...GUEST, locale: 'zh-CN' });
       expect(message).toBe(sentence('zh-CN'));

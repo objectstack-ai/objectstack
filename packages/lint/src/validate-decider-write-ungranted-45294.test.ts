@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { explainRule } from './rule-explanations.js';
-import { FLOW_DECIDER_WRITE_UNGRANTED, validateDeciderWriteUngranted } from './validate-decider-write-ungranted.js';
+import { addedDeciderWriteFindings, FLOW_DECIDER_WRITE_UNGRANTED, validateDeciderWriteUngranted } from './validate-decider-write-ungranted.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -95,11 +95,66 @@ describe('an app of several packages is judged once, as a whole', () => {
   });
 });
 
+describe('what a change of the rights adds', () => {
+  /** Whoever creates a request starts the flow, and it writes before the first approval. */
+  const started: AnyRec = {
+    name: 'purchase_approval', label: 'Purchase approval', type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start', config: { objectName: 'purchase_request', triggerType: 'record-after-create' } },
+      { id: 'mark', type: 'update_record', label: 'Mark', config: { objectName: 'purchase_request', fields: { status: 'pending' } } },
+      { id: 'ask', type: 'approval', label: 'Ask', config: { approvers: [{ type: 'position', value: 'chief' }] } },
+    ],
+    edges: [{ id: 'e1', source: 'start', target: 'mark' }, { id: 'e2', source: 'mark', target: 'ask' }],
+  };
+  const CREATE = { allowRead: true, allowCreate: true };
+  const rights = (member: AnyRec, buying: AnyRec, over: AnyRec = {}): AnyRec => ({
+    objects: [REQUEST], flows: [started], permissions: [set('member_set', member), set('buying_set', buying), set('spare_set', EDIT)],
+    positions: [position('everyone', ['member_set']), position('buyers', ['buying_set']), position('chief', ['spare_set'])], ...over,
+  });
+  const added = (before: AnyRec, after: AnyRec) => addedDeciderWriteFindings(before, after).map((f) => f.userTextParams.person);
+
+  it('is nothing at a step everybody was refused at, when a position is named for it afterwards', () => {
+    const before = rights(CREATE, CREATE);
+    const after = rights(READ, CREATE);
+    // The premise: the rule names another person, so the two sentences differ.
+    expect(run(before).map((f) => f.userTextParams.person)).toEqual(['everyone']);
+    expect(run(after).map((f) => f.userTextParams.person)).toEqual(['buyers']);
+    expect(added(before, after)).toEqual([]);
+  });
+
+  it('is the step that is refused for one more position, also while everybody stays named', () => {
+    // The buyers could edit, and may not any more.
+    expect(added(rights(READ, { ...CREATE, allowEdit: true }), rights(READ, CREATE))).toEqual(['buyers']);
+    expect(added(rights(CREATE, EDIT), rights(CREATE, READ))).toEqual(['everyone']);
+    // The buyers may start the flow, and could not before.
+    expect(added(rights(READ, READ), rights(READ, CREATE))).toEqual(['buyers']);
+    // Everybody may start it now, not the buyers alone.
+    expect(added(rights(READ, CREATE), rights(CREATE, CREATE))).toEqual(['everyone']);
+  });
+
+  it('is nothing at a step refused as before, when only a field was closed there', () => {
+    const closed = rights(READ, { ...CREATE, allowEdit: true });
+    (closed.permissions as AnyRec[])[1]!.fields = { 'purchase_request.status': { readable: true, editable: false } };
+    expect(run(closed)).toHaveLength(1);
+    expect(added(closed, rights(READ, CREATE))).toEqual([]);
+    expect(added(rights(READ, { ...CREATE, allowEdit: true }), closed)).toEqual(['buyers']);
+  });
+
+  it('is nothing for a set that a position no longer gives', () => {
+    const giving = (sets: string[]): AnyRec => rights(READ, CREATE, {
+      positions: [position('everyone', ['member_set']), position('buyers', sets), position('chief', ['spare_set'])],
+    });
+    expect(run(giving(['buying_set', 'spare_set']))).toEqual([]);
+    expect(run(giving(['spare_set'])).map((f) => f.userTextParams.actor)).toEqual(['submitter-set']);
+    expect(added(giving(['buying_set', 'spare_set']), giving(['spare_set']))).toEqual([]);
+  });
+});
+
 describe('what the explanation says', () => {
   const said = explainRule(FLOW_DECIDER_WRITE_UNGRANTED)!.paragraphs.join(' ');
-  it('states that Setup\'s changes are read, and that making one warns of nothing yet', () => {
+  it('states that Setup\'s changes are read, and that making one warns too', () => {
     expect(said).toContain('read with the changes made to it in Setup');
-    expect(said).toContain('Making the change in Setup judges no flow yet');
+    expect(said).toContain('Making the change in Setup warns too, about the flows of every package that the change breaks');
     expect(said).not.toContain('is not read');
   });
 });

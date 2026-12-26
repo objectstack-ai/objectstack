@@ -54,6 +54,7 @@ import { Button, Card } from '@object-ui/components';
 import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { toast } from 'sonner';
+import { watchingAdvisories } from '../../../providers/saveAdvisoryToast.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { PermissionPreview } from '../../metadata-admin/previews/PermissionPreview.js';
 import {
@@ -87,7 +88,7 @@ import {
   type ServedPermissionSet,
 } from './positionsModel.js';
 import {
-  ADJUST_IO,
+  useAdjustIo,
   SourceBadge,
   positionLabelOf,
   setLabelOf,
@@ -196,6 +197,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
   const { c, locale } = usePositionsCopy();
   const impactLabels = usePositionImpactLabels(data);
   const client = useMetadataClient();
+  const adjustIo = useAdjustIo();
   const sourceOf = usePositionSourceOf();
   const [removing, setRemoving] = React.useState<string | null>(null);
   const [revoking, setRevoking] = React.useState<SuggestedBinding | null>(null);
@@ -387,11 +389,14 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
         impactLabels={impactLabels}
         onClose={() => setPendingChange(null)}
         onConfirm={async () => {
-          const outcome = await adjustPosition(client, ADJUST_IO, {
-            position: position.name,
-            appPackageId: adjust.appPackageId as string,
-            change,
-          });
+          const { result: outcome, announced } = await watchingAdvisories(
+            { type: 'position_extension', name: position.name },
+            () => adjustPosition(client, adjustIo, {
+              position: position.name,
+              appPackageId: adjust.appPackageId as string,
+              change,
+            }),
+          );
           if (outcome.kind === 'pending-draft') return c('write.pendingDraft');
           if (outcome.kind === 'draft-unreadable') return draftUnreadableSentence(outcome.error, c);
           if (outcome.kind === 'refused') {
@@ -401,7 +406,8 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
             }
             return c('write.failed', { reason: refusalSentence(outcome.error) });
           }
-          toast.success(c('save.done', { position: label }));
+          // A toast of findings says the save landed, so it stands alone.
+          if (!announced) toast.success(c('save.done', { position: label }));
           await data.refresh();
           return null;
         }}

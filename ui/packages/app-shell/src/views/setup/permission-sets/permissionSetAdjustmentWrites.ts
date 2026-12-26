@@ -13,13 +13,15 @@
  * A dry run answers without writing, so the save dialog can say what the
  * server found. `400 VALIDATION_FAILED` on `confirmWidening` is the confirm
  * step (widened cells and holders in `error.details`); any other refusal keeps
- * the server's sentence and, when it names one, the cell's `path`. The door
+ * the server's sentence and, when it names one, the cell's `path`. A save that
+ * breaks an approval flow's step answers it as `advisories`. The door
  * has no SDK method, so it is called as the clone door is
  * (`metadata-admin/permission-set-clone.ts`).
  */
 
 import { actionErrorDetail } from '@object-ui/core';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import { readSaveAdvisories, type RuntimeAuthoringIssue } from '@object-ui/data-objectstack';
 import { apiBase } from '../../../utils/apiBase.js';
 import type { AdjustmentCell, AdjustmentCellKind } from './permissionSetAdjustment.js';
 import { adjustableContentOf } from './permissionSetAdjustment.js';
@@ -52,6 +54,8 @@ export type AdjustmentOutcome =
       holders: AdjustmentHolders | null;
       /** A dry run's answer: nothing was written. */
       dryRun: boolean;
+      /** What the saved change breaks, present only when something. */
+      advisories?: RuntimeAuthoringIssue[];
     }
   | { kind: 'confirm'; message: string; widened: AdjustmentChange[]; holders: AdjustmentHolders | null }
   | { kind: 'refused'; message: string; status: number; code?: string; reason?: string; path?: string };
@@ -139,6 +143,7 @@ export async function submitAdjustment(
   const error = isRecord(json) && isRecord(json.error) ? json.error : null;
   if (res.ok && !(isRecord(json) && json.success === false)) {
     const data = isRecord(json) && isRecord(json.data) ? json.data : {};
+    const advisories = readSaveAdvisories(data);
     const outcome = data.outcome === 'deleted' || data.outcome === 'unchanged' ? data.outcome : 'saved';
     return {
       kind: 'saved',
@@ -147,6 +152,7 @@ export async function submitAdjustment(
       widened: changesOf(data.widened),
       holders: holdersOf(data.holders),
       dryRun: data.dryRun === true,
+      ...(advisories.length > 0 ? { advisories } : {}),
     };
   }
   const message = actionErrorDetail(json, fallback(res.status));

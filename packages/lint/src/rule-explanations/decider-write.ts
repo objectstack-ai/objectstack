@@ -40,8 +40,8 @@ export const FLOW_DECIDER_WRITE_UNGRANTED_EXPLANATION: RuleExplanation = {
       'flow again, or run `os validate`.',
     'In Studio a permission set or position of an installed app is read with the changes made to it in Setup, as a ' +
       'run reads it: a right added there clears the warning and a right taken away there draws it. Making the change ' +
-      'in Setup judges no flow yet, so save the flow again after one. `os validate` reads the app as it ships, ' +
-      'without those changes. An app of several packages is judged once, as a whole, with the first set marked ' +
-      '`isDefault` as everybody\'s.',
+      'in Setup warns too, about the flows of every package that the change breaks. `os validate` reads the app as ' +
+      'it ships, without those changes. An app of several packages is judged once, as a whole, with the first set ' +
+      'marked `isDefault` as everybody\'s.',
   ],
 };
