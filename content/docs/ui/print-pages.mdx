@@ -140,6 +140,13 @@ Blocks print whole:
   when the child object has more lines than that, the block draws the cap's lines and a
   note naming the cap and, when the server reports one, the total, so a printed copy never
   drops lines silently.
+- A `record:line_items` with `hideEmpty: true` prints nothing when it has no line, and its
+  title goes with it; without the key, the title, the column headings and "No items" print.
+  When the lines could not be read, the block still prints and says so. The key needs
+  `readonly: true` beside it.
+- An image field prints as a thumbnail, and at most three of several pictures. On a
+  `record:details` section, `imageSize: 'large'` prints every picture of its `image` and
+  `signature` fields, whole, two in a row.
 - A collapsible `record:details` section draws open, and a section prints every declared
   field, empty ones included, with no "Show N empty fields" row. A section's `hideEmpty`
   still hides what it hides.

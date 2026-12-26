@@ -42,6 +42,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { Knex } from 'knex';
+import { leaveEventLoopTurns, statementsGone, type EventLoopTurn } from './sqlite-event-loop-turn.js';
 
 /** How long an open savepoint may send nothing before the statements that wait for it go on. */
 export const SAVEPOINT_QUIET_MS = 1_000;
@@ -82,6 +83,7 @@ interface Savepoint {
 
 /** What the handles of one transaction share. */
 interface Whole {
+  readonly turn: EventLoopTurn;
   /**
    * The innermost open savepoint; the ones around it are its `outer`s. There is
    * one such line at a time, as knex runs the savepoints of a handle in turn.
@@ -113,7 +115,7 @@ type Nest = (body: (nested: Knex.Transaction) => Promise<unknown>, config?: unkn
 
 /** Make the statements of `trx`, a transaction just opened, wait for its savepoints, and theirs for the ones inside them. */
 export function keepSavepointsApart(trx: Knex.Transaction): void {
-  const whole: Whole = { innermost: undefined, lost: false };
+  const whole: Whole = { innermost: undefined, lost: false, turn: {} };
   wholes.set(trx, whole);
   guard(trx, whole, undefined);
 }
@@ -146,6 +148,8 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
       throw error;
     });
   };
+  // Below the counting, so a statement that waits for its turn is under way and its savepoint is not quiet.
+  leaveEventLoopTurns(trx, whole.turn);
   for (const method of ['query', 'stream'] as const) {
     const send = client[method];
     const held: Send = async (connection, query, ...rest) => {
@@ -175,7 +179,8 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
     if (typeof body !== 'function') return nest(body, config);
     const inside = insideOf(own);
     const inTheWay = () => [...outwards(whole.innermost)].find((at) => !inside.has(at));
-    for (let at = inTheWay(); at; at = inTheWay()) await at.ended.given;
+    const first = () => inTheWay()?.ended.given ?? statementsGone(trx);
+    for (let wait = first(); wait; wait = first()) await wait;
     // Asked for on a handle from inside a savepoint of that handle: knex runs it after that one.
     if (whole.innermost !== own) return nest(body, config);
     const mine: Savepoint = {
@@ -194,6 +199,7 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
           if (mine.refused) throw undone(mine.refused.error);
           return value;
         } finally {
+          if (statementsGone(nested)) await statementsGone(nested);
           begun(line);
         }
       }, config);

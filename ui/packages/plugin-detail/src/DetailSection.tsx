@@ -67,6 +67,7 @@ import { fieldRowPartId, InlineFieldInput } from './InlineFieldInput';
 import { FieldInPlaceEditor, isToggleFieldType, type FieldInPlaceWriter } from './FieldInPlaceEditor';
 import { FieldHistoryButton, fieldHistoryOffered } from './FieldHistory';
 import { headerColorClass } from './headerColor';
+import { holdsLargeImages, LargeImages } from './LargeImages';
 import { DetailsColumnCapContext, framelessSectionColumns, useDefaultRecordPage } from './defaultRecordPage';
 import { hasCellValue } from './emptiness';
 import { ProvisionalRecordContext, provisionalPending } from './provisionalRecord';
@@ -645,9 +646,17 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     : 0;
   const layoutFieldCount = heldFieldCount > 1 ? heldFieldCount : visibleFields.length;
 
+  // Pictures the section draws large take the whole row (objectstack#45681).
+  const drawsLargeImages = (field: DetailViewField): boolean =>
+    section.imageSize === 'large'
+    && !isEditing
+    && holdsLargeImages(field.type ?? objectSchema?.fields?.[field.name]?.type, data?.[field.name] ?? field.value);
+
   // Apply auto-layout: infer columns and auto-span wide fields
   const { fields: layoutFields, columns: rawColumns } = applyDetailAutoLayout(
-    visibleFields,
+    section.imageSize === 'large'
+      ? visibleFields.map((field) => (drawsLargeImages(field) ? { ...field, span: 4 } : field))
+      : visibleFields,
     section.columns ?? (heldFieldCount > 1 ? inferDetailColumns(heldFieldCount) : undefined),
     undefined,
     objectSchema?.fields,
@@ -912,6 +921,10 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
           />
         );
       }
+      // `imageSize: 'large'` (objectstack#45681): every picture, whole.
+      if (drawsLargeImages(field)) {
+        return <LargeImages field={enrichedField as unknown as FieldMetadata} value={value} />;
+      }
       if (resolvedType) {
         const CellRenderer = getCellRenderer(resolvedType);
         // A boolean the viewer cannot edit reads as a WORD, not as the grid's
@@ -1064,7 +1077,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // hairline-separated rows inside the section card. The native-feeling
     // settings/detail form for the mobile target. The edit state takes the
     // stacked layout below for every row, so inputs have room.
-    if (isMobile && !frameless && !isEditing) {
+    if (isMobile && !frameless && !isEditing && !drawsLargeImages(field)) {
       return (
         <div
           key={field.name}
@@ -1104,7 +1117,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // the read-only ones too: an input takes the column's whole width, with
     // the record form's gap between a label and its input.
     const labelOnTop =
-      frameless && (isEditing || isWideDetailField(enrichedField as DetailViewField, objectSchema?.fields));
+      frameless && (isEditing || drawsLargeImages(field) || isWideDetailField(enrichedField as DetailViewField, objectSchema?.fields));
     const drawsInput = isEditing && fieldEditable;
     const labelId = fieldRowPartId(rowIds, field.name, 'label');
     const refusalId = fieldRowPartId(rowIds, field.name, 'refusal');

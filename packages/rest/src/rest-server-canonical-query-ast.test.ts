@@ -104,6 +104,8 @@ const REGISTRAR_SOURCES = new Map<string, string>(REST_SERVER_REGISTRAR_FILES.ma
 const DATA_ACTION_ROUTES = REGISTRAR_SOURCES.get('data-action-routes.ts')!;
 // [#20919] The runner moved to `@objectstack/core`, beside `bulkWrite`.
 const IMPORT_RUNNER = readFileSync(resolve(HERE, '../../core/src/utils/import-runner.ts'), 'utf8');
+// [#44963] The import of documents with their lines, which reads through the runner's envelope.
+const IMPORT_DOCUMENTS = readFileSync(resolve(HERE, '../../core/src/utils/import-documents.ts'), 'utf8');
 
 interface CensusEntry {
     /** File name, relative to this test — the census reads package sources only. */
@@ -285,6 +287,7 @@ const CENSUS: CensusEntry[] = [
         file, source: REGISTRAR_SOURCES.get(file)!, minQuerySlots: REGISTRAR_QUERY_SLOT_FLOORS[file], noDoor: false,
     })),
     { file: 'import-runner.ts', source: IMPORT_RUNNER, minQuerySlots: 3, noDoor: true },
+    { file: 'import-documents.ts', source: IMPORT_DOCUMENTS, minQuerySlots: 2, noDoor: true },
 ];
 
 // ---------------------------------------------------------------------------

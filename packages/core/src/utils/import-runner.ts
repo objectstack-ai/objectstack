@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { randomUUID } from 'node:crypto';
-import { coerceRow, defineOwnColumn, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
+import { coerceRow, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
 import { createUnitResolver } from './import-unit-names.js';
 import { renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
@@ -15,7 +15,7 @@ import { isMatchKeySets } from '@objectstack/spec/api';
 import { bulkWrite, withTransientRetry, defaultIsTransientError, type BulkWriteRowResult } from './bulk-write.js';
 import {
   findExisting as findExistingRecord, inexactKeyRefusal, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
-  multiValueMatchKeyRefusal, rowsSharingKey as rowsSharingKeyOf, type MatchVerdict,
+  multiValueMatchKeyRefusal, rowsSharingKey as rowsSharingKeyOf, withoutHeldKey, type MatchVerdict,
 } from './match-key.js';
 
 // The match-key refusal moved to `match-key.ts` with the rest of the shared
@@ -1062,7 +1062,8 @@ function isScopeFilterRefusal(e: unknown, scope: Readonly<Record<string, unknown
 /**
  * The server-scoped envelope for an import's own `findData` calls. [#16638] Its parameter
  * is TYPED: as `any`, `$filter` / `$top` wire spellings cost no diagnostic at the call site.
- * ⛔ Those aliases stay accepted at the HTTP door, for callers.
+ * ⛔ The type still admits those aliases, for the callers of the HTTP door. What keeps them
+ * out of the imports' own reads is the census in `rest-server-canonical-query-ast.test.ts`.
  */
 export const importReadRequest = (
   request: FindDataRequest,
@@ -1241,14 +1242,11 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   const keySets: string[][] = matchKeySetsOf(matchFields);
   const blankKeyFields: readonly string[] = blankKeyIsRowError ? [] : opts.blankKeyFields ?? [];
   const createOnly = new Set(createOnlyFields ?? []);
-  // The patch an update writes: the row minus its create-only columns. The
-  // key set the row was matched by stays, as the value it was found by.
-  const updatePatch = (data: Record<string, any>, keySet: readonly string[]): Record<string, any> => {
-    if (createOnly.size === 0) return data;
-    const patch: Record<string, any> = {};
-    for (const [k, v] of Object.entries(data)) {
-      if (!createOnly.has(k) || keySet.includes(k)) defineOwnColumn(patch, k, v);
-    }
+  // The patch an update writes: the row minus its create-only columns, and minus
+  // the key it was found by where the record holds that value ({@link withoutHeldKey}).
+  const updatePatch = (data: Record<string, any>, keySet: readonly string[], target: Record<string, any>): Record<string, any> => {
+    const patch = withoutHeldKey(data, keySet, target, (f) => metaMap.get(f)?.type);
+    for (const k of createOnly) if (!keySet.includes(k)) delete patch[k];
     return patch;
   };
   const collectUndo = !!captureUndo && !dryRun;
@@ -2012,13 +2010,13 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
               // update is asked alone, as it is written alone.
               if (willUpdate) {
                 const target = existing as Record<string, any>;
-                reportPreview(i, rowNo, await previewVerdict({ ...updatePatch(data, matchedKeySet), id: target.id }, 'update', rowCtx), target);
+                reportPreview(i, rowNo, await previewVerdict({ ...updatePatch(data, matchedKeySet, target), id: target.id }, 'update', rowCtx), target);
               } else {
                 pendingPreviews.push({ index: i, rowNo, data, kept: keptOptionValues });
               }
             } else if (willUpdate) {
               const target = existing as Record<string, any>;
-              const patch = updatePatch(data, matchedKeySet);
+              const patch = updatePatch(data, matchedKeySet, target);
               let res2: unknown;
               let updateSummaryStale = false;
               let updateDrops: readonly DroppedFieldsEvent[] | undefined;

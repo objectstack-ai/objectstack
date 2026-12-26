@@ -105,10 +105,9 @@ function RegionNode({
           {labelTranslations?.stepLabel(node) ?? (node.label || node.id)}
         </div>
         {/* The kind by its display name in the designer locale, as on a top-level
-            card (objectui#12488); the raw type id stays on the tooltip. */}
+            card (objectui#12488). */}
         <div
           data-testid="flow-region-node-kind"
-          title={node.type}
           className={cn('text-[10px] font-semibold uppercase tracking-[0.08em]', tone.label)}
         >
           {defaultNodeLabel(node.type, locale)}

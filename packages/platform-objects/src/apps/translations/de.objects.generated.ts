@@ -4077,7 +4077,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       document_counts: {
         label: "Dokumente und Positionen",
-        help: "Wird gesetzt, wenn ein Import von Dokumenten mit ihren Positionen beendet ist: wie viele Dokumente und wie viele Positionen. Die Zähler darüber sind Zeilen der Datei"
+        help: "Wird gesetzt, wenn ein Import von Dokumenten mit ihren Positionen beendet ist: wie viele Dokumente und wie viele Positionen. Bei einem abgebrochenen Import kann das Feld leer bleiben. Die Zähler darüber sind Zeilen der Datei"
       },
       write_mode: {
         label: "Schreibmodus",
@@ -5353,6 +5353,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Quelle",
         help: "Die Quelle, wie Aufrufer sie nennen: NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name."
+      },
+      source_label: {
+        label: "Quellenname",
+        help: "Die eigene Bezeichnung der Quelle, wie ihr Autor sie geschrieben hat. Wird neu geschrieben, sobald die Quelle mit einer anderen registriert wird."
       },
       package_id: {
         label: "Paket",

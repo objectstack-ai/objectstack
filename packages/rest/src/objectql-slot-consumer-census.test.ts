@@ -168,6 +168,8 @@ const SLOT_FILES = [
     'change-owner-routes.ts',
     // [#44963] The transaction of each document an import writes with its lines (the TWELFTH site).
     'import-documents.ts',
+    // [#44963] No site of its own: its host carries the getter `import-documents.ts` reads, so a read written here is seen.
+    'data-action-routes.ts',
 ] as const;
 const SOURCES = new Map<string, string>(SLOT_FILES.map((file) => [
     file, file === 'rest-server.ts' ? SOURCE : readFileSync(resolve(HERE, file), 'utf8'),
@@ -325,9 +327,10 @@ describe('[#18546] §1 the `objectQLProvider` consumer census is mechanical', ()
         // [#23050 slice 2] The one way the slot leaves `RestServer` for another
         // file: a moved registrar's host literal hands it on as a GETTER onto
         // the class's own field. One getter per censused module beyond
-        // `rest-server.ts`, so a slot handed to a module that never joined
+        // `rest-server.ts` (`import-documents.ts` reads the one of
+        // `data-action-routes.ts`), so a slot handed to a module that never joined
         // `SLOT_FILES` reds here instead of hiding its consumer from §1.
-        expect(SOURCE.match(/\bget objectQLProvider\(\)/g) ?? []).toHaveLength(SLOT_FILES.length - 1);
+        expect(SOURCE.match(/\bget objectQLProvider\(\)/g) ?? []).toHaveLength(SLOT_FILES.length - 2);
         // And the shipped closure reaches `RestServer` through exactly one
         // construction site, so `rest-api-plugin.ts` cannot be wiring a second
         // consumer this file never looked at.
