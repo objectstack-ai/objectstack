@@ -20,6 +20,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  FileTypeIcon,
   Input,
   Label,
 } from '@object-ui/components';
@@ -35,11 +36,6 @@ import {
   RefreshCw,
   MoreVertical,
   Pencil,
-  File as FileIcon,
-  FileText,
-  FileImage,
-  FileSpreadsheet,
-  FileArchive,
   CheckCircle2,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -189,16 +185,6 @@ function formatSize(bytes?: number | null): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/** A file row's type mark, by its MIME type. */
-function fileTypeIcon(mime?: string | null): React.ElementType {
-  const type = (mime ?? '').toLowerCase();
-  if (type.startsWith('image/')) return FileImage;
-  if (type.includes('spreadsheet') || type.includes('excel') || type === 'text/csv') return FileSpreadsheet;
-  if (type.includes('zip') || type.includes('compressed') || type.includes('tar')) return FileArchive;
-  if (type.startsWith('text/') || type === 'application/pdf' || type.includes('word') || type.includes('document')) return FileText;
-  return FileIcon;
 }
 
 /** Whether a drag carries files (a dragged text selection or link does not). */
@@ -1041,7 +1027,6 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       ) : (
         <ul className="divide-y border-t">
           {rows.map((row, index) => {
-            const TypeIcon = fileTypeIcon(row.mime_type);
             const name = row.file_name || row.file_id;
             const uploader = uploaderOf(row);
             return (
@@ -1055,7 +1040,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 )}
                 data-attachment-row=""
               >
-                <TypeIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                <FileTypeIcon mimeType={row.mime_type} name={row.file_name} />
                 <button
                   type="button"
                   className="min-w-0 flex-1 truncate text-start hover:underline focus-visible:underline focus-visible:outline-none"
