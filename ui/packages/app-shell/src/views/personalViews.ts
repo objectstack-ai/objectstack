@@ -358,11 +358,33 @@ async function doorRefusal(res: Response): Promise<Error> {
   return new Error(message ?? `HTTP ${res.status}`);
 }
 
+/** Every list on screen, told of a view written from outside its own hook. */
+const storedViewListeners = new Set<(id: string, config: Record<string, unknown>) => void>();
+
+/**
+ * Changes the stored body of the reader's view `id`, whichever page is open
+ * by then (objectstack#45521): the row is read again as it is stored now, and
+ * the lists on screen hear of the write. Answers `false` when the row is gone.
+ */
+export async function changeStoredPersonalView(
+  dataSource: DataSource,
+  id: string,
+  change: (config: Record<string, unknown>) => Record<string, unknown>,
+): Promise<boolean> {
+  const row: unknown = await dataSource.findOne(PERSONAL_VIEW_OBJECT, id);
+  const stored = isRecord(row) ? jsonRecord(row.config) : undefined;
+  if (!stored) return false;
+  const config = change(stored);
+  await dataSource.update(PERSONAL_VIEW_OBJECT, id, { config });
+  for (const hear of storedViewListeners) hear(id, config);
+  return true;
+}
+
 /**
  * The reader's own views of `objectName`, and the three writes on them.
  *
- * Read once per object and reader, and again after each of these writes
- * (nothing else writes the reader's rows from this page). Nothing is read without a signed-in reader, or when
+ * Read once per object and reader, and again after each of these writes and
+ * {@link changeStoredPersonalView} (nothing else writes the reader's rows). Nothing is read without a signed-in reader, or when
  * the reader's loaded permissions refuse `read` on the object; a read the
  * server refuses reads as `refused`, never as an error on screen.
  */
@@ -440,6 +462,14 @@ export function usePersonalViews({
     },
     [scopeKey],
   );
+  useEffect(() => {
+    const hear = (id: string, config: Record<string, unknown>) =>
+      settle((views) => views.map((v) => (v.id === id ? { ...v, config } : v)));
+    storedViewListeners.add(hear);
+    return () => {
+      storedViewListeners.delete(hear);
+    };
+  }, [settle]);
 
   /** Save a new view; resolves its row id. */
   const save = useCallback(

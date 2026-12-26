@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast, GridFieldAuthoringProvider, useGridFieldAuthoring } from '@object-ui/components';
+import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast, GridFieldAuthoringProvider, useGridFieldAuthoring, useIsViewportBelow } from '@object-ui/components';
 import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
 import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
@@ -8086,7 +8086,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   );
   // A design host around the list (Studio) keeps its own authoring.
   const hostAuthoring = useGridFieldAuthoring();
-  const createsFieldAtEnd = !belowSm && !!fieldCreation?.atTableEnd && displayOffered && toolbarFlags.showHideFields;
+  // Below the app's own breakpoint the grid draws cards, which have no table to end.
+  const drawsCards = useIsViewportBelow(768);
+  const createsFieldAtEnd = !belowSm && !drawsCards && !!fieldCreation?.atTableEnd && displayOffered && toolbarFlags.showHideFields;
   // The 「+」 goes (a phone's width, a host that takes it away): nothing stays opened from it.
   if (addColumnFrom && !createsFieldAtEnd) setAddColumnFrom(null);
   const fieldCreationMarks = fieldCreation?.columnMarks;

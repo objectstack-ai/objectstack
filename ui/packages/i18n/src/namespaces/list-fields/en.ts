@@ -24,6 +24,7 @@ const en = {
       saved: 'Saved. Everyone now has the field {{fields}}.',
       savedOffRecordPage: 'Saved. Everyone now has the field {{fields}}. The record page has its own design: add the field there separately.',
       takenSince: 'The object now has a field named "{{name}}". Nothing was saved over it.',
+      ownViewGone: 'Your view "{{view}}" no longer exists, so the column was not added to it.',
       name: 'Name',
       description: 'Description (optional)',
       descriptionPlaceholder: 'What belongs in this field',
