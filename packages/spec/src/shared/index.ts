@@ -67,3 +67,8 @@ export * from './token-estimate';
 // extension judgement all ask "did the author write the same thing twice?",
 // and must not answer it differently. Pure; imports nothing.
 export * from './deep-equal';
+// The window a `previousPeriod` comparison reads (`previousWindow`): whole
+// calendar months step back by that many months, any other window by its number
+// of days. Read by the dataset executor and by the Console, so neither carries
+// its own rule. Pure; links no zod.
+export * from './previous-window';

@@ -9,6 +9,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import { datasetCompareKindRefusalMessage } from '@objectstack/spec/api';
 import { emptyGroupValueFor, type FilterCondition } from '@objectstack/spec/data';
+import { previousWindow } from '@objectstack/spec/shared';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
   bucketDateKey,
@@ -601,7 +602,7 @@ export function resolveOrdering(
  *
  * ⭐ **A bare `YYYY-MM-DD` is a CALENDAR DAY, not an instant**, and every piece
  * of arithmetic below it feeds — {@link shiftYear}, {@link shiftRange}'s
- * previous-period length, {@link bucketOrdinalOfDay} — is calendar arithmetic
+ * previous period, {@link bucketOrdinalOfDay} — is calendar arithmetic
  * that no timezone changes: "one year before 2026-09-01" is `2025-09-01` in
  * Shanghai exactly as in New York. So a bare day is carried on the **UTC
  * proxy** `zonedDateStartToUtcMs` yields for an unset zone, which is the
@@ -800,6 +801,11 @@ function resolveCompareDimension(selection: DatasetSelection): string {
 /**
  * Compute the comparison window for a [start,end] range.
  *
+ * `previousPeriod` is `previousWindow` (`@objectstack/spec/shared`), the one
+ * statement of the rule, which the Console's object path is to read too: a
+ * window of whole calendar months steps back by that many months, any other
+ * window by its number of days (#45811, ruling record 8094090530).
+ *
  * ## Why an unrecognised `kind` is REFUSED here, not fallen through
  *
  * `kind` is declared as the closed pair `'previousPeriod' | 'previousYear'`
@@ -844,15 +850,18 @@ export function shiftRange(range: [string, string], kind: CompareTo['kind']): [s
     case 'previousYear':
       return [shiftYear(start, -1), shiftYear(end, -1)];
     case 'previousPeriod': {
-      // The equal-length window ending the day before `start`. Both bounds are
-      // CALENDAR days by the time they reach here (#18245), so this counts days
-      // on the UTC proxy and no zone enters the arithmetic.
-      const startMs = boundInstantMs(start);
-      const endMs = boundInstantMs(end);
-      const lengthDays = Math.round((endMs - startMs) / DAY_MS) + 1;
-      const prevEndMs = startMs - DAY_MS;
-      const prevStartMs = prevEndMs - (lengthDays - 1) * DAY_MS;
-      return [calendarDayAt(prevStartMs), calendarDayAt(prevEndMs)];
+      // Both bounds are CALENDAR days by the time a preset reaches here (#18245),
+      // so no zone enters the arithmetic. An explicit bound may still be an ISO
+      // instant; the day it falls on is the bound, as {@link shiftYear} reads it.
+      const previous = previousWindow(
+        calendarDayAt(boundInstantMs(start)),
+        calendarDayAt(boundInstantMs(end)),
+      );
+      if (!previous) {
+        // An instant in a year a `YYYY-MM-DD` day cannot spell: no window to step back.
+        throw datasetInvalidError(`[dataset-executor] no calendar day in dateRange: "${start}" to "${end}"`);
+      }
+      return [previous.start, previous.end];
     }
     default: {
       const exhaustive: never = kind;
@@ -984,11 +993,15 @@ export const NO_CURRENT_COUNTERPART: unique symbol = Symbol('no current-window c
  *    It is deliberately the exact inverse of the {@link shiftRange} arithmetic
  *    that produced the window, `setUTCFullYear` rollover included, so window and
  *    key can never disagree about what "one year" meant.
- *  - **`previousPeriod`** — an arbitrary-length day window has no calendar
+ *  - **`previousPeriod`** — an arbitrary run of days has no calendar
  *    counterpart, so alignment is by **bucket ordinal**: the n-th bucket of the
  *    previous window is the n-th bucket of this one, with `n` counted from each
  *    window's own start. This is a semantic the ruling states, not one derived
- *    from anything already here.
+ *    from anything already here. It holds for a window of whole months too, whose
+ *    previous one starts on the first day of a month and may hold more or fewer
+ *    days (#45811): December pairs with November, 1 March with 1 February. The
+ *    current days past the previous window's last one (29 to 31 March) get no
+ *    comparison row.
  *
  * ## Fail-closed, in both directions
  *
@@ -1003,16 +1016,16 @@ export const NO_CURRENT_COUNTERPART: unique symbol = Symbol('no current-window c
  *
  * Returns {@link NO_CURRENT_COUNTERPART} — meaning "drop this row" — when the
  * key IS a bucket of this granularity but its shifted-back bucket falls outside
- * the CURRENT window. Two equal-length day windows can tile into different
- * bucket counts (a 31-day window straddling a month boundary yields two month
- * buckets, its neighbour one), and the ordinal rule then has a last bucket with
- * no counterpart. Moving it to a bucket the caller did not ask for would be a
+ * the CURRENT window. The two windows can tile into different bucket counts (a
+ * 30-day window straddling a month boundary yields two month buckets, its
+ * neighbour one; March has a day 31 and April has none), and the ordinal rule
+ * then has a last bucket with no counterpart. Moving it to a bucket the caller did not ask for would be a
  * plausible-looking wrong answer, and keeping its own key is no better: that
  * key is a calendar bucket too, so it either names a CURRENT bucket the value
- * was never aligned to (December by week: the previous period's own `W49`, the
+ * was never aligned to (December 2026 by week: November's own `W49`, the
  * single day 30 November, overwrote the comparison `W44` had put on the
  * current `W49`) or appends a row outside the window the caller filtered to
- * (an extra November bar on "this month" by month). The comparison value has
+ * (an extra bar for the month before). The comparison value has
  * nowhere true to go, so it goes nowhere.
  *
  * ## Why this carries no `kind` refusal of its own
