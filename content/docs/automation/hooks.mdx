@@ -204,6 +204,10 @@ record, record by record; then the batch hook runs once; then the hooks after it
 run for every record. An object without a batch hook keeps the order it had:
 all hooks for the first record, then all for the second.
 
+A batch hook declared for several objects, or for `'*'`, does this to each object
+it matches, those of other packages included, and so does the effect on
+[a parent's rule](#lines-saved-with-their-document). Name the objects it is for.
+
 ### Rules that count, number or compare
 
 In `beforeInsert` **no record of the batch is stored yet**. A hook without
@@ -238,8 +242,9 @@ both pass; a unique index refuses the second one either way.
 with its lines (`POST /batch`) is then not stored at all, even when each line
 would have passed by itself. To say which line was refused, the platform rolls
 the save back and runs it again line by line, so your hook may run again, with
-one record at a time. What it wrote through `ctx.api` in the first run is rolled
-back; an entry it appended with `ctx.activity` is not. An import, or a flow step that creates a list,
+one record at a time. What it wrote through `ctx.api`, and what it appended with
+`ctx.activity`, in the first run is rolled back. A hook stopped at its time limit
+has refused nothing, so the second run decides; one that ran out of memory has. An import, or a flow step that creates a list,
 tries the records again one by one after a refusal, as it does for every hook:
 each is then a batch of one, so only a check that reads the stored records too
 finds the duplicate there.

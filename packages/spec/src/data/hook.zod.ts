@@ -770,7 +770,7 @@ export const HookSchema = lazySchema(() => strictObject(
    */
   batch: z.boolean().optional().describe(
     'Run once with all records of one insert (ctx.records) instead of once per record. beforeInsert and afterInsert only; '
-    + "refused with async, retryPolicy and onError: 'log'. ctx.input, ctx.result, ctx.previous, ctx.dispatch, ctx.title and "
+    + "refused with async, retryPolicy, onError: 'log' and an expression body. ctx.input, ctx.result, ctx.previous, ctx.dispatch, ctx.title and "
     + 'ctx.notice are not there: each record carries its own.',
   ),
 

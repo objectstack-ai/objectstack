@@ -112,7 +112,12 @@ export function readBatchWrites(vm: QuickJSContext, count: number, unreadable: (
   }
   const text: unknown = vm.dump(read.value);
   read.value.dispose();
-  const writes = typeof text === 'string' ? (JSON.parse(text) as ScriptBatchRecordWrite[]) : [];
-  if (writes.length !== count) throw unreadable();
-  return writes;
+  let writes: unknown;
+  try {
+    writes = JSON.parse(String(text));
+  } catch {
+    throw unreadable();
+  }
+  if (!Array.isArray(writes) || writes.length !== count) throw unreadable();
+  return writes as ScriptBatchRecordWrite[];
 }

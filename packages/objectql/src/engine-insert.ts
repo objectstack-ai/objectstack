@@ -1857,11 +1857,11 @@ export class InsertFacet {
         linkBatchRows(afterContexts); // [#44439] every row is kept before the first one's handlers
         const notRecords: string[] = [];
         const afterRows = afterContexts.map((context) => ({ context }));
-        const storedResults = afterContexts.map((rowCtx) => rowCtx.result);
         const afterInStretches = runsInStretches(insertHooks, 'afterInsert', afterRows); // [#46004] as before the insert
+        const storedResults = afterInStretches ? afterContexts.map((rowCtx) => rowCtx.result) : undefined;
         if (afterInStretches) await dispatchInsertHooks(insertHooks, 'afterInsert', afterRows);
         for (const [k, rowCtx] of afterContexts.entries()) {
-          const stored = storedResults[k];
+          const stored = storedResults ? storedResults[k] : rowCtx.result;
           if (!afterInStretches) await this.triggerHooks('afterInsert', rowCtx);
           // After the last hook, so a later one still reads what an earlier one left.
           answerStoredRecord(rowCtx, stored, notRecords);
