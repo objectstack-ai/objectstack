@@ -3987,15 +3987,15 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "معالجة الأخطاء",
-        helpText: "ما يجب فعله عند فشل عقدة (fail، retry، continue)"
+        helpText: "ما يجب فعله عند فشل عقدة (fail، retry، continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "عند فشل خطوة",
-        helpText: "«توقّف» ينهي التشغيل بخطأ، و«متابعة» تفعل الشيء نفسه حاليًا. «إعادة المحاولة» يعيد التدفق كله من خطوته الأولى؛ ولا تُعاد المحاولة لفشل يأتي بعد انتظار أو موافقة أو شاشة.",
+        helpText: "«توقّف» ينهي التشغيل بخطأ. «إعادة المحاولة» يعيد التدفق كله من خطوته الأولى؛ ولا تُعاد المحاولة لفشل يأتي بعد انتظار أو موافقة أو شاشة. «متابعة» تضع على الخطوة علامة الفشل وتنتقل إلى الخطوة التالية؛ أما إذا فشل قرار أو موافقة أو شاشة أو انتظار فينتهي التشغيل مع ذلك.",
         options: {
           fail: "توقّف",
           retry: "إعادة المحاولة",
-          continue: "متابعة"
+          continue_on_error: "متابعة"
         }
       },
       "errorHandling.maxRetries": {

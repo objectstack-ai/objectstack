@@ -3987,15 +3987,15 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       errorHandling: {
         label: "錯誤處理",
-        helpText: "節點失敗時的處理方式（fail / retry / continue）"
+        helpText: "節點失敗時的處理方式（fail / retry / continue_on_error）"
       },
       "errorHandling.strategy": {
         label: "步驟失敗時",
-        helpText: "「停止」會結束這次執行並報錯；「繼續」目前和「停止」效果相同。「重試」會從第一步重新執行整個流程；等待、審批或螢幕之後的失敗不會重試。",
+        helpText: "「停止」會結束這次執行並報錯。「重試」會從第一步重新執行整個流程；等待、審批或螢幕之後的失敗不會重試。「繼續」會把這一步記為失敗，然後執行下一步；但如果失敗的是判斷、審批、螢幕或等待步驟，執行仍會結束。",
         options: {
           fail: "停止",
           retry: "重試",
-          continue: "繼續"
+          continue_on_error: "繼續"
         }
       },
       "errorHandling.maxRetries": {

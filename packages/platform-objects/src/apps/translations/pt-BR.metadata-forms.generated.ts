@@ -3987,15 +3987,15 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       errorHandling: {
         label: "Tratamento de erros",
-        helpText: "O que fazer quando um nó falha (fail, retry, continue)"
+        helpText: "O que fazer quando um nó falha (fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "Quando uma etapa falha",
-        helpText: "Parar encerra a execução com um erro, e Continuar faz hoje o mesmo. Tentar de novo recomeça o fluxo inteiro desde a primeira etapa; uma falha depois de uma espera, uma aprovação ou uma tela não é tentada de novo.",
+        helpText: "Parar encerra a execução com um erro. Tentar de novo recomeça o fluxo inteiro desde a primeira etapa; uma falha depois de uma espera, uma aprovação ou uma tela não é tentada de novo. Continuar marca a etapa como falha e segue para a próxima; se uma decisão, uma aprovação, uma tela ou uma espera falhar, a execução ainda é encerrada.",
         options: {
           fail: "Parar",
           retry: "Tentar de novo",
-          continue: "Continuar"
+          continue_on_error: "Continuar"
         }
       },
       "errorHandling.maxRetries": {

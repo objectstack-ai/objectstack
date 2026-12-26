@@ -83,6 +83,7 @@ const ko = {
         runFlow: '플로우 실행',
         failed: '실패',
         waitingForInput: '입력 대기 중',
+        completedWithFailures: '완료됨, 실패한 단계: {{failed}}',
         result: '결과',
         pausedAtScreen: '이 실행은 화면 {{node}}에서 일시 중지되었습니다.',
         continueRun: '실행 계속',

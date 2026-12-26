@@ -27,7 +27,7 @@ import type { AutomationEngineOptions, FlowContender, FlowHistorySource, FlowNam
 import type { FlowParsed } from '@objectstack/spec/automation';
 // [ADR-0150 D3] The ONE package-scoped resolver, read through its exports only
 // — never a second implementation of the rule in this package.
-import { resolvePackageScopedName, resolveTenantFieldName } from '@objectstack/objectql';
+import { openTransactionKind, resolvePackageScopedName, resolveTenantFieldName } from '@objectstack/objectql';
 import { MemoryLock } from '@objectstack/service-cluster';
 import { describeThrownForLog, thrownMessageText } from './thrown-cause-diagnostics.js';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
@@ -2949,6 +2949,10 @@ export class AutomationServicePlugin implements Plugin {
                     const context = { isSystem: true, ...(tenantId ? { tenantId } : {}), ...(userId ? { userId } : {}) };
                     return (await (complete as (c: object) => Promise<{ timezone?: string }>)(context)).timezone;
                 });
+
+                // A flow that goes on after a failed step stops in a transaction
+                // somebody else has open (`./continue-on-error.ts`).
+                this.engine.setOpenTransactionProbe(() => openTransactionKind(engineQl) !== 'none');
 
                 // #3475 — bridge the lookup expander for record-change flow
                 // templates. Re-reads the relations a flow declares in its start

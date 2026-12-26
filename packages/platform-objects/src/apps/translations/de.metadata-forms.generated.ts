@@ -3987,15 +3987,15 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Fehlerbehandlung",
-        helpText: "Was zu tun ist, wenn ein Knoten fehlschlägt (fail, retry, continue)"
+        helpText: "Was zu tun ist, wenn ein Knoten fehlschlägt (fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "Wenn ein Schritt fehlschlägt",
-        helpText: "„Anhalten“ beendet den Lauf mit einem Fehler, „Fortfahren“ derzeit ebenso. „Erneut versuchen“ startet den ganzen Flow beim ersten Schritt neu; ein Fehler nach einer Wartezeit, einer Genehmigung oder einem Bildschirm wird nicht wiederholt.",
+        helpText: "„Anhalten“ beendet den Lauf mit einem Fehler. „Erneut versuchen“ startet den ganzen Flow beim ersten Schritt neu; ein Fehler nach einer Wartezeit, einer Genehmigung oder einem Bildschirm wird nicht wiederholt. „Fortfahren“ markiert den Schritt als fehlgeschlagen und macht mit dem nächsten weiter; schlägt eine Entscheidung, eine Genehmigung, ein Bildschirm oder eine Wartezeit fehl, endet der Lauf trotzdem.",
         options: {
           fail: "Anhalten",
           retry: "Erneut versuchen",
-          continue: "Fortfahren"
+          continue_on_error: "Fortfahren"
         }
       },
       "errorHandling.maxRetries": {

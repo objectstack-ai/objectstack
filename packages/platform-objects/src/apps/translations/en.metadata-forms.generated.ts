@@ -3987,15 +3987,15 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Error Handling",
-        helpText: "What to do when a node fails (fail, retry, continue)"
+        helpText: "What to do when a node fails (fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "When a step fails",
-        helpText: "Stop ends the run with an error, and Continue does the same today. Try again starts the whole flow over from its first step; a failure after a wait, an approval or a screen is not tried again.",
+        helpText: "Stop ends the run with an error. Try again starts the whole flow over from its first step; a failure after a wait, an approval or a screen is not tried again. Continue marks the step as failed and goes on with the next one; a decision, an approval, a screen or a wait that fails still ends the run.",
         options: {
           fail: "Stop",
           retry: "Try again",
-          continue: "Continue"
+          continue_on_error: "Continue"
         }
       },
       "errorHandling.maxRetries": {
