@@ -26,8 +26,9 @@
  *    rows says so (`unit-rule-record-write.ts`), and so does a pass that failed.
  *
  * It also removes rows that name a unit and whose `source_id` is no rule for a unit
- * that is served. A look that finds nothing makes two or three reads for a rule,
- * each of one row, and none of them reads the records.
+ * that is served. A look that finds nothing makes two grouped reads of the grants for
+ * all rules together, and one read of one row for a rule that is off. None of them
+ * reads the records.
  *
  * ## The five lines of ADR-0169 D4 for a change of definition
  *
@@ -38,9 +39,12 @@
  *     what is owed is stored with the grants, and any server's run finds it.
  *  4. The bound is one interval after the write, plus the pass. For a pass a server
  *     stopped inside it is two, because one that still runs looks the same at first.
+ *     A pass that removes rows for longer than that looks stopped too, and is run a
+ *     second time beside itself, which its lock keeps correct.
  *     Without a job service it is the next start, which the log says.
- *  5. It fails closed. A row of a person that is put back admits somebody only as
- *     long as this bound; a unit row that was removed admits nobody until it is back.
+ *  5. A unit row that was removed fails closed: it admits nobody until it is back. A
+ *     leftover row of a person can admit somebody who has since left the unit, for as
+ *     long as this bound. That is the window ADR-0170 D7 names and accepts.
  *
  * ⛔ One case has no trace: a save on an earlier release removes the row of a unit
  * that has no member and puts nothing back. People who join that unit later do not
@@ -64,6 +68,9 @@ export const UNIT_ROW_UPKEEP_JOB_NAME = 'sharing_unit_row_upkeep';
 /** How often it runs: the stated bound of ADR-0169 D4, line 4. */
 export const UNIT_ROW_UPKEEP_INTERVAL_MS = 5 * 60_000;
 
+/** Rules named by one grouped read. */
+const RULES_READ = 200;
+
 /** What the upkeep asks of the rule service. */
 export type UnitRowUpkeepRules = Pick<
   SharingRuleService,
@@ -72,7 +79,7 @@ export type UnitRowUpkeepRules = Pick<
 >;
 
 export interface UnitRowUpkeepDeps {
-  readonly engine: Pick<IDataEngine, 'find' | 'insert' | 'update' | 'delete'>;
+  readonly engine: Pick<IDataEngine, 'find' | 'insert' | 'update' | 'delete' | 'aggregate'>;
   readonly rules: UnitRowUpkeepRules;
   readonly passes: RulePassProgress;
   readonly logger?: OptionalSharingLogger;
@@ -101,6 +108,8 @@ interface Standing {
   readonly declared: ReadonlyMap<string, DeclaredSharingRule>;
   readonly versions: ReadonlyMap<string, string>;
   readonly passes: ReadonlyMap<string, StandingRulePass>;
+  /** The rules for a unit that have rows of people on their object. */
+  readonly people: ReadonlySet<string>;
 }
 
 const messageOf = (error: unknown): string => String((error as { message?: unknown } | null)?.message ?? error);
@@ -126,7 +135,7 @@ export class UnitRowUpkeep {
       await this.withdrawUnserved(standing, { atStart: true });
       const owed: string[] = [];
       for (const rule of standing.rules.values()) {
-        if (isDeclaredSharingRule(rule) && this.isServedUnitRule(rule) && await this.namesPeople(rule)) owed.push(rule.id);
+        if (isDeclaredSharingRule(rule) && this.isServedUnitRule(rule) && standing.people.has(rule.id)) owed.push(rule.id);
       }
       if (owed.length === 0) return;
       await passes.ensure(owed, standing.passes);
@@ -186,7 +195,10 @@ export class UnitRowUpkeep {
     const { engine, rules, passes } = this.deps;
     const every = new Map((await rules.listEveryRule({}, SYSTEM_CTX)).map((rule) => [rule.id, rule]));
     const declared = new Map((await rules.listDeclaredRules() ?? []).map((rule) => [rule.name, rule]));
-    return { rules: every, declared, passes: await passes.rows(), versions: await recordedDeclaredRuleVersions(engine) };
+    return {
+      rules: every, declared, passes: await passes.rows(), versions: await recordedDeclaredRuleVersions(engine),
+      people: await this.withRowsOfPeople([...every.values()].filter((rule) => rules.storesUnitRows(rule))),
+    };
   }
 
   private isServedUnitRule(rule: SharingRuleRow): boolean {
@@ -199,11 +211,11 @@ export class UnitRowUpkeep {
     // Off: whatever it still holds goes, by the same pass.
     if (!rule.active) return this.holds({ source_id: rule.id });
     // Its object cannot serve a unit row: the pass removes the rows of people and refuses, so it is never done.
-    if (this.deps.rules.unitRuleRefusal(rule) !== null) return this.namesPeople(rule);
+    if (this.deps.rules.unitRuleRefusal(rule) !== null) return standing.people.has(rule.id);
     if (waiting.has(rule.id)) return true;
     const declared = standing.declared.get(rule.id);
     if (declared && isDeclaredSharingRule(rule) && standing.versions.get(rule.id) === declaredRuleVersion(declared)) return true;
-    return this.namesPeople(rule);
+    return standing.people.has(rule.id);
   }
 
   /** Run the whole pass; `false` when the rule is served nowhere, or cannot be served. */
@@ -253,9 +265,21 @@ export class UnitRowUpkeep {
     return !rule || (version !== declaredRuleVersion(rule) && version !== declaredRuleVersion(rule, true));
   }
 
-  /** ⛔ By the object as well: beside a million unit rows of the rule, the rows of people are found by their own index. */
-  private namesPeople(rule: SharingRuleRow): Promise<boolean> {
-    return this.holds({ source_id: rule.id, object_name: rule.object_name, recipient_type: 'user' });
+  /**
+   * ⛔ Grouped, and for many rules at once. A read of one row for each rule makes
+   * PostgreSQL expect to meet one soon, so where there is none it walks the whole table.
+   */
+  private async withRowsOfPeople(rules: readonly SharingRuleRow[]): Promise<ReadonlySet<string>> {
+    const found: string[] = [];
+    for (let i = 0; i < rules.length; i += RULES_READ) {
+      const page = rules.slice(i, i + RULES_READ);
+      found.push(...await this.sources({
+        source_id: { $in: page.map((rule) => rule.id) },
+        object_name: { $in: [...new Set(page.map((rule) => rule.object_name))] },
+        recipient_type: 'user',
+      }));
+    }
+    return new Set(found);
   }
 
   private async holds(where: Record<string, unknown>): Promise<boolean> {
@@ -278,14 +302,13 @@ export class UnitRowUpkeep {
     // Where a declared rule is served is not known, so none of its rows can be judged.
     if (!rules.declaredRuleScopesKnown) return 0;
     let withdrawn = 0;
-    for (const source of await this.sources()) {
+    for (const source of await this.sources({ recipient_type: { $in: [...UNIT_WORDS] } })) {
       if (this.stopping) return withdrawn;
       const rule = standing.rules.get(source);
       if (rule && rules.storesUnitRows(rule)) continue;
       // A stored rule is the same rule on every server; a declared one, or none, may not be.
       const stored = rule !== undefined && !isDeclaredSharingRule(rule);
       if (!atStart && !stored && this.mayBeServedElsewhere(source, standing)) continue;
-      if (!(await this.holds({ source_id: source, recipient_type: { $in: [...UNIT_WORDS] } }))) continue;
       withdrawn += await rules.withdrawUnservedUnitRows(source);
     }
     return withdrawn;
@@ -298,19 +321,13 @@ export class UnitRowUpkeep {
       && (pass.owed || (pass.finishedAt !== null && Date.now() - pass.finishedAt < UNIT_ROW_UPKEEP_INTERVAL_MS));
   }
 
-  /** Every `source_id` a rule grant carries, each found by one step in the `(source, source_id)` index. */
-  private async sources(): Promise<string[]> {
-    const sources: string[] = [];
-    for (let after = ''; ;) {
-      const [row] = await this.deps.engine.find(SHARE_TABLE, {
-        where: { source: 'rule', source_id: { $gt: after } }, fields: ['source_id'],
-        orderBy: [{ field: 'source_id', order: 'asc' }], limit: 1, context: SYSTEM_CTX as ExecutionContext,
-      }) as Array<Record<string, unknown>>;
-      const source = row === undefined ? after : String(row.source_id);
-      if (source === after) return sources;
-      sources.push(source);
-      after = source;
-    }
+  /** The `source_id`s of the rule grants that `where` names. */
+  private async sources(where: Record<string, unknown>): Promise<string[]> {
+    const rows = await this.deps.engine.aggregate(SHARE_TABLE, {
+      where: { source: 'rule', ...where }, groupBy: ['source_id'],
+      aggregations: [{ function: 'count', field: 'source_id', alias: 'grants' }], context: SYSTEM_CTX as ExecutionContext,
+    }) as Array<{ source_id?: unknown }>;
+    return rows.flatMap(({ source_id: source }) => (typeof source === 'string' ? [source] : []));
   }
 }
 

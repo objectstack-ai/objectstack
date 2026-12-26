@@ -19,11 +19,14 @@
  *
  * PostgreSQL, and SQLite in a local file or in this process: `driver-sql` on
  * better-sqlite3, `driver-sqlite-wasm` (one connection), and `driver-turso` in its
- * `local` mode. A driver that answers to a proved dialect and does not keep the
- * order says so itself, by `supports.skipLockedRows`: node-sqlite3, and
- * `driver-turso` with an embedded replica or on a remote database. They stay on
- * person rows, and so does MySQL, whose dialect name also covers MariaDB, TiDB and
- * versions without the lock request a pass makes.
+ * `local` mode. The interleavings are forced on PostgreSQL and better-sqlite3; the
+ * other two join by SQLite's single writer and by what they declare.
+ *
+ * A driver that answers to a proved dialect and does not keep the order says so
+ * itself, by `supports.skipLockedRows`: node-sqlite3, and `driver-turso` with an
+ * embedded replica or on a remote database. They stay on person rows, and so does
+ * MySQL, whose dialect name also covers MariaDB, TiDB and versions without the lock
+ * request a pass makes.
  *
  * The start decides before the first rule hook is bound, says the answer in one
  * line, and asks {@link storesUnitRows} how the rule passes store their rows

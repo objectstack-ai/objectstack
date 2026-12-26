@@ -479,7 +479,8 @@ On PostgreSQL and SQLite, a rule for a `business_unit` or for
 `recipient_type` is that word and its `recipient_id` is the unit, however many
 people are in the unit. Who is in it is read with each request, so somebody who
 joins or leaves, a membership date that passes, and a change of the unit tree
-count at once, and no grant is rewritten.
+count at once, and no grant is rewritten. While the grants of an earlier version
+are still being moved there is [an exception](#upgrading-to-one-grant-for-a-unit).
 
 MySQL, MariaDB, `node-sqlite3`, and Turso with an embedded replica or on a remote
 database store one row for each person in the unit instead. There the table above
@@ -503,6 +504,12 @@ rows for the unit first and removes the rows for people after, so nobody on the
 new version loses access meanwhile. The rules administrators saved are run before
 the server listens, as at every start, and the rules an app declares after it. A
 start that is stopped goes on where it was.
+
+Until a rule has only rows for the unit, a leftover row for a person can still
+admit somebody who has since left the unit. At the first start this ends when the
+rule has been run. Beside a server of the earlier version it ends within about five
+minutes and the time the rule takes, or, without the job service, at the next
+start.
 
 Servers of the earlier version may run beside the new one. They do not know a row
 that names a unit, so their users can miss records that such a rule shares, and a
