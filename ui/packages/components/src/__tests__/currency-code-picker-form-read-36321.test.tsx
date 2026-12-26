@@ -10,13 +10,10 @@
  * objectstack#36321 — the currency code picker is readable by a form host that
  * reads its fields off the DOM.
  *
- * The master-detail form's line grid reads the header's live values from the
- * header's named elements and re-reads them on each bubbling `input` /
- * `change` event (`scrapeHeaderRecord` in `@object-ui/plugin-form`). The
- * picker's only element in the form is its trigger, which carries the field's
- * `name`: it read as the empty string, so a New Invoice in the home currency
- * read as "no currency chosen" and a picked product's price was withheld from
- * the line. These pin the two halves of the read: the trigger's `value` is the
+ * Such a host reads each named element, again on each bubbling `input` /
+ * `change` event. The picker's only element in the form is its trigger, which
+ * carries the field's `name`: it read as the empty string, so a form in the
+ * home currency read as "no currency chosen". These pin the two halves of the read: the trigger's `value` is the
  * code, and a pick bubbles a `change` from the trigger once the new code is on
  * it.
  */

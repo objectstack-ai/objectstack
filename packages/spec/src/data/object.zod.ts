@@ -34,6 +34,13 @@ import { RECORD_PAGE_BUILTIN_TABS, RELATED_LISTS_REMAINDER, isRelatedListsRemain
 // blueprint object (`ai/solution-blueprint.zod.ts`) runs this same refinement.
 import { refuseStageFieldWithoutKinds } from './stage-field-kinds';
 import { refuseDishonestClosedStates } from './closed-states';
+import {
+  EXTENSION_OWNING_COMPANY_SCHEMA,
+  OBJECT_OWNING_COMPANY_SCHEMA,
+  refuseDishonestExtensionInheritFrom,
+  refuseDishonestInheritFrom,
+  refuseOwnOwningCompanyColumn,
+} from './owning-company';
 import { refuseDishonestSuggestFrom } from './field-suggest-from';
 import { refuseDishonestBaseQuantity } from './base-quantity';
 import { resultNotAdded } from './extension-result';
@@ -4588,7 +4595,8 @@ const ObjectSchemaBase = strictObject(
    *
    *   - `user` (default) — per-record owner: injects the reassignable `owner_id`
    *     lookup, engaging owner-scoped RLS, "My" views, owner reports and
-   *     first-admin bootstrap. Also carries `owning_business_unit_id`.
+   *     first-admin bootstrap. Also carries `owning_business_unit_id` and
+   *     `owning_company_id`.
    *   - `business_unit` — owned by an org UNIT, not by a person (inventory,
    *     equipment ledgers, departmental budgets): `owner_id` is NOT injected,
    *     `owning_business_unit_id` IS. [ADR-0117 D1] Not with `sharingModel:
@@ -4618,7 +4626,32 @@ const ObjectSchemaBase = strictObject(
       "`ownership` is the record-ownership model — one of 'user' (default) | 'business_unit' | 'org' | 'none'. " +
       "The package-contribution kind 'own'/'extend' is set via registerObject, not on the object schema.",
   }).optional().describe(
-    "Record-ownership model: user (default — injects reassignable owner_id plus owning_business_unit_id) | business_unit (unit-owned: owning_business_unit_id only, no owner_id) | org | none (no per-record owner, neither anchor). Distinct from the package own/extend contribution kind.",
+    "Record-ownership model: user (default — injects reassignable owner_id plus owning_business_unit_id and owning_company_id) | business_unit (unit-owned: owning_business_unit_id only, no owner_id) | org | none (no per-record owner, neither anchor). Distinct from the package own/extend contribution kind.",
+  ),
+
+  /**
+   * [ADR-0117] Which related records give a NEW record of this object its
+   * company, the value of the platform's `owning_company_id` column:
+   * `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`. At
+   * insert the listed lookups are asked in order, and the first one that is
+   * filled and whose record has a company answers; where none does, the company
+   * of the record's owner is taken. An object that declares the list never takes
+   * the company of its `master_detail` master; a detail that declares none does.
+   * A company the write names itself always wins.
+   *
+   * Read once, at insert: changing a listed lookup afterwards leaves the
+   * record's company as it is. No permission reads the company. Each name is a
+   * single-value `lookup` of this object (`refuseDishonestInheritFrom`,
+   * `./owning-company.ts`); an object extension adds lookups of its own
+   * through its own `owningCompany`.
+   */
+  owningCompany: OBJECT_OWNING_COMPANY_SCHEMA.optional().describe(
+    'Which related records give a new record its company (the platform column `owning_company_id`): '
+    + '{ inheritFrom: [\'sales_order\', \'contract\'] } asks these lookups of this object in order, and the first one '
+    + 'that is filled and whose record has a company answers; else the company of the record\'s owner is taken. '
+    + 'For documents made from another document (an invoice from an order). Without it, a master_detail detail '
+    + 'takes its master\'s company and any other record its owner\'s; an object that declares it never asks its master. '
+    + 'A company the write names wins. Read once, at create; no permission reads it.',
   ),
 
   /**
@@ -4767,6 +4800,11 @@ const ObjectSchemaBase = strictObject(
    *     **inert**: the stamping middleware (ADR-0117 D2/D4) has not landed, so
    *     nothing writes a value yet — including on `'business_unit'` objects,
    *     where the declaration is authorable (#5678) while the stamp is not.
+   *   - `owning_company_id` — `lookup → sys_business_unit`, the company the
+   *     record belongs to. [ADR-0117] Injected exactly where `owner_id` is.
+   *     The engine writes it when a record is created (see the `owningCompany`
+   *     key); a create may name one, an update by a caller may not. An author's
+   *     own field under this name is refused on such an object.
    *
    * The authority on which of these an object actually carries is
    * `resolveInjectedSystemColumns` (`@objectstack/spec/data`): `applySystemFields`
@@ -4774,7 +4812,8 @@ const ObjectSchemaBase = strictObject(
    * re-deriving the conditions from this prose.
    *
    * Author-declared fields with the same name always win over injection
-   * (no overwrite). Objects with `managedBy` set (and the `sys_*` namespace)
+   * (no overwrite), except `queue` and `owning_company_id`, which an author
+   * cannot declare where the platform adds them. Objects with `managedBy` set (and the `sys_*` namespace)
    * are skipped for ownership; `managedBy: 'better-auth'` is skipped entirely —
    * better-auth's own migrations own that column layout.
    *
@@ -5879,6 +5918,11 @@ const ObjectSchemaBase = strictObject(
   // THIS object with inline options, and each listed value one of them — the
   // same door: only the object holds the field map. See the helper's docblock.
   refuseDishonestClosedStates(object.name, object.closedStates, object.fields, ctx);
+  // [ADR-0117] Each `owningCompany.inheritFrom` name is a single-value
+  // lookup of THIS object, and no field of its own takes the name of the
+  // column the platform writes the company in.
+  refuseDishonestInheritFrom(object, ctx);
+  refuseOwnOwningCompanyColumn(object, ctx);
   // [cloud#3652 ruling D3] Each `renamedFrom` entry names one earlier key of
   // its field — not its own, not a live sibling's, not one another field
   // claims, once — the same door: only the object holds the field map.
@@ -7634,6 +7678,22 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
   place: z.array(ObjectExtensionPlacementSchema).optional().describe(objectExtensionPlaceDescription()),
 
   /**
+   * [ADR-0117] Lookups this extension adds to the extended object's
+   * `owningCompany.inheritFrom`, each at a place in the order, in `place`'s
+   * words: `{ inheritFrom: [{ field: 'quote', before: 'contract' }] }`. Applied
+   * by the registry merge; on an object that declares no list, the entries start
+   * one. An anchor nobody lists puts the entry last, and the log names it.
+   */
+  owningCompany: EXTENSION_OWNING_COMPANY_SCHEMA.optional().describe(
+    'Lookups this extension adds to the extended object\'s `owningCompany.inheritFrom` (which related records '
+    + 'give a new record its company), each at a place in the order: '
+    + '{ inheritFrom: [{ field: \'quote\', before: \'contract\' }] }. `field` is a single-value lookup of this extension\'s own '
+    + '`fields`; write `after` or `before` (a lookup of the list), or neither to be asked last. On an object that '
+    + 'declares no list, the entries start one, and the object then no longer takes its master\'s company. An anchor '
+    + 'nobody lists puts the entry last, named in the boot log.',
+  ),
+
+  /**
    * [ADR-0146 D10] The whole field arrangement of the extended object, written
    * by the object extension of the base's paired `.custom` package and by no
    * other: an object's `fieldGroups` ({@link ObjectFieldGroupSchema}), in the
@@ -7710,6 +7770,8 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
   refuseFieldPatchOfReplacedField(extension.fields, extension.fieldPatches, ctx);
   // [#35901] An extension places only what it brings, each item once, with one anchor.
   refuseForeignPlacements(extension.fields, extension.place, ctx);
+  // [ADR-0117] …and adds only its own lookups to the list a new record's company is read from.
+  refuseDishonestExtensionInheritFrom(extension, ctx);
   // [ADR-0146 D10] The `.custom` arrangement: the object's own two membership
   // rules, over the fields this extension adds (a base field's `group` is
   // not in this body; the registry fold lets the list win over it)…

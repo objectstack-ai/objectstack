@@ -143,8 +143,10 @@
  *
  * `must_not_contain_in_code`, the runner's code-scoped twin (refused only inside
  * an answer's fenced code), gets the same SHAPE check and is never scored
- * against the guides either. It is left out of the `forbids-own-answer` refusal:
- * naming the string in prose is what that form allows.
+ * against the guides either. Its `forbids-own-answer` refusal is read the way the
+ * runner reads the form: an entry is at fault only where the case's own
+ * `expected_output` writes it inside fenced code. Named in that answer's prose or
+ * in an inline span, it is what the form allows.
  *
  * ⭐ This one refusal is taken over the WHOLE published catalog, every
  * `skills/BUNDLE/evals/*.json`, and not only over the bundle this gate scores.
@@ -643,7 +645,7 @@ function report(result) {
     `Oracle: ${ORACLE} — a token, and every member of a must_contain_any group, must occur as a WHOLE ` +
       "token (case-sensitive) somewhere in its own bundle's markdown. `must_not_contain` and its in-code twin are shape-checked and never " +
       "scored against the guides; the first is also refused when its own case's expected_output " +
-      'contains it.',
+      'contains it, the second when that expected_output writes it inside fenced code.',
   );
   console.log(
     `Read for forbids-own-answer alone: ${result.catalog.length} more bundle(s) of the published catalog, ` +

@@ -300,7 +300,8 @@ concurrency:
 # history" step's (scripts/ci/fetch-history.sh, 3 attempts). The number is a
 # speed floor (#45432): at 1000 it never cut the slow transfers that held these
 # steps for 5-30 minutes at ~190 KiB/s. Healthy ones never come near it: over
-# 280 green runs, p99 42 s for a checkout and 20 s for the history fetch.
+# 280 green runs, p99 42 s for a checkout and 20 s for the history fetch. The
+# price: a slow one of either kind that would have ended is now cut too.
 # The step budgets stay the outer wall. Same block, with the reasons, in
 # lint.yml; the script sets the same defaults for a local run.
 env:
@@ -1001,7 +1002,23 @@ jobs:
             temporal_live:
               - 'packages/plugins/knowledge-pgvector/**'
               - 'packages/drivers/driver-sql/**'
-              - 'packages/runtime/src/**/cascade-delete-multivalue-lookup-real-driver*'
+              # [#45840] The runtime and plugin-sharing live files, and the
+              # packages only they load: through the dispatcher
+              # (`dispatcher-plugin.ts`, whose barrel reaches nearly all of
+              # `packages/runtime/src`), rest, plugin-security, the datasource
+              # service, the memory driver and four files of plugin-auth.
+              - 'packages/runtime/src/**'
+              - 'packages/runtime/package.json'
+              - 'packages/plugins/plugin-sharing/**'
+              - 'packages/plugins/plugin-security/src/**'
+              - 'packages/rest/src/**'
+              - 'packages/services/service-datasource/src/**'
+              - 'packages/drivers/driver-memory/src/**'
+              - 'packages/plugins/plugin-auth/src/client-address.ts'
+              - 'packages/plugins/plugin-auth/src/ip-range.ts'
+              - 'packages/plugins/plugin-auth/src/per-key-serial.ts'
+              - 'packages/plugins/plugin-auth/src/rate-limit-storage.ts'
+              - 'scripts/vitest-workspace-dist-maps.mjs'
               # [#37100] The adapter contract suite the pgvector store runs
               # against the live PostgreSQL (`src/testing.ts`), and [#38528]
               # the service it is a store of: every knowledge-pgvector live
@@ -1055,10 +1072,11 @@ jobs:
               - 'packages/sdui-parser/src/**'
               - 'packages/observability/src/**'
               - 'packages/services/service-settings/src/**'
-              # [#38528] KnowledgeServicePlugin's default embedder and the
-              # `@objectstack/platform-objects/system` objects it registers.
+              # [#38528] KnowledgeServicePlugin's default embedder, and the
+              # platform objects: the `system` ones it registers, and (#45840)
+              # the rest, which the sharing plugin and the dispatcher load.
               - 'packages/plugins/embedder-openai/src/**'
-              - 'packages/platform-objects/src/system/**'
+              - 'packages/platform-objects/src/**'
               # [#38528] The analytics bucket-enumeration live file runs the
               # wasm SQLite driver beside PostgreSQL.
               - 'packages/drivers/driver-sqlite-wasm/src/**'
@@ -1098,7 +1116,6 @@ jobs:
               - 'packages/runtime/vitest.config.ts'
               - 'packages/services/service-analytics/vitest.config.ts'
               - 'packages/qa/vitest-filter-preflight/src/**'
-              - 'packages/runtime/src/expected-read-refusal-noise.ts'
               - 'scripts/vitest-memory-tmp.mjs'
               - 'scripts/js-comment-mask.mjs'
               - 'scripts/invoked-as.mjs'
@@ -1544,7 +1561,8 @@ jobs:
       # Each attempt is now also cut by its byte rate, under 500000 bytes/s for
       # 120 s (the workflow `env:` block above, #34994, #45432), and the script
       # prints each phase as it starts, so a step that still hits this budget
-      # names it. A faster fetch is never cut. The script's header has the
+      # names it. A fetch above that rate is never cut; a slower one is, even one
+      # that would have ended inside this budget. The script's header has the
       # reading; its self-test runs in lint.yml.
       #
       # FETCH BUDGET: the one line that differs between the five steps. Each
@@ -1562,15 +1580,18 @@ jobs:
       #     sleeps (300 s); the blobless pack is about a seventh of that size
       #     (#40432's probe), and the budgets were not lowered with it.
       #   - The 2026-11-03 tail: full-history checkouts of 1063-1799 s
-      #     cancelled 19 Test UI shards at their wall. This step pulls the
-      #     whole ancestry, blobless, and its tail is still assumed no shorter
-      #     (no tail reading since #40432). 20 minutes holds
-      #     the tail's low end (1063 s), not its top. In `test-ui` neither end
-      #     fits beside the body inside the 30-minute wall, so its budget only
-      #     ends the red sooner and names the step. A red `test-plan` falls
-      #     back to all fourteen shards, and each fetches for itself.
-      # A fetch that stalls is retried after 60 s of silence; one that keeps
-      # stalling ends red here, named, instead of eating the wall.
+      #     cancelled 19 Test UI shards at their wall, and these budgets were
+      #     sized against it. The speed floor has replaced that sizing: this
+      #     step's blobless pack is about 123 MiB, so a fetch that took 1063 s
+      #     would move at about 120 KB/s, and is cut after 120 s. Just above
+      #     the floor the pack takes about 4 minutes. The budgets are unchanged.
+      #   - Three cut attempts and their two waits take about 440 s, inside even
+      #     the smallest budget (480 s); two cuts and a healthy third, about
+      #     330 s. A red `test-plan` falls back to all fourteen shards, and each
+      #     fetches for itself.
+      # A fetch that stalls is retried after 60 s of silence, a slow one after
+      # 120 s under the floor; one that fails three times ends red here, named,
+      # instead of eating the wall.
       - name: Fetch this commit's history and the base branch
         timeout-minutes: 20
         env:
@@ -3114,12 +3135,17 @@ jobs:
         run: |
           pnpm --filter @objectstack/metadata-protocol exec vitest run live-mysql live-postgres
 
-      # ── The cascade-delete multi-value lookup pin, on the live PostgreSQL ──
+      # ── The runtime package's live cells, on both servers ─────────────────
       #
       # `packages/runtime` rides this job for the same reason metadata-protocol
-      # above does: this is where a live PostgreSQL already exists. Only the
-      # matrix file runs here — the rest of that package's suite has no server
-      # axis and runs in Test Core.
+      # above does: this is where the live servers already exist. Only the files
+      # with a live cell run here — the rest of that package's suite has no
+      # server axis and runs in Test Core.
+      #
+      # [#45840] Every such file, on PostgreSQL and MySQL. It was the two
+      # cascade-delete files on PostgreSQL alone; the others (what a hook, job
+      # or action body does inside a transaction, the version compare, the
+      # analytics doors) skipped in every job.
       #
       # WHY (#18734). #18172 was a p1 that reached TWO published releases and
       # was found by a customer rather than by CI: every DELETE of an object
@@ -3145,9 +3171,11 @@ jobs:
       # server is ever dropped. No stall guard, matching the metadata-protocol
       # leg — the two legs that carry one are the two that actually hit #4331.
       #
-      # ⛔ THE POSITIONAL IS A SUBSTRING, NOT A GLOB — the same reading the
+      # ⛔ EACH POSITIONAL IS A SUBSTRING, NOT A GLOB — the same reading the
       # metadata-protocol step records above, where the glob form matched zero
-      # files. ⛔ Do NOT "improve" it into `src/cascade-delete-*.test.ts`: that
+      # files. A new live file is added to the list by hand;
+      # `check-temporal-live-filter` (Build Core) reds while one is missing.
+      # ⛔ Do NOT "improve" one into `src/cascade-delete-*.test.ts`: that
       # selects nothing, and a test that cannot fail reports success, which is
       # the exact defect class this step exists to close. (`packages/runtime`'s
       # vitest config also runs `runFilterPreflight` (#17853/#17978), which
@@ -3161,13 +3189,64 @@ jobs:
           TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ (github.event_name == 'merge_group' || github.ref == 'refs/heads/main') && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY || '' }}
         run: pnpm exec turbo run build --filter=@objectstack/runtime... --concurrency=4
 
-      - name: Run the runtime cascade-delete matrix against live PostgreSQL
+      # `${VAR:?}` ends the step when a URL is gone: most of these files read a
+      # missing one as a named skip and do not know the flag.
+      - name: Run the runtime live cells against live PostgreSQL and MySQL
         env:
           OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
           OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
         run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
           pnpm --filter @objectstack/runtime exec vitest run --project local \
-            cascade-delete-multivalue-lookup-real-driver
+            analytics-cube-measure-field-type-door \
+            analytics-json-dimension-door \
+            analytics-query-window-validity \
+            cascade-delete-multivalue-lookup-real-driver \
+            commit-outcome-save-real-driver \
+            data-bulk-expected-version-atomic \
+            data-expected-version-atomic \
+            hook-write-unit-real-driver \
+            sandbox/action-body-increment \
+            sandbox/action-body-transaction-rollup-child \
+            sandbox/action-text \
+            sandbox/body-held-read \
+            sandbox/body-update-each \
+            sandbox/hook-result-column-types \
+            sandbox/job-body-transaction \
+            sandbox/job-relation-condition
+
+      # ── Record sharing's live cells, on both servers (#45840) ─────────────
+      #
+      # ADR-0170 D5 asks for the order between a pass of a sharing rule and
+      # another writer to be proved per database: the two servers make a writer
+      # wait where SQLite refuses it, so the SQLite cells alone prove neither.
+      # Two servers on one database, the interleavings forced, plus the read
+      # side of a unit's rows and the grant writes that race. Each live cell
+      # owns a schema or a database it names itself. The rest of the package has
+      # no server axis and runs in Test Core.
+      #
+      # The build has no remote-cache credentials: every task in it is already
+      # built by this job's steps above, so it only answers from the local
+      # cache, and stays here so the step does not lean on their order in
+      # silence. The positionals are SUBSTRINGS, held complete as for runtime.
+      - name: Build what plugin-sharing's tests load
+        run: pnpm exec turbo run build --filter=@objectstack/plugin-sharing^... --concurrency=4
+
+      - name: Run the record-sharing live cells against live PostgreSQL and MySQL
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/plugin-sharing exec vitest run \
+            one-row-per-grant \
+            rule-pass-second-reading \
+            shared-record-ids-switch \
+            unit-rule-boot \
+            unit-rule-pass \
+            unit-rule-record-write \
+            unit-share-arms-dialects
 
       # ── The pgvector knowledge store, on the live PostgreSQL (#37100) ──
       #

@@ -684,9 +684,13 @@ export function TurnDrafts({ review, navigate, publish }: {
   modified or middle click keeps the browser's own behaviour, on the href
   `reviewLinkHref` returns. Without either prop the links are ordinary anchors
   on the path itself.
-- The card is drawn on a live answer only: the part is not one of
-  `STORED_ANSWER_DATA_PARTS`, so a conversation reloaded from history shows no
-  card.
+- `useObjectChat` keeps the list by turn for as long as it is mounted. A host
+  that replaces the streamed thread with the stored one (`setMessages`, after a
+  Stop, a broken stream, a Retry or a Regenerate) still draws the card, under
+  that turn's last answer, and `ChatbotEnhanced` keeps each row's publish
+  result. An answer of the turn that brings a list of its own draws that one.
+- The part is not one of `STORED_ANSWER_DATA_PARTS`, so a conversation reloaded
+  from history shows no card.
 - Strings come from the `chatbot.draftReview.*` keys of `@object-ui/i18n`.
 
 ### Continue a stopped turn

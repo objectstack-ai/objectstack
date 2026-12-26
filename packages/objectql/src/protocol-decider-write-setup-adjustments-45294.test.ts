@@ -359,9 +359,12 @@ describe('changing a right in Setup', () => {
   });
 
   it('answers none when the change is only judged and nothing is written', async () => {
-    const { save, changeSet } = await boot(EDIT);
+    const { protocol, save, changeSet } = await boot(EDIT);
     await save('flow', approval());
-    expect(await changeSet('buy_finance_set', NO_EDIT, { judgeOnly: true })).toEqual({ published: 'judged' });
+    const item = { extend: 'buy_finance_set', package: BUYING, basedOn: '1.0.0', ...NO_EDIT };
+    expect(await protocol.judgePermissionSetAdjustment({ name: 'buy_finance_set', packageId: PAIR, item })).toBeUndefined();
+    // CONTROL: the write of the same row is the one that answers them.
+    expect(await changeSet('buy_finance_set', NO_EDIT)).toMatchObject({ published: 'written', advisories: [expect.anything()] });
   });
 
   it('is saved all the same when the flows cannot be judged, and the log says so once', async () => {

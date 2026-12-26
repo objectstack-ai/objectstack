@@ -52,7 +52,8 @@ import type { MetadataReadDecoration } from '@objectstack/spec/kernel';
 import { overlayMemberValue, overlayMemberWhere } from './migrations/overlay-index.js';
 import { disabledOnlyHolderOf, packagelessRowWithheldHolder } from './protocol-withheld-row-holder.js';
 import { isServedOverrideRowOf } from './served-override.js';
-import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
+import { servesEnvironmentRow } from './protocol-environment-row-beside-shippers.js';
+import { disabledRowHolderOf, enabledRowHolderBesideDisabled } from './protocol-read-beside-disabled-rows.js';
 import { isNameHolderRow, isNameHolderType, ownItemShippersOf } from './protocol-own-package-item.js';
 import {
     isActionWithheldByDisabledPackage,
@@ -284,10 +285,17 @@ const SERVED_HOLDER_JUDGED_ELSEWHERE: ReadonlySet<string> = new Set(['object', '
 export async function servedRowHolderOf(
     host: ServedRowHost,
     type: string, name: string, member?: string,
-    options: { readonly refuseWithoutDisabled?: boolean } = {},
+    options: { readonly refuseWithoutDisabled?: boolean; readonly draft?: boolean } = {},
 ): Promise<{ kind: 'served'; packageId: string } | { kind: 'refused'; error: PackageScopedNameRefusedError } | undefined> {
     const registry: any = host.engine?.registry;
-    if (typeof registry?.readsByPackage !== 'function' || registry.readsByPackage(type) !== true) return undefined;
+    if (typeof registry?.readsByPackage !== 'function') return undefined;
+    // [#44158] Of a type the registry does not read by package, the one
+    // enabled holder beside a disabled package's stored row is served, and
+    // every other arrangement is left as it was.
+    if (registry.readsByPackage(type) !== true) {
+        const enabled = await enabledRowHolderBesideDisabled(host, type, name, member, options.draft);
+        return enabled === undefined ? undefined : { kind: 'served', packageId: enabled };
+    }
     if (typeof registry.packageScopedHoldersOf !== 'function' || typeof registry.isPackageDisabled !== 'function') return undefined;
     const disabled = (id: string): boolean => registry.isPackageDisabled(id) === true;
     // No disabled package at all, and no refusal asked of that case: no read
@@ -1096,7 +1104,7 @@ async function withheldUnlessHeldByRow(
  */
 export async function withheldByDisable(
     host: ServedRowHost,
-    request: { type: string; name: string; packageId?: string; state?: 'active' | 'draft' },
+    request: { type: string; name: string; packageId?: string; state?: 'active' | 'draft'; member?: string },
     item: unknown,
     face: 'served' | 'execution',
     activeRows?: PrereadActiveRows,
@@ -1132,6 +1140,12 @@ export async function withheldByDisable(
     // [#43283] …and so is a package-less row reached at the address of an
     // enabled package that holds the name through a stored row
     // ({@link withheldUnlessHeldByRow}).
+    // [#44343] …and so does one beside the stored rows of disabled packages
+    // alone, however many ({@link disabledRowHolderOf}). A draft is judged
+    // by its own address, the one a preview answers (`_draft`) included: the
+    // preview shows the draft the strict draft read shows.
+    const prereadRows = activeRows !== undefined && activeRows.type === request.type && activeRows.name === request.name
+        ? activeRows.rows : undefined;
     const withheldHolder = request.type === 'object' || request.type === 'package'
         ? undefined
         : (request.packageId ? disabledExactAddressHolder(host, { type: request.type, name: request.name, packageId: request.packageId }) : undefined)
@@ -1143,9 +1157,10 @@ export async function withheldByDisable(
                 : undefined)
             ?? (request.packageId || item == null
                 ? undefined
-                : await packagelessRowWithheld(host, request.type, request.name, item,
-                    activeRows !== undefined && activeRows.type === request.type && activeRows.name === request.name
-                        ? activeRows.rows : undefined));
+                : await packagelessRowWithheld(host, request.type, request.name, item, prereadRows)
+                    ?? (request.state === 'draft' || (item as { _draft?: unknown })._draft === true
+                        ? undefined
+                        : await disabledRowHolderOf(host, request, item, prereadRows)));
     if (withheldHolder !== undefined) return { holder: withheldHolder };
     if (request.type === 'package' || (request.type === 'object' && request.state !== 'draft')) return undefined;
     return withheldAction || isItemOfDisabledPackage(host.engine?.registry, item) ? { holder: undefined } : undefined;
@@ -1202,9 +1217,10 @@ export async function readMetaItemFace(
     // [#34348, ruling 6942981052 (b)] …and the environment's own
     // package-unbound row of a name two or more enabled packages ship is
     // what the read naming no package serves, as the bare save edits it
-    // ({@link servesEnvironmentRowBesideShippers}): no holder's address.
+    // ({@link servesEnvironmentRow}): no holder's address. [#44158] …and the
+    // environment's own object beside a disabled package's stored row.
     const environmentRow = !request.packageId && request.state !== 'draft'
-        && await servesEnvironmentRowBesideShippers(judgeHost, request.type, request.name, member);
+        && await servesEnvironmentRow(judgeHost, request.type, request.name, member);
     // [#34402 ruling A] …and a name a package ships beside another package's
     // own stored item of it has two holders: refused naming each
     // ({@link ownItemHoldersRefusal}), never one of them by load order.

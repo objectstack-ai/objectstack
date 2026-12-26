@@ -433,18 +433,19 @@ const COMPONENT_NODE_KEYS_GUIDANCE: KeySetGuidance =
      * What is left is node-only in both directions: nothing in this file
      * declares any of them, and the page runtime reads each off the node.
      */
-    keys: ['id', 'style', 'className', 'responsiveStyles', 'dataSource', 'responsive'],
+    keys: ['id', 'style', 'className', 'responsiveStyles', 'dataSource'],
     prescription:
       'This key belongs on the component NODE, not inside `properties` — write it as a sibling '
       + 'of `type`. `SchemaRenderer` skips `id` when it hoists `properties`, and `dataSource` / '
-      + '`responsive` / `style` / `className` / `responsiveStyles` are read off the '
+      + '`style` / `className` / `responsiveStyles` are read off the '
       + 'node by the page runtime, so the inner spelling is parsed by nothing.',
   };
 
 /**
- * `events` is not in the set above: the node refuses it too (#44412, a
- * `retiredKey()` tombstone on `PageComponentSchema`), so "move it to the node"
- * would send the author from one refusal to the next.
+ * `events` and `responsive` are not in the set above: the node refuses them too
+ * (a `retiredKey()` tombstone each on `PageComponentSchema`; #44412, #45094), so
+ * "move it to the node" would send the author from one refusal to the next.
+ * Each is answered with what its retirement says to write instead.
  */
 const COMPONENT_EVENTS_GUIDANCE: KeySetGuidance =
   {
@@ -457,10 +458,21 @@ const COMPONENT_EVENTS_GUIDANCE: KeySetGuidance =
       + 'or the inline `action` of an `element:button`.',
   };
 
-/** The node keys and the retired `events`: what every props row refuses the same way. */
+const COMPONENT_RESPONSIVE_GUIDANCE: KeySetGuidance =
+  {
+    name: 'COMPONENT_RESPONSIVE_KEYS',
+    keys: ['responsive'],
+    prescription:
+      'No renderer ever read `responsive`, here or on the component node, where it was retired. Delete it and '
+      + 'write the breakpoint behaviour in `responsiveStyles` on the component node, beside `type`: '
+      + "`responsiveStyles: { xsmall: { display: 'none' } }` hides the component on the narrowest screens.",
+  };
+
+/** The node keys and the two retired ones: what every props row refuses the same way. */
 const COMPONENT_NODE_GUIDANCE: readonly KeySetGuidance[] = [
   COMPONENT_NODE_KEYS_GUIDANCE,
   COMPONENT_EVENTS_GUIDANCE,
+  COMPONENT_RESPONSIVE_GUIDANCE,
 ];
 
 const COMPONENT_LEVEL_GUIDANCE: readonly KeySetGuidance[] = [

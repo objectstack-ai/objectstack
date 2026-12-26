@@ -5011,7 +5011,12 @@ export class AutomationServicePlugin implements Plugin {
 
     /**
      * ADR-0143 D5 — the declared `authorization_code` instance a connection
-     * door call names, servable, and the caller's organization and user.
+     * door call names, and the caller's organization and user. An instance
+     * whose declaration cannot be served is refused here on every leg. One
+     * held only because its provider does not ask the credential handle is
+     * answered with that reason in `providerRefusal`, for the leg to judge: a
+     * connect cannot help it, but a connection stored for it can still be read
+     * and revoked.
      */
     private async connectionDoorSubject(
         ctx: PluginContext,
@@ -5030,6 +5035,8 @@ export class AutomationServicePlugin implements Plugin {
         auth: Extract<OAuth2InstanceAuth, { grant: 'authorization_code' }>;
         organizationId: string;
         userId?: string;
+        /** The bring-up's reason when the registered provider does not ask the credential handle (ADR-0143 D4). */
+        providerRefusal?: string;
     }> {
         const name = request?.connector;
         if (typeof name !== 'string' || name.length === 0) {
@@ -5059,9 +5066,16 @@ export class AutomationServicePlugin implements Plugin {
                 400,
             );
         }
-        const notServable = oauth2NotServableReason(name, { ...entry, provider: entry.provider as string }, auth, true);
+        // Asked of the engine as the bring-up asks it. A provider no factory is
+        // registered for is another fault, which the bring-up names itself.
+        const provider = entry.provider;
+        const engine = this.engine;
+        const providerRefusal = engine?.getConnectorProvider(provider) !== undefined && !engine.providerAppliesCredentialHandle(provider)
+            ? credentialHandleNotAppliedReason(name, provider, 'oauth2')
+            : undefined;
+        const notServable = oauth2NotServableReason(name, { ...entry, provider }, auth, true);
         // The reason ends its own sentence: the door answers it as it is.
-        if (notServable !== undefined) throw credentialDoorRefusal(notServable, 'VALIDATION_ERROR', 400);
+        if (notServable !== undefined) throw credentialDoorRefusal(providerRefusal ?? notServable, 'VALIDATION_ERROR', 400);
         const organizationId = request?.context?.tenantId;
         if (typeof organizationId !== 'string' || organizationId.length === 0) {
             throw credentialDoorRefusal(
@@ -5072,7 +5086,7 @@ export class AutomationServicePlugin implements Plugin {
             );
         }
         const userId = typeof request?.context?.userId === 'string' && request.context.userId.length > 0 ? request.context.userId : undefined;
-        return { name, entry, packageId, auth, organizationId, userId };
+        return { name, entry, packageId, auth, organizationId, userId, ...(providerRefusal === undefined ? {} : { providerRefusal }) };
     }
 
     /**
@@ -5253,16 +5267,17 @@ export class AutomationServicePlugin implements Plugin {
      * carries the deployment's `redirectUri` whatever the status, so the
      * Connect step can show it before an administrator registers a client
      * with the vendor (ADR-0143 D2.1); with no base to derive it from the key
-     * is absent, never a refusal: the read still answers the status.
+     * is absent, never a refusal: the read still answers the status. An
+     * instance its provider can never serve is refused with that reason
+     * instead of "not connected"; a connection stored for it is still
+     * answered, so an administrator can see it and revoke it.
      */
     private async getConnectorConnection(ctx: PluginContext, request: ConnectorConnectionRequest): Promise<ConnectorConnectionState> {
-        const { name, packageId, organizationId } = await this.connectionDoorSubject(ctx, request);
+        const { name, packageId, organizationId, providerRefusal } = await this.connectionDoorSubject(ctx, request);
         this.refuseClientOffLeg(name, request, 'read');
-        const state = this.describeConnection(
-            name,
-            organizationId,
-            await this.connectorConnectionStoreOrNone().readOrRefuse(organizationId, name, packageId),
-        );
+        const record = await this.connectorConnectionStoreOrNone().readOrRefuse(organizationId, name, packageId);
+        if (!record && providerRefusal !== undefined) throw credentialDoorRefusal(providerRefusal, 'VALIDATION_ERROR', 400);
+        const state = this.describeConnection(name, organizationId, record);
         const redirectUri = this.derivedConnectorOAuthRedirectUri();
         return redirectUri === undefined ? state : { ...state, redirectUri };
     }
@@ -5273,7 +5288,8 @@ export class AutomationServicePlugin implements Plugin {
      * the authorization URL. Nothing is written to the connection record.
      */
     private async beginConnectorConnection(ctx: PluginContext, request: ConnectorConnectionRequest): Promise<ConnectorConnectionBegin> {
-        const { name, entry, packageId, auth, organizationId, userId } = await this.connectionDoorSubject(ctx, request);
+        const { name, entry, packageId, auth, organizationId, userId, providerRefusal } = await this.connectionDoorSubject(ctx, request);
+        if (providerRefusal !== undefined) throw credentialDoorRefusal(providerRefusal, 'VALIDATION_ERROR', 400);
         if (userId === undefined) {
             throw credentialDoorRefusal(
                 `Connecting connector instance '${name}' needs a signed-in user: the callback is accepted only from the user `
@@ -5368,10 +5384,11 @@ export class AutomationServicePlugin implements Plugin {
         // package it recorded (`null`: the environment's or the platform's
         // instance), never the bare name resolved again. A record from before
         // the package was recorded (no key, within its TTL) resolves the name.
-        const { name, packageId, auth, organizationId } = await this.connectionDoorSubject(ctx, {
+        const { name, packageId, auth, organizationId, providerRefusal } = await this.connectionDoorSubject(ctx, {
             connector: pending.connector,
             context: request.context,
         }, pending.packageId);
+        if (providerRefusal !== undefined) throw refuse(providerRefusal);
         const client = pending.client;
         // ADR-0143 D2.1 (2026-11-02 amendment): an instance that takes the
         // installer's client exchanges as the client its connect was begun

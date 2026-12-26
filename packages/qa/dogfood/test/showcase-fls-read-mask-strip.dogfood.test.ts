@@ -248,6 +248,32 @@ describe('showcase FLS read side: a readable:false field is STRIPPED, not masked
     expect(Number(adminRecord[DENIED]), 'the same projection serves admin the value').toBe(storedBudget);
   });
 
+  // ── Nor does naming it in a nested `expand` projection ───────────────────
+  // [#43835] The door judges `expand.<rel>.fields` by DECLARED names, so the
+  // denied field passes it and the strip answers, as on the direct read above;
+  // a name nobody declared is refused for either caller alike.
+  it('an `expand` projection naming the denied field returns the related record WITHOUT it (no error, no value)', async () => {
+    const ask = (token: string, fields: string[]) => stack.apiAs(token, 'POST', '/data/showcase_task/query', {
+      where: { project: projectId }, fields: ['id', 'project'], expand: { project: { object: 'showcase_project', fields } }, limit: 1,
+    });
+    const m = await ask(memberTok, ['name', DENIED, KEPT]);
+    expect(m.status, 'naming a stripped field of the related record is not itself an error').toBe(200);
+    const related = rowsOf(await m.json())[0]?.project;
+    expect(related?.name, 'the relation is expanded, its readable fields served').toBeTruthy();
+    expect(Object.keys(related).sort(), 'exactly the readable half of the nested projection').toEqual(['name', KEPT].sort());
+
+    const a = await ask(adminTok, ['name', DENIED, KEPT]);
+    expect(Number(rowsOf(await a.json())[0].project[DENIED]), 'the same projection serves admin the value').toBe(storedBudget);
+
+    for (const token of [memberTok, adminTok]) {
+      const refused = await ask(token, ['name', 'no_such_field']);
+      expect(refused.status).toBe(400);
+      const body: any = await refused.json();
+      expect(body?.code).toBe('INVALID_FIELD');
+      expect(String(body?.error)).toContain("'expand.project.fields'");
+    }
+  });
+
   // ── The filter/sort oracle — absence is not enough on its own ────────────
   //
   // A stripped field that can still be FILTERED or SORTED on is only cosmetically

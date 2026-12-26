@@ -86,6 +86,9 @@ const CALLERS: Record<string, Call[]> = {
   'packages/plugin-form/src/FormAnalytics.tsx': [
     { fn: 'percentDisplayValue', storage: "'fraction'", source: 'stated: no field', why: 'fill rate: a quotient of two counts' },
   ],
+  'packages/plugin-form/src/headerAsStored.ts': [
+    { fn: 'percentDisplayValue', storage: 'scale', source: 'field in hand', why: 'the tax rate of a header field: percentScaleOf(field)' },
+  ],
   'packages/plugin-gantt/src/ObjectGantt.tsx': [
     { fn: 'formatPercent', storage: 'percentCellScale(def)', source: 'field in hand', why: 'tooltip `percent` row' },
   ],

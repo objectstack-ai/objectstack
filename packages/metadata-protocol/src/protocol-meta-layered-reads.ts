@@ -89,7 +89,7 @@ import { isPairAdjustmentType, isUnreadablePairRowItem, readStoredPairRowBody, u
 import { type ServedOverrideRow, isServedOverrideRowOf } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment, withheldByDisable } from './protocol-meta-item-face.js';
-import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
+import { servesEnvironmentRow } from './protocol-environment-row-beside-shippers.js';
 import { packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 import { withLayeredReadAdvisories } from './metadata-read-advisor.js';
 
@@ -113,7 +113,7 @@ export async function packagelessLayeredReadRefusal(host: Pick<ProtocolHost, 'de
     // [#34402 ruling A] …and a name a package ships beside another package's
     // own stored item of it is two holders, refused naming each, as the plain
     // read refuses it ({@link ownItemHoldersRefusal}).
-    if (!await servesEnvironmentRowBesideShippers(host, pluralToSingular(type), name, member)) {
+    if (!await servesEnvironmentRow(host, pluralToSingular(type), name, member)) {
         const ownItems = await ownItemHoldersRefusal(host, pluralToSingular(type), name, member);
         if (ownItems !== undefined) return ownItems as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
     }
@@ -387,11 +387,11 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // {@link packagelessLayeredReadRefusal}, its step 1c.
     // [#34348, ruling 6942981052 (b)] …except the environment's own
     // package-unbound row of a name two or more enabled packages ship, which
-    // the plain read serves ({@link servesEnvironmentRowBesideShippers}): it
+    // the plain read serves ({@link servesEnvironmentRow}): it
     // is no package's item, so it has no code layer, and the row is its
     // overlay and effective layer, read at no package's address.
     const environmentRow = !request.packageId
-        && await servesEnvironmentRowBesideShippers(host, request.type, request.name, member);
+        && await servesEnvironmentRow(host, request.type, request.name, member);
     if (!request.packageId && !environmentRow && host.engine?.registry?.readsByPackage?.(request.type) === true) {
         host.engine.registry.resolveItem(request.type, request.name, null, member);
     }

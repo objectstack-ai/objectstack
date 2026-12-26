@@ -3,6 +3,7 @@
   "entry": "./system",
   "exports": {
     "AUDIENCE_POSTURES": "src/system/auth-config.zod.ts#AUDIENCE_POSTURES (const)",
+    "AUTH_PROVIDERS_RETIRED": "src/system/auth-config.zod.ts#AUTH_PROVIDERS_RETIRED (const)",
     "AccessControlConfig": "src/system/object-storage.zod.ts#AccessControlConfig (type)",
     "AccessControlConfigParsed": "src/system/object-storage.zod.ts#AccessControlConfigParsed (type)",
     "AccessControlConfigSchema": "src/system/object-storage.zod.ts#AccessControlConfigSchema (const)",
@@ -44,8 +45,6 @@
     "AuthPluginConfig": "src/system/auth-config.zod.ts#AuthPluginConfig (type)",
     "AuthPluginConfigParsed": "src/system/auth-config.zod.ts#AuthPluginConfigParsed (type)",
     "AuthPluginConfigSchema": "src/system/auth-config.zod.ts#AuthPluginConfigSchema (const)",
-    "AuthProviderConfig": "src/system/auth-config.zod.ts#AuthProviderConfig (type)",
-    "AuthProviderConfigSchema": "src/system/auth-config.zod.ts#AuthProviderConfigSchema (const)",
     "AwarenessEvent": "src/system/collaboration.zod.ts#AwarenessEvent (type)",
     "AwarenessEventSchema": "src/system/collaboration.zod.ts#AwarenessEventSchema (const)",
     "AwarenessSession": "src/system/collaboration.zod.ts#AwarenessSession (type)",

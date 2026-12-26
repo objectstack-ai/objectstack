@@ -100,6 +100,11 @@ export function withChildEndingContext<R extends AutomationResult>(result: R, en
     return Object.assign(result, { [CHILD_ENDING_CONTEXT]: endingContext ?? null });
 }
 
+/** The context {@link withChildEndingContext} handed back on `childResult`; `undefined` when it handed back none. */
+export function childEndingContextOf(childResult: AutomationResult): AutomationContext | undefined {
+    return ((childResult as unknown as Record<symbol, unknown>)[CHILD_ENDING_CONTEXT] as AutomationContext | null | undefined) ?? undefined;
+}
+
 /**
  * The same as {@link carryChildEndingDelegation}, for a child resumed through
  * its parent's id: the delegation its ending segment ran as, read off the

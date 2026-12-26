@@ -48,7 +48,7 @@ import { RecordMetaFooter } from './RecordMetaFooter';
 import { useRecordFieldList } from './recordFieldList';
 import { RecordPageProvenanceContext } from './recordPageProvenance';
 import { SchemaRenderer, SchemaErrorBoundary, toRenderableSchema, useSafeFieldLabel, useDataInvalidation, useInlineEdit, useRowPredicate, resolveApprovalLock, usePrintPage, useRecordContext, usePredicateScope, PressedRecordProvider } from '@object-ui/react';
-import { actionRecordPair, buildExpandFields, declaredNameField, declaresQuantityUnit, getDisplayTimeZone, getRecordDisplayName, formatTitleTemplate, isCalendarDay, keepCurrencySymbolOrder, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withObjectUnitCode, withoutDeniedFields } from '@object-ui/core';
+import { actionRecordPair, buildExpandFields, declaredNameField, declaresQuantityUnit, getDisplayTimeZone, getRecordDisplayName, formatTitleTemplate, isCalendarDay, keepCurrencySymbolOrder, ownRowDeleteOf, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withObjectUnitCode, withoutDeniedFields } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { useLocalization, useDisplayLocale, resolveFieldCurrency, recordCurrencyPath } from '@object-ui/i18n';
 import type { DetailViewSchema, DataSource, ActionSchema, SchemaNode } from '@object-ui/types';
@@ -478,6 +478,13 @@ export const DetailView: React.FC<DetailViewProps> = ({
     () => resolveAffordance('recordDelete', { objectSchema: null, objectName: rawSchema.objectName, perms }).allowed,
     [perms, rawSchema.objectName],
   );
+  // ADR-0148 D2 — a caller whose whole say is `allowDeleteOwn`: Delete on the
+  // record they own, asked of the record's verdict as any other Delete.
+  const ownDelete = React.useMemo(
+    () => ownRowDeleteOf('recordDeleteOwn', { objectSchema, objectName: rawSchema.objectName, perms, userId: perms.userId }),
+    [objectSchema, perms, rawSchema.objectName],
+  );
+  const objectAllowsRecordDelete = objectAllowsDelete || (ownDelete?.through === 'data' && ownDelete.owns(data));
   const recordId =
     rawSchema.resourceId != null ? String(rawSchema.resourceId) : undefined;
   const canEditRecord = useRecordEditable(
@@ -490,7 +497,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     rawSchema.objectName,
     recordId,
     'delete',
-    objectAllowsDelete && !!gatedSchema.showDelete,
+    objectAllowsRecordDelete && !!gatedSchema.showDelete,
   );
 
   /**
@@ -587,14 +594,14 @@ export const DetailView: React.FC<DetailViewProps> = ({
       // above are untouched, so a predicate that holds can never resurrect a
       // button the user is not allowed to press.
       showEdit: gatedSchema.showEdit && objectAllowsUpdate && canEditRecord && editVisible,
-      showDelete: gatedSchema.showDelete && objectAllowsDelete && canDeleteRecord && deleteVisible,
+      showDelete: gatedSchema.showDelete && objectAllowsRecordDelete && canDeleteRecord && deleteVisible,
     }),
     [
       gatedSchema,
       objectAllowsUpdate,
       canEditRecord,
       editVisible,
-      objectAllowsDelete,
+      objectAllowsRecordDelete,
       canDeleteRecord,
       deleteVisible,
     ],

@@ -554,6 +554,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           none: "Nenhum — sem proprietário por registro, nenhuma das duas âncoras"
         }
       },
+      owningCompany: {
+        label: "Origem da empresa",
+        helpText: "Quais registros relacionados dão a empresa a um registro novo, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estes campos de busca do objeto são consultados em ordem, e responde o primeiro que está preenchido e cujo registro tem empresa; caso contrário, vale a empresa do proprietário. Sem definição, um detalhe recebe a empresa do registro mestre, e qualquer outro registro a do proprietário. Lido uma única vez, na criação do registro."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Campos de busca",
+        helpText: "Nomes dos campos de busca deste objeto, na ordem em que são consultados. O primeiro que está preenchido e cujo registro tem empresa a dá ao registro novo."
+      },
       sharingModel: {
         label: "Modelo de compartilhamento",
         helpText: "Visibilidade padrão dos registros em toda a organização para usuários internos. Um objeto personalizado que o omite equivale a private em tempo de execução (ADR-0090 D1).",
