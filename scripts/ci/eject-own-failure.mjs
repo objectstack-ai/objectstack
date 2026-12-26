@@ -707,7 +707,11 @@ async function selfTest() {
         const at = Date.parse(`${replay.day}T${hms}Z`) + START_DELAY_MS;
         const verdict = judgeAt(replay, at);
         reds += verdict.rows.length;
-        if (verdict.remove) return { pr: verdict.remove.group.pr, job: verdict.remove.job, after: (at - Math.max(verdict.remove.own.at, verdict.remove.mate.at)) / 1000, reds };
+        if (!verdict.remove) continue;
+        // A look woken before the proof may already see it; the time counted is that of the first one woken after it.
+        const proven = Math.max(verdict.remove.own.at, verdict.remove.mate.at);
+        const woken = replay.runsCompleted.map((end) => Date.parse(`${replay.day}T${end}Z`)).find((end) => end >= proven);
+        return { pr: verdict.remove.group.pr, job: verdict.remove.job, after: (woken + START_DELAY_MS - proven) / 1000, reds };
       }
       return { pr: null, reds };
     };
