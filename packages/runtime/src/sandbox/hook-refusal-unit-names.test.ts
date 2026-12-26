@@ -11,7 +11,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { InMemoryDriver } from '@objectstack/driver-memory';
+import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectQL, bindHooksToEngine } from '@objectstack/objectql';
 import { createMemoryI18n } from '@objectstack/core';
 import { mapDataError } from '@objectstack/types';
@@ -80,7 +80,9 @@ describe('a declared refusal names its units', () => {
   async function boot(path: Path, options: { runAs?: string; readUnits?: (context: any) => void; hookOnUnits?: true } = {}) {
     const ql = new ObjectQL();
     engine = ql;
-    ql.registerDriver(new InMemoryDriver(), true);
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    await driver.initObjects([LINE, UNIT]);
+    ql.registerDriver(driver, true);
     await ql.init();
     ql.registry.registerObject(LINE as any, 'probe');
     ql.registry.registerObject(UNIT as any, 'probe');
