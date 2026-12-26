@@ -1,5 +1,5 @@
 ---
-"@objectstack/service-automation": minor
+"@objectstack/service-automation": patch
 ---
 
 fix(automation): a called flow that fails after its pause fails the node that called it, not every run above it
