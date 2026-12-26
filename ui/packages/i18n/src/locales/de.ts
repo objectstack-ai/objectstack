@@ -6168,6 +6168,7 @@ const de = {
     waiting: 'Flow „{{flow}}“ ist noch nicht abgeschlossen. Er wartet und läuft nach dem Ende der Wartezeit weiter.',
     alreadySubmitted: 'Ihre vorherige Eingabe wurde übernommen. Der Flow ist zu diesem Schritt weitergegangen.',
     noLongerWaiting: 'Dieser Schritt wurde möglicherweise bereits verarbeitet. Schließen Sie diesen Dialog und prüfen Sie den Datensatz, bevor Sie es erneut versuchen.',
+    answerNotUsed: 'Der Flow wurde fortgesetzt, aber Ihre Eingaben in diesem Schritt wurden nicht verwendet.',
     savedRecordHidden: 'Ihr Datensatz wurde gespeichert, aber Sie haben keinen Zugriff darauf. Der Flow kann daher nicht fortgesetzt werden. Wenden Sie sich an Ihren Administrator.',
     invalidScreenInput: 'Einige Werte in diesem Schritt wurden nicht akzeptiert. Prüfen Sie sie und versuchen Sie es erneut.',
     fieldNotAccepted: '{{field}}: Dieser Wert wird nicht akzeptiert',
