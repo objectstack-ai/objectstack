@@ -42,7 +42,7 @@ import { RULE_PASSES_REMEDY } from './rule-pass-second-reading.js';
 import type { SharingRuleReconcilePassResult } from './sharing-rule-service.js';
 import {
   addRows, idOf, inTransaction, isLockConflict, PATIENCE_MS, ROW_FIELDS, SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS,
-  unitRow, unitRowChange, unitRowVerdict, unitRuleDriver, type Row, type UnitRuleRead,
+  unitRow, unitRowChange, unitRowVerdict, unitRuleDriver, type Row, type UnitRuleEngine, type UnitRuleRead,
 } from './unit-rule-pass.js';
 import type { UnitRuleHost } from './unit-rule-rows.js';
 
@@ -200,7 +200,7 @@ export class UnitRuleRecordWrite {
   private async judge(
     object: string, recordId: string, rules: readonly SharingRuleRow[], before: ReadonlySet<string> = new Set(), refused?: Set<string>,
   ): Promise<Judged> {
-    const { engine } = this.host;
+    const engine: UnitRuleEngine = this.host.engine;
     const byRule = new Map<string, SharingRuleRow[]>();
     for (const rule of rules) byRule.set(rule.id, [...(byRule.get(rule.id) ?? []), rule]);
     const by = this.signatureOf(rules);
