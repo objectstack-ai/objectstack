@@ -3890,6 +3890,13 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "更新日時"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "再実行",
+        confirmText: "{{ record.name }} を今すぐ再実行しますか？前回の実行（{{ record.last_run_at | datetime }}）では、処理がすべては完了していません。再実行は現在の日時で行われ、その日の分をさかのぼって処理するものではありません。日付でレコードを順に処理するフローは、処理済みのレコードを飛ばします。それ以外のジョブは最初からやり直すため、失敗前に行った処理が重複することがあります。",
+        successMessage: "{{ result.job }} を開始しました。新しい実行はこの一覧にあります。"
+      }
     }
   },
   sys_job_run: {
@@ -3948,6 +3955,13 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           title: "ジョブの実行はありません",
           message: "まだジョブは実行されていません。"
         }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "再実行",
+        confirmText: "{{ record.job_name }} を今すぐ再実行しますか？{{ record.started_at | datetime }} の実行では、処理がすべては完了していません。再実行は現在の日時で行われ、その日の分をさかのぼって処理するものではありません。日付でレコードを順に処理するフローは、処理済みのレコードを飛ばします。それ以外のジョブは最初からやり直すため、失敗前に行った処理が重複することがあります。",
+        successMessage: "{{ result.job }} を開始しました。新しい実行はこの一覧にあります。"
       }
     }
   },

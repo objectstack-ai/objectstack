@@ -3890,6 +3890,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Aktualisiert am"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "Erneut ausführen",
+        confirmText: "{{ record.name }} jetzt erneut ausführen? Die letzte Ausführung, vom {{ record.last_run_at | datetime }}, hat nicht alle Arbeit erledigt. Der Job läuft mit dem heutigen Stand, nicht für den Tag jener Ausführung. Ein Flow, der Datensätze nach Datum abarbeitet, lässt bereits erledigte aus. Jeder andere Job beginnt von vorn und kann wiederholen, was er vor dem Fehler getan hat.",
+        successMessage: "{{ result.job }} wurde gestartet. Die neue Ausführung steht in dieser Liste."
+      }
     }
   },
   sys_job_run: {
@@ -3948,6 +3955,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           title: "Keine Jobausführungen",
           message: "Bisher ist kein Hintergrundjob gelaufen."
         }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Erneut ausführen",
+        confirmText: "{{ record.job_name }} jetzt erneut ausführen? Die Ausführung vom {{ record.started_at | datetime }} hat nicht alle Arbeit erledigt. Der Job läuft mit dem heutigen Stand, nicht für den Tag jener Ausführung. Ein Flow, der Datensätze nach Datum abarbeitet, lässt bereits erledigte aus. Jeder andere Job beginnt von vorn und kann wiederholen, was er vor dem Fehler getan hat.",
+        successMessage: "{{ result.job }} wurde gestartet. Die neue Ausführung steht in dieser Liste."
       }
     }
   },

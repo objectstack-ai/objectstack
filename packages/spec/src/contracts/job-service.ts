@@ -222,6 +222,57 @@ export interface JobReplayOptions {
     force?: boolean;
 }
 
+/**
+ * What {@link IJobService.runAgain} is asked to run: a job by its name, or by
+ * one of its runs (a `sys_job_run` id).
+ */
+export type JobRunAgainTarget = { readonly job: string } | { readonly runId: string };
+
+/**
+ * Why {@link IJobService.runAgain} started nothing. A caller shows a reason it
+ * does not know as a plain refusal: the list can grow.
+ *
+ * - `not_found` — no job of that name, or no such run.
+ * - `inactive` — the job is switched off, or its package is.
+ * - `not_loaded` — the job is on record as active, but not on this server.
+ * - `running` — a scheduled run of it, or another call of this member, is going.
+ * - `last_run_succeeded` / `never_run` — there is no failure to repair.
+ * - `newer_run` — the named run is not the job's newest one.
+ * - `already_delivered` — a scheduled flow's current window was delivered.
+ * - `unavailable` — the lock or the run history did not answer, or the run
+ *   could not be put on record. Try again later.
+ * - `unsupported` — this job service's timer cannot keep a run to itself.
+ */
+export type JobRunAgainRefusal =
+    | 'not_found'
+    | 'inactive'
+    | 'not_loaded'
+    | 'running'
+    | 'last_run_succeeded'
+    | 'never_run'
+    | 'newer_run'
+    | 'already_delivered'
+    | 'unavailable'
+    | 'unsupported';
+
+/** What {@link IJobService.runAgain} answers. */
+export type JobRunAgainResult =
+    | {
+        readonly started: true;
+        /** The job's name. */
+        readonly job: string;
+        /** The new `sys_job_run` row; absent where the service records no run history. */
+        readonly runId?: string;
+    }
+    | {
+        readonly started: false;
+        readonly reason: JobRunAgainRefusal;
+        /** The job's name, where it is known. */
+        readonly job?: string;
+        /** For `newer_run`: the job's newest finished run. */
+        readonly newestRun?: { readonly id: string; readonly startedAt: string };
+    };
+
 export interface IJobService {
     /**
      * Schedule a recurring or one-time job
@@ -319,6 +370,27 @@ export interface IJobService {
      * `options.force` is not `true`
      */
     replay?(name: string, data?: unknown, options?: JobReplayOptions): Promise<void>;
+
+    /**
+     * Run a job once more because its last run failed: the administrator's
+     * door, where {@link replay} is the developer's.
+     *
+     * It starts a job only when its last finished run is `failed`, `timeout` or
+     * `degraded`, and only when nothing else runs it: the run takes the same
+     * exclusion as the job's timer (its latch on this server, and the cluster
+     * lock) and keeps it until it ends. So two calls at once start one run, and
+     * a call beside a scheduled run starts none. How far the lock reaches is
+     * the cluster driver's: the in-memory one covers one process.
+     *
+     * The run is a `replay`: a scheduled flow does not repeat what is on record
+     * as delivered, and any other job does all of its work again. There is no
+     * `force` here.
+     *
+     * It answers as soon as the run is on record, not when the run ends; the
+     * outcome is on that run. A refusal is an answer, not an error, and nothing
+     * was started.
+     */
+    runAgain?(target: JobRunAgainTarget): Promise<JobRunAgainResult>;
 
     /**
      * List executions filtered by status across all jobs (admin/observability).

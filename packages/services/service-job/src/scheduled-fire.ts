@@ -11,6 +11,13 @@ export interface ScheduledFire {
 }
 
 /**
+ * What a timer adapter's `holdRun()` answers: the hold, or why there is none.
+ * While it is held the job starts no scheduled run and no second hold. The
+ * holder releases it when its run has ended; `release()` never rejects.
+ */
+export type RunHoldAnswer = { release(): Promise<void> } | 'running' | 'unavailable';
+
+/**
  * How long a timer adapter's `destroy()` waits, by default, for the scheduled
  * fires it holds in flight before it returns without them.
  *

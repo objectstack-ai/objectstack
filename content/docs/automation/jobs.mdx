@@ -1204,6 +1204,47 @@ Two cases it does not see. A server that is killed in the middle of a run leaves
 that run at `running`, so it does not count as a failure. And the in-memory
 adapters (`interval`, `cron`) keep no `sys_job` rows, so they send nothing.
 
+## Running a failed job again
+
+A job run that is `failed`, `timeout` or `degraded` has a **Run Again** button
+under **Setup → Audit & Data → Job Runs**, in its row and on its page. A job
+(`sys_job`) whose last run ended so has the same button. It is for people who
+hold `manage_platform_settings`; the message about a job that keeps failing
+leads there.
+
+- **The job runs as of now**, not for the day of the failed run. A failure of an
+  earlier day is not made up for.
+- **What is repeated.** A [flow that goes through records by
+  date](/docs/automation/flows#time-relative-flow-declarative-date-sweep) leaves out the records it
+  has already done. A flow with a `schedule`, and any other job, starts from the
+  beginning, so it may repeat what it did before it failed. A flow whose current
+  period is on record as done is not run again.
+- **Only the newest failure.** The job's last run must have failed, and the
+  button works on its newest run only. After a success there is nothing to run
+  again.
+- **Never beside another run.** The press takes the same lock as the job's
+  timer and keeps it until the run ends. While the job is running, on this server
+  or on another, a press starts nothing, and a tick of the schedule that comes
+  during a pressed run is skipped. As for scheduled runs, several servers are
+  kept apart only by a [shared cluster driver](#running-on-more-than-one-node).
+- **The answer comes at once**, with the new run; its result is on that run, with
+  `trigger` `replay`. The audit log says who pressed.
+
+Some cases stay with a developer. A record whose earlier run left no result on
+record is not repeated by the button: the note on the run names it, and
+`replay(name, undefined, { force: true })` runs it. A run that a crash left at
+`running` offers no button. A handler that went over its `timeoutMs` may still be
+working when the job is run again.
+
+Behind the button is `POST /api/v1/jobs/run-again` with `{ "run": "<run id>" }`
+or `{ "job": "<job name>" }`, for a signed-in session only: an API key or an
+agent is refused with 403. It answers 202 with the run's id. A press that starts
+nothing is refused with 404, 409 or 503 and a `reason` in `error.details`; 501
+means that the job service cannot do it. The in-memory adapters (`interval`,
+`cron`) cannot. In code, use the job service's `runAgain()`, which has the same
+rules, or `replay()`, which has none of the checks on the last run and takes no
+lock.
+
 ## Related
 
 - **Schema reference:** [Job](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/job.md) — every field, generated from the spec

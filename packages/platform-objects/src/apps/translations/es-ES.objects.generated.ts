@@ -3890,6 +3890,13 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Actualizado el"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "Volver a ejecutar",
+        confirmText: "¿Volver a ejecutar {{ record.name }} ahora? Su última ejecución, del {{ record.last_run_at | datetime }}, no hizo todo su trabajo. Se ejecuta con la fecha de ahora, no con la del día de aquella ejecución. Un flujo que recorre registros por fecha omite los que ya procesó. Cualquier otra tarea empieza desde el principio, así que puede repetir lo que hizo antes de fallar.",
+        successMessage: "{{ result.job }} se ha iniciado. Su nueva ejecución está en esta lista."
+      }
     }
   },
   sys_job_run: {
@@ -3948,6 +3955,13 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           title: "Sin ejecuciones de tarea",
           message: "Aún no se ha ejecutado ninguna tarea en segundo plano."
         }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Volver a ejecutar",
+        confirmText: "¿Volver a ejecutar {{ record.job_name }} ahora? Su ejecución del {{ record.started_at | datetime }} no hizo todo su trabajo. Se ejecuta con la fecha de ahora, no con la del día de aquella ejecución. Un flujo que recorre registros por fecha omite los que ya procesó. Cualquier otra tarea empieza desde el principio, así que puede repetir lo que hizo antes de fallar.",
+        successMessage: "{{ result.job }} se ha iniciado. Su nueva ejecución está en esta lista."
       }
     }
   },
