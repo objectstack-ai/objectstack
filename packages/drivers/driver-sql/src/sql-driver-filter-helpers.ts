@@ -48,7 +48,8 @@ import { emitBalancedGroup } from './sql-driver-balanced-group.js';
 import { assertInListWithinRequestCeiling, emitInList, emitNotInValueTest } from './sql-driver-in-list-ceiling.js';
 import { applyInstantGrainEquality, applyInstantGrainOrdering, isInstantGrainOperator, isInstantGrainOrderingOperator } from './sql-driver-instant-grain.js';
 import { findMisplacedFixedReadLeaf, misplacedFixedReadLeafMessage } from './fixed-read-leaf-compile.js';
-import { presentStoredBoolean, sqliteBooleanBinding } from './sql-driver-sqlite-serialisation.js';
+import { presentBitText, presentStoredBoolean, sqliteBooleanBinding } from './sql-driver-sqlite-serialisation.js';
+import { filterHelpersHost } from './sql-driver-facet-hosts.js';
 import { needsBooleanTextCellRead, sqliteBooleanCellSql, SQLITE_BOOLEAN_CELL_EXPR_REFS } from './sql-driver-boolean-text-cell.js';
 import type { Knex } from 'knex';
 import {
@@ -155,6 +156,26 @@ export interface FilterHelpersHost {
   withWithheldFilterLog: SqlDriver['withWithheldFilterLog'];
 }
 
+/**
+ * [#45794] Whether `field` is a declared boolean of an EXTERNAL object on
+ * PostgreSQL, whose column may be a `bit(1)`.
+ *
+ * PostgreSQL reads a bound `true` as `'true'`, which a `bit` column refuses
+ * (22P02). It reads `'1'` and `'0'` for both a `bit(1)` and a `boolean`, so
+ * those are bound without asking the catalog which one the column is, and a
+ * `boolean` answers what it always has. A managed object's column is always a
+ * `boolean`, so nothing changes there.
+ */
+function isExternalPostgresBoolean(
+  host: Pick<FilterHelpersHost, 'booleanFields' | 'knex' | 'managedObjectFields'>,
+  object: string,
+  field: string,
+): boolean {
+  return host.booleanFields[object]?.includes(field) === true
+    && host.knex.client.dialect === 'postgresql'
+    && !host.managedObjectFields.has(object);
+}
+
 /** The bodies of the "Filter helpers" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
 export class FilterHelpersFacet {
   /** The body of `SqlDriver#oracleUuidBinding`; the method's docblock there is its contract. */
@@ -201,7 +222,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#coerceFilterValue`; the method's docblock there is its contract. */
-  static coerceFilterValue(this: Pick<FilterHelpersHost, 'booleanFields' | 'coerceFilterValue' | 'isMssql' | 'isMysql' | 'isOracle' | 'isSqlite' | 'oracleRawUuidFieldsByObject' | 'oracleUuidBinding' | 'storageDatetimeValue' | 'temporalFieldKind' | 'toDateOnly'>, table: string | null, field: string, value: any): any {
+  static coerceFilterValue(this: Pick<FilterHelpersHost, 'booleanFields' | 'coerceFilterValue' | 'isMssql' | 'isMysql' | 'isOracle' | 'isSqlite' | 'knex' | 'managedObjectFields' | 'oracleRawUuidFieldsByObject' | 'oracleUuidBinding' | 'storageDatetimeValue' | 'temporalFieldKind' | 'toDateOnly'>, table: string | null, field: string, value: any): any {
     if (value == null || !table) return value;
     if (Array.isArray(value)) {
       const members = value.map((v) => this.coerceFilterValue(table, field, v));
@@ -217,6 +238,9 @@ export class FilterHelpersFacet {
     if (this.isSqlite && (typeof value === 'boolean' || value === 1 || value === 0) && this.booleanFields[table]?.includes(field) === true) {
       return sqliteBooleanBinding(value === true || value === 1);
     }
+
+    // [#45794] PostgreSQL: a boolean of an external object, as its write binds it.
+    if (typeof value === 'boolean' && isExternalPostgresBoolean(this, table, field)) return sqliteBooleanBinding(value);
 
     // [#31390] Oracle: a comparand against a `RAW(16)` uuid column (as the
     // catalog reports it — `SqlDriver#primeOracleRawUuidColumns`) binds as
@@ -261,6 +285,22 @@ export class FilterHelpersFacet {
     // NLS format: the calendar day is bound as the instant its UTC midnight
     // names (see `oracleDayBinding`).
     return this.isOracle ? oracleDayBinding(day) : day;
+  }
+
+  /**
+   * [#45794] The row a write hands `formatInput`: on PostgreSQL each boolean of
+   * an external object ({@link isExternalPostgresBoolean}) as the text a filter
+   * binds too. Every other row is returned as it came.
+   */
+  static bindExternalBooleans(driver: SqlDriver, object: string, data: any): any {
+    const host = filterHelpersHost.of(driver);
+    let row = data;
+    for (const field of host.booleanFields[object] ?? []) {
+      if (typeof data?.[field] !== 'boolean' || !isExternalPostgresBoolean(host, object, field)) continue;
+      if (row === data) row = { ...data };
+      row[field] = sqliteBooleanBinding(data[field]);
+    }
+    return row;
   }
 
   /** The body of `SqlDriver#storageDatetimeValue`; the method's docblock there is its contract. */
@@ -325,7 +365,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#readPresentationKind`; the method's docblock there is its contract. */
-  static readPresentationKind(this: Pick<FilterHelpersHost, 'booleanFields' | 'isMysql' | 'isOracle' | 'isSqlite' | 'knex' | 'numericFields' | 'remoteColumn' | 'temporalFieldKind'>, table: string | null | undefined, field: string): ReadPresentationKind | null {
+  static readPresentationKind(this: Pick<FilterHelpersHost, 'booleanFields' | 'isMysql' | 'isOracle' | 'isSqlite' | 'knex' | 'managedObjectFields' | 'numericFields' | 'remoteColumn' | 'temporalFieldKind'>, table: string | null | undefined, field: string): ReadPresentationKind | null {
     if (!table) return null;
     // [#43139] By the column, not the declared type: `formatOutput` asks it first too.
     if (this.isMysql && isBinaryUuidColumn(this.knex.client, table, this.remoteColumn(table, field, field))) return 'binary_uuid';
@@ -339,6 +379,8 @@ export class FilterHelpersFacet {
     if ((this.isSqlite || this.isMysql || this.isOracle) && this.booleanFields[table]?.includes(field)) {
       return 'boolean';
     }
+    // [#45794] PostgreSQL: an external column may be a `bit(1)`, read as text.
+    if (isExternalPostgresBoolean(this, table, field)) return 'boolean';
     // [#16318] Every dialect, for the reason `formatOutput`'s own numeric pass
     // records: an exact-decimal column is handed back as a STRING by
     // node-postgres and by mysql2, so `aggregate()` / `distinct()` would present
@@ -349,7 +391,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#presentReadValue`; the method's docblock there is its contract. */
-  static presentReadValue(this: Pick<FilterHelpersHost, 'toDateOnly' | 'toTimeOnly'>, kind: ReadPresentationKind, value: any): any {
+  static presentReadValue(this: Pick<FilterHelpersHost, 'isMysql' | 'isOracle' | 'isSqlite' | 'toDateOnly' | 'toTimeOnly'>, kind: ReadPresentationKind, value: any): any {
     if (value == null) return value;
     switch (kind) {
       case 'date':
@@ -380,7 +422,9 @@ export class FilterHelpersFacet {
       case 'boolean':
         // [#34974] The presenter `formatOutput` applies to a `find()` row, so
         // the text `'0'` / `'false'` a TEXT-affinity or unconverted column
-        // holds presents as `false` here too, never `Boolean('0')`.
+        // holds presents as `false` here too, never `Boolean('0')`. [#45794]
+        // PostgreSQL has a presenter of its own there, so it has it here.
+        if (!this.isSqlite && !this.isMysql && !this.isOracle) return presentBitText(value);
         return presentStoredBoolean(value);
       case 'number':
         // [#20889] The presenter lives in `@objectstack/core`, beside
