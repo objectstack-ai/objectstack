@@ -240,6 +240,14 @@ through. An analytics answer carries no `hasMore`, so one that names no `limit`
 and would answer more rows than the default page runs one row past the default
 and is refused with `MAX_RECORDS_EXCEEDED` rather than cut.
 
+A grouped read that the database cannot group itself, for example by day in a
+time zone other than UTC on SQLite, MySQL or MongoDB, is grouped by the server
+from the matching records. The budget then also bounds how many records match:
+the server reads at most one record more than the budget, and refuses with
+`QUERY_ROW_BUDGET_EXCEEDED` when more match. Narrow the filter, for example to a
+shorter date range, or raise the budget. The platform's own aggregates, such as
+the recompute of a roll-up total, are not bounded.
+
 #### How many rows an export holds
 
 `GET /data/:object/export` and `POST /data/:object/export` write every matching

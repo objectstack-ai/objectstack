@@ -412,9 +412,12 @@ rows, and an analytics answer has no `hasMore` to say it was cut.
 
 ### `QUERY_ROW_BUDGET_EXCEEDED`
 **Cause:** The deployment sets `OS_DATA_QUERY_ROW_BUDGET` and the read's
-`offset` plus its rows would walk more than that budget. The message names the
-budget.  
-**Fix:** Narrow the read with a filter, or use a smaller `offset` and `limit`.
+`offset` plus its rows would walk more than that budget. It is also refused when
+a chart or report has to be grouped by the server and more records match its
+filter than the budget. The message names the budget.  
+**Fix:** Narrow the read with a filter, or use a smaller `offset` and `limit`. A
+chart or report has no page to make smaller: narrow its filter, or have the
+operator raise the budget.
 See [Read limits a deployment may set](/docs/api/data-api#read-limits-a-deployment-may-set).  
 **Retry:** `no_retry`
 
