@@ -11,7 +11,9 @@ import { uiRoot } from '../scripts/ui-root.mjs';
 /**
  * GEOMETRY pin for objectstack#43387: in the permission set's Objects table,
  * the Fields column's summary ("All visible", "2 fields restricted") shows in
- * full in the box a 1280, 1440 or 1920 px window leaves the table.
+ * full in the box a 1280, 1440 or 1920 px window leaves the table. And for
+ * objectstack#45984: in the box a 390 px phone leaves it, the object names stay
+ * in view at every sideways position and keep no control out of reach.
  *
  * ## The defect
  *
@@ -274,5 +276,112 @@ test.describe('the Fields column of the Objects table shows its whole summary (o
     const nested = page.locator('[data-testid="permission-set-objects"] table table td').first();
     await expect(nested).toBeVisible();
     expect(await nested.evaluate((el) => getComputedStyle(el).paddingInlineStart)).toBe('0px');
+  });
+});
+
+/** What stands at one sideways position of the table's box: names out of view, and the controls a tap would reach. */
+interface Position {
+  names: { text: string; cut: number }[];
+  reached: string[];
+}
+
+/** Scrolls the box from its start to its end, a quarter of its width at a time, and reads every position. */
+async function sweep(page: Page): Promise<{ controls: string[]; positions: Position[]; edge: string[] }> {
+  return page.evaluate(async () => {
+    const box = document.querySelector<HTMLElement>('[data-testid="permission-set-objects-scroll"]')!;
+    const rows = [...box.querySelectorAll<HTMLElement>('thead tr, [data-testid="permission-set-object-row"]')];
+    const controls = [...box.querySelectorAll<HTMLElement>('tbody button, tbody select')];
+    const id = (el: Element) => `${el.closest('[data-object]')!.getAttribute('data-object')} ${controls.indexOf(el as HTMLElement)}`;
+    const sign = document.documentElement.dir === 'rtl' ? -1 : 1;
+    const end = box.scrollWidth - box.clientWidth;
+    const positions: Position[] = [];
+    const edge: string[] = [];
+    for (let left = 0; ; left = Math.min(left + box.clientWidth / 4, end)) {
+      box.scrollLeft = sign * left;
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const pane = box.getBoundingClientRect();
+      positions.push({
+        names: rows.map((row) => {
+          const cell = row.firstElementChild!;
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          const r = range.getBoundingClientRect();
+          const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+          const covered = !hit || !cell.contains(hit);
+          return { text: cell.textContent ?? '', cut: covered ? r.width : Math.max(Math.ceil(r.right - pane.right), Math.ceil(pane.left - r.left), 0) };
+        }),
+        reached: controls
+          .filter((el) => {
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+            return !!hit && (el === hit || el.contains(hit));
+          })
+          .map(id),
+      });
+      edge.push(getComputedStyle(rows[1].firstElementChild!, '::after').display);
+      if (left >= end) break;
+    }
+    return { controls: controls.map(id), positions, edge };
+  });
+}
+
+/** The frame a 390 px phone leaves the table beside the page's own padding. */
+const PHONE = 358;
+
+test.describe('on a phone the object names stay in view while the Objects table scrolls (objectstack#45984)', () => {
+  test.setTimeout(120_000);
+
+  for (const { name, locale, dir, heading } of [
+    { name: 'English', locale: 'en-US', dir: 'ltr', heading: 'Object' },
+    { name: 'Chinese', locale: 'zh-CN', dir: 'ltr', heading: '对象' },
+    { name: 'Arabic', locale: 'en-US', dir: 'rtl', heading: 'Object' },
+  ] as const) {
+    test(name, async ({ page }) => {
+      await mount(page, { locale, dir, width: PHONE });
+      const { controls, positions, edge } = await sweep(page);
+      expect(positions.length, 'the table does not scroll sideways: nothing is measured').toBeGreaterThan(3);
+      for (const [i, p] of positions.entries()) {
+        expect(p.names, `position ${i}`).toEqual([heading, 'Site Visit', 'Work Order'].map((text) => ({ text, cut: 0 })));
+      }
+      // Every box, scope and field list can be tapped at one position or another.
+      expect(controls.length).toBeGreaterThan(20);
+      expect([...new Set(positions.flatMap((p) => p.reached))].sort()).toEqual([...controls].sort());
+      // The names' edge shows once columns slide under it, not before.
+      expect(edge).toEqual(positions.map((_, i) => (i === 0 ? 'none' : 'block')));
+    });
+  }
+
+  test('a box reached by keyboard, forwards or back, does not end up under the names', async ({ page }) => {
+    await mount(page, { locale: 'en-US', dir: 'ltr', width: PHONE });
+    const row = page.locator('[data-object="fieldops_site_visit"]');
+    await row.getByTestId('permission-set-flag-allowRead').focus();
+    const under: string[] = [];
+    const walk = async (key: string) => {
+      for (;;) {
+        await page.keyboard.press(key);
+        const at = await page.evaluate(() => {
+          const el = document.activeElement as HTMLElement;
+          if (el.closest('[data-object]')?.getAttribute('data-object') !== 'fieldops_site_visit') return null;
+          const r = el.getBoundingClientRect();
+          const name = el.closest('tr')!.firstElementChild!.getBoundingClientRect();
+          return { what: el.getAttribute('data-testid') ?? '', hidden: r.left < name.right };
+        });
+        if (!at) return;
+        if (at.hidden) under.push(`${key} ${at.what}`);
+      }
+    };
+    await walk('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await walk('Shift+Tab');
+    expect(under).toEqual([]);
+  });
+
+  test('CONTROL: a table that fits its box draws no edge and no background of its own under the names', async ({ page }) => {
+    await mount(page, { locale: 'en-US', dir: 'ltr', width: FRAMES[1440] });
+    const cell = page.getByTestId('permission-set-object-row').first().locator('td').first();
+    expect(await cell.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el, '::after').display])).toEqual([
+      'rgba(0, 0, 0, 0)',
+      'none',
+    ]);
   });
 });

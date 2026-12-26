@@ -311,6 +311,19 @@ describe('[#41801] each tab in 「调整」 mode', () => {
     expect(within(rowOf('showcase_project')).getByTestId('permission-set-row-mark')).toHaveTextContent(ZH['adj.row.remove']);
   });
 
+  it('objects: a tick on a cell the app never stated reads 「已调整 · 恢复」, on an object the app\'s set names (#45983)', () => {
+    adjust('/crm_sales_user/objects');
+    fireEvent.click(flagOf('crm_lead', 'allowDeleteOwn'));
+    expect(flagOf('crm_lead', 'allowDeleteOwn')).toBeChecked();
+    const mark = within(rowOf('crm_lead')).getByTestId('permission-set-row-mark');
+    expect(mark).toHaveTextContent(`${ZH['adj.row.adjusted']} · ${ZH['adj.restore']}`);
+    fireEvent.click(within(mark).getByTestId('permission-set-row-restore'));
+    // The app's own grant stays; only the organization's tick goes.
+    expect(flagOf('crm_lead', 'allowRead')).toBeChecked();
+    expect(flagOf('crm_lead', 'allowDeleteOwn')).not.toBeChecked();
+    expect(within(rowOf('crm_lead')).queryByTestId('permission-set-row-mark')).toBeNull();
+  });
+
   it('fields: a field hidden (S16) is marked and can be taken out', () => {
     adjust('/crm_sales_user/objects');
     fireEvent.click(within(rowOf('crm_account')).getByTestId('permission-set-fields-toggle'));
