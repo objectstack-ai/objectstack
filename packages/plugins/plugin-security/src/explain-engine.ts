@@ -2374,7 +2374,8 @@ async function applyRecordAttribution(
   const sharesInertReason = (shares ?? []).length > 0 ? shareGrantsInertReasonOf(deps, object) : undefined;
   // [ADR-0170 D4] Whom a row that names a business unit reaches is asked of the
   // service that enforces it, for this principal, and told by `explain-unit-shares.ts`.
-  const unitAnswers = deps.unitShares && (shares ?? []).length > 0
+  // Not where share grants do not count: no unit row is consulted there either.
+  const unitAnswers = deps.unitShares && (shares ?? []).length > 0 && sharesInertReason === undefined
     ? await deps.unitShares(object, shares, context).catch(() => [])
     : [];
   const shareRules: ExplainMatchedRule[] = (shares ?? []).map((s, index) => {
@@ -2390,7 +2391,7 @@ async function applyRecordAttribution(
       // A group or position recipient can't be confirmed against the principal
       // without expansion → reported `neutral` (evaluated, effect unknown here).
       effect: recipMatchesUser ? 'admits' : 'neutral',
-      ...unitShareRule(s, unitAnswers[index], sharesInertReason === undefined),
+      ...unitShareRule(s, unitAnswers[index]),
     };
   });
   // [#26180] A pending approval step the principal is on grants READ of the
@@ -2663,7 +2664,7 @@ async function applyRecordAttribution(
   // record: as the reason it is admitted only at a level that opens the
   // explained verb, and no share opens a delete (ADR-0111 D3).
   const unitSharesTold = (detail: string): string => {
-    if (sharingFaultDetail || (sharingOutcome !== 'admitted' && sharingOutcome !== 'excluded')) return detail;
+    if (sharingOutcome !== 'admitted' && sharingOutcome !== 'excluded') return detail;
     const answered = (shares ?? []).map((share, index) => ({ share, answer: unitAnswers[index] }));
     const opens = answered.filter(({ share }) => isRead || (writeClass === 'update' && share.access_level !== 'read'));
     return withUnitShareSentences(sharingOutcome === 'admitted' ? opens : [], answered, detail);

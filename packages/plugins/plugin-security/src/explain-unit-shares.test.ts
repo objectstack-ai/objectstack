@@ -18,8 +18,7 @@ describe('[ADR-0170 D4] unitShareRule', () => {
     }
   });
 
-  it('admits nothing where share grants do not count on the object, and says nothing of a row without an answer', () => {
-    expect(unitShareRule(direct, answer('reaches', 'East'), false).effect).toBe('neutral');
+  it('says nothing of a row without an answer', () => {
     expect(unitShareRule(direct, null)).toEqual({});
     expect(unitShareRule(direct, undefined)).toEqual({});
   });

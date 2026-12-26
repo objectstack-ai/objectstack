@@ -12,7 +12,7 @@
  * person's own list, on drawn trees.
  */
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -28,12 +28,17 @@ const OWNER = 'usr_owner';
 
 const MEMBER_SET = PermissionSetSchema.parse({
   name: 'units_member', label: 'Units member',
-  objects: { [DEAL]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true }, sys_business_unit: { allowRead: true } },
+  objects: { [DEAL]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } },
 });
 /** Explains other people's access, and reads every record: only such an asker is told of a record the person cannot see. */
 const ADMIN_SET = PermissionSetSchema.parse({
   name: 'units_admin', label: 'Units admin', systemPermissions: ['manage_users'],
   objects: { [DEAL]: { allowRead: true, viewAllRecords: true }, sys_business_unit: { allowRead: true } },
+});
+/** As {@link ADMIN_SET}, and may not read business units, as a member may not. */
+const AUDITOR_SET = PermissionSetSchema.parse({
+  name: 'units_auditor', label: 'Units auditor', systemPermissions: ['manage_users'],
+  objects: { [DEAL]: { allowRead: true, viewAllRecords: true } },
 });
 
 let driver: SqlDriver;
@@ -64,7 +69,7 @@ beforeAll(async () => {
     },
   } as Plugin);
   await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
-  await kernel.use(new SecurityPlugin({ defaultPermissionSets: [MEMBER_SET, ADMIN_SET], fallbackPermissionSet: MEMBER_SET.name }));
+  await kernel.use(new SecurityPlugin({ defaultPermissionSets: [MEMBER_SET, ADMIN_SET, AUDITOR_SET], fallbackPermissionSet: MEMBER_SET.name }));
   await kernel.bootstrap();
   ql = kernel.getService<ObjectQL>('objectql');
   security = kernel.getService('security');
@@ -169,6 +174,35 @@ describe('[ADR-0170 D4] explain: a record shared with a business unit', () => {
     const reads = await sharingOf('reads', 'update');
     expect(reads.outcome).toBe('excluded');
     expect(reads.detail).not.toContain('Unit east');
+  });
+
+  it('names a unit by its id to an asker who may not read business units', async () => {
+    await unit('east');
+    await join(ANN, 'east');
+    await deal('d1');
+    await share('d1', 'business_unit', 'east');
+    const auditor = { ...ADMIN, userId: 'usr_auditor', permissions: [AUDITOR_SET.name] };
+    const decision = await security.explain({ object: DEAL, operation: 'read', recordId: 'd1', userId: ANN }, auditor);
+    const { record } = decision.layers.find(({ layer }) => layer === 'sharing')!;
+    expect(record).toMatchObject({ outcome: 'admitted', rules: [{ via: 'members of unit "east"', effect: 'admits' }] });
+    expect(JSON.stringify(decision)).not.toContain('Unit east');
+  });
+
+  it('reads the units once for a batch of records', async () => {
+    await unit('east');
+    await join(ANN, 'east');
+    for (const id of ['d1', 'd2', 'd3']) {
+      await deal(id);
+      await share(id, 'business_unit', 'east');
+    }
+    const forOperation = vi.spyOn(kernel.getService<{ forOperation(): unknown }>('unitGrants'), 'forOperation');
+    try {
+      const { records } = await security.explain({ object: DEAL, operation: 'read', recordIds: ['d1', 'd2', 'd3'] }, as(ANN));
+      expect(records!.map(({ visible }) => visible)).toEqual([true, true, true]);
+      expect(forOperation).toHaveBeenCalledTimes(1);
+    } finally {
+      forOperation.mockRestore();
+    }
   });
 });
 

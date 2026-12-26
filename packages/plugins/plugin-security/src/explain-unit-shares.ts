@@ -52,15 +52,13 @@ const NOT_ADMITTING: ReadonlyArray<readonly [UnitShareAnswer['outcome'], (whom: 
 /**
  * What the row says of itself on the sharing layer's matched rule: who it is
  * for, and whether it admits the person. Nothing for a row without an answer.
- * `counts` is `false` where share grants do not count on the object at all.
  */
 export function unitShareRule(
   share: UnitShareRow,
   answer: UnitShareAnswer | null | undefined,
-  counts = true,
 ): Partial<Pick<ExplainMatchedRule, 'via' | 'effect'>> {
   if (!answer) return {};
-  return { via: whomOf(share, answer), effect: counts && answer.outcome === 'reaches' ? 'admits' : 'neutral' };
+  return { via: whomOf(share, answer), effect: answer.outcome === 'reaches' ? 'admits' : 'neutral' };
 }
 
 /** A grant row beside what the service answered for it. */
