@@ -11,6 +11,6 @@ An `async: true` hook on `afterInsert`, `afterUpdate` or `afterDelete` waits for
 
 The runs now start one after the other, and the server takes up other work between two of them. Measured with a ten-line HotCRM quote on one core, the slowest other request during the save went from 0.43 seconds to 0.02–0.14, and with five people who save a five-line quote at the same time the last one waited 7.5–8.1 seconds in place of 9.5–9.6.
 
-A run after the first can now start after the write has answered, and after the other work of the same commit. A test that saves and then checks what such a hook did has to wait for that result.
+A run after the first can now start after the write has answered, and after the record-change flows that the write waits for. A test that saves and then checks what such a hook did has to wait for that result.
 
 Nothing changes in what runs: the order is the order of the writes, a rollback still drops every run, a run does not wait for the one before it to finish, and a hook dispatched outside a unit of work starts at once.

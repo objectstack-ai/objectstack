@@ -42,6 +42,7 @@ describe('the runs a commit releases start one a turn of the event loop (#45923)
       await turn();
       seen.push('|');
     }
+    // In each turn the line moves before this test writes its mark.
     expect(seen.join('')).toBe('ab|c|||');
     await Promise.all(runs);
   });

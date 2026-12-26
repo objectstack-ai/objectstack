@@ -249,9 +249,7 @@ let lineMoving = false;
  * Taken once, at load: a test that fakes timers later cannot hold the line, and
  * a runtime that has no `setImmediate` still moves it.
  */
-const inNextTurn: (step: () => void) => void = typeof setImmediate === 'function'
-  ? setImmediate
-  : (step) => { setTimeout(step, 0); };
+const inNextTurn: (step: () => void) => void = typeof setImmediate === 'function' ? setImmediate : setTimeout;
 
 /**
  * Start `start` now when no released run started in this turn of the event
