@@ -16,7 +16,8 @@ export const entry: SemanticMigration = {
     '`socialProviders`, a record keyed by the provider id. An entry '
     + '`{ id: \'google\', clientId, clientSecret, scope }` becomes '
     + '`socialProviders: { google: { clientId, clientSecret, scope } }`. For the types, use '
-    + '`SocialProviderConfig` / `SocialProviderConfigSchema` from `@objectstack/spec/system`.',
+    + '`SocialProviderConfig` / `SocialProviderConfigSchema` from `@objectstack/spec/system`: they describe '
+    + 'the whole record, not one entry.',
   reason:
     'Nothing read the array: a configuration that wrote it type-checked, and the sign-in page offered '
     + 'none of the providers it listed. Deleting the key changes nothing. Moving an entry to `socialProviders` '

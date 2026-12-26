@@ -10,7 +10,8 @@
  * NOT refuse it: a deployment that carries the array has been running without it
  * all along, so stopping its boot would take away a working sign-in page over a
  * key that did nothing. It is named once, at `warn`, when the manager is
- * built, and every other setting applies as written.
+ * built (through `console.warn` when the manager was given no logger, so the
+ * notice is never silent), and every other setting applies as written.
  *
  * The line never carries the array's value: an entry holds a client secret.
  */
@@ -23,5 +24,7 @@ export function warnRetiredProvidersArray(
   logger: { warn: (msg: string) => void } | undefined,
 ): void {
   if ((config as { providers?: unknown }).providers === undefined) return;
-  logger?.warn(`[auth] ${AUTH_PROVIDERS_RETIRED} The server starts without it, and every other sign-in setting applies as written.`);
+  const line = `[auth] ${AUTH_PROVIDERS_RETIRED} The server starts without it, and every other sign-in setting applies as written.`;
+  if (logger) logger.warn(line);
+  else console.warn(line);
 }

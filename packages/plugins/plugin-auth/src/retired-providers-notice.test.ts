@@ -58,6 +58,20 @@ describe('a configuration that still carries the retired `providers` array', () 
     expect(build({ providers: undefined }).notices).toEqual([]);
   });
 
+  it('writes the same line through `console.warn` when the manager is given no logger', () => {
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { notices } = build({ providers: ARRAY });
+      expect(spy.mock.calls).not.toContainEqual(notices[0]); // CONTROL: a given logger is the only channel
+
+      new AuthManager({ ...LIVE, providers: ARRAY } as unknown as AuthManagerOptions);
+      expect(spy.mock.calls.filter(([line]) => String(line).includes('AuthConfig.providers'))).toEqual(notices);
+      expect(JSON.stringify(spy.mock.calls)).not.toContain(CLIENT_SECRET);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('is refused by the type, so a typed host hears it before it runs', () => {
     const typed: AuthManagerOptions = {
       ...LIVE,
