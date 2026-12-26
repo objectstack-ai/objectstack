@@ -122,6 +122,8 @@ import { MetadataProvider } from '../../../providers/MetadataProvider';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 import { MarketplacePackagePage } from '../MarketplacePackagePage';
 import { SERVED_APP_POLL_INTERVAL_MS } from '../waitForServedApp';
+// Loaded here so its first load is paid during collection, not inside a case's clocked window.
+import '@objectstack/formula/eval-permissions';
 
 const PKG = 'com.acme.crm';
 const PACKAGE = {
