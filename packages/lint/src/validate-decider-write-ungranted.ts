@@ -55,7 +55,10 @@
  * change is stored as its own item (`permission_extension`,
  * `position_extension`). The save door joins it to the set or the position
  * before this rule reads them, as a run does, so both are read here as they are
- * in force. The CLI judges the app as it ships.
+ * in force. The change itself is judged too: once it is stored, this rule reads
+ * the flows of every package by the rights in force before it and after it, and
+ * the change's answer names the steps it adds (`adjustment-advisories.ts`,
+ * `@objectstack/metadata-protocol`). The CLI judges the app as it ships.
  *
  * ── An app of several packages ──────────────────────────────────────────────
  *
@@ -88,8 +91,6 @@
  *     this stack, and a `fields` map that is not literal;
  *   - record-level reach (sharing, write depth) and a field permission's row
  *     condition: which rows they admit is a fact of the data;
- *   - the moment an administrator changes a set or a position in Setup: no
- *     flow is judged then, only at the flow's next save;
  *   - a stack that declares no permission sets.
  */
 

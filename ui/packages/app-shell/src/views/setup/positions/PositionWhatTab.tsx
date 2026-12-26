@@ -31,7 +31,7 @@ import { overviewRows, type ServedObject } from '../accessOverview/accessOvervie
 import { usePositionsCopy } from './positionsCopy.js';
 import { joinNames } from './setupAccessWords.js';
 import { isAudienceAnchor } from './positionsModel.js';
-import { ADJUST_IO, setLabelOf, usePositionAdjust, usePositionsContext } from './positionsUi.js';
+import { useAdjustIo, setLabelOf, usePositionAdjust, usePositionsContext } from './positionsUi.js';
 import { SinglePermissionFlow } from './AddPermissionSetDialog.js';
 import { refusalSentence, removeSinglePermission } from './positionWrites.js';
 import { singlePermissionsOf, supplementalSetName } from './positionsModel.js';
@@ -71,6 +71,7 @@ export function PositionWhatTab({ position, source }: PositionTabProps): React.R
   const [removingObject, setRemovingObject] = React.useState<string | null>(null);
   const adjust = usePositionAdjust(position, source);
   const metadataClient = useMetadataClient();
+  const adjustIo = useAdjustIo();
   const supplemental = supplementalSetName(position.name);
   const supplementalSet = data.setsByName.get(supplemental);
   const singles =
@@ -161,7 +162,7 @@ export function PositionWhatTab({ position, source }: PositionTabProps): React.R
     if (!adjust.appPackageId || !supplementalSet) return;
     setRemovingObject(object);
     try {
-      const outcome = await removeSinglePermission(metadataClient, ADJUST_IO, {
+      const outcome = await removeSinglePermission(metadataClient, adjustIo, {
         position: position.name,
         appPackageId: adjust.appPackageId,
         set: { name: supplemental, packageId: typeof supplementalSet._packageId === 'string' ? supplementalSet._packageId : '' },

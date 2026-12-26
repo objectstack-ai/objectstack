@@ -97,9 +97,9 @@ describe('an app of several packages is judged once, as a whole', () => {
 
 describe('what the explanation says', () => {
   const said = explainRule(FLOW_DECIDER_WRITE_UNGRANTED)!.paragraphs.join(' ');
-  it('states that Setup\'s changes are read, and that making one warns of nothing yet', () => {
+  it('states that Setup\'s changes are read, and that making one warns too', () => {
     expect(said).toContain('read with the changes made to it in Setup');
-    expect(said).toContain('Making the change in Setup judges no flow yet');
+    expect(said).toContain('Making the change in Setup warns too, about the flows of every package that the change breaks');
     expect(said).not.toContain('is not read');
   });
 });
