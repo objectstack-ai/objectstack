@@ -76,12 +76,13 @@ import {
   isMultiValueField,
   standardUnitName,
   type UnitDimension,
+  type ValueShapeFieldDef,
 } from '@objectstack/spec/data';
 import type { ISecurityService, SecurityContext } from '@objectstack/spec/contracts';
 // From core, where they live, not through `./export-format.js`'s re-export:
 // that module reads `templateText` from here (#24945), and the two modules do
 // not import each other.
-import { buildFieldMetaMap, type ExportFieldMeta } from '@objectstack/core';
+import { buildFieldMetaMap, isEmptyForRequired, type ExportFieldMeta } from '@objectstack/core';
 import { loadExcelJs, type Workbook, type Worksheet } from './xlsx-module.js';
 
 // ── the column rule ─────────────────────────────────────────────────
@@ -262,23 +263,21 @@ export function templateInsertDefault(def: TemplateFieldDef | undefined): unknow
     marked.push(value);
   }
   if (marked.length === 0) return undefined;
-  const multi = isMultiValueField({
-    type: typeof def.type === 'string' ? def.type : '',
-    multiple: def.multiple === true,
-  });
-  return multi ? marked : marked[0];
+  return isMultiValueField(valueShapeDef(def)) ? marked : marked[0];
+}
+
+/** The two keys the shared value rules read. A `type` that is missing is no type at all, so no type's own rule applies. */
+function valueShapeDef(def: TemplateFieldDef): ValueShapeFieldDef {
+  return { type: typeof def.type === 'string' ? def.type : '', multiple: def.multiple === true };
 }
 
 /**
- * The emptiness `required` refuses: `null`, a blank string, and — on a
- * multi-valued field — an empty array (the engine's `isEmptyForRequired`).
+ * Whether an insert that leaves the field blank still has no value for it, once
+ * its default is applied. What counts as empty is `isEmptyForRequired` of
+ * `@objectstack/core`, the rule the insert itself asks.
  */
-function isEmptyForRequired(def: TemplateFieldDef, value: unknown): boolean {
-  if (value === undefined || value === null) return true;
-  if (typeof value === 'string') return value.trim() === '';
-  return Array.isArray(value)
-    && value.length === 0
-    && isMultiValueField({ type: typeof def.type === 'string' ? def.type : '', multiple: def.multiple === true });
+function isEmptyAfterDefault(def: TemplateFieldDef): boolean {
+  return isEmptyForRequired(valueShapeDef(def), templateInsertDefault(def));
 }
 
 /**
@@ -288,13 +287,13 @@ function isEmptyForRequired(def: TemplateFieldDef, value: unknown): boolean {
  * `defaultValue`, or the option marked `default: true`), nor when the insert
  * never runs `required` on it (`system`, `readonly` and `autonumber` fields —
  * reachable here only through an explicit `?fields=`). A default the required
- * check itself counts as empty (`''`, or `[]` on a multi-valued field) fills
- * nothing, so its field stays marked.
+ * check itself counts as empty (`''`, `[]` on a multi-valued field, or an address
+ * with no filled part) fills nothing, so its field stays marked.
  */
 export function isTemplateRequired(def: TemplateFieldDef | undefined): boolean {
   if (def?.required !== true) return false;
   if (def.system === true || def.readonly === true || def.type === 'autonumber') return false;
-  return isEmptyForRequired(def, templateInsertDefault(def));
+  return isEmptyAfterDefault(def);
 }
 
 // ── the code columns: units and currencies ──────────────────────────
@@ -774,7 +773,7 @@ export function describeTemplateColumns(
   // Only a column of this template is named: a value field the caller may not write stays unnamed.
   const neededBy = (def: TemplateFieldDef, code: TemplateCodeColumn): string => {
     const labels = code.valueFields.filter((f) => fields.includes(f)).map((f) => metaMap.get(f)?.label?.trim() || f);
-    return labels.length > 0 && isEmptyForRequired(def, templateInsertDefault(def)) ? text.codeNeededBy(labels) : '';
+    return labels.length > 0 && isEmptyAfterDefault(def) ? text.codeNeededBy(labels) : '';
   };
   const trueTokens = [...IMPORT_BOOLEAN_TRUE_TOKENS].join(' ');
   const falseTokens = [...IMPORT_BOOLEAN_FALSE_TOKENS].join(' ');
