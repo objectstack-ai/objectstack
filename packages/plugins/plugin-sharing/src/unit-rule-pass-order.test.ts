@@ -392,6 +392,23 @@ for (const database of DATABASES) {
           expect(complaints()).toEqual([]);
         }, 60_000);
 
+        it(`a rule ${what}, with all it sets off, before a record that only enters the condition commits`, async () => {
+          await bootDeals();
+          await t.rule({ access_level: 'edit' });
+          await t.evaluate();
+          // It adds a row of its own and touches none that is stored, so the rule's write has nothing of it to wait for.
+          const record = await open(other, () => editRecord('c00000', { stage: 'open' }));
+          const rule = watched(t.sent(async () => { await change(); await t.one.drained(); }));
+          await Promise.race([rule.done, pause(10 * REACHES_THE_LOCK_MS)]);
+          // MySQL's statement waits for the row all the same, and SQLite lets nobody else write.
+          if (database.id === 'postgres' && what !== 'lowered') expect(rule.state.ended).toBe(true);
+          await record.release();
+          await rule.done;
+          await Promise.all([t.one.drained(), other.drained()]);
+          expect(await rowsNow()).toEqual(owes(['c00000', 'd00000', 'd00001', 'd00002']));
+          expect(complaints()).toEqual([]);
+        }, 60_000);
+
         it(`a rule ${what} while the row of a record that was written outside a transaction is being stored`, async () => {
           await bootDeals();
           await t.rule({ access_level: 'edit' });
