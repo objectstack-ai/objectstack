@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import {
   SysBusinessUnit, SysBusinessUnitMember, SysMember, SysOrganization, SysTeam, SysTeamMember, SysUser,
@@ -342,7 +342,9 @@ describe('the recipient checks of one boot', () => {
         find: async () => ['qa_a', 'qa_changed', 'qa_b', 'qa_c'].map((name) => ({
           id: `m_${name}`, rule: name, version: name === 'qa_changed' ? 'older' : declaredRuleVersion(rule(name)),
         })),
-        insert: async () => undefined, update: async () => undefined, delete: async () => undefined,
+        insert: async () => undefined,
+        update: async (_object, data, options) => { assertEngineUpdateDispatch(data, options); },
+        delete: async (_object, options) => { assertEngineDeleteDispatch(options); },
       },
       rules: {
         listDeclaredRules: async () => declared,
