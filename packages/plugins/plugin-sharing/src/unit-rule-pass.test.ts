@@ -526,6 +526,25 @@ describe('[ADR-0170 D5] a write of the rule', () => {
       .toEqual(records.map((record) => ['business_unit', record]).sort());
   }, 60_000);
 
+  it('a rule that names a person by the time the removal starts keeps the rows of people', async () => {
+    await boot();
+    await t.unit(1);
+    const [record] = await t.deals(1);
+    await t.rule();
+    await t.create('sys_record_share', {
+      id: 'shr_person', grant_key: 'person', object_name: DEAL, record_id: record, recipient_type: 'user', recipient_id: 'u_one',
+      access_level: 'read', source: 'rule', source_id: RULE, organization_id: ORG,
+    });
+    const real = t.one.driver.find.bind(t.one.driver);
+    vi.spyOn(t.one.driver, 'find').mockImplementation(async (object: string, query: any, options: any) => {
+      const found = await real(object, query, options);
+      if (object === 'sys_record_share' && query.limit === 10_000) await t.one.driver.update('sys_sharing_rule', RULE, { recipient_type: 'user', recipient_id: 'u_one' });
+      return found;
+    });
+    await t.evaluate().catch(() => undefined);
+    expect((await t.read('sys_record_share')).map((row: any) => row.id)).toContain('shr_person');
+  });
+
   /** The transaction open on the engine each time a grant is written or removed. */
   const transactionsOfGrants = () => {
     const seen = new Set<string>();
