@@ -23,6 +23,7 @@ import { SysQueue, SysQueueMember, SysRecordShare, SysSharingRule } from './obje
 import { OwnershipQueueService } from './ownership-queue-service.js';
 import { SharingService } from './sharing-service.js';
 import { SharingRuleService } from './sharing-rule-service.js';
+import { declaredRuleVersion, prepareDeclaredRuleBackfill } from './declared-rule-backfill.js';
 import { REACH_PAGE, withdrawRetiredRecipientsOfDeclaredRule, type DeclaredRuleRecipientCheckPort } from './declared-rule-recipient-check.js';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as never;
@@ -232,5 +233,117 @@ describe('a page of holders that cannot be judged', () => {
       ({ id: RULE, recipient_type: 'position', recipient_id: POSITION, active: true, organization_id }) as unknown as SharingRuleRow;
     await expect(withdrawRetiredRecipientsOfDeclaredRule(port, [projection('org_a'), projection('org_b')])).rejects.toThrow(/unreadable in this test/);
     expect(deleted).toEqual([{ source: 'rule', source_id: RULE, organization_id: 'org_a', recipient_id: { $in: holders.slice(REACH_PAGE) } }]);
+  });
+});
+
+// [#45945] A boot checks every declared rule. What it reads of each is read once for all of them.
+describe('the recipient checks of one boot', () => {
+  /** A service over the rig's rows that declares `rules`, and the reads it sends. */
+  function serving(t: Awaited<ReturnType<typeof rig>>, rules: Array<{ name: string; recipientType: SharingRuleRecipientType; recipientId: string }>) {
+    const service = new SharingRuleService({
+      engine: t.engine as never,
+      sharing: new SharingService({ engine: t.engine as never }),
+      ownershipQueues: () => new OwnershipQueueService({ engine: () => t.engine as never }),
+      declaredRules: {
+        list: () => rules.map((r) => ({ label: r.name, description: null, object: 'qa_reach_deal', criteria: {}, accessLevel: 'read', active: true, ...r })),
+      },
+    } as never);
+    service.setDeclaredRuleScopes([org(0), org(1)]);
+    const sent: string[] = [];
+    for (const method of ['find', 'aggregate'] as const) {
+      const original = (t.driver[method] as (...args: unknown[]) => unknown).bind(t.driver);
+      (t.driver as unknown as Record<string, unknown>)[method] = (...args: unknown[]) => { sent.push(`${method} ${String(args[0])}`); return original(...args); };
+    }
+    const checkAll = async () => {
+      const check = await service.declaredRuleRecipientChecks(new Set(rules.map((r) => r.name)));
+      const retired: Record<string, number> = {};
+      for (const { name } of rules) retired[name] = await check(name);
+      return retired;
+    };
+    return { service, sent, checkAll };
+  }
+
+  it('send as many reads for twenty rules nobody holds as for two', async () => {
+    const counts: string[][] = [];
+    for (const n of [2, 20]) {
+      const t = await rig(2, 'position', POSITION);
+      const kinds = ['position', 'user'] as const;
+      const s = serving(t, Array.from({ length: n }, (_, i) => ({ name: `qa_unheld_${i}`, recipientType: kinds[i % 2], recipientId: POSITION })));
+      expect(Object.values(await s.checkAll())).toEqual(Array(n).fill(0));
+      counts.push(s.sent);
+    }
+    expect(counts[0].length).toBeGreaterThan(0);
+    expect(counts[1]).toEqual(counts[0]);
+  }, 30_000);
+
+  it('withdraw for each rule what its own check withdraws', async () => {
+    const rules = KINDS.map(([recipientType, recipientId], i) => ({ name: `qa_many_${i}`, recipientType, recipientId }))
+      .concat([{ name: 'qa_many_user', recipientType: 'user' as never, recipientId: user(0, 'assigned') }]);
+    const outcome = async (together: boolean) => {
+      const t = await rig(2, 'position', POSITION);
+      // Every rule holds what the rig's own rule holds, and one row that names a unit.
+      const own = (await t.engine.find('sys_record_share', { where: { source: 'rule' }, limit: 1000, context: SYSTEM } as never)) as Array<Record<string, unknown>>;
+      for (const { name } of rules) {
+        await t.driver.bulkCreate('sys_record_share', [
+          ...own.map((row) => ({ ...row, id: `${name}_${String(row.id)}`, source_id: name })),
+          { id: `${name}_unit`, object_name: 'qa_reach_deal', record_id: 'deal_0', recipient_type: 'business_unit', recipient_id: 'bu_root', access_level: 'read', source: 'rule', source_id: name, organization_id: org(0) },
+        ] as never);
+      }
+      const s = serving(t, rules);
+      const retired: Record<string, number> = together ? await s.checkAll() : {};
+      if (!together) for (const { name } of rules) retired[name] = await s.service.withdrawDeclaredRuleGrantsFromRetiredRecipients(name);
+      const left = ((await t.engine.find('sys_record_share', { limit: 10_000, context: SYSTEM } as never)) as Array<Record<string, unknown>>).map((r) => String(r.id)).sort();
+      return { retired, left };
+    };
+    const [together, oneByOne] = [await outcome(true), await outcome(false)];
+    expect(together).toEqual(oneByOne);
+    for (const { name } of rules) expect(together.retired[name]).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('are each read on their own when the reads for all of them fail', async () => {
+    const t = await rig(2, 'position', POSITION);
+    const s = serving(t, [{ name: RULE, recipientType: 'position', recipientId: POSITION }]);
+    const reached = await t.reachedOneByOne();
+    const aggregate = t.engine.aggregate.bind(t.engine);
+    let failures = 1;
+    t.engine.aggregate = (async (...args: Parameters<typeof aggregate>) => {
+      if (failures-- > 0) throw new Error('unreadable in this test');
+      return aggregate(...args);
+    }) as typeof t.engine.aggregate;
+    expect((await s.checkAll())[RULE]).toBeGreaterThan(0);
+    expect(await t.held('rule')).toEqual(reached);
+  }, 30_000);
+
+  it('run for the rules whose version is recorded, and one that fails leaves the others checked', async () => {
+    const rule = (name: string) => ({ name, label: name, description: null, object: 'qa_reach_deal', criteria: {}, recipientType: 'position', recipientId: POSITION, accessLevel: 'read', active: true }) as never;
+    const declared = [rule('qa_a'), rule('qa_changed'), rule('qa_b'), rule('qa_c')];
+    const asked: string[][] = [];
+    const checked: string[] = [];
+    const warned: unknown[] = [];
+    const plan = await prepareDeclaredRuleBackfill({
+      engine: {
+        find: async () => ['qa_a', 'qa_changed', 'qa_b', 'qa_c'].map((name) => ({
+          id: `m_${name}`, rule: name, version: name === 'qa_changed' ? 'older' : declaredRuleVersion(rule(name)),
+        })),
+        insert: async () => undefined, update: async () => undefined, delete: async () => undefined,
+      },
+      rules: {
+        listDeclaredRules: async () => declared,
+        reconcileDeclaredRule: async () => null,
+        declaredRuleRecipientChecks: async (names) => {
+          asked.push([...names]);
+          return async (name) => {
+            checked.push(name);
+            if (name === 'qa_a') throw new Error('unreadable in this test');
+            return 2;
+          };
+        },
+      },
+      logger: { warn: (_message, meta) => { warned.push(meta); } },
+    });
+    expect(asked).toEqual([['qa_a', 'qa_b', 'qa_c']]);
+    expect(checked).toEqual(['qa_a', 'qa_b', 'qa_c']);
+    expect(plan.report).toMatchObject({ current: ['qa_a', 'qa_b', 'qa_c'], unserved: ['qa_changed'], recipientsRetired: 4 });
+    expect(warned).toEqual([{ rule: 'qa_a', error: 'unreadable in this test' }]);
   });
 });

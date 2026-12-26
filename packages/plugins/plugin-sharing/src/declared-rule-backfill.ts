@@ -49,7 +49,8 @@
  * recorded, every boot withdraws, before listening, the grants held by
  * recipients the rule does not reach now. It creates no grant, and its cost
  * grows with the rule's holders, not with its records
- * (`declared-rule-recipient-check.ts`).
+ * (`declared-rule-recipient-check.ts`). What the checks read of every rule is
+ * read once for all of them.
  *
  * ## A pass a stopped process owed
  *
@@ -158,10 +159,9 @@ export interface DeclaredRuleBackfillRules {
     name: string,
     options: { half?: DeclaredRuleReconcileHalf; organization?: string; shouldStop?: () => boolean; resume?: boolean },
   ): Promise<DeclaredRulePassResult | null>;
-  withdrawDeclaredRuleGrantsFromRetiredRecipients(
-    name: string,
-    options?: { shouldStop?: () => boolean },
-  ): Promise<number>;
+  declaredRuleRecipientChecks(
+    names: ReadonlySet<string>,
+  ): Promise<(name: string, options?: { shouldStop?: () => boolean }) => Promise<number>>;
 }
 
 export interface DeclaredRuleBackfillLogger {
@@ -283,18 +283,24 @@ export async function prepareDeclaredRuleBackfill(deps: {
 
   const standing = passes ? await standingPasses(engine, passes, names, logger) : new Map<string, RulePassRow>();
 
-  for (const rule of declared) {
+  // A recorded version says the pass for this declaration completed once. A
+  // write since then may have taken the grants away and been stopped before
+  // it gave them back: such a rule is owed a pass whatever its version.
+  const judged = declared.map((rule) => {
     const version = declaredRuleVersion(rule);
     const marker = recorded.get(rule.name);
-    // A recorded version says the pass for this declaration completed once. A
-    // write since then may have taken the grants away and been stopped before
-    // it gave them back: such a rule is owed a pass whatever its version.
-    const owed = standing.get(rule.name)?.owed === true;
-    if (marker?.version === version && !owed) {
+    return { rule, version, marker, current: marker?.version === version && standing.get(rule.name)?.owed !== true };
+  });
+  const checkRecipients = await rules.declaredRuleRecipientChecks(
+    new Set(shouldStop?.() ? [] : judged.filter((j) => j.current).map((j) => j.rule.name)),
+  );
+
+  for (const { rule, version, marker, current } of judged) {
+    if (current) {
       report.current.push(rule.name);
       if (shouldStop?.()) continue;
       try {
-        const retired = await rules.withdrawDeclaredRuleGrantsFromRetiredRecipients(rule.name, { shouldStop });
+        const retired = await checkRecipients(rule.name, { shouldStop });
         report.recipientsRetired += retired;
         if (retired > 0) {
           logger?.info?.('SharingServicePlugin: declared rule recipient check withdrew grants from recipients the rule no longer reaches', {
