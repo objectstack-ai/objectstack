@@ -159,6 +159,7 @@
  *   flows.<flow>.notices.<node_id>.message                     (#28251)
  *   flows.<flow>.records.<node_id>.fields.<field>              (ruling 6913660232)
  *   flows.<flow>.approvals.<node_id>.label                     (#24916)
+ *   flows.<flow>.approvals.<node_id>.groups.<group>
  *   flows.<flow>.nodes.<node_id>.label                         (ruling 7076440876)
  *     ^ walked because the ledger's `flows` row is `live` and warns no
  *       author; a group the ledger does warn on is left out of the walk
@@ -219,6 +220,7 @@ import { objectExtensionsByTarget, recordsOf, servedFieldGroupsByObject, type Vi
 import { extensionFieldsOf } from './i18n-walk-field-patches.js';
 import { addOwnerRelatedLists, emptyRelatedListTitles, foldRelatedListExtensions } from './related-list-titles.js';
 import { actionNoticeTranslationSlots } from './i18n-walk-action-notices.js';
+import { approvalGroupsOf } from './approval-groups.js';
 import { childTableHeadings } from './i18n-walk-child-table-headings.js';
 
 // ─── Public types ──────────────────────────────────────────────────────
@@ -2917,6 +2919,13 @@ function walkScreenFlows(config: any, out: ExpectedEntry[]): void {
       // No id, no key: the request's `current_step` could not name the node.
       if (!nodeId) continue;
       pushOptional(out, ['flows', flowName, 'approvals', nodeId, 'label'], node.label, 'flow', scope);
+      // `groups.<group>`: the approver groups the request names beside each
+      // approver and on each tally. Only `per_group` reads them, and the
+      // group's own text is what an untranslated request shows.
+      if (node.config?.behavior !== 'per_group') continue;
+      for (const group of approvalGroupsOf(node.config)) {
+        pushOptional(out, ['flows', flowName, 'approvals', nodeId, 'groups', group], group, 'flow', scope);
+      }
     }
 
     // [ruling 7076440876] `flows.<flow>.nodes.<node_id>.label` — the label of

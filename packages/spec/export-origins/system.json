@@ -898,6 +898,7 @@
     "resolveDocAudienceReader": "src/system/book.zod.ts#resolveDocAudienceReader (function)",
     "resolveDocAudiences": "src/system/book.zod.ts#resolveDocAudiences (function)",
     "resolveDocLocale": "src/system/doc.zod.ts#resolveDocLocale (function)",
+    "resolveFlowApprovalGroupLabel": "src/system/i18n-resolver.ts#resolveFlowApprovalGroupLabel (function)",
     "resolveFlowApprovalStepLabel": "src/system/i18n-resolver.ts#resolveFlowApprovalStepLabel (function)",
     "resolveFlowScreenFieldOptions": "src/system/i18n-resolver.ts#resolveFlowScreenFieldOptions (function)",
     "resolveFlowScreenTitle": "src/system/i18n-resolver.ts#resolveFlowScreenTitle (function)",
