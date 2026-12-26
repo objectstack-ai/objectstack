@@ -343,8 +343,15 @@ requests it covers:
   stored under no package comes first), or no enabled package does (no item). An `object`
   the environment itself defines, and an `action` of the environment's own on an
   object no package's action of that name uses, stay the environment's item.
-  Where two or more enabled packages store the name, a paired `.custom` package
-  counted, the read can still depend on which row was loaded first.
+  Where two or more enabled packages store the name, the disabled package's row
+  changes nothing: the read answers as it does without that row (`409` for some
+  types, `action`, `flow` and `page` among them), and a save or delete that names
+  no package is refused `409`. The same holds where the second one is the enabled
+  package's own paired `.custom` package, for a type the registry does not read by
+  package (`view`, `translation`, `position`, `capability`, `doc`, `form`, `action`
+  and others): the read serves the row stored first. For other types, `dashboard`
+  and `skill` among them, a read beside a row in a paired `.custom` package can
+  still be refused or depend on which row was loaded first.
 
   A delete that names no package removes no row stored under no package that
   this read does not serve, where two or more packages store a row of the name

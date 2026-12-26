@@ -60,8 +60,12 @@ function publishBlock(draft: DraftReviewItemParsed): PublishBlock {
   return null;
 }
 
-/** One row's key: a draft is unique by package, type and name. */
-const rowKey = (draft: DraftReviewItemParsed) => `${draft.package}\u0000${draft.type}\u0000${draft.name}`;
+/** The results of the card's Publish clicks, by {@link rowKey}. */
+export type DraftPublishStates = Readonly<Record<string, RowPublishState>>;
+
+/** One row's key: a draft is unique by package, type and name, and a result is that of the version it was clicked for. */
+const rowKey = (draft: DraftReviewItemParsed, turn = '') =>
+  [turn, draft.package, draft.type, draft.name, draft.version ?? ''].join('\u0000');
 
 export interface DraftReviewCardProps {
   /** The turn's draft review list, as `extractDraftReview` read it. */
@@ -93,15 +97,36 @@ const LINK_CLASS =
   'shrink-0 rounded-sm font-medium text-primary underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /** The drafts the turn saved, with their verdicts and Studio review links. */
-export function DraftReviewCard({ review, onOpenReviewLink, reviewLinkHref, onPublishDraft, className }: DraftReviewCardProps) {
+export function DraftReviewCard(props: DraftReviewCardProps) {
+  const publishes = React.useState<DraftPublishStates>({});
+  return <HeldDraftReviewCard {...props} publishes={publishes} />;
+}
+
+/**
+ * The card with its publish results held by the chat (objectstack#45717): a
+ * redraw of the thread gives the answer another id and mounts the card anew, and
+ * a draft already published must not be offered again. `turn` keeps one turn's
+ * results apart from another's.
+ */
+export function HeldDraftReviewCard({
+  review,
+  onOpenReviewLink,
+  reviewLinkHref,
+  onPublishDraft,
+  className,
+  publishes: [publishStates, setPublishStates],
+  turn,
+}: DraftReviewCardProps & {
+  publishes: readonly [DraftPublishStates, React.Dispatch<React.SetStateAction<DraftPublishStates>>];
+  turn?: string;
+}) {
   const { t } = useObjectTranslation();
   const titleId = React.useId();
   const groups = groupDraftsByPackage(review.drafts);
-  const [publishStates, setPublishStates] = React.useState<Record<string, RowPublishState>>({});
 
   const publish = async (draft: DraftReviewItemParsed) => {
     if (!onPublishDraft || publishBlock(draft)) return;
-    const key = rowKey(draft);
+    const key = rowKey(draft, turn);
     setPublishStates((prev) => ({ ...prev, [key]: { kind: 'publishing' } }));
     let result: DraftReviewPublishResult;
     try {
@@ -120,7 +145,7 @@ export function DraftReviewCard({ review, onOpenReviewLink, reviewLinkHref, onPu
 
   const publishControl = (draft: DraftReviewItemParsed, shown: string) => {
     if (!onPublishDraft) return null;
-    const state = publishStates[rowKey(draft)];
+    const state = publishStates[rowKey(draft, turn)];
     if (state?.kind === 'published') {
       return (
         <span className="inline-flex items-center gap-0.5 font-medium text-foreground" data-testid="draft-review-publish-result" data-result="published">

@@ -317,7 +317,7 @@ export function writeValueRefusal(
   }
 
   // 22023 is a date or time whose zone PostgreSQL does not know (`time zone "x" not recognized`).
-  if (!/^(?:22001|22003|22007|22008|22021|22023|22P02)$/.test(code)) return undefined;
+  if (!/^(?:22001|22003|22007|22008|22021|22023|22026|22P02)$/.test(code)) return undefined;
   const nul = isNulCharacterRefusal(error);
   const parameter = refusedParameter(e);
   if (parameter !== undefined) {
@@ -353,6 +353,15 @@ export function writeValueRefusal(
     const exact = over.filter((c) => widthOf(c) === Number(limit));
     if (exact.length > 0) return refuse(exact, tooLong(limit));
     return refuse(over, tooLong(limit), over.length === 1);
+  }
+  // [#45794] Bits of another length than their `bit(n)` column takes: a true or
+  // false (bound as one bit) for a wider column. The error names no column, so
+  // one is named only when no other written value could have been refused.
+  if (code === '22026') {
+    const width = /does not match type bit\((\d+)\)\s*$/.exec(message)?.[1];
+    if (width === undefined) return undefined;
+    const other = [...written].filter((c) => valuesOf(c).some((v) => /^[01]+$/.test(String(v)) && String(v).length !== Number(width)));
+    return refuse(other, TYPE_REASON, other.length === 1);
   }
   if (code === '22003') {
     const digits = typeof e.detail === 'string' ? /absolute value less than (?:10\^(\d+)|1\b)/.exec(e.detail) : null;

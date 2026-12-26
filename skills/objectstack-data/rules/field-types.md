@@ -26,10 +26,9 @@ const fields = {
 };
 ```
 
-> **Config lists only real `FieldSchema` keys.** No other per-type display
-> knob exists: an unknown key is REFUSED at parse
-> (`unrecognized_keys`), so don't invent `theme`, `rows`,
-> `vectorConfig` or `fileAttachmentConfig`.
+> **Config lists only real `FieldSchema` keys.** An unknown key is REFUSED at
+> parse (`unrecognized_keys`), so don't invent `theme`, `rows`, `vectorConfig`
+> or `fileAttachmentConfig`.
 
 ## Text & Content
 
@@ -40,8 +39,8 @@ const fields = {
 | `email` | Email addresses, format validated | `required`, `unique` |
 | `url` | Web URLs, format validated | `required` |
 | `phone` | Phone numbers | `format` |
-| `password` | ⚠️ Masked-on-read input. On a generic object the value is stored **PLAINTEXT at rest**. Prefer `secret` for credentials: a generic `password` field warns at build | `minLength`, `maxLength` |
-| `secret` | Reversible **encrypted-at-rest** credential (DB password, API key, token): encrypted on write via `ICryptoProvider`, masked on read, fail-closed (ADR-0100) | — |
+| `password` | ⚠️ Masked-on-read input. On a generic object the value is stored **PLAINTEXT at rest**: a generic `password` field warns at build | `minLength`, `maxLength` |
+| `secret` | Reversible credential (DB password, API key, token): **encrypted at rest** via `ICryptoProvider`, masked on read, fail-closed (ADR-0100) | — |
 | `markdown` / `html` / `richtext` | Markdown / raw HTML / WYSIWYG editor | `maxLength` |
 
 **`suggestFrom: { field: 'label', transform: 'slugify' }`** on a machine-name
@@ -57,7 +56,7 @@ target, a `field` that is not another declared field of the object.
 
 | Type | When to Use | Config |
 |:-|:-|:-|
-| `number` | Numeric value | `min`, `max`, `precision` (total digits, ≥ 1; decimal places are `scale`), `scale`, `unitConfig` (→ Unit of measure) |
+| `number` | Numeric value | `min`, `max`, `precision` (total digits, ≥ 1), `scale` (decimal places), `unitConfig` (→ Unit of measure) |
 | `currency` | Monetary amounts | `currencyConfig` (→ Currency) |
 | `percent` | Percentage; stored as a fraction (0-1) unless the field declares `max` above 1 (`max: 100`), then whole points; seeds, defaults, API values use that scale | `min`, `max`, `precision`, `scale`, `percentDisplay`, the read-only face: unset or `'bar'` draws a progress bar, `'plain'` the number alone, for a rate or a probability |
 
@@ -76,8 +75,6 @@ target, a `field` that is not another declared field of the object.
 `multiselect` (tag-style multi-choice): `options`, `max`. `radio` (fewer
 choices, always visible) and `checkboxes` (a group): `options`.
 
-**Critical:** Every option must have lowercase `value` and human-readable `label`.
-
 <!-- os:check -->
 ```ts
 import { Field } from '@objectstack/spec/data';
@@ -93,9 +90,9 @@ Field.select({ options: [
 | Type | When to Use | Config |
 |:-|:-|:-|
 | `lookup` | Reference another object (independent) | `reference`, `lookupFilters`, `multiple`, `deleteBehavior`, `transferBehavior`, `lookupAutofill` |
-| `master_detail` | Parent–child with lifecycle control | `reference`, `deleteBehavior` (`cascade`/`restrict`; `set_null` is refused), `transferBehavior`, `lookupAutofill` |
-| `tree` | Hierarchical self-reference | `reference`, optional: this object's own name (any other is refused at parse) |
-| `user` | Person picker: a lookup to `sys_user` (reviewer, watchers), stored as `lookup` is | `multiple` (collaborators), `defaultValue: 'current_user'`, `deleteBehavior` (no default; declared, as on `lookup`: relationships.md → Delete Behaviors) |
+| `master_detail` | Parent–child with lifecycle control | `reference`, `deleteBehavior` (`cascade`/`restrict`), `transferBehavior`, `lookupAutofill` |
+| `tree` | Hierarchical self-reference | `reference`, optional: this object's own name |
+| `user` | Person picker: a lookup to `sys_user` (reviewer, watchers), stored as `lookup` is | `multiple` (collaborators), `defaultValue: 'current_user'`, `deleteBehavior` (no default: relationships.md → Delete Behaviors) |
 
 Only these four read `reference`; on any other type but `summary`, publish
 refuses it (`field/reference-on-non-reference-type`).
@@ -137,10 +134,14 @@ JSON on the parent row, no separate table/FK:
 
 ## Enhanced Types
 
-No config: `location` (lat/lng coordinates), `address` (structured: street,
-city, country), `color` (picker), `signature` (pad), `qrcode` (QR code /
-barcode), `tags` (free-form) and `json` (untyped escape hatch; validate with a
-`json_schema` validation rule on the object). `code` (syntax-highlighted
+No config: `location` (lat/lng coordinates), `color` (picker), `signature`
+(pad), `qrcode` (QR code / barcode), `tags` (free-form) and `json` (untyped
+escape hatch; validate with a `json_schema` validation rule on the object).
+`address` (structured): `requiredParts`, any of `street`, `city`, `state`,
+`postalCode`, `country`. A write that sends the address must fill each listed
+part once any part is filled, or when the field is `required`. Refused:
+`countryCode`, `formatted`, an empty list, a repeated part, the key on another
+type. `code` (syntax-highlighted
 editor): `language`. `rating` (stars / hearts): `max` (default 5). `slider`:
 `min`, `max`, `step`. `progress` (bar): `min`, `max`. `vector` (embeddings:
 semantic search, RAG): `dimensions` (flat sibling, e.g. `1536`).
@@ -160,8 +161,8 @@ Field.currency({ currencyConfig: { currencyMode: 'record', currencyField: 'curre
 
 **Currency resolution.** The value is a bare number in every mode, never
 `{ value, currency }`. Shown: `'fixed'`, `defaultCurrency`; `'dynamic'`
-(default), the tenant `localization.currency`, else a plain number (never
-`$`); `'record'`, each record's code in the `text` field `currencyField`
+(default), the tenant `localization.currency`, else a plain number;
+`'record'`, each record's code in the `text` field `currencyField`
 names, with `valueDomain: 'iso_4217_currency'`. Likewise `'iana_time_zone'`
 (`Asia/Shanghai`) and `'iso_3166_alpha2'` (`CN`) on a `text` field: the write
 refuses a non-member, so never a free-text or picklist copy. A dataset measure's `currency`
@@ -181,7 +182,7 @@ before `rateDate` is refused (`ERR_EXCHANGE_RATE_MISSING`).
 **A roll-up of home amounts.** A `sum` / `min` / `max` / `avg` `summary` over a
 child's `'dynamic'` `currency` field, or over a child summary declared the same
 way, declares `currencyMode: 'dynamic'`, no `defaultCurrency` (ADR-0144:
-metadata never names the home currency, so never `'fixed'` with it). Such a
+metadata never names the home currency, so never `'fixed'`). Such a
 chain ends at a `currency` field: `defineStack` (`os validate`, the build)
 refuses a cycle (a summary over itself included), `'dynamic'` on any other
 roll-up, and any `currencyConfig` on a `count`.
@@ -256,7 +257,7 @@ Field.lookup('price_book', { // on quote
   required: true,
   lookupFilters: [
     { field: 'is_active', operator: 'eq', value: true },
-    // the record being edited: a field, or one lookup hop (at most one dot)
+    // the record being edited: a field, or one lookup hop
     { field: 'valid_from', operator: 'lte', value: { $record: 'quote_date' }, orEmpty: true },
     { field: 'market', operator: 'eq', value: { $record: 'account.market' }, orEmpty: true },
   ],
@@ -266,26 +267,21 @@ Field.lookup('price_book', { // on quote
 **`{ $record: 'path' }`** is the whole `value`, never a member of an `in` /
 `notIn` list. A path to one value pairs, like `orEmpty`, only with `eq`, `ne`,
 `gt`, `lt`, `gte`, `lte`; one ending at a list (a multi-valued field; on an
-action param also an `attachedOnRead` leaf declared `tags`) only with `notIn`;
-`in` takes none. A field's own filters resolve it in a record form only, an
-action param's own `lookupFilters` (objectstack-ui → Actions) in the dialog
-opened on one record; every other picker host (inline edit, a related list, a
-bulk action) leaves it out. **Empty value:** while the referenced value
+action param also an `attachedOnRead` leaf declared `tags`) only with `notIn`.
+A field's own filters resolve it in a record form and in a lookup cell of a
+line grid that edits child records in place (an entry form's lines, a record
+page's body table in edit, `record:line_items`), an action param's own
+`lookupFilters` (objectstack-ui → Actions) in the dialog opened on one record;
+every other picker host (inline edit, a related list, a bulk action) leaves it
+out. In the grid the record is the line, unsaved cells included (started with
+Add: its cells and the child's static defaults). A path through the line's
+relationship to its parent reads the header as it stands on screen, unsaved
+values included, on such a line too. **Empty value:** while the referenced value
 is empty (an empty list too) or unreadable, the entry is dropped.
 **`orEmpty: true`** also matches a candidate whose column is null. **Not
 `dependsOn`:** the picker re-queries when a `$record` field changes; listing it
 in `dependsOn` adds an equality filter (`quote_date = …`) on the referenced object. The picker only narrows the choice: a rule the save must
 enforce belongs on the server too.
-
-### Formula
-
-<!-- os:check -->
-```ts
-import { F } from '@objectstack/spec';
-import type { Field } from '@objectstack/spec/data';
-
-const total: Field = { type: 'formula', expression: F`record.amount * record.tax_rate`, returnType: 'number' };
-```
 
 ### Autonumber
 
@@ -308,14 +304,13 @@ The `format` is literal text interleaved with `{...}` tokens:
 
 Beyond `SKILL.md` § Field Type Selection:
 
-- A yes/no flag, `{ type: 'boolean', defaultValue: false }`, is any `is_*`,
-  `has_*`, "done?" or "active?". An unchecked box is
-  a value. A box that must be checked (terms, consent) is the rule
+- A yes/no flag is any `is_*`, `has_*`, "done?" or "active?". An unchecked box
+  is a value. A box that must be checked (terms, consent) is the rule
   `{ name: 'terms', type: 'script',
   condition: { dialect: 'cel', source: 'record.accepted != true' }, message: 'Accept the terms.' }`.
   The `false` default also lands seeded or imported rows that omit the column on
   `false`, not a null that only looks unchecked.
-- A person (approver, reviewer) stays optional: the platform already
+- A person stays optional: the platform already
   stamps the owner and `created_by`.
 - A dynamic default may also be `'NOW()'` or a CEL envelope. The console's
   create form shows, as it opens, the ones it can work out: `'current_user'` on
@@ -340,7 +335,7 @@ Beyond `SKILL.md` trap 1:
 | rename a field | `renamedFrom: ['old_key']` on the new key: the sync carries the column's values |
 | declared index removed, or its columns changed | `os migrate apply` (`--allow-destructive` when it drops, or rebuilds as `UNIQUE`) |
 
-**`required` is not the `NOT NULL` dial.** It is the **write contract**: the
+**`required` is the write contract**: the
 engine refuses an insert that omits the value. The physical constraint is a
 separate opt-in, `storage: { notNull: true }`, the one drift detection
 compares. So tightening `required` on a deployed object is safe (existing null

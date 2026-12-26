@@ -104,6 +104,13 @@ describe('deriveColumns', () => {
     expect(names).not.toContain('created_at');
   });
 
+  it('tells the cell which options were removed from the field, and no other condition (objectstack#45521)', () => {
+    const removed = { dialect: 'cel', source: "false && (record.a == 'b')" };
+    const status = { type: 'select', options: [{ label: 'Old', value: 'old', visibleWhen: removed }, { label: 'New', value: 'new', visibleWhen: "record.a == 'b'" }] };
+    expect(deriveColumns({ name: 'line', fields: { status } } as never, { booleanLabel })[0].options)
+      .toEqual([{ label: 'Old', value: 'old', visibleWhen: removed }, { label: 'New', value: 'new' }]);
+  });
+
   it('carries type, options, required and lookup reference through', () => {
     const cols = deriveColumns(taskSchema, { booleanLabel, relationshipField: 'project' });
     const byName = Object.fromEntries(cols.map((c) => [c.name, c]));
@@ -604,6 +611,16 @@ describe('people, multi-select, tags, check and rating columns take their extras
       expect(byName.assignee).toEqual({ name: 'assignee', label: 'Assignee', type: 'user', required: false });
       expect(byName.watchers).toMatchObject({ type: 'user', multiple: true });
     }
+  });
+
+  it('a lookup column carries `multiple` only from a field that holds several records (objectstack#45957)', () => {
+    const child = { name: 'task_line', fields: { product: { type: 'lookup', reference: 'product' }, products: { type: 'lookup', reference: 'product', multiple: true } } };
+    for (const cols of [deriveColumns(child, { booleanLabel }), hydrateColumns([{ name: 'product' }, { name: 'products' }] as any, child, { booleanLabel })]) {
+      expect(cols[0]).not.toHaveProperty('multiple');
+      expect(cols[1]).toMatchObject({ type: 'lookup', reference: 'product', multiple: true });
+    }
+    // The column's own word is kept.
+    expect(hydrateColumns([{ name: 'products', multiple: false }] as any, child, { booleanLabel })[0].multiple).toBe(false);
   });
 
   it('multi-select and checkboxes columns carry their options; a tags column carries none, even from a field that declares some', () => {

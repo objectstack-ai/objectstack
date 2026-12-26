@@ -44,9 +44,13 @@ export { flowLabelTranslations, useFlowLabelTranslations, type FlowLabelTranslat
  */
 export function useFlowLabelOf(): (flowName: string) => string | undefined {
   const { i18n, language } = useObjectTranslation();
-  const declared = flowsResolveOptions(i18n, language);
   return (flowName) =>
-    flowLabelTranslations(activeFlowsBundle(i18n, language, flowName), flowName, language, declared)?.flowLabel;
+    flowLabelTranslations(
+      activeFlowsBundle(i18n, language, flowName),
+      flowName,
+      language,
+      flowsResolveOptions(i18n, language, flowName),
+    )?.flowLabel;
 }
 
 const FlowLabelTranslationsContext = React.createContext<FlowLabelTranslations | undefined>(undefined);

@@ -423,7 +423,7 @@ function storedFractionScale(
 export type ColumnCurrencies = Readonly<Record<string, string | undefined>>;
 
 /** `c`'s currency: the host's answer for it when it gave one, else {@link columnCurrency}. */
-export function currencyOfColumn(
+function currencyOfColumn(
   c: GridColumn,
   tenantCurrency: string | undefined,
   columnCurrencies: ColumnCurrencies | undefined,
@@ -431,6 +431,47 @@ export function currencyOfColumn(
   return columnCurrencies && Object.prototype.hasOwnProperty.call(columnCurrencies, c.name)
     ? columnCurrencies[c.name]
     : columnCurrency(tenantCurrency);
+}
+
+/** The child field definitions behind a grid's columns, by column name (`columnFields`). */
+type ColumnFields = Readonly<Record<string, unknown>>;
+
+/**
+ * The currency of `c`'s amount on ONE line (objectstack#45940). The host's
+ * answer for the column wins. A column whose child field definition the host
+ * handed over is in that definition's currency read on the line, as the record
+ * form and every list read it: the code a sibling field on the line holds, or
+ * none when it holds no code or was not served to this reader. ⛔ Never the
+ * tenant's then: it would name a currency the amount is not in. Any other
+ * column is in the tenant's.
+ */
+export function currencyOfCell(
+  c: GridColumn,
+  line: Row | null | undefined,
+  tenantCurrency: string | undefined,
+  columnCurrencies: ColumnCurrencies | undefined,
+  columnFields: ColumnFields | undefined,
+): string | undefined {
+  const named = !!columnCurrencies && Object.prototype.hasOwnProperty.call(columnCurrencies, c.name);
+  const def = columnFields?.[c.name];
+  return !named && def && typeof def === 'object'
+    ? resolveFieldCurrency(def as Parameters<typeof resolveFieldCurrency>[0], tenantCurrency, line)
+    : currencyOfColumn(c, tenantCurrency, columnCurrencies);
+}
+
+/** {@link currencyOfCell} of every `currency` column on one line: what {@link computeRow} rounds that line by. */
+export function lineCurrencies(
+  columns: readonly GridColumn[],
+  line: Row,
+  tenantCurrency: string | undefined,
+  columnCurrencies: ColumnCurrencies | undefined,
+  columnFields: ColumnFields | undefined,
+): ColumnCurrencies {
+  return Object.fromEntries(
+    columns
+      .filter((c) => c.type === 'currency')
+      .map((c) => [c.name, currencyOfCell(c, line, tenantCurrency, columnCurrencies, columnFields)]),
+  );
 }
 
 /** `computed` with each column after the ones its expression reads, whatever order they are listed in. */
@@ -495,6 +536,25 @@ export function computeRow(
 export function sumColumn(rows: Row[], field: string): number {
   if (!Array.isArray(rows)) return 0;
   return decimalSum(rows.filter((r) => !holdsNoInput(r)).map((r) => Number(r?.[field])));
+}
+
+/**
+ * {@link sumColumn} for each currency the counted amounts are in, in the order
+ * the lines bring them (objectstack#45940): amounts in two currencies have no
+ * sum. A line with no amount brings no currency.
+ */
+export function sumColumnByCurrency(
+  rows: Row[],
+  field: string,
+  currencyOf: (line: Row) => string | undefined,
+): Map<string | undefined, number> {
+  const lines = new Map<string | undefined, Row[]>();
+  for (const line of Array.isArray(rows) ? rows : []) {
+    if (holdsNoInput(line) || line[field] == null || line[field] === '') continue;
+    const currency = currencyOf(line);
+    lines.set(currency, [...(lines.get(currency) ?? []), line]);
+  }
+  return new Map([...lines].map(([currency, counted]) => [currency, sumColumn(counted, field)]));
 }
 
 /**

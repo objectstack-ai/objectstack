@@ -96,7 +96,7 @@ import {
   type RelatedRecordHandlers,
   type RelatedRowActionDef,
 } from '@object-ui/react';
-import { evalCreatePredicate, isMultiValueRelationship, parentRelationshipFieldDef, relatedCreateVisible, resolveAffordance, statedActionRecord, withActionRecord, type ActionDef, type CreatePredicateParent, type RowCrudPredicates } from '@object-ui/core';
+import { evalCreatePredicate, isMultiValueRelationship, ownRowDeleteOf, parentRelationshipFieldDef, relatedCreateVisible, resolveAffordance, statedActionRecord, withActionRecord, type ActionDef, type CreatePredicateParent, type RowCrudPredicates } from '@object-ui/core';
 import { resolveActionParam, resolveParamWidgetType } from '@object-ui/fields';
 import { actionRendersAt, type ActionLocation, type ActionRecord } from '@object-ui/types';
 import { usePermissions } from '@object-ui/permissions';
@@ -651,7 +651,10 @@ export function RelatedRecordActionsBridge({
         const aff = {
           create: objectCanCreate && createVisible && linkSurvivesCreate,
           edit: resolveAffordance('relatedRowEdit', source).allowed,
-          delete: resolveAffordance('relatedRowDelete', source).allowed,
+          // ADR-0148 D2 — a caller who may delete only the rows they own is
+          // handed the Delete too; the list offers it on those rows alone.
+          delete: resolveAffordance('relatedRowDelete', source).allowed
+            || ownRowDeleteOf('relatedRowDelete', { ...source, userId: perms.userId }) !== null,
         };
         const handlers: RelatedRecordHandlers = {
           // Viewing a child record is always allowed when the list is visible.

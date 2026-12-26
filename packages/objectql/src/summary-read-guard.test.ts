@@ -105,6 +105,18 @@ describe('a roll-up names no column the platform never returns: the engine', () 
     expect(engine.summaryReadRefusal('qa_order', 'n', over({ function: 'sum', field: 'rank' }), open)).toBeUndefined();
   });
 
+  it('judges a compared name on the object it is read on: an internal column of the child that shares it is not read', () => {
+    const marked = { ...line, fields: { ...line.fields, code: { type: 'text', internal: true } } } as unknown as ServiceObject;
+    const { computed, engine } = engineOf(marked, order({
+      paired: over({ filter: { order: { title: { $eq: { $field: 'code' } } } } }),
+      mixed: over({ filter: { order: { title: { $eq: { $field: 'code' } }, $ne: 'x' } } }),
+      own: over({ filter: { order: { $eq: { $field: 'code' } } } }),
+    }));
+    expect(computed()).toEqual(['paired']);
+    expect(engine.summaryReadRefusal('qa_order', 'n', over({ filter: { order: { $eq: { $field: 'code' } } } })))
+      .toMatchObject({ key: 'filter', object: 'qa_line', field: 'code', withheld: true });
+  });
+
   it('refuses a name that is not a string, for it cannot be judged', () => {
     const { computed, errors } = engineOf(line, order({
       keyed: over({ relationshipField: ['mark'] }), summed: over({ function: 'sum', field: ['rank'] }),

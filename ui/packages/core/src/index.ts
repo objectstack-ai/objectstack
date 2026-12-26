@@ -55,6 +55,10 @@ export {
   OWN_ROW_DELETE_DOORS,
   resolveOwnRowDelete,
   ownsOwnRowDoorRow,
+  ownRowDeleteOf,
+  deletesOwnRowsOnly,
+  ownRowDeleteField,
+  type OwnRowDelete,
   type OwnRowDeleteAffordance,
 } from './utils/affordanceGrants.js';
 // The parent's say in creating a child under it: the child's `create` predicates.
@@ -75,6 +79,7 @@ export * from './utils/expand-fields.js';
 // A list column that shows a field of the related record (`<lookup>.<field>`):
 // the one reader of the form, and of what a request asks for because of it.
 export * from './utils/related-column.js';
+export * from './utils/related-read-fields.js';
 // The `enable`-block API denial predicate, read by `@object-ui/react` and
 // re-exported by `@object-ui/data-objectstack` (objectstack#25917).
 export * from './utils/api-access-denied.js';

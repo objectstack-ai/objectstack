@@ -30,6 +30,7 @@ import {
   fieldReadOnlyByHand,
   fieldStaticallyReadOnlyByHand,
   isExpressionComputedField,
+  isOptionWithdrawn,
   quantityUnitCodePointers,
   withUnitCodePointer,
 } from '@object-ui/core';
@@ -199,7 +200,12 @@ function optionsFor(def: any, booleanLabel: BooleanValueLabel): GridColumn['opti
   if (!Array.isArray(raw)) return undefined;
   return raw.map((o: any) =>
     typeof o === 'object' && o !== null
-      ? { label: String(o.label ?? o.value), value: String(o.value) }
+      ? {
+        label: String(o.label ?? o.value),
+        value: String(o.value),
+        // Told to the cell, which names it for the line that holds it and offers it to no other (objectstack#45521).
+        ...(isOptionWithdrawn(o) ? { visibleWhen: o.visibleWhen } : {}),
+      }
       : { label: String(o), value: String(o) },
   );
 }
@@ -215,12 +221,13 @@ function takesOptions(type: GridColumn['type']): boolean {
 }
 
 /**
- * The extras a `user` or `rating` cell reads from its child field
- * (objectstack#36043): whether a person cell holds several people, and how
- * many stars a rating cell draws. A key the column already carries is kept.
+ * The extras a `user`, `lookup` or `rating` cell reads from its child field
+ * (objectstack#36043, objectstack#45957): whether a person or lookup cell holds
+ * several records, and how many stars a rating cell draws. A key the column
+ * already carries is kept.
  */
 function applyPickerColumnProps(col: GridColumn, d: any): void {
-  if (col.type === 'user' && col.multiple == null && d?.multiple === true) col.multiple = true;
+  if ((col.type === 'user' || col.type === 'lookup') && col.multiple == null && d?.multiple === true) col.multiple = true;
   if (col.type === 'rating' && col.max == null && Number.isInteger(d?.max) && d.max > 0) col.max = d.max;
 }
 

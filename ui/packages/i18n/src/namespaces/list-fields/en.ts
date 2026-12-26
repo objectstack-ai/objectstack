@@ -2,7 +2,7 @@
  * English (en) — the lazy `list-fields` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/en.ts`, holding only
- * the `list.newField` group, which `./index.ts` deep-merges into an i18next
+ * the `list.newField` and `list.editField` groups, which `./index.ts` deep-merges into an i18next
  * instance when a list that offers creating a field mounts.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
@@ -27,7 +27,7 @@ const en = {
       ownViewGone: 'Your view "{{view}}" no longer exists, so the column was not added to it.',
       name: 'Name',
       description: 'Description (optional)',
-      descriptionPlaceholder: 'What belongs in this field',
+      descriptionPlaceholder: 'Shown when you point at the column name',
       type: 'Type',
       options: 'Options',
       optionName: 'Option name',
@@ -78,6 +78,39 @@ const en = {
         purple: 'Purple',
         pink: 'Pink',
       },
+    },
+    editField: {
+      entry: 'Edit field',
+      close: 'Close',
+      done: 'Done',
+      result: 'Field: {{fields}}',
+      unsaved: 'Not saved: changes to the field {{fields}}. Everyone sees them once you save.',
+      saved: 'Saved. The changes to the field {{fields}} now apply to everyone.',
+      unsavedNames: 'Not saved: changes to the field {{fields}}. Readers in your language see them once you save.',
+      savedNames: 'Saved. Readers in your language see the changes to the field {{fields}}.',
+      typeHint: 'Type (change it in "More settings")',
+      more: 'More settings',
+      inUse: 'Used by {{count}}',
+      removed: 'Removed "{{name}}". Records that use it: {{count}}. They keep their value, but it can no longer be picked.',
+      removedUncounted: 'Removed "{{name}}". Records that use it keep their value, but it can no longer be picked.',
+      removedUnused: 'Removed "{{name}}".',
+      undo: 'Undo',
+      defaultValue: 'Default (optional)',
+      noDefault: 'None',
+      checked: 'Checked',
+      unchecked: 'Not checked',
+      optionNames: 'Option names',
+      appField: 'This field came with the app. You can change its name, its description and the names of its options. The changes are kept as your own customization when the app is upgraded.',
+      translated: 'The name and the option names change for readers in {{language}}. Other languages keep theirs.',
+      emptyDescription: 'Left empty, the description that came with the app is shown.',
+      sharedOptions: 'The options come from a shared list. Change them in "More settings".',
+      otherPackage: 'Another app added this field, so it cannot be changed here.',
+      exists: 'A field is already named "{{name}}". Choose another name.',
+      optionNeedsName: 'Every option needs a name.',
+      readFailed: 'The field could not be read. Try again later.',
+      gone: 'The object no longer has the field "{{name}}". Nothing was saved.',
+      objectNotWritable: 'The package this object is in cannot be changed, so its fields cannot be edited here.',
+      objectPendingDraft: 'This object has changes in App Studio that are not published. Publish or discard them there first, then edit the field.',
     },
   },
 };

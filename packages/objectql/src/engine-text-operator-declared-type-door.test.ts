@@ -347,9 +347,14 @@ describe('[#15773] the text-operator declared-type door at the engine collection
     expect(findTextOperatorOverNonTextField({ fields: {} }, { f_number: { $contains: '5' } })).toBeNull();
   });
 
-  it('GUARD an UNKNOWN filter field keeps the engine\'s registry-less tolerance — no second opinion about a name', async () => {
-    await expect(engine.find(OBJECT, { where: { not_a_field: { $contains: 'x' } } })).resolves.toBeDefined();
-    expect(reads).toHaveLength(1);
+  it('GUARD an UNKNOWN filter field is refused before this door — the engine resolves the name first, no driver read', async () => {
+    // A name the object does not declare is turned away at the engine entry
+    // (the data door's answer), before any field-class door; the driver is
+    // never asked.
+    const err = await refusalOf(engine.find(OBJECT, { where: { not_a_field: { $contains: 'x' } } }));
+    expect(err).not.toBeNull();
+    expect({ code: err!.code, status: err!.status }).toEqual({ code: 'INVALID_FIELD', status: 400 });
+    expect(reads).toHaveLength(0);
   });
 
   it('GUARD a NON-text operator over the same refused field is untouched', async () => {

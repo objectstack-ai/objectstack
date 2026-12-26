@@ -662,9 +662,15 @@ describe('[#20351] the number-comparand declared-type door at the engine collect
     expect(narrowNumberComparands(OBJECT, 'find', undefined, where)).toBe(where);
   });
 
-  it('GUARD an UNKNOWN filter field keeps the engine\'s registry-less tolerance — no second opinion about a name', async () => {
-    await expect(engine.find(OBJECT, { where: { not_a_field: { $gt: 'abc' } } })).resolves.toBeDefined();
-    expect(reads).toHaveLength(1);
+  it('GUARD an UNKNOWN filter field is refused before this door — the engine resolves the name first, no driver read', async () => {
+    // A name the object does not declare is turned away at the engine entry
+    // (the data door's answer), before any field-class door; the driver is
+    // never asked. This door keeps its own no-verdict property for names it
+    // can see but cannot class — exercised directly just above.
+    const err = await refusalOf(engine.find(OBJECT, { where: { not_a_field: { $gt: 'abc' } } }));
+    expect(err).not.toBeNull();
+    expect({ code: err!.code, status: err!.status }).toEqual({ code: 'INVALID_FIELD', status: 400 });
+    expect(reads).toHaveLength(0);
   });
 
   it('GUARD a filter with nothing to narrow is returned BY REFERENCE — the common path allocates nothing', () => {

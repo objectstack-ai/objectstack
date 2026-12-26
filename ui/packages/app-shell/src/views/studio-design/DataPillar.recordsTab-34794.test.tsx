@@ -175,6 +175,10 @@ describe('Data pillar Records tab (objectstack#34794)', () => {
     await renderGrid({ readOnly: true });
     expect(screen.queryByTestId('data-records-add-field')).not.toBeInTheDocument();
     expect(screen.queryByTestId('grid-add-column')).not.toBeInTheDocument();
+    // Its header cannot be dragged, so its menu moves no column (objectstack#45521).
+    await userEvent.click(within(header('title')).getByRole('button', { name: COLUMN_MENU }));
+    expect(within(screen.getByTestId('column-context-menu')).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(
+      ['Sort ascending', 'Sort descending', 'Filter by this column', 'Hide column']);
   });
 
   it("a header click selects the field and opens its properties, and does not sort; the caret's menu sorts, filters and hides", async () => {
@@ -189,7 +193,7 @@ describe('Data pillar Records tab (objectstack#34794)', () => {
     await userEvent.click(caret);
     const menu = screen.getByTestId('column-context-menu');
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(
-      ['Sort ascending', 'Sort descending', 'Filter by this column', 'Hide column']);
+      ['Sort ascending', 'Sort descending', 'Filter by this column', 'Move right', 'Hide column']);
     // The caret's click selected nothing else and did not sort either.
     expect(firstTitles()).toEqual(before);
     // objectstack#43834 — this tab has the list's own filter, so the entry opens its panel here too.

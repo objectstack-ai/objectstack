@@ -21,6 +21,7 @@ import type { ResolvedTokenJudge } from './temporal-comparand-door.js';
 import { assertTextOperatorTargetsAreStringCapable } from './text-operator-declared-type-door.js';
 import { mapRelationConditions, narrowNumberComparands } from './number-comparand-declared-type-door.js';
 import { lowerRelationSite, relationReadDriverRefusal } from './relation-filter-lowering.js';
+import { rejectUndeclaredFieldEvaluation } from './undeclared-field-evaluation-guard.js';
 import type { RelationFilterSite } from './relation-filter-lowering.js';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { judgeCollectionItemOwnerStamp, isCustomizationPackage } from '@objectstack/spec/kernel';
@@ -1340,6 +1341,15 @@ function judgeWhereAdmission(
 ): EngineFilterJudgement {
   try {
     const admitted = lowerWhereFilterArray(object, operation, { where }, schema, schemaOf);
+    // [engine-undeclared-field-refusal] The judge runs the SAME refusal
+    // execution runs (one function, no copy), so `judgeFilter` and the read
+    // path agree on a `where` naming a field the object does not declare. Run on
+    // the lowered `where`, as execution does (after `lowerWhereFilterArray`), so
+    // a condition-array `where` is judged in the same shape execution judges it.
+    // A module that judges a condition at a merge boundary before running it
+    // (`assertReadScopeAdmittedByEngine` and its kin) therefore gets the engine's
+    // own verdict here.
+    rejectUndeclaredFieldEvaluation(object, operation, { where: admitted.where }, schema, operation === 'aggregate' ? 'aggregate' : 'find');
     const resolved = resolveWhereFilterTokens(
       admitted.where, context, whereResolvedTokenJudge(object, operation, schema),
     );
@@ -1905,8 +1915,11 @@ function withFileOwnerKey(
  * `dotted` SORT names are NOT judged here: the ingress gate's precedence is
  * `unknown` > `dotted` > unmaterializable (#4226 / #4256 / #6994), and widening
  * this door to those two is a separate posture change on two more axes, not a
- * free extension of this one — so a dotted SORT path keeps reaching the driver
- * exactly as before, including one whose head is a formula field. On the
+ * free extension of this one. An `unknown` sort name — one whose head segment
+ * names no declared field — is refused by the undeclared-field guard
+ * (`rejectUndeclaredFieldEvaluation`, `400 INVALID_SORT`) before this door is
+ * asked; a `dotted` SORT path whose head IS a declared field reaches the driver,
+ * including one whose head is a formula field. On the
  * PROJECTION axis the engine still tolerates an unknown PLAIN name by design
  * (the `SELECT *` tolerance a few lines below, kept by the #7589 ruling), but
  * a dotted PROJECTION entry is refused since #7589 —

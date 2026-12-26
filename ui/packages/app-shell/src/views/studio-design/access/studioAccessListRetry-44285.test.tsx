@@ -17,6 +17,9 @@ import '@objectstack/spec/security';
 // The source loads these lazily; pay that load during collection (`check:test-source-alias`).
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/spec/kernel';
+import '@objectstack/formula';
+import '@object-ui/plugin-editor';
 import '@objectstack/formula/formula-return';
 import '@objectstack/formula/eval-permissions';
 import '../../../specApiSchemas';
@@ -25,6 +28,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { emitMetadataRefresh } from '../../../assistant/assistantBus';
+import { SlowDraw, clickWhenUsable } from '../__tests__/clickWhenUsable-45925';
 
 const none = vi.hoisted(() => ({ items: [] as unknown[], loading: false, error: null }));
 vi.mock('../../../providers/MetadataProvider.js', () => ({ useMetadataType: () => none }));
@@ -65,11 +69,14 @@ const PAGES = [
 
 /** Whether the lists answer, and the reads of the open item so far. */
 const server = { listsUp: false, itemReads: 0 };
+/** The open item's label in the list, when a case gives it its own. */
+let listedLabel: string | null = null;
 
 describe.each(PAGES)('$page keeps an edit when its list is read again (objectstack#44285)', ({ type, body, at, section, edited, dirty, drop }) => {
   beforeEach(() => {
     server.listsUp = false;
     server.itemReads = 0;
+    listedLabel = null;
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -80,7 +87,7 @@ describe.each(PAGES)('$page keeps an edit when its list is read again (objectsta
         }
         if (path === `/api/v1/meta/${type}/${body.name}`) return json({ error: { code: 'NO_DRAFT', message: 'absent' } }, 404);
         if (!server.listsUp) return starting();
-        return json(path === `/api/v1/meta/${type}` ? { items: [{ ...body, _packageId: PKG }] } : { items: [] });
+        return json(path === `/api/v1/meta/${type}` ? { items: [{ ...body, label: listedLabel ?? body.label, _packageId: PKG }] } : { items: [] });
       }),
     );
   });
@@ -111,5 +118,23 @@ describe.each(PAGES)('$page keeps an edit when its list is read again (objectsta
     await waitFor(() => expect(server.itemReads).toBe(reads + 1));
     await waitFor(() => expect(screen.getByTestId(edited).getAttribute('aria-checked')).toBe(before));
     expect(screen.queryByTestId(dirty)).toBeNull();
+  });
+
+  it('an edit made as soon as the page can be used after the list answered is kept (objectstack#45925)', async () => {
+    render(<SlowDraw><MemoryRouter initialEntries={[at]}>{section}</MemoryRouter></SlowDraw>);
+    const before = (await screen.findByTestId(edited)).getAttribute('aria-checked');
+    const reads = server.itemReads;
+    // The list's answer draws its own label in the title, and has the item read again.
+    const label = `${body.label} (listed)`;
+    listedLabel = label;
+    server.listsUp = true;
+    const clicked = clickWhenUsable(edited, () => screen.queryByText(label) !== null);
+    emitMetadataRefresh();
+    await clicked;
+    await waitFor(() => expect(server.itemReads).toBe(reads + 1));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no late answer replaces the edit
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screen.getByTestId(dirty)).toBeInTheDocument();
+    expect(screen.getByTestId(edited).getAttribute('aria-checked')).not.toBe(before);
   });
 });

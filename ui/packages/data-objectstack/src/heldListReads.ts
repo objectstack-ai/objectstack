@@ -41,12 +41,14 @@
  * for a held record page (`./recordPageStaleness`): opening a record writes
  * the reader's recent items there, and no row shows them.
  */
+import { carriesRelatedFields } from '@object-ui/core';
 import type {
   DataSourceMutationEvent,
   HeldListAnswer,
   HeldListAsk,
   HeldListMark,
   HeldListReads,
+  QueryParams,
 } from '@object-ui/types';
 import { RECORD_PAGE_INDEPENDENT_RESOURCES } from './recordPageStaleness';
 
@@ -91,6 +93,12 @@ function expandedFields(request: Readonly<Record<string, unknown>>): ReadonlySet
   const expand = Array.isArray(request.$expand) ? request.$expand : [];
   return new Set(expand.filter((name): name is string => typeof name === 'string').map((name) => name.split('.')[0]));
 }
+
+/**
+ * How much of the related records the rows were asked for. A list asks for
+ * them whole until it knows what they are made of; whole ones serve every ask.
+ */
+const relatedAsked = (ask: HeldListAsk) => (ask.request as QueryParams).$expandFields;
 
 const NOT_STATED = Symbol('not stated');
 
@@ -201,7 +209,7 @@ export class HeldListReadStore implements HeldListReads {
     const key = this.key(ask);
     const entry = this.entries.get(key);
     if (!entry) return undefined;
-    if (entry.ask.scope !== ask.scope) {
+    if (entry.ask.scope !== ask.scope || !carriesRelatedFields(relatedAsked(entry.ask), relatedAsked(ask))) {
       this.entries.delete(key);
       return undefined;
     }
@@ -254,6 +262,8 @@ export class HeldListReadStore implements HeldListReads {
   }
 
   private key(ask: HeldListAsk): string {
-    return `${ask.resource}::${this.keyOf(ask.request)}`;
+    // Judged apart, by `carriesRelatedFields` (`@object-ui/core`).
+    const { $expandFields: _judgedApart, ...request } = ask.request as QueryParams;
+    return `${ask.resource}::${this.keyOf(request)}`;
   }
 }

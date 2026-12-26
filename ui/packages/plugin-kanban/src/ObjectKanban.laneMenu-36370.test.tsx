@@ -53,19 +53,20 @@ const ROWS = [
   { id: 'd3', name: 'Deal nowhere', stage: 'gone' },
 ];
 
-function makeDataSource() {
+function makeDataSource(removed: string[] = []) {
+  const options = STAGE_OPTIONS.map((o) => (removed.includes(o.value) ? { ...o, visibleWhen: { dialect: 'cel', source: 'false' } } : o));
   return {
     find: vi.fn().mockResolvedValue({ data: ROWS, total: ROWS.length }),
     findOne: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
-    getObjectSchema: vi.fn().mockResolvedValue(OBJECT_SCHEMA),
+    getObjectSchema: vi.fn().mockResolvedValue({ ...OBJECT_SCHEMA, fields: { ...OBJECT_SCHEMA.fields, stage: { ...OBJECT_SCHEMA.fields.stage, options } } }),
   } as any;
 }
 
-async function renderBoard(laneMenu?: KanbanLaneMenuRequest, waitForText = 'Deal in working') {
-  const dataSource = makeDataSource();
+async function renderBoard(laneMenu?: KanbanLaneMenuRequest, waitForText = 'Deal in working', removed: string[] = []) {
+  const dataSource = makeDataSource(removed);
   const result = render(
     <SchemaRendererProvider dataSource={dataSource}>
       <ObjectKanban
@@ -129,6 +130,13 @@ describe('the lane header menu (objectstack#36370)', () => {
     // An open lane keeps its bare title: it collapses from its 「⋯」, and only
     // a collapsed lane's heading is a disclosure (row d).
     expect(within(working).queryByRole('button', { expanded: true })).toBeNull();
+  });
+
+  it('the lane of an option removed from the field offers neither hide nor create (objectstack#45521)', async () => {
+    const { container } = await renderBoard({ onHideLane: vi.fn(), onCreateInLane: vi.fn() }, undefined, ['working', 'won']);
+    expect(laneNamed(container, 'Working').querySelector('[data-kanban-lane-create]')).toBeNull();
+    expect((await openMenu(laneNamed(container, 'Working'))).map((item) => item.textContent)).not.toContain('Hide column');
+    expect(lanesOf(container).map((l) => l.getAttribute('aria-label'))).not.toContain('Won');
   });
 
   it('(c) reports the lane its 「Hide column」 hides; Uncategorized offers neither hide nor create', async () => {

@@ -952,9 +952,16 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const personalViewsReady = personalViews.status === 'ready';
     const personalGrant = (action: 'create' | 'update') => !perms.isLoaded || perms.can(PERSONAL_VIEW_OBJECT, action);
     const canUpdatePersonalView = activeIsPersonal && personalViewsReady && personalGrant('update');
-    /** A board's changed settings as one of the reader's own views may store them. */
-    const boardToStore = () => (listDraft.draft.kanban
-        ? { kanban: kanbanDraftToSave(activeView, objectDef, boardWithoutStaged(listDraft.draft.kanban, newField.stagedFields)) }
+    /**
+     * A board's changed settings as one of the reader's own views may store
+     * them: none when the board itself was only staged on a field not saved yet.
+     */
+    const boardToStore = () => (listDraft.draft.kanban && (listDraft.draft.viewType || storableView?.type === activeView?.type)
+        ? {
+            kanban: kanbanDraftToSave(storableView, objectDef, boardWithoutStaged(
+                listDraft.draft.kanban, newField.stagedFields?.added, (activeView as any)?.kanban?.groupByField,
+            )),
+        }
         : {});
     const handleSaveToPersonalView = async () => {
         if (!activeView || !activeIsPersonal) return;
@@ -962,7 +969,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             ...readSavedListState(),
             preference: draftPreferenceOf(activeView.id),
             display: { ...draftDisplay, ...boardToStore() },
-        }, newField.stagedFields));
+        }, newField.stagedFields?.added));
         if (!built.ok) {
             toast.error(t('form.saveError'), { description: t(FILTER_FOLD_REFUSAL_KEYS[built.reason]) });
             return;
@@ -1117,6 +1124,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const openShared = sharedViewKey && !activeIsPersonal ? sharedViewStaging : builtInListKey ? builtInListStaging : null;
     const newField = useObjectViewNewField({
         objectDef: objectDef as Record<string, any>,
+        dataSource,
         appSegment: appName,
         offered: canManageViews && !isEnvironmentList && !previewDrafts,
         layout: listLayoutType,
@@ -1145,7 +1153,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             listDraft.patch({ hiddenFields: kept.length > 0 || (activeView as any)?.hiddenFields?.length ? kept : undefined });
         },
     });
-    const storableView = viewWithoutStaged(activeView, newField.stagedFields, baseView);
+    const storableView = viewWithoutStaged(activeView, newField.stagedFields?.added, baseView, listDraft.draft.kanban?.groupByField);
     // objectstack#35955 — Reset and Update view while the list holds a draft,
     // at the end of the condition row (the phone draws the same slot).
     // 「Save to this view」 writes one of the reader's own views, the design
@@ -1239,19 +1247,25 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         // the type's own field list is filled as the create card fills it),
         // and its row colour is laid over the body; objectstack#36370 — so are
         // a board's changed settings.
+        const { kanban } = boardToStore();
+        const type: string = listDraft.draft.viewType ?? String((storableView as any).type ?? 'grid');
+        // objectstack#45521 — the copy's block lists the card fields, so it names
+        // the lane field too: the one the board draws when neither the view nor
+        // the draft does.
+        const block = type === 'kanban' ? { ...kanbanDraftToSave(storableView, objectDef, {}), ...kanban } : kanban;
         const saveAsDisplay = {
             ...(listDraft.draft.rowColor !== undefined ? { rowColor: listDraft.draft.rowColor } : {}),
-            ...boardToStore(),
+            ...(block && Object.keys(block).length > 0 ? { kanban: block } : {}),
         };
         const built = buildInPlaceViewConfig(
             objectDef.name,
             storableView,
-            { type: listDraft.draft.viewType ?? String((activeView as any).type ?? 'grid') },
+            { type },
             listStateWithoutStaged({
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView.id),
                 ...(Object.keys(saveAsDisplay).length > 0 ? { display: saveAsDisplay } : {}),
-            }, newField.stagedFields),
+            }, newField.stagedFields?.added),
         );
         if (!built.ok) {
             toast.error(t('form.saveError'), { description: t(FILTER_FOLD_REFUSAL_KEYS[built.reason]) });
@@ -1407,7 +1421,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             readListState: () => listStateWithoutStaged({
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView?.id),
-            }, newField.stagedFields),
+            }, newField.stagedFields?.added),
             savePersonal: (label, config) => keepToolbarFocus(() => personalViews.save(label, config), { opensView: true }),
             openPersonal: openPersonalView,
             createShared: (config) => keepToolbarFocus(() => viewSharing.createShared(config), { opensView: true }),
@@ -1586,6 +1600,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         bulkChangeOwnerOffered,
         onEffectiveFilterChange: viewComments.onEffectiveFilterChange,
         fieldCreation: newField.fieldCreation,
+        fieldEditing: newField.fieldEditing,
         stagedFields: newField.stagedFields,
     });
 

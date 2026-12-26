@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { Badge, EmptyValue, cn } from '@object-ui/components';
-import { optionDisplayLabel, type OptionLike } from '@object-ui/core';
+import { isValueStillOffered, optionDisplayLabel, removedChoices, type OptionLike } from '@object-ui/core';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { toHostGroupProps } from './toHostGroupProps.js';
@@ -86,7 +86,8 @@ export function MultiSelectField({
     //    (the parent changed, a predicate flipped). That is the ADR-0058
     //    contract and it still prunes, below.
     if (selected.length === 0) return;
-    const stillOffered = selected.filter((v) => options.some((o) => o.value === v));
+    // An option an administrator removed is kept: see `isValueStillOffered`.
+    const stillOffered = selected.filter((v) => isValueStillOffered(v, options, rawOptions));
     if (stillOffered.length !== selected.length) onChange(stillOffered);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options, gated]);
@@ -140,9 +141,14 @@ export function MultiSelectField({
     );
   }
 
+  // Values removed from the field since this record took them: shown as chosen
+  // while the choice stands. A save that sends one is refused, so changing the
+  // choice leaves them out.
+  const removed = removedChoices(selected, rawOptions);
   const toggle = (v: string) => {
-    const next = selected.includes(v) ? selected.filter((x) => x !== v) : [...selected, v];
-    onChange(next);
+    const isRemoved = (x: string) => removed.some((option) => option.value === x);
+    const kept = selected.filter((x) => !isRemoved(x));
+    onChange(kept.includes(v) ? kept.filter((x) => x !== v) : isRemoved(v) ? kept : [...kept, v]);
   };
 
   // The grid's cell editor (objectstack#35688): a searchable check list; each
@@ -208,7 +214,7 @@ export function MultiSelectField({
       {placeholder ? (
         <span className="self-center text-sm text-muted-foreground">{placeholder}</span>
       ) : null}
-      {options.map((opt) => {
+      {[...options, ...removed].map((opt) => {
         // Multi-value fields store string arrays — stringify the (possibly
         // numeric, #3090-widened) authored value at this boundary.
         const value = String(opt.value);

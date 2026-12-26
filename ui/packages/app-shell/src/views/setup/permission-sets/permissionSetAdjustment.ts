@@ -281,16 +281,17 @@ export function marksFromEdit(app: SetDefinition, edited: SetDefinition): CellMa
   return out;
 }
 
-/** The marks of one object row (its object cells), for the row's 「已调整 / 本组织添加 · 恢复」 line. */
-export function rowMarkOf(marks: CellMarks, kind: 'object' | 'field', target: string): 'adjusted' | 'added' | null {
+/**
+ * The mark of one object or field row, for its 「已调整 / 本组织添加 · 恢复」 line.
+ * `added` is for a row the app's set does not name: where the app names it, the
+ * organization changed the app's grant, also when every changed cell is one the
+ * app's entry leaves out (its cell mark stays `added`: the app has no such cell).
+ */
+export function rowMarkOf(marks: CellMarks, app: SetDefinition, kind: 'object' | 'field', target: string): 'adjusted' | 'added' | null {
   const prefix = `${kind}:${target}:`;
-  let found: 'adjusted' | 'added' | null = null;
-  for (const [key, mark] of marks) {
-    if (!key.startsWith(prefix)) continue;
-    if (mark.source === 'adjusted') return 'adjusted';
-    found = 'added';
-  }
-  return found;
+  if (![...marks.keys()].some((key) => key.startsWith(prefix))) return null;
+  const named = kind === 'object' ? app.objects : app.fields;
+  return isRecord(named) && isRecord(named[target]) ? 'adjusted' : 'added';
 }
 
 // ─── Restore ───────────────────────────────────────────────────────────────
