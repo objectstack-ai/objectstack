@@ -6156,6 +6156,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.flag': 'Shows that it was deleted',
   'engine.studio.sync.flagHint': 'A record is marked as deleted when this column is filled with anything but 0 or No.',
   'engine.studio.sync.flagEmptyHint': 'This column was empty in every record tested. A record is marked as deleted as soon as it holds anything, even 0 or No written as text.',
+  'engine.studio.sync.flagBitHint': 'If this column is of type bit in the database, choose another one for now: the sync would mark every record as deleted.',
   'engine.studio.sync.flagNeededHint': 'The sync can be created once a column is chosen. If no column shows which records were deleted, keep those records here, or go back to step 2 and read all records.',
   'engine.studio.sync.flagNone': 'No such column: read all records each time',
   'engine.studio.sync.markFullHint': 'Each sync reads all records and marks the ones that are gone from the source. If the source keeps its deleted records and only flags them, choose the column with the flag.',

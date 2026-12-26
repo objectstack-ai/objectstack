@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const doors = vi.hoisted(() => ({
+  driver: 'postgres',
   scheduled: true as boolean | undefined,
   hostOff: undefined as string | undefined,
   start: { status: 202, body: { data: { runId: 'run_1', scheduled: true } } } as { status: number; body: unknown },
@@ -68,7 +69,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
     const body = init.body ? JSON.parse(init.body) : undefined;
     if (body) doors.sent.push({ path, body });
     const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
-    if (path === '/datasources') return json({ data: { datasources: [{ name: 'default', schemaMode: 'managed' }, { name: 'erp', label: 'ERP', driver: 'postgres', schemaMode: 'external' }, { name: 'sap', label: 'SAP', driver: 'odata', schemaMode: 'external' }, { name: 'erp_api', label: 'ERP API', driver: 'erp', schemaMode: 'external' }] } });
+    if (path === '/datasources') return json({ data: { datasources: [{ name: 'default', schemaMode: 'managed' }, { name: 'erp', label: 'ERP', driver: doors.driver, schemaMode: 'external' }, { name: 'sap', label: 'SAP', driver: 'odata', schemaMode: 'external' }, { name: 'erp_api', label: 'ERP API', driver: 'erp', schemaMode: 'external' }] } });
     if (path.endsWith('/remote-tables')) return json({ data: { tables: Object.keys(DRAFTS).map((id) => { const [name, schema] = id.split('.').reverse(); return { name, schema, columnCount: 3 }; }) } });
     if (path.endsWith('/object-draft')) return json({ data: { draft: DRAFTS[[body.remoteSchema, body.table].filter(Boolean).join('.')] } });
     if (path === '/automation/connectors') return json({ data: { connectors: doors.connectors } });
@@ -111,7 +112,7 @@ const s = (key: string) => t(`engine.studio.sync.${key}`, L);
 const click = (key: string) => fireEvent.click(screen.getByRole('button', { name: s(key) }));
 
 beforeEach(() => {
-  Object.assign(doors, { scheduled: true, hostOff: undefined, start: { status: 202, body: { data: { runId: 'run_1' } } }, sent: [], capabilities: true, connectors: [], packages: undefined, trials: [] });
+  Object.assign(doors, { driver: 'postgres', scheduled: true, hostOff: undefined, start: { status: 202, body: { data: { runId: 'run_1' } } }, sent: [], capabilities: true, connectors: [], packages: undefined, trials: [] });
   posture = 'single';
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -191,6 +192,18 @@ describe('the sync wizard', () => {
     });
     expect(saved()[0].item.fields).toHaveProperty('removed_flag');
   });
+
+  it.each([['postgres', true], ['mysql2', true], ['sqlserver', false], ['sqlite', false]])(
+    'under a yes/no flag of a database, a bit column is warned of where its 0 would mark: %s', async (driver, warned) => {
+      doors.driver = driver;
+      await open('tickets');
+      click('next'); click('next');
+      expect(screen.queryByText(s('flagBitHint'))).toBeNull();
+      await pick('deleted', s('mark'));
+      expect(!!screen.queryByText(s('flagBitHint'))).toBe(warned);
+      await pick('flag', 'Voided');
+      expect(screen.queryByText(s('flagBitHint'))).toBeNull();
+    });
 
   it('a proposed deletion flag stands picked; without one, each sync reads the whole table as before', async () => {
     const onCreated = await open('tickets');

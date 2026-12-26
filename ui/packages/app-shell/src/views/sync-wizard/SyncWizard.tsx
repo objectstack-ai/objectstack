@@ -222,8 +222,11 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   // Only a flag shows a delete among a service's changes: without a column that could be one, there is nothing to choose.
   const blind = !!service && !readsAll && flags.length === 0;
   const marks = deleted === 'mark' && !blind;
-  const flagHint = flag
-    ? (flags.find((f) => f.column === flag)?.empty ? 'engine.studio.sync.flagEmptyHint' : 'engine.studio.sync.flagHint')
+  const flagged = flags.find((f) => f.column === flag);
+  // The draft calls a bit column a yes/no and says no more, and these two databases give its 0 as a value that counts as filled (#45794).
+  const bitRisk = marks && !service && flagged?.type === 'boolean' && ['mysql', 'postgres'].includes(resolveDriverId(sources?.find((r) => r.name === datasource)?.driver) ?? '');
+  const flagHint = flagged
+    ? (flagged.empty ? 'engine.studio.sync.flagEmptyHint' : 'engine.studio.sync.flagHint')
     : (readsAll ? 'engine.studio.sync.markFullHint' : 'engine.studio.sync.flagNeededHint');
   const ready = tested && [
     possible && supported && otherDrafts === 0,
@@ -425,6 +428,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                   />
                 )}
               </div>
+              {bitRisk && <Warn>{t('engine.studio.sync.flagBitHint', locale)}</Warn>}
               <p className="rounded-md bg-muted/60 p-3 text-sm leading-relaxed">
                 {service && test.read
                   ? tFormat(readsAll ? 'engine.studio.sync.summaryServiceAll' : 'engine.studio.sync.summaryServiceChanged', locale, { cadence: t(CADENCES[cadence], locale), address: addressOf(service, test.read), source: sourceLabel, name: label })
