@@ -698,7 +698,7 @@ const de = {
           baseline: "„{{set}}“ als Grundberechtigung aller Mitglieder", derived: "„{{set}}“ aufgrund des Status der Person",
         },
         cell: {
-          allowRead: "ansehen", allowCreate: "erstellen", allowEdit: "bearbeiten", allowDelete: "löschen", allowDeleteOwn: "eigene löschen", allowExport: "exportieren",
+          allowRead: "ansehen", allowCreate: "erstellen", allowEdit: "bearbeiten", allowDelete: "löschen", allowDeleteOwn: "eigene samt Positionen löschen", allowExport: "exportieren",
           allowTransfer: "Eigentümer ändern", allowRestoreOwnDeleted: "selbst Gelöschtes wiederherstellen", manageRecycleBin: "Papierkorb verwalten",
           viewAllRecords: "alle Datensätze ansehen", modifyAllRecords: "alle Datensätze bearbeiten", viewAllFields: "alle Felder ansehen", other: "weitere Berechtigungen nutzen",
         },

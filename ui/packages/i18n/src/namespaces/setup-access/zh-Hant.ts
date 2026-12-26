@@ -695,7 +695,7 @@ const zhHant = {
           baseline: "全體成員的「{{set}}」", derived: "身份自帶的「{{set}}」",
         },
         cell: {
-          allowRead: "檢視", allowCreate: "新建", allowEdit: "編輯", allowDelete: "刪除", allowDeleteOwn: "刪除自己負責的", allowExport: "匯出",
+          allowRead: "檢視", allowCreate: "新建", allowEdit: "編輯", allowDelete: "刪除", allowDeleteOwn: "連明細一起刪除自己負責的", allowExport: "匯出",
           allowTransfer: "轉移負責人", allowRestoreOwnDeleted: "恢復自己刪除的", manageRecycleBin: "管理回收站裡的",
           viewAllRecords: "檢視全部", modifyAllRecords: "修改全部", viewAllFields: "檢視全部欄位的", other: "使用其他權限操作",
         },

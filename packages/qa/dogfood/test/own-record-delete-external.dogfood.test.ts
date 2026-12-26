@@ -4,8 +4,8 @@
 // serves. The key names the owner in the statement that removes the row, and
 // the engine sends such a driver no delete by a condition, whatever the driver
 // itself offers (`external-driver-floor.ts`). So the key has no say there: the
-// owner is refused with the ordinary 403, before anything reaches the remote.
-// The controls: the same person, by the same key, deletes the same record from
+// owner is refused with the ordinary 403, and the remote gets no write. The
+// controls: the same person, by the same key, deletes the same record from
 // an ordinary table, and a holder of `allowDelete` deletes from the remote.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

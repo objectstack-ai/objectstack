@@ -698,7 +698,7 @@ const zh = {
           baseline: "全体成员的「{{set}}」", derived: "身份自带的「{{set}}」",
         },
         cell: {
-          allowRead: "查看", allowCreate: "新建", allowEdit: "编辑", allowDelete: "删除", allowDeleteOwn: "删除自己负责的", allowExport: "导出",
+          allowRead: "查看", allowCreate: "新建", allowEdit: "编辑", allowDelete: "删除", allowDeleteOwn: "连明细一起删除自己负责的", allowExport: "导出",
           allowTransfer: "转移负责人", allowRestoreOwnDeleted: "恢复自己删除的", manageRecycleBin: "管理回收站里的",
           viewAllRecords: "查看全部", modifyAllRecords: "修改全部", viewAllFields: "查看全部字段的", other: "使用其他权限操作",
         },

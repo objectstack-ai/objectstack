@@ -698,7 +698,7 @@ const ja = {
           baseline: "全メンバーの「{{set}}」", derived: "本人の立場に応じて与えられる「{{set}}」",
         },
         cell: {
-          allowRead: "参照", allowCreate: "作成", allowEdit: "編集", allowDelete: "削除", allowDeleteOwn: "自分が所有するレコードの削除", allowExport: "エクスポート",
+          allowRead: "参照", allowCreate: "作成", allowEdit: "編集", allowDelete: "削除", allowDeleteOwn: "自分が所有するレコードとその明細の削除", allowExport: "エクスポート",
           allowTransfer: "所有者の変更", allowRestoreOwnDeleted: "自分が削除したレコードの復元", manageRecycleBin: "ごみ箱の管理",
           viewAllRecords: "すべてのレコードの参照", modifyAllRecords: "すべてのレコードの編集", viewAllFields: "すべての項目の参照", other: "その他の権限の使用",
         },

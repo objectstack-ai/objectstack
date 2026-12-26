@@ -798,14 +798,24 @@ describe('computeAccessImpact: a capability the object requires', () => {
     const own = [{ object: 'qa_open', cells: ['allowDeleteOwn'] }];
     expect(await impact(DELETES, { ...DELETES, objects: both })).toMatchObject({ changed: true, gained: { objects: own }, lost: { objects: [] } });
     expect(await impact(DELETES_BOTH, { ...DELETES_BOTH, objects: DELETES.objects })).toMatchObject({ changed: true, gained: { objects: [] }, lost: { objects: own } });
-    // The same for a Modify All holder on `'*'`, whose map states the cell with and without the key.
-    const admin = { ...ADMIN, objects: { ...ADMIN.objects, qa_open: { ...SUPER, allowDeleteOwn: true } } };
-    expect((await impact(ADMIN, admin)).gained.objects).toEqual([{ object: 'qa_open', cells: expect.arrayContaining(['allowDeleteOwn']) }]);
-    expect((await impact(ADMIN, { ...admin, objects: { ...ADMIN.objects, qa_open: SUPER } })).gained.objects.flatMap((o) => o.cells)).not.toContain('allowDeleteOwn');
   });
 
-  it('a person who held the key alone and now deletes every record loses nothing', async () => {
-    const person = await impact(OWN_ONLY, { ...OWN_ONLY, objects: DELETES.objects });
-    expect(person).toMatchObject({ gained: { objects: [{ object: 'qa_open', cells: ['allowDelete'] }] }, lost: { objects: [] } });
+  it('the own-record delete is listed too where the delete of every record comes or goes with it', async () => {
+    const own = [{ object: 'qa_open', cells: ['allowDeleteOwn'] }];
+    const every = [{ object: 'qa_open', cells: ['allowDelete'] }];
+    expect(await impact(OWN_ONLY, { ...OWN_ONLY, objects: DELETES.objects })).toMatchObject({ gained: { objects: every }, lost: { objects: own } });
+    expect(await impact(DELETES, { ...DELETES, objects: OWN_ONLY.objects })).toMatchObject({ gained: { objects: own }, lost: { objects: every } });
+    // CONTROL: kept beside the delete of every record, it is no change.
+    expect(await impact(OWN_ONLY, { ...OWN_ONLY, objects: DELETES_BOTH.objects })).toMatchObject({ gained: { objects: every }, lost: { objects: [] } });
+  });
+
+  it('with Modify All on every object the own-record delete changes nothing', async () => {
+    const own = (person: Awaited<ReturnType<typeof impact>>) =>
+      [person.gained, person.lost].map((side) => side.objects.filter((o) => o.object === 'qa_open').flatMap((o) => o.cells).filter((cell) => cell === 'allowDeleteOwn'));
+    const admin = { ...ADMIN, objects: { ...ADMIN.objects, qa_open: { ...SUPER, allowDeleteOwn: true } } };
+    expect(own(await impact(ADMIN, admin))).toEqual([[], []]);
+    expect(own(await impact(OWN_ONLY, { ...OWN_ONLY, objects: ADMIN.objects }))).toEqual([[], []]);
+    // CONTROL: Modify All on the object alone reaches no line of it.
+    expect(own(await impact(OWN_ONLY, { ...OWN_ONLY, objects: { qa_open: SUPER } }))).toEqual([[], ['allowDeleteOwn']]);
   });
 });

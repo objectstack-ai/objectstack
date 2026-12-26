@@ -610,6 +610,7 @@ describe('GET /security/positions/:name/object-access (#41279)', () => {
       object: 'account', allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false, allowDeleteOwn: true,
       allowExport: false, allowTransfer: false, readScope: null, writeScope: null, fields: [], grantedBy: ['crm_sales_user'],
     }],
+    capabilities: [],
   };
 
   function door(securityProvider?: any, opts: { callerCtx?: any } = { callerCtx: CALLER }) {

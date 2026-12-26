@@ -65,10 +65,11 @@ describe('which deletes the key has a say in', () => {
   it('the driver is asked for by the storage name, the one the engine\'s delete routes by', () => {
     const asked: string[] = [];
     const store = deletesByConditionOf({
-      getSchema: (name: string) => ({ name: name === 'doc' ? 'crm__doc' : name }),
+      // `note` is registered under another spelling than the one it is asked by.
+      getSchema: (name: string) => ({ name: name === 'note' ? 'crm__doc' : name }),
       getDriverForObject: (name: string) => { asked.push(name); return { deleteMany: name === 'doc' ? () => 1 : undefined }; },
     });
-    expect([store('crm__doc'), store('doc'), store('crm_doc')]).toEqual([true, true, false]);
+    expect([store('crm__doc'), store('note'), store('crm_doc')]).toEqual([true, true, false]);
     expect(asked).toEqual(['doc', 'doc', 'crm_doc']);
   });
 

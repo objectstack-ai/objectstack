@@ -717,7 +717,7 @@ const pt = {
           baseline: "“{{set}}” de todos os membros", derived: "“{{set}}”, que a pessoa tem por sua condição no sistema",
         },
         cell: {
-          allowRead: "ver", allowCreate: "criar", allowEdit: "editar", allowDelete: "excluir", allowDeleteOwn: "excluir os próprios", allowExport: "exportar",
+          allowRead: "ver", allowCreate: "criar", allowEdit: "editar", allowDelete: "excluir", allowDeleteOwn: "excluir os próprios com suas linhas", allowExport: "exportar",
           allowTransfer: "alterar o proprietário", allowRestoreOwnDeleted: "restaurar o que excluiu", manageRecycleBin: "gerenciar a lixeira",
           viewAllRecords: "ver todos os registros", modifyAllRecords: "editar todos os registros", viewAllFields: "ver todos os campos", other: "usar outras permissões",
         },

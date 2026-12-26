@@ -698,7 +698,7 @@ const en = {
           baseline: 'every member\'s "{{set}}"', derived: '"{{set}}", which their standing gives',
         },
         cell: {
-          allowRead: "view", allowCreate: "create", allowEdit: "edit", allowDelete: "delete", allowDeleteOwn: "delete their own", allowExport: "export",
+          allowRead: "view", allowCreate: "create", allowEdit: "edit", allowDelete: "delete", allowDeleteOwn: "delete (lines included) their own", allowExport: "export",
           allowTransfer: "change the owner of", allowRestoreOwnDeleted: "restore their own deleted", manageRecycleBin: "manage the recycle bin of",
           viewAllRecords: "view all records of", modifyAllRecords: "edit all records of", viewAllFields: "view every field of", other: "use other permissions on",
         },

@@ -717,7 +717,7 @@ const fr = {
           baseline: "« {{set}} », que tous les membres ont", derived: "« {{set}} », que son statut lui donne",
         },
         cell: {
-          allowRead: "consulter", allowCreate: "créer", allowEdit: "modifier", allowDelete: "supprimer", allowDeleteOwn: "supprimer ses propres enregistrements", allowExport: "exporter",
+          allowRead: "consulter", allowCreate: "créer", allowEdit: "modifier", allowDelete: "supprimer", allowDeleteOwn: "supprimer ses propres enregistrements avec leurs lignes", allowExport: "exporter",
           allowTransfer: "changer le propriétaire", allowRestoreOwnDeleted: "restaurer ses propres suppressions", manageRecycleBin: "gérer la corbeille",
           viewAllRecords: "consulter tous les enregistrements", modifyAllRecords: "modifier tous les enregistrements", viewAllFields: "consulter tous les champs", other: "utiliser d’autres autorisations",
         },

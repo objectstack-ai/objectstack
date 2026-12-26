@@ -427,7 +427,7 @@ const MODIFY_ALL_IMPLIES: ReadonlySet<string> = new Set([
  * gives, so a cell stated on one side only is no change by itself.
  */
 const givesCell = (entry: AnyRecord, cell: string): boolean =>
-  entry[cell] === true || (entry.modifyAllRecords === true && MODIFY_ALL_IMPLIES.has(cell))
+  entry[cell] === true || (modifiesAll(entry) && MODIFY_ALL_IMPLIES.has(cell))
   || (cell === 'allowDeleteOwn' && entry.allowDelete === true);
 
 /**
@@ -439,6 +439,8 @@ const givesCell = (entry: AnyRecord, cell: string): boolean =>
  */
 const holdsOwnDelete = (folded: Folded, object: string): boolean =>
   folded.ownDeleteStated.has(object) && folded.objects[object]?.allowDeleteOwn === true;
+
+const modifiesAll = (entry: AnyRecord | undefined): boolean => entry?.modifyAllRecords === true;
 
 function compare(before: Folded, after: Folded, touched: Touched): { lost: AccessImpactDeltaParsed; gained: AccessImpactDeltaParsed } {
   const lost = emptyDelta();
@@ -455,11 +457,12 @@ function compare(before: Folded, after: Folded, touched: Touched): { lost: Acces
       if (b[cell] === true && !givesCell(a, cell)) l.push(cell);
       if (a[cell] === true && !givesCell(b, cell)) g.push(cell);
     }
-    // Added to or taken from a person who deletes every record before and
-    // after, the own-record delete is a change `givesCell` cannot see.
-    const held = { before: holdsOwnDelete(before, object), after: holdsOwnDelete(after, object) };
-    if (held.before !== held.after && givesCell(b, 'allowDelete') && givesCell(a, 'allowDelete')) {
-      const side = held.after ? g : l;
+    // `givesCell` reads `allowDelete` as this cell too, so it cannot see the key
+    // itself come or go beside it. A person with Modify All on every object
+    // deletes the lines by that, so with them the key changes nothing.
+    const holds = holdsOwnDelete(after, object);
+    if (holds !== holdsOwnDelete(before, object) && !modifiesAll((holds ? before : after).objects['*'])) {
+      const side = holds ? g : l;
       if (!side.includes('allowDeleteOwn')) side.push('allowDeleteOwn');
     }
     if (l.length) lost.objects.push({ object, cells: l.sort() });

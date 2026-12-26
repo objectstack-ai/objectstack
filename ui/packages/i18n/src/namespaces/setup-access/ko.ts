@@ -698,7 +698,7 @@ const ko = {
           baseline: "모든 구성원의 ‘{{set}}’", derived: "본인의 신분에 따라 주어지는 ‘{{set}}’",
         },
         cell: {
-          allowRead: "보기", allowCreate: "만들기", allowEdit: "편집", allowDelete: "삭제", allowDeleteOwn: "본인 소유 레코드 삭제", allowExport: "내보내기",
+          allowRead: "보기", allowCreate: "만들기", allowEdit: "편집", allowDelete: "삭제", allowDeleteOwn: "본인 소유 레코드와 그 명세 삭제", allowExport: "내보내기",
           allowTransfer: "소유자 변경", allowRestoreOwnDeleted: "본인이 삭제한 레코드 복원", manageRecycleBin: "휴지통 관리",
           viewAllRecords: "모든 레코드 보기", modifyAllRecords: "모든 레코드 편집", viewAllFields: "모든 필드 보기", other: "다른 권한 사용",
         },

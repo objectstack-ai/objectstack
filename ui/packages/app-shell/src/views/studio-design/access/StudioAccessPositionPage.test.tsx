@@ -146,6 +146,7 @@ beforeEach(() => {
         fields: [],
       },
     ],
+    capabilities: [],
   });
 });
 afterEach(() => {

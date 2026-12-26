@@ -777,7 +777,7 @@ const ar = {
           baseline: "«{{set}}» لدى كل الأعضاء", derived: "«{{set}}» بحكم صفة الشخص",
         },
         cell: {
-          allowRead: "العرض", allowCreate: "الإنشاء", allowEdit: "التعديل", allowDelete: "الحذف", allowDeleteOwn: "حذف ما يملكه المستخدم", allowExport: "التصدير",
+          allowRead: "العرض", allowCreate: "الإنشاء", allowEdit: "التعديل", allowDelete: "الحذف", allowDeleteOwn: "حذف ما يملكه المستخدم مع بنوده", allowExport: "التصدير",
           allowTransfer: "تغيير المالك", allowRestoreOwnDeleted: "استعادة ما حذفه", manageRecycleBin: "إدارة سلة المحذوفات",
           viewAllRecords: "عرض كل السجلات", modifyAllRecords: "تعديل كل السجلات", viewAllFields: "عرض كل الحقول", other: "استخدام أذونات أخرى",
         },
