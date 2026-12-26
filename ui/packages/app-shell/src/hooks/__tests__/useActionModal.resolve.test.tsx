@@ -28,10 +28,15 @@
  * normalization step is covered separately in `useActionModal.test.ts`.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
+import { renderHook, act, cleanup, render, screen, within } from '@testing-library/react';
 import React from 'react';
-import { MetadataCtx } from '@object-ui/react';
+import { ActionProvider, MetadataCtx } from '@object-ui/react';
+import { PageTitleHostContext } from '@object-ui/components';
+import { CAP_REACT_PAGES, disableCapability, enableCapability } from '@object-ui/core';
+// The react tier's runtime, which a `kind: 'react'` page loads on demand: paid
+// here, during collection, and not inside a case's clock.
+import '@object-ui/react-runtime';
 import { useActionModal } from '../useActionModal';
 
 const LOG_CALL_PAGE = { name: 'log_call', type: 'utility', label: 'Log a Call' };
@@ -192,5 +197,60 @@ describe('useActionModal — a modal target names a page, only (objectstack#6739
 
     expect(r.success).toBe(false);
     expect(r.error).toBe('Modal action has no target to open.');
+  });
+});
+
+/**
+ * objectstack#45856 — the container draws the page's title, so the page says it
+ * nowhere below. A container with no title of its own leaves it to the page.
+ */
+describe('useActionModal — a page opened from an action shows its title once (objectstack#45856)', () => {
+  const BODY = 'Pick the new owner';
+  const react = { name: 'handover', label: 'Hand over', kind: 'react', regions: [], source: `function Page() { return <p>${BODY}</p>; }` };
+  const html = { name: 'handover', label: 'Hand over', kind: 'html', regions: [], source: `<flex><p>${BODY}</p></flex>` };
+  const full = {
+    name: 'handover', label: 'Hand over', kind: 'full',
+    regions: [{ name: 'main', components: [{ type: 'element:text', properties: { content: BODY } }] }],
+  };
+
+  beforeAll(() => enableCapability(CAP_REACT_PAGES));
+  afterAll(() => disableCapability(CAP_REACT_PAGES));
+  afterEach(cleanup);
+
+  /** The page behind its action, opened by the real handler. `hostDrawsTitle`: what the page behind the dialog was told. */
+  async function openPage(page: Record<string, unknown>, target: unknown, hostDrawsTitle = false) {
+    const { wrapper: Metadata } = makeWrapper({ page: [page] });
+    let open!: (schema: unknown) => Promise<unknown>;
+    function Host() {
+      const { modalHandler, modalElement } = useActionModal();
+      React.useEffect(() => { open = modalHandler; }, [modalHandler]);
+      return <ActionProvider>{modalElement}</ActionProvider>;
+    }
+    render(
+      <Metadata>
+        <PageTitleHostContext.Provider value={hostDrawsTitle}><Host /></PageTitleHostContext.Provider>
+      </Metadata>,
+    );
+    await act(async () => { void open(target); });
+    const dialog = within(await screen.findByRole('dialog'));
+    await dialog.findByText(BODY);
+    return dialog.getAllByRole('heading', { name: 'Hand over' }).map((h) => h.tagName);
+  }
+
+  it.each([
+    ['a react page', { ...react, type: 'app' }],
+    ['a react page with no type', react],
+    ['an html page', { ...html, type: 'app' }],
+    ['an ordinary page', { ...full, type: 'app' }],
+  ])('%s, by its name, as an action opens it: the dialog title alone', async (_case, page) => {
+    expect(await openPage(page, 'handover')).toEqual(['H2']);
+  });
+
+  it.each(['center', 'fullscreen', 'side', 'bottom'])('placement %s: the container draws the one title', async (placement) => {
+    expect(await openPage({ ...react, type: 'app' }, { targetName: 'handover', placement })).toEqual(['H2']);
+  });
+
+  it.each(['center', 'side', 'bottom'])('placement %s with no title of its own: the page draws it', async (placement) => {
+    expect(await openPage({ ...react, type: 'app' }, { targetName: 'handover', placement, title: '' }, true)).toEqual(['H1']);
   });
 });
