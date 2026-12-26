@@ -516,8 +516,8 @@ such an object (`403 FEEDS_DISABLED`).
   it on. The **⋮** beside it holds **Link existing**, which picks child records that have no
   parent yet, and **Import**, each where the user may do it. A user who may link but not create
   gets **Link existing** as the button. Link existing is not offered where the lookup is
-  `required` or read-only, or where its `dependsOn` or `lookupFilters` need a parent value the
-  page does not have.
+  `required` or read-only, where its `lookupFilters` compare with `$record`, or where the
+  parent has no value for a field its `dependsOn` names.
 
 ### The page header
 
