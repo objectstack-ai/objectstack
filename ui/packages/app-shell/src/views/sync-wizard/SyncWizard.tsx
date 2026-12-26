@@ -222,6 +222,9 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   // Only a flag shows a delete among a service's changes: without a column that could be one, there is nothing to choose.
   const blind = !!service && !readsAll && flags.length === 0;
   const marks = deleted === 'mark' && !blind;
+  const flagHint = flag
+    ? (flags.find((f) => f.column === flag)?.empty ? 'engine.studio.sync.flagEmptyHint' : 'engine.studio.sync.flagHint')
+    : (readsAll ? 'engine.studio.sync.markFullHint' : 'engine.studio.sync.flagNeededHint');
   const ready = tested && [
     possible && supported && otherDrafts === 0,
     !!proposal?.keyColumn && (service ? (!test.changed || test.changed.state === 'kept') : !!watermark),
@@ -415,7 +418,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                 {marks && (
                   <ColumnPicker
                     id="sync-flag" title={t('engine.studio.sync.flag', locale)} choose={t('engine.studio.sync.choose', locale)}
-                    hint={t(readsAll && !flag ? 'engine.studio.sync.markFullHint' : 'engine.studio.sync.flagHint', locale)}
+                    hint={t(flagHint, locale)}
                     value={flag ?? (readsAll ? NO_FLAG : null)}
                     options={[...flags.map((f) => ({ value: f.column, label: f.label })), ...(service && !readsAll ? [] : [{ value: NO_FLAG, label: t('engine.studio.sync.flagNone', locale) }])]}
                     onPick={(v) => setProposal({ ...proposal, deletedColumn: v === NO_FLAG ? null : v })}

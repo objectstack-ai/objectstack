@@ -672,16 +672,22 @@ describe('the sync wizard on a web service', () => {
   const KEPT = { body: { ...REPORT, watermark: { state: 'kept' } } };
 
   it('among only the changes, a delete is marked by a column the person picks, and not before one is', async () => {
-    const fields = [...REPORT.fields, { name: 'voided', type: 'boolean', filled: 100 }];
+    const fields = [...REPORT.fields, { name: 'voided', type: 'boolean', filled: 100 }, { name: 'removed_on', type: 'unknown', filled: 0 }];
     const onCreated = await openService({ body: { ...REPORT, fields } }, { body: { ...REPORT, fields, watermark: { state: 'kept' } } });
     await toChanged();
     expect(screen.getByText(tFormat('engine.studio.sync.whichChangedFlag', L, { n: 100 }))).toBeInTheDocument();
     click('next');
     await pick('deleted', s('mark'));
     expect(screen.getByRole('button', { name: s('create') })).toBeDisabled();
+    expect(screen.getByText(s('flagNeededHint'))).toBeInTheDocument();
     // Neither the key nor the change time, which every record fills; and no whole read, which step 2 chose against.
-    expect(await offered('flag')).toEqual([s('choose'), 'Created At (source)', 'Voided']);
+    expect(await offered('flag')).toEqual([s('choose'), 'Created At (source)', 'Voided', 'Removed On']);
+    // Empty in every record tested, so its type is not known: a "0" that comes later is text, and marks.
+    await pick('flag', 'Removed On');
+    expect(screen.getByText(s('flagEmptyHint'))).toBeInTheDocument();
     await pick('flag', 'Voided');
+    expect(screen.getByText(s('flagHint'))).toBeInTheDocument();
+    expect(screen.queryByText(s('flagNeededHint'))).toBeNull();
     click('create');
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(saved()[1].item.connectorSource).toMatchObject({ watermark: { field: 'updated_at' }, deletePolicy: 'mark', deletedField: 'voided' });

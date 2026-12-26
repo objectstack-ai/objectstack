@@ -5619,6 +5619,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.steadyHint': '每条都有、填好后不再修改，例如流水号或创建日期。这一列为空，或日期早于 1900 年的记录不会同步。',
   'engine.studio.sync.flag': '用哪一列判断有没有删除',
   'engine.studio.sync.flagHint': '这一列有内容的记录会标记为“已删除”，内容是 0 或“否”的除外。',
+  'engine.studio.sync.flagEmptyHint': '试读的记录里，这一列都是空的。以后只要有内容，记录就会标记为“已删除”，哪怕内容是文字“0”或“否”。',
+  'engine.studio.sync.flagNeededHint': '选好这一列才能创建同步。如果没有哪一列能说明记录已删除，请选择保留对方删掉的记录，或回到第 2 步改为读取全部记录。',
   'engine.studio.sync.flagNone': '没有这样的列，每次读取全部记录',
   'engine.studio.sync.markFullHint': '每次读取全部记录，把源系统里已经找不到的标记为“已删除”。如果源系统只是给删掉的记录做个标记、记录还在，请选择做标记的那一列。',
   'engine.studio.sync.storedAs': '保存为 {name}',
