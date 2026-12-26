@@ -8,7 +8,8 @@
 fix(metadata-protocol): an unmanaged install of a package with a public form is no longer refused whole when another form holds the form's address
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
+Skills-docs: none — a new field on the install door's answer; no metadata an author writes changes
 
 Installing a package as an editable copy (`installMode: 'unmanaged'`) used to roll the whole install back with `409 FORM_ADDRESS_TAKEN` when a form of the package named a public link whose address another form of the deployment already held, for example the managed install of the same package. Nothing of the package was installed, and the advice in the refusal (give the form another link) could not be followed, because the form was in a built package file.
 
