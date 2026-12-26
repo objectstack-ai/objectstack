@@ -76,11 +76,15 @@ const QUALIFIER_SEGMENT = /^[A-Za-z0-9_-]+$/;
 /** The longest qualified column name a SQL dialect reads: `catalog.schema.table.column`. */
 const QUALIFIED_NAME_PARTS = 4;
 
-/** The names the object's own table goes by, lower-cased: the object's, and its bound table's. */
-function ownTableNames(object: string, schema: unknown): ReadonlySet<string> {
+/** The length table names are compared to: an ASCII character is one byte. */
+const COMPARED_NAME_LENGTH = 63;
+
+const comparedName = (name: string): string => name.trim().toLowerCase().slice(0, COMPARED_NAME_LENGTH);
+
+/** The names the object's own table goes by, as written: the object's, and its bound table's. */
+function ownTableNames(object: string, schema: unknown): readonly string[] {
   const remote = (schema as { external?: { remoteName?: unknown } | null } | null | undefined)?.external?.remoteName;
-  const names = [object, ...(typeof remote === 'string' ? remote.split('.').slice(-1) : [])];
-  return new Set(names.map((name) => name.trim().toLowerCase()));
+  return [object, ...(typeof remote === 'string' ? remote.split('.').slice(-1) : [])];
 }
 
 /**
@@ -89,17 +93,21 @@ function ownTableNames(object: string, schema: unknown): ReadonlySet<string> {
  * segment in the table's position of a qualified column name (the one before
  * the last) is a plain ASCII name and not the object's own table. A segment
  * anywhere else may carry that name: there it is a field or a key like any
- * other.
+ * other. Where the table's own name is not plain ASCII, a path of three or four
+ * segments is not admitted.
  */
-function resolvesFrom(known: ReadonlySet<string>, ownTable: ReadonlySet<string>): (name: string) => boolean {
+function resolvesFrom(known: ReadonlySet<string>, tableNames: readonly string[]): (name: string) => boolean {
+  const ownTable = new Set(tableNames.map(comparedName));
+  const comparable = tableNames.every((name) => /^[\x20-\x7e]*$/.test(name));
   return (name) => {
     if (known.has(name)) return true;
     const segments = name.split('.');
     if (segments.length === 1 || !known.has(segments[0] as string)) return false;
     if (!segments.every((segment) => PATH_SEGMENT.test(segment))) return false;
     if (segments.length > QUALIFIED_NAME_PARTS) return true;
+    if (segments.length > 2 && !comparable) return false;
     const qualifier = segments[segments.length - 2] as string;
-    return QUALIFIER_SEGMENT.test(qualifier) && !ownTable.has(qualifier.toLowerCase());
+    return QUALIFIER_SEGMENT.test(qualifier) && !ownTable.has(comparedName(qualifier));
   };
 }
 

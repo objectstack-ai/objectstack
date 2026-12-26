@@ -9,10 +9,12 @@ fix(objectql)!: a path in a query starts at a declared field and leads away from
 object the query reads and leads away from that object. Every segment of it is
 made of letters, combining marks and digits of any script, `_` and `-`, and a
 qualifier (the segment before the last, in a path of up to four segments) must
-be a plain ASCII name. The engine refuses any other path before the read, for
-every caller and on every driver: `400 INVALID_FIELD` in a filter, `400
-INVALID_SORT` in a sort. A blank name in a sort or a group is refused the same
-way, and a sort given as one node is judged like a sort given as a list.
+be a plain ASCII name. Where the object's own table has a name that is not plain
+ASCII, a path of three or four segments is not admitted. The engine refuses any
+other path before the read, for every caller, and is pinned on SQLite,
+PostgreSQL and MySQL: `400 INVALID_FIELD` in a filter, `400 INVALID_SORT` in a
+sort. A blank name in a sort or a group is refused the same way, and a sort
+given as one node is judged like a sort given as a list.
 
 - A declared field and any path the rule admits, into a structured field or
   through a relation, are answered as before.

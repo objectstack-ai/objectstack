@@ -337,6 +337,27 @@ describe('a path starts at a declared field and leads away from the object', () 
     });
   }
 
+  // The bound table's name, the paths it refuses, the paths it admits.
+  const TABLES: ReadonlyArray<readonly [string, string, readonly string[], readonly string[]]> = [
+    ['longer than 63 characters', `t${'a'.repeat(69)}`, [`t${'a'.repeat(62)}`, `t${'a'.repeat(69)}`, `t${'a'.repeat(62)}b`], [`t${'a'.repeat(61)}`]],
+    ['exactly 63 characters', `t${'a'.repeat(62)}`, [`t${'a'.repeat(62)}`, `t${'a'.repeat(62)}b`], [`t${'a'.repeat(61)}b`]],
+    ['not plain ASCII', '\u8ba2\u5355', ['other', '\u8ba2\u5355'], []],
+  ];
+  for (const [title, table, out, within] of TABLES) {
+    it(`a bound table whose name is ${title}: a path of three or four segments is judged against it`, () => {
+      const bound = { ...unit, external: { remoteName: `src.${table}` } };
+      const resolves = (path: readonly string[]) => {
+        try { rejectUndeclaredFieldEvaluation(bound.name, 'find', { orderBy: [{ field: path.join('.') }] }, bound, 'find'); return true; } catch { return false; }
+      };
+      for (const qualifier of out) {
+        expect({ qualifier, three: resolves(['detail', qualifier, 'name']), four: resolves(['detail', 'src', qualifier, 'name']) })
+          .toEqual({ qualifier, three: false, four: false });
+      }
+      for (const qualifier of within) expect({ qualifier, three: resolves(['detail', qualifier, 'name']) }).toEqual({ qualifier, three: true });
+      expect([['name'], ['detail', 'name'], ['detail', 'a', 'b', 'c', 'name']].map(resolves)).toEqual([true, true, true]);
+    });
+  }
+
   it('a group entry with a blank field is refused', () => {
     for (const groupBy of [[''], [{ field: '' }]]) {
       let thrown: any;
