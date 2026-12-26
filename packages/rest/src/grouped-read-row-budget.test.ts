@@ -15,6 +15,7 @@
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
+import type { EngineAggregateOptions } from '@objectstack/spec/data';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { AnalyticsServicePlugin, type AnalyticsService } from '@objectstack/service-analytics';
@@ -69,7 +70,7 @@ const OBJECTS = [
   },
 ];
 
-const DAY_QUERY = {
+const DAY_QUERY: EngineAggregateOptions = {
   groupBy: [{ field: 'at', dateGranularity: 'day', alias: 'day' }],
   aggregations: [{ function: 'count', alias: 'cnt' }],
 };
@@ -122,7 +123,7 @@ describe('[#45810] a grouped read answered from rows is held to the row budget â
     for (const object of OBJECTS) engine.registry.registerObject(object as any);
     await engine.syncSchemas();
     await installDefaultOrganization(engine);
-    for (const row of VISITS) await engine.insert(VISIT, { ...row } as any);
+    for (const row of VISITS) await engine.insert(VISIT, { ...row });
 
     const realFind = driver.find.bind(driver);
     driver.find = async (object: string, ast: any, ...rest: unknown[]) => {
@@ -241,7 +242,7 @@ describe('[#45810] a grouped read answered from rows is held to the row budget â
 
   it('an absent context is not the system: a caller with none is held', async () => {
     process.env[BUDGET] = '4';
-    await expect(engine.aggregate(VISIT, { ...DAY_QUERY, timezone: ZONE } as any))
+    await expect(engine.aggregate(VISIT, { ...DAY_QUERY, timezone: ZONE }))
       .rejects.toMatchObject({ code: 'QUERY_ROW_BUDGET_EXCEEDED', status: 400, limit: 4 });
   });
 
@@ -251,7 +252,7 @@ describe('[#45810] a grouped read answered from rows is held to the row budget â
       finds = [];
       const context = { ...PERSON, isSystem: true };
       const rows = await engine.aggregate(
-        VISIT, { ...DAY_QUERY, timezone: ZONE, ...(at === 'query' ? { context } : {}) } as any, at === 'options' ? { context } as any : undefined,
+        VISIT, { ...DAY_QUERY, timezone: ZONE, ...(at === 'query' ? { context } : {}) }, at === 'options' ? { context } : undefined,
       );
       expect(daysOf(rows), at).toEqual(BY_DAY);
       expect(finds, at).toEqual([{ limit: undefined, rows: 6 }]);
@@ -260,18 +261,18 @@ describe('[#45810] a grouped read answered from rows is held to the row budget â
 
   it("a person's save still recomputes its roll-up over more rows than the budget, on a driver that groups nothing", async () => {
     const context = { userId: 'test-user' };
-    await engine.insert(ORDER, { id: 'o1', title: 'one' } as any);
+    await engine.insert(ORDER, { id: 'o1', title: 'one' });
     const native = driver.aggregate;
     driver.aggregate = undefined;
     try {
       process.env[BUDGET] = '2';
       for (const [k, amount] of [10, 20, 30, 40].entries()) {
-        await engine.insert(LINE, { id: `l${k}`, order: 'o1', amount } as any, { context } as any);
+        await engine.insert(LINE, { id: `l${k}`, order: 'o1', amount }, { context });
       }
-      const order = await engine.findOne(ORDER, { where: { id: 'o1' } } as any);
+      const order = await engine.findOne(ORDER, { where: { id: 'o1' } });
       expect(Number(order?.total)).toBe(100);
       // The control: the same rows, totalled for the person, are held.
-      await expect(engine.aggregate(LINE, { where: { order: 'o1' }, aggregations: [{ function: 'sum', field: 'amount', alias: 't' }], context } as any))
+      await expect(engine.aggregate(LINE, { where: { order: 'o1' }, aggregations: [{ function: 'sum', field: 'amount', alias: 't' }], context }))
         .rejects.toMatchObject({ code: 'QUERY_ROW_BUDGET_EXCEEDED', status: 400 });
     } finally {
       driver.aggregate = native;
