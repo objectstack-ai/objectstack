@@ -29,6 +29,7 @@ import {
   Button,
   Input,
   Popover,
+  PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
   GroupingEditor,
@@ -242,6 +243,22 @@ export interface ViewSettingsKanban {
   };
 }
 
+/**
+ * objectstack#45521 — creating a field of the object from 「Add column」. The
+ * host passes it only to a reader who may create one: the level then ends with
+ * a fixed row, `label` marked with `note` (the field is everyone's, where the
+ * rest of the level is this view's). Pressing it asks the host (`onStart`,
+ * which enters the mode shared changes are made in; `false` keeps the level)
+ * and opens the host's form in place.
+ */
+export interface ViewSettingsFieldCreation {
+  label: string;
+  note: string;
+  onStart: () => boolean;
+  /** The form, on a level of its own; `close` closes the whole panel. */
+  renderForm: (controls: { close: () => void }) => React.ReactNode;
+}
+
 export interface ViewSettingsPopoverProps {
   t: (key: string, opts?: any) => string;
   allFields: ViewSettingsField[];
@@ -331,6 +348,14 @@ export interface ViewSettingsPopoverProps {
    */
   relatedFields?: readonly RelatedFieldGroup[];
   onFieldsOpen?: () => void;
+  fieldCreation?: ViewSettingsFieldCreation;
+  /**
+   * objectstack#45521 — open the panel on 「Add column」 against this element
+   * (the table's own 「+」) instead of against the trigger; `null` or absent,
+   * the trigger opens it. `onAddColumnFromClose` says it closed.
+   */
+  addColumnFrom?: HTMLElement | null;
+  onAddColumnFromClose?: () => void;
 
   /**
    * How many of the settings above differ from the view's own. Drawn as the
@@ -364,7 +389,7 @@ export interface ViewSettingsPopoverProps {
 
 /** The second levels of the menu; `root` is the menu itself. */
 type MenuPage =
-  | 'root' | 'layout' | 'fields' | 'group' | 'color' | 'rowHeight'
+  | 'root' | 'layout' | 'fields' | 'newField' | 'group' | 'color' | 'rowHeight'
   // objectstack#36370 — a board's second levels.
   | 'laneField' | 'lanes' | 'cardFields' | 'laneSummary';
 
@@ -643,7 +668,7 @@ function FieldsPage({
  * be another. It reads every value from its props and hands every change back
  * through them; it writes nothing itself.
  */
-export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMenu: () => void }) {
+export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMenu: () => void; startOnFields?: boolean }) {
   const {
     t,
     closeMenu,
@@ -681,11 +706,13 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
     exportError,
     exportGrantLink,
     kanban,
+    fieldCreation,
+    startOnFields,
   } = props;
 
   // The panel opens on its first level every time: the content unmounts
   // with the panel that holds it.
-  const [page, setPage] = React.useState<MenuPage>('root');
+  const [page, setPage] = React.useState<MenuPage>(startOnFields ? 'fields' : 'root');
   const back = () => setPage('root');
 
   const hasExport = !!onExport && !!exportFormats && exportFormats.length > 0;
@@ -1121,6 +1148,32 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
           relatedFields={relatedFields}
           onOpen={onFieldsOpen}
         />
+        {/* objectstack#45521 — outside the list, so a long one never scrolls it away. */}
+        {fieldCreation && (
+          <div className="border-t p-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (fieldCreation.onStart()) setPage('newField');
+              }}
+              data-testid="options-new-field"
+              className={cn(
+                'flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted max-sm:min-h-11',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              )}
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 truncate">{fieldCreation.label}</span>
+              <span className="ms-auto shrink-0 ps-2 text-xs text-muted-foreground">{fieldCreation.note}</span>
+            </button>
+          </div>
+        )}
+      </SubPage>
+    );
+  } else if (page === 'newField' && fieldCreation) {
+    body = (
+      <SubPage title={fieldCreation.label} onBack={() => setPage('fields')} testId="options-page-new-field">
+        {fieldCreation.renderForm({ close: closeMenu })}
       </SubPage>
     );
   } else if (page === 'group' && showGroup && setGroupingConfig) {
@@ -1284,12 +1337,22 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
 }
 
 export function ViewSettingsPopover(props: ViewSettingsPopoverProps) {
-  const { t, changedCount = 0 } = props;
-  const [open, setOpen] = React.useState(false);
+  const { t, changedCount = 0, addColumnFrom, onAddColumnFromClose } = props;
+  const [openedHere, setOpenedHere] = React.useState(false);
+  const open = openedHere || !!addColumnFrom;
   const belowSm = useBelowSm();
+  const setOpen = (next: boolean) => {
+    setOpenedHere(next && !addColumnFrom);
+    if (!next && addColumnFrom) onAddColumnFromClose?.();
+  };
   // Closing through the controlled state lets Radix return focus to the
   // trigger, as Escape and an outside click do.
-  const closeMenu = React.useCallback(() => setOpen(false), []);
+  const closeMenu = () => setOpen(false);
+  // The button the panel was last opened from, held while it closes: its
+  // closing frames stay where it was, and the focus goes back to it.
+  const anchor = React.useRef<HTMLElement | null>(null);
+  if (addColumnFrom) anchor.current = addColumnFrom;
+  else if (openedHere) anchor.current = null;
   // 「视图设置」, beside the view's name (objectstack#35878).
   const triggerLabel = t('list.viewSettings', { defaultValue: 'View settings' });
 
@@ -1324,9 +1387,10 @@ export function ViewSettingsPopover(props: ViewSettingsPopoverProps) {
           )}
         </Button>
       </PopoverTrigger>
+      {anchor.current && <PopoverAnchor virtualRef={anchor as React.RefObject<HTMLElement>} />}
       {/* Below `sm` the panel takes the phone's width, as Filter and Sort do. */}
       <PopoverContent
-        align="start"
+        align={anchor.current ? 'end' : 'start'}
         collisionPadding={belowSm ? PHONE_POPOVER_GUTTER : undefined}
         className="w-[calc(100vw-2rem)] sm:w-72 p-0"
         data-testid="view-settings-content"
@@ -1336,8 +1400,15 @@ export function ViewSettingsPopover(props: ViewSettingsPopoverProps) {
           event.preventDefault();
           (event.currentTarget as HTMLElement | null)?.focus?.();
         }}
+        onCloseAutoFocus={(event) => {
+          // Opened from the table's 「+」: the focus goes back to it.
+          const from = anchor.current;
+          if (!from?.isConnected) return;
+          event.preventDefault();
+          from.focus();
+        }}
       >
-        <ViewSettingsContent {...props} closeMenu={closeMenu} />
+        <ViewSettingsContent {...props} closeMenu={closeMenu} startOnFields={!!addColumnFrom} />
       </PopoverContent>
     </Popover>
   );

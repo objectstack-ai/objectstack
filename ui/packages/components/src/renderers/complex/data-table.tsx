@@ -5111,6 +5111,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                       col.align === 'center' && 'text-center',
                       isFit && 'whitespace-nowrap',
                       'group bg-background',
+                      fieldAuthoring?.columnMarks?.[col.accessorKey] && fieldAuthoring.markedColumnClassName,
                       // `relative` anchors the resize handle; a sticky cell is
                       // already its own positioning context, so only add it when
                       // the column isn't right-pinned (else it clobbers sticky).
@@ -5243,7 +5244,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 <TableHead className="w-10 bg-background px-1 text-center">
                   <button
                     type="button"
-                    onClick={fieldAuthoring!.onAddColumn}
+                    onClick={(event) => fieldAuthoring!.onAddColumn!(event.currentTarget)}
                     title={fieldAuthoring!.addColumnLabel ?? 'Add field'}
                     aria-label={fieldAuthoring!.addColumnLabel ?? 'Add field'}
                     data-testid="grid-add-column"
@@ -5673,6 +5674,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                             key={colIndex} 
                             className={cn(
                               col.cellClassName,
+                              fieldAuthoring?.columnMarks?.[col.accessorKey] && fieldAuthoring.markedColumnClassName,
                               // Figures line up digit under digit (objectstack#35548).
                               col.align === 'right' && 'text-right tabular-nums',
                               col.align === 'center' && 'text-center',
