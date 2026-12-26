@@ -41,7 +41,8 @@ for (const [device, viewport] of [
     await line.getByTestId('unheld-positions-assign').click({ trial: true });
     await line.getByTestId('unheld-positions-put-away').click({ trial: true });
 
-    // The press that opens the record takes it off the list; from that next page on it stands above the page: the route slot starts where it ends.
+    // The press that opens the record takes it off the list. From that next page
+    // on it stands above the page: the route slot starts where it ends.
     await (viewport.width < 768 ? row : row.locator('a').first()).click();
     await page.waitForURL(/\/record\//);
     const gap = async () => {
