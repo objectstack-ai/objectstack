@@ -18,15 +18,22 @@
  * entry wrapped correctly whose content is refused.
  */
 
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ArtifactPackageSchema } from '@objectstack/spec';
 import {
   AT_REST_TOLERATED_RULES,
   BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
   FLOW_CONCURRENT_PAUSE_RULE_ID,
   FLOW_SEQUENTIAL_PAUSE_RULE_ID,
+  parseWithPosture,
 } from '@objectstack/spec/automation';
 import { resolveArtifactPackageEntries, resolveArtifactPackageOrder, type ArtifactPackageError } from './artifact-packages';
+
+// Counted, never replaced: the real parse still runs, and #45931 below reads how often.
+vi.mock('@objectstack/spec/automation', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@objectstack/spec/automation')>();
+  return { ...actual, parseWithPosture: vi.fn(actual.parseWithPosture) };
+});
 
 const manifest = { id: 'com.example.a', name: 'A', version: '1.0.0', type: 'app' };
 
@@ -381,10 +388,8 @@ describe('a dashboard repeating a widget id: loaded at rest with a finding, refu
  * its verdict once; a strict read judges on every call.
  */
 describe('#45931 — an at-rest read parses each entry once, a strict read every time', () => {
-  afterEach(() => { vi.restoreAllMocks(); });
-
   const entry = (id: string, extra: Record<string, unknown> = {}) => ({ manifest: { ...manifest, id, ...extra } });
-  const countParses = () => vi.spyOn(ArtifactPackageSchema, 'safeParse');
+  const countParses = () => vi.mocked(parseWithPosture).mockClear();
   const atRest = (artifact: unknown) => resolveArtifactPackageEntries(artifact, { posture: 'at-rest' });
   const strict = (artifact: unknown) => resolveArtifactPackageEntries(artifact, { posture: 'strict' });
 
