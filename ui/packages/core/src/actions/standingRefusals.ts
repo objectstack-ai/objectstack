@@ -31,12 +31,15 @@ export function refusalKeyOf(
   return id === undefined ? undefined : JSON.stringify([objectName ?? null, id, recordId ?? null]);
 }
 
-/** Takes the refusal of an earlier run off the screen, if it still stands. */
+/**
+ * Takes the refusal of an earlier run off the screen, if it still stands. A
+ * host's closer that throws never stops the run it makes way for.
+ */
 export function closeStandingRefusal(key: string | undefined): void {
   if (key === undefined) return;
   const close = standing.get(key);
   standing.delete(key);
-  close?.();
+  try { close?.(); } catch { /* the toast stays, the run goes on */ }
 }
 
 /** Holds what the toast handler returned for a refusal; a handler that returns no function has nothing to close. */

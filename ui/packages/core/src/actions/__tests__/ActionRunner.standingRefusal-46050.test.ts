@@ -117,4 +117,11 @@ describe('the next run of the same action takes its refusal away (objectstack#46
     await runner.execute(run('post'));
     expect(seen).toEqual(['Short by 2.', 'Short by 1.']);
   });
+
+  it('a closer that throws does not stop the run', async () => {
+    const answers = { post: [refused('Short by 2.'), { success: true }] };
+    const runner = runnerOn(record, answers, () => () => { throw new Error('gone'); });
+    await runner.execute(run('post'));
+    expect(await runner.execute(run('post'))).toMatchObject({ success: true });
+  });
 });

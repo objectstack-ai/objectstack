@@ -310,7 +310,7 @@ describe('row-table object_action: refused before it runs (objectstack#41401)', 
   ])('says so and sends nothing when %s', async (_why, options, sentence) => {
     renderPage(options as PageOptions);
     await choose('Copy invitation link');
-    await waitFor(() => expect((toast as any).error).toHaveBeenCalledWith(sentence, { duration: Infinity }));
+    await waitFor(() => expect((toast as any).error).toHaveBeenCalledWith(sentence));
     expect(authFetchSpy).not.toHaveBeenCalled();
   });
 });
