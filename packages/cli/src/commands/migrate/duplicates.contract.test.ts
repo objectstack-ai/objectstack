@@ -147,6 +147,8 @@ const collect = async (objectFilter?: string) =>
     // database has none of the platform tables the probes read, so every entry is
     // `table-absent`, and the `blocked` shape is pinned in its own test below
     // over a database that really carries the damage.
+    installedPackages: null,
+    incomplete: null,
     runtimeIndexPreflight: await collectRuntimeIndexPreflight(exec, { client: 'better-sqlite3' }),
     ...(objectFilter ? { objectFilter } : {}),
   });
@@ -166,12 +168,15 @@ describe('#8928 os migrate duplicates — the report document', () => {
   it('is exactly this shape, whole', async () => {
     expect(await collect()).toEqual({
       report: 'duplicate-identifiers',
-      // #8725 added `runtimeIndexPreflight` and its two summary counters.
-      reportVersion: 2,
+      // #8725 added `runtimeIndexPreflight` and its two summary counters;
+      // version 3 added `installedPackages` and `incomplete`.
+      reportVersion: 3,
       generatedAt: '2026-08-17T12:00:00.000Z',
       database: 'better-sqlite3 (fixture)',
       globalPartition: '__global__',
       filter: null,
+      installedPackages: null,
+      incomplete: null,
       counters: { table: SEQUENCES_TABLE, status: 'read' },
       scanned: [
         {
@@ -315,6 +320,8 @@ describe('#8928 os migrate duplicates — the report document', () => {
       organizationField: ORGANIZATION_FIELD,
       sequencesTable: SEQUENCES_TABLE,
       client: 'better-sqlite3',
+      installedPackages: null,
+      incomplete: null,
       runtimeIndexPreflight: [],
     });
     expect(report.skipped).toEqual([

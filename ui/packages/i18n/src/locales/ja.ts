@@ -979,6 +979,7 @@ const ja = {
     loadErrorRejectedMessage: "サーバーはこのビューのフィルターまたはクエリ設定を処理できませんでした。フィルターを解除すると解消することがほとんどです。ビューがこの状態で保存されている場合は、管理者による修正が必要です。",
     loadErrorUnknownColumnMessage: "列「{{column}}」はフィールド「{{field}}」を表示しますが、{{object}} にこのフィールドはありません。管理者がこのビューの列を修正または削除する必要があります。",
     loadErrorUnknownFieldMessage: "このビューのクエリはフィールド「{{field}}」を指定していますが、{{object}} にこのフィールドはありません。フィルターを解除すると解消することがほとんどです。ビューがこの状態で保存されている場合は、管理者による修正が必要です。",
+    loadErrorConditionRefusedMessage: "「{{field}}」の条件はこのリストでは使用できません。条件を削除すると、リストが表示されます。ビュー自体に設定された条件の場合は、管理者がビューを変更する必要があります。",
     loadErrorRelatedLimitTitle: "一致する関連レコードが多すぎます",
     loadErrorRelatedLimitMessage: "「{{lookup}}」で {{limit}} 件を超えるレコードがこの条件に一致します。「{{lookup}}」の条件を絞り込むと、このリストが表示されます。",
     loadErrorRelatedUnsupportedTitle: "このリストは関連レコードのフィールドでフィルターできません",

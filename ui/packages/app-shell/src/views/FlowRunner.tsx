@@ -808,7 +808,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
   // With the server's declared fallback chain (objectstack#36809): a string
   // the active language lacks reads the fallback locale's, as on the server.
   const bundle = activeFlowsBundle(i18n, language, flowName);
-  const resolveOptions = flowsResolveOptions(i18n, language);
+  const resolveOptions = flowsResolveOptions(i18n, language, flowName);
   const shown = localizeScreen(screen, flowName, bundle, resolveOptions);
   // The flow's name as the user reads it (objectui#11092), from the same bundle.
   const shownFlowLabel = displayFlowLabel(flowName, flowLabel, bundle, resolveOptions);

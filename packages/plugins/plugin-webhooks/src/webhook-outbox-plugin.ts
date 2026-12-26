@@ -512,7 +512,11 @@ export class WebhookOutboxPlugin implements Plugin {
         bindWebhookLegacyCleartextGate(engine as any, ctx.logger as any);
         let metadataService: IMetadataService | undefined;
         try { metadataService = ctx.getService<IMetadataService>('metadata'); } catch { /* optional */ }
-        this.declaredSource = new DeclaredWebhookSource(engine, metadataService, ctx.logger as any);
+        // [#45059] And the protocol, whose execution list gives back a package's
+        // own webhook the boot left out of that package's slot.
+        let protocol: unknown;
+        try { protocol = ctx.getService('protocol'); } catch { /* optional */ }
+        this.declaredSource = new DeclaredWebhookSource(engine, metadataService, ctx.logger as any, protocol);
         ctx.registerService(DECLARED_WEBHOOKS_SLOT, this.declaredSource);
         // And the declared-name guard: a row that took a declared name would
         // withhold the declaration for the whole deployment, so no non-system

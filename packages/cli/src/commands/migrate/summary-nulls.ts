@@ -16,6 +16,15 @@ import {
   errorCodeFields,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  flushBeforeWriting,
+  installedPackagesOf,
+  printInstalledPackages,
+  rewritingBoot,
+  verifiedRunIncomplete,
+  withoutCleanAnswer,
+} from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
@@ -68,6 +77,14 @@ async function confirm(question: string): Promise<boolean> {
  * walked like a `count` and every `NULL` parent is recomputed through the same
  * aggregate the engine writes. A parent with no child rows keeps `NULL` there —
  * the aggregate's own value. Unnamed, nothing about this command changes.
+ *
+ * The apps installed on the deployment (`os package install`, Setup) are
+ * composed as the served boot registers them, and their tables are walked.
+ * While one of them could not be read, or the host config could not be
+ * loaded, the run goes on over what loads, names what it could not read, and
+ * never answers "nothing to backfill" (`verifiedRunIncomplete`); `--json` carries
+ * `installedPackages` and `incomplete`. Nothing is refused: this run records
+ * no flag, and a rewrite of the rows it reads loses nothing of an unread app.
  *
  * ## No deployment flag, deliberately
  *
@@ -197,13 +214,20 @@ export default class MigrateSummaryNulls extends Command {
       // [#21391] The dry run boots READ-ONLY, the boot `os migrate plan`
       // takes: `deferSchemaDdl` holds schema DDL back on every SQL datasource,
       // and `readOnlyProbe` keeps a missing sqlite file from being created.
-      // `--apply` keeps the plain boot: the tables must exist before it writes.
-      stack = await bootSchemaStack({
+      // `--apply` holds its DDL back and runs it before it writes: the tables
+      // must exist then (`rewritingBoot`). The deployment's composition with
+      // the apps installed on it, whose datasources are connected as `os
+      // serve` connects them; without a config or a compiled artifact it
+      // composes nothing (`plan`'s rule).
+      stack = await flushBeforeWriting(await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
+        composeHostStack: true,
+        composeInstalledPackages: true,
+        composeDeclaredDatasources: true,
         extraPlugins: await buildDataMigrationPlugins(),
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
-      });
+        ...rewritingBoot(apply),
+      }), apply);
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
@@ -247,13 +271,26 @@ export default class MigrateSummaryNulls extends Command {
         maxRecordsPerObject: flags['max-records'],
       });
 
+      // What the walk could not read: an installed app, or the host config that says which apps there are.
+      const incomplete = verifiedRunIncomplete(stack.composition, 'No NULL count/sum roll-up value found',
+        describeUnloadableHostConfig(stack.composition));
+
       if (flags.json) {
-        await emitJson({ database: stack.dbLabel, apply, report, duration: timer.elapsed() });
+        await emitJson({
+          database: stack.dbLabel,
+          installedPackages: installedPackagesOf(stack.composition),
+          // Why the walk does not cover the whole deployment, or `null`.
+          incomplete: incomplete?.error ?? null,
+          apply,
+          report,
+          duration: timer.elapsed(),
+        });
         if (report.failures.length > 0) this.exit(1);
         return;
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printInstalledPackages(stack.composition, 'Its tables were not walked.');
       console.log('');
       // [#23726] A dry run that found NULL roll-ups ends the report with "Dry
       // run — no row or table was written." (its last line). The read-only
@@ -267,7 +304,8 @@ export default class MigrateSummaryNulls extends Command {
         && describeDriverSqliteFile(stack.driver?.config) !== undefined
         ? ` ${JOURNAL_MODE_SWITCH_NOTE}`
         : '';
-      console.log(`${formatSummaryBackfillReport(report).join('\n')}${journalNote}`);
+      // While the run is incomplete, its closing answer takes the place of the body's clean line.
+      console.log(`${withoutCleanAnswer(formatSummaryBackfillReport(report), incomplete).join('\n')}${journalNote}`);
       console.log('');
 
       if (report.failures.length > 0) {
@@ -277,10 +315,14 @@ export default class MigrateSummaryNulls extends Command {
           `Backfilled ${report.filled} roll-up value(s) across ${report.fields.length} column(s). ` +
             'Re-run any time — it only ever revisits rows still holding NULL.',
         );
+      } else if (apply && incomplete !== null) {
+        printWarning(incomplete.answer);
       } else if (apply) {
         printSuccess('Nothing to backfill — every count/sum roll-up already holds a value.');
       } else if (report.nullRows > 0) {
         printInfo(`Dry run only — ${report.nullRows} value(s) would be recomputed. Re-run with --apply.`);
+      } else if (incomplete !== null) {
+        printWarning(incomplete.answer);
       } else {
         printSuccess('Nothing to backfill — every count/sum roll-up already holds a value.');
       }

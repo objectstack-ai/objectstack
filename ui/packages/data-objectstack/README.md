@@ -114,6 +114,7 @@ const metadata = await client.meta.getItem('object', 'task');
 | `$orderby` | `sort` | Sort order |
 | `$skip` | `skip` | Pagination offset |
 | `$top` | `top` | Limit records |
+| `$expandFields` | `expand` (request body) | The fields to bring of each related record named in `$expand`; sent to `POST /data/:object/query` |
 | `$count: false` | `count=false` | Decline the total: the server skips its `count(*)` and the result carries no `total` |
 
 ### Filter Conversion
@@ -1246,6 +1247,7 @@ new ObjectStackAdapter(config: {
 - `batchMutationEvents(work)` - Run `work` with mutation events held, then deliver them coalesced (one per resource and type) when it settles, so bound views refresh once for a loop of writes
 - `batchTransaction(operations)` - Cross-object atomic batch (master-detail); atomic when the backend advertises `transactionalBatch`, else non-atomic client-side fallback
 - `getObjectSchema(objectName)` - Get schema metadata (cached)
+- `peekObjectSchema(objectName)` - Get the cached schema metadata, or `undefined`, without a request
 - `getCacheStats()` - Get cache statistics
 - `invalidateCache(key?)` - Invalidate cache entries
 - `clearCache()` - Clear all cache entries

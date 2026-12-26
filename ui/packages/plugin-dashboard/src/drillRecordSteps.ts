@@ -119,7 +119,7 @@ async function readWholeResult(
   drawnOrigin: DrillRecordOrigin,
 ): Promise<DrillRecordOrigin> {
   const query: Record<string, unknown> = { ...findParams };
-  for (const key of ['$top', '$skip', '$select', '$expand', '$count']) delete query[key];
+  for (const key of ['$top', '$skip', '$select', '$expand', '$expandFields', '$count']) delete query[key];
   query.$orderby = stableOrder(findParams.$orderby);
   const window = Math.max(positiveInt(findParams.$top) ?? 0, MIN_STEP_WINDOW);
   const wanted = Math.min(total, DRILL_RECORD_STEP_CAP);

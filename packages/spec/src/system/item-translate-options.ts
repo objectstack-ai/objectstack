@@ -9,6 +9,11 @@
  *   then the deployment's declared fallback, then the authored text. A reader of
  *   the authored language, or of the same language in another script or region,
  *   gets the authored text before another language's (#14882, #15711, #43803).
+ *   The authored language is the one THIS package declares, whatever the
+ *   deployment is written in (#44225). It is the language of the owner's own
+ *   strings: a field another package adds or patches, and a string a `.custom`
+ *   package overrides, are compared with the owner's language too, whatever
+ *   the package that wrote them declares.
  * - It declares none: the requested language, then the authored text. Nobody
  *   said which language that text is written in, so no other language's
  *   translation may stand in front of it. Another app's declaration, or the
@@ -16,7 +21,7 @@
  *
  * The declaration is read through `II18nService.getPackageSourceLocale`. A
  * provider without that accessor cannot tell the two apart and reads every
- * item by the first rule, as before.
+ * item by the first rule, with the deployment's authored language, as before.
  *
  * ⛔ Not for text the platform itself owns (metadata-type names and forms,
  * settings, catalogue sentences): that text is authored in English and ships
@@ -72,6 +77,17 @@ export function registeredItemOwnerPackageId(registry: unknown, type: string, na
   }
 }
 
+/** The language `ownerPackageId` says its text is written in; `undefined` when it declares none, no package owns the item, or the provider cannot say. */
+function packageSourceLocale(
+  i18n: ItemTranslationI18n | null | undefined,
+  ownerPackageId: string | null | undefined,
+): string | undefined {
+  const owner = named(ownerPackageId);
+  return owner !== undefined && typeof i18n?.getPackageSourceLocale === 'function'
+    ? named(i18n.getPackageSourceLocale(owner))
+    : undefined;
+}
+
 /**
  * Whether an item of `ownerPackageId` is looked up in the reader's own
  * language alone, then as authored: its package declares no `i18n`, or no
@@ -82,9 +98,7 @@ export function readsOwnLanguageOnly(
   i18n: ItemTranslationI18n | null | undefined,
   ownerPackageId: string | null | undefined,
 ): boolean {
-  if (typeof i18n?.getPackageSourceLocale !== 'function') return false;
-  const owner = named(ownerPackageId);
-  return owner === undefined || named(i18n.getPackageSourceLocale(owner)) === undefined;
+  return typeof i18n?.getPackageSourceLocale === 'function' && packageSourceLocale(i18n, ownerPackageId) === undefined;
 }
 
 /**
@@ -111,7 +125,10 @@ export function deploymentTranslateOptions(
 /**
  * The `ResolveOptions` an item of `ownerPackageId` is translated with: the
  * rule in this module's header, ready for `translateMetadataDocument`,
- * `translateObject` and the per-attribute resolvers.
+ * `translateObject` and the per-attribute resolvers. `defaultLocale` is the
+ * language the owning package declares, else the deployment's (#44225). One
+ * item gets one answer: the text another package adds, patches or overrides in
+ * it is compared with the owner's language too, not with its writer's.
  *
  * ⛔ Not alone for an OBJECT's text: an administrator can rename an object, a
  * field or an option, and only the object's packaged base tells their text
@@ -122,7 +139,9 @@ export function itemTranslateOptions(
   locale: string,
   ownerPackageId: string | null | undefined,
 ): ResolveOptions {
-  return readsOwnLanguageOnly(i18n, ownerPackageId) ? { locale } : deploymentTranslateOptions(i18n, locale);
+  if (readsOwnLanguageOnly(i18n, ownerPackageId)) return { locale };
+  const written = packageSourceLocale(i18n, ownerPackageId);
+  return { ...deploymentTranslateOptions(i18n, locale), ...(written !== undefined ? { defaultLocale: written } : {}) };
 }
 
 /** The reads of an engine's schema registry {@link objectTranslateOptions} makes, each feature-detected. */

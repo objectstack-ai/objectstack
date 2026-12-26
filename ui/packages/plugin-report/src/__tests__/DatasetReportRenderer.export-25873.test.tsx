@@ -29,6 +29,7 @@ import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-li
 import ExcelJS from 'exceljs';
 import { I18nProvider } from '@object-ui/i18n';
 import { MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
+import { ReportSchema } from '@objectstack/spec/ui';
 import { DatasetReportRenderer } from '../DatasetReportRenderer';
 
 const OBJECT = 'crm_opportunity';
@@ -282,6 +283,21 @@ describe('report export control (exportOptions, #25873)', () => {
     expect(csv[0][0]).toBe('Prospecting');
     expect(csv).toHaveLength(4);
     expect(downloads[0].fileName).toMatch(/^pipeline-\d{8}-\d{6}\.csv$/);
+  });
+
+  it('the declared default of `includeHeaders` is what the download does without the key (objectstack#45858)', async () => {
+    const hasHeaderRow = async (exportOptions: Record<string, unknown>) => {
+      const before = downloads.length;
+      renderReport({ ...SUMMARY, exportOptions });
+      await openMenu();
+      fireEvent.click(await screen.findByTestId('report-export-csv'));
+      await waitFor(() => expect(downloads).toHaveLength(before + 1));
+      cleanup();
+      return parseCsv(await blobText(downloads[before].blob))[0][0] !== 'Prospecting';
+    };
+    const without = await hasHeaderRow({});
+    expect(ReportSchema.shape.exportOptions.unwrap().shape.includeHeaders.meta()?.default).toBe(without);
+    expect(await hasHeaderRow({ includeHeaders: !without })).toBe(!without);
   });
 
   it('XLSX carries the header, the drawn dimension text and the measures as numbers', async () => {
