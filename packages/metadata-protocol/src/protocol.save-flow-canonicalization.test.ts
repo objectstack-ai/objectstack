@@ -694,6 +694,67 @@ describe('saveMetaItem canonicalizes flow bodies (#4542)', () => {
  * the real engine's strict parse throws first, and the door's fallback verdict
  * refuses the same body with the same issues.
  */
+/**
+ * A stored `errorHandling.strategy: 'continue'` never took effect, and Studio
+ * asks the flow's owner what it should do for as long as the word is stored. A
+ * save of something else is no answer, so the word stays until one is given.
+ */
+describe("a stored `strategy: 'continue'` is kept until its owner chooses", () => {
+    /** The engine's canonicalizer, on the spec's own chain: a refused authored body throws. */
+    const byTheChain = (_name: string, body: unknown, { includeRetired = true }: { includeRetired?: boolean } = {}) => {
+        const storable = applyConversionsToFlow(body, { includeRetired }) as { errorHandling?: { strategy?: unknown } };
+        if (storable.errorHandling?.strategy === 'continue') throw new Error('refused');
+        return { storable, notices: [] };
+    };
+    const hosts = {
+        'an automation service': () => new Map([['automation', { canonicalizeStoredFlow: byTheChain }]]),
+        'no automation service': () => new Map(),
+    } as const;
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+    afterEach(() => { warn.mockRestore(); });
+    const strategyFlow = (strategy: string, more: Record<string, unknown> = {}) => ({
+        ...flowBody({ objectName: 'lead', filter: { status: 'stale' } }), errorHandling: { strategy, maxRetries: 0 }, ...more,
+    });
+
+    for (const [host, services] of Object.entries(hosts)) {
+        for (const mode of ['publish', 'draft'] as const) {
+            it(`${host}, ${mode}: a save of another change keeps the word, again and again, and each choice is stored as made`, async () => {
+                const { protocol, rows, engine } = makeProtocol(services());
+                await seedStoredFlow(engine, strategyFlow('continue'));
+                const state = mode === 'draft' ? 'draft' : 'active';
+                for (const label of ['first', 'second']) {
+                    expect((await save(protocol, strategyFlow('continue', { label }), { mode })).success).toBe(true);
+                    expect(storedFlow(rows, state)!.body).toMatchObject({ label, errorHandling: { strategy: 'continue', maxRetries: 0 } });
+                }
+                for (const chosen of ['continue_on_error', 'fail']) {
+                    expect((await save(protocol, strategyFlow(chosen), { mode })).success).toBe(true);
+                    expect(storedFlow(rows, state)!.body.errorHandling.strategy).toBe(chosen);
+                }
+            });
+        }
+
+        it(`${host}: a new flow, and one whose owner has chosen, cannot take the word`, async () => {
+            const { protocol, rows, engine } = makeProtocol(services());
+            await expect(save(protocol, strategyFlow('continue'), { packageId: TEST_PKG })).rejects.toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+            expect(rows.size).toBe(0);
+            await seedStoredFlow(engine, strategyFlow('fail'));
+            await expect(save(protocol, strategyFlow('continue'))).rejects.toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+        });
+    }
+
+    it('the other old spellings of the same body are healed beside it', async () => {
+        const { protocol, rows, engine } = makeProtocol(hosts['an automation service']());
+        const old = { ...flowBody({ objectName: 'lead', filters: { status: 'stale' } }), errorHandling: { strategy: 'continue' } };
+        await seedStoredFlow(engine, old);
+        await save(protocol, old);
+        const { body } = storedFlow(rows)!;
+        expect(body.errorHandling.strategy).toBe('continue');
+        expect(body.nodes[0].config).toHaveProperty('filter');
+        expect(body.nodes[0].config).not.toHaveProperty('filters');
+    });
+});
+
 describe('[#23903] a re-save that newly introduces a retired spelling is judged as authored input', () => {
     const specCanonicalizer = (_name: string, body: unknown, options: { includeRetired?: boolean } = {}) => {
         const notices: unknown[] = [];

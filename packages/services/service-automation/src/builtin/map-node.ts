@@ -152,7 +152,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
           // `LEDGER_DECLARED_NODE_CONFIG_SCHEMAS`), so this stays the open map
           // the Studio keyValue editor renders, like the CRUD `fields`.
           input: { type: 'object', additionalProperties: true, title: 'Item input', description: 'Params passed to each item’s subflow: each value a CEL value envelope evaluated per item (the item variable is in scope), or a literal.' },
-          outputVariable: { type: 'string', title: 'Output variable', description: 'Each item’s subflow output, collected in order. An item whose run was cancelled keeps its slot as { $status: \'cancelled\', $itemRunId }.' },
+          outputVariable: { type: 'string', title: 'Output variable', description: 'Each item’s subflow output, collected in order. An item whose run was cancelled keeps its slot as { $status: \'cancelled\', $itemRunId }; one that failed, in a flow that goes on after a failed step, as { $status: \'failed\', $itemRunId }.' },
         },
         required: ['collection', 'flowName'],
       },

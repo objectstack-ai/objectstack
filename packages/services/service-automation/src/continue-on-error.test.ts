@@ -221,6 +221,78 @@ describe('continue_on_error — what still ends the run', () => {
         expect(ran).toEqual([]);
     });
 
+    // The default is what the variable holds before any step: taken for the
+    // answer, "over 10000 needs approval, otherwise pay" would pay.
+    it.each([
+        ['its own conditions', { conditions: [{ label: 'yes', expression: 'amount > 10000' }] }, { label: 'yes' }],
+        ['its own conditions, by `vars.`', { conditions: [{ label: 'yes', expression: 'vars.amount > 10000' }] }, { label: 'yes' }],
+        ['its edges', undefined, { condition: 'amount > 10000' }],
+    ])('a decision over a failed step\'s variable, which the flow declares with a default: in %s', async (_where, config, edge) => {
+        const flow = branch(config, edge);
+        flow.variables = [{ name: 'amount', type: 'number', defaultValue: 0 }];
+        flow.nodes.push(node('sum', 'boom', { outputVariable: 'amount' }));
+        flow.edges = flow.edges.filter((e: any) => e.source !== 'start');
+        flow.edges.push({ id: 's1', source: 'start', target: 'sum' }, { id: 's2', source: 'sum', target: 'big' });
+        expect((await run(flow)).success).toBe(false);
+        expect(ran).toEqual([]);
+        // CONTROL: with no failed step the default decides.
+        flow.edges.find((e: any) => e.id === 's1').target = 'big';
+        expect((await run(flow)).success).toBe(true);
+        expect(ran).toEqual(['pay']);
+    });
+
+    /** A plugin's step that answers a branch label and does not say that it may pause. */
+    const check = (labels: [string | undefined, string | undefined]) => {
+        const flow = chain('f', [node('check', 'boom')]);
+        flow.nodes.push(node('ok', 'mark'), node('not_ok', 'mark'));
+        flow.edges = flow.edges.filter((e: any) => e.source !== 'check');
+        ['ok', 'not_ok'].forEach((target, i) => flow.edges.push({ id: `c${i}`, source: 'check', target, ...(labels[i] ? { label: labels[i] } : {}) }));
+        return flow;
+    };
+
+    it.each([[['pass', 'fail']], [['pass', undefined]]] as Array<[[string, string | undefined]]>)('a step of any type with a label on an out-edge: %j', async (labels) => {
+        expect((await run(check(labels))).success).toBe(false);
+        expect(ran).toEqual([]);
+    });
+
+    it('CONTROL: the same step with no label is passed over, and a label on its fault edge is none of these', async () => {
+        const flow = check([undefined, undefined]);
+        expect((await run(flow)).success).toBe(true);
+        expect(ran).toEqual(['ok', 'not_ok']);
+        ran = [];
+        flow.edges.push({ id: 'x', source: 'check', target: 'end', type: 'fault', label: 'failed' });
+        expect((await run(flow)).success).toBe(true);
+        expect(ran).toEqual([]);
+    });
+
+    it('a step with a labelled out-edge inside a loop body: the loop is not passed over', async () => {
+        await stops([node('each', 'loop', {
+            collection: ['a', 'b'], iteratorVariable: 'item',
+            body: { nodes: [node('check', 'boom'), node('pay', 'mark')], edges: [{ id: 'b1', source: 'check', target: 'pay', label: 'pass' }] },
+        })]);
+    });
+
+    it('a called flow that refuses inside a loop body: the refusal does not become a completed run', async () => {
+        const child = chain('declines', []);
+        child.nodes[1].config = { outcome: 'refused', message: 'Not today' };
+        engine.registerFlow('declines', child);
+        const result = await stops([node('each', 'loop', {
+            collection: ['a', 'b'], iteratorVariable: 'item',
+            body: { nodes: [node('no', 'subflow', { flowName: 'declines' })], edges: [] },
+        })]);
+        expect(result.error).toContain('a refusal inside a structured region');
+    });
+
+    it('a pause where a run cannot pause: in a loop body, and on one way of a fork', async () => {
+        await stops([node('each', 'loop', { collection: ['a', 'b'], iteratorVariable: 'item', body: { nodes: [node('hold', 'park')], edges: [] } })]);
+        const fork = chain('g', [node('hold', 'park')]);
+        fork.nodes.push(node('hold2', 'park'), node('late', 'mark'));
+        fork.edges.push({ id: 'f2', source: 'start', target: 'hold2' }, { id: 'f3', source: 'hold2', target: 'late' });
+        const result = await run(fork);
+        expect(result.success).toBe(false);
+        expect(ran).toEqual([]);
+    });
+
     it('an undecidable edge inside a loop body: the loop is not passed over', async () => {
         await stops([node('each', 'loop', {
             collection: ['a', 'b'], iteratorVariable: 'item',
@@ -276,7 +348,7 @@ describe('continue_on_error — containers', () => {
         expect(read).toEqual([['rec-a', 'rec-a', undefined], [undefined, undefined, { error: 'not saved' }], ['rec-c', 'rec-c', undefined]]);
     });
 
-    it('a variable the flow declares with a default goes back to it', async () => {
+    it('a variable the flow declares with a default is unset too: the default is no answer', async () => {
         const read: unknown[] = [];
         engine.registerNodeExecutor({
             type: 'peek',
@@ -285,7 +357,7 @@ describe('continue_on_error — containers', () => {
         await run(chain('f', [each([node('rec', 'save', { outputVariable: 'saved' }), node('p', 'peek')])], {
             variables: [{ name: 'saved', type: 'text', defaultValue: 'none' }],
         }));
-        expect(read).toEqual(['rec-a', 'none', 'rec-c']);
+        expect(read).toEqual(['rec-a', undefined, 'rec-c']);
     });
 
     it('parallel: a failed step does not end its branch or the other one', async () => {
@@ -395,6 +467,56 @@ describe('continue_on_error — a value the failed step owed', () => {
         ]));
         expect(result).toMatchObject({ success: true, summary: { failed: 2 } });
         expect(ran).toEqual(['next']);
+    });
+
+    it('a formula that reads an output of the failed step by its id fails its own step, in a loop too', async () => {
+        const result = await run(chain('f', [node('each', 'loop', {
+            collection: ['a', 'b', 'c'], iteratorVariable: 'item',
+            body: {
+                nodes: [node('rec', 'save', { outputVariable: 'saved' }), node('copy', 'assignment', { assignments: { number: cel('rec.id') } }), node('next', 'mark')],
+                edges: [{ id: 'b1', source: 'rec', target: 'copy' }, { id: 'b2', source: 'copy', target: 'next' }],
+            },
+        })]));
+        expect(result).toMatchObject({ success: true, summary: { failed: 2 } });
+        expect(ran).toEqual(['next:a', 'next:b', 'next:c']);
+    });
+
+    it('a text over a variable the flow declares with a default fails its step too', async () => {
+        await run(chain('f', [node('inv', 'boom', { outputVariable: 'invoice' }), mail('m', 'Invoice {{ invoice }}')], {
+            variables: [{ name: 'invoice', type: 'text', defaultValue: '' }],
+        }));
+        expect(ran).toEqual([]);
+    });
+
+    describe("the flow's own closing text", () => {
+        const made = (type: string, more: Record<string, unknown> = {}) => chain('f', [node('inv', type, { outputVariable: 'invoice' }), ...(more.wait ? [node('wait', 'park')] : [])], {
+            successMessage: 'Invoice {{ invoice.number }} created',
+        });
+
+        it('is left out when it names a value a failed step owed, after a pause too', async () => {
+            const result = await run(made('boom'));
+            expect(result.success).toBe(true);
+            expect(result.successMessage).toBeUndefined();
+            const paused = await run(made('boom', { wait: true }));
+            const resumed = await engine.resume(paused.runId!);
+            expect(resumed.success).toBe(true);
+            expect(resumed.successMessage).toBeUndefined();
+        });
+
+        it('is shown when it names none, and when nothing failed', async () => {
+            const flow = made('boom');
+            flow.successMessage = 'All done';
+            expect((await run(flow)).successMessage).toBe('All done');
+            expect((await run(made('mark'))).successMessage).toBe('Invoice  created');
+        });
+
+        it('says why the run failed only when it can', async () => {
+            const flow = chain('f', [node('inv', 'boom', { outputVariable: 'invoice' }), node('g', 'guarded')], { errorMessage: 'Invoice {{ invoice.number }} failed' });
+            const result = await run(flow);
+            expect(result.success).toBe(false);
+            expect(result.errorMessage).toBeUndefined();
+            expect(result.error).toContain('the metadata is wrong');
+        });
     });
 
     it('an end that refuses still refuses, whatever its text names', async () => {

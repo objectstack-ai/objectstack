@@ -32,6 +32,7 @@ import { collectFlowGraphs } from '@objectstack/spec/automation';
 // `./builtin/` is safe in this direction: `template.ts` imports only
 // `../guard-refusal.js` and package-external contracts, so nothing it pulls in
 // reaches back here.
+import { closingTextOwes } from './continue-on-error.js';
 import { renderTextSlot, FlowTextTemplateError } from './builtin/template.js';
 import {
     flowRefusalMessageKey,
@@ -123,6 +124,14 @@ export function renderFlowTerminalMessage(
     context: AutomationContext,
 ): string | undefined {
     if (authored === undefined) return undefined;
+    const owes = closingTextOwes(authored, variables);
+    if (owes !== undefined) {
+        this.logger.warn(
+            `[automation] flow '${flowName}': its ${key} is left off the run's result, because ${owes}. ` +
+            `The caller shows its own sentence. The run's own outcome is unaffected.`,
+        );
+        return undefined;
+    }
     try {
         return this.renderFlowTextSlot(
             {

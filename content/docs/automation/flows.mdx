@@ -3261,14 +3261,17 @@ errorHandling: { strategy: 'continue_on_error' }
   node of its caller. Neither flow takes over the other's strategy.
 - **The run completes.** Its status is `completed`, its `summary.failed` counts
   the failed nodes, and Studio lists it as "Completed, failed steps: 2". A screen
-  flow still shows its `successMessage`.
+  flow still shows its `successMessage`, unless that text names a value a failed
+  node owed: then it is left out, and the screen shows its own sentence.
 
 **What later nodes read.** `$error` and `{{ <nodeId>.error }}` say what failed.
 The variable the failed node should have set (its `outputVariable`, an
-`assignment`'s target) is unset, or back at its declared default. In a loop it
-therefore never holds the previous item's record. A node whose formula or text
+`assignment`'s target) is unset, also one with a declared `defaultValue`: the
+default is what the variable holds before any node ran, not an answer. In a loop
+it therefore never holds the previous item's record. A node whose formula or text
 needs that value fails too, and is recorded: an email that names an invoice
-which was not created is not sent with a blank.
+which was not created is not sent with a blank. A `decision` that needs it ends
+the run, so "over 10,000 needs approval" never pays on a default of 0.
 
 **What still ends the run:**
 
@@ -3277,6 +3280,9 @@ which was not created is not sent with a blank.
 - an `approval`, a `screen`, a `wait` or another node that waits for an answer
   and could not open. With no answer, the approve and the reject path would both
   run
+- a node with a `label` on one of its out-edges, whatever its type. A label says
+  that the node picks the way, and a failed node picked none. If the label is only
+  a caption, remove it, or draw a `fault` edge
 - a guard refusal, an `end` that refuses, and a node type no installed plugin
   provides
 - a failure in a flow that runs inside a database transaction
@@ -3291,8 +3297,11 @@ which was not created is not sent with a blank.
   **`strategy: 'continue'` is refused in new metadata.** It was accepted and never
   read, so such a flow stopped at the failed node. A stored flow that says it
   keeps stopping: open the flow's settings in Studio and choose, or write
-  `'continue_on_error'` in the source. Before you choose to go on, read the nodes
-  after a possible failure. They have never run in that case.
+  `'continue_on_error'` in the source. Studio asks until you choose: saving another
+  change keeps the old word stored. `os migrate meta --stored --apply` writes
+  `'fail'` and names each flow, so choose for those from its report. Before you
+  choose to go on, read the nodes after a possible failure. They have never run in
+  that case.
 </Callout>
 
 ### A durable pause ends the retry-governed segment [#retry-pause-boundary]

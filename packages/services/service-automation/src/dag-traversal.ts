@@ -302,7 +302,7 @@ async function passOverFailedStep(
     steps: StepLogEntry[],
 ): Promise<boolean> {
     if (before === undefined || isRunStop(failure) || host.inOpenTransaction()) return false;
-    withholdStepOutput(node, flow.variables, before, variables);
+    withholdStepOutput(node, before, variables);
     await host.traverseNext(node, flow, variables, context, steps);
     return true;
 }
@@ -558,7 +558,7 @@ export async function executeNode(
             // that the metadata would run unscoped, and rerouting it would
             // let a `fault` edge disable the elevation check.
             if (!isGuardRefusal(execErr) && await followFaultEdge(this, node, flow, variables, context, steps)) return;
-            if (decidesTheWay(node.type, this.typeSupportsPause(node.type))) throw markRunStop(execErr);
+            if (decidesTheWay(node, flow, this.typeSupportsPause(node.type))) throw markRunStop(execErr);
             if (await passOverFailedStep(this, execErr, before, node, flow, variables, context, steps)) return;
             throw execErr;
         }
@@ -653,7 +653,7 @@ export async function executeNode(
             // carried BESIDE it, on a brand (`inner-refusal.ts`), to the
             // terminal exit that builds the run's result.
             const failure = attachCarriedRefusal(new Error(`Node '${node.id}' failed: ${errMsg}`), result);
-            if (result.errorClass === 'guard' || isRunStop(result) || decidesTheWay(node.type, this.typeSupportsPause(node.type))) {
+            if (result.errorClass === 'guard' || isRunStop(result) || decidesTheWay(node, flow, this.typeSupportsPause(node.type))) {
                 throw markRunStop(failure);
             }
             if (await passOverFailedStep(this, failure, before, node, flow, variables, context, steps)) return;

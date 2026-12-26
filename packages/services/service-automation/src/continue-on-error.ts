@@ -20,6 +20,8 @@
  *   means that every condition was false. A step that waits for an answer (an
  *   approval, a screen, a wait) picks its out-edge by the answer's label: with
  *   no answer every out-edge would be taken, the approve AND the reject path.
+ *   So does a step whose out-edges carry a label, whatever its type: nothing
+ *   else tells the run that a plugin's step answers one.
  *   A type no installed plugin provides is in the same class, because nothing
  *   says what it would have decided.
  * - **A step in an open transaction.** PostgreSQL accepts nothing more in a
@@ -35,7 +37,6 @@ import type { FlowParsed, FlowNodeParsed } from '@objectstack/spec/automation';
 import { flowNodeTextSlotSources } from '@objectstack/spec/automation';
 import { collectCelRootIdentifiers, templateEngine } from '@objectstack/formula';
 import { isGuardRefusal } from './guard-refusal.js';
-import { copyHeldValue } from './scope-key-segments.js';
 
 /** Does a failed step of `flow` let the run go on? `flow` may be a region's view. */
 export function continuesOnError(flow: Pick<FlowParsed, 'errorHandling'>): boolean {
@@ -75,15 +76,20 @@ export function carriedRunStop(err: unknown): object {
 /** The types that hand their work to another run: their pause is that run's, so they decide nothing. */
 const CALLING_TYPES: ReadonlySet<string> = new Set(['subflow', 'map']);
 
-/** Does a step of this type pick the way on, so that a failed one leaves it unknown? */
-export function decidesTheWay(type: string, supportsPause: boolean): boolean {
-    return type === 'decision' || (supportsPause && !CALLING_TYPES.has(type));
+/**
+ * Does `node` pick the way on, by its type or by a label on an out-edge, so that
+ * a failed one leaves it unknown? Asked after the node's `fault` edge.
+ */
+export function decidesTheWay(node: Pick<FlowNodeParsed, 'id' | 'type'>, flow: Pick<FlowParsed, 'edges'>, supportsPause: boolean): boolean {
+    return node.type === 'decision'
+        || (supportsPause && !CALLING_TYPES.has(node.type))
+        || flow.edges.some((edge) => edge.source === node.id && !!edge.label);
 }
 
 // ─── The strategy inside a region ──────────────────────────────────────
 
 /** What a region's view takes over from the flow around it. */
-type StrategyView = Pick<FlowParsed, 'errorHandling' | 'variables'>;
+type StrategyView = Pick<FlowParsed, 'errorHandling'>;
 
 interface StrategyFrame {
     /** The run's variables. A called flow has its own, so it never reads its caller's strategy. */
@@ -118,7 +124,7 @@ export function runWithStrategy<T>(
 ): Promise<T> {
     const continues = continuesOnError(flow);
     if (!continues && currentFrame(scope) === undefined) return body();
-    const view = continues ? { errorHandling: flow.errorHandling, variables: flow.variables } : undefined;
+    const view = continues ? { errorHandling: flow.errorHandling } : undefined;
     return frames.run({ scope, view, inOpenTransaction }, body);
 }
 
@@ -200,13 +206,14 @@ export function readStepBindings(node: FlowNodeParsed, variables: Map<string, un
 /**
  * Take back what a failed step did not renew. In a loop its variable still
  * holds the PREVIOUS item's record, and the next step would write to that one.
- * A variable the flow declares with a default goes back to it, any other is
- * removed. What the failing step wrote itself stays: `create_record` over a
- * list says there how far it came. So does the step's `<nodeId>.error`.
+ * The variable is removed, one the flow declares with a default too: the default
+ * is what it holds before any step, and a condition that took it for an answer
+ * would pick a way nobody decided. What the failing step wrote itself stays:
+ * `create_record` over a list says there how far it came. So does the step's
+ * `<nodeId>.error`.
  */
 export function withholdStepOutput(
     node: FlowNodeParsed,
-    declared: FlowParsed['variables'],
     before: StepBindings,
     variables: Map<string, unknown>,
 ): void {
@@ -222,11 +229,6 @@ export function withholdStepOutput(
     }
     for (const name of boundVariables(node)) {
         if (name === node.id || variables.get(name) !== before.get(name)) continue;
-        const fallback = declared?.find((v) => v.name === name)?.defaultValue;
-        if (fallback !== undefined) {
-            variables.set(name, copyHeldValue(fallback));
-            continue;
-        }
         variables.delete(name);
         withheld.add(name);
     }
@@ -244,6 +246,25 @@ export function settleStepOutput(node: FlowNodeParsed, variables: Map<string, un
     const { error: _stale, ...rest } = own;
     if (Object.keys(rest).length > 0) variables.set(node.id, rest);
     else variables.delete(node.id);
+}
+
+/** The first value `source`, a text template, reads that a passed-over step still owes. */
+function owedValueIn(source: string, variables: Map<string, unknown>): string | undefined {
+    const withheld = withheldEntries(variables);
+    if (withheld.length === 0) return undefined;
+    const compiled = templateEngine.compile(source);
+    if (!compiled.ok) return undefined; // What renders the text refuses the template itself.
+    return (compiled.value as ReadonlyArray<{ path: string }>).find(({ path }) => readsWithheld(path, withheld, variables))?.path;
+}
+
+/**
+ * Why the flow's own closing text (`successMessage`, `errorMessage`) may not be
+ * shown, or `undefined`: it names a value a passed-over step owed, and would
+ * show a blank there. The run has ended, so nothing fails; the text is left out.
+ */
+export function closingTextOwes(authored: string, variables: Map<string, unknown>): string | undefined {
+    const path = owedValueIn(authored, variables);
+    return path === undefined ? undefined : `'{{ ${path} }}' has no value, because the step it comes from failed in this run`;
 }
 
 /** Does the text path read something a passed-over step still owes? */
@@ -265,17 +286,13 @@ function readsWithheld(path: string, withheld: readonly string[], variables: Map
  * ended, and passing over a refusing one would turn the refusal into a success.
  */
 export function assertTextNotWithheld(node: FlowNodeParsed, variables: Map<string, unknown>): void {
-    const withheld = withheldEntries(variables);
-    if (withheld.length === 0 || node.type === 'end') return;
+    if (node.type === 'end' || withheldEntries(variables).length === 0) return;
     for (const slot of flowNodeTextSlotSources(node.type, node.config)) {
-        const compiled = templateEngine.compile(slot.source);
-        if (!compiled.ok) continue; // The executor refuses the template itself.
-        for (const { path } of compiled.value as ReadonlyArray<{ path: string }>) {
-            if (!readsWithheld(path, withheld, variables)) continue;
-            throw new Error(
-                `${slot.label}: '{{ ${path} }}' has no value, because the step it comes from failed earlier in this run. `
-                + 'Nothing was done, so that the text does not go out with a blank.',
-            );
-        }
+        const path = owedValueIn(slot.source, variables);
+        if (path === undefined) continue;
+        throw new Error(
+            `${slot.label}: '{{ ${path} }}' has no value, because the step it comes from failed earlier in this run. `
+            + 'Nothing was done, so that the text does not go out with a blank.',
+        );
     }
 }
