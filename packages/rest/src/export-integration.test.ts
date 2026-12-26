@@ -32,7 +32,7 @@
  * compiled to SQL by the driver the deployed server uses.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -239,7 +239,7 @@ describe('export route — real engine + protocol integration', () => {
     const { res, getBuffer, headers } = makeBinRes();
     await route.handler({ params: { object: 'task' }, query: { format: 'xlsx' } } as any, res);
 
-    // Default limit (10000) is within the style cap, so colours are applied.
+    // Without a limit the rows that match decide: these few are within the style cap.
     expect(headers['X-Export-Styles']).toBe('applied');
 
     const wb = await loadXlsxWorkbook(getBuffer());
@@ -797,9 +797,9 @@ describe('[#30955] export route — the ledger hears of every export it streams'
       objectName: 'task',
       format,
       rowCount: 2,
-      limit: 10_000,
-      requestedLimit: 10_000,
-      limitCap: 50_000,
+      limit: 1_000_000,
+      requestedLimit: 1_000_000,
+      limitCap: 1_000_000,
       truncated: false,
       outcome: 'succeeded',
       readQuery: {},
@@ -822,11 +822,11 @@ describe('[#30955] export route — the ledger hears of every export it streams'
     const { events, run } = await bootAudited();
     await run('task', { format: 'csv', limit: '1' }); // 1 of 2 matching rows
     await run('task', { format: 'csv', limit: '2' }); // exactly the 2 that match
-    await run('task', { format: 'csv', limit: '60000' }); // above the 50k cap
+    await run('task', { format: 'csv', limit: '1000001' }); // above the ceiling
     expect(events.map((e) => [e.rowCount, e.limit, e.requestedLimit, e.truncated])).toEqual([
       [1, 1, 1, true],
       [2, 2, 2, false],
-      [2, 50_000, 60_000, false],
+      [2, 1_000_000, 1_000_001, false],
     ]);
   });
 
@@ -902,5 +902,54 @@ describe('[#30955] export route — the ledger hears of every export it streams'
     const answer = await run('task', { format: 'csv' });
     expect(answer.status).toBe(200);
     expect(parseCsv(answer.text).slice(1)).toHaveLength(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// [#45725] More records than the first page of an export, over the real read.
+// ---------------------------------------------------------------------------
+describe('[#45725] an export of more than one page — real engine + protocol integration', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  const exportRows = async (route: any, object: string): Promise<string[][]> => {
+    const { res, chunks, getStatus, getJson } = makeRes();
+    await route.handler({ params: { object }, query: { format: 'csv' }, headers: {} } as any, res);
+    expect([getStatus(), getJson()]).toEqual([200, undefined]);
+    return parseCsv(chunks.join('')).slice(1);
+  };
+
+  // The engine answers such a record with `id: null`, never without the key.
+  it.each([
+    ['an external table', { external: { remoteName: 'code' } }, ''],
+    ['a table', {}, ''],
+    ['an external table, on a row budget of 700,', { external: { remoteName: 'code' } }, '700'],
+  ])('%s without an `id` column: all 700 rows', async (_name, extra, budget) => {
+    vi.stubEnv('OS_DATA_QUERY_ROW_BUDGET', budget);
+    const { engine, route } = await boot();
+    const knex = (engine as any).drivers.values().next().value.knex;
+    await knex.schema.createTable('code', (t: any) => { t.string('code'); t.string('name'); });
+    await knex.batchInsert('code', Array.from({ length: 700 }, (_, i) => ({ code: `c${i}`, name: `n${i}` })), 100);
+    engine.registry.registerObject({
+      name: 'code', label: 'Code', systemFields: false, ...extra,
+      fields: { code: { name: 'code', type: 'text', label: 'Code' }, name: { name: 'name', type: 'text', label: 'Name' } },
+    } as any);
+    const rows = await exportRows(route, 'code');
+    expect(new Set(rows.map(String)).size).toBe(700);
+    expect(rows).toHaveLength(700);
+  });
+
+  it.each([
+    [{}],
+    [{ OS_DATA_MAX_PAGE_SIZE: '1000' }],
+    [{ OS_DATA_MAX_PAGE_SIZE: '300' }],
+    [{ OS_DATA_QUERY_ROW_BUDGET: '100000' }],
+    [{ OS_DATA_MAX_PAGE_SIZE: '1000', OS_DATA_QUERY_ROW_BUDGET: '702' }],
+  ])('702 records under the read limits %o: each once', async (env) => {
+    const { engine, route } = await boot();
+    for (let i = 3; i <= 702; i++) await engine.insert('task', { id: String(i), title: `t${i}` });
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const rows = await exportRows(route, 'task');
+    expect(rows).toHaveLength(702);
+    expect(new Set(rows.map((row) => row[0])).size).toBe(702);
   });
 });

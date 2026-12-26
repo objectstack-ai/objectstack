@@ -133,6 +133,15 @@ const CALLERS: Record<string, Classification> = {
     wiring: { file: 'packages/metadata-protocol/src/protocol.ts', call: 'this.servedExpand(' },
     pin: 'packages/metadata-protocol/src/protocol.expand-target-exposure.test.ts',
   },
+  // [#43835] The field names inside an `expand` entry, judged on the related object's declaration.
+  'packages/metadata-protocol/src/protocol-expand-projections.ts': {
+    kind: 'executes',
+    read: "the check of each `expand` entry's `fields`, made on the tree the data door's `servedExpand` returned",
+    decidedIn: 'packages/metadata-protocol/src/protocol-query-validation.ts',
+    also:
+      'reads no record: `referenceTargetOf` names the object an entry points at, whose declared field names the ' +
+      'refusal may suggest; an entry whose target is withheld is no longer in that tree, so it is not judged or named.',
+  },
   // [#29986] The codemod split moved the body of `ObjectQL.expandRelatedRecords` out of engine.ts.
   'packages/objectql/src/engine-summaries-and-expansion.ts': {
     kind: 'executes',
@@ -311,6 +320,15 @@ const CALLERS: Record<string, Classification> = {
       "finds a filter's nested-relation conditions and each one's target; reads no record. Every door that calls it asks " +
       "each target the decision before the engine reads it: the data door's `refuseUnservedRelationTarget`, the MCP " +
       "stdio data bridge's `enforceRelationTargetExposure` and the runtime `callData`'s `refuseUnservedRelationTargets`",
+  },
+  // [#44081] The company of a new record (ADR-0117).
+  'packages/objectql/src/owning-company-stamp.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "names the object a declared source lookup points at, to read one column of the source record, the company it " +
+      'belongs to (`owning_company_id`), and write it on the record being created. It serves no field, no title, no order ' +
+      'and no match of the target. The reference check runs first, so a source the caller cannot read refuses the insert ' +
+      'as one that does not exist, before anything is stored. Pinned by `packages/objectql/src/owning-company-stamp.test.ts`',
   },
   // [#44290] Whether the entries of an `updateEach` may be read together.
   'packages/objectql/src/engine-update-each.ts': {

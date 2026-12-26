@@ -510,6 +510,17 @@ export const TriggerFlowResponseSchema = lazySchema(() => BaseResponseSchema.ext
       + 'an absent member is not proof the failed child dropped nothing. A `map` item whose paused run '
       + 'an operator cancelled answers none either (its slot in `results` holds the cancelled marker).',
     ),
+    // Mirrors `AutomationResult.unusedAnswer`.
+    unusedAnswer: z.object({
+      variables: z.array(z.string()).optional().describe('Names sent as `inputs` that were not used'),
+      output: z.array(z.string()).optional().describe('Names sent under `output` that were not used'),
+      branchLabel: z.string().optional().describe('The branch the resume named, when it was not followed'),
+    }).optional().describe(
+      'What a resume sent and the run did not use, by name and never by value. A run that waits for a '
+      + 'called flow or a batch item that has ended goes on with the result it holds, or without one, '
+      + 'and takes nothing from the resume. Set on a successful resume only, and only when something '
+      + 'was sent',
+    ),
   }),
 }));
 export type TriggerFlowResponse = z.input<typeof TriggerFlowResponseSchema>;

@@ -30,6 +30,7 @@ import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ObjectAccess } from '@objectstack/spec/contracts';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -1990,16 +1991,16 @@ describe('list_metadata_items type object_extension: each row is named by its ta
 
 describe('describe_object_access answers who may do what on one object, as the admitted human', () => {
   const HUMAN = { userId: 'u1', tenantId: 'org_1', systemPermissions: [...ADMIN, 'studio.access'], mayWriteItem: true };
-  const ROWS = {
+  const ROWS: ObjectAccess = {
     object: 'account',
     registered: true,
     organizationId: 'org_1',
     permissionSets: [{
-      permissionSet: 'sales_rep', label: 'Sales rep access', packageId: null, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false,
+      permissionSet: 'sales_rep', label: 'Sales rep access', packageId: null, baseline: null, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowDeleteOwn: true,
       allowExport: false, allowTransfer: false, readScope: 'own', writeScope: 'own', positions: ['sales'], holderCount: 4, directHolderCount: 0,
     }],
     positions: [{
-      position: 'sales', label: 'Sales', holderCount: 4, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false,
+      position: 'sales', label: 'Sales', holderCount: 4, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowDeleteOwn: true,
       allowExport: false, allowTransfer: false, readScope: 'own', writeScope: 'own', grantedBy: ['sales_rep'],
     }],
   };

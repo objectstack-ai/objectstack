@@ -23,6 +23,7 @@ const ko = {
       saved: '저장했습니다. 이제 모두가 {{fields}} 필드를 사용할 수 있습니다.',
       savedOffRecordPage: '저장했습니다. 이제 모두가 {{fields}} 필드를 사용할 수 있습니다. 레코드 페이지는 따로 디자인되어 있으므로 별도로 추가하세요.',
       takenSince: '이제 이 오브젝트에 "{{name}}" 필드가 있습니다. 덮어쓰지 않았습니다.',
+      ownViewGone: '내 보기 "{{view}}"가 더 이상 없어 열을 추가하지 않았습니다.',
       name: '이름',
       description: '설명(선택 사항)',
       descriptionPlaceholder: '이 필드에 입력할 내용',

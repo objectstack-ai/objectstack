@@ -31,7 +31,7 @@ import '@objectstack/lint';
 // of this package's (file, verb) pairs sat in the gate's DEBT ledger until
 // #5619 sank the two predicates into a package both sides already depend on.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
-import { applyConversionsToFlow, type ConversionTodoNotice } from '@objectstack/spec';
+import { applyConversionsToFlow, type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
 import { applyMetaMigrations } from '@objectstack/spec/migrations';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import {
@@ -464,6 +464,22 @@ describe('migrateStoredMetadata — flow rows via the canonicalizeFlow hook (#44
         expect(report.skipped).toBe(1);
         expect(report.rows[0]!.reason).toMatch(/registerFlow/);
         expect(historyRows(tables)).toHaveLength(0);
+    });
+
+    it("writes 'fail' for a stored `strategy: 'continue'`, and names the flow", async () => {
+        const row = { ...flowRow, metadata: { ...flowBody({ objectName: 'lead', filter: { status: 'stale' } }), errorHandling: { strategy: 'continue' } } };
+        const { engine, tables } = makeStubEngine([row]);
+        const byTheChain = (_name: string, body: unknown) => {
+            const notices: ConversionNotice[] = [];
+            return { storable: applyConversionsToFlow(body, { includeRetired: true, onNotice: (n) => { notices.push(n); } }), notices };
+        };
+        // The save door the pass writes through holds the same canonicalizer, as on a host with an engine.
+        const services = new Map([['automation', { canonicalizeStoredFlow: byTheChain }]]);
+        const report = await new ObjectStackProtocolImplementation(engine, () => services).migrateStoredMetadata({ apply: true, canonicalizeFlow: byTheChain });
+
+        expect(report.rewritten).toBe(1);
+        expect(JSON.parse(metaRows(tables)[0]!.metadata).errorHandling.strategy).toBe('fail');
+        expect(report.rows[0]!.notices).toMatchObject([{ conversionId: 'flow-error-strategy-continue-removed', from: `strategy "continue" in flow 'purge_flow'` }]);
     });
 
     it('counts an already-canonical flow as canonical, not as a rewrite', async () => {

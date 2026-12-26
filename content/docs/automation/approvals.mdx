@@ -1842,6 +1842,13 @@ document off a closed `approved`. That is why the platform asks more of an
 approval on such an object, and what this section describes. In an application
 where no object declares `closedStates`, none of it applies and nothing is read.
 
+On the record page, the tag beside the record's name says that the latest
+request was rejected or returned. It goes once the record is closed on another
+value: an invoice that was rejected and then cancelled reads as cancelled, if
+its object declares `cancelled` as a closed state. A record that is closed
+because it was rejected keeps the tag. The Approvals tab lists every request in
+each case.
+
 ### Which approvals are judged, and when
 
 An approval here is one passage of a record through its approval flow, taken

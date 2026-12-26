@@ -192,6 +192,8 @@ const KNOWN_CSS_PROPERTIES = new Set<string>([
   'border', 'borderTop', 'borderRight', 'borderBottom', 'borderLeft', 'borderColor', 'borderWidth', 'borderStyle', 'borderRadius', 'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius', 'outline', 'outlineOffset',
   'boxShadow', 'transform', 'transformOrigin', 'transition', 'transitionProperty', 'transitionDuration', 'transitionTimingFunction', 'transitionDelay', 'animation', 'filter', 'backdropFilter', 'willChange',
   'cursor', 'pointerEvents', 'userSelect', 'objectFit', 'objectPosition', 'content',
+  // Where a printed sheet may end (a page that declares `print`).
+  'breakInside', 'breakBefore', 'breakAfter', 'orphans', 'widows',
 ]);
 
 const VAR_RE = /var\(\s*--([a-zA-Z0-9-]+)\s*[,)]/g;

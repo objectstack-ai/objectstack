@@ -42,6 +42,7 @@ import {
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
+  PageTitleHostContext,
   RecordHeaderBarContext,
   Sheet,
   SheetContent,
@@ -368,8 +369,13 @@ export function useActionModal(dataSource?: any) {
       );
     } else {
       const placement: Placement = d.placement || 'center';
+      // The container that draws `d.title` below says so to the page in it, which
+      // then draws none; with no title the page draws its own, whatever the page
+      // behind was told (objectstack#45856).
       const body = d.content ? (
-        <SchemaRenderer schema={d.content} />
+        <PageTitleHostContext.Provider value={Boolean(d.title)}>
+          <SchemaRenderer schema={d.content} />
+        </PageTitleHostContext.Provider>
       ) : d.description ? (
         <p className="text-sm text-muted-foreground">{d.description}</p>
       ) : null;

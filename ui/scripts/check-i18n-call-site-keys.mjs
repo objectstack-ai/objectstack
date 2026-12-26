@@ -1138,6 +1138,15 @@ export const DYNAMIC_KEY_FAMILIES = [
     vocabulary: { module: 'packages/app-shell/src/context/RecentItemsProvider.tsx', name: 'RecentItemType', kind: 'union' },
   },
   {
+    // objectstack#45521 — the colours of an option, and the types a field is created with on a list.
+    head: 'list.newField.colors.',
+    vocabulary: { module: 'packages/app-shell/src/views/FieldOptionsEditor.tsx', name: 'OPTION_COLORS', kind: 'objectKeys' },
+  },
+  {
+    head: 'list.newField.types.',
+    vocabulary: { module: 'packages/app-shell/src/views/ListNewFieldForm.tsx', name: 'LIST_FIELD_TYPES', kind: 'array' },
+  },
+  {
     head: 'managedByBadge.',
     // The member is `variant.i18nKey`, NOT the `VARIANTS` key — the two agree
     // today and the gate must not assume they will, so the field is read.

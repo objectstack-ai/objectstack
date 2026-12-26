@@ -449,6 +449,9 @@ export type { StoredHookRow } from './hook-stored-row.js';
 // Whether a write runs inside a transaction a write beside it joins, or one it
 // cannot reach: read by the runtime's script-body doors.
 export { openTransactionKind } from './open-transaction.js';
+// An error about a stored write says that it is stored. Called by the runtime's body runner.
+export { sayStoredWrite } from './stored-write-said.js';
+export type { StoredWriteWords } from './stored-write-said.js';
 // The unit of work a write rides, for rows that must commit with it and may be
 // written together just before the commit: read by plugin-audit's writer.
 export { openUnitOfWrite } from './unit-detach.js';

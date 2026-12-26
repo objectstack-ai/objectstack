@@ -1,6 +1,7 @@
 # Plugin Lifecycle
 
-Complete guide for implementing plugin lifecycle phases in ObjectStack.
+`check:skill-examples` skips every block here: it does not resolve
+`@objectstack/core`.
 
 ## Three-Phase Lifecycle
 
@@ -127,11 +128,10 @@ async init(ctx: PluginContext) {
 
 ```typescript
 async start(ctx: PluginContext) {
-  // All services are now available
-  const pool = ctx.getService('db-pool');
+  const pool = ctx.getService<Pool>('db-pool');
   await pool.connect();
 
-  const server = ctx.getService('http-server');
+  const server = ctx.getService<Server>('http-server');
   await server.listen(3000);
 
   ctx.logger.info('Plugin started');
@@ -188,7 +188,7 @@ async init(ctx: PluginContext) {
 }
 
 async start(ctx: PluginContext) {
-  const pool = ctx.getService('db-pool');
+  const pool = ctx.getService<Pool>('db-pool');
   await pool.connect();  // ✅ Connect in start()
 }
 ```

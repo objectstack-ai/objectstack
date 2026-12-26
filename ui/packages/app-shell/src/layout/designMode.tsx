@@ -386,9 +386,11 @@ interface HeldMode {
   readonly results: readonly DesignModeItemResult[] | null;
   /** The Studio list the mode was entered from, kept while it is on. */
   readonly studioReturn: string | null;
+  /** `savedNote`s of what a save that stopped had landed: said once the rest is saved too. */
+  readonly landed: readonly string[];
 }
 
-const OFF: HeldMode = { app: null, changes: NO_CHANGES, opening: null, results: null, studioReturn: null };
+const OFF: HeldMode = { app: null, changes: NO_CHANGES, opening: null, results: null, studioReturn: null, landed: [] };
 
 /**
  * Whether `url` is a page of the app at `appBasePath` (`/apps/SEGMENT`), read
@@ -567,13 +569,16 @@ export function useDesignModeController({
           return { ...prev, changes: next };
         });
       }
+      const landed = [
+        ...start.landed,
+        ...results.flatMap(({ key, outcome }) => (outcome === 'saved' ? changes.get(key)?.savedNote ?? [] : [])),
+      ];
       if (failed !== null || heldKeys.size > 0) {
-        setHeld((prev) => (prev.app === start.app ? { ...prev, results } : prev));
+        setHeld((prev) => (prev.app === start.app ? { ...prev, results, landed } : prev));
         return false;
       }
-      setHeld((prev) => (prev.changes.size === 0 ? OFF : prev));
-      const saved = [...changes.values()].flatMap((change) => (change.savedNote ? [change.savedNote] : []));
-      if (saved.length > 0) toast.success(saved.join(' '));
+      setHeld((prev) => (prev.changes.size === 0 ? OFF : { ...prev, landed: [] }));
+      if (landed.length > 0) toast.success(landed.join(' '));
       return true;
     } finally {
       savingRef.current = false;

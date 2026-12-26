@@ -951,6 +951,13 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     // goes on to show, through the launch's own reader. Not awaited — the
     // label lookup never holds the next screen or the close.
     void announceFlowDroppedFields(json, { t: t as TranslateFn, fieldLabel, dataSource });
+    // The run went on without what was typed here: an operator had restored it,
+    // and it holds the answers it was given before (objectstack#45784).
+    if (json?.data?.unusedAnswer) {
+      toast.info(t('flowRunner.answerNotUsed', {
+        defaultValue: 'The flow went on, but what you entered here was not used.',
+      }));
+    }
     // The run reached an `end` node declaring `outcome: 'refused'` — a
     // successful evaluation that said no (objectstack#14945, ruling of
     // 2026-09-05). Checked BEFORE the terminal-success tail below, which is

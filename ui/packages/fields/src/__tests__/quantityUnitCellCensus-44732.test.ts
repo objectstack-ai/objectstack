@@ -103,6 +103,10 @@ const CALLERS: Record<string, { calls: number; carries: Carries }> = {
     calls: 1,
     carries: noQuantity('people only: the lookup cell'),
   },
+  'packages/fields/src/widgets/grid-field/GridAddressCell.tsx': {
+    calls: 1,
+    carries: noQuantity('addresses only'),
+  },
   'packages/fields/src/widgets/grid-field/GridObjectValue.tsx': {
     calls: 1,
     carries: noQuantity('values stored as an object only (address, location, composite, repeater, json), and files with no cell of their own'),

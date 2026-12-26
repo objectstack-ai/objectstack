@@ -1437,6 +1437,8 @@ const ko = {
     exportColumnsNotServed: "내보낸 파일에 다음 열이 포함되지 않았습니다: {{columns}}. 관련 레코드에 이 정보가 더 이상 없거나, 이 종류의 정보는 내보낼 수 없습니다. 이 열을 숨기거나 제거하면 이 메시지가 더 이상 표시되지 않습니다.",
     exportColumnsNothingToWrite: "다음 열에는 내보낼 수 있는 내용이 없습니다: {{columns}}. 관련 레코드에 이 정보가 더 이상 없거나, 이 종류의 정보는 내보낼 수 없습니다. 이 열을 숨기거나 제거하고 다른 열을 하나 이상 표시한 다음 다시 내보내세요.",
     exportNoFile: "파일을 내보내지 않았습니다. {{reasons}}",
+    exportFewerRecords: "내보낸 파일에는 레코드 {{total}}개 중 {{held}}개만 들어 있습니다. 나머지를 내보내려면 목록을 필터링한 다음 다시 내보내세요.",
+    exportTooLarge: "목록을 필터링하거나 표시하는 열을 줄인 다음 다시 내보내세요. 파일이 너무 커져서 만들지 않았습니다.",
     noObject: "개체가 지정되지 않았습니다. {{property}} 또는 dataSource.object를 설정하세요.",
   },
   designer: {
@@ -6165,6 +6167,7 @@ const ko = {
     waiting: '플로우 「{{flow}}」이(가) 아직 끝나지 않았습니다. 지금 대기 중이며, 대기가 끝나면 계속됩니다.',
     alreadySubmitted: '이전 제출이 완료되었습니다. 플로우가 이 단계로 진행되었습니다.',
     noLongerWaiting: '이 단계는 이미 처리되었을 수 있습니다. 대화 상자를 닫고 레코드를 확인한 후 다시 시도하세요.',
+    answerNotUsed: '플로우는 계속 진행되었지만 여기에 입력한 내용은 사용되지 않았습니다.',
     savedRecordHidden: '레코드가 저장되었지만 볼 수 있는 권한이 없어 플로우를 계속할 수 없습니다. 관리자에게 문의하세요.',
     invalidScreenInput: '이 단계의 일부 값이 허용되지 않았습니다. 확인한 후 다시 시도하세요.',
     fieldNotAccepted: '{{field}}: 이 값은 허용되지 않습니다',

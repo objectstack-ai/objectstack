@@ -104,6 +104,7 @@ wrong — three more responses that looked exactly like successful ones:
 | `?expand=owner_id` | expands the reference |
 | `?expand=no_such_rel` | `400 INVALID_FIELD` — no such field |
 | `?expand=title` | `400 INVALID_FIELD` — real field, but it holds no reference |
+| `expand: {"owner_id": {"object": "sys_user", "fields": ["no_such_field"]}}`, in the body of `POST /data/:object/query` | `400 INVALID_FIELD` naming `expand.owner_id.fields` — unknown or dotted; a field the caller may not read is left out |
 
 Why each one matters, since none of them changes which rows match:
 
@@ -238,6 +239,51 @@ holds more; that read does run first. The same limits apply to
 through. An analytics answer carries no `hasMore`, so one that names no `limit`
 and would answer more rows than the default page runs one row past the default
 and is refused with `MAX_RECORDS_EXCEEDED` rather than cut.
+
+#### How many rows an export holds
+
+`GET /data/:object/export` and `POST /data/:object/export` write every matching
+row into one file, up to 1,000,000. `limit` asks for fewer, and a larger `limit`
+is read as 1,000,000. The `X-Export-Limit` header says which number held. When more
+records match than that, the others are not in the file: ask the list for its `total`
+with the same `filter` and `search`, or export by a filter that matches fewer.
+
+Each record is in the file once, also when others are added while it is written:
+the server lists the ids of the matching records and reads the records by id. One
+that is deleted meanwhile, or no longer matches, is left out. Two kinds of records are
+read page by page instead, so there one can be in the file twice when others are added,
+and missing when others are deleted: records that carry no `id` for the caller, and
+those of an object with an `external` binding, which is a table of an
+[external datasource](/docs/data-modeling/external-datasources), an
+[OData](/docs/data-modeling/odata-datasources) entity set or a
+[virtual object](/docs/data-modeling/virtual-objects).
+
+The answer begins when the file is complete, so a proxy in front of the server has
+to wait that long. A million rows of a few columns took 43 seconds as csv and 45 as
+xlsx on a server with four cores, and five such workbooks at once took almost four
+minutes. A workbook of that size opens in Excel, whose sheets hold 1,048,576 rows,
+but takes long to load and to sort; csv suits another program better.
+
+One file holds at most 150 MB, because it waits in the memory of the server until
+it is complete. A larger one is not made: the answer is `413 PAYLOAD_TOO_LARGE`.
+Ask for fewer rows with `filter` or `limit`, or for fewer columns with `fields`.
+
+An export meets the deployment's
+[read limits](#read-limits-a-deployment-may-set) in the reads it is made of, not as one
+read:
+
+- `OS_DATA_MAX_PAGE_SIZE`: it reads more often. The ids are then listed page by page,
+  so a record can be missing from the file when others are deleted during the listing.
+- `OS_DATA_QUERY_ROW_BUDGET`: an export of more records than the budget is refused with
+  `400 QUERY_ROW_BUDGET_EXCEEDED`, unless its `limit` is within the budget. Export by a
+  filter that matches fewer, or name such a `limit`. A source that gives no count, such
+  as some OData services, is judged by its pages alone: an export of exactly as many
+  records as the budget is refused too, and when the first read already reaches the
+  budget, the file ends there and does not say that others are missing.
+- `OS_DATA_DEFAULT_PAGE_SIZE` does not touch an export.
+
+A read that fails while the file is written answers its error, never a file
+with the rows so far.
 
 #### An export may carry a field of the related record
 
@@ -736,8 +782,8 @@ permission, see [permission sets](/docs/permissions/permission-sets).
 | `search`, `searchFields` | A full-text term, and the comma list of fields it scans |
 | `orderby` | `field:asc,other:desc`, or that sort as JSON |
 | `fields` | A comma list of columns, in order; one may be [a field of the related record](#an-export-may-carry-a-field-of-the-related-record). Default: the visible fields the caller may read |
-| `limit` | The most rows to write. Default 10,000, at most 50,000 |
-| `page` | How many rows the server reads at a time. It never changes the file |
+| `limit` | The most rows to write. Without it, every matching row; at most 1,000,000 |
+| `page` | How many rows the server reads at a time: 500 by default, at most 5,000, and no more than the deployment's read limits allow. Records read by `id` come at most 500 at a time. It does not change the file, except where a source gives no count and one read reaches the [row budget](#how-many-rows-an-export-holds) |
 | `header` | `false` leaves out the header row (`csv` and `xlsx`) |
 | `locale` | The language of the header row and of yes / no values, when the request has no `Accept-Language` header |
 | `template` | `true` answers an `xlsx` import template instead of the data |

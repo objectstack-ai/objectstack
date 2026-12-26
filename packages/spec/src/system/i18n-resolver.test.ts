@@ -3714,13 +3714,14 @@ describe('translateObject localises every platform-injected column', () => {
     return Object.fromEntries(Object.keys(injected).map((name) => [name, fields[name].label]));
   };
 
-  it('starts from all eight injected columns carrying their shipped English defaults', () => {
+  it('starts from all nine injected columns carrying their shipped English defaults', () => {
     expect(Object.keys(injected).sort()).toEqual([
       'created_at',
       'created_by',
       'organization_id',
       'owner_id',
       'owning_business_unit_id',
+      'owning_company_id',
       'queue',
       'updated_at',
       'updated_by',
@@ -3734,6 +3735,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_by: 'Last Modified By',
       owner_id: 'Owner',
       owning_business_unit_id: 'Owning Business Unit',
+      owning_company_id: 'Owning Company',
       queue: 'Queue',
     });
   });
@@ -3747,6 +3749,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_by: '更新人',
       owner_id: '负责人',
       owning_business_unit_id: '所属业务单元',
+      owning_company_id: '归属公司',
       queue: '队列',
     });
   });
@@ -3760,6 +3763,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_by: '更新者',
       owner_id: '所有者',
       owning_business_unit_id: '所属ビジネスユニット',
+      owning_company_id: '所属会社',
       queue: 'キュー',
     });
   });
@@ -3773,6 +3777,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_by: 'Actualizado por',
       owner_id: 'Propietario',
       owning_business_unit_id: 'Unidad de negocio propietaria',
+      owning_company_id: 'Empresa propietaria',
       queue: 'Cola',
     });
   });
