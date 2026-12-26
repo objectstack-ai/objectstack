@@ -943,6 +943,14 @@ export {
 } from './validate-component-types.js';
 export type { ComponentTypeFinding } from './validate-component-types.js';
 
+// #45095: the node keys of a page component nested in another one, which no
+// parse reaches.
+export {
+  validateNestedComponentNodes,
+  COMPONENT_NODE_INVALID,
+} from './validate-nested-component-nodes.js';
+export type { NestedComponentNodeFinding } from './validate-nested-component-nodes.js';
+
 // #22158 — the printable block subset inside a page that declares `print`
 // (ruling B′ on #8346); the subset itself is `@objectstack/spec/ui`'s.
 export {

@@ -116,6 +116,7 @@ import { validateEmptyCombinators } from './validate-empty-combinators.js';
 import { REFERENCE_INTEGRITY_RULES, validateReferenceIntegrity } from './reference-integrity-suite.js';
 import { validateComponentProps } from './validate-component-props.js';
 import { validateComponentTypes } from './validate-component-types.js';
+import { validateNestedComponentNodes } from './validate-nested-component-nodes.js';
 import { validatePrintPageBlocks } from './validate-print-page-blocks.js';
 import { validatePageVariables } from './validate-page-variables.js';
 import { validatePagePredicateBounds } from './validate-page-predicate-bounds.js';
@@ -1745,6 +1746,24 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['page'],
     run: (stack, ctx) => validateComponentTypes(stack, ctx.sduiManifest),
+  },
+  // #45095: the NODE half for a component inside another one. The page parse
+  // refuses a misspelled or retired key on a component directly in a region or
+  // a slot; a nested one stands in a `z.array(z.unknown())` slot that no parse
+  // judges. Advisory: a project's own widget can read a key from its nested
+  // node today, so a refusal would be a narrowing the maintainer decides.
+  // `normalized`, as for its two siblings above.
+  {
+    name: 'validateNestedComponentNodes',
+    tier: 'advisory',
+    input: 'normalized',
+    commands: ALL,
+    source: 'packages/lint/src/validate-nested-component-nodes.ts',
+    // Page-local: it reads the written page and nothing else, so the per-write
+    // `page` snapshot carries its whole input.
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['page'],
+    run: (stack) => validateNestedComponentNodes(stack),
   },
   // #22158, card ① of the ruling of record on #8346 (letter B′): a page that
   // declares `print` is a document, and every block in it must come from the
