@@ -170,7 +170,7 @@ process.env.OS_EAGER_SCHEMAS = '1';
 
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   getMetadataTypeSchema,
   listMetadataTypeSchemaTypes,
@@ -230,32 +230,31 @@ import {
   type Orphan,
 } from './orphans.mts';
 import {
+  CHILDREN_DEFAULT_GUIDANCE,
   STALE_UNDRILLED_GUIDANCE,
   UNDRILLED_GUIDANCE,
   parseUndrilledBaseline,
+  reconcileChildrenDefault,
   reconcileContainerCoverage,
   type ContainerCoverage,
 } from './drill.mts';
 import {
-  LEGACY_STATE_COUNTS_FILE,
   README_ORPHAN_ROW_GUIDANCE,
   README_TABLE_GUIDANCE,
-  STATE_COUNTS_DIR,
-  STATE_COUNTS_GUIDANCE,
-  STATE_COUNTS_PATH,
+  REREAD_NOTE_GUIDANCE,
   STATE_COUNTS_TOTALS_GUIDANCE,
   STATUS_COLUMNS,
+  findHandCounts,
   foldStateCounts,
   formatStateCountsTotal,
   parseStateTable,
   reconcileReadmeTable,
   reconcileStateCountTotals,
-  reconcileStateCounts,
-  renderStateCountShards,
+  skeletonRow,
   sumStateCounts,
   type StateCountsTotal,
 } from './readme-table.mts';
-import { readTextShardDir } from '../lib/sharded-artifacts';
+import { RETIRED_LIVENESS_COUNTS, retiredCountErrors } from '../lib/retired-count-files';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const specRoot = resolve(here, '../..'); // packages/spec
@@ -568,8 +567,7 @@ const EVIDENCE_UNSCANNED_STATUSES = new Set<string>(['dead']);
 // the census and read by nothing, silently, exactly as `planned`'s was. So the
 // partition is held to the published vocabulary rather than to a reader's
 // memory — a fifth status forces the decision instead of defaulting it to
-// unread. (`STATUS_COLUMNS` is that vocabulary: the columns the generated count
-// artifact publishes.)
+// unread. (`STATUS_COLUMNS` is that vocabulary: the columns the gate prints.)
 for (const s of STATUS_COLUMNS) {
   const scanned = EVIDENCE_SCANNED_STATUSES.has(s);
   const unscanned = EVIDENCE_UNSCANNED_STATUSES.has(s);
@@ -589,9 +587,8 @@ for (const s of STATUS_COLUMNS) {
 // written `"status": "planed"` is classified (the forward pass is satisfied, no
 // UNCLASSIFIED finding), counted into a `byStatus` bucket named after the typo,
 // and then dropped by `foldStateCounts` — which reads four names and nothing
-// else. The artifact publishes a `classified` total short by exactly the typo'd
-// population, and every reconciliation in this gate compares that number against
-// itself, so it stays green.
+// else. The printed `classified` total is short by exactly the typo'd population,
+// and nothing that reads the fold can tell.
 //
 // After #13041 the same unvalidated string carries a second consequence: a
 // status in neither evidence-scan set has its `evidence` pointer counted by the
@@ -737,6 +734,7 @@ const report: any = {
   undrilledNew: [] as string[], // a container riding on inheritance that the baseline does not record (see drill.mts)
   undrilledStale: [] as string[], // a baseline row whose container now drills / is no longer a container
   undrilled: [] as Array<{ key: string; childKeys: string[] }>, // the recorded inheritance population — a worklist, not a failure
+  childrenDefaultDrift: [] as string[], // a child took its container's `childrenDefault`, and CHILDREN_DEFAULT_KEYS does not name it (or names one that no longer does)
   undrilledChildKeys: 0, // how many child keys ride on those blanket verdicts
   brokenDeferrals: [] as string[], // a declared deferral whose target is missing, drifted, or double-declared
   deferredContainers: [] as string[], // containers whose subtree IS classified elsewhere — resolved, not believed
@@ -746,9 +744,8 @@ const report: any = {
   readmeHeadingErrors: [] as string[], // "N governed types" disagrees with the rows / with GOVERNED
   readmeMalformedRows: [] as string[], // a table line the row parser could not read — never silently skipped
   readmeRowCount: 0, // rows the parser found, printed every run so the number is visible rather than believed
-  countsArtifactErrors: [] as string[], // a state-counts/ shard is missing, stale or stray, or the retired single file is back (#7377, #20361)
-  countsRowSetErrors: [] as string[], // the README's row set and the shards' disagree
-  countsTotal: null as StateCountsTotal | null, // the table's total, summed at read time — no file commits it (#20361)
+  countsRetired: [] as string[], // a committed count file is back: no count is committed any more
+  countsTotal: null as StateCountsTotal | null, // the total over every governed type, computed here and committed nowhere
   countsHandEdited: [] as string[], // a count column is back in the README — a hand-maintained number in the merge path
   countsTotalErrors: [] as string[], // the four columns and the walk's own `classified` disagree — the fold dropped a status (#13083)
   unknownStatus: [] as string[], // a ledger `status` outside STATUS_COLUMNS — counted by the walk, dropped by the fold (#13083)
@@ -1073,6 +1070,9 @@ function recordContainerCoverage(type: string, propPath: string, node: any): voi
   if (childKeys.length > 0) observedContainers.push({ key: `${type}/${propPath}`, childKeys });
 }
 
+/** Child keys whose only verdict is their container's `childrenDefault`, reconciled after the walk. */
+const inheritedChildren: string[] = [];
+
 /**
  * Classify one drilled container's children, recursing wherever the ledger
  * declares a nested `children` map.
@@ -1115,7 +1115,9 @@ function drillChildren(
       continue;
     }
     const childDescription = descOf(cs[ck]);
-    const status = cled?.status || markerStatus(childDescription) || led.childrenDefault;
+    const own = cled?.status || markerStatus(childDescription);
+    const status = own || led.childrenDefault;
+    if (status && !own) inheritedChildren.push(`${type}/${childPath}`);
     if (!status) { cat.unclassified++; report.unclassified.push(`${type}/${childPath}`); continue; }
     gradedProps.push({ key: `${type}/${childPath}`, description: childDescription, status });
     // A drilled child that is ITSELF a container carries a blanket verdict over
@@ -1313,6 +1315,7 @@ const coverage = reconcileContainerCoverage({
 report.undrilledNew = coverage.undeclared.map(
   (c) => `${c.key} — one verdict covers ${c.childKeys.length} unclassified child key(s): ${c.childKeys.join(', ')}`,
 );
+report.childrenDefaultDrift = reconcileChildrenDefault(inheritedChildren);
 report.undrilledStale = coverage.stale;
 report.brokenDeferrals = coverage.brokenDeferrals;
 const deferredKeys = new Set(undrilledBaseline.deferred.map((d) => d.container));
@@ -1331,9 +1334,7 @@ report.deferredChildKeys = coverage.deferredChildKeys;
 // reason: a gate that fails is worth exactly as much as the proof that it fails,
 // and this table is complete on a green tree.
 const readmeFile = join(ledgerRoot, 'README.md');
-// The rows every shard is rendered from, and the table's total, which is summed
-// HERE — at read time — because no file commits it any more (#20361): a
-// committed total was the one line every liveness PR rewrote.
+// The counts, one row per governed type. Printed below and committed nowhere.
 const countRows = foldStateCounts(
   GOVERNED,
   Object.fromEntries(Object.entries<any>(report.types).map(([t, v]) => [t, v.byStatus])),
@@ -1352,29 +1353,18 @@ if (!existsSync(readmeFile)) {
   report.readmeMalformedRows = readme.malformed;
   report.readmeRowCount = stateTable.rows.length;
 
-  // ── the count columns, now a generated artifact (#7377), one shard per type (#20361) ──
-  // Read from `ledgerRoot` for the same reason the table above is: it is what
-  // lets the self-test point the REAL gate at a copy with one number skewed and
-  // read the exit code. An artifact the gate could only ever find in its own
-  // green state is an artifact whose check is unproven.
-  const counts = reconcileStateCounts({
-    table: stateTable,
-    rendered: renderStateCountShards(countRows),
-    onDisk: readTextShardDir(join(ledgerRoot, STATE_COUNTS_DIR)),
-    legacyOnDisk: existsSync(join(ledgerRoot, LEGACY_STATE_COUNTS_FILE)),
-  });
-  report.countsArtifactErrors = counts.artifactErrors;
-  report.countsRowSetErrors = counts.rowSetErrors;
-  report.countsHandEdited = counts.handCountErrors;
+  report.countsHandEdited = findHandCounts(stateTable);
 }
+// Asked of `ledgerRoot`, so the self-test can plant one in a copy.
+report.countsRetired = retiredCountErrors(RETIRED_LIVENESS_COUNTS, (p) => existsSync(join(ledgerRoot, basename(p))));
 
 // ── the fold's arithmetic (#13083) ──
-// Outside the README block above on purpose: the three legs there all read the
-// README or the artifact, and every one of them is satisfied by a fold that
-// silently dropped a status. This one reads the WALK — `types.<type>.classified`,
-// counted by its own `++` and never through `byStatus` — so it is the only
-// comparison here whose two sides are not the same measurement twice. It must
-// therefore run even when the README is gone, which is why it is not nested.
+// Outside the README block above on purpose: everything there reads the README, and
+// is satisfied by a fold that silently dropped a status. This one reads the WALK —
+// `types.<type>.classified`, counted by its own `++` and never through `byStatus` —
+// so it is the only comparison here whose two sides are not the same measurement
+// twice. It must therefore run even when the README is gone, which is why it is
+// not nested.
 report.countsTotalErrors = reconcileStateCountTotals({
   governed: GOVERNED,
   byStatus: Object.fromEntries(Object.entries<any>(report.types).map(([t, v]) => [t, v.byStatus])),
@@ -1550,11 +1540,11 @@ const failed =
   report.readmeOrphanRows.length > 0 ||
   report.readmeHeadingErrors.length > 0 ||
   report.readmeMalformedRows.length > 0 ||
-  report.countsArtifactErrors.length > 0 ||
-  report.countsRowSetErrors.length > 0 ||
+  report.countsRetired.length > 0 ||
+  report.childrenDefaultDrift.length > 0 ||
   report.countsHandEdited.length > 0 ||
   // A ledger `status` outside the published vocabulary, and the arithmetic that
-  // proves the artifact under-counted because of it (#13083). Red rather than ⚠
+  // proves the fold under-counted because of it (#13083). Red rather than ⚠
   // on the zero-census argument stated at KNOWN_STATUSES: measured across all 31
   // ledgers on the commit that switched this on, every value was one of the
   // four, so the gate starts green and only a NEW typo can red it.
@@ -1766,6 +1756,7 @@ if (asJson) {
   if (totalUnclassified) {
     console.log(`\n✗ ${totalUnclassified} UNCLASSIFIED — classify in packages/spec/liveness/<type>.json:`);
     report.unclassified.forEach((s: string) => console.log(`    ${s}`));
+    console.log(`   ${REREAD_NOTE_GUIDANCE}`);
   }
   if (report.unknownStatus.length) {
     console.log(
@@ -1776,8 +1767,8 @@ if (asJson) {
     console.log(
       '\n   This is the shape UNCLASSIFIED above cannot catch, and it is worse than\n' +
       '   UNCLASSIFIED because it looks DONE: the row has a verdict, the forward pass is\n' +
-      `   satisfied, the walk counts it — and then ${STATE_COUNTS_DIR}/ drops it, because\n` +
-      `   the fold reads ${STATUS_COLUMNS.join(' / ')} and nothing else. The published\n` +
+      `   satisfied, the walk counts it — and then the printed counts drop it, because\n` +
+      `   the fold reads ${STATUS_COLUMNS.join(' / ')} and nothing else. The printed\n` +
       '   total comes out short by exactly these rows, and every other check in this gate\n' +
       '   compares that total against itself and agrees (#13083).\n\n' +
       '   Since #13041 the same value costs a second check: the evidence scan reads a\n' +
@@ -1786,9 +1777,8 @@ if (asJson) {
       '   in neither set by construction.\n\n' +
       '   Fix the VALUE in packages/spec/liveness/<type>.json — it is almost always a\n' +
       "   misspelling of the verdict the author meant. ⛔ Never widen STATUS_COLUMNS to\n" +
-      '   accept it: that vocabulary is what the generated artifact publishes as columns,\n' +
-      '   and a new name there changes the artifact (see the totals failure below). A\n' +
-      '   DELIBERATE vocabulary change is a different act with its own checklist —\n' +
+      '   accept it: a new name there needs a column of its own (see the totals failure\n' +
+      '   below). A DELIBERATE vocabulary change is a different act with its own checklist —\n' +
       "   `live-elsewhere` (#13483) is the precedent: the column sites, both evidence-scan\n" +
       '   sets, and the criteria the new verdict must carry, all moved together.',
     );
@@ -1824,6 +1814,7 @@ if (asJson) {
     report.orphanEntries.forEach((s: string) => console.log(`    ${s}`));
     console.log('');
     ORPHAN_GUIDANCE.forEach((line) => console.log(line ? `   ${line}` : ''));
+    console.log(`   ${REREAD_NOTE_GUIDANCE}`);
   }
   if (report.tombstonedLive.length) {
     console.log(
@@ -1840,6 +1831,13 @@ if (asJson) {
     report.authorWarnOnLive.forEach((s: string) => console.log(`    ${s}`));
     console.log('');
     AUTHOR_WARN_ON_LIVE_GUIDANCE.forEach((line) => console.log(line ? `   ${line}` : ''));
+  }
+  if (report.childrenDefaultDrift.length) {
+    console.log(`\n✗ ${report.childrenDefaultDrift.length} key(s) where \`childrenDefault\` and its recorded keys disagree:`);
+    report.childrenDefaultDrift.forEach((s: string) => console.log(`    ${s}`));
+    console.log('');
+    CHILDREN_DEFAULT_GUIDANCE.forEach((line) => console.log(line ? `   ${line}` : ''));
+    console.log(`   ${REREAD_NOTE_GUIDANCE}`);
   }
   if (report.undrilledNew.length) {
     console.log(`\n✗ ${report.undrilledNew.length} UNDECLARED container inheritance — a blanket verdict covers keys nothing classified:`);
@@ -1870,6 +1868,8 @@ if (asJson) {
       '"Current state" table — the index fell behind its own registry:',
     );
     report.readmeMissingRows.forEach((t: string) => console.log(`    ${t}`));
+    console.log('\n   Paste into the table:\n');
+    report.readmeMissingRows.forEach((t: string) => console.log(`${skeletonRow(t)}`));
     console.log('');
     README_TABLE_GUIDANCE.forEach((line) => console.log(line ? `   ${line}` : ''));
   }
@@ -1897,42 +1897,27 @@ if (asJson) {
     );
     report.readmeMalformedRows.forEach((s: string) => console.log(`    ${s}`));
   }
-  if (report.countsArtifactErrors.length) {
-    console.log(`\n✗ the generated count artifact is not current:`);
-    report.countsArtifactErrors.forEach((s: string) => console.log(`    ${s}`));
-    console.log('');
-    STATE_COUNTS_GUIDANCE.forEach((line) => console.log(line ? `   ${line}` : ''));
-  }
-  if (report.countsRowSetErrors.length) {
-    console.log(
-      `\n✗ ${report.countsRowSetErrors.length} row(s) where README.md and ${STATE_COUNTS_DIR}/ disagree:`,
-    );
-    report.countsRowSetErrors.forEach((s: string) => console.log(`    ${s}`));
-    console.log(
-      '\n   The prose and the numbers are two halves of one table (#7377). A type with\n' +
-      '   counts and no Note publishes a measurement nobody explained; a Note with no\n' +
-      '   counts publishes an explanation of nothing. Both halves, or neither.',
-    );
+  if (report.countsRetired.length) {
+    console.log(`\n✗ ${report.countsRetired.length} committed count file(s):`);
+    report.countsRetired.forEach((line: string) => console.log(`    ${line}`));
   }
   if (report.countsHandEdited.length) {
     console.log(
       `\n✗ ${report.countsHandEdited.length} README state-table row(s) carrying a COUNT COLUMN — ` +
-      'the numbers are generated:',
+      'the gate computes the numbers:',
     );
     report.countsHandEdited.forEach((s: string) => console.log(`    ${s}`));
     console.log(
-      `\n   The count columns moved to ${STATE_COUNTS_PATH} at #7377, on #5107's\n` +
-      '   precedent: a hand-maintained number is a number in the merge path, and these\n' +
-      '   merge clean and WRONG — two PRs each move a different row by their own correct\n' +
-      '   delta, the rows do not overlap, and git composes a table nobody wrote. A column\n' +
-      '   re-added here would be invisible to the freshness check above, so the table\n' +
-      '   would publish two sets of numbers with only one of them enforced. Delete the\n' +
-      '   cell; the Notes prose is what this table is for.',
+      '\n   This gate computes the counts and prints them. A number written into the table is\n' +
+      '   a number in the merge path, and these merge clean and WRONG: two PRs each move a\n' +
+      '   different row by their own correct delta, the rows do not overlap, and git\n' +
+      '   composes a table nobody wrote. Delete the cell; the Notes prose is what this\n' +
+      '   table is for.',
     );
   }
   if (report.countsTotalErrors.length) {
     console.log(
-      `\n✗ ${report.countsTotalErrors.length} governed type(s) where the ${STATE_COUNTS_DIR}/ shard's columns ` +
+      `\n✗ ${report.countsTotalErrors.length} governed type(s) where the status columns ` +
       "do not add up to the walk's own count:",
     );
     report.countsTotalErrors.forEach((s: string) => console.log(`    ${s}`));
@@ -2108,11 +2093,7 @@ if (asJson) {
       `for each of the ${report.readmeRowCount} governed type(s) it claims to index.`,
     );
     console.log(
-      `✓ ${STATE_COUNTS_PATH} is current — one shard per governed type, the same ` +
-      `${report.readmeRowCount} row(s) as the README, no count column left in the README.`,
-    );
-    console.log(
-      `  total across the shards, summed at read time and committed nowhere: ${formatStateCountsTotal(report.countsTotal)}.`,
+      `✓ the counts, computed here and committed nowhere: ${formatStateCountsTotal(report.countsTotal)}.`,
     );
     if (report.undrilledChildKeys) {
       console.log(

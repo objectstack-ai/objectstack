@@ -4,49 +4,50 @@
  * Regression cover for the ledger's numbers/prose split (#5107).
  *
  * The split exists because the ledger's NUMBERS merged clean and wrong seven
- * times in one day while its PROSE merged fine. Moving the numbers into a
- * generated artifact fixes that — and introduces exactly one new way to be
- * quietly wrong: the per-class subtotals are arithmetic over a hand-written
- * `Class` cell, so a tolerant parser would put the campaign's numbers straight
- * back where they were, in a green file.
+ * times in one day while its PROSE merged fine. The gate computes the numbers now,
+ * and no file commits one. That leaves one way to be quietly wrong: the per-class
+ * subtotals are arithmetic over a hand-written `Class` cell, so a tolerant parser
+ * would print a wrong number and stay green.
  *
  * So the parser's REFUSALS are the load-bearing cases here, not its acceptances.
  * Each one is a shape that would otherwise be published as a confident subtotal.
+ *
+ * One case runs the gate itself on the tree, so its row rules hold here too.
  */
 
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import url from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { readTextShardDir } from './lib/sharded-artifacts';
+import { RETIRED_STRICTNESS_COUNTS } from './lib/retired-count-files';
 import { analyzeTree } from './lib/strictness-ledger';
 import {
   BUCKETS,
-  COUNTS_DIR,
   LEDGER_PATH,
-  LEGACY_COUNTS_PATH,
   VERDICTS,
   bucketize,
-  countsShardName,
   formatGlobalCounts,
   loadLedger,
   parseClassCell,
-  renderCountShards,
 } from './lib/strictness-ledger-doc';
 
 const HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const SPEC = path.resolve(HERE, '..');
 const REPO = path.resolve(SPEC, '../..');
 const SRC = path.join(SPEC, 'src');
+const TSX = createRequire(import.meta.url).resolve('tsx/cli');
 
 /**
  * The tree's ledger, loaded ONCE for the file. `loadLedger` parses every
- * `*.zod.ts` under `src/` into an AST, which is the whole cost of this file,
+ * `*.zod.ts` under `src/` into an AST, which is most of the cost of this file,
  * and it is a pure read: the same checkout yields the same `LoadedLedger`, and
  * no case below writes to the one it is handed. So the eleven cases that read
  * it share one load instead of re-parsing the tree each time. The independent
- * AST walk in "measures the same tree the AST counter does" stays its own walk.
+ * AST walk in "measures the same tree the AST counter does" stays its own walk,
+ * and the case that runs the gate reads the tree in a child process.
  */
 let ledgerOnce: ReturnType<typeof loadLedger> | undefined;
 const treeLedger = (): ReturnType<typeof loadLedger> => (ledgerOnce ??= loadLedger(REPO, SRC));
@@ -112,14 +113,6 @@ describe('`covered` — the ninth verdict (#5249)', () => {
     expect(bucketize(parsed, 3)).toEqual({ buckets: { ...zero(), covered: 2, authorable: 1 } });
   });
 
-  it('is reported under a label that names the measurement, not just the word', () => {
-    // The counts artifact is read by people who never open this file, so the
-    // bucket label has to carry the three-part test (`no carrier, no parse,
-    // guarded at every consumer`) rather than a bare `covered`.
-    const { shards } = treeLedger();
-    expect(shards.get('ui.md')).toContain('covered — no carrier, no parse, guarded at every consumer');
-  });
-
   it('has exactly one instance in the tree, and it is `ui/app.zod.ts`', () => {
     // The re-review #5249's ruling required, pinned rather than narrated: the
     // verdict was created for one measured site, and a second row appearing
@@ -165,8 +158,20 @@ describe('bucketize refuses to guess', () => {
   });
 });
 
-describe('the ledger and the generated counts agree', () => {
+describe('the ledger and the counted tree agree', () => {
   const loaded = treeLedger;
+
+  // Here because a merge waits for this suite, and not for the job that runs the gate:
+  // a schema file with no row, or a row whose file is gone, must not land.
+  it('the gate passes on the tree', { timeout: 300_000 }, () => {
+    const r = spawnSync(process.execPath, [TSX, 'scripts/check-strictness-ledger.mts'], {
+      cwd: SPEC,
+      encoding: 'utf8',
+      timeout: 240_000,
+    });
+    if (r.error) throw r.error;
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+  });
 
   it('has no unresolved Class cells — every row buckets', () => {
     const { problems, model } = loaded();
@@ -197,82 +202,20 @@ describe('the ledger and the generated counts agree', () => {
     }
   });
 
-  it('is checked in current — every shard on disk equals a fresh render, and nothing else is there', () => {
-    // The same comparison `check:strictness-ledger` makes. Duplicated here on
-    // purpose: a stale artifact should be visible from `pnpm test` too, because
-    // the failure it stands for ("a schema moved under a verdict nobody
-    // re-examined") is a code change, and code changes run the suite.
-    const { shards } = loaded();
-    expect(readTextShardDir(path.join(REPO, COUNTS_DIR))).toEqual(shards);
+  // A branch cut before the counts were deleted meets the deletion as a
+  // modify/delete, and keeping a file would publish numbers nothing computes.
+  it('the retired count files are gone', () => {
+    for (const p of RETIRED_STRICTNESS_COUNTS) expect(fs.existsSync(path.join(REPO, p)), p).toBe(false);
   });
 
-  // The transition hazard (#20361): a branch cut before the split meets the
-  // single file's deletion as a modify/delete, and keeping it would publish
-  // stale totals beside the shards.
-  it('the retired single-file artifact is gone', () => {
-    expect(fs.existsSync(path.join(REPO, LEGACY_COUNTS_PATH))).toBe(false);
-  });
-
-  it('renders deterministically', () => {
+  it('the printed totals are the sums of the per-directory counts', () => {
     const { model } = loaded();
-    expect(renderCountShards(model)).toEqual(renderCountShards(model));
-  });
-
-  it('shards every triaged and every untriaged directory with sites, one file each', () => {
-    const { model, shards } = loaded();
-    expect([...shards.keys()].sort()).toEqual(
-      [...model.triaged.map((t) => t.dir), ...model.other.map((o) => o.dir)].map(countsShardName).sort(),
-    );
-    expect(() => countsShardName('../x')).toThrow(/not a plain directory name/);
-  });
-
-  // THE LOCALITY CLAIM (#20361), asserted on the bytes. A shard that named a
-  // sibling directory or carried a cross-directory total would carry a line two
-  // PRs touching different directories both rewrite — the exact conflict the
-  // split removes. So every backticked `dir/` a shard names is its own.
-  it('each shard names only its own directory — no sibling, no cross-directory total', () => {
-    const { shards } = loaded();
-    for (const [name, text] of shards) {
-      const own = `${name.slice(0, -'.md'.length)}/`;
-      const named = new Set([...text.matchAll(/`([a-z][a-z0-9-]*\/)`/g)].map((m) => m[1]));
-      expect([...named], name).toEqual([own]);
-    }
-  });
-
-  // PARITY, the pin the split owes: the totals the single file COMMITTED are now
-  // summed at read time, and they must be the sums of what the shards on disk
-  // actually say — read back here row by row, not a second copy of the model's
-  // arithmetic. `formatGlobalCounts` is what gen: and check: print.
-  it('the read-time totals equal the sums of the shards\' own rows', () => {
-    const { model } = loaded();
-    const onDisk = readTextShardDir(path.join(REPO, COUNTS_DIR))!;
-    const posture = [0, 0, 0, 0, 0];
-    let untriaged = 0;
-    for (const text of onDisk.values()) {
-      const row = text.split('\n').find((l) => /^\| `[a-z][a-z0-9-]*\/` \| \d+ \| \d+ \| \d+ \| \d+ \| \d+ \|$/.test(l));
-      if (row) {
-        row.split('|').slice(2, -1).forEach((c, i) => (posture[i] += Number(c.trim())));
-        continue;
-      }
-      const site = text.split('\n').find((l) => /^\| `[a-z][a-z0-9-]*\/` \| \d+ \|$/.test(l));
-      expect(site, 'every shard carries a posture row or a site-total row').toBeDefined();
-      untriaged += Number(site!.split('|')[2].trim());
-    }
     const g = model.global;
-    expect(posture).toEqual([g.sites, g.posture.strict, g.posture.passthrough, g.posture.catchall, g.posture.strip]);
+    const strict = model.triaged.reduce((a, t) => a + t.posture.strict, 0);
+    const untriaged = model.other.reduce((a, o) => a + o.sites, 0);
     const [first, , third] = formatGlobalCounts(model);
-    expect(first).toContain(`${g.sites} object site(s): strict ${posture[1]} · passthrough ${posture[2]}`);
+    expect(first).toContain(`${g.sites} object site(s): strict ${strict} ·`);
     expect(third).toBe(`untriaged: ${untriaged} object site(s) across ${model.other.length} director(ies)`);
-  });
-
-  it('writes headers that carry no numbers, so links into it cannot rot', () => {
-    // The ledger links into these files by anchor. Number-bearing headings
-    // (`### \`ui/\` — 76 strip of 198`) change their anchor on every batch, i.e.
-    // exactly when someone follows the link.
-    const { shards } = loaded();
-    const headings = [...shards.values()].flatMap((t) => t.split('\n').filter((l) => /^#{1,3} /.test(l)));
-    expect(headings.length).toBeGreaterThan(shards.size);
-    for (const h of headings) expect(h, `${h} must not carry a count`).not.toMatch(/\d/);
   });
 });
 
@@ -292,10 +235,10 @@ describe('the ledger documents the grammar the parser enforces', () => {
     expect([...documented].sort()).toEqual([...VERDICTS].sort());
   });
 
-  it('tells the reader the artifact is generated and how to regenerate it', () => {
+  it('tells the reader which command prints the counts, and links to no deleted file', () => {
     const md = fs.readFileSync(path.join(REPO, LEDGER_PATH), 'utf-8');
-    expect(md).toContain('gen:strictness-ledger');
-    expect(md).toContain(path.basename(COUNTS_DIR));
+    expect(md).toContain('check:strictness-ledger --list');
+    for (const p of RETIRED_STRICTNESS_COUNTS) expect(md.includes(path.basename(p)), `links into the deleted ${p}`).toBe(false);
   });
 });
 
