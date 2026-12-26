@@ -2,6 +2,7 @@
 
 **Status**: Accepted
   · **Amended** (2026-10-14, [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D3/D13): `sys_position_permission_set`, which D1 and the non-goals leave undated, and the `sys_position` row L2 adds `delegatable` to, are retired by #15204 stage 8 (`66949b7729`, 2026-10-13); a position's sets and its `delegatable` flag are its metadata-registry definition. D1's dated assignment rows stand.
+  · **Amended** (2026-12-24, [#44458](https://github.com/objectstack-ai/objectstack/pull/44458), adopted by the merge of this note): D2's "no background job is required for correctness" holds for what a request resolves. The records a sharing rule gave through a dated assignment follow the date in a background pass. See the note under D2.
 - **Date:** 2026-07-09 (proposed) · 2026-07-10 (accepted)
 - **Deciders:** jack@objectstack.ai
 - **Relates to:** ADR-0090 (Permission Model v2 — named follow-up #1), ADR-0057 (assignment tables), ADR-0049 (no unenforced security properties), ADR-0016 (open-core boundary)
@@ -102,6 +103,30 @@ lands enterprise-side (D7). Clock source is the database `now()` per query;
 sub-minute skew is acceptable for this class. The explain engine reports an
 expired-but-present row as a dedicated contributor state ("held until
 2026-08-01 — expired"), so "why did access disappear" is self-answering.
+
+> **Note (2026-12-24, PR [#44458](https://github.com/objectstack-ai/objectstack/pull/44458)) — a sharing
+> rule's stored grants follow a passed date in a background pass.** This section decides what a request
+> resolves: positions, directly assigned permission sets and delegated scopes end at the instant, with no job.
+> That stands. A sharing rule's grants are not resolved per request. They are stored per person
+> (`sys_record_share`), and when a date passes nothing is written that would move them.
+>
+> - **What follows later.** For a rule that names a position, a business unit, or a queue holding one, a period
+>   that ends or begins reaches those grants when the pass over passed dates runs: every five minutes on the
+>   `job` service, and once after each start. The period is `valid_from` / `valid_until` on a position
+>   assignment and `effective_from` / `effective_to` on a business unit membership. So a person whose temporary
+>   position ended keeps the records such a rule shared with the position for up to about five
+>   minutes more, where the `job` service runs.
+> - **When a run is missed or fails.** The next run takes the same dates again, so the access follows then. A
+>   scheduled run that did not finish, or left people behind, is stored in the job's run history as `degraded` (PR [#44664](https://github.com/objectstack-ai/objectstack/pull/44664)).
+> - **A write does not wait for the pass.** Ending an assignment or a membership early, moving its end into the
+>   past or deleting the row withdraws the grants before the write returns.
+> - **Without the job service** the pass runs after each start only, and the log says so at the start.
+>
+> The sentence "no background job is required for correctness", and the same claim in the TL;DR, are read with
+> this exception. The sharing bullet above stands for what it names: `expandPositionUsers` leaves out an expired
+> holder whenever a rule is evaluated. Enforced by
+> `packages/plugins/plugin-sharing/src/passed-date-recompute.ts#PassedDateRecompute`; pinned in
+> `passed-date-recompute.test.ts`.
 
 ### D3 — Delegation of duty (职务代理)
 
