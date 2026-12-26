@@ -16,6 +16,7 @@ import {
   drainScheduledFires,
   openScheduledFire,
   skippedTickMessage,
+  type RunHoldAnswer,
   type ScheduledFire,
 } from './scheduled-fire.js';
 
@@ -321,35 +322,75 @@ export class CronJobAdapter implements IJobService {
 
   /** The leader-elected half of {@link CronJobAdapter.runScheduled}. */
   private async runElected(name: string, record: CronJobRecord): Promise<void> {
+    const lease = await this.takeLease(name);
+    // Another node is the leader for this fire, or no node can prove it is.
+    if (typeof lease === 'string') return;
+    try {
+      await this.execute(record, 'schedule');
+    } finally {
+      await lease.release();
+    }
+  }
+
+  /**
+   * Keep `name` to one run that is not a timer's (#45722): the latch and the
+   * lease a scheduled fire takes, held until `release()`. `running` when a fire
+   * or another hold has the job, here or on another node; `unavailable` when
+   * the lock store does not answer. `destroy()` waits for a hold as it waits
+   * for a fire.
+   */
+  async holdRun(name: string): Promise<RunHoldAnswer> {
+    if (this.scheduledInFlight.has(name)) return 'running';
+    const { fire, finish } = openScheduledFire(true);
+    this.scheduledInFlight.set(name, fire);
+    const free = (): void => {
+      if (this.scheduledInFlight.get(name) === fire) this.scheduledInFlight.delete(name);
+      finish();
+    };
+    const lease = await this.takeLease(name);
+    if (typeof lease === 'string') {
+      free();
+      return lease;
+    }
+    return { release: () => lease.release().finally(free) };
+  }
+
+  /**
+   * The cluster lease on `job:<name>`, renewed until it is released. With no
+   * cluster there is nobody to exclude, so it is granted.
+   *
+   * The timers fire `runScheduled` as `void`, so a rejection here is an
+   * unhandled one, and an unhandled rejection ends the process: before this
+   * guard, a remote lock store going away crashed every replica at its next
+   * tick. An unreachable lock is not "another node is the leader" either — it
+   * is no answer at all — so the fire is skipped (no node can prove it alone
+   * runs it) and the next tick asks again.
+   */
+  private async takeLease(name: string): Promise<RunHoldAnswer> {
     const lock = this.cluster?.lock;
-    if (!lock) { await this.execute(record, 'schedule'); return; }
-    // The timers above fire this as `void this.runScheduled(...)`, so a
-    // rejection here is an unhandled one, and an unhandled rejection ends the
-    // process: before this guard, a remote lock store going away crashed every
-    // replica at its next tick. An unreachable lock is not "another node is the
-    // leader" either — it is no answer at all — so the fire is skipped (no
-    // node can prove it alone runs it) and the next tick asks again.
-    let handle: { release(): Promise<void> } | null;
+    if (!lock) return { release: async () => {} };
+    let handle: SchedulerLockHandle | null;
     try {
       handle = await lock.acquire(`job:${name}`, { ttlMs: this.leaseMs, waitMs: 0 });
     } catch (err) {
       this.reportLockFailure(name, 'acquire', err);
-      return;
+      return 'unavailable';
     }
     this.reportLockAnswered();
-    if (!handle) return; // another node is the leader for this fire
-    const stopHeartbeat = this.keepLeaseAlive(name, handle);
-    try {
-      await this.execute(record, 'schedule');
-    } finally {
-      stopHeartbeat();
-      try {
-        await handle.release();
-      } catch (err) {
-        // The lease still expires on its TTL; the fire itself ran.
-        this.reportLockFailure(name, 'release', err);
-      }
-    }
+    if (!handle) return 'running';
+    const held = handle;
+    const stopHeartbeat = this.keepLeaseAlive(name, held);
+    return {
+      release: async () => {
+        stopHeartbeat();
+        try {
+          await held.release();
+        } catch (err) {
+          // The lease still expires on its TTL; the run itself is over.
+          this.reportLockFailure(name, 'release', err);
+        }
+      },
+    };
   }
 
   /**

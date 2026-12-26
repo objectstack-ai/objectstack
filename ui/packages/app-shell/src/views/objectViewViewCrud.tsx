@@ -32,7 +32,7 @@ import { saveSharedView, type SharedViewSource } from './sharedViewInPlaceEdit.j
 import { designModeChangedElsewhere } from '../layout/designMode.js';
 import { draftBarPackageOf } from '../preview/DraftPreviewBar.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
-import { buildAddViewSpec, buildViewTabs, setDefaultViewPatches, buildViewConfigSaveBody } from './objectViewTabs.js';
+import { ALL_RECORDS_VIEW_ID, buildAddViewSpec, buildViewTabs, setDefaultViewPatches, buildViewConfigSaveBody } from './objectViewTabs.js';
 import { dispatchViewPatches } from './objectViewOptions.js';
 import type { ConsoleObjectViewProps } from './ObjectView.js';
 import type { InPlaceViewRequest } from './CreateViewDialog.js';
@@ -143,9 +143,6 @@ export function reportViewNotSaved(err: unknown, locale: string): boolean {
     return true;
 }
 
-/** The generated tab of an object with no view of its own, by the id `ObjectView` gives it. */
-const ALL_RECORDS_VIEW_ID = 'all';
-
 /**
  * The view an object's list opens on for a reader who pinned none and whose
  * address names none: the view marked as the default, else the first in the
@@ -196,6 +193,18 @@ export function listOpensOnView({
         return left - right || String(rowOf.get(a.id)?.created_at ?? '').localeCompare(String(rowOf.get(b.id)?.created_at ?? ''));
     });
     return authored.find((view) => view.isDefault) ?? authored[0];
+}
+
+/** Every list on screen: see {@link announceStagedViewSaved}. */
+const stagedViewListeners = new Set<() => void>();
+
+/**
+ * objectstack#45521 — a view staged under the design mode was saved from its
+ * bar: the lists on screen read the views again. The page that staged it may
+ * be gone by then, so every list is told.
+ */
+export function announceStagedViewSaved(): void {
+    for (const readAgain of Array.from(stagedViewListeners)) readAgain();
 }
 
 export function useObjectViewViewCrud({
@@ -338,6 +347,13 @@ export function useObjectViewViewCrud({
         setRefreshKey(k => k + 1);
     }, [setRefreshKey]);
     useEffect(() => {
+        const readAgain = () => setRefreshKey(k => k + 1);
+        stagedViewListeners.add(readAgain);
+        return () => {
+            stagedViewListeners.delete(readAgain);
+        };
+    }, [setRefreshKey]);
+    useEffect(() => {
         if (!dropViewDraftOnRead.current) return;
         dropViewDraftOnRead.current = false;
         setViewDraft(null);
@@ -380,6 +396,7 @@ export function useObjectViewViewCrud({
         if (outcome === 'published-moved') throw new Error(designModeChangedElsewhere(t));
         setViewDraft(view);
         handleDraftBarChange();
+        announceStagedViewSaved();
     }, [metadataClient, dataSource, objectName, t, setViewDraft, handleDraftBarChange]);
 
     /**

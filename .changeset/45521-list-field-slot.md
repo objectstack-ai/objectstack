@@ -15,4 +15,4 @@ Metadata-protocol: none
 - `GridFieldAuthoring` takes an optional `onAddColumnFrom`, asked in place of `onAddColumn` with the table's "+" itself, so a host can place what it opens against it.
 - `PopoverAnchor` and `fieldTypeIcon` are exported.
 - `@object-ui/i18n` has a `list-fields` namespace, the words of creating a field on a list, fetched only where a page asks for it.
-- Design mode can save fields created on a list: added to the object, or to an installed app's customization, before anything that shows them. A name taken since is refused. The bar says what is not saved. No page stages one yet.
+- Design mode can save fields created on a list: added to the object, or to an installed app's customization, before anything that shows them. A name taken since is refused. The bar says what is not saved.

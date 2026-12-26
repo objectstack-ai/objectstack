@@ -841,6 +841,8 @@ const WRITE_SITES: Record<string, WriteSite> = {
     outOfFamily("the caller's OWN sys_personal_view row (Rename), offered behind perms.can(sys_personal_view, update) in ObjectView; the server keeps the rows owner-scoped and fixes the owner; no record the caller browses is written"),
   'packages/app-shell/src/views/personalViews.ts :: usePersonalViews > update :: update':
     outOfFamily("the caller's OWN sys_personal_view row (保存, the list written back into the open personal view), offered behind the same perms.can(sys_personal_view, update) read as Rename in ObjectView; the server keeps the rows owner-scoped and fixes the owner; no record the caller browses is written"),
+  'packages/app-shell/src/views/personalViews.ts :: changeStoredPersonalView :: update':
+    outOfFamily("the caller's OWN sys_personal_view row (the column of a field created with that view open, written when the bar's 「Save」 runs), staged only behind the same perms.can(sys_personal_view, update) read as Rename in ObjectView; the server keeps the rows owner-scoped and fixes the owner; no record the caller browses is written"),
   // The workbench home's My tasks quick-add (objectstack#39873): the column
   // mounts the form only where the row reads open.
   'packages/app-shell/src/console/workbench/WorkbenchTaskQuickAdd.tsx :: WorkbenchTaskQuickAdd > submit :: create':
