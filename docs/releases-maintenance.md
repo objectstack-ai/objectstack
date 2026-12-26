@@ -355,6 +355,10 @@ rules live in `apps/docs/scripts/docs-channel.mjs`.
 The two folders move together, because the reference pages are generated from `packages/spec`. That
 folder is installed with the versions of the tag's own lockfile, everything else with `main`'s.
 
+`main`'s site code (the home page, the navigation, the redirect targets) may link only to pages that
+the latest release has: a link to a page only `main` has passes CI and answers 404 on objectstack.ai
+until the next release.
+
 **To correct a released page before the next release,** merge the correction on `main`, then add the
 file to `CORRECTIONS` in `docs-channel.mjs`, under the release. Until the next release, every run then
 takes the whole file as it is on `main`, later changes included. So do not list a page that also carries
@@ -365,6 +369,7 @@ its schema source in `packages/spec`, because listing the `.mdx` has no effect.
 **A red run** leaves objectstack.ai as it is, and says why:
 
 - npm did not answer (it is asked twice), or its `latest` is not a stable version. The next run asks again.
+- GitHub did not answer the script's fetch of the tag or of `main`'s history. The next run asks again.
 - There is no tag for `latest`. The release pushes it.
 - The tag is not in `main`'s history (hardening). A stable release is cut from `main`.
 - The secret `VERCEL_TOKEN` is not visible, or the run was started from another branch than `main`.

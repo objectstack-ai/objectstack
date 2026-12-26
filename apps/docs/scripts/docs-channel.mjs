@@ -84,9 +84,12 @@ export function stableRelease(latest) {
  * Nothing is resolved anew: each version installed is one that a lockfile of this
  * repository names.
  *
- * Not served, so the frozen install stops and the job is red: an override that
- * reaches the release's specifier but not `main`'s, or the other way round, and
- * one of a dependency that `packages/spec` no longer has on `main`.
+ * Not served, so the frozen install stops and the job is red:
+ * - an override that reaches the release's specifier but not `main`'s, unless
+ *   `main`'s specifier is the override's value;
+ * - one that reaches `main`'s specifier but not the release's;
+ * - one that reaches neither, while its value is `main`'s new specifier;
+ * - one of a dependency that `packages/spec` no longer has on `main`.
  */
 export function releaseLockfile(main, tag) {
   const spec = '  packages/spec:';
