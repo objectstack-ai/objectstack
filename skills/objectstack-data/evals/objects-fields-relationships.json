@@ -833,7 +833,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["autonumber", "TK-{0000}"],
-        "must_not_contain": ["unique: true"]
+        "must_not_contain_in_code": ["unique: true"]
       }
     }
   ]

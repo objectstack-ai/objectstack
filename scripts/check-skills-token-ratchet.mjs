@@ -2810,17 +2810,17 @@ export const CEILINGS = new Map([
   // remainder only, pinned AT the measurement. Ruling (2026-10-27, tap A):
   // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B).
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(17880 / 4)
-  // 4470 -> 4524 (#43030, row 4 of a scenario-round list): § Action Parameter Patterns says
-  // what a field-backed param costs a caller who may not read the borrowed field: the action is
-  // not shown, and a run answers the `404` of an unknown name ("has no declaration"), with the
-  // two ways out for a caller who should run it (grant the field, or give the param its own `name` and `type`). An author who
-  // met that 404 re-declared an action that was already declared. Raise path the standing
-  // ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST, same
-  // file: the `notices` bullet's "(no dialog opens)", which the `submitText` bullet above it
-  // says of the same condition. 17878 -> 18093 bytes (+215), the measured remainder, pinned AT
-  // the measurement.
-  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18093 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4524],
+  // 4470 -> 4530 (#43030, row 4 of a scenario-round list): § Action Parameter Patterns says
+  // what a field-backed param costs a caller who may not read the borrowed field, or any field
+  // the declaration names outside its labels and messages: the action is not shown, and a run
+  // answers the `404` of an unknown name ("has no declaration"); a caller who should run it is
+  // granted the field. An author who met that 404 re-declared an action that was already
+  // declared. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). PAID DOWN FIRST, same file: the `notices` bullet's "(no dialog
+  // opens)", which the `submitText` bullet above it says of the same condition. 17878 -> 18117
+  // bytes (+239), the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18117 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4530],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
