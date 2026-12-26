@@ -385,6 +385,19 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.one.ql.syncObjectSchema('sys_audit_log');
   };
 
+  it('a pass that finds the rule changed writes nothing and leaves it owed', async () => {
+    await boot();
+    await t.unit(1);
+    await t.deals(3);
+    await t.rule();
+    const other = await t.boot();
+    // Straight to the store, so nothing but the pass itself can say what is still to be done.
+    t.one.atRecordLock('before', () => other.driver.update('sys_sharing_rule', RULE, { access_level: 'edit' }));
+    expect(await t.evaluate()).toMatchObject({ grantsCreated: 0 });
+    expect(await t.rowsOf()).toEqual([]);
+    expect((await t.read('sys_sharing_rule_pass'))[0]!.owed).toBeTruthy();
+  });
+
   it('one audit entry says which rule lost its rows, how many, and who did it', async () => {
     await boot();
     await t.unit(1);
