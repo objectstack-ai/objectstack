@@ -466,6 +466,9 @@ const STUDIO_ZH: Record<string, string> = {
   'designer.field.currency.rateFieldNone': '— 选择数字字段 —',
   'designer.field.currency.homeAmountHint': '保存记录时，服务端按单据日期当日生效的汇率把该金额折算为组织本位币，并保存折算结果与所用汇率。这里只列出可存放它们的只读字段：金额用动态模式的币种字段，汇率用数字字段。',
   'designer.field.currency.homeAmountHeld': '尚未保存：本位币金额的三个字段须全部选定或全部留空。还需选择：{missing}。',
+  'designer.field.currency.rateFrom': '汇率取自',
+  'designer.field.currency.rateFromNone': '— 单据日期 —',
+  'designer.field.currency.rateFromHint': '可选，用于冲销或更正另一条记录的记录。查找字段有值时，该金额按所指记录已保存的汇率折算，所指记录也不能再改动决定其汇率的字段。这里列出删除行为为“限制”的单值查找字段，以及可由其取得汇率的金额字段。',
   // Object basics (no-selection default inspector)
   'designer.object.kind': '对象',
   'designer.object.section.basic': '基础信息',
