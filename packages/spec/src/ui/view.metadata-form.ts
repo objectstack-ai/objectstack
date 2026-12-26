@@ -35,10 +35,25 @@ export const viewForm = defineMetadataForm({
       columns: 2,
       fields: [
         { field: 'name', type: 'text', required: true, colSpan: 1, helpText: 'snake_case, unique per environment' },
-        { field: 'label', type: 'text', required: true, colSpan: 1 },
-        { field: 'description', type: 'textarea', colSpan: 2 },
+        { field: 'label', type: 'text', required: true, colSpan: 1, helpText: 'The name people see for this view.' },
+        { field: 'description', type: 'textarea', colSpan: 2, helpText: 'A sentence that tells people what this view shows.' },
         { field: 'type', required: true, colSpan: 1, helpText: 'Primary view surface' },
-        { field: 'data', widget: 'json', colSpan: 2, helpText: 'Data source — e.g. {"provider":"object","object":"task"}' },
+        // A list draws the records of an object or a fixed list of rows. The third
+        // provider, `schema`, belongs to form views, so it is not offered here.
+        {
+          field: 'data',
+          type: 'composite',
+          colSpan: 2,
+          helpText: 'Where the view gets its rows.',
+          fields: [
+            { field: 'provider', label: 'Source', required: true, helpText: 'Read the records of an object, or show a fixed list of rows.', options: [
+              { label: 'An object', value: 'object' },
+              { label: 'A fixed list', value: 'value' },
+            ] },
+            { field: 'object', label: 'Object', visibleWhen: "data.provider == 'object' || data.provider == null", helpText: 'The object whose records the view shows.' },
+            { field: 'items', label: 'Rows', widget: 'json', visibleWhen: "data.provider == 'value'", helpText: 'The rows of the fixed list.' },
+          ],
+        },
       ],
     },
     {
@@ -217,42 +232,247 @@ export const viewForm = defineMetadataForm({
       label: 'Kanban',
       description: 'Kanban-specific board configuration.',
       visibleWhen: "data.type == 'kanban'",
-      fields: [{ field: 'kanban', type: 'composite' }],
+      fields: [
+        {
+          field: 'kanban',
+          type: 'composite',
+          helpText: 'How the board and its cards are drawn.',
+          // The names of the same settings in a board's own menu (`list.optionsMenu`).
+          fields: [
+            { field: 'groupByField', label: 'Columns by', required: true, helpText: 'The board has one column for each choice of this field, usually a status.' },
+            { field: 'lanes', label: 'Visible columns', helpText: 'The columns to draw, in this order. Write the stored value of each choice, not its name. Left empty, every choice has a column. Records with any other value stand under Uncategorized.' },
+            { field: 'columns', label: 'Card fields', required: true, helpText: 'The fields each card shows under its title.' },
+            { field: 'titleField', label: 'Title field', helpText: 'The field each card is headed by. Left empty, it is the name of the record.' },
+            { field: 'summarizeField', label: 'Column total', helpText: 'A number field. The top of each column shows its total. Not shown when the column summary below is set.' },
+            {
+              field: 'summary',
+              label: 'Column summary',
+              type: 'composite',
+              helpText: 'A figure at the foot of each column, such as a count or an average.',
+              fields: [
+                { field: 'type', label: 'Figure', required: true, helpText: 'What the figure is.', options: [
+                  { label: 'None', value: 'none' },
+                  { label: 'Count', value: 'count' },
+                  { label: 'Sum', value: 'sum' },
+                  { label: 'Average', value: 'avg' },
+                  { label: 'Min', value: 'min' },
+                  { label: 'Max', value: 'max' },
+                ] },
+                {
+                  field: 'field',
+                  label: 'Field',
+                  visibleWhen: "data.type == 'sum' || data.type == 'avg' || data.type == 'min' || data.type == 'max'",
+                  helpText: 'The field the figure is worked out from. A sum, an average, a min or a max needs one.',
+                },
+              ],
+            },
+            { field: 'showFieldLabels', label: 'Show field names', helpText: 'Write the name of each field beside its value. On unless you turn it off.' },
+            { field: 'hideEmptyFields', label: 'Hide empty fields', helpText: 'Leave out a field that has no value. On unless you turn it off.' },
+            {
+              field: 'cardFooter',
+              label: 'Counts on a card',
+              type: 'composite',
+              helpText: 'Counts at the foot of each card, each shown when it is above zero.',
+              fields: [
+                { field: 'comments', label: 'Open comments', helpText: 'How many comment threads of the record are not resolved yet.' },
+                { field: 'attachments', label: 'Attachments', helpText: 'How many files are attached to the record. The object must allow attachments.' },
+              ],
+            },
+          ],
+        },
+      ],
     },
     {
       name: 'calendar',
       label: 'Calendar',
       description: 'Calendar-specific configuration.',
       visibleWhen: "data.type == 'calendar'",
-      fields: [{ field: 'calendar', type: 'composite' }],
+      fields: [
+        {
+          field: 'calendar',
+          type: 'composite',
+          helpText: 'Which fields place a record on the calendar, and how it looks there.',
+          fields: [
+            { field: 'startDateField', label: 'Start date field', required: true, helpText: 'The calendar places each record on this date.' },
+            { field: 'endDateField', label: 'End date field', helpText: 'The last day of a record that runs over several days. Left empty, a record takes one day.' },
+            { field: 'titleField', label: 'Title field', helpText: 'The text of an entry. Left empty, it is the name of the record.' },
+            { field: 'colorField', label: 'Color field', helpText: 'Each entry takes the color set on its choice in this field.' },
+            { field: 'allDayField', label: 'All-day field', helpText: 'A yes/no field. An entry with Yes stands at the top of the day, without a clock time.' },
+            { field: 'initialDate', label: 'Opens on', helpText: 'Left empty, the calendar opens on today. Write first_record for the earliest record, next_record for the next one from today, or a date word such as {next_month_start}.' },
+          ],
+        },
+      ],
     },
     {
       name: 'gantt',
       label: 'Gantt',
       description: 'Gantt-specific configuration.',
       visibleWhen: "data.type == 'gantt'",
-      fields: [{ field: 'gantt', type: 'composite' }],
+      fields: [
+        {
+          field: 'gantt',
+          type: 'composite',
+          helpText: 'Which fields make a bar, and what people can do with the chart.',
+          fields: [
+            { field: 'startDateField', label: 'Start date field', required: true, helpText: 'Each bar begins on this date.' },
+            { field: 'endDateField', label: 'End date field', required: true, helpText: 'Each bar ends on this date.' },
+            { field: 'titleField', label: 'Title field', required: true, helpText: 'The name of a task in the list and on its bar.' },
+            { field: 'progressField', label: 'Progress field', helpText: 'A percentage from 0 to 100. The bar is filled that far.' },
+            { field: 'dependenciesField', label: 'Predecessors field', helpText: 'The field that lists the tasks this one waits for. The chart draws a line between them.' },
+            { field: 'colorField', label: 'Color field', helpText: 'Each bar takes the color set on its choice in this field.' },
+            { field: 'parentField', label: 'Parent field', helpText: 'The field that names the parent task. The list then shows tasks as a tree.' },
+            { field: 'typeField', label: 'Row type field', helpText: 'A field that holds task, summary, milestone or group. It decides how the row is drawn.' },
+            { field: 'baselineStartField', label: 'Planned start field', helpText: 'When the task was planned to start. With both planned dates, the plan is drawn beside the bar.' },
+            { field: 'baselineEndField', label: 'Planned end field', helpText: 'When the task was planned to end.' },
+            { field: 'groupByField', label: 'Group by field', helpText: 'Tasks with the same value in this field stand together under one heading.' },
+            { field: 'resourceView', label: 'Show workload', helpText: 'Show how much work each person or resource has, in place of the task bars. It needs a resource field.' },
+            { field: 'assigneeField', label: 'Resource field', helpText: 'The person or resource a task counts for in the workload.' },
+            { field: 'effortField', label: 'Effort field', helpText: 'A number field: how much a task counts in the workload. Left empty, each task counts as 1.' },
+            { field: 'capacity', label: 'Capacity', helpText: 'How much one person or resource can take in the workload. Anything above it is marked. Left empty, it is 1.' },
+            { field: 'tooltipFields', label: 'Tooltip fields', helpText: 'Fields shown when the pointer rests on a bar, in this order. Write their names as a list, for example ["status", "owner"].' },
+            {
+              field: 'quickFilters',
+              label: 'Quick filters',
+              type: 'repeater',
+              helpText: "Filter menus above the chart, one for each row. Leave Options empty to offer the field's own choices.",
+              fields: [
+                { field: 'field', label: 'Field', required: true },
+                { field: 'label', label: 'Label' },
+                { field: 'options', label: 'Options' },
+              ],
+            },
+            { field: 'autoZoomToFilter', label: 'Zoom to the filtered tasks', helpText: 'After people filter, fit the dates to the tasks that are left. On unless you turn it off.' },
+            { field: 'viewMode', label: 'Time unit', helpText: 'What one column stands for when the chart opens.', options: [
+              { label: 'Day', value: 'day' },
+              { label: 'Week', value: 'week' },
+              { label: 'Month', value: 'month' },
+              { label: 'Quarter', value: 'quarter' },
+              { label: 'Year', value: 'year' },
+            ] },
+            { field: 'borderColorField', label: 'Outline color field', helpText: 'A field that holds a color, such as red or #ff0000. The bar gets an outline in that color, for example for an overdue task.' },
+            { field: 'lockField', label: 'Lock field', helpText: 'A yes/no field. A bar with Yes can be opened, but not moved, resized or linked.' },
+            { field: 'objectField', label: 'Row object field', helpText: 'For a chart that mixes records of several objects: the field that holds the API name of the object a row belongs to. Opening the row then opens that record.' },
+            { field: 'summaryExtent', label: 'Length of a parent bar', helpText: 'Where the bar of a parent task takes its dates from. Left empty, from its subtasks. A parent with no dates of its own always takes them from its subtasks.', options: [
+              { label: 'From its subtasks', value: 'children' },
+              { label: 'From its own dates', value: 'self' },
+            ] },
+            { field: 'defaultCollapsedDepth', label: 'Folded from level', helpText: 'Tasks at this level and below start folded. The top level is 0. Left empty, everything starts open.' },
+            { field: 'dependencyTypes', label: 'Kinds of links', helpText: 'Let people choose the kind of a link, such as start to start. Turn it off when the predecessors field stores only which task comes first.' },
+            { field: 'timeZone', label: 'Time zone', helpText: 'The time zone of the chart, such as Asia/Shanghai. Left empty, it is the one the other pages use.' },
+            { field: 'exportFileName', label: 'Export file name', helpText: 'What the name of an exported PNG or PDF file begins with. The time is added after it.' },
+            {
+              field: 'interactions',
+              label: 'What people can change',
+              type: 'composite',
+              helpText: 'What a person who may edit the records can do on the chart. Each is on unless you turn it off.',
+              fields: [
+                { field: 'move', label: 'Move bars', helpText: 'Drag a bar to other dates.' },
+                { field: 'resize', label: 'Change length', helpText: 'Drag the start or the end of a bar.' },
+                { field: 'progress', label: 'Set progress', helpText: 'Drag the progress of a bar.' },
+                { field: 'link', label: 'Link tasks', helpText: 'Add and remove the lines between tasks.' },
+              ],
+            },
+            {
+              field: 'timeSegments',
+              label: 'Shifts',
+              type: 'composite',
+              helpText: 'Split each day into shifts. Used when the time unit is Day.',
+              fields: [
+                { field: 'dayStart', label: 'Day starts at', helpText: 'When the first shift starts, such as 08:00. Left empty, a day starts at midnight.' },
+                {
+                  field: 'bands',
+                  label: 'Shifts of a day',
+                  type: 'repeater',
+                  required: true,
+                  helpText: 'The shifts in order, from the start of the day. Write times as 08:00.',
+                  fields: [
+                    { field: 'key', label: 'Key' },
+                    { field: 'label', label: 'Label', required: true },
+                    { field: 'start', label: 'Start', required: true },
+                    { field: 'end', label: 'End', required: true },
+                    { field: 'color', label: 'Color' },
+                  ],
+                },
+                { field: 'showMidnight', label: 'Mark midnight', helpText: 'Draw a dashed line at midnight in a shift that runs past it. On unless you turn it off.' },
+              ],
+            },
+          ],
+        },
+      ],
     },
     {
       name: 'gallery',
       label: 'Gallery',
       description: 'Gallery-specific configuration.',
       visibleWhen: "data.type == 'gallery'",
-      fields: [{ field: 'gallery', type: 'composite' }],
+      fields: [
+        {
+          field: 'gallery',
+          type: 'composite',
+          helpText: 'What each card shows and how large it is.',
+          fields: [
+            { field: 'coverField', label: 'Image field', helpText: 'The image or attachment field the cover of each card comes from.' },
+            { field: 'coverFit', label: 'Image fit', helpText: 'A filled cover crops the image. A whole image is drawn small beside the title, which suits logos and icons.', options: [
+              { label: 'Fill the cover', value: 'cover' },
+              { label: 'Whole image', value: 'contain' },
+            ] },
+            { field: 'cardSize', label: 'Card size', helpText: 'How large the cards are at first. People can change it for themselves in the toolbar.', options: [
+              { label: 'Small', value: 'small' },
+              { label: 'Medium', value: 'medium' },
+              { label: 'Large', value: 'large' },
+            ] },
+            { field: 'titleField', label: 'Title field', helpText: 'The field each card is headed by. Left empty, it is the name of the record.' },
+            { field: 'visibleFields', label: 'Card fields', helpText: 'The fields each card shows under its title.' },
+          ],
+        },
+      ],
     },
     {
       name: 'timeline',
       label: 'Timeline',
       description: 'Timeline-specific configuration.',
       visibleWhen: "data.type == 'timeline'",
-      fields: [{ field: 'timeline', type: 'composite' }],
+      fields: [
+        {
+          field: 'timeline',
+          type: 'composite',
+          helpText: 'Which fields place a record on the timeline, and how entries are grouped.',
+          // `scale` is left out: a list view draws the timeline as a list of
+          // entries by date, which has no scale, so a choice here would do nothing.
+          fields: [
+            { field: 'startDateField', label: 'Start date field', required: true, helpText: 'Each record stands on the timeline by this date.' },
+            { field: 'endDateField', label: 'End date field', helpText: 'When it differs from the start date, an entry shows both dates.' },
+            { field: 'titleField', label: 'Title field', required: true, helpText: 'The text of an entry.' },
+            { field: 'groupByField', label: 'Group by field', helpText: 'Entries with the same value stand together. Left empty, they are grouped by date, such as Today and This week.' },
+            { field: 'colorField', label: 'Color field', helpText: 'Each entry takes the color set on its choice in this field.' },
+          ],
+        },
+      ],
     },
     {
       name: 'chart',
       label: 'Chart',
       description: 'Chart-specific configuration.',
       visibleWhen: "data.type == 'chart'",
-      fields: [{ field: 'chart', type: 'composite' }],
+      fields: [
+        {
+          field: 'chart',
+          type: 'composite',
+          helpText: 'What the chart draws. It needs a dataset and at least one measure.',
+          fields: [
+            { field: 'chartType', label: 'Chart type', helpText: 'How the numbers are drawn. Left empty, it is a bar chart.', options: [
+              { label: 'Bar', value: 'bar' },
+              { label: 'Line', value: 'line' },
+              { label: 'Pie', value: 'pie' },
+              { label: 'Area', value: 'area' },
+              { label: 'Scatter', value: 'scatter' },
+            ] },
+            { field: 'dataset', label: 'Dataset', required: true, helpText: 'The dataset the chart reads its numbers from.' },
+            { field: 'dimensions', label: 'Dimensions', helpText: 'What the numbers are grouped by, by their names in the dataset.' },
+            { field: 'values', label: 'Measures', required: true, helpText: 'The numbers to draw, by their names in the dataset.' },
+          ],
+        },
+      ],
     },
     // [#17063] The `page` section was REMOVED with the mount it configured
     // (ADR-0049 enforce-or-remove, maintainer ruling 2026-09-09 「撤」). It bound
@@ -315,6 +535,7 @@ export const viewForm = defineMetadataForm({
           field: 'userActions',
           type: 'composite',
           helpText: 'Toolbar toggles: sort / search / filter / row height',
+          // `buttons` is left out: nothing reads it, so a name here would draw no button.
           fields: [
             { field: 'sort', helpText: 'Allow users to sort records' },
             { field: 'search', helpText: 'Allow users to search records' },
@@ -326,7 +547,6 @@ export const viewForm = defineMetadataForm({
             { field: 'editInline', helpText: 'Allow users to edit records inline. On by default: a user who may update the object edits a cell in place with the field\'s type-aware widget (the same control the form uses), under the permission gate that already decides whether the object is editable at all. Declare `editInline: false` to make the list read-only in place.' },
             { field: 'hideFields', helpText: 'Allow users to hide/show fields from the toolbar (the affordance behind the view-level `hiddenFields` list). Boolean toggle — distinct from the record-details component\'s `hideFields`, which is an array of field names to omit. On by default: a reader hides and shows columns for themselves; declare `hideFields: false` to withhold the control.' },
             { field: 'rowColor', helpText: 'Allow users to configure row colouring from the toolbar. Boolean toggle — the colour rules themselves live in the view-level `rowColor` block. Off by default: row colouring is opt-in.' },
-            { field: 'buttons', helpText: 'Custom action button IDs to show in the toolbar' },
           ],
         },
         // [#24692] Spelled out so the form offers exactly the two live keys:
@@ -342,7 +562,12 @@ export const viewForm = defineMetadataForm({
           helpText: 'Add record entry point configuration',
           fields: [
             { field: 'enabled', helpText: 'Show the add record entry point — REQUIRED: `true` draws the Add button, `false` declares it off' },
-            { field: 'position', helpText: 'Position of the add record button: `top` (the toolbar, the default), `bottom` (under the list) or `both`' },
+            // The words of the same row on the page form.
+            { field: 'position', helpText: 'Position of the add record button: `top` (the toolbar, the default), `bottom` (under the list) or `both`', options: [
+              { label: 'In the toolbar', value: 'top' },
+              { label: 'Under the list', value: 'bottom' },
+              { label: 'Both', value: 'both' },
+            ] },
           ],
         },
         {

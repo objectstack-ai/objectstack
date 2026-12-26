@@ -35,7 +35,7 @@ const SCHEMA = {
     name: { type: 'string', description: 'Hook unique name (snake_case)' },
     description: { type: 'string', description: 'What this hook does and why it exists' },
     onError: { type: 'string', enum: ['abort', 'log'], description: 'Error handling strategy' },
-    tags: { type: 'string', description: 'A key the form has no row for' },
+    memoryMb: { type: 'number', description: 'Memory cap of an exported handler' },
   },
 };
 
@@ -53,12 +53,12 @@ const SERVED_FORM = {
   ],
 };
 
-function renderMoreFields(serverForm: unknown) {
+function renderMoreFields(serverForm: unknown, held: Record<string, unknown> = {}) {
   render(
     <HookDefaultInspector
       type="hook"
       name="note_time"
-      draft={{ name: 'note_time', object: '*', events: ['beforeInsert'] }}
+      draft={{ name: 'note_time', object: '*', events: ['beforeInsert'], ...held }}
       onPatch={vi.fn()}
       readOnly={false}
       locale={'zh-CN' as never}
@@ -80,10 +80,15 @@ describe('HookDefaultInspector — More fields (objectstack#45707)', () => {
     expect(screen.queryByText('What this hook does and why it exists')).toBeNull();
   });
 
-  it('keeps a key the served form has no row for, and hides the ones drawn above', () => {
+  it('leaves out the rows drawn above, and a key the served form has no row for', () => {
     renderMoreFields(SERVED_FORM);
-    expect(screen.getByText('A key the form has no row for')).toBeTruthy();
     expect(screen.queryByText('钩子的名称')).toBeNull();
+    expect(screen.queryByText('Memory cap of an exported handler')).toBeNull();
+  });
+
+  it('draws a key the served form has no row for on a hook that holds it', () => {
+    renderMoreFields(SERVED_FORM, { memoryMb: 64 });
+    expect(screen.getByText('Memory cap of an exported handler')).toBeTruthy();
   });
 
   it('CONTROL — with no served form the schema is drawn, as before', () => {

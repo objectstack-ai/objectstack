@@ -339,21 +339,24 @@ export function HookDefaultInspector({
     serverForm && servedRows.length > 0
       ? { ...serverForm, type: 'simple', sections: [{ fields: servedRows }], groups: undefined }
       : undefined;
-  // objectstack#45707 — "More fields" draws every other key of the schema, each
-  // from its served row where the form declares one: the bare schema has only
-  // its developer description, in English in every language.
-  const moreHidden = [...CURATED_FIELDS, ...(servedRowsForm ? servedRows.map((row) => row.field) : [])];
-  const moreKeys = Object.keys(servedProps).filter((key) => !moreHidden.includes(key));
-  const moreServedRows = servedFormRows(serverForm, moreKeys);
-  const moreFieldsForm: FormViewSpec | undefined =
-    serverForm && moreServedRows.length > 0
-      ? {
-          ...serverForm,
-          type: 'simple',
-          sections: [{ fields: moreKeys.map((key) => moreServedRows.find((row) => row.field === key) ?? { field: key }) }],
-          groups: undefined,
-        }
-      : undefined;
+  // objectstack#45707 — "More fields" draws the other rows of the served form.
+  // A key the form declares no row for is drawn only on a hook that holds it, so
+  // it can be read and cleared: `capabilities` and `memoryMb` need an exported
+  // handler function, which Studio cannot store, and the server refuses them
+  // without one. With no served form the schema is all there is, as before.
+  const drawnAbove = [...CURATED_FIELDS, ...(servedRowsForm ? servedRows.map((row) => row.field) : [])];
+  const otherKeys = Object.keys(servedProps).filter((key) => !drawnAbove.includes(key));
+  const otherRows = servedFormRows(serverForm, otherKeys);
+  const moreRows = otherKeys.flatMap((key) => {
+    const row = otherRows.find((r) => r.field === key);
+    return row ? [row] : draft[key] === undefined ? [] : [{ field: key }];
+  });
+  const moreFieldsForm: FormViewSpec | undefined = serverForm
+    ? { ...serverForm, type: 'simple', sections: [{ fields: moreRows }], groups: undefined }
+    : undefined;
+  const moreHidden = serverForm
+    ? Object.keys(servedProps).filter((key) => !moreRows.some((row) => row.field === key))
+    : drawnAbove;
 
   return (
     <InspectorShell
