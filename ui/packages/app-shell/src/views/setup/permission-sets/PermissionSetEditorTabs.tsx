@@ -47,6 +47,7 @@ import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import type { PositionSource } from '../positions/positionsModel.js';
 import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog.js';
+import { ownDeleteCellOf } from '../../metadata-admin/permission-slice.js';
 import { InspectorComboField } from '../../metadata-admin/inspectors/InspectorComboField.js';
 import { usePermissionSetsCopy, type PermissionSetsC, type PermissionSetsCopyKey } from './permissionSetsCopy.js';
 import {
@@ -81,6 +82,7 @@ import {
 } from './permissionSetsModel.js';
 import { useObjectLabels, useObjectRows } from './permissionSetsUi.js';
 import {
+  cellKey,
   appCarriesField,
   appNamesTab,
   appSetsScope,
@@ -106,7 +108,7 @@ export interface EditorTabProps {
 const SELECT_CLASS = 'h-8 rounded-md border border-input bg-background px-1.5 text-xs disabled:opacity-70';
 
 /**
- * The Objects table in a box too narrow for its twelve columns at their full
+ * The Objects table in a box too narrow for its thirteen columns at their full
  * padding (objectstack#43387): the inner columns move closer and a heading may
  * wrap between words, so the last column, Fields, is not cut off. It reads the
  * box and not the window: menus and panels beside the table take room from it.
@@ -139,11 +141,15 @@ function useObjectFields(object: string): Array<{ name: string; label: string; h
 
 // ─── Object permissions ────────────────────────────────────────────────────
 
+/** `text` with a place to break after `lead`, where it starts with it: Chinese words carry no space of their own. */
+const breakAfter = (lead: string, text: string) => (text.startsWith(lead) ? <>{lead}<wbr />{text.slice(lead.length)}</> : text);
+
 const FLAG_KEY: Record<ObjectFlag, PermissionSetsCopyKey> = {
   allowRead: 'obj.allowRead',
   allowCreate: 'obj.allowCreate',
   allowEdit: 'obj.allowEdit',
   allowDelete: 'obj.allowDelete',
+  allowDeleteOwn: 'obj.allowDeleteOwn',
   allowExport: 'obj.allowExport',
   allowTransfer: 'obj.allowTransfer',
   viewAllRecords: 'obj.viewAllRecords',
@@ -171,7 +177,8 @@ function ScopeSelect({
 }) {
   return (
     <select
-      className={SELECT_CLASS}
+      // In the narrow table its longest choice does not set the column's width: the object's name needs the room.
+      className={cn(SELECT_CLASS, '@max-7xl:w-36')}
       value={typeof value === 'string' ? value : ''}
       disabled={disabled}
       onChange={(e) => onChange(e.target.value ? (e.target.value as RecordScope) : undefined)}
@@ -440,7 +447,12 @@ export function ObjectPermissionsTab({
     groupObject ??
     ((name: string): ObjectPickGroup => (platform.has(name) ? { rank: 1, label: c('obj.groupPlatform') } : { rank: 0, label: '' }));
   const flag = (object: string, f: ObjectFlag, on: boolean) => onChange?.(withObjectFlag(definition, object, f, on));
-  const restore = (object: string, cell: string) => app && onChange?.(withCellRestored(definition, app, 'object', object, cell));
+  // "Delete their own" goes back with its restore, as the two are given together (`setOwnDelete`).
+  const restore = (object: string, cell: string) => {
+    if (!app) return;
+    const next = withCellRestored(definition, app, 'object', object, cell);
+    onChange?.(cell === 'allowDeleteOwn' ? withCellRestored(next, app, 'object', object, 'allowRestoreOwnDeleted') : next);
+  };
   const scopeSelect = (object: string, key: 'readScope' | 'writeScope', value: unknown, testId: string) => (
     <MarkedCell adjust={adjust} kind="object" target={object} cell={key} onRestore={() => restore(object, key)}>
       <ScopeSelect
@@ -467,10 +479,11 @@ export function ObjectPermissionsTab({
           <Table className={cn('text-xs', NARROW_OBJECTS_TABLE)}>
             <TableHeader>
               <TableRow>
-                <TableHead className="min-w-[8rem]">{c('obj.object')}</TableHead>
+                {/* A host's row shortcuts stand beside the name, on its line. */}
+                <TableHead className={tools ? 'min-w-[10.5rem]' : 'min-w-[8rem]'}>{c('obj.object')}</TableHead>
                 {columns.map((f) => (
-                  <TableHead key={f} className="whitespace-nowrap text-center">
-                    {c(FLAG_KEY[f])}
+                  <TableHead key={f} className="whitespace-nowrap text-center" title={f === 'allowDeleteOwn' ? c('obj.deleteOwnTip') : undefined}>
+                    {f === 'allowDeleteOwn' ? breakAfter(c(FLAG_KEY.allowDelete), c(FLAG_KEY[f])) : c(FLAG_KEY[f])}
                   </TableHead>
                 ))}
                 <TableHead className="whitespace-nowrap">{c('obj.readScope')}</TableHead>
@@ -504,6 +517,31 @@ export function ObjectPermissionsTab({
                     </MarkedCell>
                   </TableCell>
                 );
+                // What Delete covers already is drawn ticked and closed; the stored key under it is kept.
+                const own = ownDeleteCellOf(grant);
+                const ownWord = c(FLAG_KEY.allowDeleteOwn);
+                const ownHint = own === 'implied' ? c('obj.deleteOwnImplied', { delete: c(FLAG_KEY.allowDelete) }) : c('obj.deleteOwnTip');
+                const ownDeleteCell = (
+                  <TableCell key="allowDeleteOwn" className="text-center">
+                    {object === '*' ? (
+                      <span className="text-muted-foreground" data-testid="permission-set-delete-own-none">—</span>
+                    ) : (
+                      <MarkedCell adjust={adjust} kind="object" target={object} cell="allowDeleteOwn" onRestore={() => restore(object, 'allowDeleteOwn')}>
+                        <span className="inline-flex align-middle" title={own !== 'implied' && adjust?.marks.has(cellKey('object', object, 'allowDeleteOwn')) ? undefined : ownHint}>
+                          <Checkbox
+                            checked={own !== 'none'}
+                            disabled={ro || own === 'implied'}
+                            aria-label={own === 'implied' ? `${label(object)} ${ownWord} (${ownHint})` : `${label(object)} ${ownWord}`}
+                            onCheckedChange={(v) => flag(object, 'allowDeleteOwn', v === true)}
+                            data-implied={own === 'implied' || undefined}
+                            className={cn(own === 'implied' && 'data-[state=checked]:border-muted-foreground/60 data-[state=checked]:bg-muted-foreground/40 data-[state=checked]:text-foreground')}
+                            data-testid="permission-set-flag-allowDeleteOwn"
+                          />
+                        </span>
+                      </MarkedCell>
+                    )}
+                  </TableCell>
+                );
                 return (
                   <React.Fragment key={object}>
                     <TableRow data-object={object} data-testid="permission-set-object-row">
@@ -521,7 +559,7 @@ export function ObjectPermissionsTab({
                           />
                         )}
                       </TableCell>
-                      {columns.map(cell)}
+                      {columns.map((f) => (f === 'allowDeleteOwn' ? ownDeleteCell : cell(f)))}
                       <TableCell>
                         {grant.viewAllRecords ? (
                           <span className="text-muted-foreground">{c('obj.all')}</span>
@@ -551,7 +589,8 @@ export function ObjectPermissionsTab({
                             data-testid="permission-set-fields-toggle"
                           >
                             {expanded ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
-                            {restricted > 0 ? c('obj.fieldsRestricted', { count: restricted }) : c('obj.fieldsAll')}
+                            {/* The number stays with its noun: a line does not end after it. */}
+                            {restricted > 0 ? c('obj.fieldsRestricted', { count: restricted }).replace(/(\d) /, '$1\u00a0') : c('obj.fieldsAll')}
                           </button>
                         )}
                       </TableCell>
@@ -604,6 +643,12 @@ export function ObjectPermissionsTab({
         </div>
       )}
       <p className="text-xs text-muted-foreground">{c('obj.hint')}</p>
+      {/* Said in the open: a phone has no hover to read the box's own title by. */}
+      {shownRows.some(([object, grant]) => object !== '*' && ownDeleteCellOf(grant) === 'implied') && (
+        <p className="text-xs text-muted-foreground" data-testid="permission-set-delete-own-implied-note">
+          {c('obj.deleteOwnImplied', { delete: c(FLAG_KEY.allowDelete) })}
+        </p>
+      )}
     </div>
   );
 }

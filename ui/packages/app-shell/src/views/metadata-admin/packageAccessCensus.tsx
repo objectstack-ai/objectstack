@@ -214,6 +214,8 @@ const CELL_KEYS: Record<string, string> = {
   allowCreate: 'cellCreate',
   allowEdit: 'cellEdit',
   allowDelete: 'cellDelete',
+  allowDeleteOwn: 'cellDeleteOwn',
+  allowRestoreOwnDeleted: 'cellRestoreOwnDeleted',
   allowExport: 'cellExport',
   viewAllRecords: 'cellViewAll',
   modifyAllRecords: 'cellModifyAll',

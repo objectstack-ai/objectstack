@@ -109,7 +109,7 @@ A List View controls how a collection of records is presented. It supports multi
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `columns` | `string[] \| ListColumn[]` | ✅ | Column definitions (required on **every** list view, including kanban/calendar/…) |
+| `columns` | `string[] \| ListColumn[]` | ✅ | Column definitions (required on **every** list view, including kanban/calendar/…). On a phone a table list's cards follow these columns too, in this order |
 | `label` | `string` | optional | Display label shown in the view switcher |
 | `type` | `enum` | optional | View type (see table above; default `'grid'`) |
 | `data` | `ViewData` | optional | Data source configuration (defaults to the `object` provider) |

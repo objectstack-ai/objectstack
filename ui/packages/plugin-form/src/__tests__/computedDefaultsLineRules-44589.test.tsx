@@ -15,9 +15,8 @@
  * total counts.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { act, render, waitFor, fireEvent, cleanup, screen } from '@testing-library/react';
+import { render, waitFor, fireEvent, cleanup, screen } from '@testing-library/react';
 import React from 'react';
-import { ComponentRegistry } from '@object-ui/core';
 import { LocalizationProvider } from '@object-ui/i18n';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { RecordContextProvider, SchemaRendererProvider } from '@object-ui/react';
@@ -73,11 +72,20 @@ const permitted = (children: React.ReactElement, fields: Record<string, { readab
   );
 };
 
-interface Mounted { lineGrant?: object; stored?: object[] }
-const mount = (detail: Record<string, unknown>, fields: Record<string, { readable: boolean; editable: boolean }> = {}, line: object = LINE, { lineGrant, stored }: Mounted = {}) => {
+interface Mounted {
+  lineGrant?: object;
+  stored?: object[];
+  /** The line object's schema is answered once this settles. */
+  lineSchemaAfter?: Promise<void>;
+}
+const mount = (detail: Record<string, unknown>, fields: Record<string, { readable: boolean; editable: boolean }> = {}, line: object = LINE, { lineGrant, stored, lineSchemaAfter }: Mounted = {}) => {
   const batchTransaction = vi.fn(async (_ops: any[]) => ({ results: [{ id: 'q1' }, { id: stored ? 'l2' : 'l1' }] }));
   const ds: any = {
-    getObjectSchema: vi.fn(async (name: string) => (name === 'quote_line' ? line : QUOTE)),
+    getObjectSchema: vi.fn(async (name: string) => {
+      if (name !== 'quote_line') return QUOTE;
+      await lineSchemaAfter;
+      return line;
+    }),
     find: vi.fn(async () => ({ data: (stored ?? []).map((row) => ({ ...row })) })),
     findOne: vi.fn(async () => (stored ? { id: 'q1', title: 'First' } : null)),
     create: vi.fn(async () => ({ id: 'q1' })),
@@ -85,9 +93,7 @@ const mount = (detail: Record<string, unknown>, fields: Record<string, { readabl
     batchTransaction,
     onMutation: () => () => {},
   };
-  // The page's own boundary, as each route of the console draws one.
   render(permitted(
-    <React.Suspense fallback={<p data-testid="page-loading" />}>
     <MasterDetailForm
       schema={{
         objectName: 'quote', ...(stored ? { mode: 'edit', recordId: 'q1' } : { mode: 'create' }), fields: ['title'],
@@ -95,8 +101,7 @@ const mount = (detail: Record<string, unknown>, fields: Record<string, { readabl
         onSuccess: vi.fn(),
       } as any}
       dataSource={ds}
-    />
-    </React.Suspense>, fields, lineGrant));
+    />, fields, lineGrant));
   const save = async () => {
     fireEvent.click(screen.getByTestId('md-form-submit'));
     await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
@@ -295,6 +300,19 @@ describe('a line added through its full form starts on the default of a field th
     expect('price' in line.data).toBe(Object.keys(fields).length === 0);
   });
 
+  it('also when it was added before the schema of the line object was read', async () => {
+    let answer = () => {};
+    const { save } = mount(DETAIL, PRICE_LOCKED, FEE, { lineSchemaAfter: new Promise<void>((resolve) => { answer = resolve; }) });
+    await addLine();
+    answer();
+    await waitFor(() => expect(edited('price')?.value).toBe('42'));
+    fireEvent.change(edited('name')!, { target: { value: 'Bolts' } });
+    fireEvent.submit(editor()!.querySelector('form')!);
+    await waitFor(() => expect(editor()).toBeNull());
+    expect(footer()).toBe('42');
+    expect((await save())[0].data).toMatchObject({ total: 42 });
+  });
+
   it('CONTROL: a line whose form was never applied is not written', async () => {
     const { save } = mount(DETAIL, {}, FEE);
     await addLine();
@@ -428,24 +446,6 @@ describe('a document saved while the full form of a new line is open', () => {
       fireEvent.click(screen.getByTestId('line-items-expand-1'));
       await waitFor(() => expect(edited('name')!.value).toBe('Second'));
       expect((await save(1)).map((op) => op.data)).toEqual([{ name: 'Other' }]);
-    });
-
-    it('waits for the code of a field by itself, and the document stays as typed', async () => {
-      let land = () => {};
-      const code = new Promise<void>((resolve) => { land = resolve; });
-      const Link = React.lazy(async () => { await code; return { default: () => <input data-testid="link-field" /> }; });
-      ComponentRegistry.register('url', Link, { namespace: 'field', skipFallback: true });
-      mount({ inlineMode: 'form', columns: [NAME, PRICE], formFields: ['name', 'link'] }, {},
-        { ...LINE, fields: { ...LINE.fields, link: { type: 'url', label: 'Link' } } }, { stored: STORED });
-      await screen.findByTestId('line-items-expand-0');
-      await waitFor(() => expect(document.querySelector('input[name="title"]')).toBeTruthy());
-      titled('Typed');
-      fireEvent.click(screen.getByTestId('line-items-expand-0'));
-      await screen.findByTestId('md-open-line-pending');
-      expect(screen.queryByTestId('page-loading')).toBeNull();
-      await act(async () => { land(); });
-      await screen.findByTestId('link-field');
-      expect((document.querySelector('input[name="title"]') as HTMLInputElement).value).toBe('Typed');
     });
 
     it('a new document saved with an untouched open line closes it: its line is gone', async () => {

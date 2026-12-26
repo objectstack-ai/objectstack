@@ -125,6 +125,7 @@ import { loadBlockWordsCatalogue } from '@object-ui/i18n/namespaces/block-words'
 import { loadDeveloperCatalogue } from '@object-ui/i18n/namespaces/developer';
 import { loadGridImportCatalogue } from '@object-ui/i18n/namespaces/grid-import';
 import { loadGridRangeCatalogue } from '@object-ui/i18n/namespaces/grid-range';
+import { loadListFieldsCatalogue } from '@object-ui/i18n/namespaces/list-fields';
 import { loadMarketplaceCatalogue } from '@object-ui/i18n/namespaces/marketplace';
 import { loadOrganizationCatalogue } from '@object-ui/i18n/namespaces/organization';
 import { loadSettingsPagesCatalogue } from '@object-ui/i18n/namespaces/settings-pages';
@@ -148,6 +149,7 @@ const LAZY_EN_CATALOGUES: readonly unknown[] = [
   await loadDeveloperCatalogue('en'),
   await loadGridImportCatalogue('en'),
   await loadGridRangeCatalogue('en'),
+  await loadListFieldsCatalogue('en'),
   await loadMarketplaceCatalogue('en'),
   await loadOrganizationCatalogue('en'),
   await loadSettingsPagesCatalogue('en'),

@@ -466,6 +466,75 @@ describe('whether every page can be read', () => {
         });
     });
 
+    describe('of records with no id', () => {
+        const PAGE = { style: 'page', param: 'page' } as const;
+        const OFFSET = { style: 'offset', param: 'offset' } as const;
+        const CURSOR = { style: 'cursor', param: 'cursor', nextPath: 'body.next_cursor' } as const;
+        type Make = (n: number, call: number) => Rec;
+        /** The state by a named offset, a named cursor and a guess, of `size` records a page; the same page every time where it does not page. */
+        const states = async (make: Make, { pages, size = 5 }: { pages: boolean; size?: number }) => {
+            const out: string[] = [];
+            for (const paging of [OFFSET, CURSOR, undefined]) {
+                const answer = (_q: Rec, call: number) => {
+                    const from = pages ? (call - 1) * size : 0;
+                    return ok({ rows: range(from + 1, from + size, (n) => make(n, call)), next_cursor: `c${call}` });
+                };
+                out.push((await source(answer).run(paging ? { paging } : {})).paging.state);
+            }
+            return out;
+        };
+        const on = (n: number, size: number, words: readonly string[]): string => words[(n - 1) % size];
+        const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
+
+        it.each<[string, Make]>([
+            ['a signed link', (n, call) => ({ link: `https://x.test/f/${n}?sig=${call}`, file_name: `f${n}.pdf`, size: n % 3 })],
+            ['a signed link, before a name with spaces', (n, call) => ({ link: `https://x.test/f/${n}?sig=${call}`, file_name: `my file ${n}.pdf` })],
+            ['a signed link too long to be a key', (n, call) => ({ link: `https://x.test/f/${n}?X-Amz-Signature=${String(call).repeat(300)}&X-Amz-Date=${call}`, file_name: `my file ${n}.pdf` })],
+            ['a signed link inside a list', (n, call) => ({ title: `T${n}`, files: [{ url: `/f/${n}?token=${call}` }] })],
+            ['another text', (n, call) => ({ ticket: `t${call}-${n}`, file_name: `f${n}.pdf`, size: n % 3 })],
+            ['another text, before a name with spaces', (n, call) => ({ ticket: `t${call}-${n}`, file_name: `my file ${n}.pdf` })],
+            ['a number', (n, call) => ({ views: call * 100 + n, title: `T ${n}` })],
+        ])('a source that does not page is not proven by what changes on every request: %s', async (_what, make) => {
+            expect(await states(make, { pages: false })).toEqual(['repeated', 'repeated', 'repeated']);
+        });
+
+        it.each<[string, Make, number]>([
+            ['an hour', (n) => ({ sku: `s${n}`, slot: on(n, 5, ['09:00', '10:00', '11:00', '12:00', '13:00']), price: n * 1.5 }), 5],
+            ['a weekday', (n) => ({ email: `p${n}@x.test`, day: on(n, 5, DAYS), city: `City ${n}` }), 5],
+            ['an hour, beside a link that names its record in the query', (n) => ({ link: `https://x.test/i?id=${n}`, slot: on(n, 5, DAYS), title: `Title ${n}` }), 5],
+            ['a number', (n) => ({ file_name: `f${n}.pdf`, position: (n - 1) % 5 }), 5],
+            ['a number as text', (n) => ({ file_name: `f${n}.pdf`, position: String((n - 1) % 5) }), 5],
+            ['a status, two records a page', (n) => ({ title: `T${n}`, status: on(n, 2, ['open', 'closed']), amount: n }), 2],
+            ['a status, three records a page', (n) => ({ title: `T${n}`, status: on(n, 3, ['open', 'closed', 'held']), amount: n }), 3],
+            ['a status, one record a page', (n) => ({ title: `T${n}`, status: 'open' }), 1],
+            ['a label, beside an id', (n) => ({ id: `c${n}`, line: on(n, 5, DAYS) }), 5],
+            ['nothing, and the link is told by its token only', (n, call) => ({ link: `https://x.test/f?token=${call}-${n}`, file_name: `my file ${n}.pdf` }), 5],
+            ['nothing, and the link is signed', (n, call) => ({ link: `https://x.test/f/${n}?sig=${call}`, file_name: `my file ${n}.pdf` }), 5],
+        ])('a source that pages is proven beside what repeats on every page: %s', async (_what, make, size) => {
+            expect((await states(make, { pages: true, size })).slice(0, 2)).toEqual(['proven', 'proven']);
+        });
+
+        it.each<[string, Make]>([
+            ['a short link', (n, call) => ({ link: `https://x.test/f/${n}?sig=${call}`, file_name: `f${n}.pdf` })],
+            ['a short link and a name with spaces', (n, call) => ({ link: `https://x.test/f/${n}?sig=${call}`, file_name: `my file ${n}.pdf` })],
+            ['a link too long to be a key', (n, call) => ({ link: `https://x.test/f/${n}?sig=${String(call).repeat(300)}`, file_name: `my file ${n}.pdf` })],
+        ])('a signed link does not hide where the pages start: %s', async (_what, make) => {
+            for (const [base, state] of [[1, 'proven'], [0, 'zero_based']] as const) {
+                const pages = (q: Rec, call: number) => { const from = (Number(q.page ?? base) - base) * 100; return ok(range(from + 1, from + 100, (n) => make(n, call))); };
+                for (const paging of [PAGE, undefined]) expect((await source(pages).run(paging ? { paging } : {})).paging).toEqual({ ...PAGE, state });
+            }
+        });
+
+        it('a signed link is the last key it suggests, and one that names its record is not', async () => {
+            const keys = async (query: (n: number) => string) =>
+                (await source(() => ok(range(1, 5, (n) => ({ link: `https://x.test/f?${query(n)}`, file_name: `f${n}.pdf` })))).run({ paging: { style: 'none' } })).keys;
+            expect(await keys((n) => `file=${n}&expires=17&signature=a${n}`)).toEqual(['file_name', 'link']);
+            expect(await keys((n) => `X-Amz-Date=2&X-Amz-Signature=a${n}`)).toEqual(['file_name', 'link']);
+            expect(await keys((n) => `access_token=a${n}`)).toEqual(['file_name', 'link']);
+            expect(await keys((n) => `id=${n}`)).toEqual(['link', 'file_name']);
+        });
+    });
+
     it('a page number that the operation declares as text cannot be sent, and is no fault', async () => {
         const inputSchema = { type: 'object', properties: { query: { type: 'object', properties: { page: { type: 'string' } } } } };
         const report = await source(() => ok({ rows: range(1, 5), page: 1 }), { provider: 'openapi', effect: 'read', inputSchema }).run();

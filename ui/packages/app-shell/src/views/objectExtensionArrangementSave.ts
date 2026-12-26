@@ -3,7 +3,7 @@
 /**
  * The ONE write of an installed object's arrangement (ADR-0146 D2/D3/D10): the
  * keys `CUSTOM_ARRANGEMENT_KEYS` names (`fieldGroups`, `relatedLists`,
- * `actionLayout`), written
+ * `actionLayout`), and the fields created with them (objectstack#45521), written
  * into the object extension of the base's paired `.custom` package and
  * published at once, so everyone sees it.
  *
@@ -97,7 +97,14 @@ export type ExtensionArrangementValue<K extends CustomArrangementKey> = K extend
   : unknown[];
 
 /** The arrangement keys to write: a key present replaces the stored one; `undefined` takes it off. */
-export type ExtensionArrangementPatch = { [K in CustomArrangementKey]?: ExtensionArrangementValue<K> | undefined };
+export type ExtensionArrangementPatch = { [K in CustomArrangementKey]?: ExtensionArrangementValue<K> | undefined } & {
+  /**
+   * objectstack#45521 — the extension's own fields, whole, when a field was
+   * created on a list. The design mode writes one object in one document, so
+   * its fields go through this writer too, with its arrangement.
+   */
+  fields?: Record<string, unknown>;
+};
 
 /** A document as stored, less what a read adds and what belongs to its package. */
 function documentOf(read: unknown): Record<string, unknown> {

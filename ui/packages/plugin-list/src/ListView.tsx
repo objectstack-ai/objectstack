@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from '@object-ui/components';
+import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast, GridFieldAuthoringProvider, useGridFieldAuthoring } from '@object-ui/components';
 import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
 import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
@@ -25,6 +25,7 @@ import {
   groupFieldOptions,
   isGroupableField,
   type ViewSettingsField,
+  type ViewSettingsFieldCreation,
   type ViewSettingsKanban,
   type ViewSettingsKanbanSummaryFields,
   PHONE_TOUCH_TARGET,
@@ -366,6 +367,12 @@ export type ListPersonalizationPart =
   | 'rowColor'
   | 'inlineEdit';
 
+/** What a list needs to offer creating a field ({@link ListViewProps.fieldCreation}). */
+export interface ListFieldCreation extends ViewSettingsFieldCreation {
+  atTableEnd?: boolean;
+  columnMarks?: Readonly<Record<string, React.ReactNode>>;
+}
+
 export interface ListViewProps {
   schema: ListViewSchema;
   className?: string;
@@ -596,6 +603,15 @@ export interface ListViewProps {
    * A HOST prop, never a schema key: the list knows no host address.
    */
   exportGrantLink?: ExportGrantLink;
+  /**
+   * objectstack#45521 — creating a field of the listed object from the list,
+   * for a reader who may: 「Add column」 ends with the row that opens the
+   * host's form. `atTableEnd` also draws the table's own 「+」 after its last
+   * column, which opens the same level; `columnMarks` is what a column's
+   * header carries after its label (a column not saved yet), by field.
+   * Desktop only: a phone's list has no columns.
+   */
+  fieldCreation?: ListFieldCreation;
   /**
    * objectstack#35878 — the right end of the condition row under the view
    * bar, drawn by the host: the console's 「Personalized · Reset」. Given, it
@@ -2674,6 +2690,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   toolbarLeading,
   toolbarTrailing,
   exportGrantLink,
+  fieldCreation,
   conditionRowEnd,
   rowAdornment,
   recordLinkAdornment,
@@ -2991,6 +3008,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // toolbar row and opens its sort, filter and view-settings panels as
   // bottom sheets (`./phone/PhoneListPanels.tsx`); which one is open.
   const belowSm = useBelowSm();
+  // objectstack#45521 — the table's 「+」 the view settings' 「Add column」 is open from.
+  const [addColumnFrom, setAddColumnFrom] = React.useState<{ readonly button: HTMLElement } | null>(null);
   const [phonePanel, setPhonePanel] = React.useState<'sort' | 'filter' | 'settings' | null>(null);
 
   // Sort State
@@ -4194,9 +4213,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     for (const read of shownRecordCurrencyReads(schema.columns, objectDef?.fields)) {
       if (read.expand) collected.add(read.field);
     }
-    // objectstack#41073 — the fields a phone card draws whether or not a
-    // column shows them: the object's `highlightFields` (its body lines,
-    // objectstack#37891) and its declared name field (its title,
+    // objectstack#41073 — the fields a card may draw beyond the shown
+    // columns: the object's `highlightFields` (a board whose view leaves it no
+    // card field, or the phone card of a list that declares no columns,
+    // objectstack#45792) and its declared name field (a phone card's title,
     // objectstack#40742). The `$select` twin below already asks for both; a
     // reference among them arrived as its bare id, so the card's lookup line
     // read `4lB0r8Ys…` with the unresolved marker where the table, showing
@@ -5144,12 +5164,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // grid owns.
           addSpeculative(declaredNameField(objectDef));
 
-          // [objectstack#37891] The object's `highlightFields` (ADR-0085). On
-          // a phone the grid draws each row this fetch hands it as a card
-          // whose amount and subtitle are those fields, in that order, whether
-          // or not a column shows them. Fetched, never drawn as columns; asked
-          // whatever the viewport, like the name field above. Through
-          // `addSpeculative`, like every binding here. `ObjectGrid`'s
+          // [objectstack#37891] The object's `highlightFields` (ADR-0085). A
+          // board whose view leaves it no card field draws them, and so does
+          // the phone card of a list that declares no columns; a list that
+          // declares them draws its own (objectstack#45792). Fetched, never
+          // drawn as columns; asked whatever the viewport, like the name field
+          // above. Through `addSpeculative`, like every binding here. `ObjectGrid`'s
           // `getSelectFields` carries the same arm for the fetch a grouped
           // grid owns.
           const highlights = (objectDef as { highlightFields?: unknown } | undefined)?.highlightFields;
@@ -8035,6 +8055,24 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     || toolbarFlags.showHideFields || currentView === 'grid'
     || exportEntryShown
   );
+  // A design host around the list (Studio) keeps its own authoring.
+  const hostAuthoring = useGridFieldAuthoring();
+  const createsFieldAtEnd = !belowSm && !!fieldCreation?.atTableEnd && displayOffered && toolbarFlags.showHideFields;
+  // The 「+」 goes (a phone's width, a host that takes it away): nothing stays opened from it.
+  if (addColumnFrom && !createsFieldAtEnd) setAddColumnFrom(null);
+  const fieldCreationMarks = fieldCreation?.columnMarks;
+  const addColumnLabel = t('list.optionsMenu.addColumn', { defaultValue: 'Add column' });
+  const gridAuthoring = React.useMemo(
+    () => hostAuthoring ?? (createsFieldAtEnd || fieldCreationMarks
+      ? {
+          ...(createsFieldAtEnd ? { onAddColumnFrom: (button: HTMLElement) => setAddColumnFrom({ button }), addColumnLabel } : {}),
+          columnMarks: fieldCreationMarks,
+          // An image, so the header keeps its opaque ground over the rows scrolling under it.
+          markedColumnClassName: 'bg-linear-to-b from-primary/10 to-primary/10',
+        }
+      : null),
+    [hostAuthoring, createsFieldAtEnd, fieldCreationMarks, addColumnLabel],
+  );
   // The condition controls (objectstack#35549, objectstack#35550): the Filter
   // and Sort triggers open the shared field list, and the condition row under
   // the view bar draws the sort and filter chips. The fields the view shows,
@@ -8491,6 +8529,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       onAddField={addListedField}
       relatedFields={offeredRelatedFields}
       onFieldsOpen={() => setRelatedFieldsAskedOf(schema.objectName)}
+      fieldCreation={belowSm ? undefined : fieldCreation}
+      addColumnFrom={addColumnFrom}
+      onAddColumnFromClose={() => setAddColumnFrom(null)}
+      addColumnWithin={createsFieldAtEnd ? pullRef : undefined}
       changedCount={displayChangedCount}
       // objectstack#35551 — the view's name and its rename head the
       // menu; the field order is the grid's column order, the state
@@ -9643,6 +9685,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             onRowClick={navigation.handleClick}
           />
         ) : (
+          <GridFieldAuthoringProvider value={gridAuthoring}>
           <SchemaRenderer
             schema={viewComponentSchema}
             {...props}
@@ -9841,6 +9884,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 }
               : {})}
           />
+          </GridFieldAuthoringProvider>
         )}
       </div>
 

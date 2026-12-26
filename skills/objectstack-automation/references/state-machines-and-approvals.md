@@ -1,9 +1,5 @@
 ## State Machines & Approvals
 
-A record's **state machine** locks its status field's legal transitions so
-automation cannot drive it into an illegal state. Unmarked blocks are
-fragments.
-
 ### State Machine — a `state_machine` validation rule (ADR-0020)
 
 There is **no `workflow` metadata type** and no
@@ -138,8 +134,7 @@ round N+1 with a fresh approver slate.
    `POST /api/v1/approvals/requests/:id/resubmit`; a `wait` is
    `resumeAuthority: 'any'`, so a raw run-resume would walk the back-edge
    unchecked. The node takes **no config**.
-2. **`type: 'back'` resubmit edge** — the edge from the revise window back into
-   the approval node. The type
+2. **`type: 'back'` resubmit edge** — the type
    legalizes the cycle: `registerFlow` validates the graph **minus `back` edges**
    as a DAG, so an **unmarked** cycle is rejected. At
    run time a back-edge traverses normally.
@@ -148,15 +143,19 @@ round N+1 with a fresh approver slate.
    edge). `maxRevisions: 0` disables send-back, so never pair `0` with a `revise`
    edge.
 
+<!-- os:check -->
 ```typescript
-{
-  id: 'manager_review', type: 'approval', label: 'Manager Review',
-  config: { approvers: [{ type: 'position', value: 'crm_manager' }], lockRecord: true, maxRevisions: 2 },
-},
-{ id: 'wait_revision', type: 'approval_revise', label: 'Awaiting Revision' },
+import type { FlowEdge, FlowNode } from '@objectstack/spec/automation';
+const nodes: FlowNode[] = [
+  { id: 'manager_review', type: 'approval', label: 'Manager Review',
+    config: { approvers: [{ type: 'position', value: 'crm_manager' }], lockRecord: true, maxRevisions: 2 } },
+  { id: 'wait_revision', type: 'approval_revise', label: 'Awaiting Revision' },
+];
 // …among the approval's edges…
-{ id: 'rev', source: 'manager_review', target: 'wait_revision', label: 'revise' },
-{ id: 'back', source: 'wait_revision', target: 'manager_review', label: 'resubmit', type: 'back' },
+const edges: FlowEdge[] = [
+  { id: 'rev', source: 'manager_review', target: 'wait_revision', label: 'revise' },
+  { id: 'back', source: 'wait_revision', target: 'manager_review', label: 'resubmit', type: 'back' },
+];
 ```
 
 > Lint flags a `revise` edge into anything but `approval_revise`
@@ -172,9 +171,8 @@ round N+1 with a fresh approver slate.
 A decision is recorded through `ApprovalService.decide()` (or the REST routes
 `POST /api/v1/approvals/requests/:id/approve` | `/reject`), a reject always
 with a non-blank `comment`, its reason (else `400 VALIDATION_ERROR`). That
-finalizes the `sys_approval_request` and **resumes** the suspended run down the
-matching branch — you *cannot* resume the flow by hand: the
-`approval` node declares `resumeAuthority: 'service'`, so
+finalizes the `sys_approval_request` and resumes the run — you *cannot* resume
+the flow by hand: the `approval` node declares `resumeAuthority: 'service'`, so
 `POST /api/v1/automation/:name/runs/:runId/resume` answers **403** for a run
 parked on one (including via a `subflow` pause) and changes nothing.
 
@@ -245,8 +243,7 @@ environment-wide (`ambiguous-in-environment`).
 
 ### Dynamic approvers (`type: 'expression'`)
 
-An `expression` approver computes WHO approves at the moment the node is
-entered. Its CEL source sees exactly **three roots**:
+An `expression` approver's CEL source sees exactly **three roots**:
 
 | Root | Meaning |
 |:-|:-|
@@ -263,24 +260,26 @@ result (present-but-empty field/variable) triggers `onEmptyApprovers`. A
 slate — guard optional inputs, e.g.
 `has(vars.picked) ? vars.picked : []`.
 
+<!-- os:check -->
 ```typescript
+import type { ApprovalNodeApprover, ApprovalNodeConfig } from '@objectstack/spec/automation';
 // ① Route on a field an EARLIER approver filled in mid-flow (live value):
-{ type: 'expression', value: 'current.co_review_departments', resolveAs: 'department' }
+const live: ApprovalNodeApprover = { type: 'expression', value: 'current.co_review_departments', resolveAs: 'department' };
 
 // ② The previous approval node's decision outputs pick this node's approvers:
-{ type: 'expression', value: 'vars.lead_review.next_reviewers' }
+const picked: ApprovalNodeApprover = { type: 'expression', value: 'vars.lead_review.next_reviewers' };
 
 // ③ Dynamic co-sign: expression yields department ids; resolveAs expands
 //    each into its members, and with behavior: 'per_group' EACH department is
 //    its own sign-off group:
-{
+const coSign: ApprovalNodeConfig = {
   approvers: [{ type: 'expression', value: 'current.picked_departments', resolveAs: 'department' }],
   behavior: 'per_group',
   onEmptyApprovers: 'fail',
-}
+};
 ```
 
-The full "previous approver picks the next step's approvers" loop, end to end:
+② in one flow:
 
 <!-- os:check -->
 ```typescript

@@ -32,6 +32,7 @@ import {
   restrictedFieldCount,
   type SetDefinition,
 } from './permissionSetsModel.js';
+import { ownDeleteCellOf } from '../../metadata-admin/permission-slice';
 
 const base = (over: Partial<SetDefinition> = {}): SetDefinition => ({ name: 's', objects: { a: { allowRead: true } }, ...over });
 
@@ -179,9 +180,44 @@ describe('record rules the dropdowns express', () => {
   });
 });
 
-describe('a grant the table draws no box for', () => {
-  it('`allowDeleteOwn` survives every edit of its row and of the set around it', () => {
-    const own = { allowRead: true, allowDeleteOwn: true, allowRestoreOwnDeleted: true };
+describe('"delete their own" (objectstack#40588)', () => {
+  const row = (r: Record<string, unknown>) => base({ objects: { a: r } });
+  const own = { allowRead: true, allowDeleteOwn: true, allowRestoreOwnDeleted: true };
+
+  it('is given with read and its restore, and withdrawn with its restore', () => {
+    const on = withObjectFlag(row({}), 'a', 'allowDeleteOwn', true);
+    expect(on.objects!.a).toEqual(own);
+    expect(withObjectFlag(on, 'a', 'allowDeleteOwn', false).objects!.a).toEqual({ allowRead: true, allowDeleteOwn: false, allowRestoreOwnDeleted: false });
+  });
+
+  it('read turned off clears it, and writes no key on a row that never had it', () => {
+    expect(withObjectFlag(row(own), 'a', 'allowRead', false).objects!.a).toMatchObject({ allowDeleteOwn: false, allowRestoreOwnDeleted: false });
+    expect(withObjectFlag(row({ allowRead: true }), 'a', 'allowRead', false).objects!.a).not.toHaveProperty('allowDeleteOwn');
+  });
+
+  it('is kept under Delete, which covers it, and its restore is not taken from a row that deletes', () => {
+    const both = withObjectFlag(row(own), 'a', 'allowDelete', true);
+    expect(ownDeleteCellOf(both.objects!.a)).toBe('implied');
+    expect(both.objects!.a).toMatchObject(own);
+    expect(withObjectFlag(both, 'a', 'allowDeleteOwn', false).objects!.a).toMatchObject({ allowDelete: true, allowRestoreOwnDeleted: true });
+    expect(ownDeleteCellOf(withObjectFlag(both, 'a', 'allowDelete', false).objects!.a)).toBe('granted');
+  });
+
+  it('the shortcuts: `read` and `none` withdraw it, `crud` and `all` leave the stored key', () => {
+    expect(withObjectBulk(row(own), 'a', 'read').objects!.a).toMatchObject({ allowRead: true, allowDeleteOwn: false, allowRestoreOwnDeleted: false });
+    expect(withObjectBulk(row(own), 'a', 'none').objects!.a).toEqual({});
+    for (const action of ['crud', 'all'] as const) {
+      expect(withObjectBulk(row(own), 'a', action).objects!.a).toMatchObject(own);
+      expect(withObjectBulk(row({}), 'a', action).objects!.a).not.toHaveProperty('allowDeleteOwn');
+    }
+  });
+
+  it('is never written on the all-objects entry', () => {
+    const all = base({ objects: { '*': { allowRead: true } } });
+    expect(withObjectFlag(all, '*', 'allowDeleteOwn', true)).toBe(all);
+  });
+
+  it('survives every edit of its row and of the set around it', () => {
     const start = base({ objects: { a: own, b: { allowRead: true } } });
     const edits: Array<(def: SetDefinition) => SetDefinition> = [
       (def) => withObjectFlag(def, 'a', 'allowEdit', true),

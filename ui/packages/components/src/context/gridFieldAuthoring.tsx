@@ -23,6 +23,12 @@ import React from 'react';
 export interface GridFieldAuthoring {
   /** Invoked when the user clicks the trailing "+" add-column header affordance. */
   onAddColumn?: () => void;
+  /**
+   * The same, for a host that places what it opens against the "+": it is
+   * handed the button. Set, it is asked in place of `onAddColumn`
+   * (objectstack#45521).
+   */
+  onAddColumnFrom?: (button: HTMLElement) => void;
   /** Optional tooltip/aria-label for the add-column button (defaults to "Add field"). */
   addColumnLabel?: string;
   /**
@@ -56,6 +62,8 @@ export interface GridFieldAuthoring {
    * (objectstack#34725). Omit for no marks.
    */
   columnMarks?: Readonly<Record<string, React.ReactNode>>;
+  /** Laid on the header and the cells of a column with a mark, over their own background. Omit to mark the header alone. */
+  markedColumnClassName?: string;
 }
 
 const GridFieldAuthoringContext = React.createContext<GridFieldAuthoring | null>(null);

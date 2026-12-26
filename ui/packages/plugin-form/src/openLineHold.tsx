@@ -16,7 +16,6 @@
  * form stays with its line when lines are removed or moved ({@link lineNowAt}).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Skeleton } from '@object-ui/components';
 import { useFormChromeTranslation } from './formChrome';
 
 export interface OpenLineHold {
@@ -101,15 +100,3 @@ export const OpenLineNotice: React.FC<{ hold: OpenLineHold }> = ({ hold }) => {
     </p>
   );
 };
-
-/** In the place of the open line's fields while the code of one of them loads. */
-export const OpenLinePending: React.FC = () => (
-  <div className="space-y-4" data-testid="md-open-line-pending" aria-hidden="true">
-    {[1, 2].map((i) => (
-      <div key={i} className="space-y-2">
-        <Skeleton className="h-4 w-24" />
-        <Skeleton className="h-10 w-full" />
-      </div>
-    ))}
-  </div>
-);

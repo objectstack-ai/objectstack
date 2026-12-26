@@ -863,6 +863,16 @@ export const RESOLUTION_BASE_ENV_KEYS = ['NODE_PATH'] as const;
 const RESOLUTION_BASE_ENV_SET: ReadonlySet<string> = new Set(RESOLUTION_BASE_ENV_KEYS);
 
 /**
+ * The preload that keeps a child from hanging at its exit on Node 24 (#45844).
+ * `fixtures/exit-hang-preload.cjs` says why, and when to remove both.
+ *
+ * It goes through `NODE_OPTIONS` because that also reaches the second process
+ * `tsx` starts. A URL would not do: `--require` takes a path, and a quoted one
+ * so that a checkout under a directory with a space still works.
+ */
+const EXIT_HANG_PRELOAD = `--require=${JSON.stringify(resolve(HERE, '../fixtures/exit-hang-preload.cjs'))}`;
+
+/**
  * Build the environment for a spawned CLI child: this process's environment
  * minus the TWO families stripped above, plus `overrides`.
  *
@@ -880,16 +890,24 @@ const RESOLUTION_BASE_ENV_SET: ReadonlySet<string> = new Set(RESOLUTION_BASE_ENV
  * nothing arrives by accident. An `undefined` value UNSETS a variable for the
  * child: Node's `spawn()` omits `undefined`-valued entries rather than
  * stringifying them, which `''` would not do.
+ *
+ * `NODE_OPTIONS` is the one exception: whatever it holds after the overrides,
+ * {@link EXIT_HANG_PRELOAD} is added to it. An `undefined` there means "nothing
+ * but the preload".
  */
 export function childEnv(
   overrides: Record<string, string | undefined> = {},
 ): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = {};
+  const inherited: Record<string, string | undefined> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (isVitestWorkerKey(key) || RESOLUTION_BASE_ENV_SET.has(key)) continue;
-    env[key] = value;
+    inherited[key] = value;
   }
-  return { ...env, ...overrides };
+  const env: Record<string, string | undefined> = { ...inherited, ...overrides };
+  if (!env.NODE_OPTIONS?.includes(EXIT_HANG_PRELOAD)) {
+    env.NODE_OPTIONS = [env.NODE_OPTIONS, EXIT_HANG_PRELOAD].filter(Boolean).join(' ');
+  }
+  return env;
 }
 
 export interface ServeRun {
