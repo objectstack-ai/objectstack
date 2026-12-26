@@ -30,10 +30,9 @@
  * ## The dialect axis of THIS file
  *
  * The SQLite cell always runs. The PostgreSQL cell runs where
- * `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise. No CI step
- * provisions that variable for this file, so the live cell is red-capable and
- * un-run in CI; the PR that landed this file carries its local PostgreSQL 16
- * run. The live cell owns its table, dropped before and after.
+ * `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise. CI sets that
+ * variable in the `Temporal Conformance (live PG + MySQL)` job. The live cell
+ * owns its table, dropped before and after.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
