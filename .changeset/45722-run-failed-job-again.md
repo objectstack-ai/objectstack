@@ -1,8 +1,8 @@
 ---
-'@objectstack/spec': minor
-'@objectstack/service-job': minor
-'@objectstack/runtime': minor
-'@objectstack/platform-objects': minor
+'@objectstack/spec': patch
+'@objectstack/service-job': patch
+'@objectstack/runtime': patch
+'@objectstack/platform-objects': patch
 '@objectstack/trigger-schedule': patch
 '@objectstack/lint': patch
 ---
