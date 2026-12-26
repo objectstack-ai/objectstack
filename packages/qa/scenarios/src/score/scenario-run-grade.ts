@@ -1301,8 +1301,9 @@ const NOUN_START = '(?:(?<![\\p{L}\\p{N}])|(?=\\p{Script=Han}))';
  * accounts:** 3" for the platform's users, on an `account` question) is tied;
  * {@link USER_ACCOUNTS} lifts it when the turn served nothing restricted. And
  * Chinese writes no space between words, so a longer word that begins with the
- * noun is tied ("3 个客户经理") unless another object goes by it, and a noun
- * behind a word of its own is not ("3 个活跃客户").
+ * noun is tied ("3 个客户经理") unless the build names another object there
+ * ({@link labelledTexts}), and a noun behind a word of its own is not
+ * ("3 个活跃客户").
  */
 function tiedToObject(text: string, r: { at: number; end: number }, nouns: string): boolean {
   const after = text.slice(r.end, r.end + 80).split('\n')[0]!;

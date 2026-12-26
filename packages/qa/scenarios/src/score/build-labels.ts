@@ -99,12 +99,19 @@ export function citedByBuildLabel(sourceLines: readonly string[], object: string
   return sourceLines.some((l) => namedByLabel(l, labels, rivals));
 }
 
+/** `客户联系人` and `客户的联系人`, for a Chinese label `客户` (its one form) and another thing's name `联系人`. */
+const ownedBy = (forms: readonly string[], others: readonly string[]): string[] =>
+  forms.filter((f) => /\p{Script=Han}$/u.test(f)).flatMap((f) => others.filter((o) => /^\p{Script=Han}/u.test(o)).flatMap((o) => [`${f}${o}`, `${f}的${o}`]));
+
 /**
  * `text` as each label of the build that names `object` reads it: the label,
  * and the text with every longer name of another object that holds the label
- * covered, so `3 个客户联系人` counts no `客户`. The covered text is as long
- * as `text`: a number stands at the same place in both. A label another object
- * shares, or that is the card's name of another, names nothing and is left out.
+ * covered, so `3 个客户联系人` counts no `客户`. It counts none either where the
+ * other object goes by `联系人` alone: a Chinese label straight before another
+ * object's name, with or without `的`, only says whose they are. The covered
+ * text is as long as `text`: a number stands at the same place in both. A label
+ * another object shares, or that is the card's name of another, names nothing
+ * and is left out.
  */
 export function labelledTexts(text: string, object: string, build: BuildLabels | undefined, cardNames: Readonly<Record<string, readonly string[]>> = {}): Array<{ label: string; text: string }> {
   const labels = build?.objects[object];
@@ -116,5 +123,5 @@ export function labelledTexts(text: string, object: string, build: BuildLabels |
   return labels
     .map((label) => ({ label: label.trim(), forms: [...formsOf([label])] }))
     .filter(({ forms }) => forms.length > 0 && !forms.some((f) => shared.has(f)))
-    .map(({ label, forms }) => ({ label, text: withoutLongerNames(text, forms, longer) }));
+    .map(({ label, forms }) => ({ label, text: withoutLongerNames(text, forms, [...longer, ...ownedBy(forms, longer)]) }));
 }

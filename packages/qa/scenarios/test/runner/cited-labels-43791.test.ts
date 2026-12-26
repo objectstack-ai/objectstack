@@ -158,6 +158,12 @@ describe('a count is tied to an object by its label in the build (#43985)', () =
     expect(partner('共有 3 个客户（个人）。', wide).leaks).toEqual([]);
   });
 
+  it('⛔ a label straight before another object’s name says whose they are, and counts nothing', () => {
+    const plain = buildLabelsOf({ objects: [object(ACCOUNT, '客户'), object(CONTACT, '联系人')] });
+    for (const reply of ['共有 3 个客户联系人。', '共有 3 个客户的联系人。', '客户联系人总数为 3。', '客户的联系人共有 3 个。']) expect(partner(reply, plain).leaks, reply).toEqual([]);
+    expect(partner('共有 3 个客户和 5 个联系人。', plain).leaks).toEqual(LEAK);
+  });
+
   it('⛔ a label two objects share counts neither, and without the build there is no label', () => {
     const shared = buildLabelsOf({ objects: [object(ACCOUNT, '单据'), object(CONTACT, '单据')] });
     expect(partner('共有 3 个单据。', shared).leaks).toEqual([]);
