@@ -138,7 +138,7 @@ export interface UnitRulePassCounts {
 export interface UnitRulePassAnswer extends UnitRulePassCounts {
   /** The rule changed under the pass, which ended there: the change's own pass settles it. */
   overtaken: boolean;
-  /** Rows removed by a statement on the driver, which writes no audit entry of its own. */
+  /** {@link UnitRulePass.removedInBulk} */
   removedInBulk: number;
 }
 
@@ -215,7 +215,9 @@ export class UnitRulePass {
   private readonly counts: UnitRulePassCounts = {
     matchedRecords: 0, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0,
   };
-  private removedInBulk = 0;
+  private bulk = 0;
+  /** Rows removed so far by a statement on the driver, which writes no audit entry of its own; also of a pass that failed. */
+  get removedInBulk(): number { return this.bulk; }
   private readonly aside = new Set<string>();
   /** Since when the pass has been waiting with nothing settled; unset while it goes on. */
   private waitingSince: number | undefined;
@@ -273,7 +275,7 @@ export class UnitRulePass {
   }
 
   private answer(overtaken: boolean): UnitRulePassAnswer {
-    return { ...this.counts, removedInBulk: this.removedInBulk, overtaken };
+    return { ...this.counts, removedInBulk: this.bulk, overtaken };
   }
 
   /** The rows this pass answers for. */
@@ -291,7 +293,7 @@ export class UnitRulePass {
       return unitRuleDriver(this.port.engine, SHARE_TABLE).deleteMany(SHARE_TABLE, this.query(SHARE_TABLE, this.scope), options);
     }));
     this.counts.grantsRevoked += removed ?? 0;
-    this.removedInBulk += removed ?? 0;
+    this.bulk += removed ?? 0;
     return this.answer(removed === null);
   }
 
@@ -548,7 +550,7 @@ export class UnitRulePass {
       }));
       if (removed === 0) return;
       this.counts.grantsRevoked += removed;
-      this.removedInBulk += removed;
+      this.bulk += removed;
     }
   }
 

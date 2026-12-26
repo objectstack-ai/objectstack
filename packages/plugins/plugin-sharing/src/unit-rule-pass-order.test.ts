@@ -225,6 +225,39 @@ for (const database of DATABASES) {
       }, 60_000);
     });
 
+    describe('a second save on the server that runs the pass of the first', () => {
+      const OTHER_RULE = 'srule_other';
+      it.each([
+        ['the same rule', RULE, { recipient_type: 'business_unit' }],
+        ['another rule for a unit', OTHER_RULE, { recipient_type: 'business_unit' }],
+        ['a rule for a person', OTHER_RULE, { recipient_type: 'user', recipient_id: 'u_x' }],
+      ])('%s: neither waits for the other', async (_what, second, recipient) => {
+        await boot();
+        const ids = await t.deals(450);
+        await t.rule();
+        if (second !== RULE) await t.rule({ id: second, name: 'other', label: 'Other', ...recipient });
+        await t.evaluate();
+        await t.evaluate(t.one, second);
+        const save = (id: string, access_level: string) =>
+          t.one.ql.update('sys_sharing_rule', { id, access_level }, { context: SYSTEM } as never);
+        // Started beside the pass and not in it: there it would join the transaction of the page.
+        let begin!: () => void;
+        const begun = new Promise<void>((resolve) => { begin = resolve; });
+        t.one.atRecordLock('before', async () => { begin(); await pause(REACHES_THE_LOCK_MS); });
+        const started = Date.now();
+        const first = save(RULE, 'edit');
+        await begun;
+        await Promise.all([first, save(second, second === RULE ? 'read' : 'edit')]);
+        expect(Date.now() - started).toBeLessThan(8_000);
+
+        const level = second === RULE ? 'read' : 'edit';
+        expect((await t.rowsOf()).map((row) => [row.record_id, row.access_level])).toEqual(ids.map((id) => [id, level]));
+        expect(new Set((await t.rowsOf(second)).map((row) => row.access_level))).toEqual(new Set([level]));
+        expect(t.one.log.filter((line) => /did not finish|failed/.test(JSON.stringify(line)))).toEqual([]);
+        expect(await owed()).toBe(false);
+      }, 90_000);
+    });
+
     describe('a statement the database refuses in the rule write', () => {
       /** The table `object` is stored in is gone, so the database refuses every statement on it. */
       const drop = (object: string) => (t.one.driver as any).execute(`DROP TABLE ${object}`);

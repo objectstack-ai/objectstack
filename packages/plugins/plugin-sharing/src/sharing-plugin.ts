@@ -676,7 +676,11 @@ export class SharingServicePlugin implements Plugin {
 
     const makeHandler = (event: string) => async (hookCtx: any) => {
       const deleted = event === 'afterDelete';
-      await rebindOrWarn();
+      // [ADR-0170 D5] ⛔ Then nothing here may wait for the chain: a pass on it may be waiting for what this
+      // write's transaction holds, the rule's row, or on SQLite the connection. All of it runs after the commit.
+      const afterCommitAlone = this.ruleService?.passFollowsCommit?.() === true;
+      if (!afterCommitAlone) await rebindOrWarn();
+      else if (!this.ruleGrantsBootReconciled) await repeatAfterCommit(engine, hookCtx, 'rule-rebind', [], rebindOrWarn);
       // [#4433] Skip only while the boot backfill still owes this table a
       // pass. Declared-rule seeding and package bootstrap run before
       // `kernel:bootstrapped`, and that pass reconciles every rule, so
@@ -692,7 +696,7 @@ export class SharingServicePlugin implements Plugin {
         ? hookCtx.previous as Record<string, unknown>
         : null;
       const current = deleted ? null : { ...(previous ?? {}), ...(data && typeof data === 'object' ? data : {}) };
-      if (event !== 'afterInsert') {
+      if (event !== 'afterInsert' || afterCommitAlone) {
         await repeatAfterCommit(engine, hookCtx, `rule-rebind:${ruleId}`, [], async () => {
           await rebindOrWarn();
           try {
@@ -709,8 +713,7 @@ export class SharingServicePlugin implements Plugin {
           }
         });
       }
-      // [ADR-0170 D5] Then the pass runs after the commit alone, which the repeat above does. An insert has no repeat.
-      if (event !== 'afterInsert' && this.ruleService?.passFollowsCommit?.()) return;
+      if (afterCommitAlone) return;
       try {
         await scheduleReconcile(ruleId, deleted, previous, current);
       } catch (err: any) {

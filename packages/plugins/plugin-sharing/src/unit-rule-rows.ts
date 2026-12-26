@@ -235,7 +235,7 @@ export class UnitRuleRows {
     const pass = new UnitRulePass(this.portFor(rules, options));
     const unserved = options.off || half === 'revoke' ? null : this.refusalOf(rule.object_name);
     if (unserved) {
-      await this.audit(rule, { removed: (await pass.removePeople()).removedInBulk }, 'not served');
+      await pass.removePeople().finally(() => this.audit(rule, { removed: pass.removedInBulk }, 'not served'));
       throw new SharingRuleObjectNotEnforcedError(rule.object_name, unserved);
     }
     // A rule that names a day has no place: its answer for a record moves with the day.
@@ -247,8 +247,10 @@ export class UnitRuleRows {
       // A pass with a place has said so when it began.
       if (!options.place) await host.passes().owe([rule.id]);
       throw error;
+    } finally {
+      // Also for a pass that failed: it removes person rows a group at a time, and those are gone.
+      await this.audit(rule, { removed: pass.removedInBulk }, options.off ? 'switched off' : 'recomputed');
     }
-    await this.audit(rule, { removed: answer.removedInBulk }, options.off ? 'switched off' : 'recomputed');
     const expandedUsers = options.off || half === 'revoke' ? 0 : await this.peopleReached(rules);
     if (!answer.overtaken) await options.place?.finish();
     return resultOf(rule, answer, expandedUsers);

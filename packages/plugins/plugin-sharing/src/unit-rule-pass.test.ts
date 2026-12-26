@@ -11,7 +11,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openTransactionKind } from '@objectstack/objectql';
 import { RulePassProgress } from './rule-pass-progress.js';
+import { RULE_REBIND_TRIGGER_PACKAGE } from './rule-hooks.js';
 import { shareGrantKey } from './share-grant-row.js';
+import { SharingServicePlugin } from './sharing-plugin.js';
 import { RULE_WRITE_OBJECTS } from './unit-rule-rows.js';
 import { DEAL, ORG, ORG_B, SYSTEM } from './__tests__/rule-pass.testkit.js';
 import {
@@ -459,6 +461,32 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     expect(t.one.log.some((line) => JSON.stringify(line).includes('the audit entry for 3 row(s)'))).toBe(true);
   });
 
+  it('a pass that fails between two groups of person rows leaves an entry for those that are gone', async () => {
+    await boot();
+    await t.unit(1);
+    const [record] = await t.deals(1);
+    await t.rule();
+    await keepAnAuditTrail();
+    const people = Array.from({ length: 1500 }, (_, i) => ({
+      id: `shr_p${i}`, grant_key: `p${i}`, object_name: DEAL, record_id: record, recipient_type: 'user', recipient_id: `u_${i}`,
+      access_level: 'read', source: 'rule', source_id: RULE, organization_id: ORG,
+    }));
+    for (let i = 0; i < people.length; i += 100) await t.one.driver.bulkCreate('sys_record_share', people.slice(i, i + 100) as never);
+    const driver = t.one.driver as any;
+    const real = driver.deleteMany.bind(driver);
+    let groups = 0;
+    driver.deleteMany = async (object: string, ...rest: any[]) => {
+      if (object === 'sys_record_share' && (groups += 1) === 2) throw new Error('the removal failed');
+      return real(object, ...rest);
+    };
+    await expect(t.evaluate()).rejects.toThrow('the removal failed');
+    const removals = async () => (await t.read('sys_audit_log')).map((entry) => JSON.parse(entry.metadata).removed);
+    expect(await removals()).toEqual([1000]);
+    await t.evaluate();
+    expect((await removals()).sort()).toEqual([1000, 500]);
+    expect(await t.rowsOf()).toHaveLength(1);
+  });
+
   /** The transaction open on the engine each time a grant is written or removed. */
   const transactionsOfGrants = () => {
     const seen = new Set<string>();
@@ -485,6 +513,39 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.one.ql.delete('sys_sharing_rule', { where: { id: RULE }, context: SYSTEM } as never);
     expect(await t.rowsOf()).toEqual([]);
     expect([...seen]).toEqual(['none']);
+  });
+
+  it('a rule created in a transaction gets its pass after the commit', async () => {
+    await boot();
+    await t.unit(1);
+    const ids = await t.deals(3);
+    await t.one.ql.transaction(async () => {
+      await t.one.ql.insert('sys_sharing_rule', {
+        id: RULE, organization_id: ORG, name: 'open_deals', label: 'Open deals', object_name: DEAL,
+        criteria_json: JSON.stringify({ stage: 'open' }), recipient_type: 'business_unit', recipient_id: UNIT,
+        access_level: 'read', active: true, managed_by: 'admin', customized: false,
+      }, { context: SYSTEM } as never);
+      expect(await t.one.ql.find('sys_record_share', { context: SYSTEM } as never)).toEqual([]);
+    }, SYSTEM as never);
+    expect(await recordsOf()).toEqual(ids);
+  });
+
+  it('a rule written before the first pass of a boot has its hooks bound again after the commit, and no pass of its own', async () => {
+    await boot();
+    await t.unit(1);
+    await t.deals(3);
+    await t.rule();
+    t.one.ql.unregisterHooksByPackage(RULE_REBIND_TRIGGER_PACKAGE);
+    const plugin = new SharingServicePlugin() as any;
+    plugin.ruleService = t.one.rules;
+    const quiet = { debug() {}, info() {}, warn() {}, error() {} };
+    plugin.bindRuleRebindTriggers(t.one.ql, { logger: quiet });
+    const bound: string[] = [];
+    const real = t.one.rules.listRuleHookObjects.bind(t.one.rules);
+    t.one.rules.listRuleHookObjects = (...args) => { bound.push(openTransactionKind(t.one.ql)); return real(...args); };
+    await t.one.ql.update('sys_sharing_rule', { id: RULE, access_level: 'edit' }, { context: SYSTEM } as never);
+    expect(bound).toEqual(['none']);
+    expect(await t.rowsOf()).toEqual([]);
   });
 
   it('and leaves the rule owed when the server stops before that pass', async () => {
