@@ -127,7 +127,11 @@ describe('[#44006] import dry run == real import, for an update that names a ban
       return { users: calls.filter(([object]) => object === 'sys_user').length, all: calls.length };
     };
     const [none, held, changed] = [await userReads(), await userReads('Ann'), await userReads('Cid')];
-    console.log('READS', JSON.stringify({ none, held, changed }));
-    expect(held.users).toBeLessThan(5);
+    expect(none.users).toBe(0);
+    // Resolving the cell's name to a user: once for the file.
+    expect(held.users).toBeLessThanOrEqual(2);
+    // The caller's read of the user, then the elevated read of its ban, as on the write.
+    expect(changed.users).toBeLessThanOrEqual(2 + 2 * codes.length);
+    expect(changed.all - held.all).toBeLessThanOrEqual(2 * codes.length);
   });
 });

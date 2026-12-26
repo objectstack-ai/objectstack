@@ -43,7 +43,7 @@
  */
 
 import { withOperationTimezone } from './context-timezone.js';
-import { RAW_FILE_VALUES_CONTEXT_KEY, referenceTargetOf } from '@objectstack/spec/data';
+import { RAW_FILE_VALUES_CONTEXT_KEY } from '@objectstack/spec/data';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ValidateDataIssue, ValidateDataResponse } from '@objectstack/spec/api';
@@ -157,8 +157,8 @@ function appMayFillBlanks(
 }
 
 /**
- * [#44006] The part of an update row whose references the write would judge:
- * `row` without
+ * [#44006] The part of an update row whose references the write would judge,
+ * for {@link ValidateHost.assertReferencesResolve} alone: `row` without
  *
  *  - what `stored` holds already. The write forgives such a value (#29062);
  *    taken out here, it is not read for either. `stored` holds only what this
@@ -176,19 +176,13 @@ function addedReferences(
   parent: Record<string, unknown> | undefined,
   timezone: string | undefined,
 ): Record<string, unknown> {
-  const fields = schema?.fields ?? {};
   let added = { ...row };
-  const references = Object.keys(added).filter((name) => fields[name] && referenceTargetOf(fields[name]));
-  if (references.some((name) => fields[name].readonlyWhen)) {
-    try {
-      added = { ...stripReadonlyWhenFields(schema, added, stored, undefined, parent, { timezone }) };
-    } catch {
-      for (const name of references) if (fields[name].readonlyWhen) delete added[name];
-    }
+  try {
+    added = { ...stripReadonlyWhenFields(schema, added, stored, undefined, parent, { timezone }) };
+  } catch {
+    for (const name of Object.keys(added)) if (schema?.fields?.[name]?.readonlyWhen) delete added[name];
   }
-  for (const name of references) {
-    if (!(name in added)) continue;
-    const value = added[name];
+  for (const [name, value] of Object.entries(added)) {
     const members = Array.isArray(value) ? value : [value];
     const left = referencesBesideStoredMembers({ [name]: members }, stored, name)[name] as unknown[];
     if (left.length < members.length) added[name] = left;
