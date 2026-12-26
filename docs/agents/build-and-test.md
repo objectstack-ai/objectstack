@@ -1,11 +1,12 @@
 # Build & Test — the explanations behind the rules
 
-Companion to [`AGENTS.md` › Build & Test](../../AGENTS.md#build--test). Every paragraph below moved here
-verbatim out of that section (ruling record 6417533492, letter A: the mechanism prose moves, each rule stays in
-`AGENTS.md` as one executable sentence plus a pointer here). `AGENTS.md` is the authority: it carries every rule,
-and where a paragraph below reads as a rule, the sentence in `AGENTS.md` is the binding spelling. To pull a
-paragraph back, edit `AGENTS.md` (a governed surface, Tier H) and delete it here in the same PR, so the text
-exists in exactly one place.
+Companion to [`AGENTS.md` › Build & Test](../../AGENTS.md#build--test) and to its section
+[Touched `packages/spec`?](../../AGENTS.md#touched-packagesspec-regenerate-its-artifacts-before-pushing). Every
+paragraph below moved here verbatim out of `AGENTS.md` (ruling records 6417533492, letter A, and 7415367635, option B:
+the mechanism prose moves, each rule stays as one executable sentence plus a pointer here, in `AGENTS.md` or, for the
+SDUI manifest, in `ui/AGENTS.md`). `AGENTS.md` is the authority: it carries every rule, and where a paragraph below
+reads as a rule, the sentence in `AGENTS.md` is the binding spelling. To pull a paragraph back, edit `AGENTS.md` (a
+governed surface, Tier H) and delete it here in the same PR, so the text exists in exactly one place.
 
 ## Why a test the `tsconfig.json` misses is hidden
 
@@ -60,18 +61,11 @@ where the receiving CLI tolerates a leading `--`.
 
 ## The SDUI manifest in CI
 
-← [`AGENTS.md` › Build & Test](../../AGENTS.md#build--test)
+← [`ui/AGENTS.md` › Registry change](../../ui/AGENTS.md#registry-change-regenerate-the-committed-manifest)
 
 CI's `Build & E2E UI` runs it too and fails
 when the committed `sdui.manifest.json` differs, the merge queue's combined tree included, and the console build
 ships that same tracked file in `packages/console/dist/`.
-
-## Which console `:3001/_console` serves
-
-← [`AGENTS.md` › Build & Test](../../AGENTS.md#build--test)
-
-Note `:3001/_console` (or whatever the backend serves) is the **built** console, not
-your `ui/` src — only `:5180` reflects local UI edits.
 
 ## The merge-queue speed budget
 
@@ -82,3 +76,42 @@ set against the `merge_group` baseline the file records. Every Monday `queue-dur
 7 days of queue runs with `scripts/ci/queue-duration.mjs`, whose header defines what one reading measures; an over
 week files or refreshes the one speed-up card, and a week within budget writes nothing. A PR's own before/after
 median stays advisory because a gate grading a duration reports and never reds a required job.
+
+## What the `check:generated` wrapper encodes
+
+← [`AGENTS.md` › Touched `packages/spec`?](../../AGENTS.md#touched-packagesspec-regenerate-its-artifacts-before-pushing)
+
+Principles the wrapper encodes (its own output is the authority on detail):
+
+- **`--fix` is deliberately narrow.** Regenerating the whole set on principle rewrites
+  artifacts whose staleness you never saw, so a real semantic change lands silently
+  inside a mechanical diff. Let the check say which are stale, regenerate those.
+- **No `check:` script regenerates anything** — a gate that regenerates edits your
+  working tree and reports nothing. Generation belongs to the **caller** (`pnpm build`,
+  or the `check:authorable-surface` gate whose `--check` mode writes only the
+  gitignored tree). Consequence: `check:docs` is not self-sufficient — run the `build`
+  line first; `build-docs.ts` refuses loudly on a missing or stale tree.
+- **The gate → generator ledger self-reconciles against `package.json`** on every run
+  and on every PR (`--reconcile-only` in lint.yml's required typecheck job): a new
+  `check:`/`gen:` script nobody classified fails its own PR instead of quietly dropping
+  out of coverage.
+- **`check:api-surface` and `check:exported-any` read the built `dist/*.d.ts`, not
+  `src/`.** A stale `dist` makes the first report *other people's* exports as
+  **removed** ("N breaking (removed/narrowed)") when nothing was removed at all —
+  rebuild before you believe it, and before you file a bug about `main` being red.
+- **The pure source audits** (`check:liveness`, `check:empty-state`,
+  `check:skill-examples`, `check:exported-any`, `check:dual-source-exports`) have no
+  generator — a failure there is a real finding to fix, never an artifact to
+  regenerate; `check:generated` names them as deliberately not run, so its "all up to
+  date" never reads as "everything passed". `check:exported-any` exists because the
+  `api-surface/` snapshot records that an export *exists*, never what it *resolves to*
+  — a recursive Zod schema annotated `z.ZodType<any>` compiles, validates, and silently
+  throws the type away; annotate with the real type (`QueryAST` in
+  `src/data/query.zod.ts` is the pattern). `check:dual-source-exports` asks whether a
+  name on two entries is one declaration re-exported (fine) or two declarations sharing
+  a name, with accepted cases in the shrink-only, hand-edited
+  `dual-source-exports.baseline.json`.
+
+Some generators have **no** gate at all. Nothing verifies `gen:openapi` and `gen:sbom`
+are current, and `gen:migration-registry` writes gitignored output that install, build and
+test regenerate; the wrapper reports each of them every run rather than staying silent.
