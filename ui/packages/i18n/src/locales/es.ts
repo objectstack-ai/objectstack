@@ -280,6 +280,7 @@ const es = {
       lineItem: "Línea de detalle",
       rowTitle: "{{title}} — fila {{row}}",
       applyRow: "Aplicar",
+      openLineChanged: "La línea abierta tiene cambios sin aplicar. Elija primero «{{apply}}» o «{{cancel}}» en ella.",
       editorDescription: "Introduzca el registro y sus líneas de detalle y luego guarde.",
       noChildObject: "Esta colección no tiene configurado ningún objeto secundario: establezca {{property}} en el objeto cuyas filas enumera.",
       schemaUnavailable: "No se pudo cargar el esquema de {{object}}, por lo que esta colección no tiene columnas que mostrar. Compruebe que el objeto existe y se puede leer, y luego vuelva a cargar.",

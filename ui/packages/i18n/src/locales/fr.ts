@@ -275,6 +275,7 @@ const fr = {
       lineItem: "Ligne",
       rowTitle: "{{title}} — ligne {{row}}",
       applyRow: "Appliquer",
+      openLineChanged: "La ligne ouverte contient des modifications non appliquées. Choisissez d'abord « {{apply}} » ou « {{cancel}} » dans cette ligne.",
       editorDescription: "Saisissez l'enregistrement et ses lignes, puis enregistrez.",
       noChildObject: "Aucun objet enfant n'est configuré pour cette collection : définissez {{property}} sur l'objet dont elle liste les lignes.",
       schemaUnavailable: "Impossible de charger le schéma de {{object}} : cette collection n'a donc aucune colonne à afficher. Vérifiez que l'objet existe et est lisible, puis rechargez.",

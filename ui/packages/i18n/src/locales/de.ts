@@ -273,6 +273,7 @@ const de = {
       lineItem: "Position",
       rowTitle: "{{title}} — Zeile {{row}}",
       applyRow: "Übernehmen",
+      openLineChanged: "Die geöffnete Position enthält Änderungen, die noch nicht übernommen sind. Wählen Sie dort zuerst „{{apply}}“ oder „{{cancel}}“.",
       editorDescription: "Erfassen Sie den Datensatz und seine Positionen und speichern Sie anschließend.",
       noChildObject: "Für diese Sammlung ist kein untergeordnetes Objekt konfiguriert: Setzen Sie {{property}} auf das Objekt, dessen Zeilen sie auflistet.",
       schemaUnavailable: "Das Schema von {{object}} konnte nicht geladen werden, daher hat diese Sammlung keine Spalten zum Anzeigen. Prüfen Sie, ob das Objekt existiert und lesbar ist, und laden Sie dann neu.",

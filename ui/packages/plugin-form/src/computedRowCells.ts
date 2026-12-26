@@ -18,6 +18,12 @@
  * form filled, which the grid reads for a pick, and `HELD_CELLS` those somebody
  * changed. Both are symbol keys and reach no payload.
  *
+ * A field the person may not set is filled the same (objectstack#45672), as the
+ * line carries such a field's fixed default: an amount over the line, and the
+ * total over the lines, then count what the server will store. The write leaves
+ * the field out all the same (`toWritable` in `masterDetailTx.ts`): the server
+ * refuses the whole save for a key the person may not set, and fills it itself.
+ *
  * {@link settleRows} is a fixpoint of itself: a line it returned comes back as
  * the same object, so a host may run it after every change of its rows. A
  * stored line (one with an id) is never touched.
@@ -30,6 +36,7 @@ import {
   type CreateDefaultsFacts,
   type CreateDefaultsSchema,
 } from './expressionDefaults';
+import { operandsOf } from './deriveMasterDetail';
 import { idOf } from './masterDetailTx';
 import { isSameStoredValue, sanitizeFormData } from './sanitize';
 
@@ -43,12 +50,16 @@ export interface RowDefaultsInput {
   /** The child's reference to the parent, unknown until the parent is saved. */
   readonly relationshipField?: string;
   readonly facts: CreateDefaultsFacts;
-  /** The collection's columns, those behind the column chooser included: only their cells are filled. */
+  /**
+   * The collection's columns, those behind the column chooser included: only
+   * their cells, and the ones their `expr` reads, are filled. A host leaves out
+   * a column the person may not read, and the `expr` of one that reads such a
+   * field (`servedColumns`), so no value is worked out here that they may not see.
+   */
   readonly columns: ReadonlyArray<{ readonly name: string; readonly computed?: boolean; readonly expr?: unknown }>;
   /**
-   * May this person set the field on an insert? The server refuses the whole
-   * save for a key they may not set, whatever its value, so such a cell is left
-   * to the server's own default. Absent: nobody to ask, as on every form.
+   * May this person set the field on an insert? A cell they may not is always
+   * the form's: nobody can have changed it. Absent: nobody to ask, as on every form.
    */
   readonly canCreate?: (fieldName: string) => boolean;
   /** Re-work the line's computed columns after a fill. */
@@ -78,27 +89,21 @@ function answersFor(given: Row, { childSchema, relationshipField, facts }: RowDe
 function settleRow(row: Row, names: readonly string[], input: RowDefaultsInput): Row {
   if (idOf(row) != null) return row;
   const marked = (row as { [HOST_FILLED_CELLS]?: Record<string, unknown> })[HOST_FILLED_CELLS] ?? {};
-  const own = hostFilledCells(row);
-  const held = new Set(heldCells(row));
+  const refused = names.filter((name) => input.canCreate && !input.canCreate(name));
+  const own = new Set([...Object.keys(hostFilledCells(row)), ...refused]);
+  const held = new Set(heldCells(row).filter((name) => !refused.includes(name)));
   for (const name of names) {
     // Somebody's: it holds a value the form did not write, or did and is changed.
-    if (!(name in own) && (name in marked || !isEmptyCell(row[name]))) held.add(name);
+    if (!own.has(name) && (name in marked || !isEmptyCell(row[name]))) held.add(name);
   }
-  const answers = answersFor(without(row, Object.keys(own)), input);
-  const drawn = new Set(input.columns.map((column) => column.name));
+  const answers = answersFor(without(row, [...own]), input);
+  const counted = new Set(input.columns.flatMap((column) => [column.name, ...operandsOf(column.expr)]));
   const computed = input.columns.filter((column) => column.computed && column.expr).map((column) => column.name);
   const next: Row = { ...row };
   const filled: Record<string, unknown> = {};
   let moved = false;
   for (const name of names) {
-    if (held.has(name) || !(name in own || drawn.has(name))) continue;
-    if (input.canCreate && !input.canCreate(name)) {
-      if (name in own) {
-        delete next[name];
-        moved = true;
-      }
-      continue;
-    }
+    if (held.has(name) || !(name in marked || counted.has(name))) continue;
     const answer = answers[name] ?? null;
     if (!isEmptyCell(answer)) filled[name] = answer;
     if (isSameStoredValue(row[name] ?? null, answer)) continue;
