@@ -1010,7 +1010,8 @@ export class SharingServicePlugin implements Plugin {
    * dates as they pass (`passed-date-recompute.ts`), and run it once after the
    * boot, so a date that passed while nothing ran does not wait for the first
    * tick. The job service leader-elects each fire, so one node of a cluster
-   * runs it.
+   * runs it. Its run history is where an administrator reads that dates wait;
+   * the run after the boot is not in it, the first tick says the same.
    */
   private async startPassedDateRecompute(engine: IObjectQLEngine, ctx: PluginContext): Promise<void> {
     const ruleService = this.ruleService;

@@ -16,9 +16,23 @@
  *
  * | Operator | A bare `YYYY-MM-DD` on a `datetime` column means |
  * |---|---|
- * | `$gte` / `$gt` / `$lt` | that day's `00:00:00.000` — already correct as written |
+ * | `$gte` / `$gt` / `$lt` | the first instant of that day |
  * | `$lte`, a `$between` max, a `dateRange` end | the WHOLE day → compile `< nextUtcCalendarDay(day)` |
  * | the same, on `9999-12-31` | the WHOLE day → compile NO upper bound ({@link UNBOUNDED_ABOVE}) |
+ *
+ * The day is the ORGANIZATION's day (ADR-0053 D-D1, items 11 to 20). The server
+ * reads it in the organization's time zone, or in the one a query names for
+ * itself, and it starts at its first instant there. That is not always a
+ * midnight: some zones skip midnight on the day their clocks go forward. The
+ * shared lowering (`filter-lowering.ts`) does this on a column declared
+ * `datetime`: it widens the upper bound first, as text, and then turns each bare
+ * day into the instant the day starts at.
+ *
+ * The functions below take no zone. {@link nextUtcCalendarDay} names the next
+ * day on the calendar, which is the same day in every zone. A bare day still
+ * starts at `00:00:00.000Z` where the zone is UTC, where no zone reaches the
+ * filter (an anonymous request), where the reader cannot tell that the column is
+ * a `datetime`, and under equality (`$eq`, `$ne`, `$in`, `$nin`; item 12).
  *
  * Half-open, never an inclusive `23:59:59.999`: the latter re-opens the gap at
  * whatever sub-millisecond precision a dialect keeps (Postgres stores
@@ -35,7 +49,7 @@
  * every value there is, and a `$between` whose maximum is that day keeps only
  * its minimum. The day after it has no bare-day spelling: `'10000-01-01'` sorts
  * below `'2026-…'` as text, so a SQLite column compared against it answered no
- * rows, and `null` would compile the day's midnight and miss the rest of it.
+ * rows, and `null` would compile the day's first instant and miss the rest.
  * So the helper answers {@link UNBOUNDED_ABOVE}, and each emitter compiles no
  * upper bound for it — for a lone `$lte`, "the value is not null", the one
  * condition the comparison it replaces carried beyond its bound.
@@ -131,8 +145,10 @@ export function nextUtcCalendarDay(value: unknown): string | UnboundedAbove | nu
  * Accepted spellings — all unambiguous, so the answer never depends on the
  * process timezone:
  *   - a `Date` (and finite epoch-ms number);
- *   - a bare `YYYY-MM-DD` → that day's `00:00:00.000Z`, matching D-D's
- *     "a lower bound anchors to midnight" and ES's own date-only rule;
+ *   - a bare `YYYY-MM-DD` → that day's `00:00:00.000Z`, the storage rule's
+ *     reading (D-B1) and ES's own date-only rule. This function takes no zone:
+ *     where the server reads a bound in the organization's zone, the shared
+ *     lowering has already made it the first instant of that day there;
  *   - `YYYY-MM-DDTHH:MM:SS[.fff]` with an explicit `Z`/offset;
  *   - the zone-naive spelling of the same, whose wall clock **is** UTC — the
  *     platform-wide rule D-B2 states for `CURRENT_TIMESTAMP`-written rows.

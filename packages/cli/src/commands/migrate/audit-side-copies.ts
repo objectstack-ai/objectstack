@@ -24,6 +24,7 @@ import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { exitOneShotCommand } from '../../utils/one-shot-exit.js';
 import { archiveFailureCount, examineArchiveTargets } from '../../utils/ledger-copy-archive.js';
 import { composeRedactionSeal } from '../../utils/audit-redaction-seal.js';
+import { printRedactionSigning, sealedRewriteBoot, syncRewrittenTables } from '../../utils/redaction-seal-boot.js';
 import { sealerStoppedFlag, underAuditSealLock } from '../../utils/audit-seal-lock.js';
 import { objectNotFoundError } from '@objectstack/core';
 
@@ -117,7 +118,7 @@ export default class MigrateAuditSideCopies extends Command {
   /**
    * The process must end when the run does, as `os migrate audit-key-material`
    * does: the boot connects the declared datasources
-   * (`composeDeclaredDatasources`), and a pool it opened can leave the event
+   * (`sealedRewriteBoot`), and a pool it opened can leave the event
    * loop alive after the kernel reports a clean shutdown. The failure paths
    * exit through oclif's own signal and do not come back here.
    */
@@ -210,16 +211,15 @@ export default class MigrateAuditSideCopies extends Command {
       // The dry run boots READ-ONLY — the boot `os migrate plan` takes:
       // `deferSchemaDdl` holds schema DDL back and suppresses the artifact's
       // inline seed loader, and `readOnlyProbe` keeps a missing sqlite file
-      // from being created. `--apply` keeps the plain boot.
+      // from being created. `--apply` holds schema DDL back
+      // too: the tables it writes are synced below, and no other.
       stack = await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
         extraPlugins: [...(await buildDataMigrationPlugins({ audit: true })), ...redaction.plugins],
-        // Connect the declared datasources as `os serve` does, so a declared
-        // archive datasource is registered under its name and the archive run
-        // below reaches it.
-        composeDeclaredDatasources: true,
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
+        // The host's plugins too, one of which may register the checkpoint signer and sink; and the declared
+        // datasources, so the archive run below reaches a declared archive.
+        ...sealedRewriteBoot(apply),
       });
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
@@ -246,8 +246,8 @@ export default class MigrateAuditSideCopies extends Command {
       // answers no rows without the read; `sys_activity`, rotation-managed and a
       // view over time-sharded tables, is always read, and only the refusal of a
       // table that is not there reads as no rows. ⛔ Any other refused read is
-      // still counted in `failures` and still exits non-zero. `--apply` booted
-      // plain; its writes go to the engine itself.
+      // still counted in `failures` and still exits non-zero. `--apply` reads
+      // the same way; its writes go to the engine itself.
       const reads = absentTableReads(stack, (object) => engine.getObject(object));
       const readView: Pick<IObjectQLEngine, 'find' | 'update'> = {
         find: (object, query, options) => reads.rows(object, () => engine.find(object, query, options)),
@@ -255,6 +255,8 @@ export default class MigrateAuditSideCopies extends Command {
       };
 
       const seal = await redaction.seal(stack.kernel, engine);
+      const signing = redaction.signing(seal, stack.composition);
+      if (apply) await syncRewrittenTables(engine, objects);
       // [ADR-0154 D3 amended] An --apply run holds the audit seal lock from before its first rewrite to after its
       // last, archive runs included, on the copy tables it rewrites (`--object` narrows them), so no sealer pass
       // seals a row it rewrites; where the database offers no session lock, a run on a sealed object needs
@@ -281,13 +283,14 @@ export default class MigrateAuditSideCopies extends Command {
 
       if (flags.json) {
         reads.notice(true);
-        await emitJson({ database: stack.dbLabel, apply, objects, report, archive, ...(lostLock ? { sealLockLost: lostLock } : {}), duration: timer.elapsed() });
+        await emitJson({ database: stack.dbLabel, apply, objects, report, archive, signing, ...(lostLock ? { sealLockLost: lostLock } : {}), duration: timer.elapsed() });
         if (failures > 0 || refused > 0 || lostLock) this.exit(1);
         return;
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
       reads.notice(false);
+      printRedactionSigning(signing);
       console.log('');
       for (const [object, stats] of Object.entries(report.byObject)) {
         console.log(
