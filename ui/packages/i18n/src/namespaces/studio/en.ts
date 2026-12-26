@@ -2085,7 +2085,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.inactiveRetainedClear': 'Clear value',
   'engine.form.actionLayoutNoButtons': 'No button is set here, so every action is in the More menu.',
   'engine.form.actionLayoutReset': 'Use the usual order',
-  'engine.form.actionLayoutMoreAlone': 'Add at least one button, or take the names out of More menu. More menu cannot be saved without a button.',
   'engine.form.fallbackJson': 'widget {widget} — falling back to JSON until a custom renderer is registered.',
   'engine.form.key': 'Key',
   'engine.form.keyRequired': 'Key is required',

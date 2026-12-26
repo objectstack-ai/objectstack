@@ -8,7 +8,8 @@
  * An empty `pinned` is an arrangement, not the lack of one: every action of the
  * object goes to the More menu. The two boxes draw it exactly like an arm that
  * was never set, so the form must neither store it for a person who only took a
- * name back, nor hide it where it is stored.
+ * name back, nor hide it where it is stored. Beside names under `more` it is
+ * meant, and the schema requires it there, so the form writes it.
  *
  * ⚠️ For these paths alone. An emptied list elsewhere may be meant (a report's
  * `exportOptions.formats: []` turns the download off), so it stays as written.
@@ -17,7 +18,6 @@
 import * as React from 'react';
 import { Button } from '@object-ui/components';
 import { t } from './i18n.js';
-import type { SchemaFormIssue } from './SchemaForm.js';
 
 const LAYOUT_PATH = /(?:^|\.)actionLayout$/;
 const ARM_PATH = /(?:^|\.)actionLayout\.(?:list|record|selection)$/;
@@ -32,34 +32,25 @@ export function isActionLayoutArm(path: string | undefined): boolean {
 
 /**
  * What an edit under `path` leaves of the composite: an arm whose lists are all
- * empty is unset, and so is a layout whose last arm went. Every other composite
- * is `next` itself. An arm that keeps names under `more` keeps its empty
- * `pinned`, which the schema requires; {@link ActionLayoutArmNotice} says what
- * that does.
+ * empty is unset, and so is a layout whose last arm went. An arm with names
+ * under `more` and no `pinned` gets the empty one, which the schema requires;
+ * {@link ActionLayoutArmNotice} says what that does. Every other composite is
+ * `next` itself.
  */
 export function actionLayoutAtRest(
   path: string | undefined,
   next: Record<string, unknown> | undefined,
 ): Record<string, unknown> | undefined {
   if (!next) return next;
-  if (isActionLayoutArm(path) && Object.values(next).every(isEmptyList)) return undefined;
+  if (isActionLayoutArm(path)) {
+    if (Object.values(next).every(isEmptyList)) return undefined;
+    if (next.pinned === undefined && holdsNames(next.more)) return { ...next, pinned: [] };
+  }
   if (LAYOUT_PATH.test(path ?? '') && Object.keys(next).length === 0) return undefined;
   return next;
 }
 
-/** An arm's issues, the one about names under More alone put in the form's words. */
-export function actionLayoutArmIssues(
-  issues: SchemaFormIssue[] | undefined,
-  arm: Record<string, unknown>,
-  locale: string,
-): SchemaFormIssue[] | undefined {
-  if (arm.pinned !== undefined || !holdsNames(arm.more)) return issues;
-  return issues?.map((issue) =>
-    issue.path === 'pinned' ? { path: issue.path, message: t('engine.form.actionLayoutMoreAlone', locale) } : issue,
-  );
-}
-
-/** Says that a stored arm names no button, and offers the way back to unset. */
+/** Says that an arm names no button, and offers the way back to unset. */
 export function ActionLayoutArmNotice({
   arm,
   locale,

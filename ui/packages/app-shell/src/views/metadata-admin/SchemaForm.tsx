@@ -74,7 +74,7 @@ import {
 import { useMetadataLocale, t, tFormat, translateSchemaIssue, translateEnumOption, translateSchemaFieldLabel, translateSchemaFieldHelp, type SupportedLocale } from './i18n.js';
 import { flatRowFieldSpec } from './flat-row-field-spec.js';
 import { OpenRowListEditor, isOpenRowList } from './OpenRowListEditor.js';
-import { ActionLayoutArmNotice, actionLayoutArmIssues, actionLayoutAtRest, isActionLayoutArm } from './actionLayoutArm.js';
+import { ActionLayoutArmNotice, actionLayoutAtRest, isActionLayoutArm } from './actionLayoutArm.js';
 import type { SchemaIssueDetail } from './i18n.js';
 import { expressionSource, writeExpressionSource } from './inspectors/expression-envelope.js';
 import { prettifyFieldName as prettify, untranslatedFieldLabel } from './field-source-label.js';
@@ -3338,7 +3338,6 @@ function CompositeField({
   const specs = fields.map(normaliseField);
   const valueSchema = compositeSchema(schema, obj);
   const layoutArm = isActionLayoutArm(idPath);
-  const rowIssues = layoutArm ? actionLayoutArmIssues(issues, obj, locale) : issues;
 
   // A sub-row's `visibleWhen` reads THIS composite's value as `data`, as a
   // repeater row's reads its row (objectstack#41535: an agent's older
@@ -3357,7 +3356,7 @@ function CompositeField({
         schema={subSchema}
         value={obj[spec.field]}
         required={Boolean(spec.required)}
-        formIssues={rowIssues?.filter((i) => issuePathHead(i.path) === spec.field)}
+        formIssues={issues?.filter((i) => issuePathHead(i.path) === spec.field)}
         readOnly={readOnly || spec.readonly}
         fieldSpec={spec}
         widgetContext={widgetContext}

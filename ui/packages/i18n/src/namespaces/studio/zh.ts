@@ -1843,7 +1843,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.form.inactiveRetainedClear': '清除值',
   'engine.form.actionLayoutNoButtons': '这里没有设置按钮，所有动作都在“更多”菜单里。',
   'engine.form.actionLayoutReset': '恢复动作原来的顺序',
-  'engine.form.actionLayoutMoreAlone': '请至少添加一个按钮，或清空“更多”菜单。没有按钮时，不能只保存“更多”菜单。',
   'engine.form.fallbackJson': '组件 {widget} 尚未注册自定义渲染器，暂时使用 JSON 编辑。',
   'engine.form.key': '键名',
   'engine.form.keyRequired': '键名必填',

@@ -4,7 +4,7 @@
  * objectstack#45769 — the Action layout rows of an object's Details form, over
  * the object form and the object schema the server serves: taking the last name
  * away stores no empty list, a stored one is shown with a way back, and names
- * under More alone say what is missing before the save.
+ * under More alone are stored with the empty button list the schema requires.
  */
 
 import * as React from 'react';
@@ -53,7 +53,8 @@ const add = (arm: string, key: 'pinned' | 'more', name: string) => {
 };
 const takeAway = (name: string) =>
   fireEvent.click(screen.getByRole('button', { name: t('engine.form.removeNamed', 'en-US').replace('{name}', name) }));
-const MISSING: SchemaFormIssue = { path: 'actionLayout.record.pinned', message: 'Invalid input: expected array, received undefined' };
+/** Whether the object schema takes the draft's layout, as the server's save does. */
+const canBeSaved = () => (ObjectSchema as unknown as z.ZodObject).shape.actionLayout.safeParse(draft.actionLayout).success;
 
 describe('Action layout, taking a name back (objectstack#45769)', () => {
   it.each(['list', 'record', 'selection'])('%s: a name added and taken away leaves nothing stored', (arm) => {
@@ -105,14 +106,26 @@ describe('Action layout, a stored empty list (objectstack#45769)', () => {
 });
 
 describe('Action layout, names under More alone (objectstack#45769)', () => {
-  it('says what is missing under Buttons, in place of the bare "required"', () => {
-    render(<Harness initial={{ actionLayout: { record: { more: ['approve_job'] } } }} issues={[MISSING]} />);
-    expect(screen.getAllByTestId('schema-form-issue').map((n) => n.textContent)).toEqual([
-      t('engine.form.actionLayoutMoreAlone', 'en-US'),
-    ]);
+  it.each(['list', 'record', 'selection'])('%s: written with an empty button list, so it can be saved, and said', (arm) => {
+    render(<Harness initial={{ name: 'job' }} />);
+    add(arm, 'more', 'approve_job');
+    expect(draft).toEqual({ name: 'job', actionLayout: { [arm]: { pinned: [], more: ['approve_job'] } } });
+    expect(canBeSaved()).toBe(true);
+    const notice = screen.getByTestId('action-layout-no-buttons');
+    expect(notice).toHaveTextContent(t('engine.form.actionLayoutNoButtons', 'en-US'));
+    fireEvent.click(within(notice).getByRole('button', { name: t('engine.form.actionLayoutReset', 'en-US') }));
+    expect(draft).toEqual({ name: 'job' });
   });
 
-  it('any other refusal under an arm keeps its own words', () => {
+  it('a button named afterwards is stored beside them, and the note goes', () => {
+    render(<Harness initial={{}} />);
+    add('record', 'more', 'close_job');
+    add('record', 'pinned', 'approve_job');
+    expect(draft).toEqual({ actionLayout: { record: { pinned: ['approve_job'], more: ['close_job'] } } });
+    expect(screen.queryByTestId('action-layout-no-buttons')).toBeNull();
+  });
+
+  it('a refusal under an arm keeps its own words', () => {
     const issue = { path: 'actionLayout.record.pinned.0', message: '`Approve` is not an action name.' };
     render(<Harness initial={{ actionLayout: { record: { pinned: ['Approve'] } } }} issues={[issue]} />);
     expect(screen.getByTestId('schema-form-issue')).toHaveTextContent('is not an action name');
@@ -126,5 +139,7 @@ describe('an emptied list outside Action layout is stored as written (objectstac
     expect(actionLayoutAtRest('timeSegments', { bands: [] })).toEqual({ bands: [] });
     expect(actionLayoutAtRest('pagination', {})).toEqual({});
     expect(actionLayoutAtRest('actionLayout.record', { pinned: [] })).toBeUndefined();
+    const more = { more: ['approve_job'] };
+    expect(actionLayoutAtRest('exportOptions', more)).toBe(more);
   });
 });
