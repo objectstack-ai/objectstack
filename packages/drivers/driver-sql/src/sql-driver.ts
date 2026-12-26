@@ -8365,12 +8365,11 @@ export class SqlDriver implements IDataDriver {
    * | **upgrade** | the field declares one; the COLUMN predates it and is still TEXT | `os migrate apply` converts it |
    * | **too long** | every column has a length, and together they pass the bytes one key may take | shorten a column, or key fewer (`mysql-key-length.ts`, #43192) |
    *
-   * One message served both until commit ebcc34e89, and on the upgrade path both of its
-   * halves were false: it diagnosed a missing declaration that was present, and
-   * prescribed a declaration that was already made. That is not merely
-   * imprecise — it fires once per boot on a production upgrade and reads as the
-   * release that added the bound being broken, so the operator's next move is to
-   * doubt a correct fix. The second cause exists at all because the additive
+   * One message served the first two until commit ebcc34e89, and on the upgrade path
+   * both of its halves were false: it diagnosed a missing declaration that was present,
+   * and prescribed one already made. It fires once per boot on a production upgrade and
+   * reads as the release that added the bound being broken, so the operator's next move
+   * is to doubt a correct fix. The second cause exists at all because the additive
    * sync is additive: it adds columns and indexes and never rewrites a column's
    * type (#3728), by design — the rewrite needs an exclusive metadata lock
    * (see the `lock_wait_timeout` note this file opens with), which is a manual
