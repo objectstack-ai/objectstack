@@ -257,13 +257,21 @@ describe('a quantity on the request page shows its unit (objectstack#44732)', ()
     ['the save changed both, and the record was sent back', { payload: rewritten, opening_reading: rewritten, prior_values: { weight: 500, weight_unit: 'GRM' }, ...named([]), round: 2 }, ['500 gram', '0.6 kilogram']],
     ['a step rewrote the unit before the request', { payload: saved, opening_reading: rewritten, prior_values: { weight: 500 }, ...named([]) }, ['500 gram', '0.6 kilogram']],
     ['the submitted record does not say the unit', { payload: savedWithoutUnit, opening_reading: rewritten, prior_values: { weight: 500, weight_unit: 'KGM' }, ...named(['weight_unit']) }, ['500', '0.6 kilogram']],
+    ['the submitted record does not hold a quantity read at a send-back', { payload: { id: 'm_1', weight_unit: 'GRM' }, opening_reading: reads(700, 'GRM'), prior_values: { weight: 0.6 }, ...named(['weight']), round: 2 }, ['0.6', '700 gram']],
     ['the save left the quantity alone and a revision changed it', { payload: saved, opening_reading: reads(700, 'GRM'), prior_values: { weight: 600 }, ...named(['weight']), round: 2 }, ['600 gram', '700 gram']],
-    ['a step rewrote the quantity a revision then changed, and a later step put the unit back', { payload: saved, opening_reading: reads(700, 'GRM'), prior_values: { weight: 0.6 }, ...named(['weight']) }, ['0.6', '700 gram']],
+    ['a step rewrote the quantity a revision then changed, and a later step put the unit back', { payload: saved, opening_reading: reads(700, 'GRM'), prior_values: { weight: 0.6 }, ...named(['weight']) }, ['600 gram', '700 gram']],
   ])('an old value reads in the unit it had before the save, by the names the request gives: %s', async (_case, request, expected) => {
     mountMaterial(request);
     const card = await screen.findByTestId('changed-fields');
     await waitFor(() => expect(sides(rowOf(card, 'weight'))).toEqual(expected));
     await waitFor(() => expect(sides(screen.getByTestId('inbox-changed-field'))).toEqual(expected));
+  });
+
+  it('a field a revision put back to its value before the save is not listed as changed', async () => {
+    mountMaterial({ payload: saved, opening_reading: saved, prior_values: { weight: 500, weight_unit: 'KGM' }, ...named(['weight_unit']) });
+    const card = await screen.findByTestId('changed-fields');
+    expect(rowOf(card, 'weight')).not.toBeNull();
+    expect(rowOf(card, 'weight_unit')).toBeNull();
   });
 
   // The save moved a finished record's date and reopened it: the old date was settled, so it is not overdue.

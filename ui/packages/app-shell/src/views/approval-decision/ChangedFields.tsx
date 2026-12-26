@@ -22,8 +22,9 @@
  * Both come from what the request itself holds (ADR-0019 R3, objectstack#40399),
  * never from the record as it reads now:
  *
- * - the prior value is the request's `prior_values`: for each field the save
- *   that started the approval changed, the value it held before that save;
+ * - the prior value is the value before the save that started the approval:
+ *   the request's `prior_values`, or, for a field only a revision changed, the
+ *   submitted record's (`valuesBeforeSave` in `./changedFieldsPlan`);
  * - the requested value is the request's `opening_reading` (the record as this
  *   request opened), else its `payload` (the record as submitted).
  *
@@ -54,7 +55,13 @@ import { quantityUnitReadField } from '@object-ui/core';
 import { useSafeFieldLabel } from '@object-ui/i18n';
 import { useMetadataItem, useObjectTranslation } from '@object-ui/react';
 import { ArrowRight } from 'lucide-react';
-import { changedFieldsOf, type ChangedField, type ChangedFieldsSource } from './changedFieldsPlan.js';
+import {
+  changedFieldsOf,
+  readAtSendBack,
+  valuesBeforeSave,
+  type ChangedField,
+  type ChangedFieldsSource,
+} from './changedFieldsPlan.js';
 import { FieldFace, isBlank, servedValueText } from './submittedFieldFace.js';
 import type { SubmittedRecordModel } from './SubmittedRecord.js';
 import { submittedValues, valuesDiffer, type FieldDef, type FieldDefs } from './submittedRecordPlan.js';
@@ -94,31 +101,25 @@ function ChangedValue({ objectName, fields, fieldKey, value, record }: {
   );
 }
 
-/**
- * A request row, with the round it opened at (1 when the server names none) and
- * the prior values it names as first read at a send-back.
- */
-type ChangedRequest = ChangedFieldsSource & { round?: unknown; prior_values_from_send_back?: unknown };
+/** A request row, with the round it opened at (1 when the server names none). */
+type ChangedRequest = ChangedFieldsSource & { round?: unknown };
 
 /**
- * The record as it stood before the save that started the approval, as far as
- * the request shows it: the row an old value is drawn against. An old quantity
- * takes its unit from this row, and an old deadline is judged by its state.
+ * The record as it stood before the save that started the approval: the row
+ * the old value of `key` is drawn against. An old quantity takes its unit from
+ * this row, and an old deadline is judged by its state. It is the save's own
+ * record (`payload`) with the values from before the save put back
+ * (`valuesBeforeSave`).
  *
- * It is the save's own record (`payload`) with the prior values put back. A
- * prior value the request names as read at a send-back
- * (`prior_values_from_send_back`, objectstack#45266) is not put back: the save
- * left that field alone, so `payload` holds what it was before the save.
+ * A quantity's unit is left out of the row where it is not known to be the old
+ * number's own, and the number then stands alone:
  *
- * The unit is left out of the row where it is not known to be the old number's
- * own, and the number then stands alone:
- *
- * - The old number was itself read at a send-back, and is not the submitted
- *   one: a step wrote it in between, and may have written its unit too.
- * - The request does not say which prior values came from a send-back (it was
- *   opened before requests recorded that). The unit then stands only where the
- *   request shows no change to it after the save, and, after a revision, where
- *   it is no prior value.
+ * - The number or its unit was first read at a send-back, and the submitted
+ *   record does not hold it.
+ * - The request does not say which prior values came from a send-back (its
+ *   approval began before requests recorded that, objectstack#45266). The unit
+ *   then stands only where the request shows no change to it after the save,
+ *   and, after a revision, where it is no prior value.
  *
  * ⛔ Never fill the unit from another reading: a unit from the wrong one makes
  * the old number wrong. Every other field stays in the row.
@@ -132,20 +133,16 @@ function recordBefore(
   def: FieldDef | undefined,
 ): Record<string, unknown> {
   const payload = isPlainObject(request.payload) ? request.payload : {};
-  const prior = isPlainObject(request.prior_values) ? request.prior_values : {};
-  const names = request.prior_values_from_send_back;
-  const readAtSendBack = Array.isArray(names) ? new Set<unknown>(names) : undefined;
-  const before: Record<string, unknown> = { ...payload };
-  for (const [field, value] of Object.entries(prior)) if (!readAtSendBack?.has(field)) before[field] = value;
-
+  const prior = valuesBeforeSave(request) ?? {};
+  const before: Record<string, unknown> = { ...payload, ...prior };
   const unitField = quantityUnitReadField(def);
   if (unitField === undefined) return before;
-  const same = (field: string, a: Record<string, unknown>, b: Record<string, unknown>) =>
-    field in a && field in b && !valuesDiffer(undefined, a[field], b[field]);
+  const named = readAtSendBack(request);
   const revised = typeof request.round === 'number' && request.round > 1;
-  const unitIsItsOwn = readAtSendBack
-    ? !readAtSendBack.has(key) || same(key, prior, payload)
-    : same(unitField, payload, requested) && !(revised && unitField in prior);
+  const unitIsItsOwn = named
+    ? [key, unitField].every((field) => !named.has(field) || field in payload)
+    : unitField in payload && unitField in requested && !(revised && unitField in prior)
+      && !valuesDiffer(undefined, payload[unitField], requested[unitField]);
   if (!unitIsItsOwn) delete before[unitField];
   return before;
 }
