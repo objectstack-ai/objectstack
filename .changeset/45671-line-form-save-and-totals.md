@@ -5,7 +5,7 @@
 
 fix(ui): an open line holds the save of its document, line totals count a default the person may not set, and typing in one header field no longer changes how the others are read
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 - **Save waits for the open line.** With values typed in a line's full form and not applied yet, the document's Save used to lose them: the form was reset to the stored line, or closed with the page. Save now writes nothing in that case, on a new and on a stored document: the line stays open as typed, and a sentence above the button says to choose Apply or Cancel there first. An open line nobody changed holds nothing.
