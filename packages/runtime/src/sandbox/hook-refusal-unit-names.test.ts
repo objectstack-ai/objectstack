@@ -208,9 +208,10 @@ describe('a declared refusal names its units', () => {
     expect(reads[0]).toMatchObject({ userId: 'ann', isSystem: false });
   });
 
-  it('an anonymous caller is told the codes, and nothing is read for them', async () => {
+  it('a write no user made is told the codes, and nothing is read for it', async () => {
     const { refuse, reads } = await boot('hook body', { runAs: 'system' });
     expect((await refuse('own', { tenantId: 'org_a', locale: 'en' })).said).toContain('BOX_12');
+    expect((await refuse('own', { tenantId: 'org_a', isSystem: true })).said).toContain('BOX_12');
     expect(reads).toEqual([]);
   });
 

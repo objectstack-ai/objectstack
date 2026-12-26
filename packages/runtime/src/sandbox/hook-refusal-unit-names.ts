@@ -52,7 +52,8 @@ function nonEmpty(value: unknown): string | undefined {
 /**
  * A hook's door: its own `ctx.api`, on the write's connection, as the user who
  * made the write, so a hook that runs as the system does not lend its rights.
- * With no user only a system write reads. An anonymous caller reads nothing.
+ * A write no user made (an anonymous one, a job of the system) reads nothing,
+ * and names the organization's own units by code.
  *
  * `api` and `session` are taken off the context now: the engine may move on
  * under a hook it does not wait for.
@@ -60,12 +61,12 @@ function nonEmpty(value: unknown): string | undefined {
 export function hookUnitLabelDoor(engineCtx: any, hookName: string): UnitLabelDoor | undefined {
   const { api, session, event } = engineCtx ?? {};
   const userId = nonEmpty(session?.userId);
-  if (typeof api?.object !== 'function' || (!userId && session?.isSystem !== true)) return undefined;
+  if (!userId || typeof api?.object !== 'function') return undefined;
   const object = nonEmpty(engineCtx.object);
   return {
     organizationId: nonEmpty(session.organizationId),
     find: async (query) => {
-      const scoped: any = userId ? await seedHookUserGrants(deriveHookApi(api, 'user', { hook: hookName, object, event })) : api;
+      const scoped: any = await seedHookUserGrants(deriveHookApi(api, 'user', { hook: hookName, object, event }));
       return scoped.object(ORGANIZATION_UNIT_OBJECT).find(query);
     },
   };

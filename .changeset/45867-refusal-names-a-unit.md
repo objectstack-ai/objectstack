@@ -27,7 +27,7 @@ refusals: {
 - A standard unit takes the platform's name in the caller's language. The organization's own unit
   takes its label from `sys_unit`. A list is joined with commas.
 - The label is read with the caller's own access. A caller who may not read the unit reads its code,
-  and so does a unit that is retired or not registered.
+  and so does a unit that is retired or not registered, and a write that no user made.
 - `unit` takes no argument, and it is only for `refusals`. `os validate`, `compile` and the publish
   gate refuse it in `texts`, in email templates and in every other template.
 
