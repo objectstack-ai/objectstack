@@ -1016,6 +1016,15 @@ describe('[#44343, #44158, #44156] beside a disabled package\'s stored row, the 
         }
     }, 30_000);
 
+    it.each(['view', 'action'])('%s, a row of no package beside a disabled and an enabled package\'s rows: the delete is refused in every load order, and removes nothing', async (type) => {
+        for (const seeds of orders([LIVE_ENV, LIVE_OFF, LIVE_ON])) {
+            const d = await arrange(type, seeds);
+            const before = d.stored();
+            expect(await refused(() => d.remove()), seeds.map(([label]) => label).join()).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+            expect(d.stored()).toEqual(before);
+        }
+    }, 30_000);
+
     it('object, the environment\'s own row beside one or two disabled packages\' rows: the delete is refused, and removes nothing', async () => {
         for (const seeds of [[LIVE_ENV, LIVE_OFF], [LIVE_OFF, LIVE_ENV], ...orders([LIVE_ENV, LIVE_OFF, LIVE_ON])]) {
             const d = await arrange('object', seeds);
@@ -1050,6 +1059,17 @@ describe('[#44343, #44158, #44156] beside a disabled package\'s stored row, the 
                 const d = await arrange('action', order, ON, undefined, { objectName: INVOICE });
                 expect((await d.read()).item).toMatchObject({ label: 'shipped', objectName: INVOICE });
                 expect((await d.list()).map((i: any) => i.label)).toEqual(['shipped']);
+            }
+        });
+
+        it('CONTROL: the enabled package ships it in code: the delete answers for the shipped action as before, 403, and removes nothing', async () => {
+            for (const extra of [undefined, { objectName: INVOICE }]) {
+                for (const order of orders([LIVE_ENV, LIVE_OFF])) {
+                    const d = await arrange('action', order, ON, undefined, extra);
+                    const before = d.stored();
+                    expect(await refused(() => d.remove()), order.map(([label]) => label).join()).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
+                    expect(d.stored()).toEqual(before);
+                }
             }
         });
 

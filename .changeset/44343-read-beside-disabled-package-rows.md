@@ -20,9 +20,9 @@ The list already left a disabled package's items out. The by-name read could ans
 
 A delete that names no package follows, and removes nothing where it now answers `409 RESOURCE_CONFLICT`. FROM removing the row, TO that refusal:
 
-- A row stored under no package that the read no longer serves (the first three cases). It already answered so when that row was not loaded first.
+- A row stored under no package that the read no longer serves (the first three cases, except an `action` the enabled package ships in code). It already answered so when that row was not loaded first.
 - The environment's own `object`, loaded first, while two or more disabled packages also store the name and no enabled one does. Beside one disabled package it was refused already.
 
 Enable the package, then send the delete again, or name the package whose row it should remove.
 
-Unchanged: every read and list while no package is disabled; a read that names its package; a read of a name two or more enabled packages hold; an object whose name belongs to a disabled package (`404 OBJECT_PACKAGE_DISABLED`); and the stored rows, which are served again once their package is enabled.
+Unchanged: the delete naming no package of an `action` an enabled package ships in code (`403 NOT_OVERRIDABLE`); every read and list while no package is disabled; a read that names its package; a read of a name two or more enabled packages hold; an object whose name belongs to a disabled package (`404 OBJECT_PACKAGE_DISABLED`); and the stored rows, which are served again once their package is enabled.
