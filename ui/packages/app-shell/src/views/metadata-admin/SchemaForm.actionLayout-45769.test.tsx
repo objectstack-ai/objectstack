@@ -13,10 +13,11 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import '@testing-library/jest-dom/vitest';
 import { z } from 'zod';
 import { ObjectSchema, objectForm } from '@objectstack/spec/data';
-// SchemaForm reaches `import('@objectstack/lint')` inside a function body
-// (celAuthoring.ts); pay that load during collection, not inside a case's
-// clock (check-test-source-alias).
+// SchemaForm reaches these through dynamic imports; their first load is paid
+// here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { SchemaForm, type FormFieldSpec, type SchemaFormIssue } from './SchemaForm';
 import { actionLayoutAtRest } from './actionLayoutArm';
 import { t } from './i18n';

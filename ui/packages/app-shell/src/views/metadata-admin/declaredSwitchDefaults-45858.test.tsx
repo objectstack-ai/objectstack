@@ -18,10 +18,11 @@ import '@testing-library/jest-dom/vitest';
 import { z } from 'zod';
 import { FieldSchema } from '@objectstack/spec/data';
 import { InterfacePageConfigSchema, KanbanConfigSchema, ListViewSchema, viewForm } from '@objectstack/spec/ui';
-// SchemaForm reaches `import('@objectstack/lint')` inside a function body
-// (celAuthoring.ts); pay that load during collection, not inside a case's
-// clock (check-test-source-alias).
+// SchemaForm reaches these through dynamic imports; their first load is paid
+// here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { ObjectKanban } from '@object-ui/plugin-kanban';
 import { ListView } from '@object-ui/plugin-list';
