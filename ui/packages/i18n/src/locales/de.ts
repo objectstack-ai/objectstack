@@ -285,6 +285,7 @@ const de = {
       notLoaded: "Die Positionen dieses Datensatzes wurden nicht geladen.",
       loadFailed: "Positionen konnten nicht geladen werden",
       saveFailed: "Positionen konnten nicht gespeichert werden",
+      totalNotSaved: "Die Positionen wurden gespeichert, aber die Summe konnte nicht aktualisiert werden",
       untouchedNotSaved: "{{count}} leere Position wurde nicht gespeichert",
       untouchedNotSaved_one: "{{count}} leere Position wurde nicht gespeichert",
       untouchedNotSaved_other: "{{count}} leere Positionen wurden nicht gespeichert",

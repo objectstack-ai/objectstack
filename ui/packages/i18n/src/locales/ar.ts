@@ -299,6 +299,7 @@ const ar = {
       notLoaded: "لم يتم تحميل بنود هذا السجل.",
       loadFailed: "تعذّر تحميل البنود",
       saveFailed: "تعذّر حفظ البنود",
+      totalNotSaved: "تم حفظ البنود، لكن تعذّر تحديث الإجمالي",
       untouchedNotSaved: "لم يُحفظ {{count}} سطر فارغ",
       untouchedNotSaved_zero: "لم يُحفظ {{count}} سطر فارغ",
       untouchedNotSaved_one: "لم يُحفظ {{count}} سطر فارغ",

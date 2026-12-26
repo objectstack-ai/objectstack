@@ -285,6 +285,7 @@ const ja = {
       notLoaded: "このレコードの明細行は読み込まれていません。",
       loadFailed: "明細行の読み込みに失敗しました",
       saveFailed: "明細行の保存に失敗しました",
+      totalNotSaved: "明細行は保存されましたが、合計を更新できませんでした",
       untouchedNotSaved: "空白の明細行 {{count}} 行は保存されませんでした",
       untouchedNotSaved_one: "空白の明細行 {{count}} 行は保存されませんでした",
       untouchedNotSaved_other: "空白の明細行 {{count}} 行は保存されませんでした",

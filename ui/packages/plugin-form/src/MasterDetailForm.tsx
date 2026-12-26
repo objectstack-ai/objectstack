@@ -50,6 +50,7 @@ import { ObjectForm } from './ObjectForm';
 import { collectionHeading } from './collectionHeading';
 import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
+import { totalsToCorrect, type TotalledLines } from './storedTotals';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { FormDirtyReportContext, SaveUnknownReportContext } from './formDirtyReport';
 import { underLineHeader, useHeldHeader, useHeldValue, type LineHeaderHandoff } from './lineHeader';
@@ -2611,6 +2612,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     async (parentValues: Record<string, any>) => {
       if (!dataSource) throw new Error('MasterDetailForm: dataSource is required');
       const totals: Record<string, number> = {};
+      const totalled = new Map<string, Pick<TotalledLines, 'amountField' | 'totalField'>>();
       untouchedSkippedRef.current = entries
         .filter((e) => e.config.relationshipField)
         .reduce((n, e) => n + (rowStateRef.current[e.id]?.rows ?? []).filter(isUntouchedNewRow).length, 0);
@@ -2639,6 +2641,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         });
         if (!amountField) return;
         totals[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], amountField, d.relationshipField);
+        totalled.set(e.id, { amountField, totalField: d.totalField });
       });
       // ⚠️ Read by ENTRY ID. This was
       // `.filter(…).map((d, i) => stateRef.current[i])`, where `i` indexes
@@ -2651,19 +2654,20 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       // the batch has committed (objectui#10564).
       // Lines that were not read are not this save's to write: what the slot
       // holds may be another record's (objectstack#44936).
-      const editDetails: SavedDetailInput[] | null = isEdit
-        ? entries.filter((e) => e.config.relationshipField && linesStatusOf(e) === 'read').map((e) => ({
-            entryId: e.id,
-            input: {
-              childObject: e.config.childObject,
-              relationshipField: e.config.relationshipField!,
-              rows: rowStateRef.current[e.id]?.rows ?? [],
-              original: rowStateRef.current[e.id]?.original ?? [],
-              childSchema: childSchemasRef.current[e.config.childObject],
-              perms: permsRef.current,
-            },
-          }))
-        : null;
+      const savedDetails: SavedDetailInput[] = entries
+        .filter((e) => e.config.relationshipField && (!isEdit || linesStatusOf(e) === 'read'))
+        .map((e) => ({
+          entryId: e.id,
+          input: {
+            childObject: e.config.childObject,
+            relationshipField: e.config.relationshipField!,
+            rows: rowStateRef.current[e.id]?.rows ?? [],
+            original: rowStateRef.current[e.id]?.original ?? [],
+            childSchema: childSchemasRef.current[e.config.childObject],
+            perms: permsRef.current,
+          },
+        }));
+      const editDetails = isEdit ? savedDetails : null;
       // objectstack#43205 — an edit writes to the header only the fields the
       // user changed and the roll-ups that moved. `null`: it writes nothing
       // there, and the batch carries no header operation.
@@ -2685,14 +2689,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         : buildMasterDetailBatch(
             schema.objectName,
             { ...parentValues, ...totals },
-            // Same identity read as the edit branch above, for the same reason.
-            entries.filter((e) => e.config.relationshipField).map((e) => ({
-              childObject: e.config.childObject,
-              relationshipField: e.config.relationshipField!,
-              rows: rowStateRef.current[e.id]?.rows ?? [],
-              childSchema: childSchemasRef.current[e.config.childObject],
-              perms: permsRef.current,
-            })),
+            savedDetails.map((d) => d.input),
           );
       const parentIndex = editDetails
         ? editBatchParentIndex(ops, schema.objectName, String(schema.recordId))
@@ -2737,6 +2734,31 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         const refused = refusedChildObjects(err, ops, parentIndex);
         slotStore.refuse(entries.filter((e) => refused.has(e.config.childObject)).map((e) => e.id));
         throw err;
+      }
+      // The lines are stored, with the amounts the server gave them. A total
+      // summed without one of those is written again (objectstack#45942). The
+      // save itself has landed, so a refusal here is said and never thrown.
+      let corrected: Record<string, number> = {};
+      const headerId = isEdit ? String(schema.recordId) : idOf(res?.results?.[parentIndex]);
+      if (headerId != null && totalled.size > 0) {
+        try {
+          const correct = await totalsToCorrect(
+            dataSource,
+            ops,
+            res?.results,
+            savedDetails.map((d) => ({ ...d.input, ...totalled.get(d.entryId) })),
+            totals,
+            parentIndex,
+          );
+          if (Object.keys(correct).length > 0) {
+            await dataSource.update(schema.objectName, headerId, correct);
+            corrected = correct;
+            Object.assign(totals, correct);
+          }
+        } catch (err) {
+          console.error('[MasterDetailForm] the lines are saved, but the total they add up to was not', err);
+          toast.error(t('form.lineItems.totalNotSaved'), { id: `form-total:${formInstanceId}` });
+        }
       }
       // The batch COMMITTED: advance the child rows' baseline from it, so a
       // form that stays mounted diffs its next save against what this one
@@ -2792,10 +2814,12 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       }
       // The header as the server returned it. With no header operation (or no
       // echo of it), the header as this form holds it.
-      return res?.results?.[parentIndex]
-        ?? { ...(editDetails ? headerRead : {}), ...parentValues, ...totals, id: schema.recordId };
+      const header = res?.results?.[parentIndex];
+      return header
+        ? { ...header, ...corrected }
+        : { ...(editDetails ? headerRead : {}), ...parentValues, ...totals, id: schema.recordId };
     },
-    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, attemptSave, saveOpen, readAgain, saveBatchWithOcc, releaseSave, linesStatusOf],
+    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, attemptSave, saveOpen, readAgain, saveBatchWithOcc, releaseSave, linesStatusOf, formInstanceId, t],
   );
 
   /**

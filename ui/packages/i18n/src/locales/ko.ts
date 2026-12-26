@@ -285,6 +285,7 @@ const ko = {
       notLoaded: "이 레코드의 라인 항목을 불러오지 않았습니다.",
       loadFailed: "라인 항목을 불러오지 못했습니다",
       saveFailed: "라인 항목을 저장하지 못했습니다",
+      totalNotSaved: "라인 항목은 저장되었지만 합계를 업데이트하지 못했습니다",
       untouchedNotSaved: "빈 명세 행 {{count}}개는 저장되지 않았습니다",
       untouchedNotSaved_one: "빈 명세 행 {{count}}개는 저장되지 않았습니다",
       untouchedNotSaved_other: "빈 명세 행 {{count}}개는 저장되지 않았습니다",
