@@ -871,14 +871,17 @@ describe('[#34515] a resume approval is bound to the screen it was given on', ()
             expect((h.automation.resume.mock.calls[0] as any[])[1]).not.toHaveProperty('screenNodeId');
         });
 
-        it('is refused 409 when the run reaches a step between the check and the resume', async () => {
-            const { service, h, runId } = await readyRun();
+        it.each(['no screen', 'the screen it showed before'])('given on %s, is refused 409 when the run reaches a step between the check and the resume', async (on) => {
+            const { service, h, runId, at } = await readyRun();
             // The engine asks this of the step a resume takes, before it consumes the pause.
             h.automation.resume.mockImplementation(async (_id: string, signal: any) => {
                 await signal[RESUME_SUPPLIED_ADMISSION]({ nodeId: SCREEN_2.nodeId, screen: SCREEN_2, variables: {}, output: {} });
                 return { success: true, status: 'completed' } as any;
             });
-            const late = await approve(h, await handOffOf(h, service, runId, 'x'));
+            at.screen = on !== 'no screen';
+            const run = await handOffOf(h, service, runId, 'x');
+            at.screen = false;
+            const late = await approve(h, run);
             expect({ status: late.status, code: late.body?.error?.code }).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
             expect(late.body.error.message).toContain(`is now paused at step '${SCREEN_2.nodeId}'`);
         });
@@ -898,15 +901,27 @@ describe('[#34515] a resume approval is bound to the screen it was given on', ()
             expect(h.automation.resume).not.toHaveBeenCalled();
         });
 
-        it('an approval given for a screen does not continue it', async () => {
+        it('an approval given on the screen it showed before continues it, and names that screen to the engine', async () => {
             const { service, h, runId, at } = await readyRun();
+            h.automation.resume.mockImplementation(async () => ({ success: true, unusedAnswer: { variables: ['reason'] } }) as any);
             at.screen = true;
             const run = await handOffOf(h, service, runId, 'x');
             at.screen = false;
-            const refused = await approve(h, run);
-            expect(refused.status).toBe(409);
-            expect(refused.body.error.message).toContain("given for screen 'screen_1', and the run now shows none and only needs to be continued");
-            expect(h.automation.resume).not.toHaveBeenCalled();
+            const answer = await approve(h, run);
+            expect(answer.status).toBe(200);
+            expect(answer.body.data.result).toMatchObject({ success: true, unusedAnswer: { variables: ['reason'] } });
+            expect((h.automation.resume.mock.calls[0] as any[])[1]).toHaveProperty('screenNodeId', 'screen_1');
+        });
+
+        it('an approval given on a screen is refused 409 where the engine judges the screen, as it does at a restored batch', async () => {
+            const { service, h, runId, at } = await readyRun();
+            h.automation.resume.mockImplementation(async (_id: string, signal: any) => (signal.screenNodeId === undefined
+                ? { success: true }
+                : { success: false, code: 'RESUME_IN_PROGRESS', error: 'not on that screen' }) as any);
+            at.screen = true;
+            const run = await handOffOf(h, service, runId, 'x');
+            at.screen = false;
+            expect((await approve(h, run)).status).toBe(409);
         });
     });
 

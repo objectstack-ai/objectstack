@@ -2988,7 +2988,8 @@ export async function resumeActionRun(
  *    without it. Nothing is handed off again, and an AI service account is
  *    refused whatever it carries (ADR-0151 D3 rule 3).
  *  - Steps 4 and 5 read the subject record again as the person and require
- *    the run to be paused on a screen; step 6 resumes it.
+ *    the run to be paused on a screen, or to need nothing but to be continued
+ *    ({@link isRunReadyToContinue}); step 6 resumes it.
  *
  * Step 2 refuses only a run that is no longer paused: a wizard moved on to
  * its next screen is still paused under the same run id. [#34515] So the
@@ -3177,16 +3178,15 @@ async function refuseUnresumableAdmittedRun(
     const screen = await automation.getSuspendedScreen(runId, { strict: true });
     if (!screen) {
         // Nothing is asked of a run that only needs to be continued, so no
-        // value is read. An approval given for a screen is not one for this.
-        const ready = await isRunReadyToContinue(automation, runId);
-        if (ready && (boundScreenNodeId ?? noScreenOf(runId)) === noScreenOf(runId)) return { subject, screen: null };
+        // value is read. That holds for an approval given on the screen the run
+        // showed before it was restored: what it carries is answered as not
+        // used (`AutomationResult.unusedAnswer`), and step 6 names its screen
+        // to the engine, which refuses one at a restored batch.
+        if (await isRunReadyToContinue(automation, runId)) return { subject, screen: null };
         throw resumeDoorError(
             deps,
-            ready
-                ? `Run '${runId}' has moved on: this approval was given for screen '${boundScreenNodeId}', and the run now `
-                    + 'shows none and only needs to be continued. Nothing was resumed and the run stays where it is; ask again.'
-                : `Run '${runId}' is paused, but not on a screen. resume_run submits the values of a screen; it does `
-                    + 'not continue a run that is waiting on anything else.',
+            `Run '${runId}' is paused, but not on a screen. resume_run submits the values of a screen; it does `
+                + 'not continue a run that is waiting on anything else.',
             409,
         );
     }
@@ -3226,7 +3226,7 @@ async function refuseUnresumableAdmittedRun(
  * given for a run that shows no screen and only needs to be continued: a run
  * that has reached a screen since is refused, as one on another screen is. A
  * host passes it back with the approval like any other id. It carries the run's
- * id, which is made when the run starts, so no node of a flow bears it.
+ * id, which is made when the run starts, so no node id is reserved for it.
  */
 const noScreenOf = (runId: string): string => `(no screen of run ${runId})`;
 
