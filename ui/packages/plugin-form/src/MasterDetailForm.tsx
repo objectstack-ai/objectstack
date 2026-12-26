@@ -1285,12 +1285,14 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         facts: defaultsFacts,
         columns,
         canCreate: fieldWriteGate(perms, entry.config.childObject, 'create'),
+        // The grid is drawn, and Add with it, before the child schema answers.
+        startsOn: newRowValuesByChild[entry.config.childObject] ?? null,
         recompute: (row) =>
           computeRow(columns, row, tenantCurrency, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.fieldAccess),
       });
       if (settled !== rows) settleLines(entry.id, rows, settled);
     }
-  }, [entries, rowState, childSchemas, defaultsFacts, perms, saving, settleLines, tenantCurrency, parentRecord]);
+  }, [entries, rowState, childSchemas, newRowValuesByChild, defaultsFacts, perms, saving, settleLines, tenantCurrency, parentRecord]);
 
   // objectstack#45096 — a line applied from its full form is worked out as an
   // edited cell's line is: that form holds no computed field, so its amount
@@ -2454,9 +2456,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       const isEmptied = (name: string) => rowEditorRef.current?.isEmptied(name) ?? false;
       const recompute = recomputeLineRef.current;
       const applied = (r: Record<string, any>) => {
-        // A line added before the child's schema answered has no defaults yet.
-        const started = isUntouchedNewRow(r) ? { ...newRowValuesByChild[config?.childObject ?? ''], ...r } : r;
-        const line = rowAfterEditor(withoutUntouchedMark(started), values, defaultsInput, isEmptied);
+        const line = rowAfterEditor(withoutUntouchedMark(r), values, defaultsInput, isEmptied);
         return recompute ? recompute(entryId, line) : line;
       };
       setRowState((prev) => {
@@ -2469,7 +2469,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         };
       });
     },
-    [nextEntryStarted, entries, childSchemas, defaultsFacts, perms, newRowValuesByChild],
+    [nextEntryStarted, entries, childSchemas, defaultsFacts, perms],
   );
 
   /**

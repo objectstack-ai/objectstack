@@ -321,6 +321,68 @@ describe('a line added through its full form starts on the default of a field th
   });
 });
 
+describe('a line the grid adds before the schema of the line object is read (objectstack#45891)', () => {
+  const PRICED = { ...LINE, fields: { ...LINE.fields, price: { type: 'number', label: 'Price', defaultValue: 42 }, amount: { type: 'number', label: 'Amount' } } };
+  const AMOUNT = { name: 'amount', label: 'Amount', type: 'number', computed: true, expr: 'days * price' };
+  const DETAIL = { columns: [NAME, { name: 'days', label: 'Days', type: 'number' }, PRICE, AMOUNT], amountField: 'amount', totalField: 'total' };
+  const PRICE_LOCKED = { 'quote_line.price': { readable: true, editable: false } };
+  const enter = (col: number, value: string) => fireEvent.change(cell(0, col)!, { target: { value } });
+  const start = async (fields = {}, detail: Record<string, unknown> = DETAIL) => {
+    let answer = () => {};
+    const { save } = mount(detail, fields, PRICED, { lineSchemaAfter: new Promise<void>((resolve) => { answer = resolve; }) });
+    await addLine();
+    expect(cell(0, 2)?.value).toBe('');
+    return { save, answer: () => answer() };
+  };
+
+  it.each<[string, object, Record<string, unknown>?]>([
+    ['may not set it', PRICE_LOCKED],
+    ['may set it', {}],
+    ['may not set it, columns by name alone', PRICE_LOCKED, { ...DETAIL, columns: [{ name: 'name' }, { name: 'days' }, { name: 'price' }, AMOUNT] }],
+  ])('gets its fixed default, and the total counts it: a person who %s', async (_who, fields, detail) => {
+    const { save, answer } = await start(fields, detail);
+    answer();
+    await waitFor(() => expect(cell(0, 2)?.value).toBe('42'));
+    enter(1, '3');
+    const [quote, line] = await save();
+    expect(quote.data).toMatchObject({ total: 126 });
+    expect(line.data).toMatchObject({ days: 3, amount: 126 });
+    expect('price' in line.data).toBe(Object.keys(fields).length === 0);
+  });
+
+  it('also when the person typed in it meanwhile: what they typed stays, the empty cell is filled', async () => {
+    const { save, answer } = await start(PRICE_LOCKED);
+    enter(0, 'Bolts');
+    enter(1, '3');
+    answer();
+    await waitFor(() => expect(cell(0, 2)?.value).toBe('42'));
+    const [quote, line] = await save();
+    expect(quote.data).toMatchObject({ total: 126 });
+    expect(line.data).toMatchObject({ name: 'Bolts', days: 3, amount: 126 });
+  });
+
+  it('CONTROL: a value typed over the default stays', async () => {
+    const { save, answer } = await start({}, { ...DETAIL, columns: [...DETAIL.columns, CODE] });
+    enter(2, '5');
+    answer();
+    // The schema's computed default says that it has answered.
+    await waitFor(() => expect(cell(0, 4)?.value).toBe('L-1'));
+    enter(1, '3');
+    const [quote, line] = await save();
+    expect(quote.data).toMatchObject({ total: 15 });
+    expect(line.data).toMatchObject({ price: 5 });
+  });
+
+  it('CONTROL: a line nobody typed in is not written and counts in no total', async () => {
+    const { save, answer } = await start();
+    answer();
+    await waitFor(() => expect(cell(0, 2)?.value).toBe('42'));
+    const ops = await save();
+    expect(ops).toHaveLength(1);
+    expect(ops[0].data).toMatchObject({ total: 0 });
+  });
+});
+
 describe('a document saved while the full form of a new line is open', () => {
   const FIELDS = ['name', 'days', 'price'];
   const STORED = [{ id: 'l1', name: 'Stored', days: 1, price: 5, quote: 'q1' }];
