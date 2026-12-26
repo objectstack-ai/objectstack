@@ -142,7 +142,7 @@ export function DisabledReasonTrigger({
             <span id={reason.id} className="sr-only">{reason.text}</span>
           </span>
         </TooltipTrigger>
-        <TooltipContent className="max-w-xs">
+        <TooltipContent className="max-w-xs whitespace-normal">
           {heading ? <p className="font-medium">{heading}</p> : null}
           <p>{reason.text}</p>
         </TooltipContent>

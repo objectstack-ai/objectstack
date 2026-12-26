@@ -12,7 +12,7 @@ import React, { useEffect } from 'react';
 import type { ObjectGridSchema, DataSource, DependsOnInput, ViewData } from '@object-ui/types';
 import { useDataInvalidation, type OwnWrites } from '@object-ui/react';
 import { recordCurrencyReadField } from '@object-ui/i18n';
-import { definitionsInHand, relatedReadFields, resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
+import { definitionsInHand, relatedReadFields, resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, ownRowDeleteField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
 import type { usePermissions } from '@object-ui/permissions';
 import { findParamsSignature } from './objectGridQuery';
 import { normalizeColumns } from './objectGridColumns';
@@ -561,9 +561,18 @@ export function useObjectGridRowLoad({
                   .filter((f) => isProjectableField(f, declared as Record<string, unknown>))
                   .filter((f) => passesProjectionGate(f))
               : [];
+            // ADR-0148 D2 — the owner, where the caller may delete only the rows
+            // they own: the row menu and the bulk Delete tell their rows by it.
+            // The same two gates as the harvests above.
+            const ownerField = ownRowDeleteField({ objectSchema: resolvedSchema, objectName, perms, userId: perms?.userId });
+            const ownerFields = ownerField && declared
+              ? [ownerField]
+                  .filter((f) => isProjectableField(f, declared as Record<string, unknown>))
+                  .filter((f) => passesProjectionGate(f))
+              : [];
             // A UNION, never an append: a grouping field that IS also a column
             // must not produce a duplicate `$select` entry.
-            const extraFields = [...predicateFields, ...groupingFields, ...concurrencyFields, ...rowColorFields, ...deadlineFields, ...lockOperandFields, ...referenceViaFields, ...dependsOnFields, ...nameFields, ...highlightFields, ...recordCurrencyFields, ...quantityUnitFields];
+            const extraFields = [...predicateFields, ...groupingFields, ...concurrencyFields, ...rowColorFields, ...deadlineFields, ...lockOperandFields, ...referenceViaFields, ...dependsOnFields, ...nameFields, ...highlightFields, ...recordCurrencyFields, ...quantityUnitFields, ...ownerFields];
             const withHarvestedFields = (list: any[]): any[] => {
               if (extraFields.length === 0) return list;
               const names = new Set(list.map((f: any) => columnIdentity(f)));

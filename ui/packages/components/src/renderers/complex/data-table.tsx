@@ -850,6 +850,11 @@ function gatedDataTableRowActions(
     : [];
 }
 
+/** The row's Delete handler, `undefined` for a row the host withholds it from (`isRowDeletable`). */
+function rowDeleteHandlerOf(schema: DataTableSchema, row: any): DataTableSchema['onRowDelete'] {
+  return schema.isRowDeletable?.(row) === false ? undefined : schema.onRowDelete;
+}
+
 /**
  * THE resolver of ONE row's "⋮" menu, read by {@link DataTableRowActionsMenu}
  * and by the row context menu this table opens when no host draws its own
@@ -890,7 +895,7 @@ function useDataTableRowMenuPlan(schema: DataTableSchema, row: any): DataTableRo
     () =>
       planDataTableRowMenu({
         onRowEdit: schema.onRowEdit,
-        onRowDelete: schema.onRowDelete,
+        onRowDelete: rowDeleteHandlerOf(schema, row),
         editPredicates: schema.rowEditPredicates,
         deletePredicates: schema.rowDeletePredicates,
         customActions,
@@ -900,6 +905,7 @@ function useDataTableRowMenuPlan(schema: DataTableSchema, row: any): DataTableRo
     [
       schema.onRowEdit,
       schema.onRowDelete,
+      schema.isRowDeletable,
       schema.rowEditPredicates,
       schema.rowDeletePredicates,
       customActions,
@@ -4848,7 +4854,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     if (selected && selectedRowIds.size >= 2) return null;
     const plan = planDataTableRowMenu({
       onRowEdit: schema.onRowEdit,
-      onRowDelete: schema.onRowDelete,
+      onRowDelete: rowDeleteHandlerOf(schema, row),
       editPredicates: schema.rowEditPredicates,
       deletePredicates: schema.rowDeletePredicates,
       customActions: gatedDataTableRowActions(schema, rowMenuMayInvoke),

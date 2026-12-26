@@ -85,7 +85,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig, QueryParams } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, carriesRelatedFields, definitionsInHand, relatedReadFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, carriesRelatedFields, definitionsInHand, relatedReadFields, buildExportFileName, resolveAffordance, ownRowDeleteOf, ownRowDeleteField, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -3766,16 +3766,18 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // owner's delete door (the platform's tasks and notes) is offered the bar's
   // Delete through that door (the `listBulkDeleteOwn` row), over the selected
   // rows they own alone (`bulkDeleteEligibility` below).
-  const bulkDeletesThroughOwnDoor = resolveOwnRowDelete('listBulkDeleteOwn', {
-    objectName: schema.objectName,
-    perms: affordancePerms,
-    userId: affordancePerms.userId,
-  });
+  // ADR-0148 D2 — so is a caller whose whole say is `allowDeleteOwn`, through
+  // the data door.
+  const ownBulkDelete = React.useMemo(
+    () => ownRowDeleteOf('listBulkDeleteOwn', {
+      objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms: affordancePerms, userId: affordancePerms.userId,
+    }),
+    [objectDef, schema.objectName, affordancePerms],
+  );
   const bulkDeleteVerdict = React.useMemo<AffordanceVerdict>(
-    () => bulkDeletesThroughOwnDoor
-      ? { allowed: true }
-      : resolveAffordance('listBulkDelete', { objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms: affordancePerms }),
-    [objectDef, schema.objectName, affordancePerms, bulkDeletesThroughOwnDoor],
+    () => ownBulkDelete?.verdict
+      ?? resolveAffordance('listBulkDelete', { objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms: affordancePerms }),
+    [objectDef, schema.objectName, affordancePerms, ownBulkDelete],
   );
   // [objectstack#36496] The bar's actions are the object's actions placed at
   // `selection`, in the order its `actionLayout.selection` gives, then the
@@ -3894,17 +3896,23 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const deleteVisibleWhen = bulkDeleteVerdict.predicates?.visibleWhen;
   const predicateScope = usePredicateScope();
   const bulkDeleteEligibility = React.useMemo(() => {
-    const partition = partitionRowsByPredicate(deleteVisibleWhen as never, selectedRows as Array<Record<string, unknown>>, {
+    // objectstack#40996, ADR-0148 D2 — a caller who may delete only their own
+    // rows: the others are left out, and the notice below says how many.
+    const selected = selectedRows as Array<Record<string, unknown>>;
+    const own = ownBulkDelete ? selected.filter((row) => ownBulkDelete.owns(row)) : selected;
+    const partition = partitionRowsByPredicate(deleteVisibleWhen as never, own, {
       scope: predicateScope,
       fields: objectDef?.fields,
       label: 'delete',
     });
-    if (!bulkDeletesThroughOwnDoor) return partition;
-    // objectstack#40996 — through the owner's door, only the caller's own
-    // rows: the rest are skipped, and the notice below says how many.
-    const owned = partition.eligible.filter((row) => ownsOwnRowDoorRow(schema.objectName, row, affordancePerms.userId));
-    return { ...partition, eligible: owned, skipped: partition.skipped + (partition.eligible.length - owned.length) };
-  }, [deleteVisibleWhen, selectedRows, predicateScope, objectDef, bulkDeletesThroughOwnDoor, schema.objectName, affordancePerms.userId]);
+    const others = selected.length - own.length;
+    // A task's owner is who made it, and its assignee is a field of its own, so
+    // through the owner's door "not owned by you" would deny a task assigned to
+    // the reader: there the row counts as not eligible, as it did before.
+    return ownBulkDelete?.through === 'door'
+      ? { ...partition, skipped: partition.skipped + others, notOwned: 0 }
+      : { ...partition, notOwned: others };
+  }, [deleteVisibleWhen, selectedRows, predicateScope, objectDef, ownBulkDelete]);
 
   /**
    * Is the grid editable in place? (objectstack#35684: there is no mode and no
@@ -5187,6 +5195,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // grid owns.
           const highlights = (objectDef as { highlightFields?: unknown } | undefined)?.highlightFields;
           if (Array.isArray(highlights)) for (const f of highlights) addSpeculative(f);
+
+          // ADR-0148 D2 — the owner, where the caller may delete only the rows
+          // they own: the row menu and the bulk bar tell their rows by it.
+          const ownerField = ownRowDeleteField({ objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms, userId: perms?.userId });
+          if (ownerField) addSpeculative(ownerField);
 
           for (const f of collectPredicateFieldRefs(listViewPredicates({
             conditionalFormatting: schema.conditionalFormatting as unknown[] | undefined,
@@ -10034,6 +10047,19 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               {t('grid.bulk.skippedIneligible', {
                 count: bulkDeleteEligibility.skipped,
                 defaultValue: `${bulkDeleteEligibility.skipped} selected record(s) are not eligible for this action and will be skipped.`,
+              })}
+            </span>
+          )}
+          {/* The records someone else owns, where the caller may delete only their own: the grid dialog's own sentence. */}
+          {bulkDeleteEligibility.notOwned > 0
+            && nonGridBulkBar.drawn.some(({ name }) => name.toLowerCase() === 'delete') && (
+            <span
+              className="text-muted-foreground ms-3"
+              data-testid="bulk-not-owned-notice"
+            >
+              {t('grid.bulk.skippedNotOwned', {
+                count: bulkDeleteEligibility.notOwned,
+                defaultValue: `${bulkDeleteEligibility.notOwned} selected record(s) are not owned by you and will be skipped.`,
               })}
             </span>
           )}

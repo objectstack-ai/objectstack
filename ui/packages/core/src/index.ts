@@ -55,6 +55,10 @@ export {
   OWN_ROW_DELETE_DOORS,
   resolveOwnRowDelete,
   ownsOwnRowDoorRow,
+  ownRowDeleteOf,
+  deletesOwnRowsOnly,
+  ownRowDeleteField,
+  type OwnRowDelete,
   type OwnRowDeleteAffordance,
 } from './utils/affordanceGrants.js';
 // The parent's say in creating a child under it: the child's `create` predicates.

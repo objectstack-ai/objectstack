@@ -1,0 +1,131 @@
+name: Merge Queue Eject
+
+# Takes a pull request with a proven failure of its own out of the merge queue
+# before it reaches the front (#45605).
+#
+# When a required check fails, GitHub removes the entry only at the front. Until
+# then every group behind it is built on the bad change and fails too, and all of
+# them start again from nothing after the removal. Seats did this by hand, once
+# they had noticed.
+#
+# The job that decides need not be a required check. `Spec property liveness` is
+# not one: GitHub would merge an entry with that red, at the front as well. For
+# such a job this workflow is a stop GitHub does not make.
+#
+# `scripts/ci/eject-own-failure.mjs` decides, and its header is the authority:
+# the job failed in this group, passed in the group ahead, and failed the same
+# way in a group stacked on it. A failure that changed shard is followed by its
+# first error, not by the job's name. Anything less removes nobody.
+#
+# ## When it looks
+#
+# When a merge-group run of one of the three workflows below ends. A look reads
+# the whole queue and not the run that woke it, so any run's end will do. The
+# end of `CI` alone comes too late: a red job is final long before its run is.
+# Replayed over 2026-12-22 to 12-25, half of the proofs met the end of such a run
+# within 35 s, and the slowest within 228 s.
+#
+# ## What it does
+#
+# One removal at most, the entry nearest the front, because every removal
+# rebuilds the groups behind it. The removal is the relay's own
+# (`scripts/pm/fleet-write/execute.mjs`): it reads the pull request and its queue
+# entry again, writes the audit comment on the pull request, sends the removal,
+# and reads the queue back. Nothing re-queues the pull request: its author fixes
+# it first.
+#
+# ## Trust
+#
+# `workflow_run` runs this file from the default branch, never a queued pull
+# request's version. The job checks out the default branch only. ⛔ It never
+# checks out, fetches or runs a pull request's or a queue branch's code. Job names
+# and job logs are read as data: only a matched test, rule, file or check name
+# leaves the script, stripped to plain text.
+#
+# The look runs on the workflow's own read-only token. The App token is minted
+# only when a removal is due, for this repository alone, with the grants the
+# relay's `pr_dequeue` row declares. ⛔ Not the workflow's own token: GitHub starts
+# no workflow for an event that token causes, and the groups rebuilt after a
+# removal need their CI.
+#
+# A red run here gates nothing. It means that a reading could not be taken or a
+# step before the removal ran out of its time (nothing was written), or that the
+# audit comment or the removal failed (exit 1).
+
+on:
+  workflow_run:
+    workflows: [CI, Lint & Type Check, Spec Liveness Check]
+    types: [completed]
+    # Matched against the branch the triggering run ran on: merge groups only.
+    # The job `if:` below stays the authority on the event.
+    branches: ['gh-readonly-queue/**']
+
+permissions: {}
+
+concurrency:
+  # One group for the whole repository, so two looks never remove two entries of
+  # one queue. One look runs and one waits; a newer one replaces the one waiting.
+  # ⛔ Never cancel-in-progress: it could stop between the comment and the removal.
+  group: merge-queue-eject
+  cancel-in-progress: false
+
+jobs:
+  eject:
+    name: Remove a pull request with a proven failure of its own
+    if: github.event.workflow_run.event == 'merge_group'
+    runs-on: ubuntu-latest
+    # 8 minutes: at most 5 for the four steps before the removal, each with its own
+    # limit, so the removal always keeps 3. ⛔ Without those limits a slow look could
+    # leave the audit comment standing and nothing removed. The self-test pins the sum.
+    timeout-minutes: 8
+    permissions:
+      actions: read # a red job's steps and its log
+      checks: read # the jobs of every group
+      contents: read # the checkout, and the queue branches
+      pull-requests: read # the pull request, its files and its comments
+    steps:
+      # No `ref:`: on `workflow_run` the default is the default branch.
+      - name: Checkout the scripts
+        timeout-minutes: 1
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Setup Node.js
+        timeout-minutes: 1
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Node builtins and repo-local helpers only, so no install.
+      # 2 minutes: over ten times the slowest look measured, 10.5 s for the recorded
+      # queue of 2026-12-25 08:56Z (19 groups, 18 red jobs read). A look that is
+      # stopped here removes nobody.
+      - name: Look for a proven failure
+        id: look
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/eject-own-failure.mjs look --out "$RUNNER_TEMP/removal.json"
+
+      - name: Mint the fleet App token for one removal
+        id: token
+        timeout-minutes: 1
+        if: steps.look.outputs.remove == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.OS_FLEET_APP_ID }}
+          private-key: ${{ secrets.OS_FLEET_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-merge-queues: write
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: read
+
+      - name: Remove it from the queue
+        if: steps.look.outputs.remove == 'true'
+        env:
+          GITHUB_TOKEN: ${{ steps.token.outputs.token }}
+        run: node scripts/ci/eject-own-failure.mjs remove --in "$RUNNER_TEMP/removal.json"
