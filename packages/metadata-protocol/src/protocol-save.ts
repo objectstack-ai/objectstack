@@ -902,8 +902,8 @@ export class ProtocolSaveFacet {
             // [#32605, epic ruling 6781691009] A name a disabled package also
             // holds is written where the read naming no package serves it
             // ({@link servedPackagelessSaveAddress}): never the disabled
-            // package's row, never a new package-unbound row beside an
-            // enabled holder, and a refusal names only the served holders.
+            // package's row, never a new package-unbound row where both
+            // ship it, and a refusal names only the served holders.
             // [ADR-0150 D4] For an action some holder binds to another object,
             // judged over the holders at the body's object first. When no
             // holder there is disabled, that judgment declines, and the
