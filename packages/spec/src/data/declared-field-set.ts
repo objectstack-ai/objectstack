@@ -21,8 +21,10 @@
  * members) plus the three the registry resolves without declaring: `id`,
  * `created_at`, `updated_at`. A name without a dot is a member or it is out. A
  * dotted name (`owner_id.name`) is a path: it starts at a member, every segment
- * of it is identifier-shaped, and it leads away from the object. This function
- * answers the members; the reader that takes a path judges the rest of it.
+ * of it is made of letters, combining marks and digits of any script, `_` and
+ * `-`, a segment that can qualify a column is plain ASCII, and the path leads
+ * away from the object. This function answers the members; the reader that takes
+ * a path judges the rest of it.
  */
 
 /** What {@link resolveDeclaredFieldSet} answers, or `null` when nothing can be judged. */

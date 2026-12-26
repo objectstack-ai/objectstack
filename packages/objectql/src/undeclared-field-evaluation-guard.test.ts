@@ -307,13 +307,17 @@ describe('a path starts at a declared field and leads away from the object', () 
   ];
   const OUT = [
     [unit.name, 'name'], ['units', 'name'], ['detail', unit.name, 'name'], ['detail', 'src', 'units', 'name'], ['holder', ''], [''],
+    ['detail', unit.name.toUpperCase(), 'name'],
+    // The segment before the last is a plain ASCII name.
+    ...['\uff55fg_unit', 'u\u0301fg_unit', 'ufg_un\u0130t', '\u540d\u79f0'].map((segment) => ['detail', segment, 'name']),
+    ['detail', 'src', '\uff55nits', 'name'],
     // A segment is a plain name.
     ...['"', '`', '[', ']', "'", ' ', '\n', '\0', ';', '(', ',', '/', '$', '\u201d'].map((char) => ['detail', `na${char}me`]),
   ].map((path) => path.join('.'));
   const IN = [
     ['name'], [unit.name], ['units'], ['holder', 'name'], ['holder', unit.name],
     // A structured value: an index, any key, any depth, and a key named like the object elsewhere in the path.
-    ['detail', '0', 'name'], ['detail', 'long-name'], ['detail', '\u540d\u79f0'], [unit.name, 'a', 'name'],
+    ['detail', '0', 'name'], ['detail', 'long-name'], ['detail', '\u540d\u79f0'], ['detail', '\u540d\u79f0', 'a', 'name'], [unit.name, 'a', 'name'],
     ['detail', unit.name], ['detail', unit.name, 'a', 'name'], ['detail', 'a', 'b', unit.name, 'name'],
   ].map((path) => path.join('.'));
 

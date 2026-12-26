@@ -19,7 +19,8 @@
  * the registry serves, so the system columns `applySystemFields` materialises
  * are members) or `id` / `created_at` / `updated_at`. A filter key and a sort
  * key may also be a path: it starts at a declared field and leads away from the
- * object, and every segment of it is a plain name. On the `aggregate` path a sort key may also name an
+ * object, and every segment of it is a plain name. On the `aggregate` path a
+ * sort key may also name an
  * aggregation's `alias` or a group column's projected name — a column of the
  * aggregated row, not of the stored row.
  *
@@ -66,8 +67,11 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** A segment of a path: letters, digits, `_` and `-`. */
+/** A segment of a path: one or more letters, combining marks and digits of any script, `_` and `-`, in any order. */
 const PATH_SEGMENT = /^[\p{L}\p{M}\p{N}_-]+$/u;
+
+/** A segment in the table's position: the same, in plain ASCII. */
+const QUALIFIER_SEGMENT = /^[A-Za-z0-9_-]+$/;
 
 /** The longest qualified column name a SQL dialect reads: `catalog.schema.table.column`. */
 const QUALIFIED_NAME_PARTS = 4;
@@ -83,8 +87,9 @@ function ownTableNames(object: string, schema: unknown): ReadonlySet<string> {
  * Whether `name` is a declared field, or a path that starts at one and leads
  * away from the object. In a path every segment is a plain name, and the
  * segment in the table's position of a qualified column name (the one before
- * the last) is not the object's own table. A segment anywhere else may carry
- * that name: there it is a field or a key like any other.
+ * the last) is a plain ASCII name and not the object's own table. A segment
+ * anywhere else may carry that name: there it is a field or a key like any
+ * other.
  */
 function resolvesFrom(known: ReadonlySet<string>, ownTable: ReadonlySet<string>): (name: string) => boolean {
   return (name) => {
@@ -92,8 +97,9 @@ function resolvesFrom(known: ReadonlySet<string>, ownTable: ReadonlySet<string>)
     const segments = name.split('.');
     if (segments.length === 1 || !known.has(segments[0] as string)) return false;
     if (!segments.every((segment) => PATH_SEGMENT.test(segment))) return false;
-    return segments.length > QUALIFIED_NAME_PARTS
-      || !ownTable.has((segments[segments.length - 2] as string).toLowerCase());
+    if (segments.length > QUALIFIED_NAME_PARTS) return true;
+    const qualifier = segments[segments.length - 2] as string;
+    return QUALIFIER_SEGMENT.test(qualifier) && !ownTable.has(qualifier.toLowerCase());
   };
 }
 
