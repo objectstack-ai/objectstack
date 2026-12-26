@@ -3151,8 +3151,10 @@ describe('ADR-0122 type-alias convention', () => {
     // (Iso_ai_datasetTools__NotAnOptionSchema). +1 added.
     // 936 -> 937 is #45421: one operation's save notice in the batch answer
     // (`CrossObjectBatchNoticeSchema`), a number and a string with no default.
-    // 937 -> 937 is #45523: one operation's advisory rule hit in the same answer
+    // 937 -> 938 is #45523: one operation's advisory rule hit in the same answer
     // (`CrossObjectBatchWarningSchema`), the engine's event plus a number.
+    // 938 -> 937 is the retirement of `AuthConfig.providers`: its entry schema
+    // `AuthProviderConfigSchema` left with the key. -1 removed.
     expect(pins).toHaveLength(937);
 
     // The count is stated in PROSE twice as well — this case's title and the
