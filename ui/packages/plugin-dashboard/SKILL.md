@@ -62,8 +62,8 @@ object, so an unknown key is rejected rather than ignored:
 
 | Key | Meaning |
 |---|---|
-| `kind: 'previousPeriod'` | The equal-length window immediately before the current one. On the inline (non-dataset) path this substitutes `current_*` / `today` date macro tokens with `last_*` / `yesterday` (e.g. `current_quarter_start` → `last_quarter_start`), so it works best when the filter uses date macros. |
-| `kind: 'previousYear'` | The same window shifted back one calendar year. |
+| `kind: 'previousPeriod'` | The window just before the current one, by the one rule every surface reads (`previousWindow`, `@objectstack/spec`): a window of **whole calendar months** (a month, a quarter, a year, February to April) steps back by that many months, so March is compared with February; **any other window** (a week, the last 30 days, a hand-picked range) steps back by its number of days. |
+| `kind: 'previousYear'` | The same window shifted back one calendar year. An `object-metric` tile or an `object-chart` reads its filter's date macros one year back, so write that window with date macros. |
 | `dimension` | Optional. Names the dataset time dimension whose window is shifted. **Omit it** unless the widget's window covers more than one date field — the executor resolves it, and says so loudly (listing the candidates) when there is not exactly one. |
 
 The earlier spellings are retired: the bare strings `"previousPeriod"` /
@@ -83,27 +83,30 @@ that window into the dataset query's time dimension for the executor to shift.
 
 A half-open `{ "$gte": … }`, an exclusive `$lt`, or no date condition at all
 leaves nothing to shift, and the widget surfaces the executor's error instead of
-rendering a comparison that silently isn't one.
+rendering a comparison that silently isn't one. An `object-metric` tile and an
+`object-chart` (the inline path, no dataset) draw their number without a
+comparison instead.
 
 ### Trend label i18n
 
-The trend label key is sniffed from the filter so it surfaces automatically
-without per-card configuration:
+The label names the window compared with, read off the window itself and never
+off how the filter spells it. A tile, a chart legend, a table column and a report
+show the same words for the same window:
 
-| Filter contains | Translation key |
-|---|---|
-| `{current_year_*}` / `{year_*}` | `dashboard.trend.vsLastYear` |
-| `{next_quarter_*}` | `dashboard.trend.vsThisQuarter` |
-| `{current_quarter_*}` / `{quarter_*}` | `dashboard.trend.vsLastQuarter` |
-| `{next_month_*}` | `dashboard.trend.vsThisMonth` |
-| `{current_month_*}` / `{month_*}` | `dashboard.trend.vsLastMonth` |
-| `{current_week_*}` / `{week_*}` | `dashboard.trend.vsLastWeek` |
-| `{today}` … `{N_days_from_now}` | `dashboard.trend.vsPreviousPeriod` |
-| `{today}` | `dashboard.trend.vsYesterday` |
-| anything else | `dashboard.trend.vsPreviousPeriod` |
+| Current window | Translation key | English |
+|---|---|---|
+| one calendar month | `dashboard.trend.vsPreviousMonth` | vs previous month |
+| a calendar quarter | `dashboard.trend.vsPreviousQuarter` | vs previous quarter |
+| a calendar year (January to December) | `dashboard.trend.vsPreviousYear` | vs previous year |
+| anything else | `dashboard.trend.vsPreviousPeriod` | vs previous period |
 
-`kind: 'previousYear'` always uses `vsLastYear` regardless of the filter shape;
-the sniffing above applies to `kind: 'previousPeriod'`.
+`kind: 'previousYear'` always uses `vsPreviousYear`.
+
+### A value the earlier window does not have
+
+March has days February lacks. A bucket with no counterpart in the earlier window
+has **no** compared value: a gap in the line, no bar, an empty cell, no delta. It
+is never shown as 0.
 
 ### Metric example
 
@@ -123,8 +126,8 @@ the sniffing above applies to `kind: 'previousPeriod'`.
 }
 ```
 
-Renders a KPI card showing this quarter's revenue with a `↑ 12.5% vs last quarter`
-delta sourced from the same dataset query run against Q1 2026. (The `revenue`
+Renders a KPI card showing this quarter's revenue with a `↑ 12.5% vs previous quarter`
+delta sourced from the same dataset query run against the quarter before. (The `revenue`
 measure — its aggregate, field, format, and currency — is declared once on the
 `order_metrics` dataset, not inline on the widget.)
 
@@ -184,5 +187,6 @@ running over a window nobody asked for.
 
 - Date macros: `@object-ui/core` → `resolveDateMacros`
 - Comparison utilities: `@object-ui/core` → `shiftFilterByCompareTo`,
-  `compareToTrendLabelKey`, `CompareToConfig`
+  `comparePeriodLabelKey`, `compareToTrendLabelKey`, `CompareToConfig`
+- The rule: `@objectstack/spec` → `previousWindow`
 - Spec: `@objectstack/spec` → `DashboardWidgetSchema.compareTo`

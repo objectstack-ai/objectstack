@@ -6066,16 +6066,17 @@ const ObjectMetricDrillDownSchema = lazySchema(() => strictObject({
  * labels the derived trend with `compareToTrendLabelKey(compareTo, filter)`;
  * both dispatch on `compareTo.kind === 'previousYear'` and treat every other
  * value as `previousPeriod`. The same module's header records `dimension` as
- * "deliberately never read on this path": this inline tile shifts
- * the date macros in its own `filter`, while a dashboard widget's dataset path
- * hands `dimension` to the analytics executor, which shifts that time
- * dimension's window.
+ * "deliberately never read on this path": this inline tile compares the window
+ * its own `filter` resolves to with the one before it (`previousWindow`,
+ * `shared/previous-window.ts`: the rule the executor reads too), while a
+ * dashboard widget's dataset path hands `dimension` to the analytics executor,
+ * which moves that time dimension's window.
  *
  * So `kind` is the dashboard widget comparison's own member, by reference
  * (`DashboardWidgetSchema.shape.compareTo` — the executor's two kinds, the same
  * def), and `dimension` is REFUSED BY NAME with that prescription, rather than
  * accepted and ignored: an author who writes `dimension: 'close_date'`
- * expecting that column's window to shift would get the filter's macro window
+ * expecting that column's window to move would get the filter's own window
  * instead, with no report.
  */
 const ObjectMetricCompareToSchema = lazySchema(() => strictObject({
@@ -6092,10 +6093,10 @@ const ObjectMetricCompareToSchema = lazySchema(() => strictObject({
   guidance: {
     dimension:
       '`dimension` is not read on a metric tile: it names the dataset time dimension the analytics executor '
-      + 'shifts on a dashboard widget\'s dataset path, while this tile runs its own aggregate and shifts the date '
-      + 'macros in its own `filter` (`{current_quarter_start}` becomes `{last_quarter_start}` for '
-      + '`previousPeriod`; the same window one year back for `previousYear`). Delete the key — the comparison '
-      + 'window is the one the tile\'s `filter` resolves to, so state that window there with date macros.',
+      + 'shifts on a dashboard widget\'s dataset path, while this tile runs its own aggregate and compares the '
+      + 'window its own `filter` resolves to: `previousPeriod` steps a window of whole calendar months back by that '
+      + 'many months and any other window by its number of days, and `previousYear` reads the same date macros one '
+      + 'year back. Delete the key and state the window in the tile\'s `filter`, with a start and an end.',
   },
 }, {
   kind: DashboardWidgetSchema.shape.compareTo.unwrap().shape.kind,
@@ -6234,7 +6235,7 @@ export const ObjectMetricPropsSchema = lazySchema(() => strictObject({
    * comparison's by reference; `dimension` is refused by name.
    */
   compareTo: ObjectMetricCompareToSchema.optional()
-    .describe("Period-over-period comparison `{ kind }` — `previousPeriod` or `previousYear`, shifting the date macros in the tile's own `filter`. `dimension` is refused: this tile never reads a dataset time dimension"),
+    .describe("Period-over-period comparison `{ kind }` — `previousPeriod` (the window just before the one the tile's own `filter` states: whole calendar months step back by that many months, any other window by its number of days) or `previousYear` (the filter's date macros one year back). A `previousPeriod` needs a window with a start and an end; without one the tile draws no comparison. `dimension` is refused: this tile never reads a dataset time dimension"),
   /**
    * [#27347] Which direction of change is good news for the tile's number —
    * the dataset measure's {@link DatasetMeasurePolarity}, BY REFERENCE: one
