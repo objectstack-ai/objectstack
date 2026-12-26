@@ -7,14 +7,20 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { shiftFilterByCompareTo, compareToTrendLabelKey } from '../compare-to';
+import {
+  shiftFilterByCompareTo,
+  shiftRepeatedPeriod,
+  compareToTrendLabelKey,
+  comparePeriodLabelKey,
+} from '../compare-to';
+import { setDisplayTimeZone } from '../date-display';
 
 describe('shiftFilterByCompareTo', () => {
   // Fixed reference: Monday 2026-05-25 (Q2 2026, week starts Monday).
   const now = new Date(2026, 4, 25, 12, 30, 0);
 
   describe('previousPeriod', () => {
-    it('substitutes current_* tokens with last_* before resolving', () => {
+    it('a quarter compares with the quarter before it', () => {
       const filter = {
         created_at: {
           $gte: '{current_quarter_start}',
@@ -27,12 +33,12 @@ describe('shiftFilterByCompareTo', () => {
       expect(out.created_at.$lte).toBe('2026-03-31');
     });
 
-    it('substitutes today → yesterday', () => {
+    it('one day compares with the day before it', () => {
       const out = shiftFilterByCompareTo({ at: '{today}' }, { kind: 'previousPeriod' }, now);
       expect(out.at).toBe('2026-05-24');
     });
 
-    it('substitutes bare aliases (month_start / month_end)', () => {
+    it('a month compares with the whole month before it', () => {
       const out = shiftFilterByCompareTo(
         { d: { $gte: '{month_start}', $lte: '{month_end}' } },
         { kind: 'previousPeriod' },
@@ -43,9 +49,9 @@ describe('shiftFilterByCompareTo', () => {
       expect(out.d.$lte).toBe('2026-04-30');
     });
 
-    it('passes filters with no date tokens through unchanged', () => {
-      const out = shiftFilterByCompareTo({ status: 'open' }, { kind: 'previousPeriod' }, now);
-      expect(out).toEqual({ status: 'open' });
+    it('has nothing to compare when the filter dates nothing', () => {
+      expect(shiftFilterByCompareTo({ status: 'open' }, { kind: 'previousPeriod' }, now)).toBeUndefined();
+      expect(shiftFilterByCompareTo(undefined, { kind: 'previousPeriod' }, now)).toBeUndefined();
     });
   });
 
@@ -112,24 +118,12 @@ describe('shiftFilterByCompareTo', () => {
       expect(out.d.$between).toEqual(['2026-05-17', '2026-05-24']);
     });
 
-    it('leaves a lone {today} and a lone {N_days_from_now} to their old reading', () => {
-      // Not a forward rolling pair: `{today}` still means yesterday, and a
-      // bound with no `{today}` partner has no window length to move by.
-      expect(shiftFilterByCompareTo({ at: '{today}' }, { kind: 'previousPeriod' }, now).at).toBe('2026-05-24');
-      expect(
-        shiftFilterByCompareTo({ d: { $lte: '{30_days_from_now}' } }, { kind: 'previousPeriod' }, now).d,
-      ).toEqual({ $lte: '2026-06-24' });
-      expect(
-        shiftFilterByCompareTo(
-          { a: { $gte: '{today}' }, b: { $lte: '{30_days_from_now}' } },
-          { kind: 'previousPeriod' },
-          now,
-        ),
-      ).toEqual({ a: { $gte: '2026-05-24' }, b: { $lte: '2026-06-24' } });
+    it('has nothing to compare when a window is open on one side', () => {
+      const shift = (filter: unknown) => shiftFilterByCompareTo(filter, { kind: 'previousPeriod' }, now);
+      expect(shift({ d: { $lte: '{30_days_from_now}' } })).toBeUndefined();
+      expect(shift({ d: { $gte: '{current_year_start}' } })).toBeUndefined();
       // Two fields are two conditions, not one window.
-      expect(
-        shiftFilterByCompareTo({ a: '{today}', b: '{30_days_from_now}' }, { kind: 'previousPeriod' }, now),
-      ).toEqual({ a: '2026-05-24', b: '2026-06-24' });
+      expect(shift({ a: { $gte: '{today}' }, b: { $lte: '{30_days_from_now}' } })).toBeUndefined();
     });
   });
 
@@ -177,10 +171,121 @@ describe('shiftFilterByCompareTo', () => {
         .toEqual(['2026-03-25', '2026-04-24']);
     });
 
-    it('moves a mixed window bound by bound, each once', () => {
-      // last month through this month → the month before last through last month.
+    it('two whole months compare with the two before them, never overlapping', () => {
+      // April and May 2026.
       expect(shift({ d: { $gte: '{last_month_start}', $lte: '{current_month_end}' } }).d)
-        .toEqual({ $gte: '2026-03-01', $lte: '2026-04-30' });
+        .toEqual({ $gte: '2026-02-01', $lte: '2026-03-31' });
+    });
+  });
+
+  // objectstack#45811 — the object path steps the RESOLVED window back by the
+  // rule the dataset executor uses (`previousWindow`), instead of renaming the
+  // date words it is written with.
+  describe('previousPeriod on the resolved window (objectstack#45811)', () => {
+    const shift = (filter: unknown, at = now) =>
+      shiftFilterByCompareTo(filter, { kind: 'previousPeriod' }, at) as any;
+
+    it('a hand-picked range compares with the same number of days before it, not with itself', () => {
+      // 3 to 20 March 2026, 18 days.
+      expect(shift({ d: { $gte: '2026-03-03', $lte: '2026-03-20' } }).d)
+        .toEqual({ $gte: '2026-02-13', $lte: '2026-03-02' });
+      expect(shift({ d: '2026-03-03' }).d).toBe('2026-03-02');
+    });
+
+    it('hand-picked whole months step back by their number of months', () => {
+      expect(shift({ d: { $gte: '2026-03-01', $lte: '2026-03-31' } }).d)
+        .toEqual({ $gte: '2026-02-01', $lte: '2026-02-28' });
+      expect(shift({ d: { $gte: '2026-02-01', $lte: '2026-04-30' } }).d)
+        .toEqual({ $gte: '2025-11-01', $lte: '2026-01-31' });
+    });
+
+    it('reads a bound written as an instant as its UTC day, and an excluded bound as outside the window', () => {
+      expect(shift({ d: { $gte: '2026-03-01T00:00:00Z', $lte: '2026-03-31T23:59:59.999Z' } }).d)
+        .toEqual({ $gte: '2026-02-01', $lte: '2026-02-28' });
+      expect(shift({ d: { $gte: new Date('2026-03-10T00:00:00Z'), $lte: new Date('2026-03-12T00:00:00Z') } }).d)
+        .toEqual({ $gte: '2026-03-07', $lte: '2026-03-09' });
+      expect(shift({ d: { $gte: '{current_month_start}', $lt: '{next_month_start}' } }).d)
+        .toEqual({ $gte: '2026-04-01', $lt: '2026-05-01' });
+      expect(shift({ d: { $gt: '{last_month_end}', $lt: '{next_month_start}' } }).d)
+        .toEqual({ $gt: '2026-03-31', $lt: '2026-05-01' });
+    });
+
+    it('a window through {now} reads today in the display zone; one that opens partway through a day has no answer', () => {
+      expect(shift({ d: { $gte: '{current_month_start}', $lte: '{now}' } }).d)
+        .toEqual({ $gte: '2026-04-06', $lte: '2026-04-30' });
+      setDisplayTimeZone('Asia/Shanghai');
+      try {
+        // 1 June in Shanghai, still 31 May in UTC.
+        expect(shift({ d: { $gte: '{current_month_start}', $lte: '{now}' } }, new Date('2026-05-31T20:00:00Z')).d)
+          .toEqual({ $gte: '2026-05-31', $lte: '2026-05-31' });
+      } finally {
+        setDisplayTimeZone(undefined);
+      }
+      expect(shift({ d: { $gte: '{24_hours_ago}', $lte: '{now}' } }, new Date('2026-05-25T12:30:00Z'))).toBeUndefined();
+    });
+
+    it('moves the window in every shape a filter is written in', () => {
+      expect(shift([
+        { field: 'd', operator: 'greater_than_or_equal', value: '{30_days_ago}' },
+        { field: 'd', operator: 'less_than_or_equal', value: '{today}' },
+        { field: 'stage', operator: 'equals', value: 'won' },
+      ])).toEqual([
+        { field: 'd', operator: 'greater_than_or_equal', value: '2026-03-25' },
+        { field: 'd', operator: 'less_than_or_equal', value: '2026-04-24' },
+        { field: 'stage', operator: 'equals', value: 'won' },
+      ]);
+      expect(shift([{ field: 'd', operator: 'between', value: ['{month_start}', '{month_end}'] }])[0].value)
+        .toEqual(['2026-04-01', '2026-04-30']);
+      expect(shift([['d', '>=', '{month_start}'], ['d', '<=', '{month_end}']]))
+        .toEqual([['d', '>=', '2026-04-01'], ['d', '<=', '2026-04-30']]);
+      expect(shift(['and', ['stage', '=', 'won'], ['d', 'between', ['{month_start}', '{month_end}']]]))
+        .toEqual(['and', ['stage', '=', 'won'], ['d', 'between', ['2026-04-01', '2026-04-30']]]);
+      expect(shift({ account: { founded: { $gte: '{month_start}', $lte: '{month_end}' } } }))
+        .toEqual({ account: { founded: { $gte: '2026-04-01', $lte: '2026-04-30' } } });
+    });
+
+    it('two windows on one field are their intersection', () => {
+      const out = shift({
+        $and: [
+          { d: { $gte: '2026-01-01', $lte: '2026-12-31' } },
+          { d: { $gte: '{month_start}', $lte: '{month_end}' } },
+        ],
+      });
+      expect(out.$and[1].d).toEqual({ $gte: '2026-04-01', $lte: '2026-04-30' });
+      expect(out.$and[0].d).toEqual({ $gte: '2026-04-01', $lte: '2026-04-30' });
+    });
+
+    it('a literal date beside a period written with date words is a plain condition', () => {
+      expect(shift({ d: { $gte: '{month_start}', $lte: '{month_end}' }, signed_on: '2020-01-01' }))
+        .toEqual({ d: { $gte: '2026-04-01', $lte: '2026-04-30' }, signed_on: '2020-01-01' });
+    });
+
+    it('two hand-picked windows on different fields name no one period', () => {
+      expect(shift({
+        a: { $gte: '2026-03-03', $lte: '2026-03-20' },
+        b: { $gte: '2026-01-01', $lte: '2026-06-30' },
+      })).toBeUndefined();
+    });
+
+    it('a window inside $or is not the window the query runs in', () => {
+      expect(shift({ $or: [{ d: { $gte: '{month_start}', $lte: '{month_end}' } }, { hot: true }] })).toBeUndefined();
+    });
+
+    it('CONTROL: 1 to 31 March reached by "last 30 days" is one whole month', () => {
+      expect(shift({ d: { $gte: '{30_days_ago}', $lte: '{today}' } }, new Date(2026, 2, 31, 12)).d)
+        .toEqual({ $gte: '2026-02-01', $lte: '2026-02-28' });
+    });
+  });
+
+  describe('a filter that repeats the compared period (a drill filter)', () => {
+    const period = { kind: 'previousPeriod' } as const;
+    const own = { d: { $gte: '2026-03-03', $lte: '2026-03-20' } };
+
+    it('moves the repeated window and leaves every other date', () => {
+      expect(shiftRepeatedPeriod(own, own, period, now)).toEqual({ d: { $gte: '2026-02-13', $lte: '2026-03-02' } });
+      // The clicked day of the earlier period, and a condition with no date.
+      expect(shiftRepeatedPeriod({ d: '2026-02-14' }, own, period, now)).toEqual({ d: '2026-02-14' });
+      expect(shiftRepeatedPeriod({ stage: 'won' }, own, period, now)).toEqual({ stage: 'won' });
     });
   });
 
@@ -236,71 +341,73 @@ describe('shiftFilterByCompareTo', () => {
   });
 });
 
+describe('comparePeriodLabelKey — one name for one comparison on every surface', () => {
+  const key = (dateRange?: string | [string, string], at?: Date) =>
+    comparePeriodLabelKey({ kind: 'previousPeriod' }, dateRange, at);
+
+  it('names a whole month, quarter or calendar year, and nothing else', () => {
+    expect(key(['2026-03-01', '2026-03-31'])).toBe('vsPreviousMonth');
+    for (const [from, to] of [['2026-01-01', '2026-03-31'], ['2026-04-01', '2026-06-30'], ['2026-07-01', '2026-09-30'], ['2026-10-01', '2026-12-31']] as const) {
+      expect(key([from, to]), from).toBe('vsPreviousQuarter');
+    }
+    expect(key(['2026-01-01', '2026-12-31'])).toBe('vsPreviousYear');
+    // Three and twelve months that are no quarter and no calendar year.
+    expect(key(['2026-02-01', '2026-04-30'])).toBe('vsPreviousPeriod');
+    expect(key(['2026-07-01', '2027-06-30'])).toBe('vsPreviousPeriod');
+    // Two months, a week, a hand-picked range, no window.
+    expect(key(['2026-01-01', '2026-02-28'])).toBe('vsPreviousPeriod');
+    expect(key(['2026-03-09', '2026-03-15'])).toBe('vsPreviousPeriod');
+    expect(key(['2026-03-03', '2026-03-20'])).toBe('vsPreviousPeriod');
+    expect(key()).toBe('vsPreviousPeriod');
+    expect(key(['{month_start}', '{month_end}'])).toBe('vsPreviousPeriod');
+  });
+
+  it('reads a timestamped bound as its UTC day, as the executor does', () => {
+    expect(key(['2026-03-01T00:00:00Z', '2026-03-31T23:59:59.999Z'])).toBe('vsPreviousMonth');
+    // Midnight in +08:00 is the day before in UTC: no whole month, and the executor moves it by days.
+    expect(key(['2026-03-01T00:00:00+08:00', '2026-03-31T23:59:59+08:00'])).toBe('vsPreviousPeriod');
+  });
+
+  it('reads a preset name as the window it stands for', () => {
+    const at = new Date(2026, 6, 15, 10, 30);
+    expect(key('this_month', at)).toBe('vsPreviousMonth');
+    expect(key('last_quarter', at)).toBe('vsPreviousQuarter');
+    expect(key('this_year', at)).toBe('vsPreviousYear');
+    expect(key('last_30_days', at)).toBe('vsPreviousPeriod');
+  });
+
+  it('a year back is a year back, whatever the window', () => {
+    expect(comparePeriodLabelKey({ kind: 'previousYear' }, ['2026-03-01', '2026-03-31'])).toBe('vsPreviousYear');
+    expect(comparePeriodLabelKey({ kind: 'previousYear' })).toBe('vsPreviousYear');
+  });
+});
+
 describe('compareToTrendLabelKey', () => {
-  it('previousYear → vsLastYear regardless of filter', () => {
-    expect(compareToTrendLabelKey({ kind: 'previousYear' }, undefined)).toBe('vsLastYear');
-    expect(compareToTrendLabelKey({ kind: 'previousYear' }, { d: '{today}' })).toBe('vsLastYear');
+  const now = new Date(2026, 4, 25, 12, 30, 0);
+  const key = (filter?: unknown) => compareToTrendLabelKey({ kind: 'previousPeriod', dimension: 'close_date' }, filter, now);
+
+  it('names the window the filter resolves to, never the date words it is written with', () => {
+    expect(key({ d: { $gte: '{current_month_start}', $lte: '{current_month_end}' } })).toBe('vsPreviousMonth');
+    expect(key({ d: { $gte: '{last_month_start}', $lte: '{last_month_end}' } })).toBe('vsPreviousMonth');
+    expect(key({ d: { $gte: '{next_quarter_start}', $lte: '{next_quarter_end}' } })).toBe('vsPreviousQuarter');
+    expect(key({ d: { $gte: '2024-01-01', $lte: '2024-12-31' } })).toBe('vsPreviousYear');
+    // Written with a month's word, and not a month: the first 25 days of May.
+    expect(key({ d: { $gte: '{current_month_start}', $lte: '{today}' } })).toBe('vsPreviousPeriod');
+    expect(key({ d: '{today}' })).toBe('vsPreviousPeriod');
+    expect(key({ d: { $gte: '{current_week_start}', $lte: '{current_week_end}' } })).toBe('vsPreviousPeriod');
+    expect(key({ status: 'open' })).toBe('vsPreviousPeriod');
+    expect(key()).toBe('vsPreviousPeriod');
   });
 
-  it('derives the key from .kind alone — a dimension changes nothing', () => {
-    expect(
-      compareToTrendLabelKey({ kind: 'previousYear', dimension: 'close_date' }, { d: '{today}' }),
-    ).toBe('vsLastYear');
-    expect(
-      compareToTrendLabelKey({ kind: 'previousPeriod', dimension: 'close_date' }, { d: '{today}' }),
-    ).toBe('vsYesterday');
+  it('two periods of different units read "previous period"', () => {
+    const month = { $gte: '{month_start}', $lte: '{month_end}' };
+    expect(key({ a: month, b: month })).toBe('vsPreviousMonth');
+    expect(key({ a: month, b: { $gte: '{year_start}', $lte: '{year_end}' } })).toBe('vsPreviousPeriod');
   });
 
-  describe('previousPeriod token sniffing', () => {
-    it('detects year', () => {
-      expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, { d: '{current_year_start}' })).toBe('vsLastYear');
-      expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, { d: '{year_start}' })).toBe('vsLastYear');
-    });
-    it('detects quarter', () => {
-      expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, { d: '{current_quarter_end}' })).toBe('vsLastQuarter');
-    });
-    it('detects month', () => {
-      expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, { d: '{month_start}' })).toBe('vsLastMonth');
-    });
-    it('detects week', () => {
-      expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, { d: '{current_week_start}' })).toBe('vsLastWeek');
-    });
-    it('detects today', () => {
-      expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, { d: '{today}' })).toBe('vsYesterday');
-    });
-    it('names the current period for a forward month or quarter (objectstack#30140)', () => {
-      const month = { d: { $gte: '{next_month_start}', $lte: '{next_month_end}' } };
-      const quarter = { d: { $gte: '{next_quarter_start}', $lte: '{next_quarter_end}' } };
-      expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, month)).toBe('vsThisMonth');
-      expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, quarter)).toBe('vsThisQuarter');
-      expect(compareToTrendLabelKey({ kind: 'previousYear' }, month)).toBe('vsLastYear');
-    });
-    it('reads a forward rolling window as the previous period, not yesterday (objectstack#30140)', () => {
-      expect(
-        compareToTrendLabelKey({ kind: 'previousPeriod' }, { d: { $gte: '{today}', $lte: '{30_days_from_now}' } }),
-      ).toBe('vsPreviousPeriod');
-      expect(
-        compareToTrendLabelKey({ kind: 'previousPeriod' }, { d: { $between: ['{today}', '{30_days_from_now}'] } }),
-      ).toBe('vsPreviousPeriod');
-    });
-    it('reads an already-past window as the previous period (objectstack#30197)', () => {
-      for (const filter of [
-        { d: '{yesterday}' },
-        { d: { $gte: '{last_week_start}', $lte: '{last_week_end}' } },
-        { d: { $gte: '{last_month_start}', $lte: '{last_month_end}' } },
-        { d: { $gte: '{last_quarter_start}', $lte: '{last_quarter_end}' } },
-        { d: { $gte: '{last_year_start}', $lte: '{last_year_end}' } },
-        { d: { $gte: '{7_days_ago}', $lte: '{today}' } },
-      ]) {
-        expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, filter), JSON.stringify(filter)).toBe('vsPreviousPeriod');
-      }
-      // A lone {today} still reads yesterday.
-      expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, { d: '{today}' })).toBe('vsYesterday');
-    });
-    it('falls back to vsPreviousPeriod when no token matches', () => {
-      expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, { status: 'open' })).toBe('vsPreviousPeriod');
-      expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, undefined)).toBe('vsPreviousPeriod');
-    });
+  it('previousYear reads the kind alone', () => {
+    expect(compareToTrendLabelKey({ kind: 'previousYear' }, { d: '{today}' })).toBe('vsPreviousYear');
+    expect(compareToTrendLabelKey({ kind: 'previousYear' })).toBe('vsPreviousYear');
   });
 });
 
@@ -328,7 +435,7 @@ describe('compare-to on the {current_iso_week} period key', () => {
     expect(run('previousYear', new Date(2027, 0, 1, 12)).cost_week).toBe('2026-W01');
   });
 
-  it('labels the previousPeriod delta as vs last week', () => {
-    expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, filter)).toBe('vsLastWeek');
+  it('labels the previousPeriod delta as vs previous period', () => {
+    expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, filter)).toBe('vsPreviousPeriod');
   });
 });

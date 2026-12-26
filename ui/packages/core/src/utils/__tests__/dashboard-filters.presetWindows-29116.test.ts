@@ -74,8 +74,9 @@ const RETIRED_PRESETS = [...DATE_RANGE_PRESETS].filter((p) => !FORWARD_PRESETS.i
  * The previous-period and previous-year windows and the trend label of every
  * retired preset at REFERENCE_NOWS[0], Wednesday 2026-07-15.
  *
- * CONTROL rows (`today`, `this_*`): as read off `compare-to.ts` at main
- * b7075d99, before #30140, and unchanged by #30197.
+ * The windows of the CONTROL rows (`today`, `this_*`) are as read off
+ * `compare-to.ts` at main b7075d99, before #30140, and unchanged by #30197 and
+ * by #45811. Since #45811 the label names the unit the window steps back by.
  *
  * #30197 rows: an already-past window used to compare with itself
  * (`yesterday` with 07-14, `last_month` with June) and `last_N_days` (N + 1
@@ -88,16 +89,16 @@ const RETIRED_COMPARE_AT_REFERENCE: Record<string, {
   previousPeriod: [string, string];
   previousYear: [string, string];
 }> = {
-  today: { label: 'vsYesterday', previousPeriod: ['2026-07-14', '2026-07-14'], previousYear: ['2025-07-15', '2025-07-15'] },
+  today: { label: 'vsPreviousPeriod', previousPeriod: ['2026-07-14', '2026-07-14'], previousYear: ['2025-07-15', '2025-07-15'] },
   yesterday: { label: 'vsPreviousPeriod', previousPeriod: ['2026-07-13', '2026-07-13'], previousYear: ['2025-07-14', '2025-07-14'] },
-  this_week: { label: 'vsLastWeek', previousPeriod: ['2026-07-06', '2026-07-12'], previousYear: ['2025-07-14', '2025-07-20'] },
+  this_week: { label: 'vsPreviousPeriod', previousPeriod: ['2026-07-06', '2026-07-12'], previousYear: ['2025-07-14', '2025-07-20'] },
   last_week: { label: 'vsPreviousPeriod', previousPeriod: ['2026-06-29', '2026-07-05'], previousYear: ['2025-07-07', '2025-07-13'] },
-  this_month: { label: 'vsLastMonth', previousPeriod: ['2026-06-01', '2026-06-30'], previousYear: ['2025-07-01', '2025-07-31'] },
-  last_month: { label: 'vsPreviousPeriod', previousPeriod: ['2026-05-01', '2026-05-31'], previousYear: ['2025-06-01', '2025-06-30'] },
-  this_quarter: { label: 'vsLastQuarter', previousPeriod: ['2026-04-01', '2026-06-30'], previousYear: ['2025-07-01', '2025-09-30'] },
-  last_quarter: { label: 'vsPreviousPeriod', previousPeriod: ['2026-01-01', '2026-03-31'], previousYear: ['2025-04-01', '2025-06-30'] },
-  this_year: { label: 'vsLastYear', previousPeriod: ['2025-01-01', '2025-12-31'], previousYear: ['2025-01-01', '2025-12-31'] },
-  last_year: { label: 'vsPreviousPeriod', previousPeriod: ['2024-01-01', '2024-12-31'], previousYear: ['2024-01-01', '2024-12-31'] },
+  this_month: { label: 'vsPreviousMonth', previousPeriod: ['2026-06-01', '2026-06-30'], previousYear: ['2025-07-01', '2025-07-31'] },
+  last_month: { label: 'vsPreviousMonth', previousPeriod: ['2026-05-01', '2026-05-31'], previousYear: ['2025-06-01', '2025-06-30'] },
+  this_quarter: { label: 'vsPreviousQuarter', previousPeriod: ['2026-04-01', '2026-06-30'], previousYear: ['2025-07-01', '2025-09-30'] },
+  last_quarter: { label: 'vsPreviousQuarter', previousPeriod: ['2026-01-01', '2026-03-31'], previousYear: ['2025-04-01', '2025-06-30'] },
+  this_year: { label: 'vsPreviousYear', previousPeriod: ['2025-01-01', '2025-12-31'], previousYear: ['2025-01-01', '2025-12-31'] },
+  last_year: { label: 'vsPreviousYear', previousPeriod: ['2024-01-01', '2024-12-31'], previousYear: ['2024-01-01', '2024-12-31'] },
   last_7_days: { label: 'vsPreviousPeriod', previousPeriod: ['2026-06-30', '2026-07-07'], previousYear: ['2025-07-08', '2025-07-15'] },
   last_30_days: { label: 'vsPreviousPeriod', previousPeriod: ['2026-05-15', '2026-06-14'], previousYear: ['2025-06-15', '2025-07-15'] },
   last_90_days: { label: 'vsPreviousPeriod', previousPeriod: ['2026-01-15', '2026-04-15'], previousYear: ['2025-04-16', '2025-07-15'] },
@@ -114,8 +115,8 @@ const FORWARD_COMPARE_AT_REFERENCE: Record<string, {
   previousPeriod: [string, string];
   previousYear: [string, string];
 }> = {
-  next_month: { label: 'vsThisMonth', previousPeriod: ['2026-07-01', '2026-07-31'], previousYear: ['2025-08-01', '2025-08-31'] },
-  next_quarter: { label: 'vsThisQuarter', previousPeriod: ['2026-07-01', '2026-09-30'], previousYear: ['2025-10-01', '2025-12-31'] },
+  next_month: { label: 'vsPreviousMonth', previousPeriod: ['2026-07-01', '2026-07-31'], previousYear: ['2025-08-01', '2025-08-31'] },
+  next_quarter: { label: 'vsPreviousQuarter', previousPeriod: ['2026-07-01', '2026-09-30'], previousYear: ['2025-10-01', '2025-12-31'] },
   next_30_days: { label: 'vsPreviousPeriod', previousPeriod: ['2026-06-14', '2026-07-14'], previousYear: ['2025-07-15', '2025-08-14'] },
 };
 
@@ -223,8 +224,8 @@ describe('dashboard date presets lower through the spec window table', () => {
         $gte: expected.previousYear[0],
         $lte: expected.previousYear[1],
       });
-      expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, filter)).toBe(expected.label);
-      expect(compareToTrendLabelKey({ kind: 'previousYear' }, filter)).toBe('vsLastYear');
+      expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, filter, at)).toBe(expected.label);
+      expect(compareToTrendLabelKey({ kind: 'previousYear' }, filter)).toBe('vsPreviousYear');
 
       if (!FORWARD_PRESETS.includes(preset)) {
         // A retired preset keeps the window and label its retired spelling had.
