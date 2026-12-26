@@ -61,10 +61,10 @@
  * `afterFind` run starts at dispatch, outside the units, as under #33651,
  * whatever the unit it was read in does next.
  *
- * Every run a unit queued starts in one synchronous pass once it commits, in
- * dispatch order: a bulk write with a per-row `async` hook holds one context
- * copy per row until then, bounded by the per-row hook budget
- * (`resolveBulkPerRowHookBudget`), and then starts every handler at once.
+ * A commit releases every run its unit queued, in dispatch order, and they
+ * start one a turn of the event loop ({@link startInTurn}): a bulk write with a
+ * per-row `async` hook holds one context copy per row until that row's run
+ * starts, bounded by the per-row hook budget (`resolveBulkPerRowHookBudget`).
  */
 
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
@@ -159,7 +159,7 @@ export function newUnitCommitQueue(): UnitCommitQueue {
 }
 
 /**
- * Settle `queue` once its unit's outcome is known: start every waiting run
+ * Settle `queue` once its unit's outcome is known: release every waiting run
  * when the unit `committed`, drop every one when it rolled back. Emptied
  * first, so a run that dispatches another starts that one at once.
  */
@@ -246,19 +246,27 @@ const startsInLine: Array<() => void> = [];
 let lineMoving = false;
 
 /**
+ * Taken once, at load: a test that fakes timers later cannot hold the line, and
+ * a runtime that has no `setImmediate` still moves it.
+ */
+const inNextTurn: (step: () => void) => void = typeof setImmediate === 'function'
+  ? setImmediate
+  : (step) => { setTimeout(step, 0); };
+
+/**
  * Start `start` now when no released run started in this turn of the event
- * loop, else in a later one, one a turn, in the order they were released.
+ * loop, else in a later one, one a turn, in the order they were released. One
+ * line for the whole process, whatever engine a run belongs to.
  *
- * A unit's commit releases every run that waited for it at once: a document
- * saved with ten lines released twenty. A hook body in the sandbox computes
- * from its start to its first database call without a pause, so twenty starts
- * in a row held the event loop for half a second (one core, objectstack#32500),
- * and the answer of the save, which needs nothing of these runs, waited for
- * them with every other request of the process. Between two turns the event
- * loop serves what has arrived.
+ * A unit's commit releases every run that waited for it at once: a quote saved
+ * with ten lines released twenty. A hook body in the sandbox computes from its
+ * start to its first database call without a pause, so twenty starts in a row
+ * held the event loop for 0.4 s (one core, #45923), and the answer of the save,
+ * which needs nothing of these runs, waited for them with every other request
+ * of the process. Between two turns the event loop serves what has arrived.
  *
  * Only the STARTS are spaced. A run that waits for a database or a service
- * holds nobody's place.
+ * holds nobody's place. A later run can start after its write has answered.
  */
 function startInTurn(start: () => void): void {
   if (lineMoving) {
@@ -266,7 +274,7 @@ function startInTurn(start: () => void): void {
     return;
   }
   lineMoving = true;
-  setImmediate(moveLine);
+  inNextTurn(moveLine);
   start();
 }
 
@@ -276,9 +284,8 @@ function moveLine(): void {
     lineMoving = false;
     return;
   }
-  // Before the start, so one that throws does not stop the line.
-  setImmediate(moveLine);
-  next();
+  inNextTurn(moveLine);
+  try { next(); } catch { /* the run's own outcome, as in `settleUnitCommitQueue` */ }
 }
 
 /** A unit entry as the engine's ambient store and its `openedUnits` map hold it. */

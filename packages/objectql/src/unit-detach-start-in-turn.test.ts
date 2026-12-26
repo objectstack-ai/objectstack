@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   newUnitCommitQueue,
   runOutsideOpenUnitsOnCommit,
@@ -24,7 +24,10 @@ const turn = () => new Promise<void>((resolve) => { setImmediate(resolve); });
 /** Until every start that is in line has had its turn. */
 const turns = async (n: number) => { for (let i = 0; i < n; i++) await turn(); };
 
-describe('the runs a commit releases start one a turn of the event loop (objectstack#32500)', () => {
+describe('the runs a commit releases start one a turn of the event loop (#45923)', () => {
+  // One line for the module: each test finds it empty.
+  afterEach(() => turns(2));
+
   it('starts the first at the commit and leaves a turn between it and each later one', async () => {
     const unit = openUnit();
     const seen: string[] = [];
@@ -39,7 +42,7 @@ describe('the runs a commit releases start one a turn of the event loop (objects
       await turn();
       seen.push('|');
     }
-    expect(seen.join('')).toMatch(/^a\|?b\|c\|/);
+    expect(seen.join('')).toBe('ab|c|||');
     await Promise.all(runs);
   });
 
@@ -102,6 +105,18 @@ describe('the runs a commit releases start one a turn of the event loop (objects
     later.settle(true);
     expect(started).toBe(true);
     await again;
+  });
+
+  it('moves on while a test fakes the timers', async () => {
+    vi.useFakeTimers();
+    try {
+      const unit = openUnit();
+      const runs = ['a', 'b', 'c'].map((name) => unit.dispatch(async () => name));
+      unit.settle(true);
+      expect(await Promise.all(runs)).toEqual(['a', 'b', 'c']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('starts none of them after a rollback', async () => {

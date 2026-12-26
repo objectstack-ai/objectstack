@@ -312,7 +312,7 @@ export class ScopedContextFacet {
       // stale-roll-up conversion included.
       throw redactPropagatedDriverFault(rolledBackRefusal(endedEarly(trx) ?? error));
     }
-    // Committed: start the waiting runs, outside the `try`, never awaited,
+    // Committed: release the waiting runs, outside the `try`, never awaited,
     // then run the ones this owner awaits (#42804), as the engine surface does.
     settleUnitCommitQueue(commitQueue, true);
     await drainAwaitedRuns(commitQueue);
