@@ -5,24 +5,24 @@
 // flow-node sibling of `validate-sortable-fields.ts` (a view's or a page's
 // sort) and, on the same node family, of `validate-flow-node-writes.ts`.
 //
-// ─── Why the save refuses it: every run would fail ──────────────────────────
+// ─── Why the save refuses it: the step would fail on every run ──────────────
 //
 // A view's sort goes through the REST list door. A flow's does not: the node
 // hands `sort` to the data engine as `orderBy`. The engine refuses a sort by a
 // name the object does not declare and by a field computed on read and, for a
 // run as the user, by an internal field, by a secret or password field and by a
-// field that user may not read; the step then fails the run. Measured through
+// field that user may not read; the step then fails. Measured through
 // the real AutomationEngine, the real node, the real engine and driver-sql on
 // better-sqlite3:
 //
-//   sort by a name the object lacks   the read is refused, the run fails
-//   sort by a `formula` field         the read is refused, the run fails
+//   sort by a name the object lacks   the read is refused, the step fails
+//   sort by a `formula` field         the read is refused, the step fails
 //   sort by an injected column an     asc = desc, every row, the run succeeds
 //     external table does not have
 //   sort by a stored field            asc is the reverse of desc
 //
 // The first two are knowable from the metadata alone, whoever runs the flow, so
-// they gate: the author reads of them at the save, not from a failed run. The
+// they gate: the author reads of them at the save, not from a failed step. The
 // third is dropped without a word, and is a warning because the remote table
 // may have the column after all.
 //
@@ -175,7 +175,7 @@ export function validateFlowReadSorts(stack: AnyRec): FlowReadSortFinding[] {
             ...at,
             message:
               `get_record sorts by '${field}', which is not a field of object '${objectName}', so the read is ` +
-              `refused (INVALID_SORT) and the step fails the run`,
+              `refused (INVALID_SORT) and the step fails`,
             hint:
               `Fix the field name, or declare '${field}' on the object.` +
               suggestName(field, [...verdict.candidates, ...(indexes!.served.get(objectName)?.injected.keys() ?? [])]),
@@ -214,7 +214,7 @@ export function validateFlowReadSorts(stack: AnyRec): FlowReadSortFinding[] {
             ...at,
             message:
               `get_record sorts by '${field}' on object '${objectName}', ${virtualFieldClause(type)}, so the read is ` +
-              `refused (INVALID_SORT) and the step fails the run`,
+              `refused (INVALID_SORT) and the step fails`,
             hint: `Store the value in a field of '${objectName}' and sort by that field, or sort by another field`,
           });
         }

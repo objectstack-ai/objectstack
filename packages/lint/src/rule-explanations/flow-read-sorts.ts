@@ -28,9 +28,8 @@ export const FLOW_READ_SORT_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
   covers: 'why a flow cannot sort by a name the object lacks',
   paragraphs: [
     FLOW_SORT_REACHES_THE_ENGINE,
-    'It refuses an undeclared name with `INVALID_SORT`, so the step fails and the run with it, on every run ' +
-      'that reaches the node. The rule gates so that the typo is caught when the flow is saved, not by its ' +
-      'first run.',
+    'It refuses an undeclared name with `INVALID_SORT`, so the step fails on every run that reaches it. The ' +
+      'rule gates so that the typo is caught when the flow is saved, not by its first run.',
     'A sort names one field of the object read, so an entry that is not one field name (`account.name`, a ' +
       'blank) is refused before this rule is asked, by the node\'s config contract. To order by a related ' +
       'record\'s value, store it in a field of the object and sort by that.',
@@ -43,8 +42,8 @@ export const FLOW_READ_SORT_FIELD_UNSORTABLE_EXPLANATION: RuleExplanation = {
   covers: 'why a formula field cannot order a flow\'s read',
   paragraphs: [
     'A `formula` field\'s value is computed on read and never stored, so there is no column to order by. ' +
-      FLOW_SORT_REACHES_THE_ENGINE + ' It refuses a formula field with `INVALID_SORT`, so the step fails and the ' +
-      'run with it, on every run that reaches the node.',
+      FLOW_SORT_REACHES_THE_ENGINE + ' It refuses a formula field with `INVALID_SORT`, so the step fails on ' +
+      'every run that reaches it.',
     '`summary` and `autonumber` fields are stored and sort normally. A field two packages define at the ' +
       'same priority is not judged here: which definition wins is not stated by the stack.',
     FLOW_SORT_SKIPS,

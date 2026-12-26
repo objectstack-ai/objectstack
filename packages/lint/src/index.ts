@@ -1387,7 +1387,7 @@ export type {
 
 // A flow `get_record` node's `sort`, against the fields of the object it reads:
 // the engine refuses a sort by a name the object lacks, so the save refuses it
-// before a run fails on it.
+// before the step fails on it.
 export {
   validateFlowReadSorts,
   FLOW_READ_SORT_FIELD_UNKNOWN,

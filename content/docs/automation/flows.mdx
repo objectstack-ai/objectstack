@@ -717,7 +717,7 @@ is saved, and by the step before it reads anything. To order by a value of a
 related record, store it in a field of the object and sort by that field.
 
 Saving the flow and `objectstack validate` also refuse two sorts that would fail
-every run reaching the step, for an object they can see:
+the step on every run that reaches it, for an object they can see:
 
 - a name the object does not have (`flow-read-sort-field-unknown`);
 - a `formula` field, which is computed on read and never stored

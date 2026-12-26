@@ -412,7 +412,7 @@ describe('reference-integrity suite — every member actually runs', () => {
             config: { objectName: 'crm_lead', fields: { locked: true } },
           },
           // validateFlowReadSorts: a read ordered by a field crm_lead does not
-          // declare, which the engine drops while the run succeeds, so it gates.
+          // declare, which the engine refuses, so the step would fail: it gates.
           {
             id: 'newest',
             type: 'get_record',
