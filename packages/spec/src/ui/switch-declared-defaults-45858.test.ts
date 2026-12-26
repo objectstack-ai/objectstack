@@ -7,8 +7,8 @@
  *
  * Studio draws an unset switch by that `default`. What each reader does without
  * the key is held equal to it beside the reader, in `@object-ui/plugin-gantt`
- * for the Gantt keys and in `@object-ui/app-shell` for the others
- * (`declaredSwitchDefaults-45858.test.tsx`).
+ * for the Gantt keys, in `@object-ui/plugin-report` for the header row of an
+ * exported report and in `@object-ui/app-shell` for the others.
  */
 
 import { describe, expect, it } from 'vitest';
