@@ -186,9 +186,10 @@ const DEALS: Deal[] = [
   { owner: 'ann', closed: '2026-03-28', amount: 20 },
   { owner: 'bob', closed: '2026-03-30', amount: 30 },
   { owner: 'bob', closed: '2027-02-28', amount: 5 },
-  { owner: 'bob', closed: '2028-02-29', amount: 9 },
   { owner: 'ann', closed: '2028-03-01', amount: 4 },
   { owner: 'bob', closed: '2028-03-01', amount: 6 },
+  // After 1 March: of two rows placed on one bucket, the later one is kept.
+  { owner: 'bob', closed: '2028-02-29', amount: 9 },
 ];
 
 const run = (selection: Partial<DatasetSelection>) =>
