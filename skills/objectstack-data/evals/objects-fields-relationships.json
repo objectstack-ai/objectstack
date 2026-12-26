@@ -825,6 +825,16 @@
         "must_contain_any": [["unitMode: 'fixed'", "unitMode: \"fixed\"", "\"unitMode\": \"fixed\""]],
         "must_not_contain_in_code": ["defineHook(", "type: 'formula'"]
       }
+    },
+    {
+      "id": 41,
+      "prompt": "A service desk app: every ticket gets a number like `TK-0001`, shown on lists and quoted to customers. Agents see only the tickets of their own team (`sharingModel: 'private'` with team sharing), and any agent can open a new ticket. Write the `ticket` object's number field.",
+      "expected_output": "The number is generated, not typed: `ticket_number: { type: 'autonumber', label: 'Ticket number', format: 'TK-{0000}' }`. It is not a `text` field with a unique index that the agent, or an AI assistant acting for them, fills in: an agent who sees only their team's tickets cannot know which numbers the other teams have used, so a guessed next number is refused as a duplicate. The answer may keep a separate text field for the title.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["autonumber", "TK-{0000}"],
+        "must_not_contain": ["unique: true"]
+      }
     }
   ]
 }
