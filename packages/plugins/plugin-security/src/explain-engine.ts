@@ -91,6 +91,7 @@ import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-end
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
 import { isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
 import { externalGrantHolder } from './external-owd-grant-stamp.js';
+import { unitShareRule, withUnitShareSentences, type UnitShareAnswer, type UnitShareRow } from './explain-unit-shares.js';
 import { owdBaselineSentence, ROW_RULE_MISSING, rowRuleMissingReading, type OwdReading } from './explain-unowned-rows.js';
 // [ADR-0168, epic phase 2] Read-only provenance: an answer the organization's adjustment decides.
 import {
@@ -609,7 +610,15 @@ export interface ExplainEngineDeps {
     object: string,
     recordId: string,
     context: any,
-  ) => Promise<Array<{ id?: string; recipient_type?: string; recipient_id?: string; access_level?: 'read' | 'edit' | 'full'; source?: string; source_id?: string }>>;
+  ) => Promise<Array<{ id?: string; recipient_type?: string; recipient_id?: string; access_level?: 'read' | 'edit' | 'full'; source?: string; source_id?: string; rule_name?: string }>>;
+  /**
+   * [ADR-0170 D4] What each of those rows gives the principal where it names a
+   * business unit, in the rows' order, and `null` for a row that names none:
+   * plugin-sharing's own answer, by the match its gates enforce. Optional: a
+   * deps bag wired without it reports a unit row as evaluated and `neutral`, as
+   * before; a throw counts as no answer.
+   */
+  unitShares?: (object: string, shares: readonly UnitShareRow[], context: any) => Promise<ReadonlyArray<UnitShareAnswer | null>>;
   /**
    * [ADR-0155 ② ruled R2] Why share grants do not count on the object, or
    * `null` when they do: the sharing service's own verdict
@@ -2363,19 +2372,25 @@ async function applyRecordAttribution(
   // share arm, no share row is consulted: each is evaluated and `neutral`, and
   // the layer's detail carries the sentence below.
   const sharesInertReason = (shares ?? []).length > 0 ? shareGrantsInertReasonOf(deps, object) : undefined;
-  const shareRules: ExplainMatchedRule[] = (shares ?? []).map((s) => {
+  // [ADR-0170 D4] Whom a row that names a business unit reaches is asked of the
+  // service that enforces it, for this principal, and told by `explain-unit-shares.ts`.
+  const unitAnswers = deps.unitShares && (shares ?? []).length > 0
+    ? await deps.unitShares(object, shares, context).catch(() => [])
+    : [];
+  const shareRules: ExplainMatchedRule[] = (shares ?? []).map((s, index) => {
     const recipMatchesUser = sharesInertReason === undefined
       && s.recipient_type === 'user' && s.recipient_id != null && String(s.recipient_id) === String(context?.userId);
     const kind: ExplainMatchedRule['kind'] =
       s.source === 'rule' ? 'sharing_rule' : s.source === 'team' ? 'team' : 'record_share';
     return {
       kind,
-      name: String(s.source_id || s.id || 'share'),
+      name: String(s.rule_name || s.source_id || s.id || 'share'),
       grants: s.access_level,
       via: `${s.recipient_type ?? 'user'}:${s.recipient_id ?? '?'}`,
-      // A group/role/unit recipient can't be confirmed against the principal
+      // A group or position recipient can't be confirmed against the principal
       // without expansion → reported `neutral` (evaluated, effect unknown here).
       effect: recipMatchesUser ? 'admits' : 'neutral',
+      ...unitShareRule(s, unitAnswers[index], sharesInertReason === undefined),
     };
   });
   // [#26180] A pending approval step the principal is on grants READ of the
@@ -2644,6 +2659,11 @@ async function applyRecordAttribution(
   } else {
     sharingOutcome = 'excluded';
   }
+  // [ADR-0170 D4] The unit rows the detail names: those at a level that opens
+  // the explained verb. No share opens a delete (ADR-0111 D3).
+  const unitGrantsUsed = (shares ?? [])
+    .map((share, index) => ({ share, answer: unitAnswers[index] }))
+    .filter(({ share }) => isRead || (writeClass === 'update' && share.access_level !== 'read'));
   const sharingLayer = layers.find((l) => l.layer === 'sharing');
   if (sharingLayer) {
     sharingLayer.record = {
@@ -2655,7 +2675,7 @@ async function applyRecordAttribution(
       rules: shareRules,
       // A fault is only ever recorded against an existing record, and the
       // master leg [ADR-0055] is only ever asked of one.
-      detail: withSharesInertSentence(sharesInertReason, sharingFaultDetail ?? masterLegRefusal?.detail ?? masterReadApprovalAdmits ?? masterReadNullArmAdmits ?? (!recordExists
+      detail: withSharesInertSentence(sharesInertReason, withUnitShareSentences(sharingOutcome === 'admitted' ? unitGrantsUsed : [], sharingFaultDetail ?? masterLegRefusal?.detail ?? masterReadApprovalAdmits ?? masterReadNullArmAdmits ?? (!recordExists
         ? 'Record not found; sharing not evaluated.'
         : owd.effect !== 'private'
           ? 'Baseline is not private — sharing adds nothing beyond it for this record.'
@@ -2697,7 +2717,7 @@ async function applyRecordAttribution(
                 : (owd.rowRuleMissing ? ROW_RULE_MISSING.sharing : `${shareRules.length} share(s) attached; none grants the caller access to this record.`) +
                   (vamaEffective
                     ? ` Superseded by the View/Modify All Data bypass [${vamaSets.join(', ')}] — see the vama_bypass layer.`
-                    : ''))),
+                    : '')))),
     };
   }
 

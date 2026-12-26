@@ -51,15 +51,27 @@ function reasonOf(share: UnitShareRow, outcome: UnitShareAnswer['outcome']): str
   }
 }
 
-/** What the row adds to the sharing layer's matched rule: who it is for, and whether it admits the person. */
-export function unitShareRule(share: UnitShareRow, answer: UnitShareAnswer): Pick<ExplainMatchedRule, 'via' | 'effect'> {
+/**
+ * What the row says of itself on the sharing layer's matched rule: who it is
+ * for, and whether it admits the person. Nothing for a row without an answer.
+ * `counts` is `false` where share grants do not count on the object at all.
+ */
+export function unitShareRule(
+  share: UnitShareRow,
+  answer: UnitShareAnswer | null | undefined,
+  counts = true,
+): Partial<Pick<ExplainMatchedRule, 'via' | 'effect'>> {
+  if (!answer) return {};
   const unit = unitOf(share, answer);
   const whom = withUnitsBelow(share) ? `business unit ${unit} and every unit below it` : `members of business unit ${unit}`;
-  return { via: whom + reasonOf(share, answer.outcome), effect: answer.outcome === 'reaches' ? 'admits' : 'neutral' };
+  return { via: whom + reasonOf(share, answer.outcome), effect: counts && answer.outcome === 'reaches' ? 'admits' : 'neutral' };
 }
 
-/** The sentences for the layer's detail: each rule and unit that admits the person, once. */
-export function unitShareSentences(shares: ReadonlyArray<{ share: UnitShareRow; answer: UnitShareAnswer | null | undefined }>): string {
+/** The sharing layer's detail, and after it each rule and unit that admits the person, once. */
+export function withUnitShareSentences(
+  shares: ReadonlyArray<{ share: UnitShareRow; answer: UnitShareAnswer | null | undefined }>,
+  detail: string,
+): string {
   const said = shares.flatMap(({ share, answer }) => {
     if (answer?.outcome !== 'reaches') return [];
     const unit = unitOf(share, answer);
@@ -68,5 +80,5 @@ export function unitShareSentences(shares: ReadonlyArray<{ share: UnitShareRow; 
       ? [`${rule} shares it with business unit ${unit} and every unit below it, and the person is a member of one of them.`]
       : [`${rule} shares it with the members of business unit ${unit}, and the person is one of them.`];
   });
-  return [...new Set(said)].join(' ');
+  return [detail, ...new Set(said)].join(' ');
 }
