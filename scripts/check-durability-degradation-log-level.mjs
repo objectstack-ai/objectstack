@@ -98,8 +98,16 @@
  *      that a green over any site it lists means NOT MEASURED for that site,
  *      never "level approved".
  *
- *      What to DO about it is deliberately not decided here — re-keying on the
- *      enclosing function, reading the declared return TYPE, and recording the
+ *      What an AUTHOR does at such a seam is decided: ⛔ never add it to
+ *      `DURABILITY_CRITICAL_CALLEES` or to either `FAILURE_PROPAGATION_*` map,
+ *      never baseline it, never bolt on a `logger.error` to green this checker.
+ *      Pin it in ITS OWN FILE'S TEST, asserting the returned failure outcome
+ *      (the `failed`-receipt case is the reference shape), and read the
+ *      population from the census above. The invariant does not move: silent
+ *      data loss must be loud, so what this checker cannot see, that test holds.
+ *
+ *      How this CHECKER might reach the shape is deliberately not decided here —
+ *      re-keying on the enclosing function, reading the declared return TYPE, and recording the
  *      shape as out of scope are all open, and they are not equivalent: the
  *      first moves the question from "what did this call do" to "who is asking"
  *      and could weaken the seams the gate holds today.
