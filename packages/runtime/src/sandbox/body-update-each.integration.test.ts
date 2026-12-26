@@ -7,8 +7,8 @@
  *
  * A real `ObjectQL` on a real `SqlDriver`, and the real `QuickJSScriptRunner`
  * behind the real action body factory. SQLite always runs; PostgreSQL and MySQL
- * run where `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set. ⚠️ No CI job
- * sets them for this file.
+ * run where `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set, in CI by the
+ * `Temporal Conformance (live PG + MySQL)` job.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';

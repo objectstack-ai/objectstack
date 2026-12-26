@@ -8,8 +8,8 @@
  * behind the real body factories. Each cell runs the same bodies. SQLite always
  * runs, and shows that they run there; the PostgreSQL and MySQL cells also boot
  * a second engine on the same database, the other server, and run where
- * `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set. ⚠️ No CI job sets them
- * for this file.
+ * `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set, in CI by the
+ * `Temporal Conformance (live PG + MySQL)` job.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
