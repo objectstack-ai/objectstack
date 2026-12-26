@@ -4,7 +4,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const { ADAPTER } = vi.hoisted(() => {
@@ -45,6 +45,8 @@ describe('Flow Runs — a completed run with failed steps', () => {
     }
 
     await userEvent.setup().click(partly);
-    expect(await within(await screen.findByRole('dialog')).findByText('completed, failed steps: 2')).toBeVisible();
+    await waitFor(() =>
+      expect(within(screen.getByRole('dialog')).getByText('completed, failed steps: 2')).toBeVisible(),
+    );
   });
 });

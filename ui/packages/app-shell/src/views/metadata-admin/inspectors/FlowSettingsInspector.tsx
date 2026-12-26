@@ -75,9 +75,9 @@ export function FlowSettingsInspector({ draft, onPatch, label, readOnly, readOnl
           <div
             role="note"
             data-testid="flow-former-continue"
-            className="mb-3 space-y-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1.5"
+            className="mb-3 space-y-2 rounded border border-warning/40 bg-warning-subtle px-2 py-1.5"
           >
-            <p className="text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+            <p className="text-xs leading-relaxed text-warning-subtle-foreground">
               {t('engine.inspector.flow.formerContinue.notice', locale)}
             </p>
             <div className="flex flex-wrap gap-1.5">

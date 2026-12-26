@@ -380,7 +380,7 @@ function runMeta(run: FlowRun, locale?: string) {
   if (run.status !== 'completed' || failed < 1) return statusMeta(run.status, locale);
   return {
     icon: AlertCircle,
-    cls: 'text-amber-600 dark:text-amber-400',
+    cls: 'text-warning',
     label: tFormat('engine.flowRuns.status.completedWithFailures', locale, { count: failed }),
   };
 }

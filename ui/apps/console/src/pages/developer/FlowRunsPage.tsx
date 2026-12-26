@@ -121,7 +121,7 @@ function StatusBadge({ status, failed = 0 }: { status: string; failed?: number }
   };
   const partly = status === 'completed' && failed > 0;
   const cfg = partly
-    ? { icon: AlertCircle, cls: 'text-amber-600 border-amber-300' }
+    ? { icon: AlertCircle, cls: 'text-warning border-warning/30' }
     : map[status] ?? { icon: AlertCircle, cls: 'text-muted-foreground' };
   const Icon = cfg.icon;
   return (
