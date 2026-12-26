@@ -1562,6 +1562,7 @@ const ja = {
     showEmptySections: "展開",
     hideEmptySections: "折りたたむ",
     owner: "所有者",
+    linkExisting: "既存を関連付け",
     relatedCardMenu: "{{title}} のその他の操作",
     relatedCardEnlarge: "拡大",
     relatedCardAllColumns: "すべての列",

@@ -1856,6 +1856,7 @@ const fr = {
     showEmptySections: "Déplier",
     hideEmptySections: "Replier",
     owner: "Propriétaire",
+    linkExisting: "Lier un existant",
     relatedCardMenu: "Plus pour {{title}}",
     relatedCardEnlarge: "Agrandir",
     relatedCardAllColumns: "Toutes les colonnes",

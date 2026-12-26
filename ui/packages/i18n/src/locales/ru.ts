@@ -1638,6 +1638,7 @@ const ru = {
     showEmptySections: "Развернуть",
     hideEmptySections: "Свернуть",
     owner: "Владелец",
+    linkExisting: "Связать существующую",
     relatedCardMenu: "Ещё для «{{title}}»",
     relatedCardEnlarge: "Увеличить",
     relatedCardAllColumns: "Все столбцы",

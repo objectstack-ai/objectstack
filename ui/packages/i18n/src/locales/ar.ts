@@ -1982,6 +1982,7 @@ const ar = {
     showEmptySections: "توسيع",
     hideEmptySections: "طي",
     owner: "المالك",
+    linkExisting: "ربط سجل موجود",
     relatedCardMenu: "المزيد لـ {{title}}",
     relatedCardEnlarge: "تكبير",
     relatedCardAllColumns: "كل الأعمدة",

@@ -1665,6 +1665,7 @@ const zhHant = {
     showEmptySections: '展開',
     hideEmptySections: '收起',
     owner: '負責人',
+    linkExisting: '關聯已有',
     relatedCardMenu: '{{title}}的更多操作',
     relatedCardEnlarge: '放大',
     relatedCardAllColumns: '全部列',

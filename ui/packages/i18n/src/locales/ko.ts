@@ -1809,6 +1809,7 @@ const ko = {
     showEmptySections: "펼치기",
     hideEmptySections: "접기",
     owner: "소유자",
+    linkExisting: "기존 항목 연결",
     relatedCardMenu: "{{title}} 추가 작업",
     relatedCardEnlarge: "확대",
     relatedCardAllColumns: "모든 열",

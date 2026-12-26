@@ -1856,6 +1856,7 @@ const pt = {
     showEmptySections: "Expandir",
     hideEmptySections: "Recolher",
     owner: "Proprietário",
+    linkExisting: "Vincular existente",
     relatedCardMenu: "Mais para {{title}}",
     relatedCardEnlarge: "Ampliar",
     relatedCardAllColumns: "Todas as colunas",

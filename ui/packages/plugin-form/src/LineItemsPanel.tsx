@@ -44,7 +44,7 @@ import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
-import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
+import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies, lineColumnCurrencies } from './parentCurrencyColumns';
 import { schemaDefaultValues } from './schemaDefaults';
 import { underLineHeader } from './lineHeader';
 import {
@@ -986,7 +986,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   const parentRow = record?.recordId != null && String(record.recordId) === String(parentId)
     ? (record.data as Record<string, unknown> | undefined)
     : undefined;
-  const lineColumnCurrencies = useMemo(
+  const followedCurrencies = useMemo(
     () => followedColumnCurrencies(
       parentCurrencyFieldsOf(childSchema?.fields as Record<string, unknown> | undefined, schema.relationshipField),
       parentRow,
@@ -1138,10 +1138,10 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       facts: defaultsFacts,
       columns,
       canCreate: fieldWriteGate(perms, schema.childObject, 'create'),
-      recompute: (row) => computeRow(columns, row, tenantCurrency, lineColumnCurrencies, fieldAccess),
+      recompute: (row) => computeRow(columns, row, tenantCurrency, lineColumnCurrencies(row, followedCurrencies, lineCurrencyFields, tenantCurrency), fieldAccess),
     });
     if (settled !== rows) setRows((prev) => (prev === rows ? settled : prev));
-  }, [rows, saving, linesRead, childSchema, schema.relationshipField, schema.childObject, defaultsFacts, gridField, offGridColumns, perms, tenantCurrency, lineColumnCurrencies, fieldAccess]);
+  }, [rows, saving, linesRead, childSchema, schema.relationshipField, schema.childObject, defaultsFacts, gridField, offGridColumns, perms, tenantCurrency, followedCurrencies, lineCurrencyFields, fieldAccess]);
 
   // The config hint names the property to set as code, and the property name
   // is never translated: the pack sentence carries a `{{property}}` hole, and
@@ -1306,7 +1306,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               // child schema loaded above: a lookup cell's pick fills their
               // targets in the row. Empty until that schema arrives.
               lookupAutofill={lineLookupAutofill}
-              columnCurrencies={lineColumnCurrencies}
+              columnCurrencies={followedCurrencies}
               columnFields={lineCurrencyFields}
               columnHelp={lineColumnHelp}
               offGridColumns={offGridColumns}
