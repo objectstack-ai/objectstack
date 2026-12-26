@@ -59,10 +59,9 @@ import {
   type ValidationMessageContext,
 } from './validation/record-validator.js';
 import {
-  itemTranslateOptions,
-  registeredItemOwnerPackageId,
+  objectTranslateOptions,
   resolveBundleLocale,
-  type ResolveOptions,
+  type TranslateDocumentOptions,
   type TranslationBundle,
 } from '@objectstack/spec/system';
 
@@ -107,9 +106,9 @@ export function validationMessageContext(
     locale,
     translate: t ? (key, locale, params) => t.call(this.i18nService, key, locale, params) : undefined,
     labelTranslation: (named = objectName) => {
-      labels ??= { value: labelTranslationOf(this.i18nService, locale) };
+      labels ??= { value: labelTranslationOf(this.i18nService, this.registry, locale) };
       const source = labels.value;
-      return source && { bundle: source.bundle, options: source.optionsFor(registeredItemOwnerPackageId(this.registry, 'object', named)) };
+      return source && { bundle: source.bundle, options: source.optionsFor(named) };
     },
     ...(packagedRule !== undefined ? { packagedRule } : {}),
   };
@@ -118,15 +117,17 @@ export function validationMessageContext(
 /** {@link ValidationLabelTranslation} before it is known whose label is asked for. */
 interface LabelTranslationSource {
   bundle: TranslationBundle | undefined;
-  optionsFor: (ownerPackageId: string | undefined) => ResolveOptions;
+  optionsFor: (objectName: string) => TranslateDocumentOptions;
 }
 
 /**
  * [#34030] What a refusal's metadata labels are translated with: the bundle
  * the metadata route translates with — every locale the service holds, keyed
- * by locale — and the `ResolveOptions` that route builds
- * (`metaItemTranslateOptions` in rest, `readerOptionLabels` here), by the
- * package that owns the object (`itemTranslateOptions`, #43800).
+ * by locale — and the options that route builds (`metaItemTranslateOptions` in
+ * rest, `readerOptionLabels` here): by the package that owns the object
+ * (#43800), with its packaged base, so a label the tenant changed is named as
+ * they wrote it (`objectTranslateOptions`, #45687). Built once per object the
+ * refusal names.
  *
  * `undefined` — the declared labels stand — with no locale, or a service that
  * cannot hand its translations over (no `getLocales` / `getTranslations`). A
@@ -134,6 +135,7 @@ interface LabelTranslationSource {
  */
 function labelTranslationOf(
   i18n: ValidationMessageHost['i18nService'],
+  registry: ValidationMessageHost['registry'],
   locale: string | undefined,
 ): LabelTranslationSource | undefined {
   if (!locale || !i18n || typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') {
@@ -144,9 +146,14 @@ function labelTranslationOf(
     const data = i18n.getTranslations(code);
     if (data && typeof data === 'object') bundle[code] = data;
   }
+  const byObject = new Map<string, TranslateDocumentOptions>();
   return {
     bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined,
-    optionsFor: (owner) => itemTranslateOptions(i18n, locale, owner),
+    optionsFor: (objectName) => {
+      let options = byObject.get(objectName);
+      if (options === undefined) byObject.set(objectName, options = objectTranslateOptions(i18n, locale, registry, objectName));
+      return options;
+    },
   };
 }
 
@@ -289,7 +296,8 @@ export function objectDisplayLabel(
   const declared = typeof declaredLabel === 'string' ? declaredLabel.trim() : '';
   let label: string | undefined = declared;
   if (ctx.locale) {
-    label = translatedLabels({ name: objectName, ...(declared.length > 0 ? { label: declared } : {}) }, ctx).label;
+    // The label as declared, so the translator can tell the package's text from a tenant's.
+    label = translatedLabels({ name: objectName, ...(declared.length > 0 ? { label: declaredLabel as string } : {}) }, ctx).label?.trim();
   }
   return typeof label === 'string' && label.length > 0 ? label : objectName;
 }

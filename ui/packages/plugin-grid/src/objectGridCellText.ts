@@ -22,13 +22,14 @@
  *   clock, and an instant's day is the one the page shows. The import reads a
  *   bare day as midnight UTC;
  * - `2027.1.7`, `2027年1月7日` and `9:00` are read too: each has one reading;
+ * - a choice in double quotes is one choice, commas and all;
  * - a whole number past 2^53 is refused, because the number read would not be the
- *   one written, and so is a time of day with a zone.
+ *   one written, and so is a date and time with a zone in a time cell.
  *
  * The two directions agree: text {@link cellTextWriter} writes is read back by
  * {@link cellTextReader} as the value it came from. A reference and a structured
  * value are the exceptions: a name can match several records, and neither is
- * read from text.
+ * read from text. So is a choice the field no longer declares.
  */
 
 import {
@@ -76,9 +77,9 @@ const optionLabel = (option: any): string => {
 };
 
 /**
- * The option a word names, in the import's order (`matchOption`): the exact
- * value, then a label ignoring case, then a value ignoring case unless that
- * names two. `undefined` when it names none. A field with no options takes any
+ * The option a word names, in the passes the import makes (`matchOption`): the
+ * exact value, then a label ignoring case, then a value ignoring case unless that
+ * names two. A label the reader sees comes before a declared one. `undefined` when it names none. A field with no options takes any
  * word, as the import does.
  */
 function optionOf(options: readonly unknown[], word: string): unknown {
@@ -193,6 +194,20 @@ function timeOf(text: string): string | undefined {
 
 /** What stands between two choices in one cell, as the import splits them. */
 const BETWEEN_CHOICES = /[,;、\n]/;
+/** One choice in double quotes, a quote inside it doubled, up to what ends it. */
+const QUOTED_CHOICE = /^\s*"((?:[^"]|"")+)"\s*(?:[,;、\n]|$)/;
+
+/** The choices one text names; one in double quotes may hold what stands between two. */
+function choiceWords(text: string): string[] {
+  const words: string[] = [];
+  for (let rest = text; rest !== '';) {
+    const quoted = QUOTED_CHOICE.exec(rest);
+    const at = quoted ? quoted[0].length : rest.search(BETWEEN_CHOICES) + 1 || rest.length + 1;
+    words.push(quoted ? quoted[1].replace(/""/g, '"') : rest.slice(0, at - 1).trim());
+    rest = rest.slice(at);
+  }
+  return words.filter((word) => word.trim() !== '');
+}
 
 // ── the two readings ───────────────────────────────────────────────────────
 
@@ -218,7 +233,7 @@ export function cellTextReader(
       // A label may hold a comma itself.
       const whole = choices.length > 0 ? optionOf(choices, text) : undefined;
       if (whole !== undefined) return [whole];
-      const words = text.split(BETWEEN_CHOICES).map((w) => w.trim()).filter(Boolean);
+      const words = choiceWords(text);
       const values = words.map((w) => optionOf(choices, w));
       return words.length > 0 && values.every((v) => v !== undefined) ? Array.from(new Set(values)) : undefined;
     };
@@ -251,6 +266,23 @@ export function cellTextReader(
   return null;
 }
 
+/**
+ * What a cell of this field takes, said where {@link cellTextReader} reads no
+ * value: the translation key of one sentence. `undefined` where text is never
+ * refused, and where no text stands for a value at all.
+ */
+export function cellTextTakes(field: CellTextField | null | undefined): string | undefined {
+  const type = typeOf(field);
+  if (isReferenceType(type)) return 'grid.range.referenceText';
+  if (SINGLE_OPTION_TYPES.has(type) || MULTI_OPTION_TYPES.has(type)) return 'grid.range.takesChoice';
+  if (type === 'percent') return 'grid.range.takesPercent';
+  if (NUMERIC_VALUE_TYPES.has(type)) return 'grid.range.takesNumber';
+  if (BOOLEAN_VALUE_TYPES.has(type)) return 'grid.range.takesYesNo';
+  if (type === 'date') return 'grid.range.takesDate';
+  if (type === 'datetime') return 'grid.range.takesDateTime';
+  return type === 'time' ? 'grid.range.takesTime' : undefined;
+}
+
 /** The types a text cell keeps as its text. */
 const PLAIN_TEXT_TYPES: ReadonlySet<string> = new Set(['text', 'textarea', 'email', 'url', 'phone']);
 
@@ -269,7 +301,8 @@ export function pastesFromText(fieldType: unknown): boolean {
 /**
  * A choice, or several, as their labels. Where a label would be read back as
  * another option (two share it, it is another option's value, it holds the comma
- * that stands between two), the stored value is written instead.
+ * that stands between two), the stored value is written instead, in quotes where
+ * that is what holds the comma.
  */
 function choiceText(field: CellTextField | null | undefined, options: readonly unknown[] | null | undefined, value: unknown): string {
   const choices = choicesOf(field, options);
@@ -284,7 +317,8 @@ function choiceText(field: CellTextField | null | undefined, options: readonly u
     const back = read(words.join(', '));
     return back !== undefined && (Array.isArray(back) ? back : [back]).map(String).join('\n') === Array.from(new Set(values)).join('\n');
   };
-  const written = [labels, labels.map((label, at) => (BETWEEN_CHOICES.test(label) ? values[at] : label)), values].find(readsBack);
+  const written = [labels, labels.map((label, at) => (BETWEEN_CHOICES.test(label) ? values[at] : label)), values,
+    values.map((value) => (BETWEEN_CHOICES.test(value) ? `"${value.replace(/"/g, '""')}"` : value))].find(readsBack);
   return (written ?? labels).join(', ');
 }
 
@@ -318,6 +352,12 @@ export function cellTextWriter(
       return typeof stored !== 'number' ? String(item) : `${percentDisplayValue(stored, scale)}%`;
     });
   }
+  if (FILE_REFERENCE_TYPES.has(type)) {
+    return eachOf((item) => {
+      const { name, url } = (typeof item === 'object' ? item : { name: item }) as { name?: unknown; url?: unknown };
+      return String(name ?? url ?? '');
+    });
+  }
   if (STRUCTURED_JSON_TYPES.has(type)) return eachOf((item) => (typeof item === 'object' ? JSON.stringify(item) : String(item)));
   if (type === 'date') return eachOf((item) => (typeof item === 'string' ? dateOf(item) : undefined) ?? String(item));
   if (type === 'datetime') {
@@ -325,7 +365,9 @@ export function cellTextWriter(
       const at = new Date(item as string | number);
       if (Number.isNaN(at.getTime())) return String(item);
       const wall = toDisplayWallClock(at);
-      return `${dayText(wall)} ${clockText(wall)}`;
+      const text = `${dayText(wall)} ${clockText(wall)}`;
+      // The hour a clock change repeats names two instants: only the zone tells which.
+      return dateTimeOf(text) === at.toISOString() ? text : at.toISOString();
     });
   }
   return null;

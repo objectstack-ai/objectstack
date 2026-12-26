@@ -15,6 +15,7 @@ import { useCommandPaletteProviderMounted } from '../../context/CommandPalettePr
 import { StudioPaletteGroups } from './StudioPaletteGroups.js';
 import { openStudioPaletteAddress } from './studioPaletteModel.js';
 import { isRetiredInterfacesLanding } from './studioInterfacesRetired.js';
+import { STUDIO_ACCESS_SET_PARAM, studioAccessSetPath } from './access/studioAccessAddress.js';
 import { studioItemPath } from './studioAddress.js';
 import type { SurfaceTarget } from './useSurfaceDeepLink.js';
 import type { PkgEntry } from './packages-io.js';
@@ -77,18 +78,29 @@ export function useStudioSurfaceNavigation({
    *
    * Either way the sheet closes: a selection nobody can see is not navigation.
    */
-  const currentPathname = useLocation().pathname;
+  const { pathname: currentPathname, search: currentSearch } = useLocation();
   const requestSurface = React.useCallback(
     (target: SurfaceTarget): boolean | void => {
       // objectstack#36904 — an object is its designer's own address, in the
       // package that holds the draft the sheet names (`draftScope`): on a
       // read-only base, the `.custom` pair, where an object the pair adds
-      // resolves and the base's address does not. objectstack#36909 — a
-      // permission set the same way: its matrix's address, in that package
-      // (it used to go through the retired Access pillar's address).
-      if ((target.type === 'object' || target.type === 'permission') && draftScope !== null) {
+      // resolves and the base's address does not.
+      if (target.type === 'object' && draftScope !== null) {
         const to = studioItemPath(draftScope, target.type, target.name);
         if (to !== currentPathname) {
+          if (!confirmLeavePillar()) return false;
+          shellNavigate(to);
+        }
+        setChangesOpen(false);
+        return;
+      }
+      // A permission set is its page in that package's Access group; the one
+      // already open stays on the tab it is on.
+      if (target.type === 'permission' && draftScope !== null) {
+        const to = studioAccessSetPath(draftScope, target.name);
+        const shown =
+          currentPathname === to.split('?')[0] && new URLSearchParams(currentSearch).get(STUDIO_ACCESS_SET_PARAM) === target.name;
+        if (!shown) {
           if (!confirmLeavePillar()) return false;
           shellNavigate(to);
         }
@@ -108,7 +120,7 @@ export function useStudioSurfaceNavigation({
       }
       setChangesOpen(false);
     },
-    [packageId, draftScope, confirmLeavePillar, shellNavigate, currentPathname, setChangesOpen],
+    [packageId, draftScope, confirmLeavePillar, shellNavigate, currentPathname, currentSearch, setChangesOpen],
   );
   // objectstack#36899 — a menu entry or a palette pick that is the page
   // already shown, on another query, asks about unsaved work first: the
@@ -116,7 +128,6 @@ export function useStudioSurfaceNavigation({
   // objectstack#36909 — it used to remount the open pillar too, so the pillar
   // read the new deep link at mount; no pillar draws a page any more, and the
   // area's pages read their own query.
-  const currentSearch = useLocation().search;
   const reenterPillar = React.useCallback((_search: string): boolean => confirmLeavePillar(), [confirmLeavePillar]);
   // objectstack#26708 — a package that is not there has no menu.
   const showMenu = !pkgMissing;

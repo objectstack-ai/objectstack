@@ -12,7 +12,6 @@ import { AlertCircle, ChevronDown, ChevronRight, FileQuestion, Layers, Loader2, 
 import { matchAppBySegment, useAdapter, useMetadata, useSidebarDocsNavSlot } from '@object-ui/app-shell';
 import { MarkdownRenderer, MermaidEnlargeContext, extractToc } from '@object-ui/plugin-markdown';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { useDataInvalidation } from '@object-ui/react';
 import { rewriteDocLinks } from './doc-links';
 import { conflictCandidates, readsByNameAfter } from './doc-address';
 import { DocShell } from './DocShell';
@@ -21,6 +20,7 @@ import { DocsNav, PortalDocsNav, usePackageDocsNavBooks } from './DocsNav';
 import { DocRefusal, NAME_SLOT, NamedSentence } from './BookPage';
 import { useBookData } from './use-book-data';
 import { useActiveHeading } from './useActiveHeading';
+import { useReadAgain } from './useReadAgain';
 import { articleNeighbours, bookHoldsArticle, type BookArticle } from './docs-reading';
 import { resolveBookTree, bookSlug, bookNamedBy, homeBook, labelUncategorized, pkgOfBook, type ResolvedBook } from './book-nav';
 
@@ -107,7 +107,7 @@ export default function DocPage() {
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [candidates, setCandidates] = useState<string[]>([]);
   // A failed read is asked again after the connection notice's Retry (objectstack#44398).
-  const again = useDataInvalidation(state === 'error' ? 'doc' : undefined);
+  const again = useReadAgain('doc', state === 'loading' ? 'pending' : state === 'error' ? 'failed' : 'answered');
 
   useEffect(() => {
     let cancelled = false;

@@ -75,6 +75,11 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 import { DataPillar } from './StudioDesignSurface';
 import { createEmptyDataSource, failOnAbsorbedFetchError } from './__tests__/emptyDataSource';
 import { t, tFormat } from '../metadata-admin/i18n';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const dataSource = createEmptyDataSource();
 failOnAbsorbedFetchError();
@@ -149,5 +154,4 @@ describe('Data pillar Form view — a read-only package reads as read-only (obje
   });
 });
 
-// objectstack#36905 — the Access pillar's banner pins moved with the banner to the permission
-// set's full-screen page (`StudioPermissionSetPage.fullScreen-36905.test.tsx`).
+// The Access group's pages say it in a line of their own (`access/StudioAccessSetPage.test.tsx`).

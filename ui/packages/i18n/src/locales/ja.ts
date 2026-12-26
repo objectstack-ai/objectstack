@@ -740,6 +740,8 @@ const ja = {
     clearCell: "クリア",
     pasteNotValue: "コピーしたテキストはこのセルに入力できません。",
     pasteUnavailable: "ブラウザーがクリップボードの読み取りを許可しませんでした。セルを選択して Ctrl+V（⌘V）で貼り付けてください。",
+    cellHasNoEmpty: 'このセルはオンかオフのどちらかなので、空にできません。',
+    rangeSelected: '{{rows}} 行 {{columns}} 列を選択しました',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "保存中…",
     cellSaved: "保存しました",
@@ -3114,6 +3116,7 @@ const ja = {
         outsideMode: "共有ビューは「{{mode}}」で変更します。アプリメニューからオンにして、このビューを変更してください。",
         viewPendingDraft: "このビューには App Studio に未公開の変更があります。そちらで公開または破棄してから、ここで変更してください。",
         viewNotWritable: "このビューは読み取り専用のパッケージに含まれるため、ここでは変更できません。代わりにリストを自分のビューとして保存してください。",
+        viewUnreadable: "ビューの定義を読み込めないため、今は変更できません。ページを再読み込みして、もう一度お試しください。",
       },
       linkFilterRefused: 'このリンクのフィルターは適用されませんでした。ここでは絞り込めないフィールドが含まれているため、ビュー本来の内容を表示しています。',
       personalizedParts: {
@@ -3185,7 +3188,7 @@ const ja = {
       deleteDefaultViewConfirm: "ビュー「{{name}}」を削除してもよろしいですか？これはこのリストの既定のビューです。削除すると、別のビューを固定していない全員に対して、リストは「{{next}}」を開きます。この操作は元に戻せません。",
       restoreFactory: "戻す",
       restoreFactoryTitle: "出荷時のバージョンに戻す",
-      restoreFactoryConfirm: "ビュー「{{name}}」をパッケージ付属のバージョンに戻しますか？このビューのすべてのユーザーに出荷時のバージョンが再び表示され、ここで変更した名前、ピン留め、デフォルト設定は削除されます。",
+      restoreFactoryConfirm: "ビュー「{{name}}」をパッケージ付属のバージョンに戻しますか？このビューのすべてのユーザーに出荷時のバージョンが再び表示され、名前、列、フィルターなど、ここで変更した内容はすべて削除されます。",
       restoreFactoryDone: "「{{name}}」を出荷時のバージョンに戻しました",
       bulkDeleteConfirm: "選択した {{count}} 件のレコードを削除しますか？この操作は元に戻せません。",
       bulkDeleteConfirm_one: "選択した {{count}} 件のレコードを削除しますか？この操作は元に戻せません。",

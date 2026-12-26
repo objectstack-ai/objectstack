@@ -42,7 +42,7 @@ import type { DeletePreconditionOptions, InternalFieldEvaluationOptions, Interna
 import { assertFilterIsMaterializable, assertListComparandShapes, collectComposableReadableIds, invalidFilterError } from './filter-comparand-shape.js';
 // [ADR-0155 D4] The fixed-read leaf seam reads the engine through the security
 // resolvers' host, built once per engine, which carries every member it reads.
-import { middlewareAndContextHost, securityResolversHost } from './engine-facet-hosts.js';
+import { cascadePlanningHost, middlewareAndContextHost, securityResolversHost } from './engine-facet-hosts.js';
 import { completeFilterContext, MiddlewareAndContextFacet } from './engine-middleware-and-context.js';
 import { atFixedReadLeafDoor, passFixedReadLeaves } from './fixed-read-leaf-seam.js';
 import { assertHavingTemporalComparandsInterpretable, assertTemporalComparandsInterpretable } from './temporal-comparand-door.js';
@@ -92,7 +92,7 @@ import {
   CascadeBatchNarrowed, cascadeBatchIdsOf, organizationPredicateDeleteRefusal, inZoneDay, rejectUnknownEngineOptions, resolveThenLowerWhere, whereResolvedTokenJudge,
   writeFailureLogMeta,
 } from './engine-top-level.js';
-import type { EngineReadOptions, OperationContext } from './engine-top-level.js';
+import type { CascadeDeleteSet, EngineReadOptions, OperationContext } from './engine-top-level.js';
 import { RELATION_SCOPE_PLAN, type RelationScopePlan } from './relation-semi-join.js';
 import {
     aggregateOrderCutDirective, aggregateOrderCutRefusal, aggregateOrderCutRequestOf, assertAggregateOrderCutShape,
@@ -108,6 +108,7 @@ import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
 import { refuseOrganizationUnitDelete } from './validation/unit-code-membership.js';
 import { isOrganizationUnitRemoval } from './engine-cascade-planning.js';
+import { judgeOwnDeleteSet } from './own-delete-set-judge.js';
 
 /**
  * The `ObjectQL` members the bodies of {@link DeleteAndAggregateFacet} read — every one of
@@ -280,16 +281,17 @@ export class DeleteAndAggregateFacet {
     // [ruling 7035627429, option B] The one exemption is the organization
     // delete's own removal of its units, recognised by the cascade token THIS
     // call just claimed, never by anything the caller hands in.
-    refuseOrganizationUnitDelete(
-      object,
-      referentialCascadeDelete === true && isOrganizationUnitRemoval(this.cascadeIssuedDeletes.getStore()),
-    );
+    const cascadeToken = referentialCascadeDelete === true ? this.cascadeIssuedDeletes.getStore() : undefined;
+    refuseOrganizationUnitDelete(object, isOrganizationUnitRemoval(cascadeToken));
 
     const opCtx: OperationContext = {
       object,
       operation: permanent ? 'purge' : 'delete',
       options,
       context: options?.context,
+      // [ADR-0148 D2] Off the token this call claimed, never off the caller's
+      // context: a hook's delete inside this one does not carry it.
+      ...(cascadeToken ? { cascadeDelete: cascadeToken.ownLine ? { line: cascadeToken.ownLine } : {} } : {}),
     };
 
     // [#2982] Same seam as update: a no-single-id delete routes to
@@ -786,7 +788,23 @@ export class DeleteAndAggregateFacet {
                   if (callerPrecondition && !held?.length) throw new ConcurrentUpdateError(object, String(hookContext.input.id), 'changed');
                 }
                 const bin = this.openRecycleBinCapture(object, hookContext.input.id as string | number, writeContext, options?.multi === true || permanent);
-                await this.cascadeDeleteRelations(object, [hookContext.input.id as string | number], writeContext, 0, bin?.onCollected, [hookContext.input.id as string | number])
+                // [ADR-0148 D2] A delete that stands on the grant to delete
+                // one's own record alone keeps the record restorable and
+                // names its owner in the statement that removes it, or does
+                // not happen; and everything it takes is judged once the bin
+                // has read it and before the walk removes the first row.
+                const ownDelete = opCtx.ownDeleteAdmission;
+                if (ownDelete?.onlyBasis && (!bin || typeof driver.deleteMany !== 'function')) throw ownDelete.denied();
+                const onCollected = ownDelete && bin
+                  ? async (set: CascadeDeleteSet): Promise<void> => {
+                    await bin.onCollected(set);
+                    await judgeOwnDeleteSet(
+                      { planning: cascadePlanningHost.of(this.facade), chain: middlewareAndContextHost.of(this.facade), door: this },
+                      { object, id: hookContext.input.id as string | number }, set, bin, ownDelete, writeContext,
+                    );
+                  }
+                  : bin?.onCollected;
+                await this.cascadeDeleteRelations(object, [hookContext.input.id as string | number], writeContext, 0, onCollected, [hookContext.input.id as string | number])
                   .catch((e: unknown) => { throw cascadeStoppedRefusal(e, object); });
                 // [ADR-0131 D9] The entry's organization, when neither the record
                 // nor the context names one, is the engine's own system-insert
@@ -799,8 +817,17 @@ export class DeleteAndAggregateFacet {
                 try {
                   const deleteOptions = this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck });
                   // [#42745] With no cascade the compare is in the DELETE's own WHERE.
-                  removed = callerPrecondition && plan === 'none'
-                    ? await deleteByIdExpecting(this.logger, driver, object, hookContext.input.id, callerPrecondition, deleteOptions)
+                  // [ADR-0148 D2] So is the owner, whatever the cascade: the row
+                  // goes only while it is still the person's own. Where the row
+                  // is held for the unit it cannot have moved. Where it is not,
+                  // a refusal here comes after the walk: the unit takes the
+                  // lines back, and a store that cannot roll back has lost them.
+                  const expect = {
+                    ...(plan === 'none' ? callerPrecondition : undefined),
+                    ...(ownDelete?.onlyBasis ? { owner_id: ownDelete.ownerId } : undefined),
+                  };
+                  removed = Object.keys(expect).length > 0
+                    ? await deleteByIdExpecting(this.logger, driver, object, hookContext.input.id, expect, deleteOptions)
                     : await driver.delete(object, hookContext.input.id as string, deleteOptions);
                   // Told only for a row the driver says it removed: `false`
                   // (not found) and an off-contract count of 0 (kept) name no
@@ -842,6 +869,11 @@ export class DeleteAndAggregateFacet {
                     cascadeChildVanished = true;
                     return removed;
                   }
+                  // [ADR-0148 D2] Still there: somebody else's by now.
+                  if (ownDelete?.onlyBasis && await driver.findOne(
+                    object, { object, where: { id: hookContext.input.id }, limit: 1 } as QueryAST,
+                    this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck }),
+                  )) throw ownDelete.denied();
                   throw recordNotFoundError(object, id, opCtx.context);
                 }
                 return removed;

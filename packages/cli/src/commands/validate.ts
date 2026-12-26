@@ -83,7 +83,7 @@ import type { PermissionSetNameCollisionDiagnostic } from '@objectstack/plugin-s
 // [#20331] The boot registrar's divergent view-container `name` refusal, walked
 // over the parsed stack the way the load path registers it. The verdict is
 // `@objectstack/objectql`'s; see the module header.
-import { findViewContainerNameRefusals } from '../utils/view-container-names.js';
+import { findUnboundViewContainers, findViewContainerNameRefusals } from '../utils/view-container-names.js';
 // [ADR-0150 D2, child N] Inside one namespace, an item of the twelve uncovered
 // bucket 2/3 types has one package holder: the package door's predicate and
 // sentence, walked over the artifact's packages in boot order.
@@ -788,7 +788,7 @@ export default class Validate extends Command {
       //    Which rules run, on which stack tier, and why any of them is scoped
       //    is declared in `lint/authoring-rules.ts`. Do not add a call site here.
       const registered = authoringRulesFor('validate');
-      if (!flags.json) printStep(`Running author-time rules (${registered.length})...`);
+      if (!flags.json) printStep('Running author-time rules...');
       //    [ADR-0130 D4 / option B, #17069] Judged on the SAME folded stack
       //    `os build` judges (`compile.ts` step 3b), through the one helper
       //    both doors call. Under option B every definition lives in
@@ -803,8 +803,8 @@ export default class Validate extends Command {
       //    Rule INPUT only, exactly as in `compile.ts`: this command emits no
       //    artifact at all, and the folded stack reaches neither the metadata
       //    stats below nor the `--json` payload. A stack that still carries
-      //    its collections is returned by identity, so every single-package
-      //    project is unaffected by construction.
+      //    its collections keeps them; only a view container bound through its
+      //    `listViews` gets its object stated.
       //
       //    [#20113] The SDUI manifest is resolved ONCE, and both rule runs below
       //    are handed the same answer. Its pages are counted over EVERY stack
@@ -842,7 +842,9 @@ export default class Validate extends Command {
         judgeFilter,
       });
       const { errors: ruleErrors, advisories } = splitBySeverity(findings);
-      ruleAdvisories = advisories;
+      // A view container that binds to no object is accepted and then dropped at
+      // boot with every view in it: said here first, as a warning.
+      ruleAdvisories = [...findUnboundViewContainers(result.data as Record<string, unknown>), ...advisories];
 
       if (ruleErrors.length > 0) {
         // Every failing rule reports at once. The command used to exit at the

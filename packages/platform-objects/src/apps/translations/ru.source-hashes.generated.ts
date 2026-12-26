@@ -18,11 +18,8 @@
  */
 
 export const ruGeneratedSourceHashes: Readonly<Record<string, string>> = {
-  "metadataForms.email_template.fields.fromOverride.helpText": "c5e29fa12ee1525b",
-  "metadataForms.email_template.fields.variables.helpText": "27197774c2cda633",
   "metadataForms.permission.fields.fields.helpText": "887a0bae04a950e2",
   "metadataForms.permission.fields.tabPermissions.helpText": "8942e2aebe59897c",
-  "metadataForms.position.fields.name.helpText": "3594bba7cc2a3c8a",
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",
   "objects.sys_email_template.fields.id.label": "00b0385c9c152888",
   "objects.sys_exchange_rate.fields.id.label": "00b0385c9c152888",

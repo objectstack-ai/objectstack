@@ -21,7 +21,8 @@ export const ACTION_CALLER_WRITE_UNGRANTED_EXPLANATION: RuleExplanation = {
       'action\'s object (every set, for an action bound to no object). The rule warns when no invoker grants ' +
       'the verb (`allowCreate`, `allowEdit` or `allowDelete`, folded with `modifyAllRecords` through the ' +
       'stack\'s access matrix) on the written object; a set\'s `\'*\'` entry counts where it has no entry for ' +
-      'the object.',
+      'the object. `allowDeleteOwn` does not count as a grant of delete: it admits the invoker who owns ' +
+      'the record and refuses every other, and the warning then says so.',
     'Each set is judged on its own. A user holding two sets has both, so a design that keeps the capability ' +
       'on one set and the grant on another, always assigned together, reads as ungranted here: grant the ' +
       'verb on the set that holds the capability, or accept the warning.',

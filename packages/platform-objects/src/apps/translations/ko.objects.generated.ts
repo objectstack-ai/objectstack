@@ -4077,7 +4077,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       document_counts: {
         label: "문서와 명세 행",
-        help: "문서를 명세 행과 함께 가져오는 작업이 끝나면 설정됩니다. 문서 수와 명세 행 수입니다. 위의 개수는 파일의 행 수입니다"
+        help: "문서를 명세 행과 함께 가져오는 작업이 끝나면 설정됩니다. 문서 수와 명세 행 수입니다. 중단된 가져오기에서는 비어 있을 수 있습니다. 위의 개수는 파일의 행 수입니다"
       },
       write_mode: {
         label: "쓰기 모드",

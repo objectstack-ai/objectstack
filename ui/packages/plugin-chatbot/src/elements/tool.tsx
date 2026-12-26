@@ -129,12 +129,14 @@ export const ToolContent = ({ className, ...props }: ToolContentProps) => (
 
 export type ToolInputProps = ComponentProps<"div"> & {
   input: ToolUIPart["input"];
+  /** Heading override. Additive and optional, as `statusLabels` above is. */
+  heading?: ReactNode;
 };
 
-export const ToolInput = ({ className, input, ...props }: ToolInputProps) => (
+export const ToolInput = ({ className, input, heading = "Parameters", ...props }: ToolInputProps) => (
   <div className={cn("space-y-2 overflow-hidden p-4", className)} {...props}>
     <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
-      Parameters
+      {heading}
     </h4>
     <div className="rounded-md bg-muted/50">
       <CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
@@ -145,12 +147,15 @@ export const ToolInput = ({ className, input, ...props }: ToolInputProps) => (
 export type ToolOutputProps = ComponentProps<"div"> & {
   output: ToolUIPart["output"];
   errorText: ToolUIPart["errorText"];
+  /** Heading override. Additive and optional, as `statusLabels` above is. */
+  heading?: ReactNode;
 };
 
 export const ToolOutput = ({
   className,
   output,
   errorText,
+  heading,
   ...props
 }: ToolOutputProps) => {
   if (!(output || errorText)) {
@@ -170,7 +175,7 @@ export const ToolOutput = ({
   return (
     <div className={cn("space-y-2 p-4", className)} {...props}>
       <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
-        {errorText ? "Error" : "Result"}
+        {heading ?? (errorText ? "Error" : "Result")}
       </h4>
       <div
         className={cn(

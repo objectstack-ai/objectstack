@@ -133,6 +133,7 @@ export type { JobContext } from './job-context';
 export * from './worker.zod';
 export * from './notification.zod';
 export * from './translation.zod';
+export * from './translation.metadata-form';
 export * from './i18n-resolver';
 export * from './item-translate-options';
 // The platform locale table (ruling F of #29349): the one list of languages

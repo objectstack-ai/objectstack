@@ -53,7 +53,12 @@ import { refusalSentence } from '../../setup/positions/positionWrites.js';
 import { customizationMarkOf } from '../customizationMarks.js';
 import { fetchListedPackageManifests } from '../packages-io.js';
 import type { StudioBaseCustomization } from '../StudioPillarKit.js';
-import { STUDIO_ACCESS_SET_PARAM, studioAccessSetPath } from './studioAccessAddress.js';
+import {
+  STUDIO_ACCESS_NEW_PARAM,
+  STUDIO_ACCESS_NEW_VALUE,
+  STUDIO_ACCESS_SET_PARAM,
+  studioAccessSetPath,
+} from './studioAccessAddress.js';
 import { useStudioAccessCopy, type StudioAccessC } from './studioAccessCopy.js';
 import {
   accessDescriptionOf,
@@ -165,6 +170,25 @@ export function StudioAccessReadOnlyLine({ reason }: { reason: StudioAccessReadO
   );
 }
 
+/**
+ * Whether a list's create dialog is open, held in the address, so a link or an
+ * "All types" create opens it. Offered only where the list offers New.
+ */
+export function useAccessCreateDialog(offered: boolean): [open: boolean, setOpen: (open: boolean) => void] {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const setOpen = (open: boolean) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (open) next.set(STUDIO_ACCESS_NEW_PARAM, STUDIO_ACCESS_NEW_VALUE);
+        else next.delete(STUDIO_ACCESS_NEW_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  return [offered && searchParams.get(STUDIO_ACCESS_NEW_PARAM) === STUDIO_ACCESS_NEW_VALUE, setOpen];
+}
+
 export function DraftChip(): React.ReactElement {
   const { c } = useStudioAccessCopy();
   return (
@@ -202,6 +226,7 @@ export function StudioAccessSetsSection({
         readOnlyReason={reason}
         customized={customizedIn(open)}
         onDraftSaved={onDraftSaved}
+        publishNonce={publishNonce}
       />
     );
   }
@@ -237,7 +262,7 @@ function StudioAccessSetsList({
 }): React.ReactElement {
   const { c } = useStudioAccessCopy();
   const navigate = useNavigate();
-  const [creating, setCreating] = React.useState(false);
+  const [creating, setCreating] = useAccessCreateDialog(readOnlyReason === null);
   const sets = React.useMemo(() => orderAccessItems(data.sets), [data.sets]);
 
   return (
@@ -350,6 +375,7 @@ function StudioAccessSetsList({
           taken={new Set(data.sets.map((s) => s.name))}
           onClose={() => setCreating(false)}
           onCreated={async (name) => {
+            // Closed before the item opens, so Back finds the list and not the dialog.
             setCreating(false);
             onDraftSaved?.();
             await data.refresh();

@@ -1774,6 +1774,26 @@ describe('an anonymous write carries no file (#25694, ruling C at every anonymou
       expect(await labelIn('zh-CN', { [OWNER]: 'fr' })).toBe('Picture');
     });
 
+    it('[#45687] a field the customer renamed is named as they wrote it, an untouched one by its translation', async () => {
+      const i18n = i18nOver({ en: {}, 'zh-CN': { objects: { product: { fields: { image: { label: '照片' }, manual: { label: '手册' } } } } } });
+      const withLabels = (image: string) => ({
+        ...LABELLED.product,
+        fields: { ...LABELLED.product.fields, image: { type: 'image', label: image }, manual: { type: 'file', label: 'Manual' } },
+      });
+      const labelsIn = async (locale: string) => {
+        const engine = Object.assign(fakeEngine({ registry: { ...LABELLED, product: withLabels('Cover picture') }, files: [file()] }), {
+          registry: { getPackagedObjectBase: (name: string) => (name === 'product' ? withLabels('Photo') : undefined) },
+        });
+        installFileReferenceHooks(engine, () => fakeStorage(), silentLogger(), vi.fn(async () => true), () => i18n);
+        const err = await refusedBy(write(engine, 'insert', { image: 'file_a', manual: 'file_a' }, 'p1', {
+          session: guestSession, context: { ...GUEST, locale },
+        }));
+        return Object.fromEntries(err.fields.map((f: { field: string; label: string }) => [f.field, f.label]));
+      };
+      expect(await labelsIn('zh-CN')).toEqual({ image: 'Cover picture', manual: '手册' });
+      expect(await labelsIn('en')).toEqual({ image: 'Cover picture', manual: 'Manual' });
+    });
+
     /** The served service's `t` over a deployment's overrides: a miss echoes the key back. */
     const withOverrides = (bundle: Record<string, any>, overrides: Record<string, Record<string, string>>) => ({
       ...i18nOver(bundle),

@@ -4077,7 +4077,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       document_counts: {
         label: "Dokumente und Positionen",
-        help: "Wird gesetzt, wenn ein Import von Dokumenten mit ihren Positionen beendet ist: wie viele Dokumente und wie viele Positionen. Die Zähler darüber sind Zeilen der Datei"
+        help: "Wird gesetzt, wenn ein Import von Dokumenten mit ihren Positionen beendet ist: wie viele Dokumente und wie viele Positionen. Bei einem abgebrochenen Import kann das Feld leer bleiben. Die Zähler darüber sind Zeilen der Datei"
       },
       write_mode: {
         label: "Schreibmodus",

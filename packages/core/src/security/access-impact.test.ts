@@ -769,7 +769,8 @@ describe('computeAccessImpact: a capability the object requires', () => {
     const lost = Object.fromEntries(person.lost.objects.map((o) => [o.object, o.cells]));
     expect(Object.keys(lost).sort()).toEqual(['qa_purgeable', 'sys_sso_provider']);
     expect(lost.sys_sso_provider).toEqual(expect.arrayContaining(['allowRead', 'allowCreate', 'allowEdit', 'allowDelete']));
-    expect(lost.qa_purgeable).toEqual(['allowDelete']);
+    // [ADR-0148 D2] Deleting every record holds deleting one's own.
+    expect(lost.qa_purgeable).toEqual(['allowDelete', 'allowDeleteOwn']);
     expect(person.gained.objects).toEqual([]);
   });
 

@@ -2944,14 +2944,14 @@ function FieldControl({
           <SelectValue
             placeholder={defaultInEffect == null
               ? <ChoicePrompt locale={locale} />
-              : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(defaultInEffect), locale) })}
+              : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(defaultInEffect), locale, enumValues) })}
           />
         </SelectTrigger>
         <SelectContent>
           {offerUnset && <EnumUnsetItem locale={locale} />}
           {enumValues.map((opt) => (
             <SelectItem key={String(opt)} value={String(opt)}>
-              {translateEnumOption(fieldName ?? '', String(opt), locale)}
+              {translateEnumOption(fieldName ?? '', String(opt), locale, enumValues)}
             </SelectItem>
           ))}
         </SelectContent>

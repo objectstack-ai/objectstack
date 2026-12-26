@@ -10074,7 +10074,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const labels = this.display.readerLabels(context);
     if (labels) localizeRequestLabels(row, labels);
     await this.attachFlowSteps(row, labels, raw);
-    await this.attachDecisionProgress(row, raw);
+    await this.attachDecisionProgress(row, labels, raw);
     this.attachViewers([row], context, caller, [raw], await supersededReturnedIds(this.engine, [raw]));
     await attachCanSendBack([row], [raw], (r, node) => this.runs.assertReviseEdge(r, node));
     return row;
@@ -10088,9 +10088,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * `decision_progress: { behavior, got, need, groups? }` so any client renders
    * "2 of 3" or per-group ticks without re-deriving the engine's tally rules.
    * `first_response` requests carry no progress (one approval finalizes).
+   * A group the reader's translations name carries that name as `label`,
+   * beside its key `group`.
    * Display-only and best-effort — errors leave the row untouched.
    */
-  private async attachDecisionProgress(row: ApprovalRequestRow, raw: any): Promise<void> {
+  private async attachDecisionProgress(row: ApprovalRequestRow, labels: ReaderLabels | undefined, raw: any): Promise<void> {
     try {
       if (row.status !== 'pending') return;
       const cfg = parseJson<any>(raw.node_config_json, undefined);
@@ -10117,9 +10119,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         for (const gs of Object.values(snapshot)) for (const g of gs) size[g] = (size[g] ?? 0) + 1;
         const got: Record<string, number> = {};
         for (const a of approved) for (const g of (snapshot[a] ?? [])) got[g] = (got[g] ?? 0) + 1;
+        const flow = flowNameOfProcess(row.process_name);
         progress.groups = Object.keys(size).sort().map(g => {
           const need = Math.min(perGroupNeed, size[g]);
-          return { group: g, got: Math.min(got[g] ?? 0, need), need, satisfied: (got[g] ?? 0) >= need };
+          const label = flow && row.current_step ? labels?.groupLabel(flow, row.current_step, g) : undefined;
+          return { group: g, ...(label ? { label } : {}), got: Math.min(got[g] ?? 0, need), need, satisfied: (got[g] ?? 0) >= need };
         });
         progress.got = progress.groups.filter((g: any) => g.satisfied).length;
         progress.need = progress.groups.length;

@@ -20,9 +20,9 @@ export const positionForm = defineMetadataForm({
         'A position is a flat, assignable bundle of permission sets (e.g. sales_rep, sales_manager): it names the sets it distributes. Capability lives on permission sets; visibility depth lives on the business-unit tree.',
       columns: 2,
       fields: [
-        { field: 'name', required: true, helpText: 'snake_case' },
-        { field: 'label', required: true },
-        { field: 'description', colSpan: 2 },
+        { field: 'name', required: true, helpText: 'Unique identifier in snake_case, such as sales_manager.' },
+        { field: 'label', required: true, helpText: 'Name people see, such as Sales manager.' },
+        { field: 'description', colSpan: 2, helpText: 'What the position is for.' },
         // [ADR-0131 D3/D4] The sets a holder of this position holds, by name —
         // what the authorization resolver reads (the junction rows grant nothing).
         // D4 resolves a reference registry-first, so the row binds the
@@ -37,7 +37,7 @@ export const positionForm = defineMetadataForm({
         // was the Source tab's free-text JSON. A boolean node takes the boolean
         // control; the copy states the gate the runtime actually applies. The
         // decision record (ADR-0091 D3) stays in this comment, out of the help text.
-        { field: 'delegatable', type: 'boolean', colSpan: 1, helpText: 'Holders may delegate this position themselves, time-boxed and with a reason. Default false — delegation is admin-only.' },
+        { field: 'delegatable', type: 'boolean', colSpan: 1, helpText: 'Holders may delegate this position themselves, for a limited time and with a reason. When off, only administrators can.' },
       ],
     },
   ],

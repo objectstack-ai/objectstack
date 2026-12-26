@@ -104,4 +104,20 @@ describe('the action and dataset lists name an object by its label', () => {
     await import('../../services/builtinComponents');
     expect(resolveResourceConfig('view').listCells?.object?.render).toBe(objectCell);
   });
+
+  it("the view type's Type column names the view type in the reader's language, a type with no name as stored", async () => {
+    await import('../../services/builtinComponents');
+    const cell = resolveResourceConfig('view').listCells?.type?.render;
+    const draw = (item: Record<string, unknown>) => cell?.(undefined, item);
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }}>
+        <div data-testid="grid">{draw({ viewKind: 'list', config: { type: 'grid' } })}</div>
+        <div data-testid="own">{draw({ type: 'my_type' })}</div>
+        <div data-testid="none">{draw({})}</div>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('grid')).toHaveTextContent('表格 / 列表'));
+    expect(screen.getByTestId('own')).toHaveTextContent('my_type');
+    expect(screen.getByTestId('none')).toHaveTextContent('—');
+  });
 });

@@ -11,6 +11,14 @@ const ObjectValueCell = React.lazy(() =>
   import('./objectNameCell.js').then((m) => ({ default: m.ObjectValueCell })),
 );
 
+/** The view list's Type cell (`./viewTypeNameCell.tsx`), loaded on first draw: it reads the Studio catalogue. */
+const ViewTypeNameCell = React.lazy(() =>
+  import('./viewTypeNameCell.js').then((m) => ({ default: m.ViewTypeNameCell })),
+);
+
+export const viewTypeCell = (type: string): React.ReactNode =>
+  React.createElement(React.Suspense, { fallback: type }, React.createElement(ViewTypeNameCell, { type }));
+
 export const objectCell = (value: unknown): React.ReactNode =>
   React.createElement(
     React.Suspense,

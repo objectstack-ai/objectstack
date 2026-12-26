@@ -698,7 +698,7 @@ const zh = {
           baseline: "全体成员的「{{set}}」", derived: "身份自带的「{{set}}」",
         },
         cell: {
-          allowRead: "查看", allowCreate: "新建", allowEdit: "编辑", allowDelete: "删除", allowExport: "导出",
+          allowRead: "查看", allowCreate: "新建", allowEdit: "编辑", allowDelete: "删除", allowDeleteOwn: "删除自己负责的", allowExport: "导出",
           allowTransfer: "转移负责人", allowRestoreOwnDeleted: "恢复自己删除的", manageRecycleBin: "管理回收站里的",
           viewAllRecords: "查看全部", modifyAllRecords: "修改全部", viewAllFields: "查看全部字段的", other: "使用其他权限操作",
         },
@@ -914,7 +914,7 @@ const zh = {
       bit: {
         system: "系统功能", viewModifyAll: "「{{obj}}」的查看全部或修改全部", viewAllFields: "「{{obj}}」的全部字段",
         deleteTransfer: "「{{obj}}」的删除、管理回收站或转移", export: "「{{obj}}」的导出", guestWildcard: "全部对象的权限",
-        guestEdit: "「{{obj}}」的编辑",
+        guestEdit: "「{{obj}}」的编辑", guestDeleteOwn: "「{{obj}}」里删除自己负责的记录",
       },
       adj: {
         adjust: "调整", done: "结束调整", intro: "在 {{app}} 默认之上调整了 {{n}} 项", header: "已调整 {{count}} 处",
