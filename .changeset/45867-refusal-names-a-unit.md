@@ -26,8 +26,10 @@ refusals: {
 
 - A standard unit takes the platform's name in the caller's language. The organization's own unit
   takes its label from `sys_unit`. A list is joined with commas.
-- The label is read with the caller's own access. A caller who may not read the unit reads its code,
-  and so does a unit that is retired or not registered, and a write that no user made.
+- The label is read with the caller's own access. A caller who may not read the unit reads its code.
+  So does a write or an action that no user made, and a unit that is retired or not registered.
+- A refusal waits for the labels one second at most, and never past the `timeoutMs` of its hook. Then
+  it prints the codes. Its code and its status stay the same.
 - `unit` takes no argument, and it is only for `refusals`. `os validate`, `compile` and the publish
   gate refuse it in `texts`, in email templates and in every other template.
 

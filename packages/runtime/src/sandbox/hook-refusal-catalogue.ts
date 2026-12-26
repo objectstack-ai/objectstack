@@ -510,6 +510,8 @@ function declaredAnswer(
 interface RefusalAnswerOptions {
   i18n?: HookRefusalI18nSource;
   logger?: { warn?: (...args: any[]) => void };
+  /** When the answer must be out; `hookAnswerBy`, taken as the hook starts. Absent: the fixed limit of the label read alone. */
+  answerBy?: number;
 }
 
 /** A throw whose code the catalogue declares: the code, its entry, where it points and its log-facing message. */
@@ -533,8 +535,8 @@ function answeredRefusal(
   opts: RefusalAnswerOptions,
   door: () => UnitLabelDoor | undefined,
 ): SandboxError | Promise<SandboxError> {
-  return withUnitNames((unitNames) => {
-    const answer = declaredAnswer(owner, thrown.code, thrown.entry, thrown.address, locale, opts, unitNames);
+  return withUnitNames((unitNames, logger) => {
+    const answer = declaredAnswer(owner, thrown.code, thrown.entry, thrown.address, locale, { ...opts, logger }, unitNames);
     if ('fault' in answer) return answer.fault;
     return new SandboxError(thrown.message, answer.message, {
       code: thrown.code,
@@ -556,6 +558,7 @@ function answeredRefusal(
       return { locale: negotiatedLocale(service, locale), translate: (key, inLocale) => t.call(service, key, inLocale) };
     },
     door,
+    answerBy: opts.answerBy,
     logger: opts.logger,
   });
 }

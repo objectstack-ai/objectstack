@@ -17,6 +17,7 @@ import { createMemoryI18n } from '@objectstack/core';
 import { mapDataError } from '@objectstack/types';
 import { actionBodyRunnerFactory, hookBodyRunnerFactory, withInProcessHookTitle } from './body-runner.js';
 import { hookRefusalI18nReader } from './hook-refusal-catalogue.js';
+import { UNIT_LABEL_CODES_MAX, UNIT_LABEL_READ_LIMIT_MS } from './hook-refusal-unit-names.js';
 import { QuickJSScriptRunner } from './quickjs-runner.js';
 
 const LINE = { name: 'unit_line', fields: { name: { type: 'text' }, unit: { type: 'text' } } };
@@ -42,6 +43,8 @@ const ZH = {
 };
 
 const OWN = ['H87', 'BOX_12', 'OLD_BOX', 'FAR_BOX', 'NO_SUCH'];
+/** More codes than one refusal looks up. The last one names a unit of the organization, a standard one follows it. */
+const MANY = [...Array.from({ length: UNIT_LABEL_CODES_MAX }, (_, i) => `NO_${i}`), 'BOX_12', 'KGM'];
 /** What a body throws, by the row's name. */
 const THROWS: Record<string, (unit: unknown) => Record<string, unknown>> = {
   standard: (unit) => ({ code: 'NOT_A_UNIT', params: { unit, units: ['H87', 'KGM'] } }),
@@ -52,11 +55,13 @@ const THROWS: Record<string, (unit: unknown) => Record<string, unknown>> = {
     reasons: [{ reason: 'line', params: { unit } }, { reason: 'choice', params: { units: ['BOX_12'] } }],
     params: { unit: 'BOX_12', units: ['H87'] },
   }),
+  many: () => ({ code: 'NOT_A_UNIT', reason: 'choice', params: { units: MANY } }),
   plain: (unit) => ({ code: 'PLAIN', params: { unit, units: 'H87, BOX_12' } }),
 };
 const BODY = `
   var own = ${JSON.stringify(OWN)};
-  var throws = { ${Object.entries(THROWS).map(([name, fn]) => `${name}: ${fn.toString().replaceAll('OWN', 'own')}`).join(', ')} };
+  var many = ${JSON.stringify(MANY)};
+  var throws = { ${Object.entries(THROWS).map(([name, fn]) => `${name}: ${fn.toString().replaceAll('OWN', 'own').replaceAll('MANY', 'many')}`).join(', ')} };
 `;
 
 type Path = 'hook body' | 'hook handler' | 'action';
@@ -77,7 +82,18 @@ describe('a declared refusal names its units', () => {
     engine = undefined;
   });
 
-  async function boot(path: Path, options: { runAs?: string; readUnits?: (context: any) => void; hookOnUnits?: true } = {}) {
+  interface BootOptions {
+    runAs?: string;
+    /** The hook's own `timeoutMs`. */
+    timeoutMs?: number;
+    /** Runs in place of the read's first step: refuse it, or keep it waiting. */
+    readUnits?: (context: any) => void | Promise<void>;
+    /** The zh-CN refusals the app serves; {@link ZH} by default. */
+    zh?: typeof ZH;
+    hookOnUnits?: true;
+  }
+
+  async function boot(path: Path, options: BootOptions = {}) {
     const ql = new ObjectQL();
     engine = ql;
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
@@ -94,20 +110,26 @@ describe('a declared refusal names its units', () => {
     ]) await ql.insert('sys_unit', row, { context: { isSystem: true } });
 
     const reads: any[] = [];
+    const codesRead: string[][] = [];
+    /** Settles with each read of the units, however it ends. */
+    const ended: Promise<unknown>[] = [];
     ql.registerMiddleware(async (op: any, next: () => Promise<void>) => {
       if (op.operation === 'find' && op.object === 'sys_unit') {
         reads.push(op.context);
-        options.readUnits?.(op.context);
+        codesRead.push(op.ast?.where?.code?.$in ?? []);
+        const read = (async () => { await options.readUnits?.(op.context); await next(); })();
+        ended.push(read.catch((err: unknown) => err));
+        return read;
       }
-      await next();
+      return next();
     });
 
     const i18n = createMemoryI18n();
     i18n.loadTranslations('en', { messages: { standardUnitXBX: 'box', standardUnitH87: 'piece', standardUnitKGM: 'kilogram' } });
     i18n.loadTranslations('zh-CN', {
       messages: { standardUnitXBX: '盒', standardUnitH87: '件' },
-      hooks: { unit_check: { refusals: ZH } },
-      globalActions: { unit_check: { refusals: ZH } },
+      hooks: { unit_check: { refusals: options.zh ?? ZH } },
+      globalActions: { unit_check: { refusals: options.zh ?? ZH } },
     });
     const warnings: string[] = [];
     const logger = { debug() {}, info() {}, error() {}, warn: (line: unknown) => { warnings.push(String(line)); } };
@@ -117,6 +139,7 @@ describe('a declared refusal names its units', () => {
       name: 'unit_check', object: options.hookOnUnits ? ['unit_line', 'sys_unit'] : 'unit_line',
       events: options.hookOnUnits ? ['beforeInsert', 'beforeFind'] : ['beforeInsert'],
       refusals: REFUSALS, ...(options.runAs ? { runAs: options.runAs } : {}),
+      ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
     };
     const source = `${BODY} throw throws[ctx.input.name || 'own'](ctx.input.unit);`;
     if (path === 'hook body') {
@@ -134,16 +157,24 @@ describe('a declared refusal names its units', () => {
       body: { language: 'js', source: `${BODY} throw throws[input.name](input.unit);` },
     } as any)!;
 
-    const refuse = async (name: string, caller: Caller = ANN, unit = 'XBX') => {
+    /** The errors as they were thrown; the wire cuts a sentence of more than 500 characters. */
+    const answers: any[] = [];
+    const refuse = async (name: string, caller: Caller | undefined = ANN, unit = 'XBX') => {
       const run = path === 'action'
         ? action({ params: { name, unit }, executionContext: caller })
         : ql.insert('unit_line', { name, unit }, { context: caller } as any);
       // Boxed: a thrown promise of the answer, returned bare, would be awaited here and read as the answer.
       const { thrown } = await Promise.resolve(run).then(() => ({ thrown: undefined }), (e: unknown) => ({ thrown: e }));
+      answers.push(thrown);
       const { status, body } = mapDataError(thrown, 'unit_line');
       return { status, code: body.declaredCode, said: body.userMessage };
     };
-    return { refuse, reads, warnings, ql };
+    /** The action, called from host code that names no caller. */
+    const callActionUncalled = async (name: string) => {
+      const { thrown } = await Promise.resolve(action({ params: { name, unit: 'XBX' } })).then(() => ({ thrown: undefined }), (e: unknown) => ({ thrown: e }));
+      return mapDataError(thrown, 'unit_line').body.userMessage;
+    };
+    return { refuse, callActionUncalled, answers, reads, codesRead, ended, warnings, ql };
   }
 
   describe.each(PATHS)('%s', (path) => {
@@ -194,6 +225,39 @@ describe('a declared refusal names its units', () => {
       expect(warnings).toHaveLength(1);
     });
 
+    it('answers the codes, the same status and code, when the labels do not come in time', async () => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const { refuse, ended, warnings } = await boot(path, { readUnits: () => held.then(() => { throw new Error('the store is gone'); }) });
+      const startedAt = performance.now();
+      expect(await refuse('own')).toEqual({
+        status: 409, code: 'NOT_A_UNIT',
+        said: 'box is not a unit of this item. Choose one of these: piece, BOX_12, OLD_BOX, FAR_BOX, NO_SUCH.',
+      });
+      // Not before the limit: a slow read is given its time.
+      expect(performance.now() - startedAt).toBeGreaterThan(UNIT_LABEL_READ_LIMIT_MS * 0.9);
+      expect(warnings).toHaveLength(1);
+      release();
+      await Promise.all(ended);
+      // The failure of a read nobody waits for is not reported on top.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(warnings).toHaveLength(1);
+    });
+
+    it('looks up a limited number of codes, and prints the others as they are', async () => {
+      const { refuse, answers, codesRead } = await boot(path);
+      await refuse('many');
+      expect(answers[0].userMessage).toBe(`Use ${[...MANY.slice(0, -1), 'kilogram'].join(', ')}.`);
+      expect(codesRead).toEqual([MANY.slice(0, UNIT_LABEL_CODES_MAX)]);
+    });
+
+    it('says once what there is to say about a sentence it renders again with the labels', async () => {
+      const line = { message: '不能用{{unit | uint}}。' };
+      const { refuse, warnings } = await boot(path, { zh: { NOT_A_UNIT: { ...ZH.NOT_A_UNIT, reasons: { ...ZH.NOT_A_UNIT.reasons, line } } } });
+      expect((await refuse('reasons', { ...ANN, locale: 'zh-CN' })).said).toContain('请用Box of 12。');
+      expect(warnings).toHaveLength(1);
+    });
+
     it('answers a sentence without the formatter as before, and reads nothing', async () => {
       const { refuse, reads } = await boot(path);
       expect(await refuse('plain')).toEqual({ status: 400, code: 'PLAIN', said: 'XBX is not a unit: H87, BOX_12.' });
@@ -206,6 +270,63 @@ describe('a declared refusal names its units', () => {
     expect((await refuse('own')).said).toContain('Box of 12');
     expect(reads).toHaveLength(1);
     expect(reads[0]).toMatchObject({ userId: 'ann', isSystem: false });
+  });
+
+  describe.each(['hook body', 'hook handler'] as const)('%s with its own `timeoutMs`', (path) => {
+    const BY_CODE = {
+      status: 409, code: 'NOT_A_UNIT',
+      said: 'box is not a unit of this item. Choose one of these: piece, BOX_12, OLD_BOX, FAR_BOX, NO_SUCH.',
+    };
+
+    it('answers the refusal, not the time-out, when the labels do not come in time', async () => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const { refuse, ended } = await boot(path, { timeoutMs: 400, readUnits: () => held });
+      const startedAt = performance.now();
+      expect(await refuse('own')).toEqual(BY_CODE);
+      expect(performance.now() - startedAt).toBeLessThan(UNIT_LABEL_READ_LIMIT_MS);
+      release();
+      await Promise.all(ended);
+    });
+
+    it('leaves the write to be rolled back while the read is still under way, and the read ends unheard', async () => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const { refuse, ended, warnings, ql } = await boot(path, { timeoutMs: 400, readUnits: () => held });
+      const unhandled: unknown[] = [];
+      const onUnhandled = (err: unknown) => { unhandled.push(err); };
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        const answered = await ql.transaction(async (trx: any) => {
+          await ql.insert('sys_unit', { code: 'KEPT', label: 'Kept', organization_id: 'org_a' }, { context: { ...trx, isSystem: true } });
+          const { thrown } = await ql.insert('unit_line', { name: 'own', unit: 'XBX' }, { context: trx } as any)
+            .then(() => ({ thrown: undefined }), (e: unknown) => ({ thrown: e }));
+          throw thrown;
+        }, ANN as any).then(() => undefined, (e: unknown) => e);
+        expect(mapDataError(answered, 'unit_line').body.userMessage).toBe(BY_CODE.said);
+        release();
+        // The transaction is over, so the engine ends the read outside it.
+        await Promise.all(ended);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(unhandled).toEqual([]);
+        expect(warnings).toHaveLength(1);
+        const asSystem = { context: { isSystem: true } };
+        expect(await ql.find('unit_line', asSystem)).toEqual([]);
+        expect(await ql.find('sys_unit', { where: { code: 'KEPT' }, ...asSystem })).toEqual([]);
+        // The connection is free for the next write, which is refused as ever.
+        expect(await refuse('standard')).toMatchObject({ status: 409, code: 'NOT_A_UNIT' });
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
+    });
+  });
+
+  it('an action no user called, from host code or for an anonymous request, is told the codes, and nothing is read for it', async () => {
+    const { refuse, callActionUncalled, reads } = await boot('action');
+    expect(await callActionUncalled('own')).toContain('BOX_12');
+    expect((await refuse('own', { tenantId: 'org_a' })).said).toContain('BOX_12');
+    expect((await refuse('own', { tenantId: 'org_a', isSystem: true })).said).toContain('BOX_12');
+    expect(reads).toEqual([]);
   });
 
   it('a write no user made is told the codes, and nothing is read for it', async () => {
