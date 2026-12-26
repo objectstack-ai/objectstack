@@ -2,10 +2,9 @@
  * Deutsch (de) — the lazy `settings-pages` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/de.ts`, holding only the
- * `linkedAccounts`, `connectorConnections` and `publicFormsSetup` groups, which
- * `./index.ts` deep-merges into an i18next instance when a page that reads them
- * mounts. `./index.ts` says what the namespace is, why it is lazy, and which
- * gates read this file.
+ * groups `SETTINGS_PAGES_NAMESPACE_GROUPS` in `./index.ts` names, which that
+ * file deep-merges into an i18next instance when a page that reads them mounts.
+ * It says what the namespace is, why it is lazy, and which gates read this file.
  *
  * ⛔ Keep the declaration `const de = { … }` and `export default de`:
  * the i18n gates under `ui/scripts/` read this file by AST under that name.
@@ -162,6 +161,104 @@ const de = {
     afterSubmitFlows: "benachrichtigt durch {{names}}",
     afterSubmitUnreadable: "Nach dem Absenden: konnte nicht gelesen werden",
     afterSubmitHowTo: "So richten Sie es ein",
+  },
+  // The account app's Mobile App page (app-shell `MobileAppPage`): the QR code
+  // and link that connect the ObjectOS mobile app to this server.
+  mobileApp: {
+    title: "Mobile-App",
+    subtitle: "Die ObjectOS-Mobile-App mit diesem Server verbinden",
+    scanHint: "Öffnen Sie die ObjectOS-Mobile-App und scannen Sie diesen Code, um sie mit diesem Server zu verbinden.",
+    qrAlt: "QR-Code, der die ObjectOS-Mobile-App mit diesem Server verbindet",
+    linkLabel: "Verbindungslink",
+    copy: "Link kopieren",
+    copied: "Link kopiert",
+    privacy: "Der Code enthält nur die Adresse dieses Servers, niemals Ihr Konto.",
+    loadFailed: "Die öffentliche Adresse dieses Servers konnte nicht gelesen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
+    unreachableTitle: "Ein Telefon kann die Adresse dieses Servers nicht erreichen",
+    unreachableBody: "Die Adresse dieses Servers ist {{address}}, eine lokale oder private Adresse, die ein Telefon nicht öffnen kann, daher wird kein Code angezeigt. Setzen Sie {{setting}} auf dem Server auf seine öffentliche Adresse, zum Beispiel {{example}}, und starten Sie ihn neu.",
+    insecureTitle: "Die Adresse dieses Servers verwendet kein HTTPS",
+    insecureBody: "Die Adresse dieses Servers ist {{address}}. Die mobile App meldet sich darüber an, daher muss sie HTTPS verwenden, und es wird kein Code angezeigt. Stellen Sie den Server über HTTPS bereit, setzen Sie {{setting}} auf seine https://-Adresse, zum Beispiel {{example}}, und starten Sie ihn neu.",
+    unpublishedTitle: "Dieser Server veröffentlicht keine öffentliche Adresse",
+    unpublishedBody: "Es wird kein Code angezeigt: Dieser Server stellt der mobilen App seine öffentliche Adresse noch nicht bereit. Aktualisieren Sie den Server auf eine Version, die das unterstützt.",
+  },
+  notificationSettings: {
+    title: "Benachrichtigungseinstellungen",
+    subtitle: "Legen Sie fest, welche Benachrichtigungen Sie über welche Kanäle erhalten",
+    loading: "Ihre Benachrichtigungseinstellungen werden geladen…",
+    loadFailed: "Ihre Benachrichtigungseinstellungen konnten nicht gelesen werden. Laden Sie die Seite neu und versuchen Sie es erneut.",
+    saveFailed: "Die Änderung wurde nicht gespeichert: {{reason}}",
+    readOnly: "Sie können diese Einstellungen ansehen, aber Ihre Berechtigungen erlauben keine Änderung. Eine Administratorin oder ein Administrator Ihrer Organisation kann sie für Sie ändern.",
+    general: "Allgemein",
+    generalWarning: "Wenn Sie Zusammenfassung oder Ruhezeiten ändern, wird Ihre eigene allgemeine Einstellung gespeichert. Sie gilt dann für jedes Thema und jeden Kanal, die Sie nicht selbst festgelegt haben, anstelle der Standardwerte Ihrer Organisation.",
+    digest: "Zusammenfassung",
+    digestNone: "Keine Zusammenfassung",
+    digestDaily: "Täglich",
+    digestWeekly: "Wöchentlich",
+    quietHours: "Ruhezeiten",
+    save: "Speichern",
+    matrix: "Themen und Kanäle",
+    topic: "Thema",
+    allTopics: "Alle Themen",
+    alwaysDelivered: "Immer zugestellt",
+    notConfigured: "Nicht eingerichtet",
+    toggleLabel: "{{topic}} über {{channel}}",
+    sourceOwn: "Ihre Einstellung",
+    sourceDefault: "Standard der Organisation",
+    sourceBuiltin: "Standard",
+    sourceMandatory: "Erforderlich",
+    followOrganization: "Einstellung der Organisation übernehmen",
+    followOrganizationFor: "{{setting}}: Einstellung der Organisation übernehmen",
+  },
+  slackLink: {
+    title: "Slack-Direktnachrichten",
+    loading: "Ihre Slack-Verknüpfung wird gelesen…",
+    loadFailed: "Ihre Slack-Verknüpfung konnte nicht gelesen werden: {{reason}}",
+    notInstalled: "Slack ist für Ihre Organisation nicht installiert. Ein Administrator Ihrer Organisation installiert es unter Einrichtung, bevor Sie sich verbinden können.",
+    revoked: "Slack hat das Token von {{workspace}} abgelehnt, daher erreichen Sie derzeit keine Benachrichtigungen über Slack. Ein Administrator Ihrer Organisation legt es unter Einrichtung erneut fest.",
+    notLinked: "Verbinden Sie Ihren Slack-Benutzer in {{workspace}}, um Ihre Benachrichtigungen dort als Direktnachrichten zu erhalten.",
+    connect: "Slack verbinden",
+    noMatch: "Slack hat keinen Benutzer in {{workspace}} vorgeschlagen. Eine Verknüpfung wird nur für Ihre bestätigte E-Mail-Adresse vorgeschlagen, zu einem Slack-Benutzer dieses Workspace mit derselben E-Mail-Adresse, der hier mit niemand anderem verknüpft ist.",
+    proposed: "Slack hat in {{workspace}} einen Benutzer mit Ihrer bestätigten E-Mail-Adresse gefunden. Bestätigen Sie, um Ihre Benachrichtigungen dort als Direktnachrichten zu erhalten; der Slack-Benutzer wird genannt, sobald Sie bestätigen.",
+    confirm: "Bestätigen",
+    cancel: "Abbrechen",
+    proposeAgain: "Neuen Vorschlag anfordern",
+    linked: "Verbunden mit {{workspace}} als {{slackUser}}.",
+    linkedAt: "Verbunden {{at}}",
+    disconnect: "Trennen",
+  },
+  slackSetup: {
+    title: "Slack-Direktnachrichten",
+    subtitle: "Installieren Sie die Slack-App Ihrer Organisation, damit Benachrichtigungen Personen als Slack-Direktnachrichten erreichen, und verwalten Sie, wer verbunden ist.",
+    notAllowed: "Zum Verwalten von Slack ist die Berechtigung {{capability}} in Ihrer aktuellen Organisation erforderlich, die deren Administratoren haben.",
+    loading: "Slack wird gelesen…",
+    install: "Installation",
+    workspace: "Installiert in {{workspace}} ({{workspaceId}})",
+    statusActive: "Aktiv",
+    statusRevoked: "Token abgelehnt",
+    notInstalled: "Slack ist für diese Organisation nicht installiert.",
+    revokedHint: "Slack hat das Token abgelehnt, daher wird nichts über Slack zugestellt. Legen Sie das Token erneut fest, um fortzufahren.",
+    token: "Bot-Token",
+    tokenReplace: "Neues Bot-Token",
+    tokenHint: "Das Bot-Token Ihrer Slack-App. Slack prüft es vor dem Speichern; es wird verschlüsselt gespeichert und nie wieder angezeigt.",
+    installAction: "Installieren",
+    saveToken: "Token speichern",
+    installed: "Slack hat das Token für {{workspace}} akzeptiert.",
+    uninstall: "Slack entfernen",
+    uninstallTitle: "Slack aus dieser Organisation entfernen?",
+    uninstallBody: "Jede Verknüpfung zu {{workspace}} wird entfernt, und jede verknüpfte Person wird per In-App-Nachricht und E-Mail informiert. Benachrichtigungen erreichen niemanden mehr über Slack.",
+    uninstalled: "Slack wurde aus dieser Organisation entfernt.",
+    links: "Verbundene Personen",
+    noLinks: "Niemand ist mit Slack verbunden.",
+    linksCapped: "Der Server listet höchstens {{cap}} Verknüpfungen auf, daher ist diese Liste möglicherweise unvollständig.",
+    colPerson: "Person",
+    colSlackUser: "Slack-Benutzer",
+    colLinkedAt: "Verbunden",
+    proposedLink: "Vorgeschlagen, noch nicht bestätigt",
+    remove: "Entfernen",
+    removeTitle: "Diese Slack-Verknüpfung entfernen?",
+    removeBody: "{{person}} wird per In-App-Nachricht und E-Mail informiert und kann sich in den eigenen Benachrichtigungseinstellungen erneut verbinden.",
+    linkRemoved: "Die Slack-Verknüpfung von {{person}} wurde entfernt.",
+    cancel: "Abbrechen",
   },
 };
 

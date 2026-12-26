@@ -1,12 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * @object-ui/i18n — the `settings-pages` namespace: the strings of three pages,
- * each of which is the only reader of its group.
+ * @object-ui/i18n — the `settings-pages` namespace: the strings of
+ * settings pages, each of which is the only reader of its groups.
  *
  * ## What this is
  *
- * Three whole groups of the packs, moved out of them into one PARTIAL pack per
+ * Whole groups of the packs, moved out of them into one PARTIAL pack per
  * platform locale table tag — `./<tag>.ts`, each the same shape as
  * `../../locales/<tag>.ts` holding only these groups (`./zh-Hant.ts` generated
  * from `./zh-Hans.ts` by `gen:zh-hant`):
@@ -16,7 +16,13 @@
  *   - `connectorConnections.*` — Setup's Connector connections page
  *     (`views/setup/ConnectorConnectionsPage.tsx`);
  *   - `publicFormsSetup.*` — Setup's Public forms page
- *     (`views/setup/PublicFormsSetupPage.tsx`).
+ *     (`views/setup/PublicFormsSetupPage.tsx`);
+ *   - `mobileApp.*` — the account app's Mobile App page
+ *     (`console/mobile-app/MobileAppPage.tsx`);
+ *   - `notificationSettings.*` and `slackLink.*` — the account app's
+ *     Notification Settings page and its Slack section
+ *     (`console/notification-settings/`);
+ *   - `slackSetup.*` — Setup's Slack page (`views/setup/SlackSetupPage.tsx`).
  *
  * Each page renders its body under app-shell's generic `I18nNamespaceGate`,
  * which waits for {@link useSettingsPagesNamespace}. Call sites do not change:
@@ -24,19 +30,20 @@
  * namespace.
  *
  * They share one namespace because each group is small: a namespace apiece
- * would be three loaders and thirty-three chunks of under a kilobyte each.
+ * would be a loader and eleven chunks of under a kilobyte for every page.
+ * `notificationChannels.*` stays in the packs: a field widget reads it too.
  *
  * ## Why it is lazy
  *
  * `locales/en.ts` is the console's one EAGER catalogue, and
  * `ui/scripts/check-eager-closure-budget.mjs` holds its chunk,
  * `i18n-locale-en`, under a ceiling of its own. These keys were paid on every
- * console page load for three pages no first load draws.
+ * console page load for pages no first load draws.
  *
- * ⛔ A key that anything outside these three pages reads belongs in the pack,
+ * ⛔ A key that anything outside these pages reads belongs in the pack,
  * not here: a key here is only reachable under
  * {@link useSettingsPagesNamespace}. `PACK_NAMESPACE_FRAMES` in
- * `ui/scripts/check-i18n-call-site-keys.mjs` names the directories the three
+ * `ui/scripts/check-i18n-call-site-keys.mjs` names the directories they
  * live in, and refuses a call site outside them that reads a key only this
  * namespace defines. `views/setup/` holds other pages too, which no frame waits
  * for: ⛔ none of them reads a key from here.
@@ -76,6 +83,10 @@ export const SETTINGS_PAGES_NAMESPACE_GROUPS: readonly string[] = Object.freeze(
   'linkedAccounts',
   'connectorConnections',
   'publicFormsSetup',
+  'mobileApp',
+  'notificationSettings',
+  'slackLink',
+  'slackSetup',
 ]);
 
 /**
@@ -127,7 +138,7 @@ export const loadSettingsPagesCatalogue: (code: string) => Promise<PackNamespace
 export type SettingsPagesNamespaceState = PackNamespaceState;
 
 /**
- * React hook: whether the page's i18next instance can render the three pages'
+ * React hook: whether the page's i18next instance can render these pages'
  * strings in its current language, starting the fetch when it cannot.
  * App-shell's `I18nNamespaceGate`, handed this hook's answer by each page, is
  * the frame that waits on it.

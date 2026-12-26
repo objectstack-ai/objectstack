@@ -1,11 +1,11 @@
 /**
  * The `settings-pages` namespace: its shape, and how it sits beside the packs
- * its three groups were cut out of — the properties `developer-namespace.test.ts` holds for the `developer` namespace.
+ * its groups were cut out of — the properties `developer-namespace.test.ts` holds for the `developer` namespace.
  *
  *   1. LAZY BY CONSTRUCTION. `namespaces/settings-pages/index.ts` reaches its
  *      catalogues through one literal `import()` each and nothing else, so each
  *      is a chunk of its own and none is in the console's first load.
- *   2. CUT, NOT COPIED. Every catalogue holds exactly the three groups, and no
+ *   2. CUT, NOT COPIED. Every catalogue holds exactly the namespace's groups, and no
  *      pack holds any of them.
  *   3. THE ALL-PACKS DOOR IS COMPLETE. `locales/index.ts` hands out each
  *      language as its pack merged with its catalogue; the package entry's
@@ -116,7 +116,7 @@ describe('settings-pages namespace — lazy by construction', () => {
 });
 
 describe('settings-pages namespace — cut out of the packs', () => {
-  it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: the catalogue holds the three groups only', (code) => {
+  it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: the catalogue holds only the groups the namespace names', (code) => {
     const catalogue = CATALOGUES[code];
     expect(Object.keys(catalogue).sort()).toEqual([...SETTINGS_PAGES_NAMESPACE_GROUPS].sort());
     expect(typeof lookup(catalogue, SETTINGS_PAGES_NAMESPACE_PROBE_KEY)).toBe('string');

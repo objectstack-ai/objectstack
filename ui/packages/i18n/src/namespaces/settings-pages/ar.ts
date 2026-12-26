@@ -2,10 +2,9 @@
  * العربية (ar) — the lazy `settings-pages` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/ar.ts`, holding only the
- * `linkedAccounts`, `connectorConnections` and `publicFormsSetup` groups, which
- * `./index.ts` deep-merges into an i18next instance when a page that reads them
- * mounts. `./index.ts` says what the namespace is, why it is lazy, and which
- * gates read this file.
+ * groups `SETTINGS_PAGES_NAMESPACE_GROUPS` in `./index.ts` names, which that
+ * file deep-merges into an i18next instance when a page that reads them mounts.
+ * It says what the namespace is, why it is lazy, and which gates read this file.
  *
  * ⛔ Keep the declaration `const ar = { … }` and `export default ar`:
  * the i18n gates under `ui/scripts/` read this file by AST under that name.
@@ -162,6 +161,104 @@ const ar = {
     afterSubmitFlows: "ينبّهها {{names}}",
     afterSubmitUnreadable: "بعد الإرسال: تعذّرت القراءة",
     afterSubmitHowTo: "كيفية الإعداد",
+  },
+  // The account app's Mobile App page (app-shell `MobileAppPage`): the QR code
+  // and link that connect the ObjectOS mobile app to this server.
+  mobileApp: {
+    title: "تطبيق الجوال",
+    subtitle: "اربط تطبيق ObjectOS للجوال بهذا الخادم",
+    scanHint: "افتح تطبيق ObjectOS للجوال وامسح هذا الرمز لربطه بهذا الخادم.",
+    qrAlt: "رمز QR يربط تطبيق ObjectOS للجوال بهذا الخادم",
+    linkLabel: "رابط الاتصال",
+    copy: "نسخ الرابط",
+    copied: "تم نسخ الرابط",
+    privacy: "لا يحمل الرمز سوى عنوان هذا الخادم، ولا يحمل حسابك أبدًا.",
+    loadFailed: "تعذّرت قراءة العنوان العام لهذا الخادم. أعد تحميل الصفحة للمحاولة مرة أخرى.",
+    unreachableTitle: "لا يستطيع الهاتف الوصول إلى عنوان هذا الخادم",
+    unreachableBody: "عنوان هذا الخادم هو {{address}}، وهو عنوان محلي أو خاص لا يستطيع الهاتف فتحه، لذلك لا يُعرض أي رمز. اضبط {{setting}} على الخادم على عنوانه العام، مثل {{example}}، ثم أعد تشغيله.",
+    insecureTitle: "عنوان هذا الخادم لا يستخدم HTTPS",
+    insecureBody: "عنوان هذا الخادم هو {{address}}. يسجّل تطبيق الهاتف الدخول عبره، لذا يجب أن يستخدم HTTPS، ولا يُعرض أي رمز. قدّم هذا الخادم عبر HTTPS، واضبط {{setting}} على عنوانه https://، مثل {{example}}، ثم أعد تشغيله.",
+    unpublishedTitle: "لا ينشر هذا الخادم عنوانه العام",
+    unpublishedBody: "لا يُعرض أي رمز: لا يوفّر هذا الخادم عنوانه العام لتطبيق الهاتف بعد. حدّث الخادم إلى إصدار يدعم ذلك.",
+  },
+  notificationSettings: {
+    title: "إعدادات الإشعارات",
+    subtitle: "اختر الإشعارات التي تصلك والقنوات التي تصلك عبرها",
+    loading: "جارٍ تحميل إعدادات الإشعارات…",
+    loadFailed: "تعذّرت قراءة إعدادات الإشعارات. أعد تحميل الصفحة وحاول مرة أخرى.",
+    saveFailed: "لم يُحفظ التغيير: {{reason}}",
+    readOnly: "يمكنك عرض هذه الإعدادات، لكن صلاحياتك لا تسمح لك بتغييرها. يمكن لمسؤول في مؤسستك تغييرها نيابةً عنك.",
+    general: "عام",
+    generalWarning: "يؤدي تغيير الملخص أو ساعات الهدوء إلى حفظ إعدادك العام الخاص. ويسري بعدها على كل موضوع وقناة لم تضبطهما بنفسك، بدلاً من الإعدادات الافتراضية لمؤسستك.",
+    digest: "الملخص",
+    digestNone: "بلا ملخص",
+    digestDaily: "يومي",
+    digestWeekly: "أسبوعي",
+    quietHours: "ساعات الهدوء",
+    save: "حفظ",
+    matrix: "المواضيع والقنوات",
+    topic: "الموضوع",
+    allTopics: "كل المواضيع",
+    alwaysDelivered: "يُسلَّم دائمًا",
+    notConfigured: "غير مُعدّ",
+    toggleLabel: "{{topic}} عبر {{channel}}",
+    sourceOwn: "إعدادك",
+    sourceDefault: "افتراضي المؤسسة",
+    sourceBuiltin: "افتراضي",
+    sourceMandatory: "إلزامي",
+    followOrganization: "اتباع إعداد المؤسسة",
+    followOrganizationFor: "{{setting}}: اتباع إعداد المؤسسة",
+  },
+  slackLink: {
+    title: "رسائل Slack المباشرة",
+    loading: "جارٍ قراءة ربط Slack الخاص بك…",
+    loadFailed: "تعذّرت قراءة ربط Slack الخاص بك: {{reason}}",
+    notInstalled: "لم يتم تثبيت Slack لمؤسستك. يثبّته أحد مسؤولي مؤسستك في الإعداد قبل أن تتمكن من الربط.",
+    revoked: "رفض Slack الرمز المميز لـ {{workspace}}، لذا لا يصلك أي إشعار على Slack الآن. يعيد أحد مسؤولي مؤسستك تعيينه في الإعداد.",
+    notLinked: "اربط مستخدم Slack الخاص بك في {{workspace}} لتتلقى إشعاراتك هناك كرسائل مباشرة.",
+    connect: "ربط Slack",
+    noMatch: "لم يقترح Slack أي مستخدم في {{workspace}}. لا يُقترح الربط إلا لبريدك الإلكتروني الموثَّق، مع مستخدم Slack في مساحة العمل تلك يحمل البريد نفسه وغير مرتبط بأي شخص آخر هنا.",
+    proposed: "وجد Slack مستخدمًا في {{workspace}} يحمل بريدك الإلكتروني الموثَّق. أكّد لتتلقى إشعاراتك هناك كرسائل مباشرة؛ يظهر اسم مستخدم Slack بعد التأكيد.",
+    confirm: "تأكيد",
+    cancel: "إلغاء",
+    proposeAgain: "طلب اقتراح جديد",
+    linked: "مرتبط بـ {{workspace}} باسم {{slackUser}}.",
+    linkedAt: "تم الربط {{at}}",
+    disconnect: "إلغاء الربط",
+  },
+  slackSetup: {
+    title: "رسائل Slack المباشرة",
+    subtitle: "ثبّت تطبيق Slack الخاص بمؤسستك لتصل الإشعارات إلى الأشخاص كرسائل Slack مباشرة، وأدِر من هم مرتبطون.",
+    notAllowed: "تتطلب إدارة Slack الصلاحية {{capability}} في مؤسستك الحالية، وهي صلاحية يملكها مسؤولوها.",
+    loading: "جارٍ قراءة Slack…",
+    install: "التثبيت",
+    workspace: "مثبّت في {{workspace}} ({{workspaceId}})",
+    statusActive: "نشط",
+    statusRevoked: "تم رفض الرمز المميز",
+    notInstalled: "لم يتم تثبيت Slack لهذه المؤسسة.",
+    revokedHint: "رفض Slack الرمز المميز، لذا لا يُسلَّم أي شيء على Slack. أعد تعيين الرمز المميز للاستئناف.",
+    token: "رمز البوت المميز",
+    tokenReplace: "رمز بوت مميز جديد",
+    tokenHint: "رمز البوت المميز لتطبيق Slack الخاص بك. يتحقق منه Slack قبل حفظه؛ ويُخزَّن مشفّرًا ولا يُعرض مرة أخرى أبدًا.",
+    installAction: "تثبيت",
+    saveToken: "حفظ الرمز المميز",
+    installed: "قبل Slack الرمز المميز لـ {{workspace}}.",
+    uninstall: "إزالة Slack",
+    uninstallTitle: "هل تريد إزالة Slack من هذه المؤسسة؟",
+    uninstallBody: "تُزال كل الروابط مع {{workspace}}، ويُبلَّغ كل شخص مرتبط برسالة داخل التطبيق وبالبريد الإلكتروني. تتوقف الإشعارات عن الوصول إلى أي شخص على Slack.",
+    uninstalled: "تمت إزالة Slack من هذه المؤسسة.",
+    links: "الأشخاص المرتبطون",
+    noLinks: "لا أحد مرتبط بـ Slack.",
+    linksCapped: "يعرض الخادم {{cap}} رابطًا على الأكثر، لذا قد تكون هذه القائمة غير مكتملة.",
+    colPerson: "الشخص",
+    colSlackUser: "مستخدم Slack",
+    colLinkedAt: "تم الربط",
+    proposedLink: "مقترح، لم يُؤكَّد بعد",
+    remove: "إزالة",
+    removeTitle: "هل تريد إزالة ربط Slack هذا؟",
+    removeBody: "يُبلَّغ {{person}} برسالة داخل التطبيق وبالبريد الإلكتروني، ويمكنه الربط مرة أخرى من إعدادات الإشعارات الخاصة به.",
+    linkRemoved: "تمت إزالة ربط Slack الخاص بـ {{person}}.",
+    cancel: "إلغاء",
   },
 };
 

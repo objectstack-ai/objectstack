@@ -1405,13 +1405,13 @@ export default defineConfig({
             { name: 'i18n-ns-list-fields-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]ja\.ts$/, priority: 84 },
             { name: 'i18n-ns-list-fields-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]ko\.ts$/, priority: 84 },
             //
-            // The `settings-pages` namespace (objectstack#43743): the pack groups three single pages
-            // read (`linkedAccounts`, `connectorConnections`, `publicFormsSetup`),
+            // The `settings-pages` namespace (objectstack#43743): the pack groups single settings
+            // pages read (`SETTINGS_PAGES_NAMESPACE_GROUPS` names them),
             // moved out of the packs for the same reason. Every catalogue is
             // `import()`ed by `packages/i18n/src/namespaces/settings-pages/index.ts`
             // when one of those pages mounts, one group per catalogue. The loader
             // module gets a group too, for the marketplace loader's reason above:
-            // its only importers are those three pages, all loaded by route
+            // its only importers are those pages, all loaded by route
             // (app-shell's `services/builtinComponents.tsx`), so it stays lazy with
             // them instead of falling to the eager `i18n-runtime`.
             { name: 'i18n-ns-settings-pages', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]index\.ts$/, priority: 84, includeDependenciesRecursively: false },
