@@ -62,10 +62,11 @@ function makeDriver() {
 }
 
 /** An account with a contact and a deal, deleted: one entry of two records and one cleared reference. */
-async function boot() {
+async function boot(transactions = false) {
   const logs: string[] = [];
   const engine = new ObjectQL({ logger: { debug() {}, info() {}, warn: (m: string) => void logs.push(m), error: (m: string) => void logs.push(m) } } as never);
   const driver = makeDriver();
+  if (transactions) Object.assign(driver, { supports: { transactions: true }, beginTransaction: async () => ({}), commit: async () => {}, rollback: async () => {} });
   engine.registerDriver(driver, true);
   await engine.init();
   for (const o of OBJECTS) engine.registry.registerObject(o as never, '__test__');
@@ -196,6 +197,25 @@ describe('who is asked, and who is not', () => {
     expect(logs.filter((l) => l.includes('beforeRestore'))).toEqual([]);
     await engine.restore(entry, SYSTEM);
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('a condition reads the whole record, and previous as null', async () => {
+    const { engine, entry } = await boot();
+    const ran: string[] = [];
+    const rule = (name: string, condition: string) => ({ name, object: 'account', events: ['beforeRestore', 'afterRestore'], condition, handler: async (ctx: HookContext) => { ran.push(`${name} ${ctx.event}`); } });
+    bindHooksToEngine(engine, [rule('match', "previous == null && record.name == 'Acme'"), rule('other', "record.name == 'Other'")] as never, { packageId: 'app' } as never);
+    await engine.restore(entry, SYSTEM);
+    expect(ran).toEqual(['match beforeRestore', 'match afterRestore']);
+  });
+
+  it.each([[false, 1], [true, 0]])('an async afterRestore hook runs only for a restore that commits (refused: %s)', async (refused, runs) => {
+    const { engine, entry } = await boot(true);
+    const later = vi.fn(async () => {});
+    bindHooksToEngine(engine, [{ name: 'later', object: 'account', events: ['afterRestore'], async: true, handler: later }] as never, { packageId: 'app' } as never);
+    if (refused) engine.registerHook('afterRestore', () => { throw new Error('no'); }, { object: 'contact' });
+    await engine.restore(entry, SYSTEM).catch(() => {});
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(later).toHaveBeenCalledTimes(runs);
   });
 
   it('skipAutomations leaves an app\'s hooks out and a plugin\'s in, as on an insert', async () => {
