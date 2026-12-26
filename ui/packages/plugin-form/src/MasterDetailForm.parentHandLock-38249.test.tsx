@@ -360,7 +360,7 @@ describe('MasterDetailForm: typing in one header field moves the lines by that f
     await waitFor(() => expect(offered()).toEqual(SHUT));
   });
 
-  it('a lookup picked by no named control is read too: a cleared one opens the lines', async () => {
+  it('a choice whose control is no text box is read too: another pick opens the lines', async () => {
     const ds = makeDS('draft');
     ds.findOne.mockResolvedValue({ id: 'SO1', ref: 'SO-1', status: 'draft', [EXTRA]: 'a' } as any);
     ds.getObjectSchema.mockImplementation(async (obj: string) => (obj === PARENT

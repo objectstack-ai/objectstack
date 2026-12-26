@@ -30,7 +30,7 @@
  * `lookup`) FK on the child object.
  */
 
-import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
@@ -57,7 +57,7 @@ import { headerAsStored, taxPercentOf, useHeaderAsStored, type StoredHeader } fr
 import { MasterDetailFrameContext } from './masterDetailFrame';
 import { useFormChromeTranslation } from './formChrome';
 import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
-import { OpenLineNotice, useOpenLineHold } from './openLineHold';
+import { OpenLineNotice, OpenLinePending, useOpenLineHold } from './openLineHold';
 import { FormSlotStore, type FormSlotHandoff, type FormSlotRequest } from './formSlots';
 import {
   buildMasterDetailBatch,
@@ -3011,7 +3011,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       {expanded && expandedDetail && (
         // Beside its collection: where the header placed that collection, there.
         <FormSlotPlacement store={slotStore} id={expanded.entryId} ownsForm>
-        <Card ref={openLine.frameRef} className="scroll-mb-24 border-primary/40 shadow-none ring-1 ring-primary/10" data-testid="md-row-form">
+        <Card ref={openLine.frameRef} className="scroll-mb-40 border-primary/40 shadow-none ring-1 ring-primary/10" data-testid="md-row-form">
           <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2 space-y-0">
             <CardTitle className="text-sm font-medium">
               {t('form.masterDetail.rowTitle', {
@@ -3038,6 +3038,10 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 editor, "Apply" included, until the save has settled. */}
             <fieldset disabled={saving} className="min-w-0">
               <FormDirtyReportContext.Provider value={reportRowEditorDirty}>
+              {/* The line form's own wait for a field's code, which is loaded
+                  the first time a type is drawn. Without it the wait reaches the
+                  page's boundary, and the document typed so far is drawn anew. */}
+              <Suspense fallback={<OpenLinePending />}>
               <LineObjectForm
                 key={`row-${expanded.entryId}-${expanded.rowIdx}`}
                 header={headerRecord}
@@ -3065,6 +3069,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 }}
                 dataSource={dataSource}
               />
+              </Suspense>
               </FormDirtyReportContext.Provider>
             </fieldset>
           </CardContent>

@@ -15,8 +15,9 @@
  * total counts.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, waitFor, fireEvent, cleanup, screen } from '@testing-library/react';
+import { act, render, waitFor, fireEvent, cleanup, screen } from '@testing-library/react';
 import React from 'react';
+import { ComponentRegistry } from '@object-ui/core';
 import { LocalizationProvider } from '@object-ui/i18n';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { RecordContextProvider, SchemaRendererProvider } from '@object-ui/react';
@@ -84,7 +85,9 @@ const mount = (detail: Record<string, unknown>, fields: Record<string, { readabl
     batchTransaction,
     onMutation: () => () => {},
   };
+  // The page's own boundary, as each route of the console draws one.
   render(permitted(
+    <React.Suspense fallback={<p data-testid="page-loading" />}>
     <MasterDetailForm
       schema={{
         objectName: 'quote', ...(stored ? { mode: 'edit', recordId: 'q1' } : { mode: 'create' }), fields: ['title'],
@@ -92,7 +95,8 @@ const mount = (detail: Record<string, unknown>, fields: Record<string, { readabl
         onSuccess: vi.fn(),
       } as any}
       dataSource={ds}
-    />, fields, lineGrant));
+    />
+    </React.Suspense>, fields, lineGrant));
   const save = async () => {
     fireEvent.click(screen.getByTestId('md-form-submit'));
     await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
@@ -417,6 +421,23 @@ describe('a document saved while the full form of a new line is open', () => {
       await waitFor(() => expect(edited('name')!.value).toBe('Second'));
       expect(await save(1)).toEqual([]);
       expect(held()).toBe('');
+    });
+
+    it('waits for the code of a field by itself, and the document stays as typed', async () => {
+      let land = () => {};
+      const code = new Promise<void>((resolve) => { land = resolve; });
+      const Link = React.lazy(async () => { await code; return { default: () => <input data-testid="link-field" /> }; });
+      ComponentRegistry.register('url', Link, { namespace: 'field', skipFallback: true });
+      mount({ inlineMode: 'form', columns: [NAME, PRICE], formFields: ['name', 'link'] }, {},
+        { ...LINE, fields: { ...LINE.fields, link: { type: 'url', label: 'Link' } } }, { stored: STORED });
+      await screen.findByTestId('line-items-expand-0');
+      titled('Typed');
+      fireEvent.click(screen.getByTestId('line-items-expand-0'));
+      await screen.findByTestId('md-open-line-pending');
+      expect(screen.queryByTestId('page-loading')).toBeNull();
+      await act(async () => { land(); });
+      await screen.findByTestId('link-field');
+      expect((document.querySelector('input[name="title"]') as HTMLInputElement).value).toBe('Typed');
     });
 
     it('a new document saved with an untouched open line closes it: its line is gone', async () => {
