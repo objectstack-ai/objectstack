@@ -3185,6 +3185,7 @@ const es = {
         outsideMode: "Las vistas compartidas se cambian en {{mode}}. Actívalo desde el menú de la aplicación para cambiar esta vista.",
         viewPendingDraft: "Esta vista tiene cambios sin publicar en App Studio. Publícalos o descártalos allí y luego cámbiala aquí.",
         viewNotWritable: "Esta vista viene de un paquete de solo lectura, así que no se puede cambiar aquí. Guarda la lista como tu propia vista.",
+        viewUnreadable: "No se pudo leer la vista, así que ahora no se puede cambiar. Vuelve a cargar la página e inténtalo de nuevo.",
       },
       linkFilterRefused: 'No se aplicó el filtro de este enlace. Incluye un campo por el que no puede filtrar aquí, así que la lista muestra la vista sin él.',
       personalizedParts: {
@@ -3258,7 +3259,7 @@ const es = {
       deleteDefaultViewConfirm: "¿Eliminar la vista \"{{name}}\"? Es la vista predeterminada de esta lista. Sin ella, la lista se abre en \"{{next}}\" para todos los que no hayan fijado otra vista. Esto no se puede deshacer.",
       restoreFactory: "Restaurar",
       restoreFactoryTitle: "Restaurar versión de fábrica",
-      restoreFactoryConfirm: "¿Restaurar la vista \"{{name}}\" a la versión que incluye su paquete? Todos los que usan esta vista volverán a ver la versión de fábrica, y se quitarán el nombre, la fijación y la vista predeterminada cambiados aquí.",
+      restoreFactoryConfirm: "¿Restaurar la vista \"{{name}}\" a la versión que incluye su paquete? Todos los que usan esta vista volverán a ver la versión de fábrica, y se quitará todo lo que se haya cambiado aquí, como el nombre, las columnas y el filtro.",
       restoreFactoryDone: "Se restauró la versión de fábrica de \"{{name}}\"",
       bulkDeleteConfirm: "¿Eliminar {{count}} registros seleccionados? Esto no se puede deshacer.",
       bulkDeleteConfirm_one: "¿Eliminar {{count}} registro seleccionado? Esto no se puede deshacer.",

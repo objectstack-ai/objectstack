@@ -44,7 +44,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_id: {
         label: "接收方",
-        help: "取得存取權的使用者／群組／職位 ID"
+        help: "取得存取權的使用者／群組／職位／業務單位 ID"
       },
       access_level: {
         label: "存取層級",

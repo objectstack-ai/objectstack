@@ -2286,7 +2286,8 @@ export function renderGuardVerdict(verdict) {
         `      ⚖️ Tier H (人合) — ${tierH.map((e) => `#${e.pr}`).join(', ')}:`,
         '      ⛔ What a seat must NOT do with this PR while no authorized APPROVED review is on record:',
         '         enqueue it or arm auto-merge; and flip it ready only once ACCEPT and a same-head contract review',
-        '         PASS are on record, so that `Test Core` and `Test UI` run (AGENTS.md Prime Directive #14 — its',
+        '         PASS are on record, so that `Test Core` and `Test UI` run — in a repository that carries neither',
+        '         suite it waits as a draft (AGENTS.md Prime Directive #14 — its',
         '         landing prohibitions lift for that approval and for nothing else). One governed path governs the',
         '         whole PR — 「混合 diff 一条命中即整 PR 分叉」; proportion is not a question.',
         '',
@@ -5623,7 +5624,7 @@ export async function selfTest() {
   assert('a-clear-run-points-at-the-register-rather-than-listing-surfaces', clearText.includes('GOVERNED_SURFACES') && !clearText.includes('docs/adr/**'), clearText);
   const warnText = renderGuardVerdict(warnedV);
   assert('the-warning-says-out-loud-that-it-is-deliberately-green', /EARLY WARNING/.test(warnText) && /GREEN here/.test(warnText), warnText);
-  assert('the-warning-tells-a-seat-what-not-to-do', /enqueue it or arm auto-merge; and flip it ready only once ACCEPT and a same-head contract review/.test(warnText), warnText);
+  assert('the-warning-tells-a-seat-what-not-to-do', /enqueue it or arm auto-merge; and flip it ready only once ACCEPT and a same-head contract review/.test(warnText) && /in a repository that carries neither\s+suite it waits as a draft/.test(warnText), warnText);
   // ⭐ ... and says out loud that the prohibition is CONDITIONAL. Prime Directive
   // #14's four lift for an authorized approval, and ruling C puts what follows
   // in the claiming seat's hands; an unconditional ⛔ here would tell a seat to

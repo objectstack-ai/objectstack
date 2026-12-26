@@ -814,6 +814,10 @@ named at `nextPath`, `second_page_empty` that the source says there is more and 
 none, and `marker_is_link` that the next page is named by a link, which a pull cannot
 follow. Send the test again with the `paging` the source's own documentation names.
 
+**Records with no id** are told apart by their other fields, and a field that changes
+with every request can make the answer wrong either way: after the first sync, compare
+the number of records with the source's.
+
 **A source that counts its pages from 0** is named `zero_based`: a pull asks for page 1
 first, so it would leave out the first page. The test finds this in the answer, or by
 comparing page 1 with what the source sends when no page is named. If the source also

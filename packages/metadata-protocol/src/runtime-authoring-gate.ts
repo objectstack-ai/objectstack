@@ -1351,7 +1351,7 @@ export function stampHtmlPageRequires(type: string, body: unknown, sduiManifest:
  * Present only when the rule authors a sentence for this finding; the six
  * other keys are copied as before.
  */
-const issueOf = (locales: readonly (string | undefined)[]) => (f: AuthoringFinding): RuntimeAuthoringIssue => {
+export const issueOf = (locales: readonly (string | undefined)[]) => (f: AuthoringFinding): RuntimeAuthoringIssue => {
     const userMessage = findingUserMessage(f, locales);
     return {
         rule: f.rule,

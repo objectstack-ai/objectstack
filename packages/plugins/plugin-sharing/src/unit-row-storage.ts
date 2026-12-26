@@ -16,15 +16,21 @@
  * other. `unit-row-storage.test.ts` holds the source to that.
  *
  * TODAY THE ANSWER IS `person rows` EVERYWHERE: {@link PROVED_DIALECTS} is empty.
- * Nothing reads the answer yet either; the boot only says it.
+ * The boot says it, and asks {@link storesUnitRows} how the rule passes store
+ * their rows (`unit-rule-rows.ts`).
  */
 
 import { driverEvaluatesFixedReadLeaf } from '@objectstack/objectql';
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import { driverSupportsTransactions } from '@objectstack/spec/data';
 
-/** The table a grant is a row of. */
-const SHARE_TABLE = 'sys_record_share';
+/**
+ * The tables one transaction has to cover: the grants, the rules, the row that
+ * orders a declared rule's passes, and the ledger a declared rule is switched in.
+ */
+const TABLES = ['sys_record_share', 'sys_sharing_rule', 'sys_sharing_rule_pass', 'sys_metadata_activation'] as const;
+/** The table a grant is a row of, whose driver answers for the database. */
+const SHARE_TABLE = TABLES[0];
 
 /**
  * The dialects on which all three pairs of ADR-0170 D5 are proved by forced
@@ -43,7 +49,7 @@ const CURRENT_LOCKED_READS: ReadonlySet<string> = new Set(['sqlite']);
 
 /** What the decision rests on. Each is `false` where it is not known. */
 export interface UnitRowFacts {
-  /** `sys_record_share` is stored on the default datasource, the one the engine opens its transactions on. */
+  /** Every table of {@link TABLES} is stored on the default datasource, the one the engine opens its transactions on. */
   readonly onDefaultDatasource: boolean;
   /** The driver has transactions (`driverSupportsTransactions`). */
   readonly transactions: boolean;
@@ -61,7 +67,7 @@ export interface UnitRowFacts {
 
 /** Each condition, in the order it is reported, and what its absence means in words an operator can read. */
 const CONDITIONS: ReadonlyArray<readonly [keyof UnitRowFacts, string]> = [
-  ['onDefaultDatasource', `'${SHARE_TABLE}' is not known to be stored on the default datasource`],
+  ['onDefaultDatasource', `${TABLES.map((table) => `'${table}'`).join(', ')} are not all known to be stored on the default datasource`],
   ['transactions', 'the database driver has no transactions'],
   ['rowLocks', 'the database driver does not lock rows'],
   ['lockWithoutWaiting', 'the database driver does not declare a row lock that does not wait'],
@@ -92,10 +98,12 @@ export function decideUnitRowStorage(facts: UnitRowFacts): UnitRowStorage {
 export function readUnitRowFacts(engine: UnitRowEngine): UnitRowFacts {
   let driver: ReturnType<NonNullable<UnitRowEngine['getDriverForObject']>>;
   let defaultDriver: typeof driver;
+  let together = false;
   try {
     driver = engine.getDriverForObject?.(SHARE_TABLE);
     const defaultName = engine.getDefaultDriverName?.();
     defaultDriver = defaultName === undefined ? undefined : engine.getDriverByName?.(defaultName);
+    together = TABLES.every((table) => engine.getDriverForObject?.(table) === defaultDriver);
   } catch {
     // An object bound to a datasource nobody registered: the reads of the table say so themselves.
     driver = undefined;
@@ -103,7 +111,7 @@ export function readUnitRowFacts(engine: UnitRowEngine): UnitRowFacts {
   const dialectName = (driver as { dialectName?: unknown } | undefined)?.dialectName;
   const dialect = typeof dialectName === 'string' ? dialectName : '';
   return {
-    onDefaultDatasource: driver !== undefined && driver === defaultDriver,
+    onDefaultDatasource: driver !== undefined && together,
     transactions: driverSupportsTransactions(driver),
     rowLocks: driver?.supports?.lockRows === true,
     lockWithoutWaiting: driver?.supports?.skipLockedRows === true,
@@ -111,6 +119,11 @@ export function readUnitRowFacts(engine: UnitRowEngine): UnitRowFacts {
     lockedReadsCurrent: CURRENT_LOCKED_READS.has(dialect),
     provedDialect: PROVED_DIALECTS.has(dialect),
   };
+}
+
+/** Is a grant to a business unit stored as one row that names it? */
+export function storesUnitRows(answer: UnitRowStorage): boolean {
+  return answer.storage === 'unit rows';
 }
 
 /** Decide the storage for `engine` and say it in one line, with the reason. */

@@ -22,6 +22,7 @@ ObjectStack's `ObjectPermission` schema defines these boolean flags for object a
 | **Create** | `allowCreate` | Create new records | Insert records |
 | **Edit** | `allowEdit` | Modify records owned by the user or shared with them | Edit own records |
 | **Delete** | `allowDelete` | Remove records owned by the user or shared with them | Delete own records |
+| **Delete own** | `allowDeleteOwn` | Remove, by id, records the user owns, and nobody else's | Delete owned records only ([details](/docs/permissions/permission-sets#allowdeleteown--deleting-ones-own-records)) |
 | **Export** | `allowExport` | Take a bulk machine-readable copy of the records the user can read | Export / bulk egress ([details](/docs/permissions/permission-sets#allowexport--the-export-axis)) |
 | **Transfer** | `allowTransfer` | Change record ownership | Reassign owner |
 | **View All** | `viewAllRecords` | View all records regardless of ownership or sharing | Read all records (bypass sharing) |
@@ -94,7 +95,7 @@ deployment suppresses it. A deployment-wide data superuser needs
 </Callout>
 
 <Callout type="warn">
-**Lifecycle operations:** `allowTransfer` is enforced through the ordinary `insert` / `update` door — `owner_id` is system-managed, so planting a record under another user or reassigning / disowning one is denied unless the caller holds `allowTransfer` (or `modifyAllRecords`, which implies it); a dedicated `transfer` ObjectQL operation does not exist yet (roadmap M2), and is pre-mapped to the same bit. The recycle bin's `restore` and `purge` operations exist and are gated by their own keys: `restore` asks `allowRestoreOwnDeleted` and restores only the entries the caller deleted, while `purge` — purging an entry, emptying an object's entries, and the permanent delete — asks `manageRecycleBin`, which also restores anyone's entry. Each key is bounded by `allowRead`; `modifyAllRecords` implies both; `allowDelete` implies neither. Like `allowDelete`, `manageRecycleBin` cannot be in a set every member holds. The former `allowRestore` / `allowPurge` flags stay **retired**: they grant nothing, and the schema refuses them.
+**Lifecycle operations:** `allowTransfer` is enforced through the ordinary `insert` / `update` door — `owner_id` is system-managed, so planting a record under another user or reassigning / disowning one is denied unless the caller holds `allowTransfer` (or `modifyAllRecords`, which implies it); a dedicated `transfer` ObjectQL operation does not exist yet (roadmap M2), and is pre-mapped to the same bit. The recycle bin's `restore` and `purge` operations exist and are gated by their own keys: `restore` asks `allowRestoreOwnDeleted` and restores only the entries the caller deleted, while `purge` — purging an entry, emptying an object's entries, and the permanent delete — asks `manageRecycleBin`, which also restores anyone's entry. Each key is bounded by `allowRead`; `modifyAllRecords` implies both; `allowDelete` implies neither. Like `allowDelete`, `manageRecycleBin` cannot be in a set every member holds; `allowDeleteOwn` with `allowRestoreOwnDeleted` can. The former `allowRestore` / `allowPurge` flags stay **retired**: they grant nothing, and the schema refuses them.
 </Callout>
 
 ---

@@ -23,8 +23,9 @@ import { SysSharingRule } from './sys-sharing-rule.object.js';
  *     object's select can store;
  *  3. the declaration opens no write path: the column keeps its stored shape,
  *     the data API stays read-only, so no form draws the picker as an editor;
- *  4. `grant()` stays the one insert of a share row in this package, so every
- *     stored recipient is the `user` id it writes (ADR-0111 D7).
+ *  4. a share row is inserted in two places of this package: `grant()`, whose
+ *     recipient is a `user` id (ADR-0111 D7), and the whole pass of a rule for a
+ *     business unit, whose recipient is the unit the rule names (ADR-0170 D1).
  */
 
 type FieldDef = Record<string, unknown>;
@@ -97,7 +98,7 @@ describe('sys_record_share.recipient_id — drawn through the recipient-picker f
  * rows are this plugin's, and outside it the only measured writer (the CLI's
  * organization-ownership apply) updates `source_id` and inserts nothing.
  */
-describe('sys_record_share — grant() stays the one insert of a share row (#24701)', () => {
+describe('sys_record_share — a share row is inserted by grant() and by a unit rule\'s pass alone (#24701, #45548)', () => {
   const HERE = dirname(fileURLToPath(import.meta.url));
   const SRC = resolve(HERE, '..');
 
@@ -157,8 +158,8 @@ describe('sys_record_share — grant() stays the one insert of a share row (#247
     expect(sites.filter((s) => s.table.startsWith('(unresolved')).map((s) => `${s.file}#${s.fn}: ${s.table}`)).toEqual([]);
   });
 
-  it('the only insert of a sys_record_share row is grant() in sharing-service.ts', () => {
-    expect(sites.filter((s) => s.table === 'sys_record_share').map((s) => `${s.file}#${s.fn}`))
-      .toEqual(['sharing-service.ts#grant']);
+  it('the only inserts of a sys_record_share row are grant() and the pass of a unit rule', () => {
+    expect(sites.filter((s) => s.table === 'sys_record_share').map((s) => `${s.file}#${s.fn}`).sort())
+      .toEqual(['sharing-service.ts#grant', 'unit-rule-pass.ts#addRows']);
   });
 });

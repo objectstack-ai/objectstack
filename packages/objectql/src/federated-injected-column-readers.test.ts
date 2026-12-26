@@ -378,6 +378,15 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: "reads the tenant column off the snapshotted root row; a federated row has none, so the entry takes the deleting context's organization",
   },
+  // [#40588] The delete of a record the person owns (`allowDeleteOwn`): its owner is compared twice more.
+  'own-delete-set-judge.ts#<module> :: owner_id': {
+    disposition: 'row-value',
+    why: 'reads the owner off the snapshotted root row and compares it with the owner the delete was admitted on; a row without one refuses the delete',
+  },
+  'engine-delete-and-aggregate.ts#delete :: owner_id': {
+    disposition: 'row-value',
+    why: 'names the owner the security middleware read off the stored row and admitted the delete on, in the statement that removes that row; it admits no delete where the owner column of a federated object is unprovisioned (`isOwnerAnchorUnprovable`), so the statement never names such a column',
+  },
   // [#42991] An empty removes and counts its entries one organization at a time.
   'recycle-bin/purge.ts#emptyRecycleBin :: resolveTenantFieldName()': {
     disposition: 'row-value',
