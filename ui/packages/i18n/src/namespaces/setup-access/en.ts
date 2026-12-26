@@ -684,7 +684,7 @@ const en = {
         keep: "can still {{what}}, from {{source}}",
         keepPosition: 'also holds "{{position}}", which carries this permission set too',
         objects: "{{verbs}} {{objects}}", fieldsRead: "see the fields {{fields}}", fieldsEdit: "edit the fields {{fields}}",
-        deleteOwn: "delete their own {{objects}} (lines included)", restoreOwn: "restore {{objects}} records they deleted",
+        deleteOwn: "delete {{objects}} records they own (line items included)", restoreOwn: "restore {{objects}} records they deleted",
         apps: "see the apps {{apps}}", system: "use {{permissions}}",
         records: 'the {{object}} records they see by default change from "{{from}}" to "{{to}}"',
         rec: { private: "the ones they own", read: "all to view, their own to edit", public: "all to view and edit" },

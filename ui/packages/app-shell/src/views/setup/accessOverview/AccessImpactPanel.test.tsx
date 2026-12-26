@@ -190,8 +190,8 @@ describe('[#41802] S23: who really loses what', () => {
     const english: Record<string, string> = { crm_account: 'Account', crm_lead: 'Lead' };
     await draw(answer({ people }), { labels: { object: (n) => english[n] ?? n } });
     expect(lines()).toEqual([
-      '王磊 — will be able to view, edit Account, Lead; delete their own Account, Lead (lines included); restore Account, Lead records they deleted.',
-      '陈静 — will no longer be able to delete their own Lead (lines included).',
+      '王磊 — will be able to view, edit Account, Lead; delete Account, Lead records they own (line items included); restore Account, Lead records they deleted.',
+      '陈静 — will no longer be able to delete Lead records they own (line items included).',
     ]);
   });
 
