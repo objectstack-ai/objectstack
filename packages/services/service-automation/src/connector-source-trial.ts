@@ -227,9 +227,9 @@ function keysOf(records: readonly Rec[], fields: readonly Field[]): string[] {
         .filter((f) => records.every((r) => !/\s/.test(String(r[f.name])) && String(r[f.name]).length <= SAMPLE_TEXT))
         .filter((f) => new Set(records.map((r) => String(r[f.name]))).size === records.length)
         .map((f) => f.name);
-    // A link with a query is often signed anew on every request: no key to go by while there is another.
+    // A link signed anew on every request is no key to go by while there is another.
     const rank = (name: string): number => (/^(id|uuid|guid)$/i.test(name) ? 0
-        : isIdLike(name) ? 1 : records.some((r) => isLink(r[name]) && r[name].includes('?')) ? 3 : 2);
+        : isIdLike(name) ? 1 : records.some((r) => isSigned(r[name])) ? 3 : 2);
     return unique.sort((a, b) => rank(a) - rank(b));
 }
 
@@ -301,6 +301,20 @@ function saysMore(result: Rec, records: number): boolean {
 }
 
 const isLink = (value: unknown): value is string => typeof value === 'string' && (/^https?:\/\//i.test(value) || value.startsWith('/'));
+
+/** The query parameters a link is signed by: they change on every request, and the rest of the link does not. */
+const SIGNED_BY = /^(x-(amz|goog)-.+|sig|signature|(\w+_)?token|expires?|policy|key-pair-id|hash|hmac|st|se)$/i;
+/** A link without what signs it; any other value as it is. */
+function unsigned(value: unknown): unknown {
+    if (!isLink(value) || !value.includes('?')) return value;
+    const at = value.indexOf('?');
+    const query = value.slice(at + 1).split('&');
+    const kept = query.filter((part) => !SIGNED_BY.test(part.split('=')[0]));
+    return kept.length === query.length ? value : `${value.slice(0, at)}?${kept.join('&')}`;
+}
+const isSigned = (value: unknown): boolean => unsigned(value) !== value;
+/** A value as text to compare by, with the links in it unsigned. */
+const textOf = (value: unknown): string => JSON.stringify(value, (_key, inner: unknown) => unsigned(inner)) ?? '';
 
 /** The query parameter a next cursor found under `mark` is usually sent back as, first guess first. */
 function cursorParams(mark: Mark): string[] {
@@ -646,7 +660,7 @@ async function readTrial(read: TrialRead): Promise<Report> {
     } else if (by.style === 'cursor' && isLink(atPath(first, by.nextPath))) {
         return answer('records', { ...page, paging: { ...by, state: 'marker_is_link' } });
     }
-    const second = await secondPage(pages, records, page.keys, () => (atPath(latest, recordsPath!) as unknown[]).length);
+    const second = await secondPage(pages, records, page.keys[0], () => (atPath(latest, recordsPath!) as unknown[]).length);
     if (second.state === 'unknown') return answer('records', { ...page, paging: second });
     // No record on a second page is the end only where the first answer does not say that there is more.
     const state = second.state === 'complete' && saysMore(first!, records.length)
@@ -687,11 +701,13 @@ const statusOf = (result: Rec | undefined): { sourceStatus?: number } => (typeof
 /**
  * What tells one record from another: the field a sync would key on, because a
  * source that answers the same records again may still write a new link into
- * each. A pull compares the pages of `page` and `offset` by its key as well,
- * but those of a `cursor` by their whole content.
+ * each. Where there is no such field, or it is itself a link signed anew, it is
+ * the whole record without the signatures. A pull compares the pages of `page`
+ * and `offset` by its key as well, but those of a `cursor` by their whole
+ * content.
  */
 const namedBy = (key: string | undefined) => (record: Rec): string =>
-    JSON.stringify(key === undefined || isBlankValue(record[key]) ? record : record[key]);
+    textOf(key === undefined || isBlankValue(record[key]) || isSigned(record[key]) ? record : record[key]);
 
 /**
  * Whether `start`, the page a pull asks for first, is where the source starts:
@@ -709,24 +725,30 @@ function startsWith(start: readonly Rec[], plain: readonly Rec[], key: string | 
 
 /**
  * Whether `second` is `first` again though the first of `keys` differs: that
- * field may change on every request where it is not named as an id is. So some
- * other text that differs in each record reads the same on both pages, in
- * order. A number does not tell: it may count the records of each page. Nor
- * does a page of one record, in which every text is different in each.
+ * field may change on every request where it is not named as an id is. So it is
+ * when all the other fields read the same on both pages, in order, and one of
+ * them is a text that differs in each record. All, because one text may repeat
+ * on every page of a source that does page (a weekday, an hour). A number does
+ * not tell: it may count the records of each page. Nor does a page of one
+ * record, in which every text is different in each.
  */
-function sameUnderAnotherKey(first: readonly Rec[], second: readonly Rec[], keys: readonly string[]): boolean {
-    if (keys.length < 2 || isIdLike(keys[0]) || first.length < 2 || second.length !== first.length) return false;
-    return keys.slice(1).some((key) => first.some((r) => Number.isNaN(Number(r[key]))) && first.every((r, i) => r[key] === second[i][key]));
+function sameButForTheKey(first: readonly Rec[], second: readonly Rec[], key: string | undefined): boolean {
+    if (key === undefined || isIdLike(key) || first.length < 2 || second.length !== first.length) return false;
+    const others = [...new Set([...first, ...second].flatMap((r) => Object.keys(r)))].filter((name) => name !== key);
+    const tells = (name: string): boolean => first.every((r) => typeof r[name] === 'string' && !isBlankValue(r[name]))
+        && first.some((r) => Number.isNaN(Number(r[name])))
+        && new Set(first.map((r) => textOf(r[name]))).size === first.length;
+    return others.some(tells) && others.every((name) => first.every((r, i) => textOf(r[name]) === textOf(second[i][name])));
 }
 
-/** Ask for the second page, and say what it proves. A record is new by {@link namedBy}, unless {@link sameUnderAnotherKey}. */
+/** Ask for the second page, and say what it proves. A record is new by {@link namedBy}, unless {@link sameButForTheKey}. */
 async function secondPage(
     pages: ReturnType<typeof readConnectorPages>,
     first: readonly Rec[],
-    keys: readonly string[],
+    key: string | undefined,
     onIt: () => number,
 ): Promise<Pick<Paging, 'state' | 'sourceStatus'>> {
-    const named = namedBy(keys[0]);
+    const named = namedBy(key);
     let proven = false;
     try {
         const second = await pages.next();
@@ -734,7 +756,7 @@ async function secondPage(
         if (second.done) return { state: 'complete' };
         const seen = new Set(first.map(named));
         const { records } = second.value;
-        if (!records.some((r) => !seen.has(named(r))) || sameUnderAnotherKey(first, records, keys)) return { state: 'repeated' };
+        if (!records.some((r) => !seen.has(named(r))) || sameButForTheKey(first, records, key)) return { state: 'repeated' };
         proven = true;
         // The pull's reader judges the way to the third page before it asks for it, and it is not asked for.
         await pages.next();
