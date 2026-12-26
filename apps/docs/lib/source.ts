@@ -3,8 +3,8 @@ import { type InferPageType, loader } from 'fumadocs-core/source';
 import { lucideIconsPlugin } from 'fumadocs-core/source/lucide-icons';
 import { i18n } from '@/lib/i18n';
 import { navTitlePlugin } from '@/lib/nav-title';
-import { DOCS_VERSION, docsVersionSentence, SOURCE_BRANCH } from '@/lib/version';
-import { onSourceBranch } from '@/source-branch.mjs';
+import { DOCS_VERSION, docsVersionSentence, SOURCE_REF } from '@/lib/version';
+import { onSourceRef } from '@/source-ref.mjs';
 
 /**
  * The docs page tree.
@@ -69,5 +69,5 @@ export async function getLLMText(page: InferPageType<typeof source>) {
 
 > ${docsVersionSentence(DOCS_VERSION)}
 
-${onSourceBranch(processed, SOURCE_BRANCH)}`;
+${onSourceRef(processed, SOURCE_REF)}`;
 }

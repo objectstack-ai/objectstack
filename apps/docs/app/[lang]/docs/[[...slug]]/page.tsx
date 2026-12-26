@@ -10,13 +10,10 @@ import { File, Folder, Files } from 'fumadocs-ui/components/files';
 import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 import { LLMCopyButton, ViewOptions } from '@/components/ai/page-actions';
 import { DocsVersionLine } from '@/components/docs-version-line';
-import { NextOnlyPage } from '@/components/next-only-page';
 import { gitConfig } from '@/lib/layout.shared';
-import { i18n } from '@/lib/i18n';
 import { footerNeighbours } from '@/lib/client-page-tree';
-import { nextOnlyTitle, OTHER_CHANNEL } from '@/lib/other-channel';
-import { absoluteUrl, canonicalLink } from '@/lib/site';
-import { DOCS_VERSION, docsVersionSentence, SOURCE_BRANCH } from '@/lib/version';
+import { absoluteUrl } from '@/lib/site';
+import { DOCS_VERSION, docsVersionSentence, SOURCE_REF } from '@/lib/version';
 import {
   breadcrumbList,
   compact,
@@ -162,20 +159,12 @@ function docsGraph(
   ];
 }
 
-/** The public address of a slug this site may have no page for. */
-const docsUrl = (slug: string[] = []) => ['/docs', ...slug].join('/');
-
 export default async function Page(props: {
   params: Promise<{ lang: string; slug?: string[] }>;
 }) {
   const params = await props.params;
   const page = source.getPage(params.slug ?? [], params.lang);
-  if (!page) {
-    const url = docsUrl(params.slug);
-    const title = nextOnlyTitle(OTHER_CHANNEL, url);
-    if (!title || !OTHER_CHANNEL) notFound();
-    return <NextOnlyPage url={url} title={title} other={OTHER_CHANNEL} />;
-  }
+  if (!page) notFound();
 
   const MDX = page.data.body;
 
@@ -189,14 +178,14 @@ export default async function Page(props: {
       footer={{ items: footerNeighbours(source.pageTree[params.lang], page.url) }}
     >
       <JsonLd graph={docsGraph(page, params.lang)} />
-      <DocsVersionLine url={page.url} />
+      <DocsVersionLine />
       <DocsTitle>{page.data.title}</DocsTitle>
       <DocsDescription className="mb-0">{page.data.description}</DocsDescription>
       <div className="flex flex-row gap-2 items-center border-b pb-6">
         <LLMCopyButton markdownUrl={`${page.url}.mdx`} />
         <ViewOptions
           markdownUrl={`${page.url}.mdx`}
-          githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${SOURCE_BRANCH}/content/docs/${page.path}`}
+          githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${SOURCE_REF}/content/docs/${page.path}`}
         />
       </div>
       <DocsBody>
@@ -219,16 +208,7 @@ export default async function Page(props: {
 }
 
 export async function generateStaticParams() {
-  // The addresses only the next docs have are prerendered too, as pointer pages.
-  const own = source.generateParams();
-  const urls = new Set(source.getPages().map((page) => page.url));
-  const pointers = Object.keys(OTHER_CHANNEL?.pages ?? {}).filter(
-    (url) => !urls.has(url) && nextOnlyTitle(OTHER_CHANNEL, url),
-  );
-  return [
-    ...own,
-    ...pointers.map((url) => ({ lang: i18n.defaultLanguage, slug: url.split('/').slice(2) })),
-  ];
+  return source.generateParams();
 }
 
 export async function generateMetadata(props: {
@@ -236,12 +216,7 @@ export async function generateMetadata(props: {
 }): Promise<Metadata> {
   const params = await props.params;
   const page = source.getPage(params.slug ?? [], params.lang);
-  if (!page) {
-    const title = nextOnlyTitle(OTHER_CHANNEL, docsUrl(params.slug));
-    if (!title) notFound();
-    // Not a page of this version: reachable, never indexed.
-    return { title, robots: { index: false } };
-  }
+  if (!page) notFound();
 
   /**
    * `app/og/docs/[...slug]/route.tsx` already prerenders a 1200x630 card for every
@@ -267,7 +242,7 @@ export async function generateMetadata(props: {
   return {
     title: page.data.title,
     description: page.data.description,
-    alternates: canonicalLink(page.url),
+    alternates: { canonical },
     // The line above the title, for a reader of the `<head>`. The title itself
     // stays the page's name: it is what a tab and a search result show.
     other: { 'docs-version': docsVersionSentence(DOCS_VERSION) },

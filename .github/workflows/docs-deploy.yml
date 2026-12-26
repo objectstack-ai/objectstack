@@ -1,23 +1,18 @@
 name: Docs Deploy
 
-# The ONE path by which this repository's docs reach readers, in two channels of
-# one Vercel project (`objectstack`, Root Directory `apps/docs`):
+# The ONE path by which this repository's docs reach readers: one site,
+# https://objectstack.ai, production of the Vercel project `objectstack` (Root
+# Directory `apps/docs`).
 #
-# | channel    | address                               | built from             |
-# |:-----------|:--------------------------------------|:-----------------------|
-# | `released` | https://objectstack.ai (production)   | `docs-release/<major>` |
-# | `next`     | a fixed alias, a preview deployment   | `main`                 |
-#
-# The two builds are one job body in a matrix, and neither waits for the other.
-# Every decision is in `apps/docs/scripts/docs-channel.mjs`, with its tests: who
-# may deploy, which branch matches the version npm serves as `latest`, and
-# whether that branch holds that version. The two addresses are declared in
-# `apps/docs/redirects.mjs`. How the release branch is cut and advanced:
-# docs/releases-maintenance.md, "The docs site".
+# The text (`content/docs` and `packages/spec`) is the latest release: the tag of
+# the version npm serves as `latest`. Everything else is `main`. Every decision is
+# in `apps/docs/scripts/docs-channel.mjs`, with its tests. What a red run means,
+# and how a page is corrected before the next release: docs/releases-maintenance.md,
+# "The docs site".
 #
 # A run is started by the schedule or by "Run workflow", on `main` only. A push
-# publishes nothing, on `main` or on a release branch: what it changed is on the
-# site after the next run.
+# publishes nothing: a change to the site code is on the site after the next run,
+# and a docs change after the next release.
 #
 # The Object UI docs site (www.objectui.org) was retired when its pages folded
 # into this one. Its old URLs answer host-scoped permanent
@@ -40,14 +35,21 @@ name: Docs Deploy
 #
 # The maintainer's first ruling, verbatim and untranslated:
 # 「文档站应该只有主分支需要部署，而且应该用免费的」 — only `main` deploys the docs,
-# and on free compute. It has two halves, and a later ruling changed one:
+# and on free compute. It has two halves, and later rulings changed one:
 #
-# - "Only `main`" is SUPERSEDED. On 2026-12-24 the maintainer agreed to
+# - "Only `main`" was superseded on 2026-12-24: the maintainer agreed to
 #   「跟已发布版本，主干内容放到「下一版」入口」, in his words 「你接手改进吧」 and
-#   「需要你先定方向，同意」: the site follows the released version, and what is on
-#   `main` moves behind a "next" entry. A site built from `main` described code
-#   nobody could install yet.
-# - "On free compute" STANDS, for both channels.
+#   「需要你先定方向，同意」. A site built from `main` described code nobody could
+#   install yet. Its first half stands: the site follows the released version.
+# - Its second half, a "next" entry for what is on `main`, was replaced on
+#   2026-12-26. Asked about that entry's own address, the maintainer wrote
+#   「为什么需要 objectstack-docs-next.vercel.app」 and 「我们就是统一的文档站啊」.
+#   So there is one site and no second address.
+# - The text comes from the release tag, not from a branch of its own. The same
+#   day, asked to create such a branch, he wrote:
+#   「如果我建分支，就不只是文档的问题，平台是否也需要这样的分支，但是平台用分支发版本会很麻烦。」
+#   So nobody creates, advances or approves anything for the docs of a release.
+# - "On free compute" STANDS.
 #
 # This repository is public, so a standard
 # `ubuntu-latest` runner costs nothing. So this job builds the site on that
@@ -69,18 +71,18 @@ name: Docs Deploy
 # unlike an optional mirror, this job IS the publishing path, and without it
 # nothing else publishes the docs.
 #
-# The same holds for a release whose branch was not created, cut or advanced: the
-# `released` job goes red and production keeps what it serves. It never falls
-# back to `main`, which would put unreleased text under a release's number, and
-# it refuses a release branch that holds `main`'s text under that number.
+# The same holds when npm does not answer or the release has no tag: production
+# keeps what it serves. The job never falls back to `main`, which would put
+# unreleased text under a release's number. The one exception is by name: a file
+# listed as a correction in docs-channel.mjs is whatever `main` has in it, until
+# the next release.
 
 on:
   schedule:
     # Every six hours, at :43 past 00, 06, 12 and 18 UTC. The maintainer's
-    # decision: the next docs are at most six hours behind `main`, and
-    # "Run workflow" on this workflow's Actions page (workflow_dispatch below)
-    # publishes both channels immediately when that is too slow. The released
-    # docs are rebuilt with them, because their links follow the next docs' pages.
+    # decision: the site is at most six hours behind a release and behind the site
+    # code of `main`, and "Run workflow" on this workflow's Actions page
+    # (workflow_dispatch below) publishes immediately when that is too slow.
     # Builds cost nothing here at any frequency; four a day (against ~87 commits
     # a day on `main`) keeps this job from competing with CI for runners and
     # needs no paths-filter list to keep in step with what the site is built from.
@@ -100,7 +102,7 @@ on:
     # patrol here gives: scheduled runs queue behind everyone else's :00 cron.
     #
     # This job spends almost nothing of the per-repository GITHUB_TOKEN budget
-    # (the checkout, and one API read), so unlike the board readers it is not
+    # (the checkout only), so unlike the board readers it is not
     # placed against that pool.
     #
     # ⚠️ GitHub delays scheduled runs under load and occasionally drops one. For
@@ -115,18 +117,13 @@ permissions:
 
 jobs:
   deploy:
-    name: Build and deploy the ${{ matrix.channel }} docs
-    strategy:
-      # A red released build never stops the next build, nor the other way round.
-      fail-fast: false
-      matrix:
-        channel: [released, next]
-    # One deploy per channel at a time, and the newest one wins. Cancelling an
-    # in-flight run is safe HERE, unlike a backup: every run builds the tip of
-    # its branch, which contains everything an earlier run would have published,
-    # so a cancelled run loses nothing a later run does not deliver.
+    name: Build the docs site and deploy it to Vercel production
+    # One deploy at a time, and the newest one wins. Cancelling an in-flight run is
+    # safe HERE, unlike a backup: every run builds the tip of `main` and the latest
+    # release, which is everything an earlier run would have published, so a
+    # cancelled run loses nothing a later run does not deliver.
     concurrency:
-      group: docs-deploy-${{ matrix.channel }}
+      group: docs-deploy-production
       cancel-in-progress: true
     runs-on: ubuntu-latest
     # A forced docs build (spec generators + `next build`) measures ~4 minutes
@@ -143,8 +140,7 @@ jobs:
       # two runs of an unchanged tree. Moving it is a reviewed edit here.
       VERCEL_CLI_VERSION: '60.1.3'
     steps:
-      # The decisions are read from `main`: a release branch's copy of them is as
-      # old as its last cut. `persist-credentials: false` is hardening.
+      # The decisions and the site code. `persist-credentials: false` is hardening.
       - name: Checkout main
         uses: actions/checkout@v7
         with:
@@ -153,33 +149,32 @@ jobs:
 
       # Before anything is built, so a refusal costs seconds. RED, never a skip
       # (see the header): a run from any other branch, a missing VERCEL_TOKEN, no
-      # release branch for npm's `latest`, a branch whose cut is not merged or that
-      # does not hold that version. The Vercel token is only tested for presence
-      # here. `GH_TOKEN` is hardening: `contents: read` is all it needs.
-      - name: Decide what this channel builds and where it goes
+      # answer from npm, no tag for its `latest`, or (hardening) a tag that is not in
+      # `main`'s history. The Vercel token is only tested for presence here.
+      - name: Decide which release to build
         id: plan
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
-        run: node apps/docs/scripts/docs-channel.mjs plan --channel "${{ matrix.channel }}" --other-file "$RUNNER_TEMP/other-channel.json"
+        run: node apps/docs/scripts/docs-channel.mjs plan
 
-      # The exact commit the plan read and fetched, not the branch name again. The
-      # local actions stay `main`'s (hardening), and so does the script the last
-      # step runs, for the reason the plan is read from `main`.
-      - name: Switch to the source of this channel
+      # The release's text goes into the checkout, and the lockfile entry of that
+      # text. The copy of `main` is for the last step, and for the local actions,
+      # which stay `main`'s (hardening).
+      - name: Put the release's text into the checkout
         env:
-          SOURCE: ${{ steps.plan.outputs.sha }}
+          RELEASE: ${{ steps.plan.outputs.release }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/main"
           git archive HEAD .github/actions apps/docs | tar -x -C "$RUNNER_TEMP/main"
-          git checkout --quiet --detach "$SOURCE"
+          node apps/docs/scripts/docs-channel.mjs tree --release "$RELEASE"
           rm -rf .github/actions
           cp -R "$RUNNER_TEMP/main/.github/actions" .github/actions
 
       # The same key ci.yml's jobs use, so a run restores the store CI already
-      # saved for this lockfile instead of downloading it again. `save-store:
-      # 'false'` is hardening.
+      # saved for this lockfile instead of downloading it again. A
+      # lockfile merged with the release's has a key nobody saved: that run starts
+      # from the newest store and downloads the rest. `save-store: 'false'` is hardening.
       # `vercel build` runs vercel.json's `installCommand` again; with the tree
       # already installed from the frozen lockfile that pass has nothing to do,
       # and a lockfile problem fails HERE, under its own name.
@@ -187,6 +182,13 @@ jobs:
         uses: ./.github/actions/setup-workspace
         with:
           save-store: 'false'
+
+      # The tree itself, after the install: its number, and every file of its text
+      # against the tag, but for the corrections that docs-channel.mjs lists.
+      - name: Check that the tree is the release
+        env:
+          RELEASE: ${{ steps.plan.outputs.release }}
+        run: node apps/docs/scripts/docs-channel.mjs verify --release "$RELEASE"
 
       # ## Every Vercel command runs from the REPOSITORY ROOT, not apps/docs
       #
@@ -201,31 +203,23 @@ jobs:
       # `installCommand` / `buildCommand` with `apps/docs` as the working
       # directory — the same command, in the same place, that ci.yml's Build
       # Docs gate reads out of that file and runs on every docs PR.
-      #
-      # `released` is a production deployment, `next` a preview deployment. The
-      # CLI refuses to deploy an output that was built for the other target, so
-      # `pull`, `build` and `deploy` take it from the same plan.
-      - name: Pull the project settings
+      - name: Pull the production project settings
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          TARGET: ${{ steps.plan.outputs.target }}
-        run: npx --yes "vercel@${VERCEL_CLI_VERSION}" pull --yes --environment="$TARGET" --token="$VERCEL_TOKEN"
+        run: npx --yes "vercel@${VERCEL_CLI_VERSION}" pull --yes --environment=production --token="$VERCEL_TOKEN"
 
-      - name: Build the site (vercel build)
+      - name: Build the site (vercel build --prod)
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          PROD: ${{ steps.plan.outputs.prod }}
-          # What the pages say they are, and where their links to the other
-          # channel go. The build fails without the first.
-          OS_DOCS_CHANNEL: ${{ matrix.channel }}
-          OS_DOCS_OTHER_CHANNEL_FILE: ${{ steps.plan.outputs.other_file }}
+          # What the pages say they are. The build fails without it.
+          OS_DOCS_CHANNEL: released
           # Build THIS tree, never replay one. A fresh runner has no local turbo
           # cache and this job passes no remote-cache credentials, so nothing
           # could be replayed today; forcing keeps that true if either ever
           # changes, for the reason ci.yml's Build Docs step gives: a replayed
           # `.next` would publish a stale site and report success.
           TURBO_FORCE: 'true'
-        run: npx --yes "vercel@${VERCEL_CLI_VERSION}" build ${PROD:+"$PROD"} --token="$VERCEL_TOKEN"
+        run: npx --yes "vercel@${VERCEL_CLI_VERSION}" build --prod --token="$VERCEL_TOKEN"
 
       # An exit code of 0 is not proof that the docs app was built — see
       # ci.yml's "Assert the docs app actually built" for the measured case of a
@@ -271,7 +265,7 @@ jobs:
           fi
           cat "$RUNNER_TEMP/deploy-output-reading.txt"
           {
-            echo "### Docs deploy output (${{ matrix.channel }})"
+            echo "### Docs deploy output"
             echo
             echo '```text'
             cat "$RUNNER_TEMP/deploy-output-reading.txt"
@@ -342,7 +336,6 @@ jobs:
         id: deploy
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          PROD: ${{ steps.plan.outputs.prod }}
           DEPLOY_ATTEMPTS: '3'
           ATTEMPT_LIMIT: '6m'
         run: |
@@ -361,7 +354,7 @@ jobs:
             # (its timestamps are how the 300 s stall was read) and kept in
             # err_file for the retry decision.
             timeout --kill-after=30s "$ATTEMPT_LIMIT" \
-              npx --yes "vercel@${VERCEL_CLI_VERSION}" deploy --prebuilt ${PROD:+"$PROD"} --token="$VERCEL_TOKEN" \
+              npx --yes "vercel@${VERCEL_CLI_VERSION}" deploy --prebuilt --prod --token="$VERCEL_TOKEN" \
               2>&1 >"$url_file" | tee "$err_file" >&2 || status=${PIPESTATUS[0]}
             elapsed=$(( $(date +%s) - started ))
             # Anything on stdout means the CLI reached `created` (it prints
@@ -415,35 +408,21 @@ jobs:
           echo "::error::The Vercel upload failed on all ${DEPLOY_ATTEMPTS} attempts.${history} No attempt got a deployment URL back (CLI ${VERCEL_CLI_VERSION} prints it the moment a deployment is created), so this run created no deployment that the CLI knows of. A stop about 300 s after the Uploading line is one upload request that got no answer within Node fetch's 300 s timeout; a stop a minute or so in is a dropped connection. Why is not shown: if this repeats, find which file the stalled request carried (see the comment above this step)."
           exit 1
 
-      # A production deployment takes objectstack.ai by itself; a preview one gets
-      # its fixed address here. `--scope` is the team: `alias` does not read
-      # VERCEL_ORG_ID the way `deploy` does.
-      - name: Point the next address at this deployment
-        if: matrix.channel == 'next'
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          DEPLOYMENT: ${{ steps.deploy.outputs.url }}
-          ORIGIN: ${{ steps.plan.outputs.origin }}
-        run: npx --yes "vercel@${VERCEL_CLI_VERSION}" alias set "$DEPLOYMENT" "${ORIGIN#https://}" --scope="$VERCEL_ORG_ID" --token="$VERCEL_TOKEN"
-
-      # As a reader without an account. The project has Vercel Authentication on,
-      # so the next address answers a login page until its host is a Deployment
-      # Protection Exception; this step says so instead of a green run nobody can
-      # read. It also catches the two channels swapped: `noindex` on production,
-      # or none on next. `main`'s copy of the check, like the plan.
-      - name: Read the address the way a reader does
-        env:
-          ORIGIN: ${{ steps.plan.outputs.origin }}
+      # As a reader without an account: 200, no login page, no `noindex`. `main`'s
+      # copy of the check, like the plan.
+      - name: Read the site the way a reader does
         working-directory: ${{ runner.temp }}/main
-        run: node apps/docs/scripts/docs-channel.mjs live --channel "${{ matrix.channel }}" --origin "$ORIGIN"
+        run: node apps/docs/scripts/docs-channel.mjs live
 
       - name: Publish the run to the summary
         if: always()
         run: |
           {
-            echo "### Docs Deploy (${{ matrix.channel }}) — ${{ job.status }}"
+            echo "### Docs Deploy — ${{ job.status }}"
             echo
-            echo "Commit: \`${{ steps.plan.outputs.sha || 'none (the run was refused, see the first red step)' }}\` (${{ github.event_name }})"
+            echo "Commit of main: \`${{ steps.plan.outputs.sha || 'none (the run was refused, see the first red step)' }}\` (${{ github.event_name }})"
+            echo
+            echo "Release: ${{ steps.plan.outputs.release || 'none' }}"
             echo
             echo "Deployment: ${{ steps.deploy.outputs.url || 'none (the run stopped before the deploy step finished)' }}"
           } >> "$GITHUB_STEP_SUMMARY"
