@@ -23,9 +23,9 @@
  * Setup's field cell fills `{field}` with `object.field` in code, so the
  * sentence here spells the two holes; and the default-visibility cell is
  * Setup's `subject.visibility` without the object, which the notice line names
- * already. Three operation words have no Setup word (the permission-set page
- * does not show those cells): `AllowRestoreOwnDeleted`, `ManageRecycleBin`,
- * `ViewAllFields` are authored here.
+ * already. Four operation words have no Setup word (the permission-set page
+ * does not show those cells): `AllowDeleteOwn`, `AllowRestoreOwnDeleted`,
+ * `ManageRecycleBin`, `ViewAllFields` are authored here.
  *
  * HAND-AUTHORED, every locale including `en`, whose entries are the notice's
  * literal fallbacks. When an English word changes, re-translate its entry in
@@ -42,6 +42,7 @@ export const enAccessVocabularyMessages = {
   securityAccessOperationAllowCreate: 'Create',
   securityAccessOperationAllowEdit: 'Edit',
   securityAccessOperationAllowDelete: 'Delete',
+  securityAccessOperationAllowDeleteOwn: 'Delete own',
   securityAccessOperationReadScope: 'Record scope (view)',
   securityAccessOperationWriteScope: 'Record scope (change)',
   securityAccessOperationAllowExport: 'Export',
@@ -86,6 +87,7 @@ export const zhCNAccessVocabularyMessages: LocaleMessages = {
   securityAccessOperationAllowCreate: '创建',
   securityAccessOperationAllowEdit: '编辑',
   securityAccessOperationAllowDelete: '删除',
+  securityAccessOperationAllowDeleteOwn: '删除自己负责的',
   securityAccessOperationReadScope: '记录范围（看）',
   securityAccessOperationWriteScope: '记录范围（改）',
   securityAccessOperationAllowExport: '导出',
@@ -124,6 +126,7 @@ export const zhHantAccessVocabularyMessages: LocaleMessages = {
   securityAccessOperationAllowCreate: '建立',
   securityAccessOperationAllowEdit: '編輯',
   securityAccessOperationAllowDelete: '刪除',
+  securityAccessOperationAllowDeleteOwn: '刪除自己負責的',
   securityAccessOperationReadScope: '記錄範圍（檢視）',
   securityAccessOperationWriteScope: '記錄範圍（變更）',
   securityAccessOperationAllowExport: '匯出',
@@ -162,6 +165,7 @@ export const jaJPAccessVocabularyMessages: LocaleMessages = {
   securityAccessOperationAllowCreate: '作成',
   securityAccessOperationAllowEdit: '編集',
   securityAccessOperationAllowDelete: '削除',
+  securityAccessOperationAllowDeleteOwn: '自分が所有するレコードの削除',
   securityAccessOperationReadScope: 'レコード範囲（参照）',
   securityAccessOperationWriteScope: 'レコード範囲（変更）',
   securityAccessOperationAllowExport: 'エクスポート',
@@ -200,6 +204,7 @@ export const esESAccessVocabularyMessages: LocaleMessages = {
   securityAccessOperationAllowCreate: 'Crear',
   securityAccessOperationAllowEdit: 'Editar',
   securityAccessOperationAllowDelete: 'Eliminar',
+  securityAccessOperationAllowDeleteOwn: 'Eliminar los propios',
   securityAccessOperationReadScope: 'Ámbito de registros (ver)',
   securityAccessOperationWriteScope: 'Ámbito de registros (modificar)',
   securityAccessOperationAllowExport: 'Exportar',
@@ -238,6 +243,7 @@ export const frAccessVocabularyMessages: LocaleMessages = {
   securityAccessOperationAllowCreate: 'Créer',
   securityAccessOperationAllowEdit: 'Modifier',
   securityAccessOperationAllowDelete: 'Supprimer',
+  securityAccessOperationAllowDeleteOwn: 'Supprimer les siens',
   securityAccessOperationReadScope: 'Portée des enregistrements (consulter)',
   securityAccessOperationWriteScope: 'Portée des enregistrements (modifier)',
   securityAccessOperationAllowExport: 'Exporter',
@@ -276,6 +282,7 @@ export const ptBRAccessVocabularyMessages: LocaleMessages = {
   securityAccessOperationAllowCreate: 'Criar',
   securityAccessOperationAllowEdit: 'Editar',
   securityAccessOperationAllowDelete: 'Excluir',
+  securityAccessOperationAllowDeleteOwn: 'Excluir os próprios',
   securityAccessOperationReadScope: 'Escopo de registros (ver)',
   securityAccessOperationWriteScope: 'Escopo de registros (alterar)',
   securityAccessOperationAllowExport: 'Exportar',
@@ -314,6 +321,7 @@ export const deAccessVocabularyMessages: LocaleMessages = {
   securityAccessOperationAllowCreate: 'Erstellen',
   securityAccessOperationAllowEdit: 'Bearbeiten',
   securityAccessOperationAllowDelete: 'Löschen',
+  securityAccessOperationAllowDeleteOwn: 'Eigene löschen',
   securityAccessOperationReadScope: 'Datensatzbereich (ansehen)',
   securityAccessOperationWriteScope: 'Datensatzbereich (ändern)',
   securityAccessOperationAllowExport: 'Exportieren',
@@ -352,6 +360,7 @@ export const ruAccessVocabularyMessages: LocaleMessages = {
   securityAccessOperationAllowCreate: 'Создание',
   securityAccessOperationAllowEdit: 'Редактирование',
   securityAccessOperationAllowDelete: 'Удаление',
+  securityAccessOperationAllowDeleteOwn: 'Удаление своих',
   securityAccessOperationReadScope: 'Область записей (просмотр)',
   securityAccessOperationWriteScope: 'Область записей (изменение)',
   securityAccessOperationAllowExport: 'Экспорт',
@@ -390,6 +399,7 @@ export const koAccessVocabularyMessages: LocaleMessages = {
   securityAccessOperationAllowCreate: '만들기',
   securityAccessOperationAllowEdit: '편집',
   securityAccessOperationAllowDelete: '삭제',
+  securityAccessOperationAllowDeleteOwn: '본인 소유 레코드 삭제',
   securityAccessOperationReadScope: '레코드 범위(보기)',
   securityAccessOperationWriteScope: '레코드 범위(변경)',
   securityAccessOperationAllowExport: '내보내기',
@@ -428,6 +438,7 @@ export const arAccessVocabularyMessages: LocaleMessages = {
   securityAccessOperationAllowCreate: 'الإنشاء',
   securityAccessOperationAllowEdit: 'التعديل',
   securityAccessOperationAllowDelete: 'الحذف',
+  securityAccessOperationAllowDeleteOwn: 'حذف ما يملكه المستخدم',
   securityAccessOperationReadScope: 'نطاق السجلات (العرض)',
   securityAccessOperationWriteScope: 'نطاق السجلات (التغيير)',
   securityAccessOperationAllowExport: 'التصدير',

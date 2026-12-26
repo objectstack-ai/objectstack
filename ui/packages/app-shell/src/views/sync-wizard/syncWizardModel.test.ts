@@ -14,6 +14,8 @@ import { BUILTIN_SYSTEM_FIELD_LABEL_LOCALES, JobSchema, translateObject } from '
 
 import {
   canSync,
+  deletedChoices,
+  deletedColumnOf,
   PLATFORM_LABELS,
   draftColumns,
   proposeSource,
@@ -188,6 +190,17 @@ describe('what the wizard proposes', () => {
   it('no deletion flag from a text column: its \'0\' would mark the record deleted', () => {
     const flag = (type: string) => proposeSource(columnsOf({ code: { type: 'text' }, del_flag: { type } }), ['code']).deletedColumn;
     expect(['text', 'boolean', 'number', 'datetime'].map(flag)).toEqual([null, 'del_flag', 'del_flag', 'del_flag']);
+  });
+
+  it('offers as the deletion flag what could tell a deleted record, and never a column every record fills', () => {
+    const p = proposeSource(ORDERS, ['order_no']);
+    expect(deletedChoices(p).map((c) => c.column)).toEqual(['amount', 'created_on', 'is_deleted']);
+    expect(deletedChoices({ ...p, changeColumn: 'created_on' }).map((c) => c.column)).toEqual(['amount', 'updated_at', 'is_deleted']);
+    expect(deletedChoices({ ...p, full: true, steadyColumn: 'created_on' }).map((c) => c.column)).toEqual(['amount', 'updated_at', 'is_deleted']);
+    // Taken for the reads later, a flag is one no more.
+    expect(deletedColumnOf(p)).toBe('is_deleted');
+    expect(deletedColumnOf({ ...p, deletedColumn: 'created_on' })).toBe('created_on');
+    expect(deletedColumnOf({ ...p, deletedColumn: 'created_on', changeColumn: 'created_on' })).toBeNull();
   });
 
   describe('a source whose columns are named in Chinese', () => {

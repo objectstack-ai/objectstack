@@ -9,8 +9,8 @@ is refused at validate and publish (`action-no-object-binding`; set it, or
 `rowActions` / `bulkActionDefs` it renders nowhere (`action-no-placement`). A body
 that returns or assigns values writes nothing
 (`action-record-write-discarded`): it calls `ctx.api.object(X).update(...)`
-or `.updateById(id, patch)` in `language: 'js'` (an `expression` body has no
-I/O) with `capabilities: ['api.write']`; without it, a write is refused at
+or `.updateById(id, patch)` in `language: 'js'`
+with `capabilities: ['api.write']`; without it, a write is refused at
 save (`action-body-write-capability-undeclared`). So is any other gated call
 missing its token (`action-body-capability-undeclared`): add the token the
 message names.
@@ -53,7 +53,7 @@ name draws nothing.
 - `submitText` — the verb on the param dialog's submit button ("Send", "Log Call") in place of "Confirm": an I18nLabel, refused blank and refused without a non-empty `params` (no dialog opens); `submitLabel` / `confirmLabel` are refused naming this key.
 - `notices` — conditional warnings the confirm or param dialog draws above its `description`: `{ mail_off: { severity: 'warning', body: 'No email will be sent.', visible: P`features.emailDelivery != true` } }`. The snake_case name is the notice's translation key. `severity`: `info` (default), `warning`, `error`, `success`; `title` / `body`: I18nLabels, at least one, plain text (no hole, markup or link); `visible`: the action's own `visible` shape and scope, never the dialog's values. Display only, never a gate; refused with neither `confirmText` nor a non-empty `params` (no dialog opens).
 - `preflight` — `{ read: { url }, path?, fields?, seed? }`: one `GET` (no body or credentials), shown above `params`, to a same-origin API path (one leading `/`), holes only `${param.NAME}`, `${ctx.recordId}` and `${ctx.record.FIELD}`. `path` selects its sub-tree (`data`); `fields` rows are `resultDialog.fields`' (else JSON). Each `seed: [{ param, path }]` fills a param, read-only: seeded once, no `defaultValue` / `defaultFromRow` / `carryOver`, in no hole; `required` holds Confirm, optional and empty is not drawn. A param in no hole may read `preflight` in `visible` (null until the answer arrives and if the read fails): `has(preflight.x) && size(preflight.x) > 0`; keep it optional: the server checks `required`, never `visible`. Refused without `params` and beside `execution: 'aggregate'`. The endpoint still checks seeds.
-- `${ctx.browserTimeZone}` in a `target`: the viewer's IANA zone, sent by the console; a call without the body's `browserTimeZone` (an agent, REST) is refused 400. A misspelling (`${ctx.timezone}`) fails `os validate`, page blocks too.
+- `${ctx.browserTimeZone}` in a `target`: the viewer's IANA zone, sent by the console; a call without the body's `browserTimeZone` (an agent, REST) is refused 400. `${ctx.timezone}` there fails `os validate`, page blocks too; an action `body` reads the organization's zone as `ctx.timezone`.
 - `resultDialog` — a one-shot dialog showing the server answer in place of the success toast (so no `successMessage`): `{ title?, description?, acknowledge?, format?, fields? }`. `fields: [{ path, label?, format? }]`, `path` a dot path into `result.data` (omitted: the whole answer as JSON); `format` is one of `qrcode`, `code-list`, `secret`, `text`, `json`, `datetime` (an ISO 8601 instant with `Z` or an offset, drawn in the workspace time zone and display language; any other value draws as `json`), or `table` with `columns: [{ path, label?, format? }]` (a row per element of the array at `path`, a cell per column; required with `table`, refused beside any other format). The dialog-level `format` (default `json`) and a cell's (default `text`) take all but `table`. A `text`, `code-list` or `datetime` cell has no copy control; `secret` and `qrcode` keep theirs.
 - `successMessage` / `errorMessage` — toast copy; without `successMessage` the UI shows "Action completed".
 - `outcomeMessages` / `outcomeSeverity` — on a registered `api` or `script` action (not a page button's inline `action`) whose handler answers a top-level `outcome`, the toast's sentence and tone per snake_case outcome: `outcomeMessages: { delivered: 'Test delivered.', not_delivered: 'Not delivered: {{ result.error }}', sending: 'No answer yet.' }`, `outcomeSeverity: { not_delivered: 'error', sending: 'info' }`. A tone is `info`, `success`, `warning` or `error`; an outcome with none shows as `success`. Any other, or an entry naming no `outcomeMessages` entry, is refused at validate and publish; so are both keys beside `resultDialog`. Style only: the action still succeeded (`refreshAfter`, `onSuccess` and Undo run); when the work was not done the handler refuses (`errorMessage`).
@@ -118,7 +118,7 @@ export const AddToCampaignAction = defineAction({
 ### Action body context (`ctx`)
 
 A `body` or registered `handler` receives `ctx`: `input` (dialog params), `record` (the
-`recordId` row), `api` (cross-object CRUD) and the caller. Active organization:
+`recordId` row), `api` and the caller. Active organization:
 `ctx.user?.organizationId ?? ctx.session?.organizationId`.
 Bodies execute **trusted** (`ctx.api` /
 `ctx.engine` bypass RLS/FLS); a write of `sys_user_position`, `sys_user_permission_set`,

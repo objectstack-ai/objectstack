@@ -14,7 +14,8 @@
  *    when the bridge implements `resumeRun`, under the `actions:execute` scope;
  *  - `tools/list` declares its closed input schema, and `run_action`'s
  *    description names it only where it is registered;
- *  - the call reaches the bridge with exactly `{ values }` (#34209: the
+ *  - the call reaches the bridge with exactly `{ values }`, and with
+ *    `screenNodeId` when the caller names the screen (#34209: the
  *    `confirm` member is retired and refused at the input);
  *  - a coded refusal keeps its ADR-0112 envelope on the way back.
  *
@@ -108,11 +109,15 @@ describe('MCP resume_run — where it is registered', () => {
 });
 
 describe('MCP resume_run — its declared shape', () => {
-  it('declares runId (required) and values, closed against anything else (no confirm: #34209)', async () => {
+  it('declares runId (required), values and screenNodeId, closed against anything else (no confirm: #34209)', async () => {
     const tool = (await listTools(makeBridge(vi.fn()))).resume_run;
     expect(tool.inputSchema.required).toEqual(['runId']);
-    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(['runId', 'values']);
+    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(['runId', 'screenNodeId', 'values']);
     expect(tool.inputSchema.properties.values.type).toBe('object');
+    // Optional, so a caller of before keeps working; both texts ask for it.
+    expect(tool.inputSchema.properties.screenNodeId).toMatchObject({ type: 'string', minLength: 1 });
+    expect(tool.inputSchema.properties.screenNodeId.description).toContain('Always send it');
+    expect(tool.description).toContain('screenNodeId');
     expect(tool.inputSchema.additionalProperties).toBe(false);
   });
 
@@ -134,6 +139,20 @@ describe('MCP resume_run — the call', () => {
     expect((resumeRun.mock.calls[0] as unknown[])[1]).toStrictEqual({
       values: { subject: 'Call back', dueDate: '2026-10-01' },
     });
+  });
+
+  it('passes the screen the values answer, and refuses an empty id or another spelling of it', async () => {
+    const resumeRun = vi.fn(async () => ({ ok: true, result: { status: 'completed' } }));
+    const call = (extra: object) => rpc(makeBridge(resumeRun), 'tools/call', { name: 'resume_run', arguments: { runId: 'run_1', values: {}, ...extra } });
+
+    expect((await call({ screenNodeId: 'ask' })).result.isError).toBeFalsy();
+    expect((resumeRun.mock.calls[0] as unknown[])[1]).toStrictEqual({ values: {}, screenNodeId: 'ask' });
+
+    expect((await call({ screenNodeId: '' })).result.isError).toBe(true);
+    const misspelled = await call({ nodeId: 'ask' });
+    expect(misspelled.result.isError).toBe(true);
+    expect(JSON.stringify(misspelled.result.content)).toContain('screenNodeId');
+    expect(resumeRun).toHaveBeenCalledTimes(1);
   });
 
   it('[#34209] refuses a call carrying the retired confirm member before the bridge is reached', async () => {

@@ -21,6 +21,8 @@ import { Suspense, lazy, useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+// First load of the source's dynamic import, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 // ObjectForm stands in for any lazily-loaded screen body. It resolves only when
 // this deferred promise settles, so the suspension is observable mid-flight.
@@ -121,7 +123,7 @@ describe('FlowRunner — a lazy screen body must not unwind past the dialog', ()
     await waitFor(() =>
       expect(authFetch).toHaveBeenCalledWith(
         '/api/v1/automation/convert_lead/runs/run-1/resume',
-        expect.objectContaining({ method: 'POST', body: JSON.stringify({ inputs: { account_id: 'rec_1' } }) }),
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ inputs: { account_id: 'rec_1' }, screenNodeId: 'account' }) }),
       ),
     );
   });

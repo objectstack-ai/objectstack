@@ -48,8 +48,6 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.bulk.all': '全选',
   'perm.bulk.none': '清空',
   'perm.bulk.allTip': '授予除导出外的所有列;导出只能单独勾选',
-  'perm.more.col': '更多权限',
-  'perm.more.count': '已开 {count} 项',
   // objectstack#26187 — 记录范围选择器（ADR-0057 D1 访问深度）。
   'perm.scope.unset': '未设置',
   'perm.scope.value.own': '本人',
@@ -466,6 +464,9 @@ const STUDIO_ZH: Record<string, string> = {
   'designer.field.currency.rateFieldNone': '— 选择数字字段 —',
   'designer.field.currency.homeAmountHint': '保存记录时，服务端按单据日期当日生效的汇率把该金额折算为组织本位币，并保存折算结果与所用汇率。这里只列出可存放它们的只读字段：金额用动态模式的币种字段，汇率用数字字段。',
   'designer.field.currency.homeAmountHeld': '尚未保存：本位币金额的三个字段须全部选定或全部留空。还需选择：{missing}。',
+  'designer.field.currency.rateFrom': '汇率取自',
+  'designer.field.currency.rateFromNone': '— 单据日期 —',
+  'designer.field.currency.rateFromHint': '可选，用于冲销或更正另一条记录的记录。查找字段有值时，该金额按所指记录已保存的汇率折算，所指记录也不能再改动决定其汇率的字段。这里列出删除行为为“限制”的单值查找字段，以及可由其取得汇率的金额字段。',
   // Object basics (no-selection default inspector)
   'designer.object.kind': '对象',
   'designer.object.section.basic': '基础信息',
@@ -1090,7 +1091,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.refusal.rule': '规则「{rule}」',
   'engine.studio.refusal.policy': '策略「{policy}」',
   'engine.studio.refusal.policyClause': '策略「{policy}」的「{clause}」',
-  'engine.studio.held.celInvalidSet': '此权限集的表达式有错误需要修正',
   // objectstack#26730 — the Interfaces pillar's refusal strip, a refused publish
   // kept on its Pending changes entry, and the toast that announces it.
   'engine.studio.refusal.widget': '组件「{widget}」',
@@ -2933,15 +2933,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.access.created': '权限集「{label}」已创建',
   'engine.studio.access.title': '权限矩阵',
   'engine.studio.access.subtitle': '对象权限 · 字段级读写',
-  'engine.studio.access.bannerTitle':
-    '这里只列出本应用的对象，保存时只改本应用的授权，其他应用给出的授权保持不变。改动在点击页头「保存」后立即生效（与数据、界面一致）。',
-  'engine.studio.access.banner': '本应用对象 · 保存后生效',
-  // objectstack#29674 — the note on an open set the base's pair adds: its matrix lists the base's objects too.
-  'engine.studio.access.bannerPair': '本应用及 {package} 对象 · 保存后生效',
-  // objectstack#35018 — the open set's origin in the builder's words (the Studio title note).
-  'engine.studio.access.origin.app': '随应用提供',
-  'engine.studio.access.bannerTitlePair':
-    '这个权限集属于 {package} 的定制，所以除本应用的对象外也列出 {package} 的对象；保存时只改这部分授权，其他应用给出的授权保持不变。改动在点击页头「保存」后立即生效。',
   'engine.studio.access.bannerTitleReadOnly':
     '这里只列出本应用的对象。这个应用是只读的：可以查看它的权限集，但不能修改。',
   // ADR-0090 D5/D9 — 待确认的受众绑定建议(isDefault 权限集,管理员确认后生效,服务端绝不自动绑定)
@@ -2975,20 +2966,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.access.new': '新建权限集',
   'engine.studio.access.emptyMain': '这个软件包还没有权限集。',
   'engine.studio.access.tab.objects': '对象权限',
-  'engine.studio.access.tab.capabilities': '系统功能',
-  'engine.studio.access.tab.rls': '数据范围规则',
-  'engine.studio.access.tab.tabs': '菜单可见',
-  'engine.studio.access.tab.admin': '委派管理',
-  // zh has one plural form, so each `…One` / `…Other` pair carries the same row.
-  'engine.studio.access.grantedOne': '已授权 {count} 个对象',
-  'engine.studio.access.grantedOther': '已授权 {count} 个对象',
-  'engine.studio.access.overridesOne': '{count} 个字段覆盖',
-  'engine.studio.access.overridesOther': '{count} 个字段覆盖',
-  'engine.studio.access.objectCountOne': '{count} 个对象',
-  'engine.studio.access.objectCountOther': '{count} 个对象',
-  'engine.studio.access.objectCountFiltered': '{count} 个对象中的 {shown} 个',
-  'engine.studio.access.more': '更多操作',
-  'engine.studio.access.colOwd': '谁能看到哪些记录',
   'engine.studio.access.legend.create': '创建',
   'engine.studio.access.legend.read': '读取',
   'engine.studio.access.legend.edit': '编辑',
@@ -3091,9 +3068,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.access.createTakenNoLabel': '此软件包已有标识为「{name}」的权限集。请打开它，或换一个标识。',
   'engine.studio.access.createTakenElsewhere': '此软件包之外已有标识为「{name}」的权限集：{label}。请换一个标识。',
   'engine.studio.access.createDraftTaken': '已有标识为「{name}」的权限集草稿。请换一个标识。',
-  'engine.studio.access.discardConfirm': '放弃「{item}」的待发布草稿吗？已发布的权限集保持不变，只移除未发布的修改。',
-  'engine.studio.access.discardConfirmUnpublished': '放弃「{item}」吗？它从未发布过，放弃草稿会移除这个权限集。',
-  'engine.studio.access.discardFailed': '无法放弃草稿',
   // Studio creates over a taken identifier: the Automations, App and Data creates
   // (objectstack#26917), and the "Open" every create's refusal offers.
   'engine.studio.create.openExisting': '打开「{label}」',
@@ -3503,7 +3477,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.jobPreview.paused': '已暂停',
   'engine.jobPreview.retries': '重试：{count}',
   'engine.jobPreview.retriesBackoff': '重试：{count}（退避 {backoff}）',
-  'engine.jobPreview.timeout': '超时：{duration}',
+  'engine.jobPreview.timeout': '时限：{duration}',
   'engine.jobPreview.concurrency': '并发：{count}',
   'engine.jobPreview.schedule': '调度',
   'engine.jobPreview.every': '间隔',
@@ -3519,9 +3493,9 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.jobPreview.handler': '处理程序',
   'engine.jobPreview.noHandler': '未绑定处理程序 —— 此任务不会执行任何操作。',
   'engine.jobPreview.switchedOff': '此任务已停用，不会按计划运行。',
-  'engine.jobPreview.pull': '拉取数据',
-  'engine.jobPreview.pullMapping': '字段映射',
-  'engine.jobPreview.pullNoMapping': '尚未选择字段映射，没有可拉取的数据。',
+  'engine.jobPreview.pull': '导入',
+  'engine.jobPreview.pullMapping': '导入映射',
+  'engine.jobPreview.pullNoMapping': '尚未选择导入映射，没有可导入的数据。',
   'engine.jobPreview.ownScript': '运行任务自带的脚本。',
   // objectui#10862 (slice 2) — the admin previews and the CEL lint advisories (see the en rows).
   'engine.appPreview.openTitle': '在新标签页中打开此应用',
@@ -5617,7 +5591,13 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.changeFullHint': '每次都会读写全部记录，适合数据不多的表',
   'engine.studio.sync.steady': '一个不会变的数字或日期列',
   'engine.studio.sync.steadyHint': '每条都有、填好后不再修改，例如流水号或创建日期。这一列为空，或日期早于 1900 年的记录不会同步。',
-  'engine.studio.sync.markFullHint': '这张表没有同步能识别的删除标记，所以每次会把整张表读一遍。',
+  'engine.studio.sync.flag': '用哪一列判断有没有删除',
+  'engine.studio.sync.flagHint': '这一列有内容的记录会标记为“已删除”，内容是 0 或“否”的除外。',
+  'engine.studio.sync.flagEmptyHint': '试读的记录里，这一列都是空的。以后只要有内容，记录就会标记为“已删除”，哪怕内容是文字“0”或“否”。',
+  'engine.studio.sync.flagBitHint': '如果这一列在数据库里是 bit 类型，请先换一列，否则同步会把所有记录都标记为“已删除”。',
+  'engine.studio.sync.flagNeededHint': '选好这一列才能创建同步。如果没有哪一列能说明记录已删除，请选择保留对方删掉的记录，或回到第 2 步改为读取全部记录。',
+  'engine.studio.sync.flagNone': '没有这样的列，每次读取全部记录',
+  'engine.studio.sync.markFullHint': '每次读取全部记录，把源系统里已经找不到的标记为“已删除”。如果源系统只是给删掉的记录做个标记、记录还在，请选择做标记的那一列。',
   'engine.studio.sync.storedAs': '保存为 {name}',
   'engine.studio.sync.summary': '{cadence}从“{source}”的 {table} 表复制有修改的记录，存到“{name}”。记录在这里只能看，修改请到源系统。',
   'engine.studio.sync.summaryFull': '{cadence}从“{source}”的 {table} 表复制全部记录，存到“{name}”。记录在这里只能看，修改请到源系统。',
@@ -5693,7 +5673,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.paging.marker_is_link': '对方用网址链接表示下一页，同步还不能跟着链接读取。如果对方也支持页码或跳过多少条，请选那一种再试读。',
   'engine.studio.sync.paging.zero_based': '对方的页码从 0 开始，同步从 1 开始，会漏掉第一页。如果对方支持跳过多少条，请选那一种再试读。',
   'engine.studio.sync.paging.second_page_empty': '对方说还有更多，但第 2 页是空的。请换一种翻页方式或参数名，再重新试读。',
-  'engine.studio.sync.paging.second_page_failed': '第 1 页读到了，但第 2 页没有读到记录{status}。如果返回结果里有说明“还有没有更多”的位置，例如 body.next，请填在下面；如果对方不会有更多记录，请选“不翻页”；否则请换一种翻页方式或参数名。然后重新试读。',
+  'engine.studio.sync.paging.second_page_failed': '第 1 页读到了，但试读中有的请求没有读到记录{status}。如果对方响应慢或正忙，请稍后重新试读。如果返回结果里有说明“还有没有更多”的位置，例如 body.next，请填在下面；否则请换一种翻页方式或参数名。只有这些就是对方的全部记录时，才选“不翻页”。然后重新试读。',
   'engine.studio.sync.outcome.no_records': '对方有回应，但一条记录也没有，所以无法选择字段。等对方有了记录再试读。',
   'engine.studio.sync.outcome.no_list': '返回结果里没有找到成组的记录，请核对读取的地址。',
   'engine.studio.sync.outcome.not_json': '返回结果不是可以读取的格式（JSON），请核对读取的地址。',
@@ -5712,6 +5692,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.whichChanged': '只读有修改的（{field}）',
   'engine.studio.sync.whichAllHint': '能发现对方删掉的记录。记录越多，调用对方的次数越多。',
   'engine.studio.sync.whichChangedHint': '试读的 {n} 条都有这个时间。',
+  'engine.studio.sync.whichChangedFlag': '试读的 {n} 条都有这个时间。对方删掉的记录，要靠某一列的标记才能发现，可在最后一步选择这一列。',
   'engine.studio.sync.whichChangedBlind': '试读的 {n} 条都有这个时间。这种方式发现不了对方删掉的记录。',
   'engine.studio.sync.since': '起始时间的参数名',
   'engine.studio.sync.sinceHint': '对方用哪个参数只给出某个时间之后修改过的记录，请查看对方的接口文档。',

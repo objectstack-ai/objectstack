@@ -5,8 +5,7 @@ import { FILE_REFERENCE_TYPES, isFileIdToken, RAW_FILE_VALUES_CONTEXT_KEY } from
 import type { IStorageService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
-  itemOwnerPackageId,
-  itemTranslateOptions,
+  objectTranslateOptions,
   renderValidationMessage,
   resolveBundleLocale,
   translateObject,
@@ -329,7 +328,7 @@ export type FileReferenceLabelI18nResolver = () => FileReferenceLabelI18n | null
  * (`resolveFieldLabel`): the translation bundle through `translateObject` (the
  * translator `GET /meta/object/:name` serves labels with, over the same
  * options the engine builds: the locale, the declared fallback, the authored
- * language), else the declared label, else the field's name. An empty map
+ * language, the object's packaged base, #45687), else the declared label, else the field's name. An empty map
  * when there is nothing to translate with, and when the service or the
  * translator throws: a misbehaving i18n service must not turn a refusal into
  * a 500.
@@ -351,12 +350,12 @@ function translatedFieldLabels(
       if (data && typeof data === 'object') bundle[code] = data;
     }
     if (Object.keys(bundle).length === 0) return out;
-    const options = itemTranslateOptions(i18n, locale, itemOwnerPackageId(engine.getObject?.(object)));
+    const options = objectTranslateOptions(i18n, locale, engine.registry, object, engine.getObject?.(object));
     const doc: ObjectLike = {
       name: object,
       fields: Object.fromEntries(fields.map((field) => {
         const declared = fieldDefOf(engine, object, field)?.label;
-        return [field, typeof declared === 'string' && declared.trim() ? { label: declared.trim() } : {}];
+        return [field, typeof declared === 'string' && declared.trim() ? { label: declared } : {}];
       })),
     };
     const translated = translateObject(doc, bundle as TranslationBundle, options).fields as
@@ -364,7 +363,7 @@ function translatedFieldLabels(
       | undefined;
     for (const field of fields) {
       const label = translated?.[field]?.label;
-      if (typeof label === 'string' && label.trim().length > 0) out.set(field, label);
+      if (typeof label === 'string' && label.trim().length > 0) out.set(field, label.trim());
     }
   } catch {
     return new Map();
@@ -619,6 +618,8 @@ export interface FileReferenceEngine {
     options?: { object?: string | string[]; packageId?: string; priority?: number },
   ): void;
   getObject(name: string): any | undefined;
+  /** The schema registry, for an object's packaged base ({@link translatedFieldLabels}). Optional: without it the catalog names every field. */
+  readonly registry?: unknown;
   find(object: string, options: Record<string, unknown>): Promise<Array<Record<string, unknown>>>;
   findOne(object: string, options: Record<string, unknown>): Promise<Record<string, unknown> | null>;
   insert(object: string, data: Record<string, unknown>, options?: Record<string, unknown>): Promise<unknown>;

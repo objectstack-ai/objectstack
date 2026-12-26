@@ -647,6 +647,9 @@ export interface ApprovalRequestRow {
    * multiple approvals: `unanimous` (got/need = approvals of total),
    * `quorum` (got/need = approvals of the M threshold), `per_group`
    * (got/need = satisfied groups of total groups, plus per-group detail).
+   * A group's `label` is its name in the reader's locale, present when the
+   * app's translations name it; `group` is the key `pending_approver_groups`
+   * uses.
    * Absent for `first_response`. Display-only — the engine's finalization
    * tally in decideNode stays authoritative.
    */
@@ -654,7 +657,7 @@ export interface ApprovalRequestRow {
     behavior: 'unanimous' | 'quorum' | 'per_group';
     got: number;
     need: number;
-    groups?: Array<{ group: string; got: number; need: number; satisfied: boolean }>;
+    groups?: Array<{ group: string; label?: string; got: number; need: number; satisfied: boolean }>;
   };
 
   /**

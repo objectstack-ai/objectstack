@@ -46,7 +46,7 @@ import { toast } from 'sonner';
 import { createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
-import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged } from '@object-ui/react';
+import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
 import { formatDate, resolveAffordance, type ConfirmationHandler } from '@object-ui/core';
@@ -394,7 +394,9 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     [t],
   );
 
-  const refresh = React.useCallback(async () => {
+  // `quietly` (objectstack#45464): the rows or the state on screen stand until
+  // the answer lands, and a failed read leaves them.
+  const refresh = React.useCallback(async (quietly = false) => {
     // No data source / no record yet: no read is ISSUED, so `status` stays at
     // whatever it was — `loading` on first mount. Deliberately not forced to
     // `loaded` (that would assert an empty record from zero evidence) and not
@@ -408,7 +410,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     const seq = ++refreshSeqRef.current;
     const isCurrent = () => refreshSeqRef.current === seq;
     if (!dataSource || !objectName || !recordId) return;
-    setStatus('loading');
+    if (!quietly) setStatus('loading');
     try {
       // objectstack#28470 — the record page payload carries this read's
       // answer on the record's open (`seedRecordPageReaders`, under the key
@@ -432,7 +434,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       const items: AttachmentRow[] = Array.isArray(res) ? res : res?.data ?? [];
       // objectui#10684 — a superseded answer is dropped on arrival.
       if (!isCurrent()) return;
-      setRows(items);
+      setRows((shown) => (quietly && sameRelatedRows({ rows: shown }, { rows: items }) ? shown : items));
       // The read ANSWERED — only now is `rows.length === 0` a fact about the
       // record rather than an absence of information, and only now may the
       // empty state below speak.
@@ -440,7 +442,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     } catch (err) {
       // objectui#10684 — and so is a superseded failure: it describes a read
       // for inputs that no longer apply, so it may not end `loading` either.
-      if (!isCurrent()) return;
+      if (!isCurrent() || quietly) return;
       setRows([]);
       // The read did NOT answer. Which of the three unknown states applies
       // turns on two questions, checked in order — is the object's API
@@ -489,6 +491,20 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   React.useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // objectstack#45464 — the record page asks this after a write nobody can name
+  // (the assistant's). The panel takes its rows from the page's one request, or
+  // sends its own query again. No other part shows them, so it draws them itself
+  // and names no object.
+  useRelatedReader({
+    windows: () => (dataSource && objectName && recordId
+      ? [{ object: 'sys_attachment', field: recordAttachmentsCountField(objectName), top: RECORD_PAGE_ATTACHMENT_ROWS }]
+      : []),
+    readAgain: async () => {
+      if (status !== 'loading') await refresh(true);
+      return [];
+    },
+  });
 
   /**
    * objectstack#39274 — each dropped or picked file gets its own row at the

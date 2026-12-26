@@ -3254,6 +3254,7 @@ const zhHant = {
         outsideMode: '共享檢視在「{{mode}}」中修改。請從應用選單開啟它，再修改此檢視。',
         viewPendingDraft: '這個檢視在應用搭建裡有未釋出的改動。請先在那裡釋出或丟棄，再在這裡修改。',
         viewNotWritable: '這個檢視來自只讀的包，不能在這裡修改。可以把列表另存為你自己的檢視。',
+        viewUnreadable: '讀不到這個檢視的定義，現在不能修改。請重新整理頁面後再試。',
       },
       linkFilterRefused: '此連結的篩選條件未應用：其中包含你在此處無法篩選的欄位，因此列表按檢視本身顯示。',
       personalizedParts: {
@@ -3316,7 +3317,7 @@ const zhHant = {
       deleteDefaultViewConfirm: '確定要刪除檢視 "{{name}}" 嗎？它是這個列表的預設檢視。刪除後，沒有固定其他檢視的人開啟列表時，看到的是 "{{next}}"。此操作無法撤銷。',
       restoreFactory: '恢復',
       restoreFactoryTitle: '恢復出廠版本',
-      restoreFactoryConfirm: '將檢視 "{{name}}" 恢復為其包自帶的版本？此檢視的所有使用者都將重新看到出廠版本，在此處修改的名稱、固定和預設設定將被移除。',
+      restoreFactoryConfirm: '將檢視 "{{name}}" 恢復為其包自帶的版本？此檢視的所有使用者都將重新看到出廠版本，在此處做過的修改（如名稱、列、篩選）都將被移除。',
       restoreFactoryDone: '已恢復 "{{name}}" 的出廠版本',
       bulkDeleteConfirm: '確定要刪除選中的 {{count}} 條記錄嗎？此操作無法撤銷。',
       bulkDeleteConfirm_one: '確定要刪除選中的 {{count}} 條記錄嗎？此操作無法撤銷。',
