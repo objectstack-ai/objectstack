@@ -319,6 +319,14 @@ describe('shiftFilterByCompareTo', () => {
         expect(shift({ d: picked, stage: 'won' })).toEqual({ d: yearBefore, stage: 'won' });
         expect(shift({ d: { $between: ['2026-12-03', '2026-12-20'] } })).toEqual({ d: { $between: ['2025-12-03', '2025-12-20'] } });
         expect(shift({ $and: [{ d: picked }, { stage: 'won' }] })).toEqual({ $and: [{ d: yearBefore }, { stage: 'won' }] });
+        // The rule list a page's tile and chart carry.
+        expect(shift([
+          { field: 'd', operator: 'greater_than_or_equal', value: '2026-12-03' },
+          { field: 'd', operator: 'less_than_or_equal', value: '2026-12-20' },
+        ])).toEqual([
+          { field: 'd', operator: 'greater_than_or_equal', value: '2025-12-03' },
+          { field: 'd', operator: 'less_than_or_equal', value: '2025-12-20' },
+        ]);
         expect(shift([['d', '>=', '2026-12-03'], ['d', '<=', '2026-12-20']])).toEqual([['d', '>=', '2025-12-03'], ['d', '<=', '2025-12-20']]);
         expect(shift({ d: { $gt: '2026-12-02', $lt: '2026-12-21' } })).toEqual({ d: { $gt: '2025-12-02', $lt: '2025-12-21' } });
         expect(shift({ d: '2026-12-03' })).toEqual({ d: '2025-12-03' });
