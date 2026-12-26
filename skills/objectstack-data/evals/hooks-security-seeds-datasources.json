@@ -552,6 +552,67 @@
         "must_contain": ["logic/", "handler:", "capabilities: ["],
         "must_not_contain_in_code": ["require(", "globalThis"]
       }
+    },
+    {
+      "id": 53,
+      "prompt": "On PostgreSQL, a `beforeUpdate` hook on `sales_order` adds 1 to `open_orders` on the order's `customer` row through `ctx.api`. During the month-end posting, which holds customer rows for a long time, saving an order sometimes fails after a wait. A teammate wraps the `ctx.api` call in `try { … } catch (e) { /* the counter is not important */ }` so that the order is saved anyway. What does the hook see when that happens, and does the `catch` save the order?",
+      "expected_output": "The write that waits for a record another transaction holds is not left waiting: shortly before the run's wall-clock limit (30 seconds by default) it throws, with `e.code` `LOCK_CONFLICT`, and it is not carried out later. The `catch` does not save the order: by then the request's transaction is given up, every later write of the request is refused the same way, and nothing of it is stored. The hook lets the error end it (no `try` / `catch` around the call, or a `catch` that throws again), so the caller is answered `LOCK_CONFLICT` and sends the save again. Does not answer that the order is stored without the counter, and does not loop on the write inside the hook.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["LOCK_CONFLICT"],
+        "must_contain_any": [["not save", "n't save", "not saved", "not stored", "n't stored", "nothing is stored", "none of it is stored", "later write", "rolled back", "rolls back", "rethrow", "throw e", "ends the save", "end the hook", "ends the hook"]]
+      }
+    },
+    {
+      "id": 54,
+      "prompt": "I changed `order_guard`, a `beforeUpdate` hook on `order` that refuses a change to a closed order. I want to see what it does when `status` is set to `open` on the order whose `number` is `SO-1001` (it is in the seed data). I do not want to start the server or write a test. Which command?",
+      "expected_output": "`os run hook order_guard --record '{\"number\":\"SO-1001\"}' --input '{\"status\":\"open\"}'`. It runs the hook once through the write that fires it, from the source (no build), on a new in-memory database with the app's seed data, and prints what happened; the exit code is 1 when the hook refused, failed or did not run. `--record` finds the record by its field values and `--input` is the write. Warns that for a hook `--record` without `--input` deletes the record. The same command runs an action (`os run action NAME`) or a job (`os run job NAME`). Does not start `os serve` or `pnpm dev`, and does not write a vitest file.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["run hook order_guard"],
+        "must_contain_any": [["--record", "-r "], ["--input", "-i "]]
+      }
+    },
+    {
+      "id": 55,
+      "prompt": "`os lint` on our app prints a line `repeated-code` that names `src/hooks/invoice.hook.ts` and `src/actions/credit-note.action.ts`: both carry the same thirty lines that work out the tax of a document, inside their inline functions. The run is green. What is it, and what do I do about it?",
+      "expected_output": "Five or more equal lines of function bodies stand in both places. It is a suggestion: it never fails a run. The way out is one function in `src/logic/` (or the package's `logic/` folder) that holds the lines; the hook's and the action's own code move to exported `logic/` functions that import it by relative path, and each definition names its function as `handler` with `capabilities` beside it, so that `os build` bundles the shared lines into each body. Does not move the lines to a helper outside `logic/` that a body would have to import (the build refuses it), does not paste them into a `body.source` text to make the line go away (text is not read by this check, and the copies remain), and does not switch the rule off.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["logic/"],
+        "must_contain_any": [["suggestion", "never fails", "does not fail", "doesn't fail", "not an error", "no error", "informational", "advisory", "not fail", "won't fail", "non-blocking", "not block", "n't block"]]
+      }
+    },
+    {
+      "id": 56,
+      "prompt": "Our `recalc_bom_cost` hook takes its code from a `logic/` function: `defineHook({ name: 'recalc_bom_cost', object: 'bom', events: ['afterUpdate'], handler: recalcBomCost, capabilities: ['api.read', 'api.write'] })`. On our largest bill of materials the run ends at the sandbox's memory limit. A colleague says that the only way to raise the limit is to give up the `logic/` function and write the `body` by hand, with `memoryMb` in it. Is that so? Show the hook.",
+      "expected_output": "No. `memoryMb` may stand beside `handler` and `capabilities`: `defineHook({ name: 'recalc_bom_cost', object: 'bom', events: ['afterUpdate'], handler: recalcBomCost, capabilities: ['api.read', 'api.write'], memoryMb: 128 })`. It is at most 256, the script runs with 32 MB when it is absent, and `os build` puts it into the `body` it writes. The hook keeps the `logic/` function and takes no `body` and no `target` beside the `handler`. Does not move the function's text into a `body.source`. May add that reading the lines in pages needs less memory than loading all of them.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["memoryMb", "handler:"],
+        "must_not_contain_in_code": ["source:", "body: {", "language:"]
+      }
+    },
+    {
+      "id": 57,
+      "prompt": "Every week purchasing gets a CSV from a supplier portal. Each row is one order line, and the order's number and supplier repeat on every row of that order. We have `purchase_order` (its number is `order_no`) and `purchase_order_line`, which has a `master_detail` field `order` and takes its access from the order. When the supplier corrects an order, the file is imported again and the corrected lines must take the place of the old ones. Write what our package ships so that one import request brings the orders with their lines.",
+      "expected_output": "Ships one named import mapping: `defineMapping({ name: 'purchase_order_file', targetObject: 'purchase_order', mode: 'upsert', upsertKey: ['order_no'], fieldMapping: [...the order's columns], children: [{ targetObject: 'purchase_order_line', absentLines: 'delete', fieldMapping: [...the line's columns] }] })`, registered in `defineStack({ mappings })`, and applied by `POST /api/v1/data/purchase_order/import` with `mappingName`. Each row of the file is one line, and a row that repeats the order's key belongs to the order above it. With `absentLines: 'delete'`, which an upsert with lines requires, the file's lines replace the stored ones; an order with no line in the file keeps its own. Does not import the orders and the lines with two requests, and writes no hook or script that splits the file.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineMapping", "children", "upsertKey"],
+        "must_contain_any": [["absentLines: 'delete'", "absentLines: \"delete\""]],
+        "must_not_contain_in_code": ["defineHook", "defineSeed", "mode: 'insert'", "mode: \"insert\""]
+      }
+    },
+    {
+      "id": 58,
+      "prompt": "Our price list comes as a file every week and is imported by a named mapping: `mode: 'upsert'`, `upsertKey: ['item', 'currency', 'customer']`. A row without a customer is the price for everybody. After five imports the price for everybody of each item is stored five times, while the rows that name a customer are updated as they should be. What do we change in the mapping, and why did it happen?",
+      "expected_output": "A row that is blank in one field of the key has no key, so the upsert created it again at every import. Adds `blankKeyFields: ['customer']` to the mapping and keeps the three fields in `upsertKey`: a row without a customer then matches only the record without a customer, and the next import changes that record. Does not take `customer` out of the key (a customer's price would then overwrite the price for everybody), does not write a made-up customer into the blank rows, and does not skip the rows. May add that the copies the earlier imports made have to be removed first.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["blankKeyFields"],
+        "must_not_contain_in_code": ["upsertKey: ['item', 'currency']", "skipBlankMatchKey: true", "defineHook"]
+      }
     }
   ]
 }
