@@ -52,7 +52,6 @@ import {
   readNewSimilarArrival,
   type NewSimilarStrip,
 } from '../permissionNewSimilar.js';
-import { studioAccessSetPath } from './studioAccessAddress.js';
 import { useStudioAccessCopy } from './studioAccessCopy.js';
 import { accessLabelOf } from './studioAccessModel.js';
 import type { StudioAccessItem } from './useStudioAccessSets.js';
@@ -136,7 +135,7 @@ export function useAccessSetMenu({
               setCopying(null);
               const outcome = newSimilarOutcome(copy);
               if ('strip' in outcome) setStrip(outcome.strip);
-              else if (copy.package) navigate(studioAccessSetPath(copy.package, copy.name), { state: outcome.open.state });
+              else navigate(outcome.open.to, { state: outcome.open.state });
             }}
           />
         )}

@@ -753,6 +753,8 @@ const zh = {
     clearCell: '清空',
     pasteNotValue: '复制的内容不能放进这个格子。',
     pasteUnavailable: '浏览器不允许列表读取剪贴板。请选中这个格子，按 Ctrl+V（⌘V）粘贴。',
+    cellHasNoEmpty: '这个格子只有开和关，不能清空。',
+    rangeSelected: '已选中 {{rows}} 行、{{columns}} 列',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: '保存中…',
     cellSaved: '已保存',

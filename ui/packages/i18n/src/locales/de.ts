@@ -740,6 +740,8 @@ const de = {
     clearCell: "Leeren",
     pasteNotValue: "Der kopierte Text passt nicht in diese Zelle.",
     pasteUnavailable: "Der Browser hat das Lesen der Zwischenablage nicht erlaubt. Wählen Sie die Zelle aus und drücken Sie Strg+V (⌘V), um einzufügen.",
+    cellHasNoEmpty: 'Diese Zelle ist entweder an oder aus und kann nicht leer sein.',
+    rangeSelected: '{{rows}} Zeilen und {{columns}} Spalten ausgewählt',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "Wird gespeichert…",
     cellSaved: "Gespeichert",

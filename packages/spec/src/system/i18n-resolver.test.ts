@@ -6995,7 +6995,7 @@ describe('bundle locale keys are the bundle\'s OWN keys — an Object.prototype 
 // #35384 — an approval step's label, `flows.<flow>.approvals.<node_id>.label`
 // ════════════════════════════════════════════════════════════════════════════
 
-import { resolveFlowApprovalStepLabel } from './i18n-resolver';
+import { resolveFlowApprovalGroupLabel, resolveFlowApprovalStepLabel } from './i18n-resolver';
 
 describe('resolveFlowApprovalStepLabel — an approval step label from the `flows` bundle group (#35384)', () => {
   const bundle: FlowTestBundle = {
@@ -7051,6 +7051,33 @@ describe('resolveFlowApprovalStepLabel — an approval step label from the `flow
   it('reads own node ids only, never a prototype member', () => {
     expect(resolveFlowApprovalStepLabel(bundle, 'expense_approval', 'toString', undefined, { locale: 'zh-CN' }))
       .toBeUndefined();
+  });
+});
+
+describe('resolveFlowApprovalGroupLabel — an approver group name from the `flows` bundle group', () => {
+  const bundle: FlowTestBundle = {
+    en: { flows: { expense: { approvals: { signoff: { groups: { finance: 'Finance' } } } } } },
+    'zh-CN': { flows: { expense: { approvals: { signoff: { label: '签批', groups: { finance: '财务' } } } } } },
+  };
+  const read = (group: string, locale: string, literal?: string) =>
+    resolveFlowApprovalGroupLabel(bundle, 'expense', 'signoff', group, literal, { locale });
+
+  it('resolves flows.<flow>.approvals.<node_id>.groups.<group> in the requested locale', () => {
+    expect(read('finance', 'zh-CN')).toBe('财务');
+    expect(read('finance', 'zh')).toBe('财务');
+    expect(read('finance', 'en')).toBe('Finance');
+  });
+
+  it('answers the literal, else nothing, for a group, a step, a flow or a locale the bundle does not name', () => {
+    expect(read('legal', 'zh-CN', 'legal')).toBe('legal');
+    expect(read('finance', 'ja-JP')).toBeUndefined();
+    expect(resolveFlowApprovalGroupLabel(bundle, 'expense', 'other', 'finance', undefined, { locale: 'zh-CN' })).toBeUndefined();
+    expect(resolveFlowApprovalGroupLabel(bundle, 'other', 'signoff', 'finance', undefined, { locale: 'zh-CN' })).toBeUndefined();
+    expect(resolveFlowApprovalGroupLabel(undefined, 'expense', 'signoff', 'finance', 'finance')).toBe('finance');
+  });
+
+  it('reads own groups only, never a prototype member', () => {
+    expect(read('toString', 'zh-CN')).toBeUndefined();
   });
 });
 

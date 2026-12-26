@@ -778,6 +778,8 @@ const ar = {
     clearCell: "مسح",
     pasteNotValue: "لا يمكن وضع النص المنسوخ في هذه الخلية.",
     pasteUnavailable: "لم يسمح المتصفح بقراءة الحافظة. حدّد الخلية واضغط Ctrl+V (⌘V) للصق.",
+    cellHasNoEmpty: 'هذه الخلية إما مفعّلة أو معطّلة، لذلك لا يمكن تركها فارغة.',
+    rangeSelected: 'تم تحديد {{rows}} صفوف و{{columns}} أعمدة',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "جارٍ الحفظ…",
     cellSaved: "تم الحفظ",

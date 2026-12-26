@@ -248,10 +248,12 @@ package on every item it serves and the metadata door **gates on it**, so
 editing a permission set flows through exactly one of two doors, each writing
 only what it owns:
 
-- **Package door** (studio `/studio/:packageId/metadata/permission/:name`) — a
-  package's own set is **metadata**, so **Save** writes a **draft** stamped with
-  the `packageId` (`saveMetaItem` `mode:'draft'`) and publishes it in the same
-  stroke, exactly like an object or a flow. On publish, the security
+- **Package door** (Studio's **Access** pages,
+  `/studio/:packageId/access-sets?set=:name`; the set's address under **All
+  types** opens the same page) — a package's own set is **metadata**, and
+  **Save as draft** writes a **draft** stamped with the `packageId`
+  (`saveMetaItem` `mode:'draft'`). Nobody's access changes until the package
+  is published. On publish, the security
   catalog serves the published body from the registry, owned by the package;
   no row is written for it. The landed publish fires
   `onMetadataMutation`, which runs the audience-binding suggestion reconcile
@@ -461,8 +463,8 @@ No definition carries the switch, and no row does: the `active` column of the
 retired catalog row objects (`sys_permission_set.active`,
 `sys_position.active`) decides nothing, and neither object is registered any
 more. The on/off switch on a position's or a permission set's
-page in Studio's **All metadata** area writes the ledger row, through the door
-below.
+page in Studio, opened in the environment scope (`?scope=environment`), writes the
+ledger row, through the door below, and takes effect at once.
 
 The ledger row is written through
 `POST /api/v1/security/_activation/:type/:name`, with `:type` either

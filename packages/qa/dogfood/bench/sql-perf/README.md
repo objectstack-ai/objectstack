@@ -33,6 +33,7 @@ One run at a time in a checkout: every start compiles `./app` into the same `app
 | `--grants-cache-ttl-ms` | unset | R8: boot the measuring server with `OS_AUTHZ_GRANTS_CACHE_TTL_MS=N` (unset = the shipped default, off) |
 | `--sql-log` | off | every statement of one warm request per scenario, the member's included (see below); timings of such a run carry the log's cost |
 | `--unit-rules` | off | run the unit-rule leg (see below) in place of the baseline's scenarios |
+| `--unit-rows` | off | with `--unit-rules`: store one grant row for the unit in place of one for each person (PostgreSQL and MySQL) |
 | `--unit-records` | `1000000` | records of the unit-rule leg; the three members see a thousandth, a hundredth and a tenth of them |
 
 The run writes `results/<dialect>-<scale>.json` (every sample, plus the SQL text
@@ -132,6 +133,21 @@ MySQL a buffer pool that holds the data (4 GB at the default size), or the run
 times the disk. On PostgreSQL the leg runs `VACUUM` and `CHECKPOINT` after each
 load, which needs an admin connection: while the server is still writing the
 loaded pages out, reads that touch many grants take about twice as long.
+
+#### The same grants, one row for the unit (`--unit-rows`)
+
+With `--unit-rules --unit-rows` the leg reads the same records through the row
+ADR-0170 stores: one for each rule and record, which names the unit and its
+width. No pass of the product writes that row yet, so the leg makes it from the
+rows the product stored for the people. A start would replace such rows, so the
+measured server declares no rule, starts on an empty grant table and is given
+the rows once it is up. A read never asks for a grant's rule.
+
+It writes `results/<dialect>-<records>-unitrules-unitrows.json` and `.md`, and on
+MySQL `-plans.txt`: the statements the server sent for the first page and for the
+count, from its general log, each with `EXPLAIN ANALYZE`. That needs an account
+that may set global variables. Compare it with a run without the flag, on the
+same machine.
 
 ### The paged-list total (R12)
 

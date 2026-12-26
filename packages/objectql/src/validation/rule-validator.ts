@@ -4484,13 +4484,13 @@ function resolveOptionLabel(
       fields: {
         [fieldName]: {
           ...(picklist !== undefined ? { picklist } : {}),
-          options: [{ value, ...(declared.length > 0 ? { label: declared } : {}) }],
+          options: [{ value, ...(declared.length > 0 ? { label: option?.label } : {}) }],
         },
       },
     }, ctx);
     const fields = doc.fields as Record<string, { options?: Array<{ label?: unknown }> }> | undefined;
     const translated = fields?.[fieldName]?.options?.[0]?.label;
-    label = typeof translated === 'string' ? translated : undefined;
+    label = typeof translated === 'string' ? translated.trim() : undefined;
   }
   return typeof label === 'string' && label.length > 0 ? label : value;
 }

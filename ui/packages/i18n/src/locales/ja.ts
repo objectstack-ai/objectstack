@@ -740,6 +740,8 @@ const ja = {
     clearCell: "クリア",
     pasteNotValue: "コピーしたテキストはこのセルに入力できません。",
     pasteUnavailable: "ブラウザーがクリップボードの読み取りを許可しませんでした。セルを選択して Ctrl+V（⌘V）で貼り付けてください。",
+    cellHasNoEmpty: 'このセルはオンかオフのどちらかなので、空にできません。',
+    rangeSelected: '{{rows}} 行 {{columns}} 列を選択しました',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "保存中…",
     cellSaved: "保存しました",

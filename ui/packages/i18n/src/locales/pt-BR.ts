@@ -748,6 +748,8 @@ const pt = {
     clearCell: "Limpar",
     pasteNotValue: "O texto copiado não pode ir nesta célula.",
     pasteUnavailable: "O navegador não permitiu ler a área de transferência. Selecione a célula e pressione Ctrl+V (⌘V) para colar.",
+    cellHasNoEmpty: 'Esta célula só pode estar ativada ou desativada, então não pode ficar vazia.',
+    rangeSelected: '{{rows}} linhas e {{columns}} colunas selecionadas',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "Salvando…",
     cellSaved: "Salvo",

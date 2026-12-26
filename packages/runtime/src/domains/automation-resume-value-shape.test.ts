@@ -143,6 +143,18 @@ describe('#9416 — a type-mismatched value on an accepted key is refused, not d
         expect(r.spies.resume).not.toHaveBeenCalled();
     });
 
+    it.each<[string, unknown, string]>([
+        ...NON_STRINGS.map(([label, value]): [string, unknown, string] => [label, value, 'invalid_type']),
+        ['an empty string', '', 'invalid_value'],
+    ])('`screenNodeId` must be the id of a screen — refuses %s, never reads it as none named', async (_label, value, code) => {
+        const r = await refusalFor({ inputs: { note: 'x' }, screenNodeId: value });
+        expect(r.status).toBe(VALIDATION_FAILED_STATUS);
+        expect(r.details?.fields).toMatchObject([{ field: 'screenNodeId', code }]);
+        expect(r.message).toMatch(/`screenNodeId`/);
+        expect(r.message).toMatch(/expected the id of the screen this answers/);
+        expect(r.spies.resume).not.toHaveBeenCalled();
+    });
+
     it('names EVERY mis-shaped key, not just the first', async () => {
         const r = await refusalFor({ inputs: 'a string', output: 42, branchLabel: 7 });
         expect(r.details?.fields).toMatchObject([
@@ -246,6 +258,16 @@ describe('#9416 — a body that is not a JSON object is refused', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('#9416 — every currently-valid submission still succeeds, unchanged', () => {
+    it('forwards `screenNodeId`, the screen the answer is for, and adds none of its own', async () => {
+        const named = await acceptedFor({ inputs: { new_assignee: 'ada' }, screenNodeId: 'reassign' });
+        expect(named.status).toBe(200);
+        expect(named.spies.resume).toHaveBeenCalledWith('run_1', {
+            variables: { new_assignee: 'ada' }, screenNodeId: 'reassign', ...RECORD_CHECK,
+        });
+        const unnamed = await acceptedFor({ inputs: { new_assignee: 'ada' } });
+        expect((unnamed.spies.resume.mock.calls[0] as unknown[])[1]).not.toHaveProperty('screenNodeId');
+    });
+
     it('forwards all four accepted keys exactly as before', async () => {
         const { status, spies } = await acceptedFor({
             inputs: { new_assignee: 'ada' },

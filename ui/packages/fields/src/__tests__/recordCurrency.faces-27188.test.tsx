@@ -203,6 +203,16 @@ describe('home field faces (ADR-0144 D5)', () => {
     expect(face(<CurrencyCellRenderer value={500} field={HOME} dependentValues={SAME} />).hint).toBe('In the home currency (rate 1)');
   });
 
+  it('a rate taken over from another record (`rateFrom`) names no date; CONTROL: the lookup blank, the date', () => {
+    const { amount } = FIELDS;
+    const fields = { ...FIELDS, reverses: { type: 'lookup' }, amount: { ...amount, currencyConfig: { ...amount.currencyConfig, homeAmount: { ...amount.currencyConfig.homeAmount, rateFrom: 'reverses.amount' } } } };
+    const home = withHomeAmountSource({ name: 'amount_home', ...FIELDS.amount_home }, fields, 'amount_home') as any;
+    expect(homeAmountSourceOf(fields, 'amount_home')?.rateFromField).toBe('reverses');
+    const hint = (reverses: unknown) => face(<CurrencyCellRenderer value={71994.24} field={home} dependentValues={{ ...FOREIGN, reverses }} />).hint;
+    expect([hint('inv_1'), hint({ id: 'inv_1' })]).toEqual(['', '']);
+    expect(hint(null)).toBe('Converted at 0.1389 on Nov 1, 2026');
+  });
+
   it('no stored rate (a blank amount): no hint', () => {
     expect(face(<CurrencyCellRenderer value={0} field={HOME} dependentValues={{ ...FOREIGN, amount_rate: null }} />).hint).toBe('');
   });

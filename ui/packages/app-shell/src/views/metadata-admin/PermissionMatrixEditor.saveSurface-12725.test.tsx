@@ -1,21 +1,20 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectui#12725 (the remainder, item 1) — the permission matrix names its
- * authoring surface only under the Studio host.
+ * objectui#12725 (the remainder, item 1) — a permission set's save names its
+ * authoring surface only where a person edits in Studio.
  *
- * `PermissionMatrixEditPage` serves two hosts: Studio's permission set page
- * (objectstack#36905; the Access pillar before it) mounts it
- * with `packageId` and `embedded`, and its draft save is a person's edit in
- * Studio, so it sends `?surface=studio` (recorded as `by: 'studio'` in the
- * draft's `draftChanges`, objectstack#24395). metadata-admin mounts it through
+ * Studio's page of a set is the Access group's (objectstack#45242), and its
+ * draft save is a person's edit in Studio, so it sends `?surface=studio`
+ * (recorded as `by: 'studio'` in the draft's `draftChanges`,
+ * objectstack#24395). metadata-admin mounts `PermissionMatrixEditPage` through
  * the resource registry with only `type` and `name`: its save is the
  * environment door's live write and states no surface.
  *
- * Both hosts are the REAL ones (`StudioPermissionSetPage`, `MetadataResourceEditPage`
- * through the built-in registration), and the save goes through a REAL
- * `MetadataClient` whose transport records each `PUT`, so the pins read the
- * query string the server would read.
+ * Both hosts are the REAL ones (`StudioAccessSetsSection`,
+ * `MetadataResourceEditPage` through the built-in registration), and the save
+ * goes through a REAL `MetadataClient` whose transport records each `PUT`, so
+ * the pins read the query string the server would read.
  */
 
 // Warmed at module top so the first load of the console's lazily loaded
@@ -50,6 +49,9 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   }
   return json(404, { error: { code: 'NOT_FOUND', message: 'absent' } });
 }
+
+// The Access page's own package list read; every metadata call goes through `wire`.
+vi.stubGlobal('fetch', vi.fn(async () => json(200, { success: true, data: [] })));
 
 const wire = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
 
@@ -89,8 +91,12 @@ vi.mock('../../components/SuggestedBindingsPanel', () => ({ SuggestedBindingsPan
 
 import '../../services/builtinComponents.js';
 import { MetadataResourceEditPage } from './ResourceEditPage';
-import { StudioPermissionSetPage } from '../studio-design/StudioPermissionSetPage';
-import { StudioSaveHarness, pressStudioSave } from '../studio-design/__tests__/studioSaveHarness';
+import { AccessSetAt } from '../studio-design/__tests__/accessSetsMount';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 window.matchMedia = ((query: string) => ({
   matches: false,
@@ -103,8 +109,8 @@ window.matchMedia = ((query: string) => ({
   dispatchEvent: () => false,
 })) as unknown as typeof window.matchMedia;
 
-/** The shared autosave fires 1.5s after the last edit. */
-const AUTOSAVE = { timeout: 4000 };
+/** The page's first read. */
+const LOADED = { timeout: 4000 };
 
 const readBox = () => screen.getByRole('checkbox', { name: 'a_account Read' });
 
@@ -114,21 +120,14 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('the permission matrix states `surface` only under the Studio host (objectui#12725)', () => {
-  it('Studio’s permission set page: the draft save sends `?surface=studio`, once', async () => {
-    render(
-      <StudioSaveHarness>
-        <MemoryRouter>
-          <StudioPermissionSetPage packageId={PKG} name={SET.name} />
-        </MemoryRouter>
-      </StudioSaveHarness>,
-    );
-    await waitFor(() => expect(readBox()).toBeInTheDocument(), AUTOSAVE);
-
-    fireEvent.click(readBox());
-    // objectstack#36511 — sent by the top bar's Save.
-    await pressStudioSave();
-    await waitFor(() => expect(puts).toHaveLength(1), AUTOSAVE);
+describe('the permission matrix states `surface` only in Studio (objectui#12725)', () => {
+  it('Studio’s Access page: the draft save sends `?surface=studio`, once', async () => {
+    render(<AccessSetAt packageId={PKG} name={SET.name} />);
+    const read = await screen.findByTestId('permission-set-flag-allowRead', undefined, LOADED);
+    await waitFor(() => expect(screen.getByTestId('studio-access-set-body')).toHaveAttribute('aria-busy', 'false'));
+    fireEvent.click(read);
+    fireEvent.click(await screen.findByTestId('studio-access-set-save'));
+    await waitFor(() => expect(puts).toHaveLength(1), LOADED);
     expect(puts[0]!.get('mode')).toBe('draft');
     expect(puts[0]!.get('package')).toBe(PKG);
     expect(puts[0]!.getAll('surface')).toEqual(['studio']);
@@ -140,7 +139,7 @@ describe('the permission matrix states `surface` only under the Studio host (obj
         <MetadataResourceEditPage type="permission" name={SET.name} />
       </MemoryRouter>,
     );
-    await waitFor(() => expect(readBox()).toBeInTheDocument(), AUTOSAVE);
+    await waitFor(() => expect(readBox()).toBeInTheDocument(), LOADED);
 
     fireEvent.click(readBox());
     fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));

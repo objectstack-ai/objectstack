@@ -94,11 +94,11 @@ const LATENCY_MS = 4;
  * process keeps afterwards (the overlay indexes, the caller's grants).
  */
 const MOST_ROUNDS = {
-  'first draft of the kernel': 19,
-  'new draft': 14,
-  'new publish': 18,
-  'edit draft': 14,
-  'edit publish': 19,
+  'first draft of the kernel': 16,
+  'new draft': 11,
+  'new publish': 14,
+  'edit draft': 11,
+  'edit publish': 15,
 } as const;
 
 type Statement = string | { sql: string; args?: unknown[] };

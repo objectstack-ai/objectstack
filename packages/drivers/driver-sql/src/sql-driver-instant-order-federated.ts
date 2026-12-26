@@ -133,9 +133,15 @@ function oracleInstant(zoned: boolean): FederatedInstant {
 /** A knex builder's table, as `getBuilder` addressed it. */
 type AddressedBuilder = Knex.QueryBuilder & { _single?: { table?: unknown; schema?: unknown } };
 
+/** A remote column's type by its catalog name, and its scale: the digits of a second, or of a decimal, after the point. */
+export interface FederatedColumnType {
+  readonly name: string;
+  readonly digits: number;
+}
+
 /** What one catalog read of a remote table says: every column's type, and those finer than the presented millisecond. */
 interface TableReading {
-  readonly types: ReadonlyMap<string, string>;
+  readonly types: ReadonlyMap<string, FederatedColumnType>;
   readonly instants: ReadonlyMap<string, FederatedInstant>;
 }
 
@@ -169,7 +175,7 @@ export async function federatedColumnTypes(
   table: Knex.QueryBuilder,
   dialect: FederatedInstantDialect,
   options: DriverOptions | undefined,
-): Promise<ReadonlyMap<string, string>> {
+): Promise<ReadonlyMap<string, FederatedColumnType>> {
   return (await tableReading(table, dialect, options))?.types ?? new Map();
 }
 
@@ -190,10 +196,10 @@ async function tableReading(
     if (options?.transaction) columns.transacting(options.transaction as Knex.Transaction);
     const rows = (await columns) as unknown as RemoteColumn[];
     if (!Array.isArray(rows) || rows.length === 0) return undefined;
-    const types = new Map<string, string>();
+    const types = new Map<string, FederatedColumnType>();
     const instants = new Map<string, FederatedInstant>();
     for (const row of rows) {
-      types.set(row.column_name, row.type_name);
+      types.set(row.column_name, { name: row.type_name, digits: Number(row.digits) });
       const instant = dialect === 'mssql' ? mssqlColumnInstant(row) : oracleColumnInstant(row);
       if (instant !== undefined) instants.set(row.column_name, instant);
     }

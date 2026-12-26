@@ -57,6 +57,7 @@ import { GridUnitCell, unitCodeFieldOf } from './GridUnitCell.js';
 import { gridNumberStored, gridNumberText, gridNumberTyped, withoutResidue } from './gridNumber.js';
 import { GridObjectValue, objectPaperText, objectTypeOf } from './GridObjectValue.js';
 import { PAPER_FRAME_ATTRIBUTE, paperSheet, staysWhole } from './gridPaper.js';
+import { usePaperFace } from './paperFace.js';
 import { LineKeys, lineIdOf } from './lineKeys.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { useAdornmentInset } from '../adornmentInset.js';
@@ -701,6 +702,8 @@ export type GridFieldWidgetProps = FieldWidgetComponentProps<Row[]> & {
  * screen reader hears "Help" and then the help on reaching the button, while
  * the column stays named by its label. The text is the host's, already in the
  * reader's language. Its own provider, so the grid draws it under any host.
+ * Paper has nothing to reach it with, so there it is not drawn and takes no
+ * width from the heading (objectstack#45786).
  */
 function ColumnHeaderHelp({ help }: { help: string | undefined }) {
   const { t } = useFieldTranslation();
@@ -715,7 +718,7 @@ function ColumnHeaderHelp({ help }: { help: string | undefined }) {
               type="button"
               aria-label={t('fields.grid.columnHelp', { defaultValue: 'Help' })}
               aria-describedby={descriptionId}
-              className="ms-1 inline-flex h-4 w-4 items-center justify-center rounded-sm align-middle text-muted-foreground/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              className="ms-1 inline-flex print:hidden h-4 w-4 items-center justify-center rounded-sm align-middle text-muted-foreground/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               data-testid="line-items-column-help"
             >
               <Info className="h-3.5 w-3.5" aria-hidden="true" />
@@ -930,6 +933,7 @@ function GridFieldBody({
   const cellSource = lineReferenceSource(React.useContext(SchemaRendererContext)?.dataSource);
   const cellIdBase = React.useId();
   const onPaper = usePrintPage() !== null;
+  const { ref: paperFrame, face: paperFace } = usePaperFace(onPaper && !!readonly);
   // The tenant default currency (ADR-0053) — the resolver's last step, and in
   // practice the currency of every `currency` column (objectui#10355, see
   // `columnCurrency`). It decides the stored width of a computed currency
@@ -1490,16 +1494,16 @@ function GridFieldBody({
           whole: staysWhole(c) || objectTypeOf(c, null, columnFields) === 'location',
           heading: c.label || c.name,
           cells: [
-            ...rows.map((row) => {
+            ...rows.map((row, r) => {
               const objectType = objectTypeOf(c, row[c.name], columnFields);
               if (objectType && !isEmptyCell(row[c.name])) return objectPaperText(objectType, row[c.name], displayLocale);
               return c.type === 'lookup' || c.type === 'user' || unitCodeFieldOf(c)
-                ? isEmptyCell(row[c.name]) ? '' : null
+                ? isEmptyCell(row[c.name]) ? '' : paperFace?.texts[r]?.[i] || null
                 : cellText(c, row[c.name]);
             }),
             ...(showTotal && i === totalColIndex ? [totalText] : []),
           ],
-        })))
+        })), paperFace?.sizes)
       : null;
     return (
       <div
@@ -1511,7 +1515,7 @@ function GridFieldBody({
         className={cn('space-y-2', className)}
       >
         {columnChooser && <div className="flex justify-end">{columnChooser}</div>}
-        <div className="border border-border rounded-lg overflow-x-auto" data-testid="line-items-readonly" {...(paper ? { [PAPER_FRAME_ATTRIBUTE]: cellIdBase } : undefined)}>
+        <div className="border border-border rounded-lg overflow-x-auto" data-testid="line-items-readonly" ref={paperFrame} {...(paper ? { [PAPER_FRAME_ATTRIBUTE]: cellIdBase } : undefined)}>
         {paper && <style>{paper}</style>}
         <table className="w-full text-sm">
           <thead className="bg-muted border-b border-border">

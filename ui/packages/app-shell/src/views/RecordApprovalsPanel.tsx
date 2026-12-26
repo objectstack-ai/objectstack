@@ -173,6 +173,7 @@ export function approverChips(
 ): ApproverChip[] {
   const copy = opts?.copy ?? DEFAULT_APPROVER_COPY;
   const directory = opts?.directory ?? {};
+  const groupNames = new Map((r.decision_progress?.groups ?? []).map((g) => [g.group, g.label || g.group]));
   const order: string[] = [];
   const byKey = new Map<string, ApproverChip>();
   for (const a of r.pending_approvers || []) {
@@ -183,7 +184,7 @@ export function approverChips(
     });
     const label = shown.label;
     const gs = r.pending_approver_groups?.[a];
-    const group = gs && gs.length ? gs.join(' / ') : undefined;
+    const group = gs && gs.length ? gs.map((g) => groupNames.get(g) ?? g).join(' / ') : undefined;
     const origin = approverOriginText(r.pending_approver_origins?.[a], {
       directory, copy, servedLabels: r.pending_approver_origin_labels,
     }) || undefined;
