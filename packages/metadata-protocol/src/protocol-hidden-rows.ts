@@ -206,7 +206,11 @@ export async function withoutHiddenRows<H extends AddressHost>(
     host: H, requestType: string, name: string, member: string | undefined, body?: unknown,
 ): Promise<H> {
     const hidden = await hiddenRowsAt(host, pluralToSingular(requestType), name, member, body);
-    if (hidden === undefined) return host;
+    return hidden === undefined ? host : hiding(host, hidden);
+}
+
+/** `host`, its two reads of the item's stored rows without the rows `hidden` hides. */
+function hiding<H extends AddressHost>(host: H, hidden: HiddenRows): H {
     const readItemActiveRows: AddressHost['readItemActiveRows'] = async (...at) => (await host.readItemActiveRows(...at)).filter((row) => !hidden.hidesRow(row));
     const packagelessAddress: AddressHost['packagelessAddress'] = async (type, itemName, itemMember, state = 'active', activeRows) => {
         if (state === 'active') {
@@ -239,20 +243,22 @@ export async function hidesActionDraft(host: AddressHost, name: string, member: 
  * hides, reads its draft: at the address the draft doors take, as without
  * those rows, never at the enabled holder's address, where a draft of no
  * package or of another one is not the holder's. `packageId` is the package
- * the draft is bound to, `null` where none or several are; `undefined` where
- * nothing is hidden or no draft is at that address.
+ * the draft is bound to, `null` where none or several are, and `hidden` what
+ * is left out; `undefined` where nothing is hidden or no draft is at that
+ * address.
  */
 export async function draftBesideHidden(
     host: AddressHost, requestType: string, name: string, member: string | undefined,
-): Promise<{ packageId: string | null } | undefined> {
+): Promise<{ packageId: string | null; hidden: HiddenRows } | undefined> {
     const type = pluralToSingular(requestType);
-    const counted = await withoutHiddenRows(host, type, name, member);
-    if (counted === host) return undefined;
+    const hidden = await hiddenRowsAt(host, type, name, member);
+    if (hidden === undefined) return undefined;
+    const counted = hiding(host, hidden);
     const drafts = await counted.packagelessAddress(type, name, member, 'draft');
     const { packageId: own, candidates } = await counted.packagelessAddress(type, name, member, 'active');
-    if (own !== null && drafts.candidates.includes(own)) return { packageId: own };
-    if (drafts.unbound) return { packageId: null };
-    return candidates.length !== 1 && drafts.candidates.length > 0 ? { packageId: drafts.packageId } : undefined;
+    if (own !== null && drafts.candidates.includes(own)) return { packageId: own, hidden };
+    if (drafts.unbound) return { packageId: null, hidden };
+    return candidates.length !== 1 && drafts.candidates.length > 0 ? { packageId: drafts.packageId, hidden } : undefined;
 }
 
 /** Whether a disabled package ships `(type, name)` in code, at any bundle member, so it holds the name whatever rows are stored. */

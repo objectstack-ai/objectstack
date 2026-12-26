@@ -53,7 +53,7 @@ import { overlayMemberValue, overlayMemberWhere } from './migrations/overlay-ind
 import { disabledOnlyHolderOf, packagelessRowWithheldHolder } from './protocol-withheld-row-holder.js';
 import { isServedOverrideRowOf } from './served-override.js';
 import { servesEnvironmentRow } from './protocol-environment-row-beside-shippers.js';
-import { draftBesideHidden, hidesActionDraft, isPairOfDisabledPackage, shippedByDisabledPackage } from './protocol-hidden-rows.js';
+import { draftBesideHidden, hidesActionDraft, shippedByDisabledPackage } from './protocol-hidden-rows.js';
 import { disabledRowHolderOf, rowReadBesideDisabled } from './protocol-read-beside-disabled-rows.js';
 import { isNameHolderRow, isNameHolderType, ownItemShippersOf } from './protocol-own-package-item.js';
 import {
@@ -613,10 +613,10 @@ export async function servedAddressJudgment(
                 ?? (drafted !== undefined ? atDraft : { kind: 'served', packageId: registryAddress });
     }
     const judged = await servedRowHolderOf(host, type, name, member, options);
-    // Two enabled packages are refused with or without a draft; a disabled
-    // package's pair is not the second one.
+    // Two enabled packages are refused with or without a draft; a hidden pair
+    // is not the second one.
     return drafted !== undefined && judged?.kind === 'refused' && judged.error.refusal.candidates
-        .filter((candidate) => candidate.kind === 'package' && !isPairOfDisabledPackage(host.engine, candidate.packageId)).length < 2
+        .filter((candidate) => candidate.kind === 'package' && !drafted.hidden.hidesPackage(candidate.packageId)).length < 2
         ? atDraft : judged;
 }
 
