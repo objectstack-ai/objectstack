@@ -432,7 +432,10 @@ so. Both cases read the same. When the server refuses a condition because the
 related object is closed or its package is disabled, the list names the lookup
 whose condition to remove. When it refuses one on a field of the list's own
 object, a formula field in an old address or a stored view, the list names that
-field.
+field, also where a card or a block only shows it. If the list also sorts, groups
+or bounds its records by the field, it says that the query was refused. No
+refusal of a field the object has offers a retry: the same query would be
+refused again.
 
 A password or secret field is offered "Is empty" and "Is not empty" only: the
 server compares its value with nothing. A condition already held with another
