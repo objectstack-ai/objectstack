@@ -71,7 +71,7 @@ import { applyDroppedFieldsHeader, handleRouteError, type RouteErrorOptions } fr
  * (`toRowApiError`, `@objectstack/metadata-protocol`).
  */
 const PACKAGE_SCOPED_CANDIDATES: RouteErrorOptions = { packageScopedCandidates: true };
-import { createRunLength } from './batch-create-runs.js';
+import { createRunLength, rowsTogetherOf } from './batch-create-runs.js';
 import { lockVersionedRows, lockableVersionedRows } from './batch-version-lock.js';
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import {
@@ -564,9 +564,10 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     context,
                 );
                 const stored: StoredSaveRecord[] = [];
-                // Which creates in a row one insert may store (`batch-create-runs.ts`).
+                // Which creates in a row one insert may store (`batch-create-runs.ts`):
+                // asked here, before the save opens its transaction.
                 let rowsTogether = typeof p.createRowsData === 'function' && typeof ql.rowsSavedTogether === 'function'
-                    ? (object: string) => ql.rowsSavedTogether!(object)
+                    ? rowsTogetherOf(ops, (object, beside) => ql.rowsSavedTogether!(object, beside))
                     : undefined;
                 let storedTogether = false;
                 let refusedInside = false;

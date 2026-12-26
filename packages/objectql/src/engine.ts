@@ -4157,7 +4157,7 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /** `IObjectQLEngine.rowsSavedTogether`: the judgement is `insert-rows-together.ts`. */
-  rowsSavedTogether(object: string): readonly string[] | undefined { return SummariesAndExpansionFacet.rowsSavedTogether.call(summariesAndExpansionHost.of(this), object); }
+  rowsSavedTogether(...asked: Parameters<NonNullable<IObjectQLEngine['rowsSavedTogether']>>): readonly string[] | undefined { return SummariesAndExpansionFacet.rowsSavedTogether.call(summariesAndExpansionHost.of(this), ...asked); }
 
   private initializeSummaryFields(object: string, record: any): any {
     // [#29986 codemod] The body moved to `engine-summaries-and-expansion.ts`, its docblock with it (see `SummariesAndExpansionHost`).

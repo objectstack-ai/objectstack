@@ -79,6 +79,29 @@ describe('rowsSavedTogether', () => {
     expect(withHook(engineOf(), { body: body('api.write'), async: true }, 'afterInsert')).toBeUndefined();
   });
 
+  it('a hook of the save whose second run would be seen keeps them one by one', () => {
+    const beside = (hook: Record<string, unknown> | undefined, event = 'beforeInsert', action: 'create' | 'update' = 'create') => {
+      const engine = engineOf();
+      engine.registerHook(event, async () => {}, { object: 'doc', ...(hook ? { meta: { name: 'h', object: 'doc', events: [event], ...hook } } : {}) } as any);
+      return engine.rowsSavedTogether('line', [{ object: 'doc', action }]);
+    };
+    expect(beside({ handler: 'inProcess' })).toBeUndefined();
+    expect(beside({ body: body('log', 'email.send') }, 'afterInsert')).toBeUndefined();
+    expect(beside(undefined)).toBeUndefined();
+    expect(withHook(engineOf(), { body: body('email.send') })).toBeUndefined();
+    // What it did is rolled back, or it runs once: after the commit, or not in this save.
+    expect(beside({ body: body('log', 'api.write', 'crypto.uuid') })).toEqual(['doc']);
+    expect(beside({ body: body('email.send'), async: true }, 'afterInsert')).toEqual(['doc']);
+    expect(beside({ body: body('email.send') }, 'beforeInsert', 'update')).toEqual(['doc']);
+    expect(beside(undefined, 'afterInsert')).toEqual(['doc']);
+  });
+
+  it('inside an open transaction the caller could not take a refused save back', async () => {
+    const engine = engineOf();
+    (engine as any).txStore.run({ transaction: {} }, () => { expect(engine.rowsSavedTogether('line')).toBeUndefined(); });
+    expect(engine.rowsSavedTogether('line')).toEqual(['doc']);
+  });
+
   it('one such hook is enough', () => {
     const engine = engineOf();
     withHook(engine, { body: body('log') });

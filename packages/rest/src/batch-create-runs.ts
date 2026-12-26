@@ -17,6 +17,9 @@ interface BatchCreate {
     data?: Record<string, unknown>;
 }
 
+/** What the engine is told of the other writes of the save. */
+type WriteBeside = { object: string; action: 'create' | 'update' | 'delete' };
+
 /** The fields the rows of one insert must agree on, or `undefined` to store them one by one. */
 type RowsTogether = (object: string) => readonly string[] | undefined;
 
@@ -25,6 +28,16 @@ const refIndexOf = (value: unknown): unknown => (value && typeof value === 'obje
 /** Do two values name the same parent: the same id, or the same earlier operation? */
 function sameParent(a: unknown, b: unknown): boolean {
     return a === b || (refIndexOf(a) !== undefined && refIndexOf(a) === refIndexOf(b));
+}
+
+/** Ask once for each object the batch creates two rows of in a row. */
+export function rowsTogetherOf(ops: readonly BatchCreate[], ask: (object: string, beside: WriteBeside[]) => readonly string[] | undefined): RowsTogether {
+    const beside = [...new Map(ops.map(({ object, action }) => [`${action} ${object}`, { object, action } as WriteBeside])).values()];
+    const answers = new Map<string, readonly string[] | undefined>();
+    ops.forEach((op, i) => {
+        if (op.action === 'create' && ops[i - 1]?.action === 'create' && ops[i - 1]?.object === op.object && !answers.has(op.object)) answers.set(op.object, ask(op.object, beside));
+    });
+    return (object) => answers.get(object);
 }
 
 /**

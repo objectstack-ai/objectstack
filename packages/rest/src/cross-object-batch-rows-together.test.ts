@@ -269,6 +269,31 @@ describe('[#32500] POST /batch: what keeps the lines one by one', () => {
     await sameSave(three, [3], narrowReads({ name: { $ne: 'closed' } }));
   });
 
+  it('and once it has, the next save of the object goes one by one at once', async () => {
+    const r = await rig('together');
+    narrowReads({ total: { $lt: 9 } })(r);
+    expect((await r.batch(three)).inserts).toEqual([3, 1, 1, 1]);
+    expect((await r.batch([header('p'), line('d', 1), line('e', 1)])).inserts).toEqual([1, 1]);
+  });
+
+  it('a save inside a transaction its caller opened: a refusal could not be taken back first', async () => {
+    const kept = async (r: Rig) => {
+      const { status, inserts } = await r.engine.transaction(() => r.batch([header(), line('a', 1), line('b', -1)]));
+      return { status, inserts, orders: await r.engine.count('t_order', {}, SYSTEM) };
+    };
+    expect(await sameEitherWay(kept)).toEqual({ status: 400, inserts: [1, 1], orders: 1 });
+  });
+
+  it('a hook of the header that nothing takes back runs once', async () => {
+    const calls = async (r: Rig) => {
+      let called = 0;
+      appHook(r, 'beforeInsert', () => { called += 1; }, {}, 't_order');
+      const { status, inserts } = await r.batch([header(), line('a', 1), line('b', -1)]);
+      return { status, inserts, called };
+    };
+    expect(await sameEitherWay(calls)).toEqual({ status: 400, inserts: [1, 1], called: 1 });
+  });
+
   it('but not a hook that cannot look, nor the platform\'s hooks on every object', async () => {
     await sameSave(three, [3], (r) => appHook(r, 'beforeInsert', (ctx) => { ctx.input.data.no = 7; }, { body: { language: 'expression', source: '1' } }));
     await sameSave(three, [3], (r) => r.engine.registerHook('beforeInsert', () => {}));

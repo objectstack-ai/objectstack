@@ -34,12 +34,16 @@
  * One thing shows only while the rows are stored: a permission or a sharing
  * rule on the parent that names the roll-up, so that a line which moves the
  * total decides whether the next one may be saved. The roll-up batch the save
- * runs in watches for such a read (`SummaryBatchScope.storingTogether`) and
- * refuses the insert with {@link RowsToldApartError}.
+ * runs in watches for such a read (`SummaryBatchScope.storingTogether`),
+ * refuses the insert with {@link RowsToldApartError}, and the object's rows go
+ * one by one from then on.
  *
  * What a yes does not cover is the refusal of a save: one row of many can be
  * refused for a reason that names no row. The door that asked runs a refused
- * save again one by one, and answers what that says.
+ * save again one by one, and answers what that says. So the hooks of all the
+ * save writes run a second time, with their first effects rolled back; one
+ * that reaches what no rollback takes back keeps the rows one by one
+ * ({@link WriteBeside}).
  */
 
 import type { Hook } from '@objectstack/spec/data';
@@ -53,6 +57,39 @@ export class RowsToldApartError extends Error {
     super(`The rows of '${object}' cannot be stored with one insert: a rule that reads their parent's total decides after each one. Store them one by one.`);
     this.name = 'RowsToldApartError';
   }
+}
+
+/** A write of the same save, beside the rows asked about. */
+export interface WriteBeside {
+  object: string;
+  action: 'create' | 'update' | 'delete';
+}
+
+const VERB = { create: 'Insert', update: 'Update', delete: 'Delete' } as const;
+
+/** What a sandboxed body can do that a rollback takes back, or that nobody sees. */
+const TAKEN_BACK = /^(api\..+|crypto\..+|log)$/;
+
+/**
+ * Could running this hook a second time be seen from outside the save? An
+ * app's in-process handler, and a body that sends mail or appends to a
+ * timeline. An `async` one runs once the save has committed, so once. In code,
+ * a hook before the write registered for the object by name (a flow that runs
+ * before the save), unless it said that it changes nothing (`accessReads`).
+ */
+function repeatIsSeen(entry: HookEntry, event: string, object: string): boolean {
+  if (!hookMatchesObject(entry, object)) return false;
+  if (!entry.meta) return event.startsWith('before') && !entry.accessReads && hookNamesObject(entry, object);
+  const { async, body } = entry.meta as Partial<Hook>;
+  if (async === true && event.startsWith('after')) return false;
+  if (!body || typeof body !== 'object') return true;
+  return body.language !== 'expression' && (!Array.isArray(body.capabilities) || body.capabilities.some((capability) => !TAKEN_BACK.test(capability)));
+}
+
+/** Would a second run of `writes` be seen? */
+function aRepeatIsSeen(writes: readonly WriteBeside[], reads: RowsTogetherReads): boolean {
+  return writes.some(({ object, action }) => reads.hasOwnMiddleware(object)
+    || ['before', 'after'].some((phase) => reads.hooksOn(phase + VERB[action]).some((entry) => repeatIsSeen(entry, phase + VERB[action], object))));
 }
 
 /** What {@link rowsSavedTogether} reads of the engine. */
@@ -88,8 +125,9 @@ function aHookCouldTell(object: string, hooksOn: RowsTogetherReads['hooksOn']): 
  * the rows of one parent meets that parent's rows alone. `undefined`: store
  * them one by one.
  */
-export function rowsSavedTogether(object: string, reads: RowsTogetherReads): readonly string[] | undefined {
+export function rowsSavedTogether(object: string, beside: readonly WriteBeside[], reads: RowsTogetherReads): readonly string[] | undefined {
   const fields = reads.fieldsOf(object);
+  if (aRepeatIsSeen([{ object, action: 'create' }, ...beside], reads)) return undefined;
   if (!fields || reads.hasOwnMiddleware(object) || aHookCouldTell(object, reads.hooksOn) || computesFromOwnRollUp(object, reads)) return undefined;
   const read = reads.readByRules();
   for (const [holder, names] of pendingRollUps([object], reads)) {

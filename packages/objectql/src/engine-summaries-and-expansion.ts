@@ -49,7 +49,7 @@ import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary
 import { conversionsPassed, convertedFields, type ConvertingAmount } from './summary-computed-values.js';
 import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
-import { rowsSavedTogether, RowsToldApartError } from './insert-rows-together.js';
+import { rowsSavedTogether, RowsToldApartError, type WriteBeside } from './insert-rows-together.js';
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, hookMatchesObject, hookNamesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
@@ -413,6 +413,9 @@ function rollUpReadsOf(host: Pick<SummariesAndExpansionHost, '_registry' | 'faca
   };
 }
 
+/** [#32500] The objects whose rows a read has told apart, by the roll-up index it happened under: forgotten when the metadata changes. */
+const toldApart = new WeakMap<object, Set<string>>();
+
 /** [#32500] Refuse the insert that stores rows together when `op`, work it causes, could tell ({@link SummaryBatchScope.storingTogether}). Only a read the total decides: the platform's permission gate reads the whole parent for each row, and judges by filters; what an app's hook may look at is judged before (`insert-rows-together.ts`). */
 async function refuseToldApart(host: Parameters<typeof rollUpReadsOf>[0], scope: SummaryBatchScope, op: Pick<OperationContext, 'object' | 'operation' | 'ast'>): Promise<void> {
   const { together } = scope;
@@ -729,11 +732,15 @@ export class SummariesAndExpansionFacet {
   }
 
   /** The body of `ObjectQL#rowsSavedTogether`: `insert-rows-together.ts`, over this engine's hooks, objects and roll-ups. */
-  static rowsSavedTogether(this: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'summaryIndex'>, object: string): readonly string[] | undefined {
-    // An unknown object is refused by its write, not here.
-    if (!this._registry.getObject(object)) return undefined;
+  static rowsSavedTogether(this: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'summaryIndex' | 'txStore'>, name: string, beside: readonly WriteBeside[] = []): readonly string[] | undefined {
+    // An unknown object is refused by its write, not here. Inside an open unit
+    // the caller could not take a refused save back before it runs again.
+    if (this.txStore.getStore() || !this._registry.getObject(name)) return undefined;
+    const object = this.facade['resolveObjectName'](name);
+    this.getSummaryDescriptors(object); // builds the index `toldApart` is kept by
+    if (this.summaryIndex && toldApart.get(this.summaryIndex)?.has(object)) return undefined;
     const { hooks } = hooksAndFunctionsHost.of(this.facade);
-    return rowsSavedTogether(this.facade['resolveObjectName'](object), {
+    return rowsSavedTogether(object, beside.map((write) => ({ ...write, object: this.facade['resolveObjectName'](write.object) })), {
       descriptorsOf: (child) => this.getSummaryDescriptors(child),
       fieldsOf: (name) => this._registry.getObject(name)?.fields as never,
       hooksOn: (event) => hooks.get(event) ?? [],
@@ -1131,7 +1138,10 @@ export class SummariesAndExpansionFacet {
           // A hook of the platform may have swallowed the refusal.
           if (together.told) throw new RowsToldApartError(object);
           return stored;
-        } finally { scope.together = undefined; }
+        } finally {
+          scope.together = undefined;
+          if (together.told && this.summaryIndex) toldApart.set(this.summaryIndex, (toldApart.get(this.summaryIndex) ?? new Set()).add(object));
+        }
       },
       settle: () => settleEarly(this, scope, () => scope.readsCurrent),
       beforeRawCommand: async () => {
