@@ -63,6 +63,24 @@
  * holder ({@link wholeNameRefusal}); the activation door answers it `409` at
  * the bare address and at each holder's own.
  *
+ * ## A package's own item the boot registered before its package (#45059)
+ *
+ * A package may save its own webhook under a name another package, or a
+ * stack, ships (#44079): the save registers it in its own package's slot,
+ * and the registry then holds both. The boot's hydration of the stored row
+ * runs before a package created on the running server is registered, judges
+ * the row against a writer it cannot see, and leaves it out of that slot;
+ * nothing judges it again. So, when the host hands the reader its `protocol`
+ * service, {@link DeclaredWebhookSource.list} first reads the protocol's
+ * EXECUTION list of `webhook` (`getMetaItemsForExecution`, the view the
+ * automation plugin reads flows and connectors from at `kernel:ready` and
+ * after), which asks the package's own-item verdict again over what the
+ * server holds now. A package's item that list serves and the registry holds
+ * in no slot of that package counts as that package's slot: its holder, its
+ * declaration and its switch, as it does while the save is live. Never in
+ * place of an item the registry holds, and never for a disabled package. A
+ * read that fails keeps the items the last read found.
+ *
  * ## The switch: regime C (ADR-0131 D6)
  *
  * A declared webhook is read-only. It is switched on or off for the deployment
@@ -280,7 +298,10 @@ export class DeclaredWebhookAmbiguousError extends Error {
  *    no holder's while two packages declare the name (ADR-0150 D4), whichever
  *    of them is enabled.
  */
-function packageScopedRegistryOf(engine: unknown): { served: PackageScopedRegistry; every: PackageScopedRegistry } | undefined {
+function packageScopedRegistryOf(
+    engine: unknown,
+    servedOwn: ServedOwnItems = new Map(),
+): { served: PackageScopedRegistry; every: PackageScopedRegistry } | undefined {
     let reg: unknown;
     try {
         reg = (engine as { _registry?: unknown } | undefined)?._registry;
@@ -296,12 +317,22 @@ function packageScopedRegistryOf(engine: unknown): { served: PackageScopedRegist
     const raw = reg as PackageScopedRegistry;
     // [#32183] The registry's own holder read answers the SERVED holders, a
     // disabled package left out; the durable reading asks it for every holder.
+    // [#45059] …and a package's own item the protocol serves and the registry
+    // holds in no slot of that package (module doc): that package's slot.
+    const ownServed = (type: string, name: string, packageId: string): unknown =>
+        type === 'webhook' && raw.getPackage(packageId) !== undefined ? servedOwn.get(name)?.get(packageId) : undefined;
     const every: PackageScopedRegistry = {
         getPackage: (id) => raw.getPackage(id),
         getAllPackages: () => raw.getAllPackages(),
-        packageScopedHoldersOf: (type, name, callerPackageId, options) =>
-            raw.packageScopedHoldersOf(type, name, callerPackageId, { ...options, includeDisabledPackages: true }),
-        getPackageScopedItem: (type, name, packageId, member) => raw.getPackageScopedItem(type, name, packageId, member),
+        packageScopedHoldersOf: (type, name, callerPackageId, options) => {
+            const held = raw.packageScopedHoldersOf(type, name, callerPackageId, { ...options, includeDisabledPackages: true });
+            const more = [...(servedOwn.get(name)?.keys() ?? [])]
+                .filter((packageId) => !held.includes(packageId) && ownServed(type, name, packageId) !== undefined
+                    && raw.getPackageScopedItem(type, name, packageId) === undefined);
+            return more.length === 0 ? held : [...held, ...more];
+        },
+        getPackageScopedItem: (type, name, packageId, member) =>
+            raw.getPackageScopedItem(type, name, packageId, member) ?? (member === undefined ? ownServed(type, name, packageId) : undefined),
         getEnvironmentScopedItem: (type, name, member) => raw.getEnvironmentScopedItem(type, name, member),
     };
     const isDisabled = typeof r.isPackageDisabled === 'function'
@@ -330,6 +361,32 @@ function everyHolderOf(every: PackageScopedRegistry, name: string): Array<string
 function namespaceOf(registry: PackageScopedRegistry | undefined, packageId: string): string | undefined {
     const namespace = (registry?.getPackage(packageId) as { manifest?: { namespace?: unknown } } | undefined)?.manifest?.namespace;
     return typeof namespace === 'string' && namespace !== '' ? namespace : undefined;
+}
+
+/** [#45059] Per name, per package, the item the protocol's execution list serves as that package's (module doc). */
+type ServedOwnItems = ReadonlyMap<string, ReadonlyMap<string, unknown>>;
+
+/**
+ * [#45059] The package items of the protocol's execution list of `webhook`
+ * (module doc), by name and package, or `undefined` when the host handed no
+ * protocol that reads it or the read failed.
+ */
+async function readServedOwnItems(protocol: unknown): Promise<ServedOwnItems | undefined> {
+    const read = (protocol as { getMetaItemsForExecution?: (request: { type: string }) => unknown } | undefined)?.getMetaItemsForExecution;
+    if (typeof read !== 'function') return undefined;
+    const answer = await read.call(protocol, { type: 'webhook' });
+    const items = Array.isArray(answer) ? answer : (answer as { items?: unknown } | undefined)?.items;
+    if (!Array.isArray(items)) return undefined;
+    const out = new Map<string, Map<string, unknown>>();
+    for (const item of items) {
+        const name = (item as { name?: unknown } | null)?.name;
+        const packageId = listedHolderOf(item);
+        if (typeof name !== 'string' || name === '' || packageId === null) continue;
+        const byPackage = out.get(name) ?? new Map<string, unknown>();
+        if (!byPackage.has(packageId)) byPackage.set(packageId, item);
+        out.set(name, byPackage);
+    }
+    return out;
 }
 
 /** One `(package, name)` slot of a declared name: its raw item and its holder (`null`: the environment). */
@@ -419,6 +476,8 @@ function slotsOf(
         if (holders.length > 0) return { slots: [], holders };
         // Not the registry's (the metadata service's items): slotted as listed.
     }
+    // [#45059] A name read only for a served own item the registry does not admit: nothing declares it.
+    if (listed.length === 0) return { slots: [], holders: [] };
     const byHolder = new Map<string | null, unknown[]>();
     for (const item of listed) {
         const holder = listedHolderOf(item);
@@ -554,14 +613,26 @@ export class DeclaredWebhookSource implements DeclaredWebhookReader {
     private bare = new Map<string, string | null>();
     /** Per name, every holder the last read found, a disabled package's included (`null`: the environment). */
     private holders = new Map<string, Array<string | null>>();
+    /** [#45059] The package items the protocol's execution list last served (module doc). */
+    private servedOwn: ServedOwnItems = new Map();
+    /** [#45059] Whether a failed execution-list read was said — once per process. */
+    private servedOwnFailureReported = false;
 
+    /**
+     * @param protocol - [#45059] The kernel `protocol` service, when the host
+     *   has one: its execution list of `webhook` gives back a package's own
+     *   item the boot left out of that package's slot (module doc). Absent,
+     *   the registry alone answers.
+     */
     constructor(
         private readonly engine: unknown,
         private readonly metadataService: unknown,
         private readonly logger?: Logger,
+        private readonly protocol?: unknown,
     ) {}
 
     async list(): Promise<DeclaredWebhook[]> {
+        await this.refreshServedOwn();
         const parsed = this.parseDeclared();
         if (parsed.length === 0) return [];
         const ledger = await readWebhookActivation(this.engine, this.logger);
@@ -593,12 +664,30 @@ export class DeclaredWebhookSource implements DeclaredWebhookReader {
 
     async holdersOf(name: string): Promise<ReadonlyArray<string | null>> {
         if (!name) return [];
-        const registry = packageScopedRegistryOf(this.engine);
+        await this.refreshServedOwn();
+        const registry = packageScopedRegistryOf(this.engine, this.servedOwn);
         const held = registry ? everyHolderOf(registry.every, name) : [];
         if (held.length > 0) return held;
         // Not the registry's (the metadata service's items): the holders as listed.
         this.parseDeclared();
         return [...(this.holders.get(name) ?? [])];
+    }
+
+    /** [#45059] Re-read the protocol's execution list (module doc); a read that fails keeps the last one. */
+    private async refreshServedOwn(): Promise<void> {
+        if (this.protocol === undefined) return;
+        try {
+            const served = await readServedOwnItems(this.protocol);
+            if (served) this.servedOwn = served;
+        } catch (err: any) {
+            if (this.servedOwnFailureReported) return;
+            this.servedOwnFailureReported = true;
+            this.logger?.warn?.(
+                '[webhook] the protocol\'s execution list of webhooks could not be read — a package\'s own webhook ' +
+                    'saved beside another package\'s of its name is dispatched as the registry holds it until a read succeeds',
+                { error: err?.message ?? String(err) },
+            );
+        }
     }
 
     /**
@@ -647,7 +736,9 @@ export class DeclaredWebhookSource implements DeclaredWebhookReader {
             if (typeof name !== 'string' || name === '') nameless.push(raw);
             else listedByName.set(name, [...(listedByName.get(name) ?? []), raw]);
         }
-        const registry = packageScopedRegistryOf(this.engine);
+        const registry = packageScopedRegistryOf(this.engine, this.servedOwn);
+        // [#45059] A name only a served own item holds is read too (module doc).
+        if (registry) for (const name of this.servedOwn.keys()) if (!listedByName.has(name)) listedByName.set(name, []);
         const refusals = new Map<string, PackageScopedRefusal>();
         const bare = new Map<string, string | null>();
         const holdersByName = new Map<string, Array<string | null>>();

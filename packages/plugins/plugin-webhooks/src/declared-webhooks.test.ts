@@ -1110,6 +1110,79 @@ describe('declared webhooks — one declaration per (package, name) slot (ADR-01
             .then(() => undefined, (e: unknown) => (e as Error).message))
             .toContain('switch the declared one off (POST /api/v1/security/_activation/webhook/task_changed with { "enabled": false })');
     });
+
+    // [#45059] A package saves its own webhook under a name another package
+    // ships (#44079): live, the save registers it in its own slot and both are
+    // sent. After a restart the boot's hydration ran before the saving package
+    // was registered and left the row out of its slot, so the registry holds
+    // the shipper's alone. BASE: only the shipper's was sent after the restart.
+    // The protocol's execution list, which judges the row again over what the
+    // server holds now, gives it back.
+    describe('a package\'s own webhook the boot left out of its slot (#45059)', () => {
+        /** A shipping A, and B installed with no slot of the name: the registry as the boot leaves it. */
+        function afterRestart(): SchemaRegistry {
+            const registry = registryShipping([[A, ALPHA]]);
+            registry.installPackage({ id: B, name: B, version: '1.0.0', type: 'app', namespace: 'beta' } as never, 'authored');
+            return registry;
+        }
+        /** The protocol's execution list: what the server serves for each package. */
+        const protocolServing = (...items: any[]) => ({ getMetaItemsForExecution: vi.fn(async ({ type }: { type: string }) => (type === 'webhook' ? items : [])) });
+        const served = () => protocolServing({ ...ALPHA, _packageId: A }, { ...BETA, _packageId: B });
+
+        it('[FROM the shipper\'s alone TO both] after a restart, each package\'s webhook is sent under its own id, as while live', async () => {
+            const engine = engineOver(afterRestart());
+            const declaredWebhooks = new DeclaredWebhookSource(engine, undefined, undefined, served());
+            const realtime = new FakeRealtime();
+            const calls: any[] = [];
+            const enqueuer = new AutoEnqueuer(engine as any, realtime as any, async (input) => { calls.push(input); return 'id'; }, {
+                refreshIntervalMs: 0, declaredWebhooks,
+            });
+            await enqueuer.start();
+            await realtime.publish(taskCreated());
+            await flush();
+            expect(calls.map((c) => [c.refId, c.url, c.signingSecret]).sort()).toEqual([
+                [declaredWebhookRefId('task_changed', A), 'https://hooks.example/alpha', 'alpha-secret'],
+                [declaredWebhookRefId('task_changed', B), 'https://hooks.example/beta', 'beta-secret'],
+            ]);
+            await enqueuer.stop();
+        });
+
+        it('the bare read refuses naming both, each holder is counted, and each slot is switched by its own row, as while live', async () => {
+            const engine = engineOver(afterRestart(), { rows: { [LEDGER]: [slotRow(B, false)] } });
+            const source = new DeclaredWebhookSource(engine, undefined, undefined, served());
+            expect(await switches(source)).toEqual([[A, true], [B, false]]);
+            expect((await source.list()).map((d) => [d.packageId, d.namespace])).toEqual([[A, 'alpha'], [B, 'beta']]);
+            expect(await source.holdersOf('task_changed')).toEqual([A, B]);
+            expect((await source.declaredWebhookAt(B, 'task_changed'))?.webhook.url).toBe('https://hooks.example/beta');
+            const err = await source.declaredWebhookNamed('task_changed').then(() => undefined, (e: unknown) => e);
+            expect(err).toBeInstanceOf(DeclaredWebhookAmbiguousError);
+            expect((err as DeclaredWebhookAmbiguousError).refusal.candidates.map((c: any) => c.packageId)).toEqual([A, B]);
+        });
+
+        it('never in place of the item the registry holds, never for a package the registry does not hold or has disabled', async () => {
+            const stale = { ...ALPHA, url: 'https://hooks.example/stale', _packageId: A };
+            const gone = { ...BETA, name: 'task_changed', url: 'https://hooks.example/gone', _packageId: 'com.acme.gone' };
+            const source = new DeclaredWebhookSource(engineOver(afterRestart()), undefined, undefined, protocolServing(stale, gone));
+            expect((await source.list()).map((d) => [d.packageId, d.webhook.url])).toEqual([[A, 'https://hooks.example/alpha']]);
+
+            const disabled = afterRestart();
+            disabled.disablePackage(B);
+            const off = new DeclaredWebhookSource(engineOver(disabled), undefined, undefined, served());
+            expect((await off.list()).map((d) => d.packageId)).toEqual([A]);
+            expect(await off.holdersOf('task_changed')).toEqual([A, B]);
+        });
+
+        it('a read of the list that fails keeps the last one it read, and is said once', async () => {
+            const warn = vi.fn();
+            const protocol = served();
+            const source = new DeclaredWebhookSource(engineOver(afterRestart()), undefined, loggerWith(warn), protocol);
+            expect((await source.list()).map((d) => d.packageId)).toEqual([A, B]);
+            protocol.getMetaItemsForExecution.mockRejectedValue(new Error('store down'));
+            expect((await source.list()).map((d) => d.packageId)).toEqual([A, B]);
+            expect((await source.list()).map((d) => d.packageId)).toEqual([A, B]);
+            expect(warn.mock.calls.filter(([msg]) => String(msg).includes('execution list'))).toHaveLength(1);
+        });
+    });
 });
 
 // ---------------------------------------------------------------------------
