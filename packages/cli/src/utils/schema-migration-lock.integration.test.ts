@@ -37,9 +37,8 @@
  * Postgres only, and only when `OS_TEST_POSTGRES_URL` is set, in a database
  * named from this file's workspace-relative path (the `os_lv_` derivation every
  * live suite shares). Without the URL the cell is a NAMED skip, and a FAILURE
- * under `OS_EXPECT_LIVE_DIALECT_MATRIX=1`. ⚠️ A named skip is a report, not
- * coverage: no CI leg supplies the URL to this package today. SQLite takes no
- * lock, which the unit file pins.
+ * under `OS_EXPECT_LIVE_DIALECT_MATRIX=1`. CI sets it. SQLite takes no lock,
+ * which the unit file pins.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

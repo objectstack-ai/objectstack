@@ -28,9 +28,8 @@
  *
  * The SQLite cell always runs. The PostgreSQL and MySQL cells run where
  * `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set and are a named skip
- * otherwise; no CI job provisions them for this package today (the live
- * servers are attached to `driver-sql`'s suite, where the value pins live).
- * Each live cell owns one table, dropped before and after.
+ * otherwise; CI sets both. The value pins live in `driver-sql`'s suite. Each
+ * live cell owns one table, dropped before and after.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

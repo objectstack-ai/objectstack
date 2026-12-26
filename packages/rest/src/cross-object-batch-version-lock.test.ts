@@ -20,9 +20,7 @@
  * for the one that is missing; `OS_EXPECT_LIVE_DIALECT_MATRIX=1` turns that
  * into a red.
  *
- * No CI job gives this package a server (as for its other tests with a
- * PostgreSQL cell), so CI skips both cells: run them by hand when the version
- * phase or its locks change. What Test Core does check, the lock request
+ * CI runs both cells on live servers. What needs no server, the lock request
  * itself, is in `cross-object-batch-expected-version.test.ts`.
  */
 

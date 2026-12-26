@@ -16,7 +16,7 @@
  *
  * Every case runs on SQLite. The same cases run on PostgreSQL where
  * `OS_TEST_POSTGRES_URL` is set, in a schema of their own, and are a named skip
- * otherwise. No CI job provisions that variable for this package.
+ * otherwise. CI sets it.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';

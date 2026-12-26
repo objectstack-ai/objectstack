@@ -26,10 +26,7 @@
  *
  * The SQLite cell always runs. The PostgreSQL cell runs where
  * `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise; it creates a
- * database of its own on that server and drops it afterwards. No CI job
- * provisions that variable for this package, so the PostgreSQL cell is
- * red-capable and un-run in CI; the PR that landed this file carries its
- * local PostgreSQL 16 run.
+ * database of its own on that server and drops it afterwards. CI sets it.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

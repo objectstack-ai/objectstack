@@ -37,8 +37,7 @@
  * an edit in place would throw. The last block reads the frozen filter back.
  *
  * The PostgreSQL cell runs where `OS_TEST_POSTGRES_URL` is set and is a named
- * skip otherwise; no CI step provisions that variable for this package. Each
- * live table is dropped after its case.
+ * skip otherwise; CI sets it. Each live table is dropped after its case.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
