@@ -89,6 +89,7 @@ import {
   holdsSuperuserBypass,
   type EffectiveObjectPermissionsSchemaSource,
 } from './effective-object-permissions.js';
+import { derivedScopeMasterOf } from './primary-record-read-parents.js';
 import { compareRecordRules, mergeRecordRuleChanges, recordRuleNoticeParams, type RecordRuleComparison } from './access-impact-record-rules.js';
 
 type Definition = Record<string, unknown>;
@@ -427,7 +428,7 @@ const MODIFY_ALL_IMPLIES: ReadonlySet<string> = new Set([
  * gives, so a cell stated on one side only is no change by itself.
  */
 const givesCell = (entry: AnyRecord, cell: string): boolean =>
-  entry[cell] === true || (modifiesAll(entry) && MODIFY_ALL_IMPLIES.has(cell))
+  entry[cell] === true || (entry.modifyAllRecords === true && MODIFY_ALL_IMPLIES.has(cell))
   || (cell === 'allowDeleteOwn' && entry.allowDelete === true);
 
 /**
@@ -440,9 +441,23 @@ const givesCell = (entry: AnyRecord, cell: string): boolean =>
 const holdsOwnDelete = (folded: Folded, object: string): boolean =>
   folded.ownDeleteStated.has(object) && folded.objects[object]?.allowDeleteOwn === true;
 
-const modifiesAll = (entry: AnyRecord | undefined): boolean => entry?.modifyAllRecords === true;
+/**
+ * The objects whose rows are lines of a record of `object`: its
+ * `controlled_by_parent` details, and theirs. Read from the registry once.
+ */
+function linesReader(source: EffectiveObjectPermissionsSchemaSource): (object: string) => readonly string[] {
+  let masters: Array<[line: string, master: string]> | undefined;
+  return (object) => {
+    masters ??= (source.allSchemas?.() ?? []).map((schema) => [String(schema.name), derivedScopeMasterOf(schema)]);
+    const found = [object];
+    for (const at of found) for (const [line, master] of masters) if (master === at && !found.includes(line)) found.push(line);
+    return found.slice(1);
+  };
+}
 
-function compare(before: Folded, after: Folded, touched: Touched): { lost: AccessImpactDeltaParsed; gained: AccessImpactDeltaParsed } {
+function compare(
+  before: Folded, after: Folded, touched: Touched, linesOf: (object: string) => readonly string[],
+): { lost: AccessImpactDeltaParsed; gained: AccessImpactDeltaParsed } {
   const lost = emptyDelta();
   const gained = emptyDelta();
   const objects = new Set([...Object.keys(before.objects), ...Object.keys(after.objects)]);
@@ -458,12 +473,14 @@ function compare(before: Folded, after: Folded, touched: Touched): { lost: Acces
       if (a[cell] === true && !givesCell(b, cell)) g.push(cell);
     }
     // `givesCell` reads `allowDelete` as this cell too, so it cannot see the key
-    // itself come or go beside it. A person with Modify All on every object
-    // deletes the lines by that, so with them the key changes nothing.
+    // itself come or go beside it. That is a change where the record has lines
+    // the person cannot delete by a grant of their own.
     const holds = holdsOwnDelete(after, object);
-    if (holds !== holdsOwnDelete(before, object) && !modifiesAll((holds ? before : after).objects['*'])) {
+    if (holds !== holdsOwnDelete(before, object)) {
+      const without = (holds ? before : after).objects;
       const side = holds ? g : l;
-      if (!side.includes('allowDeleteOwn')) side.push('allowDeleteOwn');
+      if (!side.includes('allowDeleteOwn')
+        && linesOf(object).some((line) => !givesCell(without[line] ?? without['*'] ?? {}, 'allowDelete'))) side.push('allowDeleteOwn');
     }
     if (l.length) lost.objects.push({ object, cells: l.sort() });
     if (g.length) gained.objects.push({ object, cells: g.sort() });
@@ -579,6 +596,7 @@ const EFFECT_RANK = { private: 0, read: 1, public: 2 } as const;
 interface Shared {
   readonly plan: AccessImpactPlan;
   readonly source: EffectiveObjectPermissionsSchemaSource;
+  readonly linesOf: (object: string) => readonly string[];
   /** position_extension: the sets the position stops distributing, with their bodies as the person holds them. */
   readonly removed: ReadonlySet<string>;
   /** position_extension: the added sets' bodies, switched-off ones left out. */
@@ -701,7 +719,7 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
 
   const before = fold(held, shared.source);
   const folded = fold(after, shared.source);
-  const { lost, gained } = compare(before, folded, shared.touched);
+  const { lost, gained } = compare(before, folded, shared.touched, shared.linesOf);
   // The row-level rules on the objects the person reads before and after: which start, stop or change.
   const reads = (from: Folded) => (object: string) =>
     objectPermissionGrants((from.objects[object] ?? from.objects['*']) as EffectiveObjectPermission | undefined, 'allowRead');
@@ -822,7 +840,7 @@ export async function computeAccessImpact(input: AccessImpactInput): Promise<Acc
   } else {
     change = { kind: 'sharing_model', target: plan.object, ...(plan.package ? { package: plan.package } : {}) };
   }
-  const shared: Shared = { plan, source, removed, added, positionInForce, touched: touchedBy(changedSets), taken, memo: new Map() };
+  const shared: Shared = { plan, source, linesOf: linesReader(source), removed, added, positionInForce, touched: touchedBy(changedSets), taken, memo: new Map() };
 
   // ── the people ──────────────────────────────────────────────────────────
   if (!tenantId) {
