@@ -169,8 +169,8 @@ class ApiRequests {
 class Scripts {
   private readonly started = new Map<Request, number>();
   private readonly lost: string[] = [];
-  /** The page itself was refused a script, so a part of it is missing. */
-  failed = false;
+  /** The paths of the scripts the page asked for and did not get, by the last outcome of each. */
+  private readonly missing = new Set<string>();
 
   constructor(
     private readonly context: BrowserContext,
@@ -190,6 +190,11 @@ class Scripts {
     this.context.off('response', this.onResponse);
   }
 
+  /** A script of the page never arrived, so a part of the page is missing. */
+  get failed(): boolean {
+    return this.missing.size > 0;
+  }
+
   /** Each script that failed or is still without its end; empty when all arrived. */
   report(): string {
     const all = [...this.lost, ...[...this.started.keys()].map((r) => this.line(r, 'not finished'))];
@@ -201,7 +206,10 @@ class Scripts {
     if (!/\.m?js$/.test(new URL(r.url()).pathname)) return;
     if (r.serviceWorker() || r.frame().page() === this.page) this.started.set(r, Date.now());
   };
-  private readonly onFinished = (r: Request) => void this.started.delete(r);
+  private readonly onFinished = (r: Request) => {
+    // Chrome often gives a preload up and asks again, so a later arrival counts.
+    if (this.started.delete(r) && !r.serviceWorker()) this.missing.delete(new URL(r.url()).pathname);
+  };
   private readonly onFailed = (r: Request) => this.lose(r, r.failure()?.errorText ?? 'failed');
   private readonly onResponse = (response: Response) => {
     if (response.status() >= 400) this.lose(response.request(), `HTTP ${response.status()}`);
@@ -211,8 +219,7 @@ class Scripts {
     if (!this.started.has(r)) return;
     this.lost.push(this.line(r, why));
     this.started.delete(r);
-    // A page that gives a request up itself aborts it, which alone breaks nothing.
-    if (!r.serviceWorker() && why !== 'net::ERR_ABORTED') this.failed = true;
+    if (!r.serviceWorker()) this.missing.add(new URL(r.url()).pathname);
   }
 
   private line(r: Request, what: string): string {
