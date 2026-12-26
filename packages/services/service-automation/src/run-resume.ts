@@ -43,7 +43,7 @@ import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecided
 import { refuseNode } from './guard-refusal.js';
 import { boundAsDecisionDelegation, decisionDelegationOf } from './run-decision-delegation.js';
 import { withoutStoredPosts } from './resumed-run-posts.js';
-import { carryResumedChildEnding, decidingSignalOf, journalledRunOf, withChildEndingContext } from './run-parent-delegation.js';
+import { carryResumedChildEnding, childEndingContextOf, decidingSignalOf, journalledRunOf, withChildEndingContext } from './run-parent-delegation.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -80,6 +80,7 @@ import {
     type SuspensionReleaseReason,
 } from './engine.js';
 import { isEngineBuilt, tellsEndOf } from './engine-resume.js';
+import { childRunFailedSignal, childRunFailureOf, takesChildRunFailure, totalsOfFailedRun, wentPastRun, type ChildRunFailure } from './child-run-failure.js';
 import { handedOverBy, keptResultSignal } from './handed-over-result.js';
 import { namedForCaller, refuseOtherScreen } from './resume-named-screen.js';
 import { noted, setAside, withUnusedAnswer } from './unused-answer.js';
@@ -90,7 +91,7 @@ import type { SuspensionModule } from './engine-suspension.js';
 import type { SuspendedRunsModule } from './engine-suspended-runs.js';
 import type { ResumeAdmissionModule } from './engine-resume-admission.js';
 import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
-import type { SubflowBubbleModule } from './engine-subflow-bubble.js';
+import type { FailedRunEnding, SubflowBubbleModule } from './engine-subflow-bubble.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 
@@ -160,6 +161,8 @@ export interface RunResumeHost {
     readonly failSuspendedRun: SubflowBubbleModule['failSuspendedRun'];
     /** The ancestor that waits for the failed run `childRunId`, once it has parked: `SubflowBubbleModule#loadParkedAncestor`. */
     readonly loadParkedAncestor: (parentRunId: string, childRunId: string | undefined) => Promise<SuspendedRun | null>;
+    /** `SubflowBubbleModule#handFailureUp`, under the walk's deadline. */
+    readonly handFailureUp: (parent: SuspendedRun, failure: ChildRunFailure, left: FailedRunEnding | undefined) => Promise<boolean>;
     readonly consumedSuspensions: ConsumedSuspensionModule['consumedSuspensions'];
     readonly releaseSuspension: ExtensionsModule['releaseSuspension'];
     readonly subflowParentStrands: SubflowBubbleModule['subflowParentStrands'];
@@ -1457,9 +1460,9 @@ const settledAsFailed = new WeakSet<AutomationResult>();
  * its own: the run it called failed, or its flow is gone. Never throws: `run`
  * is failed, and its caller is answered why, whatever a write for a run above did.
  */
-async function failRunsAbove(this: Pick<RunResumeHost, 'failAncestors' | 'logger'>, run: SuspendedRun, error: string): Promise<void> {
+async function failRunsAbove(this: Pick<RunResumeHost, 'failAncestors' | 'logger'>, run: SuspendedRun, error: string, ending: FailedRunEnding): Promise<void> {
     try {
-        await this.failAncestors(run.context, error, run.runId);
+        await this.failAncestors(run.context, error, run.runId, ending);
     } catch (err) {
         // #4632 verdict: DURABILITY, `error`: a run above may still read paused.
         this.logger.error(
@@ -1558,13 +1561,15 @@ export function cloneVariablesAtPause(this: Pick<RunResumeHost, 'logger'>, run: 
 
 /** The body of `SubflowBubbleModule#failAncestors`; that method's docblock is its contract. */
 export async function failAncestors(
-    this: Pick<RunResumeHost, 'loadParkedAncestor' | 'claimFailedAncestor' | 'releaseFailedAncestor' | 'keepUndelivered' | 'evictConsumedSuspension' | 'failSuspendedRun' | 'consumedSuspensions'>,
+    this: Pick<RunResumeHost, 'loadParkedAncestor' | 'claimFailedAncestor' | 'releaseFailedAncestor' | 'keepUndelivered' | 'evictConsumedSuspension' | 'failSuspendedRun' | 'handFailureUp' | 'consumedSuspensions'>,
     context: AutomationContext | undefined,
     error: string,
     strandedRunId?: string,
+    ending?: FailedRunEnding,
 ): Promise<void> {
     let parentId = (context as Record<string, unknown> | undefined)?.$parentRunId;
     let below = strandedRunId;
+    let belowContext = context;
     let hops = 0;
     /** The ancestors this walk failed, marked until it is over. */
     const held: string[] = [];
@@ -1585,6 +1590,14 @@ export async function failAncestors(
             // its declared best-effort level — no new `error` seam here).
             const parent = await this.loadParkedAncestor(parentId, below);
             if (!parent) return;
+            if (below !== undefined) {
+                // An earlier failure of the run below was taken here, and that
+                // run was restored and failed again.
+                if (wentPastRun(parent, below, belowContext)) return;
+                const failure = { runId: below, error: held.length === 0 ? error : `subflow descendant failed: ${error}`, ...ending?.refusal };
+                // The totals are the run's directly below: the walk's own ancestors ran nothing.
+                if (await this.handFailureUp(parent, failure, held.length === 0 ? ending : { ...ending, summary: undefined })) return;
+            }
             const claim = await this.claimFailedAncestor(parent);
             if (claim.kind === 'lost') {
                 // A cancel, or another process, ended this ancestor and
@@ -1595,6 +1608,7 @@ export async function failAncestors(
             held.push(parent.runId);
             const failed = below;
             below = parent.runId;
+            belowContext = parent.context;
             parentId = (parent.context as Record<string, unknown> | undefined)?.$parentRunId;
             await this.failSuspendedRun(
                 parent,
@@ -1983,8 +1997,14 @@ export async function resumeInternal(
             const refusal = await this.settleUnresumableSuspension(run, target.cause);
             // Failed for good, and resumed by its own id: no frame above fails
             // the runs that wait for this one.
-            if (!skipBubble && settledAsFailed.has(refusal)) await failRunsAbove.call(this, run, target.cause);
-            return refusal;
+            if (!settledAsFailed.has(refusal)) return refusal;
+            // No step read the answer. A caller that goes on past this run is told so.
+            setAside(signal);
+            // Nothing ran, so the run above goes on, where it does, as the
+            // segment this resume would have run: closed when that is not known.
+            const context = await this.resolveDecisionSegmentContext(run, signal).catch(() => undefined);
+            if (!skipBubble) await failRunsAbove.call(this, run, target.cause, { context, stored: run.context, summary: summarizeRun(run.steps) });
+            return context ? withChildEndingContext(refusal, context) : refusal;
         }
         const { flow, node } = target;
         if (target.unrecovered !== undefined) {
@@ -2107,7 +2127,13 @@ export async function resumeInternal(
                         durationMs: Date.now() - run.startTime,
                     };
                 }
-                if (!childRes.success) {
+                // The called run failed. A step that takes a failure
+                // (./child-run-failure.ts) fails in this run, which goes on
+                // from it below. A run this resume could not judge has not failed.
+                const failureTaken = !childRes.success
+                    && takesChildRunFailure(flow, node)
+                    && (childRes.code !== 'RUN_NOT_FOUND' || settledAsFailed.has(childRes));
+                if (!childRes.success && !failureTaken) {
                     const error = `subflow run '${childRunId}' (${childRun.flowName}) failed: ${childRes.error ?? 'unknown error'}`;
                     // [#15222] This frame consumes its OWN pause here, and
                     // before this card journalled nothing for it — so a
@@ -2149,7 +2175,13 @@ export async function resumeInternal(
                         } finally {
                             // Resumed by its own id: no frame above fails the
                             // runs that wait for this one.
-                            if (!skipBubble) await failRunsAbove.call(this, run, error);
+                            if (!skipBubble) {
+                                await failRunsAbove.call(this, run, error, {
+                                    context: childEndingContextOf(childRes),
+                                    stored: run.context,
+                                    refusal: carriedRefusalOfResult(childRes),
+                                });
+                            }
                         }
                     }
                     // #27743 — the child's refusal, carried beside the
@@ -2158,13 +2190,17 @@ export async function resumeInternal(
                     // caller holding the PARENT's run id takes, and without it
                     // a refusal met after the child's pause reached that
                     // caller as text only. `{}` for a child that met none.
-                    return {
+                    const failed: AutomationResult = {
                         success: false,
                         error,
                         durationMs: Date.now() - run.startTime,
                         flowLabel: flow.label,
                         ...carriedRefusalOfResult(childRes),
                     };
+                    // Handed on only when known: a frame above bounds by it, and
+                    // closes when there is none.
+                    const endedOn = childEndingContextOf(childRes);
+                    return endedOn ? withChildEndingContext(failed, endedOn) : failed;
                 }
                 // [#18714] DELEGATED-LEG REFUSAL. The child ran to a
                 // refusing terminal — an `end` declaring
@@ -2211,11 +2247,20 @@ export async function resumeInternal(
                 // child already consumed).
                 // [ADR-0090 D10] Carrying the delegation the child's ending segment ran as, as its frame handed it back.
                 undelivered = true;
-                signal = carryResumedChildEnding(this.buildSubflowResumeSignal(childRun.context, childRes.output), childRes, childRun.context);
+                signal = carryResumedChildEnding(
+                    failureTaken
+                        ? childRunFailedSignal(run.nodeId, { runId: childRunId, error: childRes.error ?? 'unknown error', ...carriedRefusalOfResult(childRes) })
+                        : this.buildSubflowResumeSignal(childRun.context, childRes.output),
+                    childRes,
+                    childRun.context,
+                );
                 // #4354 — down-delegation is the other way a child's work
                 // lands under a parent step written at suspend time.
                 // #33019 — and its drop events, onto the same step.
-                this.creditChildRun(run.steps, run.nodeId, childRes.summary, childRes.droppedFields);
+                this.creditChildRun(run.steps, run.nodeId, failureTaken ? totalsOfFailedRun(childRes.summary) : childRes.summary, childRes.droppedFields);
+            } else if (isEngineBuilt(signal) && childRunFailureOf(signal, run.nodeId)) {
+                // The called run failed after its pause, and its failure is handed
+                // to this step below (./child-run-failure.ts).
             } else if (carriesSubflowChildOutput(signal)) {
                 // The engine-built UP-BUBBLE — the HEALTHY path, and the
                 // one this `else` used to describe as a degradation. The
@@ -2653,7 +2698,9 @@ export async function resumeInternal(
             // does NOT continue past the node on resume — it RE-RUNS the
             // node so the executor can record the just-completed unit and
             // start the next item. The default path continues past the node.
-            if (typeof run.correlation === 'string' && run.correlation.startsWith('map:')) {
+            // A `subflow` node is run again too when the run it called FAILED: it
+            // answers that failure as it answers one met inside the call.
+            if (run.correlation?.startsWith('map:') || childRunFailureOf(signal, run.nodeId)) {
                 await this.executeNode(node, flow, variables, context, steps);
             } else {
                 await this.traverseNext(node, flow, variables, context, steps, signal.branchLabel);
@@ -2993,7 +3040,12 @@ export async function resumeInternal(
                     // statements above, so the walk journals every ancestor
                     // whose pause this cascade consumes and the chain is
                     // re-armable to its full depth, leaf-first.
-                    await this.failAncestors(run.context, errorMessage, runId);
+                    await this.failAncestors(run.context, errorMessage, runId, {
+                        context,
+                        stored: run.context,
+                        summary: logged.summary,
+                        refusal: readCarriedRefusal(err),
+                    });
                 }
             } catch (bookkeeping) {
                 // #4632 verdict: DURABILITY, so `error` — the caller is
@@ -3025,7 +3077,7 @@ export async function resumeInternal(
             }
             // Surface the flow's friendly error message (the raw error stays
             // in `error` for logs/diagnostics).
-            return {
+            return withChildEndingContext({
                 success: false,
                 error: errorMessage,
                 durationMs,
@@ -3072,7 +3124,7 @@ export async function resumeInternal(
                 // the node after the consumed pause met, off the throw's brand. The
                 // screen-flow leg (a write behind a screen) reaches its caller HERE.
                 ...readCarriedRefusal(err),
-            };
+            }, context);
         }
     } finally {
         this.resuming.delete(runId);
