@@ -822,7 +822,9 @@ export function placingGroupOverrides(
 
 /** The names a computed column's expression reads on the line, `qty` or `record.qty`; not the functions it calls. */
 export const operandsOf = (expr: unknown): readonly string[] =>
-  typeof expr === 'string' ? recordFieldsRead(expr) ?? expr.match(/[A-Za-z_]\w*/g) ?? [] : [];
+  typeof expr === 'string'
+    ? recordFieldsRead(expr) ?? (expr.match(/[A-Za-z_]\w*/g) ?? []).filter((name) => name !== 'record')
+    : [];
 
 /**
  * The columns a line grid works out for its total without drawing them

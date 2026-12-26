@@ -19,6 +19,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { ExpressionEngine } from '@objectstack/formula';
 import { computeRow, GridField, preloadGridField, totalAwaitsSave, type GridColumn } from './GridField';
+import * as packageEntry from '../index';
 
 afterEach(cleanup);
 await preloadGridField();
@@ -99,6 +100,20 @@ describe('an amount only the save knows', () => {
     const again = computeRow(cols, { ...edited, item: 'Bolt' }, undefined, undefined, undefined, edited);
     expect(again.amount).toBeNull();
     expect(totalAwaitsSave([again], 'amount')).toBe(true);
+  });
+
+  // The server binds a line's fields under `record` alone, so the grid does not answer for it.
+  it('is one whose function call names a cell without `record.`', () => {
+    const cols = [...DRAWN, amountOf('round(quantity * price)')];
+    const line = { ...stored, price: 25 };
+    expect(computeRow(cols, { ...line, item: 'Nut' }, undefined, undefined, undefined, line).amount).toBe(stored.amount);
+    const edited = computeRow(cols, { ...line, quantity: 4 }, undefined, undefined, undefined, line);
+    expect(edited.amount).toBeNull();
+    expect(totalAwaitsSave([edited], 'amount')).toBe(true);
+  });
+
+  it('is told by the package entry too', () => {
+    expect(packageEntry.totalAwaitsSave).toBe(totalAwaitsSave);
   });
 
   it('carries to an amount that reads it', () => {

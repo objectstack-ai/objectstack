@@ -128,4 +128,6 @@ it('operandsOf names what an expression reads on the line, never the functions i
   expect(operandsOf('qty * unit_price')).toEqual(['qty', 'unit_price']);
   expect(operandsOf('coalesce(record.note, "record.qty") == current_user.id')).toEqual(['note']);
   expect(operandsOf(undefined)).toEqual([]);
+  // One that does not parse is read by its words, the record itself left out.
+  expect(operandsOf('record.qty * * record.price')).toEqual(['qty', 'price']);
 });
