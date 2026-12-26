@@ -205,6 +205,7 @@ const ru = {
       rowsCorrected_many: "Исправлено {{count}} строк",
       rowsCorrected_other: "Исправлено {{count}} строки",
       clickToFix: "— нажмите на выделенную ячейку для редактирования.",
+      cellForRow: '{{field}}, строка {{row}}',
       showingRows: "Отображено {{shown}} из {{total}} строк",
       importing: "Импорт… {{progress}}%",
       importComplete: "Импорт завершён",

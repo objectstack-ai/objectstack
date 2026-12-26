@@ -260,8 +260,8 @@ export const SPEC_ACTION_KEYS = [
   // the action's confirm or param dialog. `ActionDef` declares it (derived),
   // and both dialogs draw it.
   'cancelText',
-  // Authoring only, with `handler` and `timeoutMs` below (objectstack#13718): the
-  // build turns the three into `body`, so no served action carries them.
+  // Authoring only, with `handler`, `memoryMb` and `timeoutMs` below (objectstack#13718, #45611): the
+  // build turns them into `body`, so no served action carries them.
   'capabilities',
   'component',
   'confirmText',
@@ -295,6 +295,7 @@ export const SPEC_ACTION_KEYS = [
   'icon',
   'label',
   'locations',
+  'memoryMb',
   'method',
   'mode',
   'name',

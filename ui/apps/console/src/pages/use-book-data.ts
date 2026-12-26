@@ -8,8 +8,8 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { useAdapter } from '@object-ui/app-shell';
-import { useDataInvalidation } from '@object-ui/react';
 import { buildPortalBooks, type Book, type ResolverDoc } from './book-nav';
+import { useReadAgain } from './useReadAgain';
 
 /**
  * Fetch the `book` + `doc` metadata that drives the portal navigation
@@ -109,15 +109,13 @@ async function readBooks(client: any): Promise<{ authoredBooks: Book[]; booksFai
  * than each page (index, book landing, reader) re-fetching independently.
  *
  * A read that failed is asked again when the connection notice's Retry reaches
- * the server: Retry then says that all data changed, which every
- * `useDataInvalidation` hears whatever it names. Only a failed read listens, so
- * what was read stays as it is (objectstack#44398).
+ * the server; what was read stays as it is (`useReadAgain`, objectstack#44398).
  */
 function useBookDataFetch(): BookData {
   const adapter = useAdapter();
   const [data, setData] = useState<RawState>({ authoredBooks: [], docs: [], state: 'loading' });
-  const again = useDataInvalidation(data.state === 'error' ? 'doc' : undefined);
-  const booksAgain = useDataInvalidation(data.booksFailure ? 'book' : undefined);
+  const again = useReadAgain('doc', data.state === 'loading' ? 'pending' : data.state === 'error' ? 'failed' : 'answered');
+  const booksAgain = useReadAgain('book', data.state === 'loading' ? 'pending' : data.booksFailure ? 'failed' : 'answered');
 
   useEffect(() => {
     let cancelled = false;

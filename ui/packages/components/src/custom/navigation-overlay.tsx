@@ -376,7 +376,7 @@ function escapeOwnedByPaneSession(pane?: Element | null): boolean {
 }
 
 /**
- * Pane resize state — drag handle on the left edge, value persisted to
+ * Pane resize state — drag handle on the edge toward the page, value persisted to
  * localStorage so the same user gets a consistent width across sessions /
  * objects. Returns `null` when storageKey is absent (resize disabled).
  */
@@ -439,14 +439,18 @@ function useDrawerResize(
     draggingRef.current = true;
 
     const maxPx = DRAWER_MAX_PX;
-    // The drawer is right-anchored, at the viewport's edge.
-    const paneRight = e.currentTarget.parentElement?.getBoundingClientRect().right || window.innerWidth;
+    // The drawer stands at the end of the page: the right edge, or the left one
+    // in a right-to-left page. The handle is on its other edge.
+    const rtl = window.getComputedStyle(e.currentTarget).direction === 'rtl';
+    const pane = e.currentTarget.parentElement?.getBoundingClientRect();
+    const paneRight = pane?.right || window.innerWidth;
+    const paneLeft = pane?.left ?? 0;
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
 
     const onMove = (ev: MouseEvent) => {
       if (!draggingRef.current) return;
-      const next = Math.min(maxPx, Math.max(DRAWER_MIN_PX, paneRight - ev.clientX));
+      const next = Math.min(maxPx, Math.max(DRAWER_MIN_PX, rtl ? ev.clientX - paneLeft : paneRight - ev.clientX));
       setWidth(next);
     };
     const onUp = () => {
@@ -606,7 +610,7 @@ export const NavigationOverlay: React.FC<NavigationOverlayProps> = ({
 
   /* Drag-resize handle — only rendered on sm+ (mobile uses full viewport so
      there's nothing meaningful to resize). The
-     4px-wide invisible hit-area sits flush with the pane's left edge; the
+     4px-wide invisible hit-area sits flush with the pane's edge toward the page; the
      visible 1px tint reacts on hover so users discover the affordance.
      Double-click resets to the configured default. */
   const resizeHandle = resize.enabled ? (
@@ -616,7 +620,7 @@ export const NavigationOverlay: React.FC<NavigationOverlayProps> = ({
       aria-label={t('common.resizeDrawer')}
       onMouseDown={resize.handleMouseDown}
       onDoubleClick={resize.handleDoubleClick}
-      className="hidden sm:block absolute left-0 top-0 bottom-0 z-30 w-1 cursor-col-resize touch-none bg-transparent hover:bg-primary/40 active:bg-primary/60 transition-colors"
+      className="hidden sm:block absolute start-0 top-0 bottom-0 z-30 w-1 cursor-col-resize touch-none bg-transparent hover:bg-primary/40 active:bg-primary/60 transition-colors"
     />
   ) : null;
 
@@ -698,11 +702,11 @@ export const NavigationOverlay: React.FC<NavigationOverlayProps> = ({
         className={cn(
           // Mobile: full width (no inline cap, no max-w from base sheet).
           // sm+: honor the pane width via the `--ov-w` CSS var, as a floating
-          // card (objectstack#35854): 8 px clear of the viewport's top, right
+          // card (objectstack#35854): 8 px clear of the viewport's top, end
           // and bottom edges, rounded and shadowed, its own border all round.
           // The host's className still wins on more specific tokens.
           'w-screen max-w-none sm:w-[calc(100%-1rem)] sm:max-w-[var(--ov-w,42rem)] p-0 flex flex-col gap-0 overflow-hidden',
-          'sm:inset-y-2 sm:right-2 sm:h-auto sm:rounded-xl sm:border sm:shadow-2xl',
+          'sm:inset-y-2 sm:end-2 sm:h-auto sm:rounded-xl sm:border sm:shadow-2xl',
           // Hide shadcn Sheet's auto-rendered close (X) — it's the LAST
           // direct <button> child of SheetContent. We render our own close
           // inside the header so it sits in a single button cluster.

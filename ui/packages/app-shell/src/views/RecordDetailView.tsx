@@ -2507,6 +2507,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const [recordEditSaving, setRecordEditSaving] = useState(false);
   // The Save label while a file of the edit state uploads (objectstack#44729).
   const [recordEditUploading, setRecordEditUploading] = useState<string | null>(null);
+  // The Save label while an earlier attempt is not cleared up (objectstack#45565).
+  const [recordEditSaveLabel, setRecordEditSaveLabel] = useState<string | null>(null);
   // Out of the edit state, an upload that holds the header's Edit.
   const [recordEditHeld, setRecordEditHeld] = useState<RecordEditHold | null>(null);
   const recordEditControlRef = useRef<RecordEditStateControl | null>(null);
@@ -4653,7 +4655,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         name: 'sys_record_edit_save',
         label: recordEditSaving
           ? t('detail.saving', { defaultValue: 'Saving…' })
-          : recordEditUploading ?? t('detail.save', { defaultValue: 'Save' }),
+          : recordEditUploading ?? recordEditSaveLabel ?? t('detail.save', { defaultValue: 'Save' }),
         icon: 'check',
         type: 'script',
         locations: ['record_page'],
@@ -5745,6 +5747,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           keepEditingLabel={t('form.keepEditing', { defaultValue: 'Keep editing' })}
           onSavingChange={setRecordEditSaving}
           onUploadingChange={setRecordEditUploading}
+          onSaveLabelChange={setRecordEditSaveLabel}
           onEditHeldChange={setRecordEditHeld}
           dataSource={dataSource}
           objectName={objectName}

@@ -724,6 +724,7 @@ export {
   SORT_FIELD_UNKNOWN,
   SORT_FIELD_UNSORTABLE,
   SORT_FIELD_UNPROVISIONED,
+  SORT_FIELD_BY_RECORD_ID,
   GRID_AGGREGATION_FIELD_TYPE_REFUSED,
 } from './validate-sortable-fields.js';
 export type {
@@ -783,6 +784,10 @@ export type {
   ListViewFieldRefOptions,
   ListViewFieldRefSeverity,
 } from './validate-list-view-field-refs.js';
+
+// [#45477] A filter rule that compares two fields which cannot be compared,
+// shared by the list-view and the page-binding members.
+export { FILTER_FIELD_COMPARISON_REFUSED } from './filter-field-comparison.js';
 
 // [#15254] The object-level half of the same sweep: the field-name LISTS an
 // object carries about its own fields (`highlightFields`,
@@ -1691,3 +1696,7 @@ export type { ExpectedEntry, ExpectedEntryOptions } from './i18n-walk.js';
 // An action open to AI that deletes without `ai.requiresConfirmation: true`.
 export { validateActionDeleteConfirmation, ACTION_DELETE_UNCONFIRMED } from './validate-action-delete-confirmation.js';
 export type { ActionDeleteConfirmationFinding } from './validate-action-delete-confirmation.js';
+
+// A reference a delete clears, beside a validation rule that reads through a reference.
+export { validateClearedReferenceRuleReads, CLEARED_REFERENCE_RULE_READS } from './validate-cleared-reference-rule-reads.js';
+export type { ClearedReferenceRuleReadsFinding } from './validate-cleared-reference-rule-reads.js';

@@ -440,7 +440,7 @@ export const ImportRowResultSchema = lazySchema(() => z.object({
   ok: z.boolean().describe('Whether the row succeeded'),
   action: z.enum(['created', 'updated', 'skipped', 'failed'])
     .describe('What happened to the row'),
-  id: z.string().optional().describe('Record id (created/updated rows)'),
+  id: z.string().optional().describe('Record id (created/updated rows). With a mapping that declares `children`, the id of the document the row belongs to'),
   field: z.string().optional().describe('Field that caused a coercion/validation error (element 0 of `errors` when present)'),
   code: z.string().optional().describe('Error code (failed rows; element 0 of `errors` when present)'),
   error: z.string().optional().describe('Human-readable error message (failed rows; element 0 of `errors` when present)'),
@@ -464,7 +464,9 @@ export const ImportRowResultSchema = lazySchema(() => z.object({
     + 'the verdict accepted: the write would store the row, except that a row with a blank named here is stored '
     + 'only if the app fills that blank with a value the write accepts. A committed row does not carry '
     + 'it: the import does not copy a write answer\'s `warnings` onto the row. In an async job\'s `results`, an '
-    + 'ok row\'s warnings reach the reader only if the row falls inside that capped, failures-first sample.',
+    + 'ok row\'s warnings reach the reader only if the row falls inside that capped, failures-first sample. '
+    + 'With a mapping that declares `children`, the first row of a document that has lines in the file also carries the import\'s own `judged_on_import`: '
+    + 'what reads the stored document was not checked, so the write may still refuse it.',
   ),
   droppedFields: z.array(DroppedFieldsEventSchema).optional().describe(
     'Write-observability: caller-supplied fields the engine LEGALLY strips from THIS row, one event per '
@@ -480,6 +482,21 @@ export const ImportRowResultSchema = lazySchema(() => z.object({
 }));
 export type ImportRowResult = z.input<typeof ImportRowResultSchema>;
 
+/** [#44963] Beside the row counts of a mapping with `children`, whose rows are lines. On a dry run, what the import would do. */
+const importDocumentCounts = () => ({
+  documents: z.object({
+    total: z.number().int().describe('Documents the rows were read as'),
+    created: z.number().int().describe('Documents created, each with its lines'),
+    updated: z.number().int().describe('Stored documents changed'),
+    skipped: z.number().int().describe('Documents skipped whole: in `update` mode, one that is not stored'),
+    failed: z.number().int().describe('Documents refused whole: neither the document nor any line of it was written'),
+  }).optional().describe('What became of the documents. Only on an import whose mapping declares `children`; on a job, once its import ran to its end, or was cancelled while it ran; one that broke off with an error, or was cancelled before it began, has neither, unless its own server ended it because it could no longer store the progress'),
+  lines: z.object({
+    created: z.number().int().describe('Lines created'),
+    deleted: z.number().int().describe('Stored lines removed, because the lines of the file take their place (`absentLines`)'),
+  }).optional().describe('What became of their lines. There whenever `documents` is'),
+});
+
 /**
  * Import Response Schema
  * Aggregate summary + per-row results returned by the import route.
@@ -494,6 +511,7 @@ export const ImportResponseSchema = lazySchema(() => z.object({
   created: z.number().int().describe('Rows that created a new record'),
   updated: z.number().int().describe('Rows that updated an existing record'),
   skipped: z.number().int().describe('Rows skipped (no match in update mode, etc.)'),
+  ...importDocumentCounts(),
   results: z.array(ImportRowResultSchema).describe('Per-row outcomes'),
 }));
 export type ImportResponse = z.input<typeof ImportResponseSchema>;
@@ -604,6 +622,7 @@ export const ImportJobProgressSchema = lazySchema(() => z.object({
   updated: z.number().int().describe('Rows that updated an existing record'),
   skipped: z.number().int().describe('Rows skipped'),
   errors: z.number().int().describe('Rows that failed'),
+  ...importDocumentCounts(),
   percentComplete: z.number().min(0).max(100).describe('processed / total as a percentage'),
   undoable: z.boolean().describe('Whether this job can still be logically rolled back: undo log captured, terminal state, no undo running, and rows left that an undo can revert. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then.'),
   revertedAt: z.string().optional().describe('When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more.'),

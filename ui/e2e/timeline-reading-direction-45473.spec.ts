@@ -11,8 +11,9 @@ import { uiRoot } from '../scripts/ui-root.mjs';
 /**
  * objectstack#45473, on the REAL timeline block in Chromium: in every language
  * a bar of the Gantt variant stands under the header cells of its own dates,
- * and the horizontal variant's line leads from an entry to the next one. Where
- * a box stands is a layout fact, and happy-dom lays nothing out.
+ * and in the horizontal variant each dot stands whole above its own date with
+ * the line leading from dot to dot (objectstack#45629). Where a box stands is a
+ * layout fact, and happy-dom lays nothing out.
  *
  * REAL: the registered `timeline` block, `SchemaRenderer` and `I18nProvider`
  * from source, bundled by Vite, and Tailwind compiled for the classes on the
@@ -203,8 +204,8 @@ async function open(browser: Browser, language: 'en' | 'zh' | 'ar'): Promise<Pag
 const read = (page: Page) =>
   page.evaluate(() => {
     const box = (el: Element) => {
-      const { left, right } = el.getBoundingClientRect();
-      return { left, right };
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      return { left, right, top, bottom };
     };
     const [header, body] = [...document.querySelector('#gantt [title^="Launch"]')!.closest('.border.rounded-lg')!.children];
     const [headerLabel, headerGrid] = [...header.children];
@@ -221,10 +222,11 @@ const read = (page: Page) =>
       labels: box(labels),
       grid: box(grid),
       lines: [...new Set([headerLabel, labels, ...cells].map(line))],
-      entries: [...document.querySelectorAll('#horizontal .w-64')].map((item) => ({
-        ...box(item),
-        line: item.querySelector(':scope > .border-t-2') ? box(item.querySelector(':scope > .border-t-2')!) : null,
-      })),
+      row: box(document.querySelector('#horizontal .overflow-x-auto')!),
+      entries: [...document.querySelectorAll('#horizontal .w-64')].map((item) => {
+        const line = item.querySelector(':scope > .border-t-2');
+        return { dot: box(item.querySelector('.rounded-full')!), date: box(item.querySelector('time')!), line: line && box(line) };
+      }),
     };
   });
 
@@ -261,17 +263,29 @@ test.describe('the timeline block in a right-to-left page (objectstack#45473)', 
       expect(seen.lines).toEqual([rtl ? 'left' : 'right']);
     });
 
-    test(`the horizontal line leads to the next entry, ${language}`, async ({ browser }) => {
+    test(`a horizontal dot stands above its own date and the line leads to the next dot, ${language}`, async ({ browser }) => {
       test.setTimeout(120_000);
       const page = await open(browser, language);
-      const { entries } = await read(page);
+      const { row, entries } = await read(page);
       await page.context().close();
 
+      const middle = (a: number, b: number) => (a + b) / 2;
+      for (const { dot, date } of entries) {
+        expect(Math.abs(middle(dot.left, dot.right) - middle(date.left, date.right)), 'dot over date').toBeLessThanOrEqual(1);
+        expect(dot.bottom, 'dot clear of the date').toBeLessThanOrEqual(date.top);
+        // Whole: 24 px across, and inside the box that scrolls and so cuts.
+        expect([dot.right - dot.left, dot.bottom - dot.top]).toEqual([24, 24]);
+        expect(dot.left).toBeGreaterThanOrEqual(row.left);
+        expect(dot.right).toBeLessThanOrEqual(row.right);
+      }
+
       expect(entries.map((e) => e.line !== null)).toEqual([true, true, false]);
-      for (const [i, { line }] of entries.slice(0, -1).entries()) {
-        const next = entries[i + 1];
-        expect(line!.left).toBeGreaterThanOrEqual(next.left - 1);
-        expect(line!.right).toBeLessThanOrEqual(next.right + 1);
+      for (const [i, { dot, line }] of entries.slice(0, -1).entries()) {
+        const next = entries[i + 1].dot;
+        const [from, to] = rtl ? [next, dot] : [dot, next];
+        expect(Math.abs(line!.left - from.right), 'line meets a dot').toBeLessThanOrEqual(1);
+        expect(Math.abs(line!.right - to.left), 'line meets the other dot').toBeLessThanOrEqual(1);
+        expect(Math.abs(middle(line!.top, line!.bottom) - middle(dot.top, dot.bottom)), 'line at mid-height').toBeLessThanOrEqual(1);
       }
     });
   }

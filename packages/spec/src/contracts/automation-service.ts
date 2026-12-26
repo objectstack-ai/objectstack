@@ -1626,8 +1626,9 @@ export interface SyncPurgeStarted {
     /**
      * [ADR-0153 D3] The enabled jobs that write the same records through
      * another mapping. Records of theirs can be among the removed rows, and
-     * their mapping's read position stays, so an incremental pull does not
-     * bring those back. Absent when there is none, and when no row is removed.
+     * their next pull, which reads from the start, brings back those its
+     * source still sends.
+     * Absent when there is none, and when no row is removed.
      */
     sharedWith?: SyncPurgeSharingJob[];
 }
@@ -2789,7 +2790,8 @@ export interface IAutomationService {
     /**
      * [ADR-0153 D4] Remove the rows one mapping wrote into a `synced` object,
      * in one organization, for good: no recycle bin holds a copy. Drops the
-     * mapping's read position, so its next pull reads from the start.
+     * read position of every mapping that fills the object there, so the next
+     * pull of each reads from the start.
      *
      * Answers once nothing can refuse the start; the rows are then removed in
      * the background, and the `sys_sync_run` row named by `runId` says how it

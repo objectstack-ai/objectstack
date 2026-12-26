@@ -3872,6 +3872,18 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Failure Count"
       },
+      failures_in_a_row: {
+        label: "Failures in a Row",
+        help: "Runs that have failed since the last successful one. A run with retries counts once."
+      },
+      failing_since: {
+        label: "Failing Since",
+        help: "Start of the first failed run after the last successful one. Empty while the job works."
+      },
+      failure_notice_at: {
+        label: "Last Failure Notice At",
+        help: "When the administrators were last told that this job keeps failing"
+      },
       created_at: {
         label: "Created At"
       },
@@ -3927,6 +3939,15 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Created At"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Recent",
+        emptyState: {
+          title: "No job runs",
+          message: "No background job has run yet."
+        }
       }
     }
   },
@@ -4053,6 +4074,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "Errors"
+      },
+      document_counts: {
+        label: "Documents and Lines",
+        help: "Set when an import of documents with their lines has ended: how many documents and how many lines. An import that was broken off may leave it empty. The counts above are rows of the file"
       },
       write_mode: {
         label: "Write Mode",
@@ -5328,6 +5353,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Source",
         help: "The source as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise."
+      },
+      source_label: {
+        label: "Source Name",
+        help: "The source's own label, as its author wrote it. Written again whenever the source is registered with another one."
       },
       package_id: {
         label: "Package",

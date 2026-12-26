@@ -242,7 +242,7 @@ it is published.
 | A list page's `interfaceConfig` | `columns`, `filterBy`, `userFilters.tabs[].filter` | `userFilters.fields`, a column's `summary.field` and `prefix.field` |
 | An app page's `record` | `filter` | none |
 
-Two more positions follow the same rule:
+A `sort` and a `dataSource.filter` are checked too:
 
 - **An unknown `sort` field is an error.** The server answers it with
   `400 INVALID_SORT` on every load. This covers any node's `dataSource.sort`, a
@@ -250,6 +250,13 @@ Two more positions follow the same rule:
   `record.sort`, and the own `sort` of `object-grid`, `object-calendar`,
   `object-gantt`, `object-map`, `object-timeline`, `list-view`,
   `record:related_list` and `record:line_items`.
+- **A `sort` by a linked field is a warning** (`sort-field-by-record-id`), in the
+  same places and on every list view. A `lookup`, `master_detail`, `user` or
+  `tree` field stores the linked record's ID, so the rows follow that ID and not
+  the name shown. This includes the columns the platform adds, such as `owner_id`.
+  Sort by a value stored on the object itself, or group by the field: a grid, a
+  gallery and a kanban board can group, and one that already groups by the field
+  is not warned.
 - **`dataSource.filter` is an error** on a block that reads its records through
   `dataSource`.
 
@@ -274,8 +281,8 @@ first one that is set wins:
 | `record:highlights`, `record:details`, `record:path` | `dataSource.object`, then the object of the container around the block, then the page's `object` |
 | `interfaceConfig` | `source`, then the page's `object` |
 
-The own `sort` of a grid, gantt or map is checked against the last two only, not
-against `data.object`.
+The own `sort` of a grid, gantt or map is not checked when `data.object` is the
+only place that names the object, or names another one than the last two do.
 
 A related list's `columns` and `filter` therefore name fields of the **related**
 object, not of the page's object. Its picker is checked against `add.picker.object`,
@@ -292,7 +299,7 @@ field, as it does when you save a view. A misspelled name is refused either way.
 
 Skipped, to keep false positives at zero: relationship paths (`account.name`,
 resolved by the query engine), registry-injected system fields (`created_at`,
-`owner_id`, …), rows written into the page or read from an API, a control that a
+`owner_id`, …) except in the warning on a `sort` by a linked field, rows written into the page or read from an API, a control that a
 form defines inline, components bound to an object another package defines, and
 unregistered component types.
 
@@ -657,8 +664,8 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Empty filter combinators — `$and: []`, `$or: []`, `$not: {}` | ✓ | ✓ | ✓ | ✓ᶠʳ |
 | Object & action name references — and the object a seed dataset, a flow `get_record` / `create_record` / `update_record` / `delete_record` / object-form `screen` node or a standalone action is bound to (`object-reference-unknown`); a flow node's miss is a warning on the CLI, where a declared dependency may define the object, and an error at the publish door; at the publish door a seed over an unknown object is the save door's own refusal; and the declared action a page `row-table` row action of `type: 'object_action'` runs (`action-name-undefined`), refused on the CLI for an object the stack defines, a warning there on a platform object the stack does not define (another installed package may bind an action to it), an information line saying the name was not checked for any other object, one the cloud runtime provides included, and a warning on a page write, because a package publish can write the page before the action it names | ✓ | ✓ | ✓ | ✓ᶠᵈᵗᵃᶜᵖ |
 | Reference integrity — flow node writes, template paths, read-only writes; at the publish door each write type runs only the members that declare it, and the flow members run on `flow` alone; a `translation` write runs only the translation-key member, advisory only and never a 422, on the families the per-write snapshot carries (objects, their fields and inline options, validation rules, milestones, permission sets), and the apps and their navigation items against the apps the environment serves, navigation contributions included, so a platform app this deployment does not serve is reported too | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵈᵗʳᵖᵃᶜᵗ |
-| List-view field members — a list view's `sort` (a `sortable: false` field, a `formula`, an unknown name: `sort-field-unsortable`), its `searchableFields` (`searchable-field-unknown`) and its field references, columns, filter keys, grouping and the board bindings (`list-view-field-unknown`); a filter key on a `formula` field, which the engine refuses to filter by (`list-view-filter-field-virtual`), a grid list view's grouping level over a multi-valued, JSON-stored or `formula` field, which the engine refuses to group by (`list-view-group-field-ungroupable`), and, advisory, a board grouped by a field with no fixed set of lanes (`list-view-kanban-group-field-uncategorical`); the row merges three members, so its codes follow no one rule's order, and the `page` door runs the sort member only | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵖ |
-| Page-component field bindings — §5 (`page-field-unknown`); on a page write the two findings on a section's `count.field` are warnings, and errors in the three commands | ✓ | ✓ | ✓ | ✓ᶠᵖ |
+| List-view field members — a list view's `sort` (a `sortable: false` field, a `formula`, an unknown name: `sort-field-unsortable`; and, advisory, a field that stores a linked record's ID: `sort-field-by-record-id`), its `searchableFields` (`searchable-field-unknown`) and its field references, columns, filter keys, grouping and the board bindings (`list-view-field-unknown`); a filter key on a `formula` field, which the engine refuses to filter by (`list-view-filter-field-virtual`), a filter rule that compares two fields of different kinds, or two amounts or quantities in different currencies or units (`filter-field-comparison-refused`), a grid list view's grouping level over a multi-valued, JSON-stored or `formula` field, which the engine refuses to group by (`list-view-group-field-ungroupable`), and, advisory, a board grouped by a field with no fixed set of lanes (`list-view-kanban-group-field-uncategorical`); the row merges three members, so its codes follow no one rule's order, and the `page` door runs the sort member only | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵖ |
+| Page-component field bindings — §5 (`page-field-unknown`), and a block or page filter rule that compares two fields that cannot be compared (`filter-field-comparison-refused`); on a page write the two findings on a section's `count.field` are warnings, and errors in the three commands | ✓ | ✓ | ✓ | ✓ᶠᵖ |
 | React page block field bindings — §10 | ✓ | ✓ | ✓ | ✓ᶠ |
 | Chart bindings outside dashboards | ✓ | ✓ | ✓ | ✓ᶠʳᵛᵒ |
 | Navigation vs. granted access | ✓ | ✓ | ✓ | ✓ᶠ |
@@ -1024,14 +1031,14 @@ here, and the `runtime publish` column says neither.
 
 A clean run walks the registry and reports timing:
 
-```text transcript=os-validate
+```text
 ◆ Validate
 ────────────────────────────────────────
   → Loading configuration...
   Config: /path/to/support-desk/objectstack.config.ts
   Load time: 21ms
   → Validating against ObjectStack Protocol...
-  → Running author-time rules (105)...
+  → Running author-time rules...
   → Checking that every required capability has a provider installable in this edition...
   → Checking package docs (ADR-0046)...
 

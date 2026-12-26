@@ -7,6 +7,9 @@
 // the real kernel (init-all → start-all) with the real driver factory.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+// First loads of the packages the source loads lazily, paid at collection
+// (`check:test-source-alias`).
+import '@objectstack/metadata';
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import { Runtime } from './runtime.js';
 import { DefaultDatasourcePlugin } from './default-datasource-plugin.js';
@@ -108,6 +111,8 @@ describe('DefaultDatasourcePlugin — the default datasource as a declaration (#
       const def = (await admin.listDatasources()).find((d) => d.name === 'default');
       expect(def).toBeDefined();
       expect(def!.status).toBe('ok');
+      // The host gave no label, so none is served: a screen words it in its reader's language.
+      expect(def!.label).toBeUndefined();
     } finally {
       try { await (kernel as any)?.stop?.(); } catch { /* noop */ }
     }

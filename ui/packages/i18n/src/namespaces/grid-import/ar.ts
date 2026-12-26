@@ -221,6 +221,7 @@ const ar = {
       rowsCorrected_many: "تم تصحيح {{count}} صفًا",
       rowsCorrected_other: "تم تصحيح {{count}} صف",
       clickToFix: "— انقر على خلية مميزة للتعديل.",
+      cellForRow: '{{field}} للصف {{row}}',
       showingRows: "عرض {{shown}} من {{total}} صف",
       importing: "جارٍ الاستيراد… {{progress}}%",
       importComplete: "اكتمل الاستيراد",

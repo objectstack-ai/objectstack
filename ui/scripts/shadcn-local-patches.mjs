@@ -1456,6 +1456,31 @@ const SHEET_OVERLAY_PATCHED =
  *
  * @type {LocalPatch[]}
  */
+/**
+ * A sheet opens from the reader's side (objectstack#45420): `right` is the end of
+ * the page and `left` its start, so in a right-to-left page they trade places, the
+ * slide with them. A side an AUTHOR wrote is turned back where it is read
+ * (`renderers/overlay/sheet.tsx`, `DrawerForm`, `useActionModal`).
+ */
+const sheetReadingSidePatches = [
+  {
+    id: 'sheet-reading-side-left',
+    reason: 'Puts a `left` sheet at the start of the page, with its border and its slide.',
+    find: 'inset-y-0 left-0 h-full w-3/4 border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm',
+    replace:
+      'inset-y-0 start-0 h-full w-3/4 border-e data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left ' +
+      'rtl:data-[state=closed]:slide-out-to-right rtl:data-[state=open]:slide-in-from-right sm:max-w-sm',
+  },
+  {
+    id: 'sheet-reading-side-right',
+    reason: 'Puts a `right` sheet at the end of the page, with its border and its slide.',
+    find: 'inset-y-0 right-0 h-full w-3/4  border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm',
+    replace:
+      'inset-y-0 end-0 h-full w-3/4  border-s data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right ' +
+      'rtl:data-[state=closed]:slide-out-to-left rtl:data-[state=open]:slide-in-from-left sm:max-w-sm',
+  },
+].map((patch) => ({ ...patch, issue: 'objectstack#45420', marker: patch.replace, occurrences: 1 }));
+
 const sheetOverlaySurfacePatches = [
   {
     id: 'sheet-overlay-import',
@@ -1705,6 +1730,7 @@ export const LOCAL_PATCHES = {
     ...sheetCloseTouchTargetPatches,
     ...titleLinePatches('sheet', 'flex flex-col space-y-2 text-center sm:text-left'),
     ...sheetOverlaySurfacePatches,
+    ...sheetReadingSidePatches,
   ],
   dialog: [
     ...i18nCloseLabelPatches('Dialog'),

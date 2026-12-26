@@ -14,6 +14,7 @@ import * as React from 'react';
 import { cn } from '@object-ui/components';
 import { Bot, Clock3, WifiOff } from 'lucide-react';
 import { Message, MessageContent } from '../elements/message';
+import { useChatWordsTranslation } from '../chatWords';
 import type { TurnLiveness } from './types';
 
 /**
@@ -95,9 +96,10 @@ export function AssistantThinkingMessage({
 }
 
 export function ThinkingDots() {
+  const { t } = useChatWordsTranslation();
   return (
     <>
-      <span className="sr-only">Assistant is responding</span>
+      <span className="sr-only">{t('chatWords.responding')}</span>
       <span aria-hidden="true" className="inline-flex items-center gap-1">
         <span className="size-1.5 rounded-full bg-current animate-pulse" />
         <span className="size-1.5 rounded-full bg-current animate-pulse" />
@@ -236,6 +238,7 @@ function LivenessIndicator({
   offlineLabel?: string;
 }) {
   const { elapsedSeconds, quietSeconds, live } = useTurnLiveness(active, activityKey);
+  const { t } = useChatWordsTranslation();
   const offline = useIsOffline();
   const tier: 'offline' | 'stalled' | 'receiving' | 'waiting' = offline
     ? 'offline'
@@ -258,13 +261,21 @@ function LivenessIndicator({
       aria-live="polite"
       data-liveness-tier={tier}
       title={
-        tier === 'offline'
-          ? `${offlineLabel} · ${elapsed} elapsed`
-          : tier === 'receiving'
-            ? `Receiving from server · ${elapsed} elapsed`
-            : tier === 'stalled'
-              ? `${stalledLabel} (${quietSeconds}s with no response) · ${elapsed} elapsed`
-              : `${waitingLabel} · ${elapsed} elapsed`
+        tier === 'stalled'
+          ? t('chatWords.quiet', {
+              state: stalledLabel,
+              seconds: quietSeconds,
+              elapsed,
+            })
+          : t('chatWords.elapsed', {
+              state:
+                tier === 'offline'
+                  ? offlineLabel
+                  : tier === 'receiving'
+                    ? t('chatWords.receiving')
+                    : waitingLabel,
+              elapsed,
+            })
       }
     >
       {tier === 'offline' ? (

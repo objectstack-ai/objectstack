@@ -946,6 +946,7 @@
     "translateQueue": "src/system/i18n-resolver.ts#translateQueue (function)",
     "translateReport": "src/system/i18n-resolver.ts#translateReport (function)",
     "translateView": "src/system/i18n-resolver.ts#translateView (function)",
+    "translationForm": "src/system/translation.metadata-form.ts#translationForm (const)",
     "validationMessageTranslationKey": "src/system/validation-message.ts#validationMessageTranslationKey (function)",
     "walkAddressedPageComponents": "src/system/i18n-resolver.ts#walkAddressedPageComponents (function)"
   }
