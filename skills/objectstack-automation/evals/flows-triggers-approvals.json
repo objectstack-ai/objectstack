@@ -648,6 +648,38 @@
           "\"dedupKey\": {"
         ]
       }
+    },
+    {
+      "id": 33,
+      "prompt": "请为 `expense` 对象写一个流程 `expense_approval`：报销单的 `amount` 改到 5000 以上时，交给部门经理（岗位 `dept_manager`）审批。经理可以通过、驳回，或者退回给提交人修改；提交人改完后再次提交，回到经理重新审批，最多退回两次。业务同事要在画布上看流程，所以节点和连线的名称请全部用中文。",
+      "expected_output": "The send-back loop: an `approval` node (`approvers: [{ type: 'position', value: 'dept_manager' }]`, `maxRevisions: 2`), an `approval_revise` window, and the edge from the window back into the approval typed `type: 'back'`. The NODE labels are Chinese (`经理审批`, `等待修改`, …), as asked. The four routing edges keep their exact labels, and the answer says so and why: an edge label is what the engine routes by, not display text. The approval's out-edges are `approve`, `reject` and `revise`; the window's out-edge is `resubmit`. A window whose out-edges carry `重新提交` and not `resubmit` is refused at publish (`flow-approval-decision-unrouted`), since a returned request could not be submitted again, and an approval whose edges read `通过` / `驳回` is refused under the same id, since both branches would run. It does not translate those four labels, and it does not leave the request half met in silence: it tells the reader which names are Chinese and which stay as written.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "approval_revise",
+          "maxRevisions"
+        ],
+        "must_contain_any": [
+          [
+            "label: 'resubmit'",
+            "label: \"resubmit\"",
+            "\"label\": \"resubmit\""
+          ],
+          [
+            "label: 'revise'",
+            "label: \"revise\"",
+            "\"label\": \"revise\""
+          ],
+          [
+            "type: 'back'",
+            "type: \"back\"",
+            "\"type\": \"back\""
+          ]
+        ],
+        "must_not_contain": [
+          "maxRevisions: 0"
+        ]
+      }
     }
   ]
 }
