@@ -12,8 +12,12 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { ObjectSchema } from '@objectstack/spec/data';
-// Paid during collection, not inside a case (see the record-mode suite).
+// The source's dynamic imports, paid during collection and never inside a case's
+// clock (`check:test-source-alias`).
 import '@objectstack/formula';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import { homeAmountCandidates, rateFromCandidates, rateFromLookups, setHomeAmountPointer } from './CurrencyConfigField';
 
