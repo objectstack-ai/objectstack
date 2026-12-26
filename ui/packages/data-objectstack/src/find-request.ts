@@ -66,8 +66,10 @@ function sortNodes(sort: string): Array<{ field: string; order: string }> {
  * record; `undefined` otherwise. The body names every relation's object, so a
  * read that leaves one out brings whole records.
  */
-function expandNode({ $expand = [], $expandFields }: QueryParams = {}): QueryParams['$expandFields'] {
-  if (!$expandFields || !$expand.some((relation) => $expandFields[relation]?.fields?.length)) return undefined;
+function expandNode(params: QueryParams | undefined): QueryParams['$expandFields'] {
+  const { $expand, $expandFields } = params ?? {};
+  if (!$expand || !$expandFields) return undefined;
+  if (!$expand.some((relation) => $expandFields[relation]?.fields?.length)) return undefined;
   if (!$expand.every((relation) => $expandFields[relation])) return undefined;
   return Object.fromEntries($expand.map((relation) => [relation, $expandFields[relation]]));
 }
