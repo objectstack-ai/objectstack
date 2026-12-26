@@ -156,11 +156,27 @@ export async function judgePermissionSetAdjustment(
     });
 }
 
+/**
+ * `judgeOnly`, the retired spelling of the judgement, is refused, not ignored:
+ * the request type no longer declares it, and an untyped caller is told so here.
+ */
+function refuseRetiredJudgeOnly(request: PermissionSetAdjustmentWriteRequest): void {
+    if ((request as { judgeOnly?: unknown }).judgeOnly === undefined) return;
+    const err = new Error(
+        "writePermissionSetAdjustment no longer takes 'judgeOnly'. Call judgePermissionSetAdjustment({ name, packageId, item }) "
+        + "to check a row without writing it, and leave 'judgeOnly' out to write it. Nothing was saved.",
+    ) as Error & { code: 'VALIDATION_ERROR'; status: 400 };
+    err.code = 'VALIDATION_ERROR';
+    err.status = 400;
+    throw err;
+}
+
 /** The body of `ObjectStackProtocolImplementation#writePermissionSetAdjustment`; the method's docblock there points here. */
 export async function writePermissionSetAdjustment(
     this: PermissionSetAdjustmentWriteHost,
     request: PermissionSetAdjustmentWriteRequest,
 ): Promise<PermissionSetAdjustmentWriteOutcome> {
+    refuseRetiredJudgeOnly(request);
     const { name, packageId, item, parentVersion, note, actor, userTextLocales } = request;
     if (item !== null) await refuseUnknownGrantObject(this, { name, packageId, item });
     const address = { type: PERMISSION_EXTENSION_TYPE, name, packageId, ...(actor !== undefined ? { actor } : {}) };
