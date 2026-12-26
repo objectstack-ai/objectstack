@@ -13,6 +13,7 @@
 · **Amended** (2026-11-20, [#35731](https://github.com/objectstack-ai/objectstack/issues/35731)) — dated notes under D9 (the platform baseline contribution channel is for always-on platform services only) and under D10 (`performedBy` has a second producer, the in-product AI path). D9 and D10 are left as written.
 · **Amended** (2026-11-24, [#36086](https://github.com/objectstack-ai/objectstack/issues/36086)) — dated notes under D5 (`viewAllFields` joins the high-privilege bits refused on an anchor binding) and under D12 (condition (a) of the organization boundary also refuses `viewAllFields` on `'*'`), both built by [#36085](https://github.com/objectstack-ai/objectstack/pull/36085). D5 and D12 are left as written.
 · **Amended** (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588), maintainer, verbatim: 「认所有者，配套恢复」) — dated note under D5: a member's own-row delete may be granted by its own bit, `allowDeleteOwn`, which a set bound to `everyone` may carry, and the record's detail lines go with it (「连明细一起删」, 2026-12-24); `allowDelete` stays refused there. D5 is left as written.
+· **Amended** (2026-12-26, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588)) — the note of 2026-12-24 under D5 is corrected in place to match the code that builds the bit ([#45782](https://github.com/objectstack-ai/objectstack/pull/45782)). Two bullets are reworded: "The whole set is judged before the first row goes" and "A failure after that point". One is added: "Only where the store deletes by a condition". Each carries this date. D5 and what the maintainer ruled are left as written.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「不应该存在 合并规则取『较窄者』，客户自定义的，就应该以客户为准」) — the Consequences' "Admins" bullet: an administrator also restricts by adjusting an installed app's permission set or position in place; across the sets a principal holds, access is still added up. The bullet carries the amended sentence.
 · **Amended** (2026-12-22, maintainer's ruling of 2026-12-21, built by [#42914](https://github.com/objectstack-ai/objectstack/pull/42914)) — dated note under D12: a position that carries no permission set is outside every delegated scope, so the main administrator or an organization administrator staffs it, never a delegate; and a delegate's edit that changes an assignment's position is judged on the stored position as well as the new one. D12 is left as written.
 **Deciders**: ObjectStack Protocol Architects
@@ -398,22 +399,29 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 > - **No other cascade is widened.** Any other row that a cascading relation deletes with the record is
 >   judged, as today, by the caller's own right to delete it, and this bit is no such right.
 > - **The whole set is judged before the first row goes.** The engine collects every row a delete would
->   remove before it writes. For a delete that the key itself admits, not `allowDelete` alone, every refusal
->   that can be found without a write is made there, before the first row is removed: the permission verdict
->   on each of those rows, for each side of a delegated write, and a `restrict` that a row outside the set
->   holds on any of them. It comes after the refusals the engine already makes at that point, an in-cascade
->   `restrict` and a closed record
+>   remove before it writes. For a delete that the key itself admits, not `allowDelete` alone, two kinds of
+>   refusal are made there, by reading alone, before the first row is removed. One is the permission
+>   verdict on each of those rows, for the caller and for the person the caller acts for (D10). The other
+>   is a `restrict` that a row outside the set holds on any of them; a required lookup that cannot be
+>   emptied counts as one. They come after the refusals the engine already makes at that point, an
+>   in-cascade `restrict` and a closed record
 >   ([ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md)
 >   D6). One refused, a line or any other, refuses the delete with nothing removed, on a store that cannot
 >   roll back too. The refusal is the one that row's own leg answers today and names nothing more, and each
->   leg is still judged as it goes.
+>   leg is still judged as it goes (reworded 2026-12-26).
 > - **A failure after that point ends as in every cascade today.** A hook may refuse, or the clear of a
->   reference may. Where the delete and its cascade are one unit of work, nothing is removed. Elsewhere, on
->   a store that cannot roll back or in a cascade that crosses two datasources, the rows already removed
->   stay removed, with no entry.
+>   reference may. When only the key admits the delete, there is a third failure: the record is given to
+>   somebody else while the delete runs. That can happen only where the store does not hold the record for
+>   the delete, and the record then stays. In all three, where the delete and its cascade are one unit of
+>   work, nothing is removed. Elsewhere, on a store that cannot roll back or in a cascade that crosses two
+>   datasources, the rows already removed stay removed and a reference already cleared stays cleared, with
+>   no entry (reworded 2026-12-26).
 > - **Never past the bin.** The bit never admits a permanent delete, and where the bin would not keep the
 >   row ([ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) D4, D5)
 >   it admits nothing.
+> - **Only where the store deletes by a condition.** Where the store's driver offers the engine no delete
+>   by a condition (`deleteMany`), the bit has no say, and a delete there needs `allowDelete`. That
+>   includes every driver plugin on an external datasource, OData for example (added 2026-12-26).
 > - **No answer without the row.** The bit never makes a person's `allowDelete` true. A reader that holds
 >   no row answers from `allowDelete` alone and may name the own bit beside it. A reader that holds a row
 >   answers "may delete" for this bit only when that row's owner is the caller. A reader that would answer

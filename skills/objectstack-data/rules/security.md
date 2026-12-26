@@ -37,6 +37,9 @@ export const salesUser = definePermissionSet({
   `{ name: 'hr_deletes', object: 'leave_request', operation: 'delete', using: "status != 'approved'" }`.
   A `cascade` child needs its own `allowDelete` and row rule; a `controlled_by_parent`
   detail, however deleted, by default edit on its master row.
+- **Every member deletes their own rows:** `allowDeleteOwn` + `allowRestoreOwnDeleted` in
+  the `isDefault` set, ⛔ not `allowDelete` (refused there). By id, with the row's
+  `controlled_by_parent` details; never on `'*'`.
 - **`isDefault: true` = the `everyone` baseline (ADR-0090 D5).** A published package
   declares **exactly one**, anchor-safe: `describeAnchorForbiddenBits(set, 'everyone')`
   (`@objectstack/spec/security`) returns `null`, else lint
@@ -141,7 +144,7 @@ definePermissionSet({ name: 'crm_own_rows', objects: {}, rowLevelSecurity: [
 A `check` over a field the request omits refuses a plain create ("add a task"
 answers 403). Give that field a default the check admits:
 `defaultValue: 'current_user'` fills an omitted `user` field before `check` is
-judged, so `own_tasks` admits a create naming no assignee.
+judged.
 
 Predicates are canonical CEL (ADR-0058): `field == current_user.<prop>`,
 `field == 'literal'`, `field in current_user.<array>`, comparisons (`>`/`<`/`>=`/`<=`),
@@ -225,7 +228,7 @@ The person is a record: roster `employee` declares
 - A position distributes only the sets its `permissionSets` names
   (ADR-0131 D3/D4): `{ name: 'crm_sales_rep', label: 'Sales Rep', permissionSets:
   ['crm_sales_user'] }`. A set that merely shares the position's name is reported,
-  never granted; a name matching no set confers nothing.
+  never granted.
 - A package's position reads each name as its package's set, else the one holder
   in its declared `dependencies` closure plus `sys`; else it is refused. It
   still loads; the boot's catalog reference report logs each refusal with every
@@ -250,8 +253,7 @@ across sets the most permissive wins. Write only exceptions:
 - **Position-dependent:** `fields` rows in the sets that differ. Hiding one field keeps the
   object's `allowRead` and adds `'department.budget': { readable: false }`; ⛔ leaving the
   object out of the set hides every department.
-- **High-sensitivity** (salary, ID numbers): `requiredPermissions` on the
-  field (§ Sensitive fields).
+- **High-sensitivity** (salary): § Sensitive fields.
 
 "Reads every field" is `viewAllFields: true`
 (`crm_account: { allowRead: true, viewAllFields: true }`), for admin-like sets:
@@ -265,8 +267,8 @@ across sets the most permissive wins. Write only exceptions:
 ## Field permissions — a row-conditioned edit lock (`when`)
 
 A set's `fields` entry (`'OBJECT.FIELD': { readable, editable }`) may carry
-`when`, a row condition in the same canonical CEL as `rowLevelSecurity[].using`.
-**Choose by who loses the edit, one mechanism per need, never both:**
+`when`, a row condition in the same CEL as `rowLevelSecurity[].using`.
+**Choose by who loses the edit, one mechanism per need:**
 
 - Locked for **everyone** at that stage → a [validation rule](./validation.md)
   on the object.
@@ -342,8 +344,8 @@ none:
 
 ## An installed app's access is adjusted in Setup, in place
 
-An administrator changes three things an installed app ships, below,
-without copying them. Each is stored as a difference in the app's `.custom` pair;
+An administrator changes three things an installed app ships, below.
+Each is stored as a difference in the app's `.custom` pair;
 upgrades keep reaching the rest. Explain a stored one when asked; ⛔ never
 save, draft, delete or package one (the metadata requests and the pair's
 install refuse, naming Setup), never clone a set or copy a position or object
@@ -384,7 +386,7 @@ what changed and what an administrator re-checks.
 **Renaming a position:** declare `renamedFrom: ['old_name']` on it,
 never delete and re-add (holders lose its sets). At boot its
 holders (`sys_user_position`) move to the new name in every organization,
-idempotently. Only holders: no other reference to the old name is rewritten,
+idempotently. No other reference to the old name is rewritten,
 Setup-authored ones included. Re-point your own source naming the old one: a
 `type: 'position'` sharing recipient, queue member or approver, a policy's
 `positions`, a `current_user.positions` predicate. The boot log lists stored
@@ -398,9 +400,8 @@ Beyond `SKILL.md` § Access depth: a scope widens the owner match
 (ADR-0057 D1), resolved at request time into an `owner_id IN (…)` set,
 AND-injected like RLS. Open-core boundary ADR-0016: the plugin goes in
 `plugins[]`, and `defineStack` errors unless the stack declares
-`requires: ['hierarchy-security']`. The CLI only advises on a
-missing or unwired plugin: `os validate` warns, `os verify --json` lists it in
-`capabilities`.
+`requires: ['hierarchy-security']`. A missing or unwired plugin:
+`os validate` warns, `os verify --json` lists it in `capabilities`.
 
 A depth is read **post by post**. A post is one position held in one business
 unit (`business_unit_id` on the `sys_user_position` row), or held without one;
