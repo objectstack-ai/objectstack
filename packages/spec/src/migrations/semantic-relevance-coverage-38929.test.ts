@@ -190,6 +190,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a `.custom` package\'s extension at the save, publish and install doors; `os validate` does not judge it',
   },
+  '19:object-query-date-groups-in-the-organization-zone': {
+    class: 'deployment',
+    why: 'the time zone a deployment or an organization sets, and the grouped queries programs send',
+  },
   '19:option-field-sorts-in-declared-order': {
     class: 'deployment',
     why: 'the sorts requests, host code and saved views write, and the schema mode of a plugin OData datasource',

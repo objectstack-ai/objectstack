@@ -19,7 +19,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
-import { bucketDateKey, type BucketGranularity } from '@objectstack/spec/data';
+import { bucketDateKey, zonedDateStartToUtcMs, type BucketGranularity } from '@objectstack/spec/data';
 import { ValueDataSource } from '@object-ui/core';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { ObjectPivotTable } from '@object-ui/plugin-dashboard';
@@ -53,8 +53,14 @@ const RECORDS: Row[] = [
 const json = (data: unknown) =>
   new Response(JSON.stringify({ success: true, data }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-const select = async (filter: unknown): Promise<Row[]> =>
-  (await new ValueDataSource({ items: RECORDS }).find('deal', filter ? { $filter: filter as any } : {})).data as Row[];
+/** The organization's zone: the server cuts date groups in it, and reads a bare day against a date-time in it. */
+let zone = 'UTC';
+
+const select = async (filter: unknown): Promise<Row[]> => {
+  const instants = JSON.stringify(filter ?? null).replace(/("signed_at","[<>]=?",)"(\d{4}-\d\d-\d\d)"/g,
+    (_, field, day) => `${field}"${new Date(zonedDateStartToUtcMs(day, zone)).toISOString()}"`);
+  return (await new ValueDataSource({ items: RECORDS }).find('deal', filter ? { $filter: JSON.parse(instants) } : {})).data as Row[];
+};
 
 /** The filter of every record list that was asked for. */
 let listed: unknown[] = [];
@@ -73,7 +79,7 @@ async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     const { field, dateGranularity, alias = field } = group as { field: string; dateGranularity?: BucketGranularity; alias?: string };
     const counts = new Map<unknown, number>();
     for (const record of await select(where)) {
-      const key = dateGranularity ? bucketDateKey(record[field], dateGranularity) : record[field];
+      const key = dateGranularity ? bucketDateKey(record[field], dateGranularity, field === 'signed_at' ? zone : 'UTC') : record[field];
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     counted = [...counts.values()];
@@ -92,6 +98,7 @@ const measure = HTMLElement.prototype.getBoundingClientRect;
 
 beforeEach(() => {
   listed = [];
+  zone = 'UTC';
   // The chart draws only in a box with a size, and no layout runs here.
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     return this.classList.contains('recharts-responsive-container') ? new DOMRect(0, 0, 640, 320) : measure.call(this);
@@ -236,14 +243,14 @@ describe('a click on a date group (objectstack#45269)', () => {
     expect(await slices({ field: 'signed_at', dateGranularity })).toEqual(drawers);
   });
 
-  it('compares a date field with days and a date-time field with the UTC instants its groups were made by', async () => {
-    const first = async (field: string) => {
-      await slices({ field, dateGranularity: 'month' }, { filter: { region: 'apac', stage: 'won' } });
-      cleanup();
-      return JSON.stringify(listed.at(-1));
-    };
-    expect(await first('closed_on')).toContain('["closed_on",">=","2026-01-01"],["closed_on","<","2026-02-01"]');
-    expect(await first('signed_at')).toContain('["signed_at",">=","2026-01-01T00:00:00.000Z"],["signed_at","<","2026-02-01T00:00:00.000Z"]');
+  // In Shanghai `a` was signed on January 1, `c` on February 1 and `e` on April 1.
+  it('lists the records of the organization\'s month for a date-time field (objectstack#45463)', async () => {
+    zone = 'Asia/Shanghai';
+    expect(await slices({ field: 'signed_at', dateGranularity: 'month' })).toEqual([
+      ['Jan 2026', 'ab'], ['Feb 2026', 'cd'], ['Apr 2026', 'e'], ['(None)', 'f'],
+    ]);
+    cleanup();
+    expect(await slices({ field: 'closed_on', dateGranularity: 'month' })).toEqual(byPeriod[2][1]);
   });
 
   it('reads the clicked range in an authored filter, and the stored field under an alias', async () => {

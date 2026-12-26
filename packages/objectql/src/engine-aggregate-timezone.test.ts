@@ -107,10 +107,9 @@ describe('engine.aggregate timezone routing (ADR-0053 Phase 2)', () => {
     ]);
   });
 
-  // The Console lists the records behind a bar of a chart over an object from
-  // the bucket's UTC bounds (objectstack#45269). Its grouped query names no
-  // zone, so the answer has to stay bucketed in UTC whatever the caller's
-  // organization is set to. A change here moves those bounds with it.
+  // The engine takes the zone from the query alone. The data door names its
+  // caller's organization zone (objectstack#45463); a caller that names none,
+  // such as MCP `aggregate_records`, whose documented default is UTC, stays on it.
   it('a query that names no zone buckets in UTC, also for a caller whose context carries one', async () => {
     const { engine, nativeCalls } = await makeEngine(ROWS);
     const answer = await engine.aggregate('deal', {
