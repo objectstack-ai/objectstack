@@ -1006,6 +1006,8 @@ const en = {
     rowActions: 'Row actions',
     filterByColumn: 'Filter by this column',
     hideColumn: 'Hide column',
+    moveColumnLeft: 'Move left',
+    moveColumnRight: 'Move right',
     pageInfo: 'Page {{current}} of {{total}}',
     firstPage: 'First page',
     previousPage: 'Previous page',

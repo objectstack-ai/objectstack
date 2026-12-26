@@ -104,6 +104,8 @@ export type ExtensionArrangementPatch = { [K in CustomArrangementKey]?: Extensio
    * its fields go through this writer too, with its arrangement.
    */
   fields?: Record<string, unknown>;
+  /** The extension's patches of the app's own fields, whole, when one was edited on a list. */
+  fieldPatches?: Record<string, unknown> | undefined;
 };
 
 /** A document as stored, less what a read adds and what belongs to its package. */
@@ -150,6 +152,8 @@ export async function saveObjectExtensionArrangement(
      * version, `If-None-Match: *` for none); absent or `null`, unpinned.
      */
     publishPin?: DraftPin | null;
+    /** What goes live with it, written once its draft was taken; refused, nothing is published. */
+    beforePublish?: () => Promise<void>;
   },
   texts: ExtensionArrangementTexts,
   doors: ExtensionArrangementDoors,
@@ -184,6 +188,7 @@ export async function saveObjectExtensionArrangement(
   // refused, and nothing is published on their behalf.
   const pin = draftVersion ? { draftVersion } : {};
   try {
+    await input.beforePublish?.();
     await doors.client.publish(OBJECT_EXTENSION_TYPE, objectName, { packageId: target, ...(input.publishPin ?? {}), ...pin });
   } catch (err) {
     // The discard is pinned to the same draft: one that moved holds the

@@ -20,23 +20,40 @@
  *
  * `ObjectGrid` mounts it around the table it draws when its host asks for it
  * (`ListView`, the list page, does).
+ *
+ * `describeColumn` answers what a column's field is for: the header says it on
+ * hover, under the column's name (objectstack#45521).
  */
 
 import React from 'react';
 
 const GridHeaderMenuContext = React.createContext<boolean>(false);
 
+type DescribeColumn = (columnKey: string) => string | undefined;
+const GridColumnDescriptionContext = React.createContext<DescribeColumn | undefined>(undefined);
+
 export function GridHeaderMenuProvider({
   value,
+  describeColumn,
   children,
 }: {
   value: boolean;
+  describeColumn?: DescribeColumn;
   children: React.ReactNode;
 }): React.ReactElement {
-  return <GridHeaderMenuContext.Provider value={value}>{children}</GridHeaderMenuContext.Provider>;
+  return (
+    <GridHeaderMenuContext.Provider value={value}>
+      <GridColumnDescriptionContext.Provider value={describeColumn}>{children}</GridColumnDescriptionContext.Provider>
+    </GridHeaderMenuContext.Provider>
+  );
 }
 
 /** Whether a host asked this table's column headers to open the column menu. */
 export function useGridHeaderMenu(): boolean {
   return React.useContext(GridHeaderMenuContext);
+}
+
+/** What a host says each column's field is for, by column key. */
+export function useGridColumnDescription(): DescribeColumn | undefined {
+  return React.useContext(GridColumnDescriptionContext);
 }

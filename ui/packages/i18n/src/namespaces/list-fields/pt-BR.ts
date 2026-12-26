@@ -2,7 +2,7 @@
  * Português (pt-BR) — the lazy `list-fields` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/pt-BR.ts`, holding only
- * the `list.newField` group, which `./index.ts` deep-merges into an i18next
+ * the `list.newField` and `list.editField` groups, which `./index.ts` deep-merges into an i18next
  * instance when a list that offers creating a field mounts.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
@@ -26,7 +26,7 @@ const pt = {
       ownViewGone: 'Sua visualização "{{view}}" não existe mais, então a coluna não foi adicionada a ela.',
       name: 'Nome',
       description: 'Descrição (opcional)',
-      descriptionPlaceholder: 'O que preencher neste campo',
+      descriptionPlaceholder: 'Aparece ao passar o mouse sobre o nome da coluna',
       type: 'Tipo',
       options: 'Opções',
       optionName: 'Nome da opção',
@@ -77,6 +77,37 @@ const pt = {
         purple: 'Roxo',
         pink: 'Rosa',
       },
+    },
+    editField: {
+      entry: 'Editar campo',
+      close: 'Fechar',
+      done: 'Concluir',
+      result: 'Campo: {{fields}}',
+      unsaved: 'Não salvo: alterações no campo {{fields}}. Todos as verão depois que você salvar.',
+      saved: 'Salvo. As alterações no campo {{fields}} agora valem para todos.',
+      typeHint: 'Tipo (altere em "Mais configurações")',
+      more: 'Mais configurações',
+      inUse: '{{count}} em uso',
+      removed: '"{{name}}" foi removida. Registros que a usam: {{count}}. Eles mantêm o valor, mas ele não pode mais ser escolhido.',
+      removedUncounted: '"{{name}}" foi removida. Os registros que a usam mantêm o valor, mas ele não pode mais ser escolhido.',
+      removedUnused: '"{{name}}" foi removida.',
+      undo: 'Desfazer',
+      defaultValue: 'Valor padrão (opcional)',
+      noDefault: 'Nenhum',
+      checked: 'Marcada',
+      unchecked: 'Desmarcada',
+      optionNames: 'Nomes das opções',
+      appField: 'Este campo veio com o aplicativo. Você pode alterar o nome, a descrição e os nomes das opções. As alterações ficam como sua própria personalização e são mantidas quando o aplicativo é atualizado.',
+      translated: 'O nome e os nomes das opções mudam para quem usa {{language}}. Os outros idiomas mantêm os seus.',
+      emptyDescription: 'Se ficar vazia, a descrição que veio com o aplicativo é mostrada.',
+      sharedOptions: 'As opções vêm de uma lista compartilhada. Altere-as em "Mais configurações".',
+      otherPackage: 'Outro aplicativo adicionou este campo, por isso ele não pode ser alterado aqui.',
+      exists: 'Já existe um campo chamado "{{name}}". Escolha outro nome.',
+      optionNeedsName: 'Cada opção precisa de um nome.',
+      readFailed: 'Não foi possível ler o campo. Tente novamente mais tarde.',
+      gone: 'O objeto não tem mais o campo "{{name}}". Nada foi salvo.',
+      objectNotWritable: 'O pacote deste objeto não pode ser alterado, por isso os campos não podem ser editados aqui.',
+      objectPendingDraft: 'Este objeto tem alterações não publicadas no App Studio. Publique-as ou descarte-as lá primeiro e depois edite o campo.',
     },
   },
 };

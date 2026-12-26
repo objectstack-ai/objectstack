@@ -30,6 +30,7 @@ import {
   fieldReadOnlyByHand,
   fieldStaticallyReadOnlyByHand,
   isExpressionComputedField,
+  isOptionWithdrawn,
   quantityUnitCodePointers,
   withUnitCodePointer,
 } from '@object-ui/core';
@@ -199,7 +200,12 @@ function optionsFor(def: any, booleanLabel: BooleanValueLabel): GridColumn['opti
   if (!Array.isArray(raw)) return undefined;
   return raw.map((o: any) =>
     typeof o === 'object' && o !== null
-      ? { label: String(o.label ?? o.value), value: String(o.value) }
+      ? {
+        label: String(o.label ?? o.value),
+        value: String(o.value),
+        // Told to the cell, which names it for the line that holds it and offers it to no other (objectstack#45521).
+        ...(isOptionWithdrawn(o) ? { visibleWhen: o.visibleWhen } : {}),
+      }
       : { label: String(o), value: String(o) },
   );
 }

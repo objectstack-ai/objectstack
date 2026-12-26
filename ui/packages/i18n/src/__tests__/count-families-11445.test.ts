@@ -128,6 +128,9 @@ const COUNT_NEUTRAL = {
     'grid.range.reasonCells',
     'grid.range.reasonRecords',
     'grid.range.undoneSome',
+    // objectstack#45521 — "Used by 3" and "Records that use it: 3.", the number after a label.
+    'list.editField.inUse',
+    'list.editField.removed',
     'calendar.moreEvents',
     'calendar.unscheduled',
     'view.moreViews',

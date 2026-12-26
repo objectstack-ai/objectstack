@@ -707,6 +707,8 @@ const pt = {
     rowActions: "Ações da linha",
     filterByColumn: "Filtrar por esta coluna",
     hideColumn: "Ocultar coluna",
+    moveColumnLeft: 'Mover para a esquerda',
+    moveColumnRight: 'Mover para a direita',
     pageInfo: "Página {{current}} de {{total}}",
     firstPage: "Primeira página",
     previousPage: "Página anterior",

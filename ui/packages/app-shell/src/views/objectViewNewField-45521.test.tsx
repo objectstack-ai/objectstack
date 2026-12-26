@@ -25,6 +25,7 @@ import {
   boardWithoutStaged,
   listStateWithoutStaged,
   recordPageTakesNewFields,
+  objectWithFieldEdits,
   stagedFieldsDataSource,
   useNewFieldTarget,
   useObjectViewNewField,
@@ -33,25 +34,27 @@ import {
   type NewFieldTarget,
   type ObjectViewNewField,
 } from './objectViewNewField';
+import { objectChangeKey, type ObjectChange } from '../layout/designModeObjectChange';
 import { layKanbanDraft, type KanbanDraft } from './listDraftStore';
 import { kanbanDraftToSave } from './objectViewOptions';
 import { buildViewTabs } from './objectViewTabs';
-import { DesignModeProvider, useDesignModeController, type DesignModeValue } from '../layout/designMode';
+import { DesignModeProvider, useDesignModeChange, useDesignModeController, type DesignModeValue } from '../layout/designMode';
 
 const OBJECT = { name: 'account', _packageId: 'app.crm', fields: { name: { label: 'Name' }, phone: { label: 'Phone' } } };
 const VIEW = { id: 'v1', columns: ['name'] };
 
 /** What the last render answered. */
-const seen = {} as { mode: DesignModeValue; offered: ObjectViewNewField; target: NewFieldTarget | null };
+const seen = {} as { mode: DesignModeValue; offered: ObjectViewNewField; target: NewFieldTarget | null; stage: ReturnType<typeof useDesignModeChange<ObjectChange>>['stage'] };
 function Probe() {
   const target = useNewFieldTarget();
-  React.useLayoutEffect(() => { seen.target = target; });
+  const { stage } = useDesignModeChange<ObjectChange>(objectChangeKey('account'));
+  React.useLayoutEffect(() => { seen.target = target; seen.stage = stage; });
   return null;
 }
 type Args = Parameters<typeof useObjectViewNewField>[0];
 function Page(props: Partial<Args>) {
   const offered = useObjectViewNewField({
-    objectDef: OBJECT, appSegment: 'crm', offered: true, layout: 'grid', view: VIEW, columnsShown: {},
+    objectDef: OBJECT, dataSource: {} as never, appSegment: 'crm', offered: true, layout: 'grid', view: VIEW, columnsShown: {},
     shared: { stageable: true, reason: null, stage: () => {} }, personal: null, revealHidden: () => {}, ...props,
   });
   React.useLayoutEffect(() => { seen.offered = offered; });
@@ -181,7 +184,7 @@ describe('objectstack#45521 — a field not saved yet', () => {
   it('is drawn read-only from the object, and no read asks the server for it', async () => {
     const find = vi.fn(async () => ({ data: [], total: 0 }));
     const source = { find, getObjectSchema: async () => ({ name: 'account', fields: OBJECT.fields }) };
-    const read = stagedFieldsDataSource(source as never, 'account', { grade: { type: 'text', label: 'Grade' } });
+    const read = stagedFieldsDataSource(source as never, 'account', { added: { grade: { type: 'text', label: 'Grade' } } });
     const schema = await read.getObjectSchema('account');
     expect(schema.fields.grade).toMatchObject({ label: 'Grade', readonly: true, _draftOnly: true });
     await read.find('account', { $select: ['name', 'grade'], $top: 5 });
@@ -199,6 +202,51 @@ describe('objectstack#45521 — a field not saved yet', () => {
     expect(recordPageTakesNewFields({ page: details({ sections: [{ fields: ['name'] }] }), slots: null })).toBe(false);
     expect(recordPageTakesNewFields({ page: details({ fields: ['name'] }), slots: null })).toBe(false);
     expect(recordPageTakesNewFields({ page: { regions: [] }, slots: null })).toBe(false);
+  });
+});
+
+describe('objectstack#45521 — a field edited and not saved yet', () => {
+  const options = [{ value: 'a', label: 'A', color: '#111111' }, { value: 'b', label: 'B' }];
+
+  it('is drawn as it will be saved: its options renamed and recoloured in the cells, its new name on the header', async () => {
+    const schema = objectWithFieldEdits({ name: 'account', fields: { ...OBJECT.fields, grade: { type: 'select', options } } }, {
+      grade: { shown: 'Grade', own: true, options: [{ value: 'b', label: 'Best' }, { value: 'a', withdrawn: true }] },
+      gone: { shown: 'Gone', own: true, label: 'Gone' },
+    }) as { fields: Record<string, { options: object[] }> };
+    expect(schema.fields.grade.options).toEqual([
+      { value: 'b', label: 'Best' },
+      { value: 'a', label: 'A', color: '#111111', visibleWhen: { dialect: 'cel', source: 'false' } },
+    ]);
+    expect(schema.fields.gone).toBeUndefined();
+  });
+
+  it('of an installed app keeps the options that were not renamed', () => {
+    const schema = objectWithFieldEdits({ fields: { grade: { type: 'select', options } } }, {
+      grade: { shown: 'Grade', own: false, options: [{ value: 'b', label: 'Best' }] },
+    }) as { fields: Record<string, { options: object[] }> };
+    expect(schema.fields.grade.options).toEqual([options[0], { value: 'b', label: 'Best' }]);
+  });
+
+  it('is marked, under its new name unless the view names the column; the entry is for the object\'s own fields', async () => {
+    const edit = { shown: 'Title', own: true, label: 'Title' };
+    const stage = () => act(() => {
+      seen.mode.enter();
+      seen.stage({ objectName: 'account', packageId: 'app.crm', fieldEdits: { edited: { name: edit } } }, async () => {});
+    });
+    const objectDef = { ...OBJECT, fields: { ...OBJECT.fields, created_at: { type: 'datetime' }, kept: { type: 'text', system: true } } };
+    render(<Shell objectDef={objectDef} />);
+    await waitFor(() => expect(seen.offered.fieldEditing).toBeDefined());
+    const { offers } = seen.offered.fieldEditing!;
+    expect(['name', 'created_at', 'kept', 'account.name'].filter(offers)).toEqual(['name']);
+    stage();
+    expect(seen.offered.stagedFields?.edited).toEqual({ name: edit });
+    expect(Object.keys(seen.offered.fieldCreation!.columnMarks!)).toEqual(['name']);
+    expect(seen.offered.fieldCreation!.columnLabels).toEqual({ name: 'Title' });
+    cleanup();
+    render(<Shell view={{ ...VIEW, columns: [{ field: 'name', label: 'Mine' }] }} />);
+    stage();
+    await waitFor(() => expect(seen.offered.fieldCreation?.columnMarks).toBeDefined());
+    expect(seen.offered.fieldCreation!.columnLabels).toBeUndefined();
   });
 });
 

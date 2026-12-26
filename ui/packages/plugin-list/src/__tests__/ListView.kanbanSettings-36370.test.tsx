@@ -40,7 +40,7 @@ const objectDef = {
     id: { name: 'id', type: 'text', label: 'Id' },
     name: { name: 'name', type: 'text', label: 'Name' },
     stage: { name: 'stage', type: 'select', label: 'Stage', options: [{ label: 'New', value: 'new' }, { label: 'Won', value: 'won' }] },
-    tier: { name: 'tier', type: 'radio', label: 'Tier', options: [{ label: 'Gold', value: 'gold' }] },
+    tier: { name: 'tier', type: 'radio', label: 'Tier', options: [{ label: 'Gold', value: 'gold' }, { label: 'Silver', value: 'silver' }, { label: 'Typo', value: 'typo', visibleWhen: 'false' }] },
     account: { name: 'account', type: 'lookup', label: 'Account', reference: 'account' },
     owner: { name: 'owner', type: 'user', label: 'Owner' },
     parent: { name: 'parent', type: 'master_detail', label: 'Parent', reference: 'account' },
@@ -148,6 +148,14 @@ describe('ListView on a board: the settings it offers (objectstack#36370)', () =
     for (const out of ['rate', 'score', 'closed', 'name']) {
       expect(screen.queryByTestId(`options-lane-summary-sum:${out}`)).toBeNull();
     }
+  });
+
+  it('hiding a lane never lists one whose option was removed from the field (objectstack#45521)', async () => {
+    const onKanbanChange = vi.fn();
+    mount({ onKanbanChange, schemaExtras: { kanban: { groupByField: 'tier' } } });
+    await waitFor(() => expect(laneMenus.at(-1)?.onHideLane).toBeDefined());
+    laneMenus.at(-1)!.onHideLane('gold');
+    expect(onKanbanChange).toHaveBeenCalledWith({ lanes: ['silver'] });
   });
 
   it('keys lane collapse by the reader, the object and the view', async () => {

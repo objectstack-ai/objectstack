@@ -702,6 +702,8 @@ const ja = {
     rowActions: "行のアクション",
     filterByColumn: "この列でフィルター",
     hideColumn: "列を非表示",
+    moveColumnLeft: '左へ移動',
+    moveColumnRight: '右へ移動',
     pageInfo: "{{total}}ページ中{{current}}ページ",
     firstPage: "最初のページ",
     previousPage: "前のページ",

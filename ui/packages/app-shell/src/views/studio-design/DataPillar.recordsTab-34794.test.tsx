@@ -189,7 +189,7 @@ describe('Data pillar Records tab (objectstack#34794)', () => {
     await userEvent.click(caret);
     const menu = screen.getByTestId('column-context-menu');
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(
-      ['Sort ascending', 'Sort descending', 'Filter by this column', 'Hide column']);
+      ['Sort ascending', 'Sort descending', 'Filter by this column', 'Move right', 'Hide column']);
     // The caret's click selected nothing else and did not sort either.
     expect(firstTitles()).toEqual(before);
     // objectstack#43834 — this tab has the list's own filter, so the entry opens its panel here too.
