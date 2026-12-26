@@ -68,7 +68,7 @@ describe('[#45730] MetadataManager follows the package registry\'s uninstall not
     expect(registry.onPackageUninstalled).toHaveBeenCalledTimes(1);
 
     const deleted: string[] = [];
-    manager.subscribe('page', (event) => { if (event.type === 'deleted') deleted.push(event.name); });
+    manager.subscribe('page', (event) => { if (event.type === 'deleted') deleted.push(String(event.name)); });
     uninstall(ALPHA);
 
     expect({ page: held('page'), dashboard: held('dashboard') }).toEqual({ page: ['beta_page', 'own_page'], dashboard: [] });
