@@ -2518,7 +2518,9 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       const isEmptied = (name: string) => rowEditorRef.current?.isEmptied(name) ?? false;
       const recompute = recomputeLineRef.current;
       const applied = (r: Record<string, any>) => {
-        const line = rowAfterEditor(withoutUntouchedMark(r), values, defaultsInput, isEmptied);
+        // A line added before the child's schema answered has no defaults yet.
+        const started = isUntouchedNewRow(r) ? { ...newRowValuesByChild[config?.childObject ?? ''], ...r } : r;
+        const line = rowAfterEditor(withoutUntouchedMark(started), values, defaultsInput, isEmptied);
         return recompute ? recompute(entryId, line) : line;
       };
       setRowState((prev) => {
@@ -2531,7 +2533,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         };
       });
     },
-    [nextEntryStarted, entries, childSchemas, defaultsFacts, perms],
+    [nextEntryStarted, entries, childSchemas, defaultsFacts, perms, newRowValuesByChild],
   );
 
   /**
