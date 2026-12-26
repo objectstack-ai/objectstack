@@ -521,7 +521,8 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'composed entry the set\'s shape check refuses, a platform object entry the app\'s set does not carry, content left out, a set '
       + 'no adjustment targets, and `audience_floor` for a set bound to everyone or guest (or requested by a guest door) whose '
       + 'composed content that audience may not hold. Any other widening without `confirmWidening: true` is 400 `VALIDATION_FAILED` '
-      + 'on `confirmWidening` with `widened` and `holders`, nothing saved. Answer `PermissionSetAdjustmentAnswerSchema`. ⚑ '
+      + 'on `confirmWidening` with `widened` and `holders`, nothing saved. Answer `PermissionSetAdjustmentAnswerSchema`, with '
+      + '`advisories` when the save breaks an approval flow\'s step. ⚑ '
       + '`manage_metadata` (`metaWriteCapabilityVerdict`; a delegated administrator is refused 403) and the walled catalog '
       + 'refusal; the anonymous floor answers 401 first. NOT JS-SDK surface: its caller is Setup\'s permission-set editor. Pinned in '
       + '`domains/permission-set-adjustment*.test.ts`' },
@@ -537,7 +538,7 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'row\'s save gate refuses (asked before the pair is ensured, so a refused first adjustment installs no pair), and with `reason: \'not_adjustable\'` for an audience, built-in, platform or environment-authored '
       + 'position; 404 for no position of the name; 409 `RESOURCE_CONFLICT` (`reason: \'changed_meanwhile\'`) when `parentVersion` (`null`: no row) is not the stored '
       + 'row\'s version; 409 `RESOURCE_CONFLICT` over a pending draft the door did not write. Answer `{ position, package, '
-      + 'customizationPackage, outcome, extension }`. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
+      + 'customizationPackage, outcome, extension, advisories? }`. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
       + 'refusal; the anonymous floor answers 401 first. NOT JS-SDK surface: its caller is Setup\'s position page. Pinned in '
       + '`domains/position-adjustment.test.ts` and over HTTP in `position-extension-generic-doors.http.pin.test.ts`' },
   // [ADR-0168, epic phase 2] The access-impact door, beside the adjustment door.

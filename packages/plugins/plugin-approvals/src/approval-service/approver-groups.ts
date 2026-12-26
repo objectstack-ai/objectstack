@@ -1,5 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { parseJson } from './parse-json.js';
+
 /**
  * The snapshot a request's approvals are counted against: each slot of the
  * step, and the groups it counts for.
@@ -60,34 +62,56 @@ function takeOut(snapshot: SlotSnapshot, keys: readonly string[]): string[] {
 }
 
 /**
- * Move the slots of everyone in `leavers` to `to`, in place. Answers whether
- * the snapshot changed.
+ * Move the slots of everyone in `leavers` to the people in `to`, in place.
+ * Answers whether the snapshot changed.
  *
- * A `to` the step does not know yet becomes ONE entry holding the groups of
- * every slot it replaced, as a person named twice when a step opens holds one
- * slot in both groups. Its one approval stands for all of them. A `to` that
- * has an entry already approved earlier: each slot is kept open for them.
+ * Someone in `to` the step does not know yet becomes ONE entry holding the
+ * groups of every slot replaced, as a person named twice when a step opens
+ * holds one slot in both groups. Their one approval stands for all of them.
+ * Someone who has an entry already approved earlier: each slot is kept open
+ * for them.
+ *
+ * Several people (the holders of the position an escalation hands the step to)
+ * each get a slot, as each holder of a `position` approver does when a step
+ * opens (`expandApprovers`): the step's `behavior` says how many of them it
+ * waits for. A leaver who is in `to` as well starts over among them.
  *
  * A leaver the snapshot does not know moves nothing. An empty snapshot (the
- * step opened on no one) takes `to` as its only slot, in no group.
+ * step opened on no one) takes the people in `to` as its only slots, in no
+ * group.
  */
-export function handOnSlots(snapshot: SlotSnapshot, leavers: readonly string[], to: string): boolean {
+function handOnSlots(snapshot: SlotSnapshot, leavers: readonly string[], to: readonly string[]): boolean {
   const groups = snapshot.__approverGroups;
   if (!groups) return false;
-  const keys = leavers.flatMap((leaver) => openEntriesOf(snapshot, leaver));
+  const keys = [...new Set(leavers.flatMap((leaver) => openEntriesOf(snapshot, leaver)))];
   if (!keys.length && Object.keys(groups).length) return false;
-  if (groups[to] === undefined) {
-    groups[to] = takeOut(snapshot, keys);
-    return true;
-  }
-  for (const key of keys) {
-    const held = takeOut(snapshot, [key]);
-    let n = 1;
-    while (groups[`handed:${n}`] !== undefined) n++;
-    groups[`handed:${n}`] = held;
-    (snapshot.__handedSlots ??= {})[`handed:${n}`] = to;
+  const replaced = keys.map((key) => takeOut(snapshot, [key]));
+  for (const holder of new Set(to)) {
+    if (groups[holder] === undefined) {
+      groups[holder] = [...new Set(replaced.flat())];
+      continue;
+    }
+    for (const held of replaced) {
+      let n = 1;
+      while (groups[`handed:${n}`] !== undefined) n++;
+      groups[`handed:${n}`] = [...held];
+      (snapshot.__handedSlots ??= {})[`handed:${n}`] = holder;
+    }
   }
   return true;
+}
+
+/**
+ * What a hand-over writes on the request beside its new slate: the stored
+ * node-config snapshot with the slots of `leavers` moved to `to`
+ * ({@link handOnSlots}), or nothing where no slot moves. A snapshot that does
+ * not parse is left as it is.
+ */
+export function handedOnSnapshot(
+  nodeConfigJson: unknown, leavers: readonly string[], to: readonly string[],
+): { node_config_json?: string } {
+  const snapshot = parseJson<SlotSnapshot | null>(nodeConfigJson, null);
+  return snapshot && handOnSlots(snapshot, leavers, to) ? { node_config_json: JSON.stringify(snapshot) } : {};
 }
 
 /**

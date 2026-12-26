@@ -612,10 +612,12 @@ export function writerBatteries(paceFile) {
     }
     if (call === 'POST /issues/41/labels') return answerWith(200, body.labels.map((name) => ({ name })));
     if (call === 'GET /pulls') return answerWith(200, [state.card]);
+    // The approval fence of `automerge_enable` reads the pull's whole file list.
+    if (call === 'GET /pulls/5/files') return answerWith(200, [{ filename: 'packages/x/a.ts', status: 'modified' }]);
     if (!verb || (verb === 'GET' && !number)) return undefined;
     if (verb === 'POST' && !number) state.card = { ...body, number: 41, html_url: `https://github.com/${RELAY_REPO}/${kind}/41`, created_at: new Date(START).toISOString() };
     const people = verb === 'DELETE' ? [] : [{ login: 'somebody' }];
-    return answerWith(verb === 'POST' ? 201 : 200, { node_id: 'PR_5', title: 'A card', body: '', labels: [], ...state.card, ...(verb === 'PATCH' ? body : {}), number: Number(number ?? 41), assignees: people, requested_reviewers: people, requested_teams: [] });
+    return answerWith(verb === 'POST' ? 201 : 200, { node_id: 'PR_5', changed_files: 1, title: 'A card', body: '', labels: [], ...state.card, ...(verb === 'PATCH' ? body : {}), number: Number(number ?? 41), assignees: people, requested_reviewers: people, requested_teams: [] });
   };
   const all = (more) => live({ mode: 'write-all', on: board(more) });
 

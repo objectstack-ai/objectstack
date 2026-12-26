@@ -25,8 +25,13 @@
  * They carry the module-private pass the generic doors' judge reads
  * (`protocol-position-adjustment-judge.ts`): any other write of a changed row
  * is refused there.
+ *
+ * A write, the deletion included, answers `advisories` when it has something to
+ * report: the approval flows of any package the change breaks
+ * (`adjustment-advisories.ts`). They refuse nothing.
  */
 
+import { withAdjustmentAdvisories, type AdjustmentAdvisories, type AdjustmentAdvisoryHost } from './adjustment-advisories.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { asPositionAdjustmentWrite } from './protocol-position-adjustment-judge.js';
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
@@ -47,33 +52,39 @@ export interface PositionAdjustmentWriteRequest {
     note?: string;
     /** The user the history and audit rows record. */
     actor?: string;
+    /**
+     * The caller's language ladder (request locale, then workspace locale), so
+     * a finding carries its `userMessage` in it. Absent: `en`.
+     */
+    userTextLocales?: readonly string[];
 }
 
 /** What the write did. */
-export interface PositionAdjustmentWriteOutcome {
+export interface PositionAdjustmentWriteOutcome extends AdjustmentAdvisories {
     published: 'written' | 'deleted';
 }
 
 /** The members of the protocol host this body reads (as the permission-set write's). */
 export type PositionAdjustmentWriteHost = Pick<ProtocolHost,
-    'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit'>;
+    'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit'> & AdjustmentAdvisoryHost;
 
 /** The body of `ObjectStackProtocolImplementation#writePositionAdjustment`; the method's docblock there points here. */
 export async function writePositionAdjustment(
     this: PositionAdjustmentWriteHost,
     request: PositionAdjustmentWriteRequest,
 ): Promise<PositionAdjustmentWriteOutcome> {
-    const { name, packageId, item, parentVersion, note, actor } = request;
+    const { name, packageId, item, parentVersion, note, actor, userTextLocales } = request;
     const address = { type: POSITION_EXTENSION_TYPE, name, packageId, ...(actor !== undefined ? { actor } : {}) };
     // The note goes on the one history row the write leaves, the deletion's
     // included (restoring every cell removes the row).
     const noted = note !== undefined ? { message: note } : {};
+    const written = { type: POSITION_EXTENSION_TYPE, name, ...(userTextLocales !== undefined ? { userTextLocales } : {}) } as const;
     if (item === null) {
         const removal = asPositionAdjustmentWrite({
             ...address, state: 'active' as const, ...(parentVersion !== null ? { parentVersion } : {}), ...noted,
         });
-        await ProtocolDiffDeleteLoadFacet.deleteMetaItem(this, removal);
-        return { published: 'deleted' };
+        const said = await withAdjustmentAdvisories(this, written, () => ProtocolDiffDeleteLoadFacet.deleteMetaItem(this, removal));
+        return { published: 'deleted', ...said };
     }
     // One active save: the row and its history version, with the actor and
     // the note, in one write, judged by every gate the save asks. Pinned to
@@ -81,6 +92,6 @@ export async function writePositionAdjustment(
     // A named request: the registry-question census (`REGISTRY_QUESTION_PRODUCERS`)
     // counts a save whose argument is a request literal or variable.
     const write = asPositionAdjustmentWrite({ ...address, item, mode: 'publish' as const, parentVersion, ...noted });
-    await this.saveMetaItem(write);
-    return { published: 'written' };
+    const said = await withAdjustmentAdvisories(this, written, () => this.saveMetaItem(write));
+    return { published: 'written', ...said };
 }

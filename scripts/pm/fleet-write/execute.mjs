@@ -194,6 +194,13 @@
  * carried by nobody or by a comment holding a seat signature on any line
  * (`readSignatureLine`, passed in), the line holds and the mutation is NOT SENT.
  *
+ * ## The arming — `automerge_enable`, fenced on a Tier H pull's approval
+ *
+ * Before the mutation the executor reads the pull and its whole file list. A Tier H pull is armed only on an
+ * authorized approval, or on an authorized enqueue that still stands: the gate `label-write.mjs --land` asks. Neither
+ * record, or a read that fails, stops the action with the mutation NOT SENT, zero writes, exit 5. What the fence
+ * judges and what it leaves to the queue guard: `automerge-approval.mjs`.
+ *
  * ## The dequeue — `pr_dequeue`, fenced on the PULL, its QUEUE and its CAUSE, audited, and read back
  *
  * One action, one function (`dequeueAction`): the fences (`DEQUEUE_FENCES` in
@@ -433,7 +440,7 @@
  * ## The note — `advisory_note`, opened here, appended once and read back (`advisoryNoteAction`)
  *
  * The relay's key first: the private half (the repository secret the workflow
- * hands the execute step for a note's stroke alone, `ADVISORY_NOTE_KEY_ENV`,
+ * hands the execute step for a note's or a rewrite's stroke alone, `ADVISORY_NOTE_KEY_ENV`,
  * read once and deleted from this process's environment) is judged against the
  * committed public half (`advisoryNoteKeyFailure`); none, a null committed half
  * or a pair made apart is a FAILED action before any request. Then the
@@ -791,6 +798,7 @@ import {
   dependabotListCall,
   dependabotListPagePath,
 } from './dependabot.mjs';
+import { AUTOMERGE_APPROVAL_BATTERY, automergeApprovalBattery, automergeApprovalPreflight } from './automerge-approval.mjs';
 import { VERSION_PR_RUNS_EXECUTE_BATTERY, versionPrRunsAction, versionPrRunsExecuteBattery } from './version-pr-runs.mjs';
 import { EVENT_PATH_ENV, readEventPayload, refusalText, tokenRepositoriesOf, validatePayload } from './validate.mjs';
 
@@ -2218,14 +2226,16 @@ export async function executeFleetWrite({ payload: raw, sender, token, api = DEF
         log(`  ✓ action ${i + 1} ${action.op}: ${out.call} -> HTTP ${out.status} · ${rows[rows.length - 1].result}`);
         continue;
       }
-      // The failed-jobs re-run and the mailbox branch delete (header): their fences, judged HERE on the reads before the write — refused, NOT SENT.
+      // The failed-jobs re-run, the jump, the mailbox branch delete and the arming (header): their fences, judged HERE on the reads before the write — refused, NOT SENT.
       const pre = req.rerunFailed
         ? await rerunFailedPreflight(req, payload, api, t)
         : req.enqueueFront
           ? await enqueueFrontPreflight(req, payload, api, t)
           : req.mailboxBranch
             ? await mailboxBranchPreflight(req, payload, api, t)
-            : null;
+            : req.approvalFence
+              ? await automergeApprovalPreflight({ repo: payload.repo, pull: req.approvalFence.pull, api, token, fetchImpl: t.fetch, get: (path) => rest(api, path, {}, t), readFiles: () => readPullFiles(payload.repo, req.approvalFence.pull, api, t) })
+              : null;
       if (pre?.fail) {
         const why = scrub(pre.fail, [token]);
         rows.push({ action: i + 1, op: action.op, call: `${req.verb} ${req.path}`, status: 'not sent', result: `FAILED: ${why}` });
@@ -2233,6 +2243,7 @@ export async function executeFleetWrite({ payload: raw, sender, token, api = DEF
         log(`  ✗ action ${i + 1} ${action.op}: ${why}`);
         break;
       }
+      if (pre?.note) log(`  · action ${i + 1} ${action.op}: ${scrub(pre.note, [token])}`);
       // The hierarchy link (header): its fences on the two cards, judged HERE on the reads before the write — refused, NOT SENT.
       const sub = req.subIssue ? await subIssuePreflight(req, payload, api, t) : null;
       if (sub?.fail) {
@@ -2468,14 +2479,16 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "advisory_rewrite: the note's key judged first; the advisory's GET and the rewrite's fences — a published or withdrawn advisory refused, triage, draft and closed landing; the open under the rewrite's own associated data, so a note's seal never opens as one; the text judged again and masked; a second GET immediately before ONE PATCH of exactly the fields sealed, byte for byte; the read-back of each field sent and of the one not sent; ONE notice whose keyed digest is of the text the advisory stores, read back by the seat's parser; and no byte of the new text or the old on any line, row, summary, annotation or pace line": 16,
   "advisory_severity: the advisory read first and its fences judged — a published or withdrawn advisory, another advisory, an unread one and one carrying a CVSS vector refused with nothing sent; triage, draft and closed landing on ONE PATCH of exactly { severity }; the read-back landing only on an answer storing the severity sent, still unpublished, and FAILED otherwise, never re-sent; a refusal naming its cause; the validator's gate before any request; and the marker on no channel and the severity word on no row, summary or annotation": 7,
   [VERSION_PR_RUNS_EXECUTE_BATTERY.name]: VERSION_PR_RUNS_EXECUTE_BATTERY.cases,
+  [AUTOMERGE_APPROVAL_BATTERY.name]: AUTOMERGE_APPROVAL_BATTERY.cases,
 });
 // Raised 17 → 18 with the governed-review follow-up battery (since replaced, one for one, by `pr_ready requests nobody`), 18 → 19 with the run_rerun_failed battery, 19 → 20 with the
 // hierarchy link battery, 20 → 21 with the advisory rows' battery, 21 → 22 with advisory_read's, 22 → 23 with the mailbox
 // branch delete's, 23 → 24 with the private-repository issue body's, 24 → 25 with advisory_list's, 25 → 26 with
 // pr_enqueue_front's, 26 → 27 with the cloud staging deploy's, 27 → 28 with advisory_note's: one battery, one row;
 // 28 → 30 with the jump's SIZE lift and pr_dequeue's; 30 → 31 with advisory_rewrite's; 31 → 32 with advisory_severity's;
-// 32 → 33 with dependabot_list's; 33 → 34 with version_pr_runs_approve's (`version-pr-runs.mjs`).
-const SELF_TEST_BATTERY_FLOOR = 34;
+// 32 → 33 with dependabot_list's; 33 → 34 with version_pr_runs_approve's (`version-pr-runs.mjs`);
+// 34 → 35 with the approval fence of automerge_enable (`automerge-approval.mjs`).
+const SELF_TEST_BATTERY_FLOOR = 35;
 const SEVERITY_BATTERY = "advisory_severity: the advisory read first and its fences judged — a published or withdrawn advisory, another advisory, an unread one and one carrying a CVSS vector refused with nothing sent; triage, draft and closed landing on ONE PATCH of exactly { severity }; the read-back landing only on an answer storing the severity sent, still unpublished, and FAILED otherwise, never re-sent; a refusal naming its cause; the validator's gate before any request; and the marker on no channel and the severity word on no row, summary or annotation";
 const REWRITE_BATTERY = "advisory_rewrite: the note's key judged first; the advisory's GET and the rewrite's fences — a published or withdrawn advisory refused, triage, draft and closed landing; the open under the rewrite's own associated data, so a note's seal never opens as one; the text judged again and masked; a second GET immediately before ONE PATCH of exactly the fields sealed, byte for byte; the read-back of each field sent and of the one not sent; ONE notice whose keyed digest is of the text the advisory stores, read back by the seat's parser; and no byte of the new text or the old on any line, row, summary, annotation or pace line";
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -2504,6 +2517,8 @@ export async function selfTest() {
   const REPO = 'objectstack-ai/objectstack';
   const base = (actions) => ({ request_id: 'fw-test-1', repo: REPO, session: 'session_01ABCDEFGHJKMNPQRSTVWXYZ', actions, dispatched_at: '2026-09-22T09:00:00.000Z' });
   const PERM = `GET /repos/${REPO}/collaborators/os-support-ai/permission`;
+  /** A file list `automerge_enable`'s approval fence passes with no further read. */
+  const ungoverned = { status: 200, json: [{ filename: 'packages/x/a.ts', status: 'modified' }] };
   const allowed = { [PERM]: { status: 200, json: { permission: 'write', role_name: 'write', user: { login: 'os-support-ai' } } } };
 
   const dir = mkdtempSync(join(tmpdir(), 'fleet-write-execute-'));
@@ -2642,10 +2657,11 @@ export async function selfTest() {
       t('…the query names the mutation and the row reads the answer', [ready.seen[2].body.query.includes('markPullRequestReadyForReview'), ready.rows[0].result], [true, '#12 · ready']);
       const merge = await run(base([{ op: 'automerge_enable', pull: 12 }]), {
         ...allowed,
-        [`GET /repos/${REPO}/pulls/12`]: { status: 200, json: { number: 12, node_id: 'PR_kwDO' } },
+        [`GET /repos/${REPO}/pulls/12`]: { status: 200, json: { number: 12, node_id: 'PR_kwDO', changed_files: 1 } },
+        [`GET /repos/${REPO}/pulls/12/files`]: ungoverned,
         'POST /graphql': { status: 200, json: { data: { enablePullRequestAutoMerge: { pullRequest: { number: 12, autoMergeRequest: { enabledAt: 'now', mergeMethod: 'SQUASH' } } } } } },
       }, { file: paceFile });
-      t('automerge_enable arms SQUASH and the row says so', [merge.exit, merge.seen[2].body.query.includes('mergeMethod: SQUASH'), merge.rows[0].result], [EXIT_OK, true, '#12 · auto-merge SQUASH']);
+      t('automerge_enable arms SQUASH and the row says so', [merge.exit, writes(merge.seen)[0].body.query.includes('mergeMethod: SQUASH'), merge.rows[0].result], [EXIT_OK, true, '#12 · auto-merge SQUASH']);
       const errored = await run(base([{ op: 'pr_draft', pull: 12 }]), {
         ...allowed,
         [`GET /repos/${REPO}/pulls/12`]: { status: 200, json: { number: 12, node_id: 'PR_kwDO' } },
@@ -2659,7 +2675,7 @@ export async function selfTest() {
     // ── the PR-state landing ────────────────────────────────────────────────
     battery('the PR-state landing: a 200 lands only when the answer SHOWS the state the op asked for — armed or queued for auto-merge, off for its disable, ready and draft for the flips');
     {
-      const pull = { [`GET /repos/${REPO}/pulls/21`]: { status: 200, json: { number: 21, node_id: 'PR_kwDO21' } } };
+      const pull = { [`GET /repos/${REPO}/pulls/21`]: { status: 200, json: { number: 21, node_id: 'PR_kwDO21', changed_files: 1 } }, [`GET /repos/${REPO}/pulls/21/files`]: ungoverned };
       const answer = (mutation, pr) => ({ ...allowed, ...pull, 'POST /graphql': { status: 200, json: { data: { [mutation]: { pullRequest: { number: 21, ...pr } } } } } });
       const enable = (pr, actions = [{ op: 'automerge_enable', pull: 21 }]) => run(base(actions), answer('enablePullRequestAutoMerge', pr), { file: paceFile });
 
@@ -3036,6 +3052,7 @@ export async function selfTest() {
     }
 
     // ── the Version Packages runs approval — `version-pr-runs.mjs`'s battery, on this file's harness ──────────
+    await automergeApprovalBattery({ t, battery, run, writes, base, allowed, repo: REPO, approver: GOVERNED_APPROVERS[0], EXIT_OK, EXIT_ACTION_FAILED });
     await versionPrRunsExecuteBattery({ t, battery, run, writes, base, allowed, EXIT_OK, EXIT_REFUSED, EXIT_ACTION_FAILED });
 
     // ── the front-of-queue enqueue ──────────────────────────────────────────
@@ -3488,7 +3505,8 @@ export async function selfTest() {
         repo: REPO,
         answers: {
           ...allowed,
-          [`GET /repos/${REPO}/pulls/12`]: { status: 200, json: { number: 12, node_id: 'PR_kwDO' } },
+          [`GET /repos/${REPO}/pulls/12`]: { status: 200, json: { number: 12, node_id: 'PR_kwDO', changed_files: 1 } },
+          [`GET /repos/${REPO}/pulls/12/files`]: ungoverned,
           'POST /graphql': [
             { status: 200, json: { data: { markPullRequestReadyForReview: { pullRequest: { number: 12, isDraft: false } } } } },
             { status: 200, json: { data: { enablePullRequestAutoMerge: { pullRequest: { number: 12, autoMergeRequest: { enabledAt: 'now', mergeMethod: 'SQUASH' } } } } } },
@@ -4784,6 +4802,7 @@ export async function selfTest() {
       'ops behind a node-id read, a pull mutation landing only when its answer shows the state it asked for (armed or queued, off, ready, draft), a base sync confirmed by the head leaving its expected sha or measured as a no-op, an assignees leg sent to the number the create answered and landing only when its answer lists every login sent, ' +
       'a pr_ready that is its mutation alone and requests nobody, on a Tier H diff too (the draft open summons nobody either — a human is asked by the seat\'s own hand-off stroke), a transfer gated on both repositories and landing only on its target, ' +
       "a failed-jobs re-run fenced on the run and its pull's own current head, read just before its one POST (zero writes on any fence), and landing only when attempt 2 reads back with its failed jobs queued or in progress, " +
+      "an auto-merge arming fenced on a Tier H pull's authorized approval, " +
       "a front-of-queue enqueue fenced on the pull, its whole file list and its base's queue (one jumped pull per repository), read just before its one mutation, and landing only when the queue reads the pull back jumped with nothing ahead, " +
       "an issue-hierarchy link fenced on its two cards, sent as the child's REST id and landing only when the parent's list reads it back, " +
       "the payload read from the event file, five advisory rows — a report landed on the id it was given, a draft on its id reading state draft, collaborators, versions and a state fenced on the advisory's own read and landed on the PATCH answer, a publish only through the versions fence, read back with its versions and annotated with its id — " +

@@ -121,6 +121,8 @@ const meta = vi.hoisted(() => ({
     list: vi.fn(async () => []),
     // objectstack#39377 — the selection-time check: no draft is pending.
     getDraft: vi.fn(async () => null),
+    // objectstack#45521 — the stored view, which the change is written over.
+    layered: vi.fn(async () => null),
   } as Record<string, any>,
 }));
 vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
@@ -275,6 +277,10 @@ beforeEach(() => {
   meta.client.publish.mockReset().mockResolvedValue({});
   meta.client.reset.mockReset().mockResolvedValue({});
   meta.client.getDraft.mockReset().mockResolvedValue(null);
+  meta.client.layered.mockReset().mockImplementation(async (_type: string, name: string) => {
+    const stored = [SHARED, SHIPPED].find((view) => view.name === name) ?? null;
+    return { code: null, overlay: stored, overlayScope: 'env', effective: stored, draft: null };
+  });
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
 });
@@ -419,7 +425,7 @@ describe('objectstack#35955 + objectstack#39377 — under the design mode, the l
     expect((screen.getByTestId('design-mode-save') as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('a view a read-only package ships is offered no save into it (Save as my view stays the reader\'s)', async () => {
+  it('a view of a read-only package whose listing cannot be read is offered no save into it (Save as my view stays the reader\'s)', async () => {
     mount(SHIPPED.name);
     await settle();
     await sortByAmount();

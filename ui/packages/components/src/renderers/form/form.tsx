@@ -40,6 +40,7 @@ import { FullscreenEditor } from '../../custom/fullscreen-editor';
 // the same direction, as `FullscreenEditor` above (objectui#3398 / PR #4193):
 // `fields` depends on `components`, never the reverse.
 import { CharacterCount } from '../../custom/character-count';
+import { textareaEndRoom } from './textareaEndRoom';
 import { cn } from '../../lib/utils';
 import React from 'react';
 import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, unmarkedRefusalLines } from '@object-ui/react';
@@ -1663,11 +1664,11 @@ function FullscreenTextarea({
     <div className="relative">
       <Textarea
         placeholder={placeholder}
-        // The right padding reserves room for the expand button; with no button
-        // rendered there is nothing to reserve, and the control should look
-        // exactly like the plain read-only textarea the non-fullscreen exit
-        // renders.
-        className={cn(!readOnly && 'pe-10', className)}
+        // The end padding reserves room for the expand button and the counter;
+        // with neither rendered there is nothing to reserve, and the control
+        // should look exactly like the plain read-only textarea the
+        // non-fullscreen exit renders.
+        className={cn((!readOnly || maxLength) && textareaEndRoom(maxLength), className)}
         value={value ?? ''}
         onChange={(e) => safeOnChange(e.target.value)}
         {...rest}
@@ -1845,7 +1846,8 @@ function BuiltinTextarea({
   const control = (
     <Textarea
       placeholder={placeholder}
-      className={className}
+      // A full line stops before the counter; no counter, no room kept.
+      className={cn(maxLength && textareaEndRoom(maxLength), className)}
       {...rest}
       maxLength={maxLength}
       // After the spread so the composed value wins over the raw host one.

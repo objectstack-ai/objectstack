@@ -36,9 +36,14 @@
  * agent-ceiling gate is the type's gate). A grant the row adds on an object
  * nothing defines is refused first, judged and written alike. Deleting the row
  * is never judged: the delete door runs no authoring gate.
+ *
+ * A write, the deletion included, answers `advisories` when it has something to
+ * report: the approval flows of any package the change breaks
+ * (`adjustment-advisories.ts`). They refuse nothing. `judgeOnly` answers none.
  */
 
 import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import { withAdjustmentAdvisories, type AdjustmentAdvisories, type AdjustmentAdvisoryHost } from './adjustment-advisories.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { asPermissionSetAdjustmentWrite } from './protocol-permission-set-adjustment-judge.js';
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
@@ -73,7 +78,7 @@ export interface PermissionSetAdjustmentWriteRequest {
 }
 
 /** What the write did (`judged`: `judgeOnly`, nothing refused, nothing written). */
-export interface PermissionSetAdjustmentWriteOutcome {
+export interface PermissionSetAdjustmentWriteOutcome extends AdjustmentAdvisories {
     published: 'written' | 'deleted' | 'judged';
 }
 
@@ -85,7 +90,7 @@ export interface PermissionSetAdjustmentWriteOutcome {
  */
 export type PermissionSetAdjustmentWriteHost = Pick<ProtocolHost,
     'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit' | 'runAuthoringGate' | 'authoringChannel'
-    | 'readMetaItem' | 'unknownGrantObjectSaveRefusal'>;
+    | 'readMetaItem' | 'unknownGrantObjectSaveRefusal'> & AdjustmentAdvisoryHost;
 
 /**
  * The objects the stored adjustment row already carries a cell for. The app's
@@ -136,12 +141,13 @@ export async function writePermissionSetAdjustment(
     // The note goes on the one history row the write leaves, the deletion's
     // included (restoring every cell removes the row).
     const noted = note !== undefined ? { message: note } : {};
+    const written = { type: PERMISSION_EXTENSION_TYPE, name, ...(userTextLocales !== undefined ? { userTextLocales } : {}) } as const;
     if (item === null) {
         const removal = asPermissionSetAdjustmentWrite({
             ...address, state: 'active' as const, ...(parentVersion !== null ? { parentVersion } : {}), ...noted,
         });
-        await ProtocolDiffDeleteLoadFacet.deleteMetaItem(this, removal);
-        return { published: 'deleted' };
+        const said = await withAdjustmentAdvisories(this, written, () => ProtocolDiffDeleteLoadFacet.deleteMetaItem(this, removal));
+        return { published: 'deleted', ...said };
     }
     // One active save: the row and its history version, with the actor and
     // the note, in one write, judged by every gate the save asks. Pinned to
@@ -152,6 +158,6 @@ export async function writePermissionSetAdjustment(
         ...address, item, mode: 'publish' as const, parentVersion, ...noted,
         ...(userTextLocales !== undefined ? { userTextLocales: [...userTextLocales] } : {}),
     });
-    await this.saveMetaItem(write);
-    return { published: 'written' };
+    const said = await withAdjustmentAdvisories(this, written, () => this.saveMetaItem(write));
+    return { published: 'written', ...said };
 }

@@ -81,10 +81,13 @@ vi.mock('../previews/useObjectFields', () => ({
 import { FlowNodeInspector } from './FlowNodeInspector';
 import { fieldsForNodeType, FLOW_NODE_CONFIG_TYPES } from './flow-node-config';
 import type { MetadataSelection } from '../preview-registry';
-// The inspector's CEL authoring reaches `@objectstack/lint`, and its tool
-// binding fields `@objectstack/metadata-core`, by a dynamic import; paying
-// their first loads here, at collection, keeps them out of a clocked case
+// The inspector's CEL authoring reaches `@objectstack/lint` and the two
+// `@objectstack/formula` entries, and its tool binding fields
+// `@objectstack/metadata-core`, by a dynamic import; paying their first loads
+// here, at collection, keeps them out of a clocked case
 // (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 // The runtime's own answer for an omitted `escalation` key. Imported so the
@@ -1013,6 +1016,8 @@ describe('the declaration surface this card names', () => {
       'approval.lockRecord',
       'approval.maxRevisions',
       'approval.onEmptyApprovers',
+      // Who tells the submitter the outcome (#45520): the platform by default.
+      'approval.outcomeNotice',
       // ADR-0019 amendment R6: the restore, on unless the node turns it off.
       'approval.restorePriorValues',
       'boundary_event.boundaryConfig.interrupting',
@@ -1058,12 +1063,13 @@ describe('the declaration surface this card names', () => {
 
     expect(
       cases.map((c) => c.id).sort(),
-      'the select-kind half of the declaration surface — six of the eleven',
+      'the select-kind half of the declaration surface',
     ).toEqual([
       'approval.behavior',
       'approval.escalation.action',
       'approval.escalation.clock',
       'approval.onEmptyApprovers',
+      'approval.outcomeNotice',
       'end.outcome',
       'screen.mode',
     ]);

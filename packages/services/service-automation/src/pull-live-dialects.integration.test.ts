@@ -111,7 +111,12 @@ afterEach(async () => {
     delete process.env.OS_DATA_MAX_PAGE_SIZE;
 });
 
-async function rig(cell: Cell, mapping: Rec) {
+/** The source's deleted flag: the column's own type, and the field drafted over it. */
+const NUMBER_FLAG = { column: 'integer', type: 'number' };
+const BIT_FLAG = { column: 'bit(1)', type: 'boolean' };
+
+async function rig(cell: Cell, mapping: Rec, flag = NUMBER_FLAG) {
+    const source = { ...SOURCE, fields: { ...SOURCE.fields, gone: { ...SOURCE.fields.gone, type: flag.type } } };
     const main = await driverOn(cell, 'target');
     const erp = await driverOn(cell, 'source');
     opened.push(main, erp);
@@ -127,13 +132,13 @@ async function rig(cell: Cell, mapping: Rec) {
         sql.replace(/\b[A-Z][A-Z_]+\b/g, (name) => `${cell.q}${name}${cell.q}`),
         args.map((a) => (cell.id === 'mysql' && typeof a === 'string' && /^\d{4}-.*Z$/.test(a) ? a.replace('T', ' ').replace('Z', '+00:00') : a)),
     );
-    await remote(`create table ERP_ORDERS (ORDER_NO varchar(40) primary key, UPDATED_AT ${cell.time}, AMOUNT integer, GONE integer, ORG varchar(40))`);
-    for (const object of [TARGET, SOURCE, SysSyncRun]) ql.registry.registerObject(object);
+    await remote(`create table ERP_ORDERS (ORDER_NO varchar(40) primary key, UPDATED_AT ${cell.time}, AMOUNT integer, GONE ${flag.column}, ORG varchar(40))`);
+    for (const object of [TARGET, source, SysSyncRun]) ql.registry.registerObject(object);
     await ql.syncSchemas();
     await installDefaultOrganization(ql);
 
     const state = { mapping, answers: [] as Array<Rec[] | Promise<Rec[]>>, asked: [] as Rec[] };
-    const items = () => ({ mapping: { orders: state.mapping, orders_again: { ...state.mapping, name: 'orders_again' } }, object: { order_copy: TARGET, erp_order: SOURCE }, datasource: { erp: def } }) as Rec;
+    const items = () => ({ mapping: { orders: state.mapping, orders_again: { ...state.mapping, name: 'orders_again' } }, object: { order_copy: TARGET, erp_order: source }, datasource: { erp: def } }) as Rec;
     const deps: ConnectorPullDeps = {
         protocol: {
             async getMetaItem({ type, name }) {
@@ -208,6 +213,20 @@ function declareCell(cell: Cell): void {
             expect((await h.copies()).A).toEqual({ amount: 5, at: at(4), marked: false });
             const run = await h.lastRun();
             expect([run.status, run.drift, run.marked_deleted_count, run.cleared_deleted_count]).toEqual(['completed', 'judged', 0, 1]);
+        });
+
+        // [#45794] The clients answer a bit as a Buffer or as the text '0', and both are truthy.
+        it('datasource: a bit(1) deletedField drafted as boolean marks the deleted row alone, and clears it', async () => {
+            const h = await rig(cell, DATASOURCE(), BIT_FLAG);
+            await h.put('A', 1, 1, 0);
+            await h.put('B', 2, 1, 1);
+            await h.put('C', 3, 1, null);
+            const first = await h.pull();
+            expect(first.source === 'datasource' && first.deletes).toMatchObject({ marked: 1 });
+            expect(await h.copies()).toMatchObject({ A: { marked: false }, B: { marked: true }, C: { marked: false } });
+            await h.remote(`update ERP_ORDERS set GONE = ${cell.id === 'sqlite' ? '0' : "b'0'"}, UPDATED_AT = ? where ORDER_NO = ?`, [at(4), 'B']);
+            await h.pull();
+            expect(await h.copies()).toMatchObject({ A: { marked: false }, B: { marked: false }, C: { marked: false } });
         });
 
         it('datasource: a row finer than a millisecond is read once, kept at its millisecond, and not lost to the position', async () => {
