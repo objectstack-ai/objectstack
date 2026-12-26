@@ -38,6 +38,7 @@ const BILL = {
     price: { type: 'number', label: 'Price', defaultValue: cel('record.qty * 10.1234') },
     currency_code: { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency', defaultValue: 'JPY' },
     total: { type: 'currency', label: 'Total', currencyConfig: BY_LINE },
+    worked_out: { type: 'currency', label: 'Worked out', currencyConfig: BY_LINE, expression: cel('record.qty * record.price') },
     net: { type: 'formula', returnType: 'currency', label: 'Net', currencyConfig: BY_LINE, expression: cel('record.total') },
     paid: { type: 'summary', label: 'Paid', currencyConfig: BY_LINE, summaryOperations: { object: 'payment', field: 'amount', function: 'sum' } },
     customer: { type: 'master_detail', label: 'Customer', reference: 'customer' },
@@ -93,20 +94,24 @@ describe('record:line_items lists amounts in each line\'s own currency (objectst
 });
 
 describe('an amount the host works out on a new line takes that line\'s decimals (objectstack#45940)', () => {
+  // The quantity comes last: the grid works the total out over the old price,
+  // the host fills the new price and works it out again, 2 x 20.2468.
   const addLine = async () => {
     fireEvent.click(await screen.findByTestId('line-items-add'));
     await waitFor(() => expect(shownTotal()).toBe('¥10'));
+    fireEvent.change(document.querySelector('[data-cell="0-0"]')!, { target: { value: 'Bolts' } });
+    fireEvent.change(document.querySelector('[data-cell="0-1"]')!, { target: { value: '2' } });
+    await waitFor(() => expect(shownTotal()).toBe('¥40'));
   };
 
   it('LineItemsPanel', async () => {
     const ds = source([]);
     panel(ds, { columns: WORKED_OUT });
     await addLine();
-    fireEvent.change(document.querySelector('[data-cell="0-0"]')!, { target: { value: 'Bolts' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(ds.batchTransaction).toHaveBeenCalledTimes(1));
     const ops = ds.batchTransaction.mock.calls[0][0] as Array<{ object: string; data: Record<string, unknown> }>;
-    expect(ops.find((op) => op.object === 'bill')!.data).toMatchObject({ currency_code: 'JPY', total: 10 });
+    expect(ops.find((op) => op.object === 'bill')!.data).toMatchObject({ currency_code: 'JPY', total: 40 });
   });
 
   it('MasterDetailForm', async () => {
@@ -118,15 +123,14 @@ describe('an amount the host works out on a new line takes that line\'s decimals
       />,
     );
     await addLine();
-    fireEvent.change(document.querySelector('[data-cell="0-0"]')!, { target: { value: 'Bolts' } });
     fireEvent.click(screen.getByTestId('md-form-submit'));
     await waitFor(() => expect(ds.batchTransaction).toHaveBeenCalledTimes(1));
-    expect(ds.batchTransaction.mock.calls[0][0][1].data).toMatchObject({ currency_code: 'JPY', total: 10 });
+    expect(ds.batchTransaction.mock.calls[0][0][1].data).toMatchObject({ currency_code: 'JPY', total: 40 });
   });
 });
 
 describe('RecordBodyTableEditor (objectstack#45940)', () => {
-  it('the sign beside a stored line\'s amount is that line\'s', async () => {
+  it('the sign beside a stored line\'s amount is that line\'s, and so are a new line\'s decimals', async () => {
     let handle: BodyTableEditHandle | null = null;
     const session = { register: (h: BodyTableEditHandle) => { handle = h; return () => {}; }, reportDirty: vi.fn(), saving: false };
     page(
@@ -136,9 +140,12 @@ describe('RecordBodyTableEditor (objectstack#45940)', () => {
         </RecordEditSessionContext.Provider>
       </RecordContextProvider>,
     );
-    await waitFor(() => expect((handle as BodyTableEditHandle | null)?.snapshot()?.rows ?? []).toHaveLength(3));
+    const rows = () => (handle as BodyTableEditHandle | null)?.snapshot()?.rows ?? [];
+    await waitFor(() => expect(rows()).toHaveLength(3));
     const signs = () => screen.getAllByLabelText('Total').map((input) => flat(input.parentElement?.textContent));
     await waitFor(() => expect(signs()).toEqual(['¥', '$', '']));
+    fireEvent.click(screen.getByTestId('line-items-add'));
+    await waitFor(() => expect(rows()[3]).toMatchObject({ currency_code: 'JPY', price: 10.1234, worked_out: 10 }));
   });
 });
 
@@ -150,11 +157,11 @@ describe('lineColumnCurrencies', () => {
   };
   it('the header\'s code for a column that follows it, the line\'s or the home currency for every other amount', () => {
     const defs = currencyFieldDefsOf(FIELDS);
-    expect(Object.keys(defs ?? {})).toEqual(['total', 'net', 'paid', 'advance', 'fee']);
+    expect(Object.keys(defs ?? {})).toEqual(['total', 'worked_out', 'net', 'paid', 'advance', 'fee']);
     expect(lineColumnCurrencies({ currency_code: 'KWD' }, { advance: 'EUR' }, defs, 'USD'))
-      .toEqual({ total: 'KWD', net: 'KWD', paid: 'KWD', advance: 'EUR', fee: 'USD' });
+      .toEqual({ total: 'KWD', worked_out: 'KWD', net: 'KWD', paid: 'KWD', advance: 'EUR', fee: 'USD' });
     expect(lineColumnCurrencies({}, { advance: undefined }, defs, 'USD'))
-      .toEqual({ total: undefined, net: undefined, paid: undefined, advance: undefined, fee: 'USD' });
+      .toEqual({ total: undefined, worked_out: undefined, net: undefined, paid: undefined, advance: undefined, fee: 'USD' });
     expect(lineColumnCurrencies({}, undefined, undefined, 'USD')).toEqual({});
   });
 });
