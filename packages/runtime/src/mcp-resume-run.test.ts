@@ -398,6 +398,43 @@ describe('MCP resumeRun — (a) a paused screen flow is completed', () => {
     });
 });
 
+describe('MCP resumeRun — values that name the screen they answer (`screenNodeId`)', () => {
+    it('sent twice, are taken once: the second call is refused 409, the engine is not asked, and the run stays on its next screen', async () => {
+        const h = makeHarness();
+        const runId = await startPaused(h, WIZARD.name);
+        const call = { values: { subject: 'Step one' }, screenNodeId: 'screen_1' };
+
+        expect((await h.bridgeFor('u1').resumeRun(runId, call)).result).toMatchObject({ status: 'paused', screen: { nodeId: 'screen_2' } });
+        expect(h.engine.resume).toHaveBeenLastCalledWith(runId, { variables: call.values, screenNodeId: 'screen_1', ...RECORD_CHECK });
+
+        const refused = await refusalOf(h.bridgeFor('u1').resumeRun(runId, call));
+        expect(refused).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+        expect(refused.message).toContain("is not at screen 'screen_1', which these values are for");
+        expect(refused.message).toContain("now paused on screen 'screen_2'");
+        expect(h.engine.resume).toHaveBeenCalledTimes(1);
+
+        expect((await h.bridgeFor('u1').resumeRun(runId, { values: { priority: 'high' }, screenNodeId: 'screen_2' })).result.status).toBe('completed');
+    });
+
+    it('a run that moves on after this check is refused by the engine, 409', async () => {
+        const h = makeHarness();
+        const runId = await startPaused(h, WIZARD.name);
+        h.engine.resume.mockImplementationOnce(async () => ({ success: false, code: 'RESUME_IN_PROGRESS', error: 'moved on' }));
+        expect(await refusalOf(h.bridgeFor('u1').resumeRun(runId, { values: { subject: 'x' }, screenNodeId: 'screen_1' })))
+            .toMatchObject({ code: 'RESUME_IN_PROGRESS', status: 409 });
+    });
+
+    it('an id that is not a non-empty string is refused 400 before the run is read', async () => {
+        const h = makeHarness();
+        const runId = await startPaused(h);
+        h.engine.getRun.mockClear();
+        for (const screenNodeId of ['', 7, null]) {
+            expect((await refusalOf(h.bridgeFor('u1').resumeRun(runId, { values: {}, screenNodeId } as any))).status, String(screenNodeId)).toBe(400);
+        }
+        expect(h.engine.getRun).not.toHaveBeenCalled();
+    });
+});
+
 describe('MCP resumeRun — (b) a caller who may not resume is refused before the engine is asked', () => {
     it('ANOTHER user\'s run: 404, even for a caller who can read the record — and the run stays parked', async () => {
         const h = makeHarness();
