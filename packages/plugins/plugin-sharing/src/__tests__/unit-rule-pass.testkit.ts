@@ -1,0 +1,196 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0170 D5] Two servers over one real database, both storing a grant to a
+ * business unit as one row, and the points of a pass at which a test makes
+ * another transaction step in.
+ *
+ * Each server is `bootServer` (`rule-pass.testkit.ts`): its own engine, its own
+ * connections and its own copy of the plugin's modules. The hooks that follow a
+ * record's own write are left off, because they still store person rows (#45550).
+ *
+ * `.testkit.ts`, not `.test.ts`: it holds no assertions and is not collected as
+ * a suite. Only tests import it, so it is never bundled into `dist`.
+ */
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { SqlDriver } from '@objectstack/driver-sql';
+
+import { SysSharingRulePass } from '../objects/sys-sharing-rule-pass.object.js';
+import { RulePassProgress } from '../rule-pass-progress.js';
+import { SHARING_RULE_HOOK_PACKAGE } from '../rule-hooks.js';
+import type { DeclaredSharingRule } from '../declared-sharing-rules.js';
+import { bootServer, DEAL, freshModules, ORG, SYSTEM, type Server } from './rule-pass.testkit.js';
+
+export const UNIT = 'bu_sales';
+export const RULE = 'srule_open';
+export const DECLARED = 'declared_open';
+
+/** One database a test runs on. The SQLite one always runs, the others where their address is set. */
+export interface Database {
+  readonly id: 'sqlite' | 'postgres' | 'mysql';
+  readonly url?: string;
+}
+
+export const DATABASES: readonly Database[] = [
+  { id: 'sqlite', url: 'file' },
+  { id: 'postgres', url: process.env.OS_TEST_POSTGRES_URL },
+  { id: 'mysql', url: process.env.OS_TEST_MYSQL_URL },
+];
+
+async function onServer(database: Database, statement: string): Promise<void> {
+  const server = new SqlDriver({ client: database.id === 'mysql' ? 'mysql2' : 'pg', connection: database.url } as never);
+  try {
+    await server.execute(statement);
+  } finally {
+    await server.disconnect();
+  }
+}
+
+/** An empty space of its own in `database`: the connection to it, and how it is dropped. */
+async function spaceIn(database: Database): Promise<{ config: Record<string, unknown>; drop: () => Promise<void> }> {
+  const space = `unit_pass_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
+  if (database.id === 'sqlite') {
+    const dir = mkdtempSync(path.join(tmpdir(), 'unit-rule-pass-'));
+    return {
+      // No wait for a held file: both servers share this process, so the holder could not go on meanwhile.
+      config: { client: 'better-sqlite3', connection: { filename: path.join(dir, 'one.db'), options: { timeout: 0 } }, useNullAsDefault: true },
+      drop: async () => { rmSync(dir, { recursive: true, force: true }); },
+    };
+  }
+  if (database.id === 'postgres') {
+    await onServer(database, `CREATE SCHEMA ${space}`);
+    return {
+      config: { client: 'pg', connection: database.url, searchPath: [space] },
+      drop: () => onServer(database, `DROP SCHEMA IF EXISTS ${space} CASCADE`),
+    };
+  }
+  await onServer(database, `CREATE DATABASE ${space}`);
+  const target = new URL(database.url!);
+  target.pathname = `/${space}`;
+  return {
+    config: { client: 'mysql2', connection: target.toString() },
+    drop: () => onServer(database, `DROP DATABASE IF EXISTS ${space}`),
+  };
+}
+
+type DriverFind = (object: string, query: any, options?: any) => Promise<any[]>;
+
+export interface UnitServer extends Server {
+  /**
+   * Run `step` once at a point of the next page that settles records of {@link DEAL}:
+   * `before` it locks them, or `after`, when it holds the rule and them. On SQLite
+   * a page holds the whole file from its first lock, the rule's, so `before` is there.
+   */
+  atRecordLock(when: 'before' | 'after', step: () => Promise<unknown>): void;
+}
+
+export interface UnitDatabaseOptions {
+  readonly declared?: DeclaredSharingRule[];
+  readonly organizations?: string[];
+  readonly patienceMs?: number;
+  /** `false`: the servers store person rows, as every deployment does today. */
+  readonly unitRows?: boolean;
+}
+
+export async function bootUnitDatabase(database: Database, options: UnitDatabaseOptions = {}) {
+  const { config, drop } = await spaceIn(database);
+  const servers: UnitServer[] = [];
+  const boot = async (extra: UnitDatabaseOptions = {}): Promise<UnitServer> => {
+    const wanted = { ...options, ...extra };
+    const modules = await freshModules();
+    const server = await bootServer(config, modules, { declared: wanted.declared, organizations: wanted.organizations });
+    server.ql.registerObject(SysSharingRulePass as never);
+    await server.ql.syncObjectSchema(SysSharingRulePass.name);
+    server.ql.unregisterHooksByPackage(SHARING_RULE_HOOK_PACKAGE);
+    // Rebinding, which every rule write does, would bring them back.
+    (server.ql as any).registerHook = ((register) => (event: string, handler: unknown, opts: any) =>
+      (opts?.packageId === SHARING_RULE_HOOK_PACKAGE ? undefined : register(event, handler, opts)))(server.ql.registerHook.bind(server.ql) as any);
+    server.rules.keepRulePasses(new RulePassProgress(server.ql as never));
+    if (wanted.unitRows !== false) server.rules.storeUnitRows({ patienceMs: wanted.patienceMs ?? 10_000 });
+
+    const steps: { before?: () => Promise<unknown>; after?: () => Promise<unknown> } = {};
+    const driver = server.driver as unknown as { find: DriverFind };
+    const find = driver.find.bind(server.driver);
+    driver.find = async (object, query, opts) => {
+      if (opts?.skipLockedRows !== true) return find(object, query, opts);
+      const take = (when: 'before' | 'after') => { const step = steps[when]; steps[when] = undefined; return step?.(); };
+      if ((object === DEAL) !== (database.id === 'sqlite')) await take('before');
+      const rows = await find(object, query, opts);
+      if (object === DEAL) await take('after');
+      return rows;
+    };
+    const unit: UnitServer = { ...server, atRecordLock: (when, step) => { steps[when] = step; } };
+    servers.push(unit);
+    return unit;
+  };
+  const one = await boot();
+  const create = (object: string, row: Record<string, unknown>) => one.driver.create(object, row as never);
+  const read = async (object: string, where: Record<string, unknown> = {}): Promise<Array<Record<string, any>>> =>
+    one.driver.find(object, { object, where } as never) as never;
+
+  return {
+    config,
+    one,
+    boot,
+    create,
+    read,
+    /** A unit of {@link ORG} with `people` members, written straight to the store. */
+    async unit(people: number, id = UNIT, organization = ORG) {
+      await create('sys_business_unit', { id, name: id, kind: 'department', active: true, parent_business_unit_id: null, organization_id: organization });
+      for (let i = 0; i < people; i += 1) {
+        await create('sys_business_unit_member', { id: `${id}_m${i}`, user_id: `${id}_u${i}`, business_unit_id: id, organization_id: organization });
+      }
+    },
+    /** `count` records at `stage`, ids in order. */
+    async deals(count: number, stage = 'open', { prefix = 'd', organization = ORG } = {}) {
+      const rows = Array.from({ length: count }, (_, i) => ({
+        id: `${prefix}${String(i).padStart(5, '0')}`, stage, owner_id: 'u_owner', organization_id: organization,
+      }));
+      for (let i = 0; i < rows.length; i += 200) await one.driver.bulkCreate(DEAL, rows.slice(i, i + 200) as never);
+      return rows.map((row) => row.id);
+    },
+    /** A stored rule, written straight to the store: no pass follows. */
+    rule: (extra: Record<string, unknown> = {}) => create('sys_sharing_rule', {
+      id: RULE, organization_id: ORG, name: 'open_deals', label: 'Open deals', object_name: DEAL,
+      criteria_json: JSON.stringify({ stage: 'open' }), recipient_type: 'business_unit', recipient_id: UNIT,
+      access_level: 'read', active: true, managed_by: 'admin', customized: false, ...extra,
+    }),
+    /** The rows of one rule, by record. */
+    async rowsOf(rule = RULE) {
+      const rows = await read('sys_record_share', { source: 'rule', source_id: rule });
+      return rows.sort((a, b) => (String(a.record_id) < String(b.record_id) ? -1 : 1));
+    },
+    evaluate: (server: Server = one, rule = RULE) => server.rules.evaluateRule(rule, SYSTEM),
+    /**
+     * A write another transaction may refuse to share the file with: on SQLite it is
+     * told so at once and sent again, as its caller would. Elsewhere it waits.
+     */
+    async sent(write: () => Promise<unknown>): Promise<void> {
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          await write();
+          return;
+        } catch (err: any) {
+          if (database.id !== 'sqlite' || !['LOCK_CONFLICT', 'SQLITE_BUSY'].includes(err?.code) || attempt > 100) throw err;
+          await new Promise((resolve) => { setTimeout(resolve, 20); });
+        }
+      }
+    },
+    async close() {
+      for (const server of servers) await server.ql.destroy();
+      await drop();
+    },
+  };
+}
+
+export type UnitDatabase = Awaited<ReturnType<typeof bootUnitDatabase>>;
+
+export const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+
+export const declaredRule = (extra: Partial<DeclaredSharingRule> = {}): DeclaredSharingRule => ({
+  name: DECLARED, label: 'Declared open', description: null, object: DEAL, criteria: { stage: 'open' },
+  recipientType: 'business_unit', recipientId: UNIT, accessLevel: 'read', active: true, ...extra,
+} as DeclaredSharingRule);

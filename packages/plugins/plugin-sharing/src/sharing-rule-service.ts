@@ -67,7 +67,7 @@ import {
 } from './package-scoped-declarations.js';
 import { listShareableObjects, type ShareableObject, type ShareableObjectsEngine } from './shareable-objects.js';
 import { canonicalHash } from './declared-rule-backfill.js';
-import { withoutPlace, type RulePass, type RulePassPlace, type RulePassProgress } from './rule-pass-progress.js';
+import { RulePassProgress, withoutPlace, type RulePass, type RulePassPlace } from './rule-pass-progress.js';
 import {
   DeclaredRuleReconcileStopped,
   RECONCILE_GROUP_PAIRS,
@@ -86,6 +86,8 @@ import { ActivationLedgerUnreadError, type FailedLedgerReadAnswer } from './owne
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import { RulePassUnconfirmedError, runRulePass, type RulePassRun } from './rule-pass-second-reading.js';
 import { recordGrantKey } from './record-pass-after-commit.js';
+import { bindUnitRuleWriteOrder, UnitRuleRows } from './unit-rule-rows.js';
+import type { UnitRuleEngine } from './unit-rule-pass.js';
 
 /**
  * System-elevated context for the rule evaluator's own reconcile writes.
@@ -413,6 +415,7 @@ export function bindSharingRuleActivationReconcile(
     unregisterHooksByPackage?(packageId: string): number;
   },
   rules: Pick<SharingRuleService, 'reconcileDeclaredRuleActivation'>,
+  options: { requireTransaction?: boolean } = {},
 ): void {
   engine.unregisterHooksByPackage?.(SHARING_RULE_ACTIVATION_RECONCILE_PACKAGE);
   const handler = async (ctx: any) => {
@@ -427,6 +430,7 @@ export function bindSharingRuleActivationReconcile(
       object: METADATA_ACTIVATION_TABLE,
       packageId: SHARING_RULE_ACTIVATION_RECONCILE_PACKAGE,
       priority: 200,
+      ...options,
     });
   }
 }
@@ -632,9 +636,10 @@ export interface RulePassOptions {
 /**
  * The version of `rule` a pass's place is kept for: every part of it that
  * decides its grants, and whether it is served in the whole deployment at once
- * or organization by organization.
+ * or organization by organization. `unitRows`: the rule's rows name its unit
+ * (`unit-rule-rows.ts`), so a place kept for person rows is not one of theirs.
  */
-function rulePassVersion(rule: SharingRuleRow): string {
+function rulePassVersion(rule: SharingRuleRow, unitRows = false): string {
   return canonicalHash({
     object: rule.object_name,
     criteria: rule.criteria,
@@ -643,6 +648,7 @@ function rulePassVersion(rule: SharingRuleRow): string {
     accessLevel: rule.access_level,
     active: rule.active,
     organization: isDeclaredSharingRule(rule) ? !isDeploymentWideSharingRule(rule) : rule.organization_id,
+    ...(unitRows ? { rows: 'unit' } : {}),
   });
 }
 
@@ -718,6 +724,8 @@ export class SharingRuleService implements ISharingRuleService {
   /** Where each rule's whole-rule pass stands ({@link keepRulePasses}); absent, every pass starts at the first record. */
   private rulePasses?: RulePassProgress;
   private stopRequested?: () => boolean;
+  /** Set where a grant to a business unit is one row that names it ({@link storeUnitRows}). */
+  private unitRules?: UnitRuleRows;
 
   constructor(opts: SharingRuleServiceOptions) {
     this.engine = opts.engine;
@@ -736,6 +744,44 @@ export class SharingRuleService implements ISharingRuleService {
   keepRulePasses(passes: RulePassProgress, shouldStop?: () => boolean): void {
     this.rulePasses = passes;
     this.stopRequested = shouldStop;
+  }
+
+  /**
+   * [ADR-0170] From now on a rule for a business unit stores one row per record,
+   * naming the unit (`unit-rule-rows.ts`), and every write of a rule is ordered
+   * against its passes. Called once at boot, before the first pass, and only where
+   * the storage says so (`unit-row-storage.ts`).
+   */
+  storeUnitRows(options: { patienceMs?: number } = {}): void {
+    const engine = this.engine as unknown as UnitRuleEngine & Parameters<typeof bindUnitRuleWriteOrder>[0];
+    this.rulePasses ??= new RulePassProgress(this.engine, this.logger);
+    this.unitRules = new UnitRuleRows({
+      ...options,
+      engine,
+      logger: this.logger,
+      pageSize: this.keysetPageSize,
+      passes: () => this.rulePasses!,
+      shouldStop: () => this.stopRequested?.() === true,
+      now: async (rules) => (isDeclaredSharingRule(rules[0]!) ? this.projectionsNow(rules) : [await this.ruleNow(rules[0]!)]),
+      isDeclared: isDeclaredSharingRule,
+      isDeploymentWide: isDeploymentWideSharingRule,
+      versionOf: (rule) => rulePassVersion(rule, true),
+      fromStored: rowFromRule,
+      isInert: (rule) => this.isInertMatchAll(rule),
+      criteriaContext: (rule) => this.sweepContextOrReport(rule),
+      criteriaRefused: (rule, error, fields) => this.criteriaReadRefused(rule, error, fields),
+      objectRefusal: (object) => this.sharing.sharingRuleObjectRefusal(object),
+      countIn: (context) => this.keysetCount(context),
+      releaseSwitchedOff: (rule) => this.releaseSwitchedOff(rule),
+      expand: (rule) => this.expandRecipient(rule),
+    });
+    bindUnitRuleWriteOrder(engine, this.unitRules);
+    bindSharingRuleActivationReconcile(engine, this, { requireTransaction: true });
+  }
+
+  /** Is the pass of `rule` one that runs only after the commit of the transaction open now? */
+  passFollowsCommit(rule: Pick<SharingRuleRow, 'object_name' | 'recipient_type'>): boolean {
+    return this.unitRules?.covers(rule) === true && awaitsCommit(this.engine);
   }
 
   /**
@@ -1536,7 +1582,15 @@ export class SharingRuleService implements ISharingRuleService {
   private async followDeclaredRuleSwitch(name: string, staysOwed = false): Promise<void> {
     // Unknown scopes serve nothing and judge nothing — the boot sweep's rule for
     // them (hold every declared grant) applies here too.
-    if (this.declaredScopes === null || !(await this.declaredRuleNamed(name))) return;
+    if (this.declaredScopes === null) return;
+    const declared = await this.declaredRuleNamed(name);
+    if (!declared) return;
+    const rule = projectDeclaredRule(declared, DEPLOYMENT_WIDE_SCOPE);
+    if (this.unitRules?.covers(rule)) {
+      const isServed = async () => (await this.declaredRules(SYSTEM_CTX, { name }, 'refuse')).length > 0;
+      // Inside the switch's transaction the pass waits for the repeat after its commit.
+      if ((await this.unitRules.followSwitch(rule, isServed)) === 'off' || staysOwed) return;
+    }
     // Read before the switch is: a pass begun or called for after that reading
     // may have seen the rule switched on again, and what it recorded stands.
     const holder = await this.rulePasses?.holder(name);
@@ -1668,7 +1722,11 @@ export class SharingRuleService implements ISharingRuleService {
     // time by scalar id — instead of two divergent ones. Adding `multi` here
     // would have fixed the 500 while keeping delete as the only withdrawal
     // that bypasses the sharing service (AGENTS.md PD #5).
-    await this.purgeGrants(ruleGrantScope(row));
+    //
+    // [ADR-0170 D5] A rule whose rows name a unit is deleted first: its row orders
+    // the passes, and the delete takes the grants with it in one statement.
+    const unitRows = this.unitRules?.covers(row) === true;
+    if (!unitRows) await this.purgeGrants(ruleGrantScope(row));
     await this.engine.delete('sys_sharing_rule', {
       where: { id: row.id },
       context: SYSTEM_CTX,
@@ -1687,6 +1745,7 @@ export class SharingRuleService implements ISharingRuleService {
     // a pass of that part, which says nothing about where the whole one stands.
     const whole = !isDeclaredSharingRule(rules[0])
       || rules.length === (await this.declaredRules(SYSTEM_CTX, { name: rules[0].name })).length;
+    if (!whole && this.unitRules?.covers(rules[0])) return this.unitRules.evaluate(rules, { within: true });
     return whole ? this.evaluateKeepingPlace(rules, options) : this.evaluateRules(rules, options.onFailedLedgerRead);
   }
 
@@ -1695,6 +1754,7 @@ export class SharingRuleService implements ISharingRuleService {
    * kept. A switched-off rule is owed none: its place goes before its grants do.
    */
   private async evaluateKeepingPlace(rules: SharingRuleRow[], options: RulePassOptions = {}): Promise<SharingRuleReconcilePassResult> {
+    if (this.unitRules?.covers(rules[0])) return this.unitRules.evaluate(rules, options);
     if (!rules[0].active) {
       await this.releaseSwitchedOff(rules[0]);
       return this.evaluateRules(rules, options.onFailedLedgerRead);
@@ -1964,6 +2024,10 @@ export class SharingRuleService implements ISharingRuleService {
     }
     if (projections.length === 0) return null;
     const half = options.half ?? 'both';
+    if (this.unitRules?.covers(projections[0])) {
+      const within = options.organization !== undefined && !isDeploymentWideSharingRule(projections[0]);
+      return this.unitRules.reconcileDeclared(projections, { ...options, half, within });
+    }
     const total: DeclaredRulePassResult = {
       ruleId: projections[0].id, matchedRecords: 0, expandedUsers: 0,
       grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0, changedDuringPass: 0,
@@ -2515,6 +2579,8 @@ export class SharingRuleService implements ISharingRuleService {
   ): Promise<number> {
     if (this.declaredScopes === null) return 0;
     const projections = await this.declaredRules(SYSTEM_CTX, { name });
+    // [ADR-0170 D5] A row that names the unit is right whoever is in the unit.
+    if (this.unitRules?.covers(projections[0])) return 0;
     const { engine } = this;
     if (typeof engine.aggregate !== 'function') {
       let retired = 0;

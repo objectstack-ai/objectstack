@@ -55,6 +55,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { runInSavepoint } from '@objectstack/objectql';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 
 /** The object holding one row per sharing rule. */
@@ -246,6 +247,30 @@ export class RulePassProgress {
         this.warn(messageOf(err), rule);
       }
     }
+  }
+
+  /**
+   * Make sure `rule` has a row, for a pass that is ordered by the lock on it
+   * (`unit-rule-rows.ts`). ⛔ Throws when it cannot: that pass must not run without it.
+   */
+  async require(rule: string): Promise<void> {
+    if ((await this.read({ rule })).length > 0) return;
+    await this.add({ rule, owed: false, pass: randomUUID(), records_changed: 0 });
+  }
+
+  /**
+   * Take `rule`'s row in the open transaction, which then holds its lock, and owe
+   * the rule a pass. Answers the row's new holder, for {@link release}. Throws.
+   */
+  async hold(rule: string): Promise<string> {
+    const pass = randomUUID();
+    const owed = { owed: true, pass, version: null, settled_through: null, records_changed: 0 };
+    if ((await this.write({ rule }, owed)) > 0) return pass;
+    // The insert may meet another writer's, and the transaction has to outlive that refusal.
+    let cause: unknown;
+    const added = await runInSavepoint(this.engine, () => this.add({ rule, ...owed })).catch((err: unknown) => { cause = err; return 0; });
+    if (added > 0 || (await this.write({ rule }, owed)) > 0) return pass;
+    throw new Error(`[sharing-rule] the row that orders sharing rule '${rule}' could not be taken: ${messageOf(cause)}`);
   }
 
   /** Remove the rows of `rules`, which no longer exist. Never throws. */
