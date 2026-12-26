@@ -1215,7 +1215,9 @@ export async function bootSchemaStack(
      *    only and print {@link SKIPPED_SCHEMA_SYNC_NOTE} (`--json`:
      *    `schemaSync: 'skipped'`). On this transport the serving boot creates
      *    what they do not, and their drift half is the only remedy a
-     *    destructive entry has there.
+     *    destructive entry has there; and the `--apply` run of a command that
+     *    rewrites sealed rows, which syncs the tables it writes itself
+     *    (`redaction-seal-boot.ts`).
      *
      * Decided from the resolved URL before anything connects, never by catching
      * the driver's refusal, and only for the primary: any other datasource the
