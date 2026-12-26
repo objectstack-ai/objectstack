@@ -20,7 +20,16 @@ import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupa
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
-import { refuseUndeclaredObjects } from '../../utils/migrate-object-scope.js';
+import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  flushBeforeWriting,
+  installedPackagesOf,
+  printInstalledPackages,
+  refuseObjectOutOfReach,
+  rewritingBoot,
+  verifiedRunIncomplete,
+  withoutCleanAnswer,
+} from '../../utils/installed-packages-reading.js';
 // Type-only: the engine package is imported dynamically inside run(), never at module load, so
 // `os --help` and every other command pay nothing for it.
 import type { BaseQuantityRecomputeEngine } from '@objectstack/objectql';
@@ -48,6 +57,17 @@ async function confirm(question: string): Promise<boolean> {
  * Dry run by default (writes no row), `--apply` to write. Rows a write would
  * refuse are listed and skipped, and keep the exit code at 1 until a re-run
  * converts them. No `sys_migration` flag is recorded: nothing gates on the run.
+ *
+ * The apps installed on the deployment (`os package install`, Setup) are
+ * composed as the served boot registers them, so `--object` takes an
+ * installed app's object. A name the boot does not declare is refused before
+ * any row is read, and while an installed app could not be read, or the host
+ * config could not be loaded, the refusal says that the object may be one of
+ * theirs; an installed app's object kept in a datasource this boot cannot
+ * connect is refused too (`refuseObjectOutOfReach`). While one could not be
+ * read the run never answers that there is nothing to do
+ * (`verifiedRunIncomplete`); `--json` carries `installedPackages` and
+ * `incomplete`.
  */
 export default class MigrateRecomputeBaseQuantities extends Command {
   static override description =
@@ -153,14 +173,21 @@ export default class MigrateRecomputeBaseQuantities extends Command {
 
     let stack;
     try {
-      // The dry run boots read-only, as `record-currency-codes` does; `--apply`
-      // keeps the plain boot, because the tables must exist before it writes.
-      stack = await bootSchemaStack({
+      // The deployment's composition with the apps installed on it, whose
+      // datasources are connected as `os serve` connects them, so `--object`
+      // takes an installed app's object. The dry run boots read-only; `--apply`
+      // holds its DDL back and runs it before it writes, since the tables must
+      // exist then and an installed app's objects are bound to their driver
+      // only so (`rewritingBoot`).
+      stack = await flushBeforeWriting(await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
+        composeHostStack: true,
+        composeInstalledPackages: true,
+        composeDeclaredDatasources: true,
         extraPlugins: await buildDataMigrationPlugins({ audit: true }),
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
-      });
+        ...rewritingBoot(apply),
+      }), apply);
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
@@ -184,7 +211,11 @@ export default class MigrateRecomputeBaseQuantities extends Command {
             'Run "os build" in your project root first (the migration reads dist/objectstack.json), then re-run.',
         );
       }
-      refuseUndeclaredObjects([flags.object], loadedObjects);
+      // What this boot could not read: an installed app, or the host config that says which apps there are.
+      const unloadable = describeUnloadableHostConfig(stack.composition);
+      // [#21644] A name this boot does not declare, or an installed app's object it cannot reach, is refused
+      // before any row is read, with why (an app that could not be read may declare it).
+      refuseObjectOutOfReach(stack.kernel, stack.composition, unloadable, flags.object, loadedObjects);
 
       const { recomputeBaseQuantities, formatBaseQuantityRecomputeReport } = await import('@objectstack/objectql');
 
@@ -205,14 +236,26 @@ export default class MigrateRecomputeBaseQuantities extends Command {
       // leaves a blank one out without a word. A walk `--max-records` cut short
       // has not looked at every row, so it is not done either.
       const gap = report.failures.length > 0 || report.skippedTotal > 0 || report.truncated;
+      // While an installed app could not be read, or the host config could not be loaded, what that app
+      // declares is missing from this answer, so it never says there is nothing to do (`verifiedRunIncomplete`).
+      const incomplete = verifiedRunIncomplete(stack.composition, `No stored base quantity of ${report.object} to recompute was found`, unloadable);
 
       if (flags.json) {
-        await emitJson({ database: stack.dbLabel, apply, report, duration: timer.elapsed() });
+        await emitJson({
+          database: stack.dbLabel,
+          installedPackages: installedPackagesOf(stack.composition),
+          // Why the answer does not cover the whole deployment, or `null`.
+          incomplete: incomplete?.error ?? null,
+          apply,
+          report,
+          duration: timer.elapsed(),
+        });
         if (gap) this.exit(1);
         return;
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printInstalledPackages(stack.composition, 'Its objects were not read.');
       console.log('');
       // The report's dry-run line claims no row or table; on a SQLite file the
       // read-only boot's connect may still have switched the journal mode (its
@@ -221,7 +264,7 @@ export default class MigrateRecomputeBaseQuantities extends Command {
         && describeDriverSqliteFile(stack.driver?.config) !== undefined
         ? ` ${JOURNAL_MODE_SWITCH_NOTE}`
         : '';
-      console.log(`${formatBaseQuantityRecomputeReport(report).join('\n')}${journalNote}`);
+      console.log(`${withoutCleanAnswer(formatBaseQuantityRecomputeReport(report), incomplete).join('\n')}${journalNote}`);
       console.log('');
 
       if (report.failures.length > 0) {
@@ -240,6 +283,8 @@ export default class MigrateRecomputeBaseQuantities extends Command {
         printSuccess(`Recomputed ${report.written} row(s). Re-run any time — it only rewrites rows that still differ.`);
       } else if (!apply && report.changed > 0) {
         printInfo(`Dry run only — ${report.changed} value(s) would be recomputed. Re-run with --apply.`);
+      } else if (incomplete !== null) {
+        printWarning(incomplete.answer);
       } else {
         printSuccess(`Nothing to recompute — every stored base quantity of ${report.object} is current.`);
       }
