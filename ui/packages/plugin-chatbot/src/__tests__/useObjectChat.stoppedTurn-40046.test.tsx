@@ -37,12 +37,13 @@ const enc = new TextEncoder();
 const sse = (chunk: unknown) => enc.encode(`data: ${JSON.stringify(chunk)}\n\n`);
 
 /** A stream that starts an answer and then stalls until the request is aborted. */
-function stallingStream(signal: AbortSignal | undefined): Response {
+function stallingStream(signal: AbortSignal | undefined, ...parts: unknown[]): Response {
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(sse({ type: 'start' }));
       controller.enqueue(sse({ type: 'text-start', id: 't1' }));
       controller.enqueue(sse({ type: 'text-delta', id: 't1', delta: 'Looking at the deals' }));
+      for (const part of parts) controller.enqueue(sse(part));
       signal?.addEventListener('abort', () => {
         controller.error(new DOMException('The operation was aborted.', 'AbortError'));
       });
@@ -54,8 +55,8 @@ function stallingStream(signal: AbortSignal | undefined): Response {
   });
 }
 
-function stubFetch() {
-  const fetchMock = vi.fn(async (_url: unknown, init?: { signal?: AbortSignal }) => stallingStream(init?.signal));
+function stubFetch(...parts: unknown[]) {
+  const fetchMock = vi.fn(async (_url: unknown, init?: { signal?: AbortSignal }) => stallingStream(init?.signal, ...parts));
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
@@ -140,6 +141,7 @@ describe('the drafts a turn saved, once the host draws another thread (objectsta
         package: 'acme',
         version: 'v1',
         verdict: { publishable: true, refusals: [], advisories: [] },
+        verdictRead: 'turn-end',
         review: { changes: '/studio/acme/data?changes=review', item: '/studio/acme/metadata/object/acme_invoice?review=1' },
       },
     ],
@@ -148,28 +150,17 @@ describe('the drafts a turn saved, once the host draws another thread (objectsta
 
   /** Ask, read the drafts, stop: the chat holds the turn's list. */
   async function stoppedWithDrafts() {
-    const fetchMock = vi.fn(async (_url: unknown, init?: { signal?: AbortSignal }) => {
-      const answer = stallingStream(init?.signal).body!;
-      const listed = new TransformStream<Uint8Array, Uint8Array>({
-        start: (controller) => controller.enqueue(sse({ type: DRAFT_REVIEW_PART_TYPE, id: 'draft-review', data: DRAFTS })),
-      });
-      void answer.pipeTo(listed.writable).catch(() => undefined);
-      return new Response(listed.readable, {
-        status: 200,
-        headers: { 'Content-Type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
-      });
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = stubFetch({ type: DRAFT_REVIEW_PART_TYPE, id: 'draft-review', data: DRAFTS });
     const { result } = renderHook(() => useObjectChat({ api: API, conversationId: 'c1' }));
     act(() => result.current.sendMessage('Build me invoicing.'));
     await waitFor(() => expect(result.current.messages[1]?.draftReview).toBeDefined());
     act(() => result.current.stop());
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    return { result, turnId: sentBody(fetchMock as never, 0).turnId! };
+    return { fetchMock, result, turnId: sentBody(fetchMock, 0).turnId! };
   }
 
   it('its own answers carry the list once, on the last one, and what is sent next does not', async () => {
-    const { result, turnId } = await stoppedWithDrafts();
+    const { fetchMock, result, turnId } = await stoppedWithDrafts();
     act(() =>
       result.current.setMessages!([
         { id: 'r1', role: 'user', parts: text('Build me invoicing.'), turnId },
@@ -179,8 +170,8 @@ describe('the drafts a turn saved, once the host draws another thread (objectsta
     );
     expect(result.current.messages.map((m) => m.draftReview?.drafts[0].name)).toEqual([undefined, undefined, 'acme_invoice']);
     act(() => result.current.sendMessage('Thanks.'));
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-    expect(((vi.mocked(fetch).mock.calls[1] as unknown[])[1] as { body: string }).body).not.toContain(DRAFT_REVIEW_PART_TYPE);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(JSON.stringify(sentBody(fetchMock, 1))).not.toContain(DRAFT_REVIEW_PART_TYPE);
     act(() => result.current.stop());
     await waitFor(() => expect(result.current.isLoading).toBe(false));
   });
