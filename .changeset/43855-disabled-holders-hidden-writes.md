@@ -27,6 +27,6 @@ FROM a write that names no package TO one of these:
 - Name the package the row or draft is stored under (`?package=` on the REST door, `packageId` in process).
 - Enable the package (`PATCH /api/v1/packages/:id/enable`), then send the same request again.
 
-Unchanged: a write that names its package; the disabled package's own publish; a write while an enabled package holds the name; a publish with no draft (`404 NO_DRAFT`), and a discard or a delete with nothing to remove; an item that takes no runtime edit, and an undeclared override in the `.custom` package (`403`); and `package`, `object` and `action` items.
+Unchanged: a write that names its package; the disabled package's own publish; a write while an enabled package holds the name, except the deletes the changeset `44343-read-beside-disabled-package-rows` refuses; a publish with no draft (`404 NO_DRAFT`), and a discard or a delete with nothing to remove; an item that takes no runtime edit, and an undeclared override in the `.custom` package (`403`); and `package`, `object` and `action` items, with the same exception.
 
 `@objectstack/spec`: the description of `packageId` on `DeleteMetaItemRequestSchema` states the refused delete. No schema shape changes.

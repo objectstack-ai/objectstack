@@ -340,8 +340,10 @@ requests it covers:
   type's list shows, whichever row was loaded first: the one enabled package's
   item where one enabled package holds the name. An `object` the environment
   itself defines, and an `action` of the environment's own on an object no
-  package's action of that name uses, stay the environment's item. A delete that
-  names no package never removes a row this read does not serve.
+  package's action of that name uses, stay the environment's item. Where two or
+  more packages store a row of the name and no enabled one ships it in code, a
+  delete that names no package removes no row stored under no package that this
+  read does not serve.
 - **Saves and other writes that name no package.** A save, draft save, draft
   discard, per-item publish, rollback or delete is refused `409
   RESOURCE_CONFLICT`, and changes nothing, where it would reach a disabled
