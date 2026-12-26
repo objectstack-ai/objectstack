@@ -82,6 +82,17 @@ describe('an amount in its own line\'s currency (objectstack#45940)', () => {
     expect(screen.getAllByLabelText('Total').map((input) => flat(input.parentElement?.textContent))).toEqual(['¥', '$', '', '']);
   });
 
+  it('the column makes room for the widest sign on its lines', () => {
+    const widthOf = (currency_code: string) => {
+      const { container } = grid({ value: [LINES[1], { ...LINES[0], currency_code }] });
+      const width = parseInt([...container.querySelectorAll('th')].find((th) => th.textContent === 'Total')!.style.width, 10);
+      cleanup();
+      return width;
+    };
+    expect(widthOf('JPY')).toBe(widthOf('USD'));
+    expect(widthOf('KWD')).toBeGreaterThan(widthOf('USD'));
+  });
+
   it('a `fixed` definition reads in its own code, and a column no definition stands behind in the tenant\'s', () => {
     const { container } = grid({
       readonly: true,

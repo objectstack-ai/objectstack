@@ -193,6 +193,8 @@ const MIN_WIDTH_BY_TYPE: Record<string, number> = {
   boolean: 72,
   rating: 120,
 };
+/** The room one more character of a currency sign (`text-xs`) takes in its cell. */
+const SIGN_CHARACTER_PX = 9;
 const minWidthFor = (c: GridColumn): number => c.width ?? MIN_WIDTH_BY_TYPE[c.type ?? 'text'] ?? 132;
 
 /**
@@ -200,11 +202,12 @@ const minWidthFor = (c: GridColumn): number => c.width ?? MIN_WIDTH_BY_TYPE[c.ty
  * never gets crushed), while numeric / select / date / lookup columns get a
  * fixed sensible width — the role-based sizing every enterprise line grid uses
  * (Qty stays narrow, Description stays wide). Authors can still pin `width`.
+ * `signRoom` is what a wide currency sign takes beside the number typed.
  */
-function widthStyle(c: GridColumn): React.CSSProperties {
+function widthStyle(c: GridColumn, signRoom = 0): React.CSSProperties {
   if (c.width) return { width: c.width, minWidth: c.width };
   if ((c.type ?? 'text') === 'text') return { minWidth: 180 }; // flex, no fixed width
-  const w = MIN_WIDTH_BY_TYPE[c.type ?? 'text'] ?? 132;
+  const w = (MIN_WIDTH_BY_TYPE[c.type ?? 'text'] ?? 132) + signRoom;
   return { width: w, minWidth: w };
 }
 /** True for the three temporal column types, which all need a formatter on the
@@ -946,6 +949,14 @@ function GridFieldBody({
   // computed currency cell (`computeRow`), the currency face `displayText`
   // renders, and the editable currency cell's symbol.
   const currencyOf = (c: GridColumn, line: Row) => currencyOfCell(c, line, tenantCurrency, columnCurrencies, columnFields);
+  // A currency column is sized for a sign of one character. Its lines may hold
+  // wider ones (`KWD`, `CHF`), which push the number's last digits out of its
+  // box, so the column grows by the widest.
+  const signRoomOf = (c: GridColumn): number => {
+    if (c.type !== 'currency' || c.computed) return 0;
+    const codes = new Set(rows.map((line) => currencyOf(c, line)));
+    return Math.max(0, ...[...codes].map((code) => (currencyAdornment(c, code, displayLocale).length - 1) * SIGN_CHARACTER_PX));
+  };
   const workedOut = useCallback(
     (cols: GridColumn[], line: Row) =>
       computeRow(cols, line, tenantCurrency, lineCurrencies(cols, line, tenantCurrency, columnCurrencies, columnFields), fieldAccess),
@@ -1699,7 +1710,7 @@ function GridFieldBody({
                     'px-2 py-2 text-xs font-medium text-muted-foreground whitespace-nowrap',
                     isNumeric(c.type) ? 'text-right' : 'text-start',
                   )}
-                  style={widthStyle(c)}
+                  style={widthStyle(c, signRoomOf(c))}
                 >
                   {c.label || c.name}
                   {c.required && !c.computed && <span className="text-destructive"> *</span>}
