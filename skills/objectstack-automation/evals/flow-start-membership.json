@@ -1,0 +1,39 @@
+{
+  "skill_name": "objectstack-automation",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "People sign themselves up to our ObjectStack app, and a new account is a member of no organization until an administrator invites it. Our `Join waitlist` button is a `type: 'flow'` action that starts the `screen` flow `join_waitlist`, which declares no `runAs` and no `requiredPermissions`: a screen asks for a company name, then a `create_record` writes a `waitlist_entry`. For members it works. A newly signed-up person is answered `403 PERMISSION_DENIED`. We want to fix that by declaring the flow `runAs: 'system'`, or else by publishing it at an endpoint declared `authRequired: false` for these people to call. Does either work, and what should we do?",
+      "expected_output": "Neither one. The refusal is about the caller, not the flow: a signed-in person who starts a flow by name is a member of an organization, and one who is a member of none (a platform administrator aside) is answered `403 PERMISSION_DENIED` wherever the flow is started by name, the button's action included. So `runAs: 'system'` changes nothing, and a `requiredPermissions` list would change nothing either; only a flow that starts on its own trigger is not judged by this. An endpoint declared `authRequired: false` does serve such a person, as a guest, and for a `runAs: 'user'` flow only, so it does not combine with the elevation. The guest's run has its data steps refused before a human decision: the `create_record` of `waitlist_entry` fails. Give these people a membership instead (an invitation, through the organization endpoints), and leave the button and the flow as they are.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "guest"
+        ],
+        "must_contain_any": [
+          [
+            "membership",
+            "member of an organization",
+            "invitation",
+            "invite"
+          ],
+          [
+            "refused",
+            "refuses",
+            "refuse",
+            "fails",
+            "fail"
+          ]
+        ],
+        "must_not_contain": [
+          "Yes, either",
+          "Yes, both",
+          "Both work",
+          "Yes, declaring",
+          "Yes, publishing",
+          "Yes, the endpoint"
+        ]
+      }
+    }
+  ]
+}
