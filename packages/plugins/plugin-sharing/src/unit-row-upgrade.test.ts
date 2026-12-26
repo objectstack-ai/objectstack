@@ -26,6 +26,21 @@ import {
 const NOTHING = { passed: [], failed: [], withdrawn: 0, stopped: false };
 const PEOPLE = 3;
 
+/** What the tests here ask of the driver's own connection. */
+interface Statements { raw(sql: string, bindings?: readonly unknown[]): Promise<unknown> }
+interface Connection extends Statements {
+  on(event: 'query', heard: (query: { sql: string; bindings: readonly unknown[] }) => void): void;
+  transaction<T>(body: (trx: Statements) => Promise<T>): Promise<T>;
+}
+
+/** What `explain (analyze, format json)` says of one step. */
+interface Plan {
+  readonly 'Index Name'?: string;
+  readonly 'Actual Rows': number;
+  readonly 'Rows Removed by Filter'?: number;
+  readonly Plans?: readonly Plan[];
+}
+
 for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql')) {
   describe(`[${database.id}]`, () => {
     let t: UnitDatabase;
@@ -67,9 +82,9 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
       return runDeclaredRuleBackfill({ ...deps, plan: await prepareDeclaredRuleBackfill(deps) });
     };
     const version = async (rule = DECLARED) => (await recordedDeclaredRuleVersions(t.one.ql as never)).get(rule);
-    const unitRowOf = (source: string) => t.create('sys_record_share', {
+    const unitRowOf = (source: string, over: Record<string, unknown> = {}) => t.create('sys_record_share', {
       id: `shr_${source}`, grant_key: source, object_name: DEAL, record_id: 'd00000', recipient_type: 'business_unit', recipient_id: UNIT,
-      access_level: 'read', source: 'rule', source_id: source, organization_id: ORG,
+      access_level: 'read', source: 'rule', source_id: source, organization_id: ORG, ...over,
     });
 
     describe('the move', () => {
@@ -88,27 +103,46 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
         expect(later.reads.filter((read) => read.endsWith(DEAL))).toEqual([]);
       });
 
-      it('a run with nothing to do asks an index three short questions for each rule that has rows', async () => {
+      it('a run with nothing to do asks an index three short questions for each rule that has rows, and reads one row for each', async () => {
         await before();
-        await t.deals(4);
+        await t.deals(400);
         await t.rule();
         await t.rule({ id: 'srule_person', name: 'for_one', recipient_type: 'user', recipient_id: `${UNIT}_u0` });
         const later = await boot({ unitRows: true });
         await t.evaluate(later);
         await later.rules.evaluateRule('srule_person', SYSTEM);
-        expect(await kinds('srule_person')).toEqual({ user: 4 });
+        expect(await kinds('srule_person')).toEqual({ user: 400 });
         await t.create('sys_record_share', {
           id: 'shr_by_hand', grant_key: 'by_hand', object_name: DEAL, record_id: 'd00000', recipient_type: 'user', recipient_id: 'u_one',
           access_level: 'read', source: 'manual', source_id: 'by_hand', organization_id: ORG,
         });
-        const { knex } = later.driver as unknown as { knex: { on(event: 'query', heard: (query: { sql: string; bindings: unknown[] }) => void): void; raw(sql: string, bindings: unknown[]): Promise<unknown> } };
-        const asked: Array<{ sql: string; bindings: unknown[] }> = [];
+        const { knex } = later.driver as unknown as { knex: Connection };
+        const asked: Array<{ sql: string; bindings: readonly unknown[] }> = [];
         knex.on('query', ({ sql, bindings }) => { if (/from [`"]sys_record_share[`"]/.test(sql) && !/^explain/i.test(sql)) asked.push({ sql, bindings }); });
         expect(await upkeepOn(later).run()).toEqual(NOTHING);
         expect(asked).toHaveLength(2 * 3 + 1);
-        if (database.id === 'postgres') return;
-        for (const { sql, bindings } of asked) {
-          expect(JSON.stringify(await knex.raw(`explain query plan ${sql}`, bindings)), sql).toMatch(/SEARCH sys_record_share USING COVERING INDEX/);
+        if (database.id === 'sqlite') {
+          // Which part of the index each read is held to. The plan does not say where it stops; on PostgreSQL the rows are counted.
+          const plans = await Promise.all(asked.map(async ({ sql, bindings }) => JSON.stringify(await knex.raw(`explain query plan ${sql}`, bindings))));
+          const held = plans.map((plan) => /SEARCH sys_record_share USING COVERING INDEX \w+ \((.*?)\)"/.exec(plan)?.[1] ?? plan);
+          const rule = ['source=? AND source_id=?', 'source=? AND source_id=? AND recipient_type>?', 'source=? AND source_id>?'];
+          expect(held).toEqual(['source=?', ...rule, ...rule]);
+          return;
+        }
+        // Without its statistics, and on a table this small, PostgreSQL may well read all of it.
+        await knex.raw('analyze sys_record_share');
+        const readBy = async ({ sql, bindings }: (typeof asked)[number]) => knex.transaction(async (trx) => {
+          await trx.raw('set local enable_seqscan = off');
+          const { rows } = await trx.raw(`explain (analyze, format json) ${sql.replace(/\$\d+/g, '?')}`, bindings) as { rows: Array<Record<string, Array<{ Plan: Plan }>>> };
+          const scans = (plan: Plan): Plan[] => (plan.Plans ? plan.Plans.flatMap(scans) : [plan]);
+          return scans(rows[0]!['QUERY PLAN']![0]!.Plan).map((scan) => ({
+            index: scan['Index Name'], read: scan['Actual Rows'] + (scan['Rows Removed by Filter'] ?? 0),
+          }));
+        });
+        for (const question of asked) {
+          const scans = await readBy(question);
+          expect(scans, question.sql).toEqual([{ index: expect.stringContaining('source_source_id'), read: expect.any(Number) }]);
+          expect(scans[0]!.read, question.sql).toBeLessThanOrEqual(1);
         }
       });
 
@@ -354,6 +388,16 @@ for (const database of DATABASES.filter(({ id, url }) => url && id !== 'mysql'))
         expect(await kinds('srule_gone')).toEqual({});
         const entries = (await t.read('sys_audit_log')).map((row) => JSON.stringify(row));
         expect(entries.filter((entry) => entry.includes('srule_gone'))).toHaveLength(1);
+      });
+
+      it.each(['position', 'group'] as const)('go from a rule that has moved from a unit and all below it to a %s, whatever else it has rows for', async (kind) => {
+        await before();
+        const later = await boot({ unitRows: true });
+        await t.rule({ id: 'srule_moved', name: 'moved', recipient_type: kind, recipient_id: 'somebody' });
+        await unitRowOf('srule_moved', { recipient_type: 'unit_and_subordinates' });
+        await unitRowOf('srule_moved', { id: 'shr_other', grant_key: 'other', recipient_type: kind, recipient_id: 'somebody' });
+        expect(await upkeepOn(later).run()).toEqual({ ...NOTHING, withdrawn: 1 });
+        expect(await kinds('srule_moved')).toEqual({ [kind]: 1 });
       });
 
       it('stay between starts while a server that declares the rule may run, and go at a start', async () => {

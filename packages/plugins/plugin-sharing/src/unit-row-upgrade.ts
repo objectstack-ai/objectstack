@@ -26,8 +26,8 @@
  *    rows says so (`unit-rule-record-write.ts`), and so does a pass that failed.
  *
  * It also removes rows that name a unit and whose `source_id` is no rule for a unit
- * that is served. A look that finds nothing makes three short reads of an index for
- * each rule that has rows, whatever their number, and none of the records.
+ * that is served. A look that finds nothing makes three or four short reads of an index
+ * for each rule that has rows, whatever their number, and none of the records.
  *
  * ## The five lines of ADR-0169 D4 for a change of definition
  *
@@ -305,30 +305,34 @@ export class UnitRowUpkeep {
   }
 
   /**
-   * What each rule has rows of: the first and the last recipient word under every
-   * `source_id`, taken from the ends of an index, so the time does not grow with the grants.
+   * What each rule has rows of: every recipient word under every `source_id`, each the
+   * first after the one before it, taken from an index, so the time does not grow with
+   * the grants. A rule can have rows under any word, whatever it names now.
    *
-   * A rule's rows name a unit or a person, and `user` sorts after both unit words.
-   *
-   * ⛔ Not as a read of one row for each rule: where there is none, PostgreSQL walks the
+   * ⛔ Not as a read of one row for each word: where there is none, PostgreSQL walks the
    * whole table for it. ⛔ And on the driver, as the pass removes rows: the engine takes no
    * `min` of a text.
    */
   private async holdings(): Promise<ReadonlyMap<string, Holding>> {
     const share = this.deps.engine.getDriverForObject?.(SHARE_TABLE);
-    if (typeof share?.aggregate !== 'function') throw new Error(`[sharing-rule] the driver of '${SHARE_TABLE}' answers no first or last value`);
-    const end = async (kind: 'min' | 'max', field: string, where: Record<string, unknown>): Promise<unknown> => (await share.aggregate!(
-      SHARE_TABLE, { where: { source: 'rule', ...where }, aggregations: [{ function: kind, field, alias: 'word' }] }, inTransaction({}),
-    ))[0]?.word;
+    if (typeof share?.aggregate !== 'function') throw new Error(`[sharing-rule] the driver of '${SHARE_TABLE}' answers no first value`);
+    const each = async function* (field: string, where: Record<string, unknown>): AsyncGenerator<string> {
+      for (let after: Record<string, unknown> = {}; ;) {
+        const [first] = await share.aggregate!(
+          SHARE_TABLE, { where: { source: 'rule', ...where, ...after }, aggregations: [{ function: 'min', field, alias: 'first' }] }, inTransaction({}),
+        );
+        if (typeof first?.first !== 'string') return;
+        yield first.first;
+        after = { [field]: { $gt: first.first } };
+      }
+    };
     const held = new Map<string, Holding>();
-    for (let after: Record<string, unknown> = {}; ;) {
-      const source = await end('min', 'source_id', after);
-      if (typeof source !== 'string') return held;
-      const first = await end('min', 'recipient_type', { source_id: source });
-      const last = await end('max', 'recipient_type', { source_id: source });
-      held.set(source, { units: UNIT_WORDS.some((word) => word === first), people: last === 'user' });
-      after = { source_id: { $gt: source } };
+    for await (const source of each('source_id', {})) {
+      const words = new Set<string>();
+      for await (const word of each('recipient_type', { source_id: source })) words.add(word);
+      held.set(source, { units: UNIT_WORDS.some((word) => words.has(word)), people: words.has('user') });
     }
+    return held;
   }
 }
 
