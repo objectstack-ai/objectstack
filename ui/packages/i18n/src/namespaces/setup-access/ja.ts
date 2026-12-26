@@ -684,7 +684,7 @@ const ja = {
         keep: "引き続きできること：{{what}}（{{source}}による）",
         keepPosition: "役職「{{position}}」にも就いており、その役職にもこの権限セットが含まれます",
         objects: "{{objects}}の{{verbs}}", fieldsRead: "項目{{fields}}の参照", fieldsEdit: "項目{{fields}}の編集",
-        deleteOwn: "自分が所有する{{objects}}の削除（明細を含む）", restoreOwn: "自分が削除した{{objects}}の復元",
+        deleteOwn: "自分が所有する{{objects}}とその明細の削除", restoreOwn: "自分が削除した{{objects}}の復元",
         apps: "アプリ{{apps}}の表示", system: "{{permissions}}の使用",
         records: "既定で見える「{{object}}」のレコードが「{{from}}」から「{{to}}」に変わります",
         rec: { private: "本人が所有するもののみ", read: "すべて参照、編集は本人が所有するもののみ", public: "すべて参照と編集" },
