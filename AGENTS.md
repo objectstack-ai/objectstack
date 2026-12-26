@@ -171,8 +171,9 @@ The Studio/Console UI lives in this workspace under `ui/` (`@object-ui/*`; the C
 and `ui/AGENTS.md` adds that tree's own rules to this file's. `pnpm console:build` builds the Console and copies its
 dist into `packages/console/` (`packages/console/build-dist.sh`). ⛔ Never hand-edit `packages/console/dist/`.
 
-Two more rules live in `ui/AGENTS.md` §9: a component-registry change also regenerates the committed
-`sdui.manifest.json`, and `ui/` source is checked on the Console dev server (**:5180**), never on the built Console.
+`ui/AGENTS.md` §9 covers two more things: a component-registry change also regenerates the committed
+`sdui.manifest.json`, and the Console dev server (**:5180**) shows local `ui/` edits without a rebuild, while
+`/_console` serves the built Console.
 
 ---
 ## Prime Directives
