@@ -48,7 +48,8 @@ describe('QuickJSScriptRunner — RSS stays bounded across many invocations (ADR
     expect(growthMb, `RSS grew ${growthMb.toFixed(1)}MB over 300 runs`).toBeLessThan(400);
   }, 60000);
 
-  it('keeps memories without holding all their pages: ten busy runners, four memories each', async () => {
+  // Linux only: another system may count a page that was only read.
+  it.runIf(process.platform === 'linux')('keeps memories without holding all their pages: ten busy runners, four memories each', async () => {
     const runners = Array.from({ length: 10 }, () => new QuickJSScriptRunner({ hookTimeoutMs: 10_000 }));
     const opts: ScriptRunOptions = { origin: { kind: 'hook', name: 'rss' } };
     const round = async () => {

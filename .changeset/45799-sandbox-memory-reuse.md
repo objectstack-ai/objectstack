@@ -11,4 +11,4 @@ Every run of a hook or action body took a new 16 MB WebAssembly memory, and abou
 
 Two bodies that run at the same time never share a memory, as before. Between runs that follow one another, the runtime now does what a new memory did: a returned memory is all zero before it is kept, and the ended run's engine is cut off from it first. A memory that grew, or whose engine failed, is dropped. The rules are in ADR-0102 D2, revised on 2026-12-26.
 
-If your own code builds a `QuickJSScriptRunner`, build one for each kernel: a runner shared by two environments would let a memory pass from one to the other. An idle runner gives its memories up after ten seconds; a busy one keeps of them what its runs have touched.
+If your own code builds a `QuickJSScriptRunner`, build one for each kernel: a runner shared by two environments would let a memory pass from one to the other. An idle runner gives its memories up after ten seconds; on Linux a busy one keeps in the machine's memory only what its runs have touched.

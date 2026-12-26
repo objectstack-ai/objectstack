@@ -51,7 +51,8 @@ const ZEROES = new Uint8Array(PAGE_BYTES);
 /**
  * Make every byte zero, and write only to the pages that are not. A run touches a
  * small part of its memory; writing the rest would make the system hold all 16 MB
- * of every kept memory.
+ * of every kept memory. Linux does not count a page that was only read; another
+ * system may.
  */
 function zero(buffer: ArrayBuffer): void {
   for (let at = 0; at < buffer.byteLength; at += PAGE_BYTES) {
