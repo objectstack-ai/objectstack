@@ -74,9 +74,9 @@ describe('rowsSavedTogether', () => {
     expect(withHook(engineOf(), { body: body('api.write') }, 'beforeUpdate')).toEqual(['doc']);
   });
 
-  it('so does every app hook that runs in the save after a row is stored', () => {
+  it('so does every app hook that runs after a row is stored, an async one too', () => {
     expect(withHook(engineOf(), { body: body('log') }, 'afterInsert')).toBeUndefined();
-    expect(withHook(engineOf(), { body: body('api.write'), async: true }, 'afterInsert')).toEqual(['doc']);
+    expect(withHook(engineOf(), { body: body('api.write'), async: true }, 'afterInsert')).toBeUndefined();
   });
 
   it('one such hook is enough', () => {
@@ -109,7 +109,7 @@ describe('insert: listenersOfRow', () => {
     const all: unknown[] = [];
     await engineOf(locked).insert('line', [{ product: 'a', amount: 1 }, { product: 'b' }, { product: 'c', amount: 3 }], {
       onFieldsDropped: (drop) => all.push(drop),
-      listenersOfRow: (index) => ({ onFieldsDropped: (drop) => heard.push([index, drop.fields]) }),
+      listenersOfRow: (index: number) => ({ onFieldsDropped: (drop) => heard.push([index, drop.fields]) }),
     });
     expect(heard).toEqual([[0, ['amount']], [2, ['amount']]]);
     expect(all).toEqual([]);
@@ -120,7 +120,7 @@ describe('insert: listenersOfRow', () => {
     engine.registerHook('afterInsert', async (ctx: any) => { ctx.input.options.onNotice?.({ message: ctx.result.product }); }, { object: 'line' } as any);
     const heard: unknown[] = [];
     await engine.insert('line', [{ product: 'a' }, { product: 'b' }], {
-      listenersOfRow: (index) => ({ onNotice: (notice: any) => heard.push([index, notice.message]) }),
+      listenersOfRow: (index: number) => ({ onNotice: (notice: any) => heard.push([index, notice.message]) }),
     } as any);
     expect(heard).toEqual([[0, 'a'], [1, 'b']]);
   });

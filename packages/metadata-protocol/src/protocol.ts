@@ -5340,10 +5340,7 @@ export class ObjectStackProtocolImplementation implements
 
     /** Several records of one object with one insert, each answered as `createData` answers it; all or none, in the caller's transaction. */
     async createRowsData(request: { object: string, records: any[], context?: any }) { return createRowsData(protocolHost(this), request); }
-
-    async deleteData(request: { object: string, id: string, expectedVersion?: string, context?: any }) {
-        return deleteData(protocolHost(this), request);
-    }
+    async deleteData(request: { object: string, id: string, expectedVersion?: string, context?: any }) { return deleteData(protocolHost(this), request); }
     async assertRecordVersion(request: { object: string, id: string, expectedVersion?: string, context?: any }): Promise<void> { return assertRecordVersion(protocolHost(this), request); }
 
     /**

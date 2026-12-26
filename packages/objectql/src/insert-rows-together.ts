@@ -19,7 +19,7 @@
  *   `api.read` or `api.write`, or a handler outside the sandbox. One whose body
  *   reads `ctx.dispatch`, which numbers the rows of one insert. One on
  *   `afterInsert`, before which the parent's totals are made current for each
- *   row, with the parent's own hooks. An `async` one is not asked: it starts
+ *   row, with the parent's own hooks: an `async` one too, though it starts
  *   after the save has committed.
  * - **A hook or a middleware registered in code for the object by name.** A
  *   record-triggered flow that runs before the save is one. A code hook on every
@@ -31,6 +31,12 @@
  * - **A computed field of the row that reads such a roll-up**: the row the
  *   caller is answered with would show the total without the rows before it.
  *
+ * One thing shows only while the rows are stored: a permission or a sharing
+ * rule on the parent that names the roll-up, so that a line which moves the
+ * total decides whether the next one may be saved. The roll-up batch the save
+ * runs in watches for such a read (`SummaryBatchScope.storingTogether`) and
+ * refuses the insert with {@link RowsToldApartError}.
+ *
  * What a yes does not cover is the refusal of a save: one row of many can be
  * refused for a reason that names no row. The door that asked runs a refused
  * save again one by one, and answers what that says.
@@ -40,6 +46,14 @@ import type { Hook } from '@objectstack/spec/data';
 import { hookMatchesObject, hookNamesObject, type HookEntry } from './engine-top-level.js';
 import { computesFromOwnRollUp, pendingRollUps, type RollUpReads } from './summary-batch-current-reads.js';
 import { ruleReadKey } from './summary-rule-reads.js';
+
+/** Rows stored together turned out to be told apart. The caller's to handle, by storing them one by one; nobody is answered with it. */
+export class RowsToldApartError extends Error {
+  constructor(object: string) {
+    super(`The rows of '${object}' cannot be stored with one insert: a rule that reads their parent's total decides after each one. Store them one by one.`);
+    this.name = 'RowsToldApartError';
+  }
+}
 
 /** What {@link rowsSavedTogether} reads of the engine. */
 export interface RowsTogetherReads extends Pick<RollUpReads, 'descriptorsOf' | 'fieldsOf' | 'hooksOn'> {
@@ -51,7 +65,7 @@ export interface RowsTogetherReads extends Pick<RollUpReads, 'descriptorsOf' | '
 
 /** Could this app's hook tell a row stored by itself from one stored with others? */
 function couldTell(hook: Partial<Hook>, event: InsertEvent): boolean {
-  if (event === 'afterInsert') return hook.async !== true;
+  if (event === 'afterInsert') return true;
   const body = hook.body;
   if (!body || typeof body !== 'object') return true;
   if (body.language === 'expression') return false;

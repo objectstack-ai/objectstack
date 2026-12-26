@@ -4156,11 +4156,8 @@ export class ObjectQL implements IObjectQLEngine {
     return SummariesAndExpansionFacet.deferSummaryRecompute.call(summariesAndExpansionHost.of(this), callback, options) as Promise<T>;
   }
 
-  /** `IObjectQLEngine.rowsSavedTogether`: the judgement is `insert-rows-together.ts`. An unknown object is refused by its write, not here. */
-  rowsSavedTogether(object: string): readonly string[] | undefined {
-    if (!this._registry.getObject(object)) return undefined;
-    return SummariesAndExpansionFacet.rowsSavedTogether.call(summariesAndExpansionHost.of(this), this.resolveObjectName(object));
-  }
+  /** `IObjectQLEngine.rowsSavedTogether`: the judgement is `insert-rows-together.ts`. */
+  rowsSavedTogether(object: string): readonly string[] | undefined { return SummariesAndExpansionFacet.rowsSavedTogether.call(summariesAndExpansionHost.of(this), object); }
 
   private initializeSummaryFields(object: string, record: any): any {
     // [#29986 codemod] The body moved to `engine-summaries-and-expansion.ts`, its docblock with it (see `SummariesAndExpansionHost`).

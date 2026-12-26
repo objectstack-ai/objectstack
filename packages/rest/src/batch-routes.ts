@@ -624,8 +624,8 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                         failedOperation = { index, object: op.object };
                         const run = createRunLength(ops, index, rowsTogether);
                         if (run > 1) {
-                            const records = ops.slice(index, index + run).map((each) => resolveRefs(each.data, out));
                             storedTogether = true;
+                            const records = ops.slice(index, index + run).map((each) => resolveRefs(each.data, out));
                             const created = await p.createRowsData!({ object: op.object, records, context: trxCtx });
                             created.forEach((row, i) => { answerCreated(index + i, row); });
                             index += run - 1;
