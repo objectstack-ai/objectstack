@@ -136,8 +136,9 @@ describe('a declared refusal names its units', () => {
       const run = path === 'action'
         ? action({ params: { name, unit }, executionContext: caller })
         : ql.insert('unit_line', { name, unit }, { context: caller } as any);
-      const err = await Promise.resolve(run).then(() => undefined, (e: unknown) => e);
-      const { status, body } = mapDataError(err, 'unit_line');
+      // Boxed: a thrown promise of the answer, returned bare, would be awaited here and read as the answer.
+      const { thrown } = await Promise.resolve(run).then(() => ({ thrown: undefined }), (e: unknown) => ({ thrown: e }));
+      const { status, body } = mapDataError(thrown, 'unit_line');
       return { status, code: body.declaredCode, said: body.userMessage };
     };
     return { refuse, reads, warnings, ql };
