@@ -33,6 +33,7 @@ import {
   // RAW for the same reason: the spec's own refinement function, chained on
   // every navigation arm below (objectui#13076).
   navItemVisibleDataNeedsDataSource,
+  navItemRecordIdDataNeedsDataSource,
   // RAW for the same reason: the spec's own `AppSchema.landing` check, chained
   // on `AppComponentSchema` below (objectstack-ai/objectstack#28450).
   checkAppLandingItems,
@@ -425,6 +426,11 @@ const NavigationItemObject = z.looseObject({
   // `visible` is handed over as authored: the function reads the bare string
   // and the `{ dialect, source }` envelope alike, and a boolean judges nothing.
   navItemVisibleDataNeedsDataSource(item, ctx);
+
+  // The same omission in `recordId` (objectstack#43544), CHAINED: `{data}` with no
+  // `dataSource` to select it. It judges only an `object` entry, so the `doc` arm
+  // below needs no second call.
+  navItemRecordIdDataNeedsDataSource(item, ctx);
 
   // The spec's own `ai:chat` params rule, CHAINED: `@objectstack/spec` mounts
   // it on its whole navigation union; it judges only a `component` entry whose
