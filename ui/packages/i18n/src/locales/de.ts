@@ -688,6 +688,7 @@ const de = {
       removeRow: "Zeile entfernen",
       columnHelp: "Hilfe",
       untouchedHint: "Abgeblendete Zeilen werden erst gezählt und gespeichert, wenn Sie sie bearbeiten.",
+      refusedColumns: "Sie haben keine Berechtigung, Folgendes zu bearbeiten: {{columns}}.",
     },
   },
   table: {

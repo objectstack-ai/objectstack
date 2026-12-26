@@ -698,6 +698,7 @@ const es = {
       removeRow: "Quitar fila",
       columnHelp: "Ayuda",
       untouchedHint: "Las líneas atenuadas no se cuentan ni se guardan hasta que las edite.",
+      refusedColumns: "No tiene permiso para editar: {{columns}}.",
     },
   },
   table: {

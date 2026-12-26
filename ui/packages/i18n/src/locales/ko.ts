@@ -688,6 +688,7 @@ const ko = {
       removeRow: "행 삭제",
       columnHelp: "도움말",
       untouchedHint: "흐리게 표시된 행은 편집하기 전까지 합계에 포함되지 않으며 저장되지도 않습니다.",
+      refusedColumns: "다음 항목을 편집할 권한이 없습니다: {{columns}}.",
     },
   },
   table: {

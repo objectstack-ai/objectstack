@@ -688,6 +688,7 @@ const ja = {
       removeRow: "行を削除",
       columnHelp: "ヘルプ",
       untouchedHint: "薄く表示された行は、編集するまで合計に含まれず、保存もされません。",
+      refusedColumns: "次の項目を編集する権限がありません：{{columns}}。",
     },
   },
   table: {
