@@ -81,7 +81,6 @@ import {
 } from './external-owd-grant-stamp.js';
 import { delegatedSharingReadFilter } from './security-plugin-read-filter.js';
 import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
-import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import { resolveModifyAllRecordAccess } from './security-plugin-sharing-verdicts.js';
 import { computedFieldsNotServedWhole, foldComputedFieldReads } from './field-masker.js';
@@ -120,6 +119,7 @@ export interface ExplainAccessHost {
   computeRlsFilter: SecurityPlugin['computeRlsFilter'];
   foldFieldRequiredPermissions: SecurityPlugin['foldFieldRequiredPermissions'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
+  pendingApproverUngrantedRead: SecurityPlugin['pendingApproverUngrantedRead'];
   readRowById: SecurityPlugin['readRowById'];
   resolveHopWithheldFields: SecurityPlugin['resolveHopWithheldFields'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
@@ -177,7 +177,7 @@ export async function mayDescribeAnotherUser(
 }
 
 /** The members of the security plugin the explain answer reads. */
-type ExplainCallerHost = Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
+type ExplainCallerHost = Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
 
 /**
  * The `security/explain` answer for a caller: the body both explain doors
@@ -594,7 +594,7 @@ async function explainForCallerSettledOnce(
       // the pending approver's read — asked through the same judgment the
       // read door, `canReadObject` and `getReadFilter` ask.
       pendingApproverReadScope: (o, engineOp, c, delSets) =>
-        pendingApproverReadAdmission(this.resolveKernelService, o, engineOp, c, delSets as any),
+        this.pendingApproverUngrantedRead(o, engineOp, c, delSets as any),
       // ── record-grained deps (only consulted when recordId is present) ──
       computeLayeredRlsFilter: async (sets, o, engineOp, c) =>
         this.computeLayeredRlsFilter(
