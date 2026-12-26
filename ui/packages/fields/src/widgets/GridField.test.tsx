@@ -2301,4 +2301,187 @@ describe('a file whose upload ends after the lines have changed', () => {
     fireEvent.keyDown(grid.note(0), { key: 'Escape' });
     expect(held(grid.rows())).toEqual([['one', 'file_r1'], ['two', null]]);
   });
+
+  // objectstack#45503: the spinner, and the name of a file just uploaded, are
+  // the cell's own, so they stay with the line only while its cell does.
+  /** What each drawn line's file cell shows. */
+  const cells = () => Array.from(document.querySelectorAll('tbody tr'), (tr) =>
+    tr.querySelector('[data-testid="file-cell-uploading"]') ? 'uploading' : tr.querySelector('[data-testid="file-cell-chip"]')?.textContent ?? null);
+  const unsaved = () => [{ note: 'one', receipt: null }, { note: 'two', receipt: null }, { note: 'three', receipt: null }];
+
+  it.each([
+    ['stored', () => [...stored(), { id: 'c', note: 'three', receipt: null }], {}],
+    ['not saved yet', unsaved, {}],
+    ['not saved yet, and numbered again', unsaved, { field: { sortField: 'position' } }],
+  ])('shows the upload, then the name, on its own line after a line above was removed: lines %s', async (_name, start, over) => {
+    const grid = mount(start(), over);
+    await grid.pick(1, 'r2');
+    expect(cells()).toEqual([null, 'uploading', null]);
+    fireEvent.click(screen.getByTestId('line-items-remove-0'));
+    expect(cells()).toEqual(['uploading', null]);
+    await grid.end('r2');
+    expect(cells()).toEqual(['r2', null]);
+  });
+
+  it('shows the upload, then the name, on its own line after the line was moved and one was added above', async () => {
+    const grid = mount(stored());
+    await grid.pick(0, 'r1');
+    fireEvent.dragStart(screen.getByTestId('line-items-drag-0'));
+    fireEvent.drop(document.querySelectorAll('tbody tr')[1]);
+    fireEvent.click(screen.getByTestId('line-items-duplicate-0'));
+    expect(held(grid.rows())).toEqual([['two', null], ['two', null], ['one', null]]);
+    expect(cells()).toEqual([null, null, 'uploading']);
+    await grid.end('r1');
+    expect(cells()).toEqual([null, null, 'r1']);
+  });
+
+  it('shows nothing of the upload once its line was removed', async () => {
+    const grid = mount(stored());
+    await grid.pick(0, 'r1');
+    fireEvent.click(screen.getByTestId('line-items-remove-0'));
+    expect(cells()).toEqual([null]);
+    await grid.end('r1');
+    expect(cells()).toEqual([null]);
+  });
+});
+
+// objectstack#45503: each line is drawn by which line it is, not by its place.
+describe('a line keeps its own cells while it is drawn', () => {
+  type Line = Record<string, any>;
+  const lineColumns = [
+    { name: 'description', label: 'Description', type: 'text' as const },
+    { name: 'qty', label: 'Qty', type: 'number' as const },
+  ];
+
+  function mount(start: Line[], over: { host?: (rows: Line[]) => Line[] } & Record<string, unknown> = {}) {
+    const { host = (rows: Line[]) => rows, ...props } = over;
+    let set!: (next: Line[]) => void;
+    function Host() {
+      const [value, setValue] = React.useState(start);
+      set = setValue;
+      return <GridField value={value} onChange={(next: any) => setValue(host(next))} field={{ columns: lineColumns, minRows: props.minRows } as any} {...props} />;
+    }
+    const view = render(<React.StrictMode><Host /></React.StrictMode>);
+    return {
+      ...view,
+      cells: () => screen.queryAllByLabelText('Description') as HTMLInputElement[],
+      texts: () => (screen.queryAllByLabelText('Description') as HTMLInputElement[]).map((el) => el.value),
+      /** The host replaces the lines. */
+      replace: (next: Line[]) => act(async () => set(next)),
+    };
+  }
+  const lines = () => [{ description: 'A', qty: 1 }, { description: 'B', qty: 2 }, { description: 'C', qty: 3 }];
+  const copies = (rows: Line[]) => rows.map((r) => ({ ...r }));
+
+  it.each([
+    ['the grid\'s own rows', {}],
+    ['copies of them', { host: copies }],
+  ])('keeps the cell a line not saved yet is typed in, when the host hands back %s', (_name, over) => {
+    const grid = mount(lines(), over);
+    const cell = grid.cells()[1];
+    cell.focus();
+    for (const text of ['Bx', 'Bxy']) {
+      fireEvent.change(cell, { target: { value: text } });
+      expect(grid.cells()[1]).toBe(cell);
+      expect(document.activeElement).toBe(cell);
+    }
+    expect(grid.texts()).toEqual(['A', 'Bxy', 'C']);
+  });
+
+  it.each([
+    ['the grid\'s own rows', {}],
+    ['copies of them', { host: copies }],
+  ])('keeps the entry line\'s cell when its first value makes it a line, when the host hands back %s', (_name, over) => {
+    const grid = mount([], { error: 'Required', ...over });
+    const cell = grid.cells()[0];
+    cell.focus();
+    for (const text of ['x', 'xy']) {
+      fireEvent.change(cell, { target: { value: text } });
+      expect(grid.cells()).toEqual([cell]);
+      expect(document.activeElement).toBe(cell);
+    }
+  });
+
+  it('keeps the cells of a new line when its save gives it an id, beside a line the save left out', async () => {
+    const grid = mount([{ id: 'a', description: 'A' }, { description: null }, { description: 'B', qty: 2 }]);
+    const [first, , saved] = grid.cells();
+    saved.focus();
+    await grid.replace([{ id: 'a', description: 'A' }, { id: 'b', description: 'B', qty: 2 }]);
+    expect(grid.cells()).toEqual([first, saved]);
+    expect(document.activeElement).toBe(saved);
+    // And from then on, as any stored line.
+    fireEvent.change(saved, { target: { value: 'Bx' } });
+    await grid.replace([{ id: 'b', description: 'by someone else' }]);
+    expect(grid.cells()).toEqual([saved]);
+  });
+
+  it('gives a line with an id nobody has seen cells of its own', async () => {
+    const grid = mount([{ description: 'A' }]);
+    const [cell] = grid.cells();
+    await grid.replace([{ id: 'x', description: 'other' }]);
+    expect(grid.cells()[0]).not.toBe(cell);
+  });
+
+  it('draws every line, each by a key of its own, for repeated ids, blank lines and one row handed in twice', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const blank = { description: null };
+    const rows = () => [{ id: 'a', description: 'A' }, { id: 'a', description: 'A too' }, blank, blank, { description: null }, { description: null }];
+    const grid = mount(rows());
+    fireEvent.change(grid.cells()[1], { target: { value: 'typed' } });
+    expect(grid.texts()).toEqual(['A', 'typed', '', '', '', '']);
+    await grid.replace(rows());
+    fireEvent.click(screen.getByTestId('line-items-duplicate-2'));
+    fireEvent.click(screen.getByTestId('line-items-remove-0'));
+    expect(grid.texts()).toEqual(['A too', '', '', '', '', '']);
+    expect(said).not.toHaveBeenCalled();
+    said.mockRestore();
+  });
+
+  it('keeps the focus in the cell of a line that moves, and of a line under a new one', () => {
+    const grid = mount(lines());
+    const cell = grid.cells()[2];
+    cell.focus();
+    fireEvent.dragStart(screen.getByTestId('line-items-drag-2'));
+    fireEvent.drop(document.querySelectorAll('tbody tr')[0]);
+    expect(grid.texts()).toEqual(['C', 'A', 'B']);
+    expect(document.activeElement).toBe(cell);
+    fireEvent.click(screen.getByTestId('line-items-duplicate-0'));
+    expect(grid.texts()).toEqual(['C', 'C', 'A', 'B']);
+    expect(document.activeElement).toBe(cell);
+    expect(cell.value).toBe('C');
+  });
+
+  it('removing a line hands the focus to the Remove button now in its place, then to the last line\'s, then to Add', () => {
+    const grid = mount(lines());
+    const remove = (i: number) => {
+      const button = screen.getByTestId(`line-items-remove-${i}`);
+      button.focus();
+      fireEvent.click(button);
+    };
+    remove(1);
+    expect(grid.texts()).toEqual(['A', 'C']);
+    expect(document.activeElement).toBe(screen.getByTestId('line-items-remove-1'));
+    remove(1);
+    expect(document.activeElement).toBe(screen.getByTestId('line-items-remove-0'));
+    remove(0);
+    expect(grid.texts()).toEqual([]);
+    expect(document.activeElement).toBe(screen.getByTestId('line-items-add'));
+  });
+
+  it('removing a line leaves the focus in the cell of another line, and that line', () => {
+    const grid = mount(lines());
+    const cell = grid.cells()[2];
+    cell.focus();
+    fireEvent.click(screen.getByTestId('line-items-remove-0'));
+    expect(document.activeElement).toBe(cell);
+    expect(cell.value).toBe('C');
+    expect(grid.texts()).toEqual(['B', 'C']);
+  });
+
+  it('the read-only table keeps a line\'s row too', async () => {
+    const grid = mount([{ id: 'a', description: 'A' }, { id: 'b', description: 'B' }], { readonly: true });
+    const second = grid.container.querySelectorAll('tbody tr')[1];
+    await grid.replace([{ id: 'b', description: 'B' }]);
+    expect(grid.container.querySelectorAll('tbody tr')[0]).toBe(second);
+  });
 });

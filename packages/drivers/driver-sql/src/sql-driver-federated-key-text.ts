@@ -20,10 +20,11 @@
  * | The key's column | Refused |
  * |:---|:---|
  * | an integer; on SQLite also a decimal declared with no fraction digits | a fraction, an exponent, an integer outside 64 bits |
- * | another number type the database compares as a double (SQLite's other decimals, a float) | a fraction or an exponent no JavaScript number holds |
+ * | another number type the database compares as a double (SQLite's other decimals, a float) | a fraction or an exponent no JavaScript number holds; on SQL Server also a text with no letter and no digit, and one with digits that is not a plain number |
  * | PostgreSQL's `numeric` and MySQL's `decimal`, which are exact | no number |
  * | any number column on MySQL, `decimal` included | also a text that is not entirely one number |
- * | any number column on SQL Server | only a text with no letter and no digit |
+ * | an integer or a `bit` on SQL Server | a fraction, an exponent, a text with no letter and no digit |
+ * | a `decimal`, `numeric` or `money` on SQL Server | a fraction longer than its scale, an exponent, a text with no letter and no digit, one with digits that is not a plain number |
  * | anything else (text, a uuid) | nothing |
  *
  * [#43368] MySQL also reads a text that is no number: as the number it starts
@@ -36,6 +37,21 @@
  * A `bit` also reads `'true'` and `'false'`, in any case, as the 1 and the 0
  * they name. Another text that is no number (`'abc'`, `'1abc'`) it refuses with
  * a fault of its own, which leaves as a 500. Measured on SQL Server 2022.
+ *
+ * [#45354] SQL Server compares a number text in the column's own type. A
+ * `decimal`, `numeric` or `money` rounds a fraction longer than its scale:
+ * `'1.4'` reached the row keyed 1 of a `decimal(20,0)`, and `'1.504'` the row
+ * keyed 1.50 of a `decimal(10,2)`. Zeros at the end of a fraction change
+ * nothing, so they are not counted. These types read no exponent, and the
+ * integers and `bit` neither that nor a fraction: such a text was a fault that
+ * left as a 500, and is refused with the others.
+ *
+ * Over a `real` a fraction or an exponent is taken as the record answers the key,
+ * or with at most six digits, which every `real` tells apart ({@link heldBySingle}).
+ *
+ * Over a type that rounds (`decimal`, `numeric`, `money`, `float`, `real`) a text
+ * with digits that is not a plain number is refused too ({@link isLooseNumber}).
+ * An integer or a `bit` answers one as before.
  *
  * A column whose type was not read refuses nothing, as before, but for a
  * fixed-read leaf on MySQL, which is not compiled then
@@ -60,13 +76,13 @@
  * A walk of the filter. The catalog is read only for an external object's table
  * that is sent a text of the suspect form, once per table and knex client; on
  * MySQL that is any text that is no number, so an external table keyed by text
- * costs that one read too. On SQL Server it is a text with no letter and no
- * digit, so an ordinary id costs no read there. A read that fails, or finds no
- * table, records nothing, so the next statement asks again.
+ * costs that one read too. On SQL Server it is a fraction, an exponent, a text
+ * with no letter and no digit, or another text with digits that is not a plain number,
+ * so an ordinary whole id, and most ids with a letter, cost no read there.
+ * A read that fails, or finds no table, records nothing, so the next statement
+ * asks again.
  *
- * SQL Server does round a number text over a `decimal` or a `float` key
- * (`'1.4'` reaches the row keyed 1 of a `decimal(20,0)`), and over a `bit` every
- * whole number but 0 reaches the row keyed 1 (`'2'`, `'-5'`); neither is judged.
+ * For that cost a whole number is passed to SQL Server unjudged, over any type.
  * Oracle is not read, and was not measured.
  *
  * ## A uuid kept as bytes
@@ -91,7 +107,7 @@ import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types'
 import { objectOf } from './builder-object.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { NOT_A_BINARY_UUID, binaryUuidBytes } from './mysql-binary-uuid.js';
-import { federatedColumnTypes } from './sql-driver-instant-order-federated.js';
+import { federatedColumnTypes, type FederatedColumnType } from './sql-driver-instant-order-federated.js';
 import { withheldFilterError } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 
@@ -103,8 +119,14 @@ interface KeyColumn {
   readonly largest: bigint;
   /** The texts it reads as a number though they are none: {@link MISREADS}. */
   readonly misreads?: (text: string) => boolean;
-  /** No spelling of a number is refused: it is compared exactly, or, on SQL Server, not judged. */
+  /** No spelling of a number is refused: it is compared exactly. */
   readonly exact: boolean;
+  /** Takes no text with digits but a plain number: {@link isLooseNumber}. */
+  readonly loose?: boolean;
+  /** Keeps 32 bits, so fewer digits than a JavaScript number: {@link heldBySingle}. */
+  readonly single?: boolean;
+  /** Set where a text is read as a decimal of the column's scale: the digits after the point it keeps. It reads no exponent. */
+  readonly scale?: number;
 }
 
 /** The smallest and largest signed, and the largest unsigned, 64-bit integers. */
@@ -121,13 +143,22 @@ const FRACTION_OR_EXPONENT = /^\s*([+-]?(?:\d+\.\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?
 const MYSQL_NUMBER = /^[ \t\n\v\f\r]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?[ \t\n\v\f\r]*$/i;
 const INTEGER = /^\s*[+-]?\d+\s*$/;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+/** Not a word, so it is judged; most ids with a letter are left to the server. */
+const NO_WORD = /^(?:[dDeE]|\P{L})*(?:\0|$)/u;
+
+/**
+ * Whether `text` has digits and is neither a word nor a plain number. Digits
+ * outside ASCII are not counted: SQL Server reads none of them as a number.
+ */
+const isLooseNumber = (text: string): boolean =>
+  /\d/.test(text) && !INTEGER.test(text) && !FRACTION_OR_EXPONENT.test(text) && NO_WORD.test(text);
 
 /** By the dialect knex compiles for: the texts a number column reads as a number though they are none. */
 const MISREADS: Readonly<Record<string, (text: string) => boolean>> = {
   // `'1x'` is 1, and `'x'` is 0.
   mysql: (text) => !MYSQL_NUMBER.test(text),
-  // `''`, `' '` and `'-'` are 0; `'x'` and `'1x'` are faults.
-  mssql: (text) => !LETTER_OR_DIGIT.test(text),
+  // `''`, `' '` and `'-'` are 0; `'x'` and `'1x'` are faults. It reads up to a NUL.
+  mssql: (text) => !LETTER_OR_DIGIT.test(text.split('\0', 1)[0]!),
 };
 
 const PG_INTEGER: KeyColumn = { whole: true, largest: LARGEST_SIGNED, exact: false };
@@ -137,12 +168,36 @@ const SQLITE_FRACTION: KeyColumn = { ...SQLITE_INTEGER, whole: false };
 const MYSQL_INTEGER: KeyColumn = { ...SQLITE_INTEGER, misreads: MISREADS.mysql };
 const MYSQL_FLOAT: KeyColumn = { ...MYSQL_INTEGER, whole: false };
 const MYSQL_DECIMAL: KeyColumn = { ...MYSQL_FLOAT, exact: true };
-const MSSQL_NUMBER: KeyColumn = { ...PG_FLOAT, misreads: MISREADS.mssql, exact: true };
+const MSSQL_INTEGER: KeyColumn = { ...PG_INTEGER, misreads: MISREADS.mssql };
+const MSSQL_FLOAT: KeyColumn = { ...MSSQL_INTEGER, whole: false, loose: true };
+const MSSQL_REAL: KeyColumn = { ...MSSQL_FLOAT, single: true };
 
 /** The integer `text` spells, when it is long enough to pass 64 signed bits. */
 function longInteger(text: string): bigint | undefined {
   // 18 digits always fit; shorter text needs no BigInt.
   return text.length < 19 || !INTEGER.test(text) ? undefined : BigInt(text.trim().replace(/^\+/, ''));
+}
+
+/** Whether a decimal that keeps `scale` digits after the point holds `number`, a match of {@link FRACTION_OR_EXPONENT}. */
+function fitsScale(number: string, scale: number): boolean {
+  if (/e/i.test(number)) return false;
+  const point = number.indexOf('.');
+  let end = number.length;
+  while (number[end - 1] === '0') end -= 1;
+  return end - 1 - point <= scale;
+}
+
+/** `number`, a match of {@link FRACTION_OR_EXPONENT}, with a digit before its point and no bare point: `.5` as `0.5`, `1.` as `1`. */
+const withDigits = (number: string): string =>
+  number.replace(/^\+/, '').replace(/^(-?)\./, (_, sign: string) => `${sign}0.`).replace(/\.(?=e|$)/i, '');
+
+/** The smallest magnitude a `float` of SQL Server keeps. A smaller one is refused. */
+const SMALLEST_NORMAL = 2 ** -1022;
+
+/** Whether a 32-bit float names `number`: it is the value itself, or spells it in six digits. */
+function heldBySingle(number: number): boolean {
+  const single = Math.fround(number);
+  return single === number || Number(single.toPrecision(6)) === number;
 }
 
 const dialectOf = (client: unknown): string => String((client as { dialect?: unknown }).dialect);
@@ -151,9 +206,9 @@ const dialectOf = (client: unknown): string => String((client as { dialect?: unk
 function isSuspect(text: unknown, dialect: string): text is string {
   if (typeof text !== 'string') return false;
   if (MISREADS[dialect]?.(text)) return true;
-  // A number is not judged on SQL Server: see the module docblock.
-  if (dialect === 'mssql') return false;
   if (FRACTION_OR_EXPONENT.test(text)) return true;
+  // A whole number is not judged on SQL Server: see the module docblock.
+  if (dialect === 'mssql') return isLooseNumber(text);
   const value = longInteger(text);
   return value !== undefined && (value < SMALLEST || value > LARGEST_SIGNED);
 }
@@ -163,8 +218,14 @@ function whyRefused(text: unknown, column: KeyColumn): string | undefined {
   if (typeof text !== 'string') return undefined;
   if (column.misreads?.(text)) return NOT_A_NUMBER;
   if (column.exact) return undefined;
+  if (column.loose && isLooseNumber(text)) return NOT_PLAIN;
   const number = FRACTION_OR_EXPONENT.exec(text)?.[1];
-  if (number !== undefined) return column.whole || exactNumberOf(number.replace(/^\+/, '')) === undefined ? ROUNDED : undefined;
+  if (number !== undefined) {
+    if (column.scale !== undefined) return fitsScale(number, column.scale) ? undefined : ROUNDED;
+    const exact = column.whole ? undefined : exactNumberOf(column.loose ? withDigits(number) : number.replace(/^\+/, ''));
+    if (exact === undefined || (column.single && !heldBySingle(exact))) return ROUNDED;
+    return column.loose && !column.single && exact !== 0 && Math.abs(exact) < SMALLEST_NORMAL ? ROUNDED : undefined;
+  }
   const value = column.whole ? longInteger(text) : undefined;
   return value !== undefined && (value < SMALLEST || value > column.largest) ? ROUNDED : undefined;
 }
@@ -182,12 +243,12 @@ function firstRefusal(texts: readonly unknown[], column: KeyColumn | undefined):
 /** What a column's type says of the texts it is compared with; `undefined` when it says nothing. */
 type ColumnKind = KeyColumn | 'uuid' | undefined;
 
-/** The dialects that match a column name in any case, so theirs are kept in lower case. SQL Server's collation can say otherwise: {@link tableColumns}. */
+/** The dialects that match a column name in any case, so theirs are kept in lower case too. SQL Server's collation can say otherwise: {@link tableColumns}. */
 const ANY_CASE = new Set(['sqlite3', 'mysql', 'mssql']);
 
-/** The columns of a table that say something, under their names as {@link ANY_CASE} keeps them. */
+/** The columns of a table, under their names as {@link ANY_CASE} keeps them. */
 interface KeyColumns {
-  /** On SQL Server also under the exact spelling, where `undefined` is a column that is no number. */
+  /** The number columns. Also every column under its exact spelling, where `undefined` is one that is no number. */
   readonly numbers: ReadonlyMap<string, KeyColumn | undefined>;
   /** MySQL's `BINARY(16)` columns. */
   readonly uuids: ReadonlySet<string>;
@@ -277,10 +338,15 @@ function mysqlKind(type: string, length: number): ColumnKind {
  */
 async function mssqlColumns(_runner: Pick<Knex, 'raw'>, _path: string[], table: Knex.QueryBuilder, options?: DriverOptions): Promise<Array<[string, ColumnKind]>> {
   const types = await federatedColumnTypes(table, 'mssql', options);
-  return [...types].map(([name, type]) => [name, MSSQL_NUMERIC.test(type) ? MSSQL_NUMBER : undefined]);
+  return [...types].map(([name, type]) => [name, mssqlKind(type)]);
 }
 
-const MSSQL_NUMERIC = /^(?:(?:tiny|small|big)?int|bit|float|real|(?:small)?money|decimal|numeric)$/;
+function mssqlKind({ name, digits }: FederatedColumnType): KeyColumn | undefined {
+  if (/^(?:(?:tiny|small|big)?int|bit)$/.test(name)) return MSSQL_INTEGER;
+  if (name === 'float') return MSSQL_FLOAT;
+  if (name === 'real') return MSSQL_REAL;
+  return /^(?:decimal|numeric|(?:small)?money)$/.test(name) ? { ...MSSQL_FLOAT, scale: digits } : undefined;
+}
 
 /** SQLite compares by the affinity its rules read from the declared type (https://sqlite.org/datatype3.html, 3.1). */
 async function sqliteColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind]>> {
@@ -341,9 +407,10 @@ async function tableColumns(
       if (kind === 'uuid') uuids.add(name);
       else if (kind !== undefined) numbers.set(name, kind);
     }
-    // Under a case-sensitive collation a text `id` may stand beside a number `ID`:
-    // each is judged by its own type under its exact spelling, any other spelling by the fold.
-    if (dialect === 'mssql') for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, kind);
+    // On PostgreSQL, and under a case-sensitive collation of SQL Server, a text `id`
+    // may stand beside a number `ID`: each is judged by its own type under its exact
+    // spelling, any other spelling by the fold.
+    for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, kind);
     const columns: KeyColumns = { numbers, uuids };
     byTable.set(key, columns);
     return columns;
@@ -441,6 +508,7 @@ const ROUNDED =
 const NOT_A_NUMBER =
   'is empty, or is not a number, and the key is a number in the database. ' +
   'The database would read it as the number it starts with, or as 0, so it could reach another record.';
+const NOT_PLAIN = 'is not a plain number, and the key is a number in the database.';
 const REMEDY = 'Send the key as a string of its digits, the way the record answers it.';
 
 /** What {@link assertExactKeyText} reads from the driver. */

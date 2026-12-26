@@ -59,6 +59,7 @@ import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import '@objectstack/formula/formula-return';
 import '@objectstack/spec/kernel';
+import '@objectstack/metadata-core';
 
 // ── Fake metadata client (same shape as the scope suite's fixture) ──────────
 const server = {
@@ -394,21 +395,6 @@ describe('PermissionMatrixEditPage — every locked control says why (objectstac
   const describedBy = (el: HTMLElement) =>
     document.getElementById(el.getAttribute('aria-describedby') ?? '') as HTMLElement | null;
 
-  async function renderStudio(readOnly: boolean) {
-    clientImpl = makeClient();
-    render(
-      <MemoryRouter>
-        <PermissionMatrixEditPage
-          type="permission"
-          name="sales_perms"
-          packageId="app.a"
-          readOnly={readOnly}
-          studio={{ tab: 'objects', onTabChange: () => {} }}
-        />
-      </MemoryRouter>,
-    );
-    await screen.findByTestId('perm-row-a_account', undefined, { timeout: 5000 });
-  }
 
   it('page host, read-only package: every box, picker and bulk button is described by the package reason', async () => {
     renderMatrix({ readOnly: true });
@@ -465,29 +451,6 @@ describe('PermissionMatrixEditPage — every locked control says why (objectstac
     expect(await screen.findByRole('tooltip')).toHaveTextContent(PACKAGE_REASON);
   });
 
-  it('Studio host, read-only package: the bulk strip and the folded Bulk menu say why, on hover and to assistive tech', async () => {
-    const user = userEvent.setup();
-    await renderStudio(true);
-    const strip = screen.getByTestId('perm-bulk-a_account');
-    const stripButtons = within(strip).getAllByRole('button');
-    expect(stripButtons).toHaveLength(4);
-    for (const button of stripButtons) {
-      expect(button).toBeDisabled();
-      expect(button).toHaveAccessibleDescription(PACKAGE_REASON);
-    }
-    const menu = screen.getByTestId('perm-bulk-menu-a_account');
-    expect(menu).toBeDisabled();
-    expect(menu).toHaveAccessibleDescription(PACKAGE_REASON);
-    for (const box of within(screen.getByTestId('perm-row-a_account')).getAllByRole('checkbox')) {
-      expect(box).toBeDisabled();
-      expect(box).toHaveAccessibleDescription(PACKAGE_REASON);
-    }
-    expect(screen.getByTestId('perm-lock-reason')).toHaveAttribute('tabindex', '0');
-
-    await user.hover(stripButtons[0].parentElement as HTMLElement);
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(PACKAGE_REASON);
-  });
-
   it('the reason is the gate that closed: a caller without manage_metadata reads the capability sentence', async () => {
     allowEnvironmentOverlay = false;
     allowRuntimeCreate = true;
@@ -541,7 +504,7 @@ describe('PermissionMatrixEditPage — a customizable read-only package gives th
   const COPY = t('perm.readOnly.customizableHint', 'en-US');
 
   /**
-   * Studio's permission-set page inside the All metadata area, whose host
+   * The editor inside Studio's All metadata area, whose host
    * carries the package's verdict. `pairCreate` is the area's gate: a read-only
    * package that is listed, not a kernel package, with the ensure door open to
    * this caller (StudioMetadataArea.routes-28561 pins that a kernel package and
@@ -559,16 +522,11 @@ describe('PermissionMatrixEditPage — a customizable read-only package gives th
     render(
       <MemoryRouter>
         <MetadataAreaHostContext.Provider value={host}>
-          <PermissionMatrixEditPage
-            type="permission"
-            name="sales_perms"
-            packageId="app.a"
-            studio={{ tab: 'objects', onTabChange: () => {} }}
-          />
+          <PermissionMatrixEditPage type="permission" name="sales_perms" packageId="app.a" />
         </MetadataAreaHostContext.Provider>
       </MemoryRouter>,
     );
-    await screen.findByTestId('perm-row-a_account', undefined, { timeout: 5000 });
+    await screen.findByText('Account', undefined, { timeout: 5000 });
   }
   const area = (extra: Partial<MetadataAreaHost>): MetadataAreaHost => ({
     packageId: 'app.a',
@@ -587,7 +545,6 @@ describe('PermissionMatrixEditPage — a customizable read-only package gives th
     const box = screen.getByLabelText('a_account Read');
     expect(box).toBeDisabled();
     expect(box).toHaveAccessibleDescription(COPY);
-    expect(screen.getByTestId('perm-bulk-menu-a_account')).toHaveAccessibleDescription(COPY);
     expect(screen.queryByText(CUSTOMIZABLE)).toBeNull();
   });
 

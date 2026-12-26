@@ -51,6 +51,7 @@ import { RecordCurrencyFollowRefusedError } from './record-currency-aggregate-do
 import { wrapDeclarativeHook } from './hook-wrappers.js';
 import { announceStoredExpressionHoles } from './stored-expression-backfill.js';
 import { announceUnservedKnowledgeSources } from './knowledge-source-unserved.js';
+import { warnSameObjectViewContainers } from './view-container-same-object.js';
 import { announceSummaryHoles } from './summary-hole-announce.js';
 import { LifecycleService } from './lifecycle/lifecycle-service.js';
 import { WORK_CALENDAR_OBJECT, WorkCalendarService, installWorkCalendarHooks } from './work-calendar-service.js';
@@ -283,11 +284,11 @@ const RESIDUAL_TYPES_WITH_OWN_PATH: ReadonlySet<string> = new Set(['object', 'pi
  */
 function unclaimedTopLevelItems(
   residual: UnclaimedTopLevel | undefined,
-): { ownerId: string | undefined; ownerVersion: string | undefined; items: Array<{ type: string; item: Record<string, unknown> }> } | undefined {
+): { ownerId: string | undefined; ownerVersion: string | undefined; items: Array<{ type: string; index: number; item: Record<string, unknown> }> } | undefined {
   if (!residual) return undefined;
   const items = residual.items
     .filter((entry) => !RESIDUAL_TYPES_WITH_OWN_PATH.has(entry.type))
-    .map((entry) => ({ type: entry.type, item: entry.item as Record<string, unknown> }));
+    .map((entry) => ({ type: entry.type, index: entry.index, item: entry.item as Record<string, unknown> }));
   return items.length > 0
     ? { ownerId: residual.ownerId, ownerVersion: residual.ownerVersion, items }
     : undefined;
@@ -3931,7 +3932,7 @@ export class ObjectQLPlugin implements Plugin {
    */
   private registerUnclaimedTopLevelItems(
     ctx: PluginContext,
-    residual: { ownerId: string | undefined; ownerVersion: string | undefined; items: Array<{ type: string; item: Record<string, unknown> }> },
+    residual: { ownerId: string | undefined; ownerVersion: string | undefined; items: Array<{ type: string; index: number; item: Record<string, unknown> }> },
   ): void {
     const ql = this.ql;
     if (!ql) return;
@@ -3949,6 +3950,8 @@ export class ObjectQLPlugin implements Plugin {
       if (refusal) throw refusal;
     };
     const run = new Set<string>();
+    // Two residual containers of one object: the body seam's line, at its place.
+    warnSameObjectViewContainers(ctx.logger, ownerId, residual.items.filter(({ type }) => type === 'view').map(({ index, item }) => [index, item] as const));
     for (const { type, item } of residual.items) {
       if (type === 'view' && isAggregatedViewContainer(item)) {
         const nameRefusal = viewContainerNameRefusal(item, 'manifest', ownerId);

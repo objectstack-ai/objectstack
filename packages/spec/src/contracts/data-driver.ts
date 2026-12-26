@@ -432,6 +432,11 @@ export interface IDataDriver {
    *
    * `DriverOptions.lockRows` cannot say this: it is a yes or no, and its lock
    * is the one of `change`.
+   *
+   * With `DriverOptions.skipLockedRows` in its options the read does not wait: it
+   * leaves out the rows its own hold would wait for, and on SQLite it takes the
+   * file's write lock, for `keep` too. Only a direct caller can ask for that; the
+   * engine sends the option to no driver.
    */
   rowHoldFor?(
     object: string,

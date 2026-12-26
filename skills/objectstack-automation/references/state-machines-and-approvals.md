@@ -133,14 +133,13 @@ window*) where the record unlocks and the submitter reworks it, and an explicit
 *resubmit* re-enters the approval node over a **declared back-edge**, opening
 round N+1 with a fresh approver slate.
 
-1. **`revise` out-edge** — targets an **`approval_revise`** node. It must be
-   that node type: the window
+1. **`revise` out-edge** — targets an **`approval_revise`** node: the window
    is a *service-owned* pause (`resumeAuthority: 'service'`), ended only by
    `POST /api/v1/approvals/requests/:id/resubmit`; a `wait` is
    `resumeAuthority: 'any'`, so a raw run-resume would walk the back-edge
    unchecked. The node takes **no config**.
 2. **`type: 'back'` resubmit edge** — the edge from the revise window back into
-   the approval node MUST be typed `'back'`. This
+   the approval node. The type
    legalizes the cycle: `registerFlow` validates the graph **minus `back` edges**
    as a DAG, so an **unmarked** cycle is rejected. At
    run time a back-edge traverses normally.
@@ -156,14 +155,17 @@ round N+1 with a fresh approver slate.
 },
 { id: 'wait_revision', type: 'approval_revise', label: 'Awaiting Revision' },
 // …among the approval's edges…
-{ id: 'rev',  source: 'manager_review', target: 'wait_revision',  label: 'revise' },
-{ id: 'back', source: 'wait_revision',  target: 'manager_review', label: 'resubmit', type: 'back' },
+{ id: 'rev', source: 'manager_review', target: 'wait_revision', label: 'revise' },
+{ id: 'back', source: 'wait_revision', target: 'manager_review', label: 'resubmit', type: 'back' },
 ```
 
-> The flow lint flags a `revise` edge into anything but `approval_revise`
+> Lint flags a `revise` edge into anything but `approval_revise`
 > (error `flow-approval-revise-target-not-service-owned`), a window that never
 > loops back (a dead end `registerFlow` accepts), and a resubmit edge without
 > `type: 'back'`. Resubmit is never a record-save.
+> A window's out-edge is labelled exactly `resubmit`, never translated:
+> publish refuses (`flow-approval-decision-unrouted`) one whose out-edges
+> carry labels and not that one.
 
 ### Recording a decision
 
@@ -220,15 +222,15 @@ pending request only and calls a closed record unlocked.
 ### Approver Types
 
 | `type` | Resolves to |
-|:-------|:------------|
-| `user`       | A specific user id (`value` = user id) |
-| `position`   | Holders of a position — `value` = the position machine name, resolved via `sys_user_position` (ADR-0090 D3) |
+|:-|:-|
+| `user` | A specific user id (`value` = user id) |
+| `position` | Holders of a position — `value` = the position machine name, resolved via `sys_user_position` (ADR-0090 D3) |
 | `org_membership_level` | The **org-membership tier** — `value` is one of `owner`/`admin`/`delegated_admin`/`member`. **NOT** a position: `{ type: 'org_membership_level', value: 'crm_sales_manager' }` matches nobody; use `position`. Spelled `role` before ADR-0090 D3 — that spelling is deprecated, still resolves, and is removed in the next major |
-| `team`       | Members of a flat `sys_team` |
+| `team` | Members of a flat `sys_team` |
 | `department` | A department + all descendant departments |
-| `manager`    | The submitter's manager (`sys_user.manager_id`) |
-| `field`      | User id read from a record field (`value` = field name). Resolved against the record's **live** state at node entry, so a field written mid-flow routes correctly; a multi-select user field fans out into one approver per user |
-| `queue`      | Members of ownership queue `value` at node entry; an empty queue adds nobody. A packaged flow: below |
+| `manager` | The submitter's manager (`sys_user.manager_id`) |
+| `field` | User id read from a record field (`value` = field name). Resolved against the record's **live** state at node entry, so a field written mid-flow routes correctly; a multi-select user field fans out into one approver per user |
+| `queue` | Members of ownership queue `value` at node entry; an empty queue adds nobody. A packaged flow: below |
 | `expression` | A **CEL expression** resolved at node entry (`value` = the expression string) — see **Dynamic approvers** below. The optional `resolveAs: 'user'(default) \| 'department' \| 'position' \| 'team'` re-expands each resolved id through the graph |
 
 **A packaged flow's `queue` approver** (ADR-0150 D3) resolves `value` as a
@@ -247,7 +249,7 @@ An `expression` approver computes WHO approves at the moment the node is
 entered. Its CEL source sees exactly **three roots**:
 
 | Root | Meaning |
-|:-----|:--------|
+|:-|:-|
 | `current.*` | The record's **live** state at node entry — fields written by earlier steps/approvers are visible |
 | `trigger.*` | The **submit-time snapshot** (what flow conditions call `record`) |
 | `vars.*` | Flow variables — node outputs (`vars.<nodeId>.<key>`), `get_record` results, `vars.previous` (the pre-update row) |
@@ -328,7 +330,7 @@ export const DynamicApprovalFlow = defineFlow({
 Time-word cheat sheet across surfaces:
 
 | Surface | Event-time record | Pre-event record | Live record |
-|:--------|:------------------|:-----------------|:------------|
+|:-|:-|:-|:-|
 | Flow condition / CEL envelope / `{{ }}` hole | `record` (trigger snapshot) | `previous` | — (use a `get_record` node) |
 | Approval `expression` approver | `trigger.*` | `vars.previous` | `current.*` |
 
@@ -338,7 +340,7 @@ Object-hook `ctx` is a different vocabulary — see **objectstack-data**
 ### Node Config (`ApprovalNodeConfigSchema`)
 
 | Field | Purpose |
-|:------|:--------|
+|:-|:-|
 | `approvers` | Who may act (≥ 1 — see Approver Types above). Each approver may carry an optional **`group`** label (e.g. `{ type: 'position', value: 'crm_auditor', group: 'finance' }`) — with `behavior: 'per_group'`, approvers sharing a label form one group; unlabelled approvers each form their own |
 | `behavior` | `first_response` (first approver decides), `unanimous` (all must approve), `quorum` (`minApprovals` of N), or `per_group` (EACH approver `group` must reach `minApprovals`). In every mode a single rejection finalizes the node as `rejected`. Default `first_response` |
 | `minApprovals` | Approvals required — total for `quorum`, per group for `per_group`. Omitted ⇒ ALL resolvable approvers under `quorum`, `1` per group; clamped at runtime so a misconfiguration can never deadlock |

@@ -4,10 +4,11 @@
  * (objectstack#25994, slice 1).
  */
 
+import React from 'react';
 import { createSafeTranslation } from '@object-ui/i18n';
 
 // Default English fallback translations for the grid
-const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
+export const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.actions': 'Actions',
   'grid.edit': 'Edit',
   'grid.delete': 'Delete',
@@ -148,6 +149,37 @@ const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.stateChange.description': '{{field}} changes from {{from}} to {{to}}. Saving may trigger related automation.',
   'grid.stateChange.confirm': 'Change',
   'grid.stateChange.cancel': 'Cancel',
+  // objectstack#45404 — a block pasted into the list, or a range cleared
+  // (`objectGridRangeSave`). Byte-identical to the lazy `grid-range` namespace's `en`.
+  'grid.range.stateTitle': 'Change {{fields}} on {{count}} records?',
+  'grid.range.stateTitle_one': 'Change {{fields}} on {{count}} record?',
+  'grid.range.stateTitle_other': 'Change {{fields}} on {{count}} records?',
+  'grid.range.stateTo': '{{fields}} changes to {{to}}. Saving may trigger related automation. If you cancel, nothing changes.',
+  'grid.range.stateEach': '{{fields}} changes to the pasted values. Saving may trigger related automation. If you cancel, nothing changes.',
+  'grid.range.changed': '{{count}} records changed',
+  'grid.range.changed_one': '{{count}} record changed',
+  'grid.range.changed_other': '{{count}} records changed',
+  'grid.range.changedSome': 'Records changed: {{count}}. Cells left as they were: {{left}}.',
+  'grid.range.nothing': 'Nothing was changed',
+  'grid.range.reasonCells': '{{reason}} (cells: {{count}})',
+  'grid.range.reasonRecords': '{{reason}} (records: {{count}})',
+  'grid.range.moreReasons': 'The other reasons are on the marked cells.',
+  'grid.range.readOnlyColumns': 'Read-only columns, skipped: {{fields}}',
+  'grid.range.outside': 'Copied cells that don\'t fit in the list were left out (rows: {{rows}}, columns: {{columns}})',
+  'grid.range.view': 'View',
+  'grid.range.changedMeanwhile': 'Someone else has just changed this record, so it was not overwritten.',
+  'grid.range.notKnown': 'No answer came back for this record. Refresh the list to see whether it was saved.',
+  'grid.range.keptByServer': 'The system kept the old value.',
+  'grid.range.needsFields': 'Fill in {{fields}} first.',
+  'grid.range.referenceText': 'Copy a cell from a list to paste here. A name alone can match several records.',
+  'grid.range.takesNumber': 'This column takes a number, such as 2300.50.',
+  'grid.range.takesPercent': 'This column takes a percent, such as 25%.',
+  'grid.range.takesDate': 'This column takes a date with the year first, such as 2027-01-07.',
+  'grid.range.takesDateTime': 'This column takes a date and time with the year first, such as 2027-01-07 09:30.',
+  'grid.range.takesTime': 'This column takes a time, such as 09:30.',
+  'grid.range.takesChoice': 'This column has no option with that name.',
+  'grid.range.takesYesNo': 'This column takes yes or no.',
+  'grid.range.undoneSome': 'Records undone: {{count}}. Not undone: {{left}}.',
 };
 
 /**
@@ -158,3 +190,20 @@ const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
  * replaced wrapped the hook in try/catch (rules-of-hooks, objectui#2879).
  */
 export const useGridTranslation = createSafeTranslation(GRID_DEFAULT_TRANSLATIONS, 'grid.actions');
+
+/**
+ * `t` for `grid.range.*`, a namespace the grid fetches on its own: until it has
+ * landed, or when it could not be fetched, a sentence is its English default.
+ */
+export function useGridRangeTranslation() {
+  const { t: translate } = useGridTranslation();
+  const t = React.useCallback((key: string, options?: Record<string, unknown>): string => {
+    const defaults: Record<string, unknown> = {};
+    for (const form of ['', '_one', '_other']) {
+      const text = GRID_DEFAULT_TRANSLATIONS[key + form];
+      if (text !== undefined) defaults[`defaultValue${form}`] = text;
+    }
+    return translate(key, { ...defaults, ...options });
+  }, [translate]);
+  return { t };
+}

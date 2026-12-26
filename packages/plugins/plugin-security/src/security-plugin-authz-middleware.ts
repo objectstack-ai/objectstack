@@ -99,9 +99,8 @@ import { markFilterSubtreeProvenance } from '@objectstack/spec/data';
 // for one defect class is what that module exists to prevent.
 import {
   BUILTIN_OPERATION_MESSAGES,
-  itemTranslateOptions,
+  objectTranslateOptions,
   operationMessageTranslationKey,
-  registeredItemOwnerPackageId,
   renderOperationMessage,
   resolveBundleLocale,
   StorageNameMapping,
@@ -358,11 +357,10 @@ export function denialTranslator(
   return undefined;
 }
 
-/** [#43800] The package that owns `objectName`, off the engine's registry; `undefined` when none does or none can be asked. */
-function objectOwnerPackageId(ctx: PluginContext, objectName: string | undefined): string | undefined {
-  if (objectName === undefined) return undefined;
+/** The engine's schema registry; `undefined` when there is no engine to ask. */
+function engineRegistry(ctx: PluginContext): unknown {
   try {
-    return registeredItemOwnerPackageId(ctx.getService<{ registry?: unknown }>('objectql')?.registry, 'object', objectName);
+    return ctx.getService<{ registry?: unknown }>('objectql')?.registry;
   } catch {
     return undefined;
   }
@@ -372,9 +370,11 @@ function objectOwnerPackageId(ctx: PluginContext, objectName: string | undefined
  * [#34030] An object document with the labels a refusal's `userMessage` names,
  * in `locale`, put there by `translateObject` (`@objectstack/spec/system`) —
  * the translator the metadata route serves the object with, over the same
- * bundle (every locale the i18n service holds) and the same `ResolveOptions`
+ * bundle (every locale the i18n service holds) and the same options
  * (`metaItemTranslateOptions` in rest), by the package that owns the
- * object (`itemTranslateOptions`, #43800). So a request in the authored language reads the
+ * object and with its packaged base (`objectTranslateOptions`, #43800,
+ * #45687): a label the customer changed is named as they wrote it, so `doc`
+ * carries the labels as served, untrimmed. So a request in the authored language reads the
  * label as written, never the `defaultLocale` row `t()` falls to. ⛔ No key is
  * spelled here.
  *
@@ -407,7 +407,7 @@ export function denialLabels<T extends ObjectLike>(ctx: PluginContext, doc: T, l
       if (data && typeof data === 'object') bundle[code] = data;
     }
     const negotiated = resolveBundleLocale(offered, locale) ?? locale;
-    const options = itemTranslateOptions(i18n, negotiated, objectOwnerPackageId(ctx, doc.name));
+    const options = objectTranslateOptions(i18n, negotiated, engineRegistry(ctx), doc.name ?? '');
     return translateObject(doc, Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined, options);
   } catch {
     // i18n is optional (ADR-0029 D8 registers it from another plugin, possibly
@@ -473,7 +473,7 @@ function fieldEditDenialMessage(
   const declaredFields: Record<string, { label?: string }> = {};
   for (const field of forbidden) {
     const declared = schema?.fields?.[field]?.label;
-    declaredFields[field] = typeof declared === 'string' && declared.trim().length > 0 ? { label: declared.trim() } : {};
+    declaredFields[field] = typeof declared === 'string' && declared.trim().length > 0 ? { label: declared } : {};
   }
   const served = denialLabels(ctx, { name: objectName, fields: declaredFields }, loc).fields as
     | Record<string, { label?: unknown }>
@@ -558,7 +558,7 @@ function masterGateDenialMessage(
   } catch {
     declared = undefined;
   }
-  const authored = typeof declared === 'string' && declared.trim().length > 0 ? declared.trim() : undefined;
+  const authored = typeof declared === 'string' && declared.trim().length > 0 ? declared : undefined;
   const raw = denialLabels(ctx, { name: master, ...(authored !== undefined ? { label: authored } : {}) }, loc).label;
   const label = typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : undefined;
   if (label === undefined || label === master) return userFacingDenialMessage(ctx, opaque, [loc]);

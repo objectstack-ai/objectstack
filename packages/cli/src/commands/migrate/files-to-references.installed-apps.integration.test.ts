@@ -1,0 +1,324 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * `os migrate files-to-references` over an app INSTALLED on the deployment: its
+ * record is in the install ledger, its metadata is not in the compiled
+ * artifact, and its table holds a file value in a legacy form.
+ *
+ * - The app loads: its records are read with the rest.
+ * - The app does not load: `--apply` is refused before it boots to write, names
+ *   the app and writes nothing, the flag included; a dry run names it and calls
+ *   its answer incomplete.
+ * - A directory with neither a config nor a compiled artifact composes nothing,
+ *   installed apps included: the run is refused as before.
+ */
+
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { isExitSignal } from '../../utils/format.js';
+import { NO_DDL_EXECUTED_NOTICE } from '../../utils/schema-migration-plugins.js';
+import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import MigrateFilesToReferences from './files-to-references.js';
+
+// The boot that writes nothing passes through, then runs `afterProbe`: the
+// ledger can change between it and the writing boot, as it can in production.
+const hooks = vi.hoisted(() => ({ afterProbe: null as null | (() => void) }));
+vi.mock('../../utils/schema-migrate.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/schema-migrate.js')>();
+  return {
+    ...actual,
+    compositionBeforeWriting: async (...args: Parameters<typeof actual.compositionBeforeWriting>) => {
+      const composition = await actual.compositionBeforeWriting(...args);
+      hooks.afterProbe?.();
+      return composition;
+    },
+  };
+});
+
+// Pay the first transform of these dist-resolved workspace deps at MODULE LOAD:
+// the command reaches them through dynamic `import()`s inside `run()`, which
+// vitest clocks (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/runtime';
+import '@objectstack/service-storage';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/platform-objects/system';
+import '@objectstack/spec/system';
+import '@objectstack/service-datasource';
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-automation';
+import '@objectstack/service-settings';
+import '@objectstack/spec/migrations';
+
+const CLI_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const CASE_TIMEOUT_MS = 180_000;
+const HOST = 'com.example.frh';
+const INST = 'com.example.fri';
+const ORG = 'org_fr';
+const FLAG = 'adr-0104-file-references';
+const EXTERNAL = 'https://files.example.com/deed.png';
+
+const hostManifest = {
+  id: HOST, name: 'frh', version: '1.0.0', type: 'app', namespace: 'frh',
+  objects: [{ name: 'frh_item', label: 'Item', fields: { title: { name: 'title', label: 'Title', type: 'text' }, photo: { name: 'photo', label: 'Photo', type: 'image' } } }],
+};
+const instManifest = {
+  id: INST, name: 'fri', version: '2.1.0', type: 'app', namespace: 'fri',
+  objects: [{ name: 'fri_doc', label: 'Doc', fields: { title: { name: 'title', label: 'Title', type: 'text' }, scan: { name: 'scan', label: 'Scan', type: 'image' } } }],
+};
+const artifact = (...manifests: unknown[]) => ({
+  manifest: { id: 'com.example.frbundle', name: 'frbundle', version: '1.0.0', type: 'app' },
+  packages: manifests.map((manifest) => ({ manifest })),
+});
+
+let dir: string;
+let seeded: string;
+let db: string;
+let ledger: string;
+let cases = 0;
+const savedCwd = process.cwd();
+const ENV_KEYS = ['OS_ARTIFACT_PATH', 'OS_DATABASE_URL', 'DATABASE_URL', 'OS_DATABASE_DRIVER', 'OS_HOME', 'NODE_ENV',
+  'OS_AUTH_SECRET', 'AUTH_SECRET', 'BETTER_AUTH_SECRET', 'OS_ENVIRONMENT_ID'] as const;
+const savedEnv: Record<string, string | undefined> = {};
+
+async function sql(file: string, statement: string): Promise<any[]> {
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
+  try {
+    return await (driver as any).knex.raw(statement);
+  } finally {
+    await driver.disconnect();
+  }
+}
+const flagRows = async (): Promise<Array<{ verified_at: string | null; blocking: number }>> =>
+  sql(db, `SELECT verified_at, blocking FROM sys_migration WHERE id = '${FLAG}'`);
+
+/** One run in this process: the `--json` document, the exit status, and what the human face printed. */
+async function run(...argv: string[]): Promise<{ payload: any; exitCode: number; printed: string }> {
+  const swallow = ((_chunk: unknown, ...rest: unknown[]) => {
+    const cb = rest.find((a) => typeof a === 'function') as (() => void) | undefined;
+    if (cb) cb();
+    return true;
+  }) as typeof process.stdout.write;
+  const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(swallow);
+  vi.spyOn(process.stderr, 'write').mockImplementation(swallow);
+  const spies = (['log', 'warn', 'error'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+  let exitCode = 0;
+  try {
+    try {
+      await MigrateFilesToReferences.run([...argv, '--database-url', `file:${db}`], { root: CLI_ROOT });
+    } catch (error) {
+      if (!isExitSignal(error)) throw error;
+      exitCode = (error as { oclif?: { exit?: number } }).oclif?.exit ?? 1;
+    }
+    const out = stdout.mock.calls.map((c) => String(c[0])).join('').trim();
+    let payload: any;
+    try { payload = JSON.parse(out); } catch { payload = { unparsed: out.slice(-400) }; }
+    const printed = spies.flatMap((s) => s.mock.calls).map((c) => c.map(String).join(' ')).join('\n').replace(/\u001b\[[0-9;]*m/g, '');
+    return { payload, exitCode, printed };
+  } finally {
+    vi.restoreAllMocks();
+  }
+}
+
+/** Put the app in the install ledger; `loads: false` gives it a protocol range this release is outside of. */
+function install({ loads }: { loads: boolean }): void {
+  mkdirSync(ledger, { recursive: true });
+  writeFileSync(join(ledger, `${INST}.json`), JSON.stringify({
+    packageId: INST, versionId: '2.1.0', manifestId: INST, version: '2.1.0',
+    manifest: loads ? instManifest : { ...instManifest, engines: { protocol: '^3' } },
+    installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
+  }));
+}
+
+beforeAll(async () => {
+  for (const key of ENV_KEYS) { savedEnv[key] = process.env[key]; delete process.env[key]; }
+  dir = mkdtempSync(join(tmpdir(), 'os-files-to-references-installed-'));
+  mkdirSync(join(dir, 'dist'), { recursive: true });
+  process.env.NODE_ENV = 'production';
+  process.env.OS_AUTH_SECRET = 'files-to-references-installed-'.padEnd(40, 'x');
+  process.env.OS_HOME = join(dir, 'home');
+  process.env.OS_ARTIFACT_PATH = join(dir, 'dist', 'objectstack.json');
+  ledger = join(dir, 'home', 'installed-packages');
+
+  // What the served deployment left: both apps' tables, then rows over them.
+  writeFileSync(process.env.OS_ARTIFACT_PATH, JSON.stringify(artifact(hostManifest, instManifest)));
+  seeded = join(dir, 'seeded.db');
+  const seed = await bootSchemaStack({ jsonOutput: false, databaseUrl: `file:${seeded}`, projectRoot: dir, composeHostStack: true, hydrateMetadata: false });
+  await seed.shutdown();
+  // The host app alone is compiled: the other one is installed.
+  writeFileSync(process.env.OS_ARTIFACT_PATH, JSON.stringify(artifact(hostManifest)));
+
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: seeded }, useNullAsDefault: true });
+  try {
+    const knex = (driver as any).knex;
+    await knex('frh_item').insert({ id: 'i1', title: 'Chair', organization_id: ORG });
+    // The installed app's file value in a legacy form: an external URL, which the migration names and leaves alone.
+    await knex('fri_doc').insert({ id: 'd1', title: 'Deed', scan: EXTERNAL, organization_id: ORG });
+    // No run has earned the flag yet.
+    await knex('sys_migration').where({ id: FLAG }).delete();
+  } finally {
+    await driver.disconnect();
+  }
+}, CASE_TIMEOUT_MS);
+
+afterAll(() => {
+  process.chdir(savedCwd);
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+});
+
+beforeEach(() => {
+  // The command takes `process.cwd()` as the project root, as a real invocation does.
+  process.chdir(dir);
+  db = join(dir, `case-${cases += 1}.db`);
+  copyFileSync(seeded, db);
+});
+afterEach(() => {
+  process.chdir(savedCwd);
+  rmSync(ledger, { recursive: true, force: true });
+  hooks.afterProbe = null;
+});
+
+describe('files-to-references over an installed app the release loads', () => {
+  beforeEach(() => install({ loads: true }));
+
+  it('reads its records with the rest, and --apply records a run that covers them', async () => {
+    const dry = await run('--json');
+    expect(dry.payload.backfill.scannedObjects).toEqual(expect.arrayContaining(['frh_item', 'fri_doc']));
+    expect(dry.payload).toMatchObject({
+      incomplete: null,
+      installedPackages: { ledger, read: [{ id: INST, version: '2.1.0' }], notRead: [] },
+      backfill: { externalUrls: 1, actions: [expect.objectContaining({ object: 'fri_doc', recordId: 'd1', kind: 'external_url_skipped' })] },
+    });
+    expect(await flagRows()).toEqual([]);
+
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload.backfill.scannedObjects).toContain('fri_doc');
+    expect(applied.payload.verify.scannedObjects).toContain('fri_doc');
+    expect(applied.payload.installedPackages.notRead).toEqual([]);
+    expect(await flagRows()).toHaveLength(1);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('files-to-references over an installed app the release does not load', () => {
+  beforeEach(() => install({ loads: false }));
+
+  it('--apply is refused, names the app and writes nothing', async () => {
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({
+      error: 'installed_packages_not_read',
+      installedPackages: { ledger, read: [], notRead: [expect.objectContaining({ id: INST, reason: 'incompatible_protocol' })] },
+    });
+    expect(applied.payload.message).toContain(`${INST}@2.1.0`);
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual([]);
+
+    const human = await run('--apply', '--yes');
+    expect(human.exitCode).toBe(1);
+    expect(human.printed).toContain(`The installed package ${INST}@2.1.0 was built for another protocol major`);
+    expect(await flagRows()).toEqual([]);
+    expect(await sql(db, "SELECT scan FROM fri_doc WHERE id = 'd1'")).toEqual([{ scan: EXTERNAL }]);
+  }, CASE_TIMEOUT_MS);
+
+  it('a dry run reads what loads, names the app and calls the answer incomplete', async () => {
+    const dry = await run('--json');
+    expect(dry.payload.backfill.scannedObjects).toContain('frh_item');
+    expect(dry.payload.backfill.scannedObjects).not.toContain('fri_doc');
+    expect(dry.payload.installedPackages.notRead).toEqual([expect.objectContaining({ id: INST })]);
+    expect(dry.payload).toMatchObject({ gatePassed: true, incomplete: 'installed_packages_not_read' });
+    expect(dry.exitCode).toBe(0);
+
+    const human = await run();
+    expect(human.printed).toContain('1 installed package(s) could not be read, so this answer is INCOMPLETE');
+    expect(human.printed).toContain(`The installed package ${INST}@2.1.0 was built for another protocol major`);
+    expect(human.printed).not.toMatch(/re-run with --apply/i);
+    expect(human.printed).toContain('--apply is refused until each installed package named above can be read.');
+    expect(await flagRows()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('files-to-references over an installed app that stops loading between the two boots', () => {
+  beforeEach(() => {
+    install({ loads: true });
+    hooks.afterProbe = () => install({ loads: false });
+  });
+
+  it('--apply is refused after the writing boot, and does not say nothing was written', async () => {
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({
+      error: 'installed_packages_not_read',
+      installedPackages: { notRead: [expect.objectContaining({ id: INST })] },
+    });
+    expect(applied.payload.message).toContain('No value was converted, no column was moved and no flag was recorded');
+    expect(applied.payload.message).not.toContain('Nothing was written.');
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual([]);
+    expect(await sql(db, "SELECT scan FROM fri_doc WHERE id = 'd1'")).toEqual([{ scan: EXTERNAL }]);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('files-to-references under a host config that exists and cannot be loaded', () => {
+  const config = (): string => join(dir, 'objectstack.config.mjs');
+  beforeEach(() => {
+    install({ loads: true });
+    writeFileSync(config(), "throw new Error('OS_TEST_FILES_TO_REFERENCES_CONFIG is not set');\n");
+  });
+  afterEach(() => rmSync(config(), { force: true }));
+
+  it('--apply is refused before it boots to write, and records nothing', async () => {
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ error: 'host_config_unloadable', installedPackages: null });
+    expect(applied.payload.message).toContain(`Host config ${config()} exists but could not be loaded`);
+    expect(applied.payload.message).toContain(NO_DDL_EXECUTED_NOTICE.trim());
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+
+  // The dry run never reaches its closing line here: the storage service's
+  // crypto is composed from the host config's plugins (`oneShotCrypto`), and an
+  // unreadable config is refused before anything boots. Were the run let
+  // through, its closing line would call the answer incomplete as value-shapes'
+  // does (`verifiedRunIncomplete`, pinned in that command's suite).
+  it('a dry run is refused before it boots, and does not suggest --apply', async () => {
+    const dry = await run('--json');
+    expect(dry.payload.error).toContain('objectstack.config.mjs could not be read (OS_TEST_FILES_TO_REFERENCES_CONFIG is not set)');
+    expect(dry.exitCode).toBe(1);
+
+    const human = await run();
+    expect(human.exitCode).toBe(1);
+    expect(human.printed).not.toMatch(/re-run with --apply/i);
+    expect(await flagRows()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('files-to-references in a directory with neither a config nor a compiled artifact', () => {
+  beforeEach(() => install({ loads: true }));
+
+  it('composes no installed app and is refused as before', async () => {
+    const empty = join(dir, 'empty');
+    mkdirSync(empty, { recursive: true });
+    const artifactPath = process.env.OS_ARTIFACT_PATH;
+    process.env.OS_ARTIFACT_PATH = join(empty, 'dist', 'objectstack.json');
+    process.chdir(empty);
+    try {
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload.error).toContain('No app objects are loaded');
+      expect(applied.exitCode).toBe(1);
+      expect(await flagRows()).toEqual([]);
+    } finally {
+      process.env.OS_ARTIFACT_PATH = artifactPath;
+    }
+  }, CASE_TIMEOUT_MS);
+});

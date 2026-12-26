@@ -2143,15 +2143,26 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
   // draws it: the record's row, or a state's `group` that took the row while
   // the menu was open. So whether it is open is held here, not in the menu's
   // element, and starts from what the host remembers of the header drawn before.
+  // An entry the reader chose ends that (objectstack#45785): while it runs, its
+  // own menu may stay, but no menu drawn after it starts open.
   const hostMoreMenu = recordHeaderState?.moreMenu;
   const [moreOpen, setMoreOpen] = React.useState(() => hostMoreMenu?.open ?? false);
+  const entryChosenRef = React.useRef(false);
   const moreMenu = {
     open: moreOpen,
     onOpenChange: (open: boolean) => {
+      entryChosenRef.current = false;
       setMoreOpen(open);
       hostMoreMenu?.onOpenChange(open);
     },
   };
+  // The state's `group` took the row, or gave it back: another menu element.
+  const stateGroupDrawn = !!stateGroup;
+  React.useLayoutEffect(() => {
+    if (!entryChosenRef.current) return;
+    entryChosenRef.current = false;
+    setMoreOpen(false);
+  }, [stateGroupDrawn, recordRowDrawn]);
   // objectstack#36151 — the phone host's top-bar slot for the `⋯`: handed, the
   // bottom bar keeps the action buttons alone. `undefined` = no such slot.
   const phoneMoreSlot = React.useContext(PageHeaderPhoneContext)?.more;
@@ -3125,8 +3136,14 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
             // of the page, objectstack#36499) closes the menu, as Refresh
             // does: kept open, it stayed over the page it had just changed.
             // One that opens a dialog closes it too (objectstack#42907):
-            // kept open, it stayed behind the dialog.
-            if (runHeaderAction(action, itemKey) && !opensActionDialog(action)) e.preventDefault();
+            // kept open, it stayed behind the dialog. A header drawn anew
+            // while the entry runs starts closed (objectstack#45785): the
+            // menu that stays never says it closed, so the entry says it.
+            if (runHeaderAction(action, itemKey) && !opensActionDialog(action)) {
+              e.preventDefault();
+              entryChosenRef.current = true;
+              hostMoreMenu?.onOpenChange(false);
+            }
           }}
           className={cn(
             'gap-2',

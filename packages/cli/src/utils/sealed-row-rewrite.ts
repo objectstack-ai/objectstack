@@ -1,0 +1,112 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import type { AuditRedactionSeal } from '@objectstack/plugin-audit';
+import { composeRedactionSeal } from './audit-redaction-seal.js';
+import { underAuditSealLock } from './audit-seal-lock.js';
+import { buildDataMigrationPlugins } from './data-migration-plugins.js';
+import { sealedRewriteBoot, syncRewrittenTables, type RedactionSigning } from './redaction-seal-boot.js';
+import { composeProviderForDeclarations } from './schema-migration-plugins.js';
+import { bootSchemaStack, type SchemaStack } from './schema-migrate.js';
+
+/**
+ * The rows of a sealed object (`lifecycle.seal`) that an app's data migration
+ * rewrites (ADR-0154 D7).
+ *
+ * A rewrite of a row a checkpoint seals is a redaction: a signed amendment for
+ * it is stored first, by the one writer the `os migrate audit-*` commands use,
+ * and `os audit verify` then reads the row `redacted`. A row whose amendment
+ * cannot be written is refused: left as it is, counted and named.
+ *
+ * The migration's own boot holds the app's objects and no plugin of the host,
+ * so it holds neither the ledger's crypto nor the host's checkpoint signer.
+ * {@link rewriteSealedObjects} boots the composition those commands use, for
+ * these objects alone; every other object keeps the migration's own boot.
+ */
+
+/** What became of one row: rewritten (with or without an amendment), or refused and why. */
+export type SealedRowOutcome = { readonly amended: boolean } | { readonly refused: string };
+
+/** Rewrites one stored row, or on a dry run decides what would become of it. */
+export type SealedRowRewrite = (object: string, id: string, patch: Readonly<Record<string, unknown>>) => Promise<SealedRowOutcome>;
+
+type Engine = AuditRedactionSeal['engine'];
+type Row = Record<string, unknown>;
+interface RowDriver {
+  find(object: string, query: Record<string, unknown>): Promise<Row[]>;
+  update(object: string, id: string, data: Row, options?: Record<string, unknown>): Promise<unknown>;
+}
+
+/** Whether an object's schema declares `lifecycle.seal`. */
+export const declaresSeal = (schema: unknown): boolean =>
+  Boolean((schema as { lifecycle?: { seal?: unknown } } | undefined)?.lifecycle?.seal);
+
+export interface SealedObjectsRun<T> {
+  readonly result: T;
+  readonly signing: RedactionSigning;
+  /** The line to print, and exit non-zero on, when the seal lock's session ended mid-run. */
+  readonly lostLock: string | null;
+  /** The line for `refused` rows that were not rewritten. */
+  refusedLine(refused: number): string;
+}
+
+/**
+ * Boot the host for its declarations and run `walk` over `objects`, under the
+ * audit seal lock on `--apply`. The caller shuts its own stack down first.
+ */
+export async function rewriteSealedObjects<T>(options: {
+  /** The migration, as each amendment names it (`rewritten_by`). */
+  readonly command: string;
+  readonly objects: readonly string[];
+  readonly apply: boolean;
+  readonly sealerStopped: boolean;
+  readonly jsonOutput: boolean;
+  readonly databaseUrl: string | undefined;
+  warn(line: string): void;
+  walk(stack: SchemaStack, rewrite: SealedRowRewrite): Promise<T>;
+}): Promise<SealedObjectsRun<T>> {
+  const { command, objects, apply, warn } = options;
+  const { AuditPlugin, RedactionAmender } = await import('@objectstack/plugin-audit');
+  const redaction = await composeRedactionSeal();
+  const stack = await bootSchemaStack({
+    jsonOutput: options.jsonOutput,
+    databaseUrl: options.databaseUrl,
+    // The audit plugin for its objects only: the migration writes no audit row, as on its own boot.
+    extraPlugins: [
+      ...(await buildDataMigrationPlugins()),
+      composeProviderForDeclarations(new AuditPlugin({ armSealer: false })),
+      ...redaction.plugins,
+    ],
+    ...sealedRewriteBoot(apply),
+  });
+  try {
+    const engine = stack.kernel.getService('objectql') as Engine & { getObject(name: string): unknown };
+    const missing = objects.filter((object) => !declaresSeal(engine.getObject(object)));
+    if (missing.length > 0) {
+      throw new Error(`Refusing to run: ${missing.join(', ')} declare(s) lifecycle.seal, and the host's own composition does not register it so. Nothing was rewritten.`);
+    }
+    const seal = await redaction.seal(stack.kernel, engine);
+    const signing = redaction.signing(seal, stack.composition);
+    if (apply) await syncRewrittenTables(engine, objects);
+    const amender = new RedactionAmender(seal, command, { warn });
+    const { result, lostLock } = await underAuditSealLock(
+      engine,
+      { apply, sealerStopped: options.sealerStopped, objects, warn },
+      () => options.walk(stack, async (object, id, patch) => {
+        const driver = engine.getDriverForObject(object) as unknown as RowDriver;
+        const [row] = await driver.find(object, { where: { id }, limit: 1 });
+        const decision = await amender.decide(object, id, patch, { find: async () => (row ? [row] : []) });
+        if (decision.kind === 'refused') return { refused: decision.reason };
+        if (apply) {
+          await amender.write(object, decision);
+          // Through the driver, and with the row's own `updated_at`: every
+          // column the amendment does not name must stay what was sealed.
+          await driver.update(object, id, { ...patch, ...(row?.updated_at == null ? {} : { updated_at: row.updated_at }) }, { preserveAudit: true });
+        }
+        return { amended: decision.kind === 'amend' };
+      }),
+    );
+    return { result, signing, lostLock, refusedLine: (refused) => redaction.refusedLine(refused) };
+  } finally {
+    await stack.shutdown();
+  }
+}

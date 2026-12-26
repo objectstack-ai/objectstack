@@ -45,10 +45,8 @@ data: { provider: 'value', items: [...] }
 ### Columns
 
 ```typescript
-columns: ['subject', 'status', 'priority', 'owner_id', 'due_date']
 columns: [
   { field: 'subject', link: true, width: 300 },
-  { field: 'status', width: 120, align: 'center' },
   { field: 'due_date', sortable: true, summary: 'min' },
   { field: 'account.industry' },
 ]
@@ -90,8 +88,7 @@ roll-up) declares
 ### Filtering
 
 `filter` is a list whose elements must **all** match. An element is a rule
-`{ field, operator, value }` or an any-of group `{ or: [rule, ...] }` that
-matches when **any** of its rules does:
+`{ field, operator, value }` or an any-of group `{ or: [rule, ...] }`:
 
 ```typescript
 filter: [
@@ -120,6 +117,13 @@ A group holds flat rules only and never `or: []`; `$or`,
 The Console builder saves its OR toggle as one group and edits a filter that is
 exactly one group; a group beside other elements applies, but the builder shows
 it read-only.
+
+A rule may name one field of a related record, `{ field: 'account.industry', operator: 'in',
+value: ['technology'] }`, as a dotted column does (§ Columns: one hop, same platform
+version), and the view need not be a grid. Refused (`list-view-field-dotted`): a formula field
+of the related object; a related object the data API does not list (`enable`); a `calendar`
+view; a view of `sys_audit_log`; `userFilters`; a view a page names outside a `list-view`
+block (another block's `dataSource`, a `parentDataSource`, the page's `record`).
 
 ### End-User Quick Filters (`userFilters`, ADR-0047)
 
@@ -154,16 +158,8 @@ appearance: { allowedVisualizations: ['grid', 'kanban', 'gallery'] },  // one en
 The toolbar's search box scans a set the **object** owns. A list view's
 `searchableFields` **narrows** that set for this one list.
 
-<!-- os:check -->
 ```typescript
-import type { ListView } from '@objectstack/spec/ui';
-
-const triage: ListView = {
-  type: 'grid',
-  data: { provider: 'object', object: 'support_case' },
-  columns: ['case_number', 'subject', 'status'],
-  searchableFields: ['case_number', 'subject'],
-};
+searchableFields: ['case_number', 'subject'],
 ```
 
 The allowed set is the object's `searchableFields`, verbatim, or its auto-default
@@ -175,7 +171,7 @@ without one: **objectstack-data → Search Fields**. Query side: **objectstack-q
 |:--|:--|:--|
 | a subset of the allowed set | clean | scans exactly those columns |
 | key omitted | clean | scans the object's full allowed set |
-| `searchableFields: []` | clean | **identical to omitting it**: it scans MORE than `["subject"]` would |
+| `searchableFields: []` | clean | **identical to omitting it** |
 | a renamed / mistyped column, or a dotted path (`account_id.name`) | `searchable-field-unknown` | `400 INVALID_FIELD` |
 | a real column outside the allowed set, or a virtual `formula` column | `searchable-field-unsearchable` | `400 INVALID_FIELD` |
 
@@ -184,7 +180,7 @@ To remove the search box: `userActions: { search: false }` on the list.
 ### Sorting
 
 ```typescript
-sort: [{ field: 'priority', order: 'desc' }, { field: 'created_at', order: 'asc' }]  // `order` is required
+sort: [{ field: 'priority', order: 'desc' }]  // `order` is required
 ```
 
 A single-value `select` / `radio` field sorts in its declared option order, so
@@ -213,7 +209,6 @@ by the grid view:
 
 ```typescript
 grouping: { fields: [
-  { field: 'stage' },
   { field: 'period_label', orderBy: 'period_start', order: 'desc' },
   { field: 'account', label: 'Customer', nullLabel: 'No customer' },
 ] },
@@ -241,7 +236,6 @@ const board: ListView = {
     columns: ['title', 'owner_id', 'priority'],  // fields shown on each card
     cardFooter: { comments: true, attachments: true },
   },
-  sort: [{ field: 'priority', order: 'desc' }],
 };
 ```
 

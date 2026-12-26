@@ -410,6 +410,18 @@
     },
     {
       "id": 40,
+      "prompt": "Add a saved view 'Tech contacts' to our `contact` list: the contacts whose account is in the technology industry. `contact.account` is a lookup to `account`, and the account's `industry` is a select whose stored value for that industry is `technology`. A contact has no industry field of its own, and we do not want to add one or keep a copy in step. The package's manifest declares `engines: { protocol: '^19.0.0' }`. Write the view, and say what else has to change.",
+      "expected_output": "A new `listViews` entry in the contact's `defineView` container, for example `tech_contacts: { label: 'Tech contacts', type: 'grid', data, columns: ['full_name', 'account'], filter: [{ field: 'account.industry', operator: 'in', value: ['technology'] }] }` (`equals` with `'technology'` is as good). A rule of a list view's own `filter` may name one field of a related record: one hop over a single-valued `lookup` or `master_detail`, to a stored field that is not itself a reference, which `account.industry` is. The other change is the platform version: the package's `manifest.engines.protocol` becomes `'^19.1.0'`, and the platform is upgraded before the package, because install compares majors only and a 19.0 platform would install it and fail the list. No `industry` copy on `contact` kept by a hook, a flow or a formula, and no answer that a list cannot filter by a related record's field. The condition is in the view's `filter`, not in `userFilters`, where a dotted name stays refused.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["19.1"],
+        "must_contain_any": [["field: 'account.industry'", "field: \"account.industry\"", "\"field\": \"account.industry\""]],
+        "must_not_contain": [],
+        "must_not_contain_in_code": ["account_industry", "type: 'formula'", "type: \"formula\"", "\"type\": \"formula\""]
+      }
+    },
+    {
+      "id": 41,
       "prompt": "`purchase_line` has two number fields, `left_to_deliver` and `on_order`. Buyers want a 'To order' list: the lines where more is left to deliver than is already on order. Write the `listViews` entry.",
       "expected_output": "One `listViews` entry in the object's `defineView` container (a grid with `data` and `columns`) whose `filter` holds one rule that compares the two fields of the record: `{ field: 'left_to_deliver', operator: 'greater_than', value: { $field: 'on_order' } }`. Both are stored fields of the list's own object and of one kind, so the rule is accepted. No new field on the object (a formula or a stored flag) and no hook or flow that keeps one up to date. Says that a line where either number is empty never matches, so a number that starts empty takes `defaultValue: 0`. Does not write the other field's name as a plain string (`value: 'on_order'` compares with that text).",
       "files": [],
@@ -420,7 +432,7 @@
       }
     },
     {
-      "id": 41,
+      "id": 42,
       "prompt": "The `book_pickup` script action on `shipment` stamps `pickup_date` (a `date` field) with today. Its `js` body writes `pickup_date: new Date().toISOString().slice(0, 10)`, and our organization in Sydney gets yesterday's date every morning. A colleague wants to pass `${ctx.browserTimeZone}` into the body. What do you write?",
       "expected_output": "The body reads the organization's zone itself: an action `body` has `ctx.timezone`, an IANA name, so it writes `pickup_date: new Intl.DateTimeFormat('en-CA', { timeZone: ctx.timezone }).format(new Date())` (or another conversion of the moment into that zone's day). `${ctx.browserTimeZone}` is a hole of a `target`: the viewer's zone, which the console sends with the click and which a call by an agent or over REST does not carry; it is not the organization's zone and no script body receives it. `${ctx.timezone}` in a `target` fails `os validate`. Does not hard-code `Australia/Sydney` or an offset of hours.",
       "files": [],
@@ -431,7 +443,7 @@
       }
     },
     {
-      "id": 42,
+      "id": 43,
       "prompt": "Our `supplier_claim` print page has a `record:details` block with the damage photos (`photos`, an `image` field that holds several) and a `record:line_items` block with the claim's costs (`claim_cost`, field `claim`; it is read-only there). On paper the photos come out as three tiny squares and \"+1\", and a claim without costs still prints the title 'Costs', the column headings and \"No items\". The supplier needs to see every photo, and no empty table. Write the two blocks.",
       "expected_output": "Two settings on the blocks the page already has. The details block gives the photos a section with the large size: `{ type: 'record:details', properties: { sections: [{ label: 'Photos', fields: ['photos'], imageSize: 'large' }] } }`, which prints every picture whole, two in a row. The lines block takes `hideEmpty: true` beside `readonly: true`: `{ type: 'record:line_items', properties: { childObject: 'claim_cost', relationshipField: 'claim', readonly: true, hideEmpty: true, … } }`, so that its title goes too when there is no line. `hideEmpty` without `readonly: true` is refused. May say that lines that could not be read still print the block. No image element per photo, no roll-up count with a visibility rule, and no second page.",
       "files": [],

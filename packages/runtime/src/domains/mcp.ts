@@ -1833,7 +1833,7 @@ export function buildMcpBridge(
         // {@link resumeActionRun}.
         resumeRun: async (
             runId: string,
-            input: { values?: Record<string, unknown> } & AIActionConfirmation,
+            input: { values?: Record<string, unknown>; screenNodeId?: string } & AIActionConfirmation,
             door?: McpActionCallDoor,
             facts?: McpActionCallDoorFacts,
         ) => resumeActionRun(deps, context, runId, input ?? {}, {
@@ -2684,7 +2684,8 @@ function storeDownError(deps: DomainHandlerDeps): Error {
  *     approval is bound to the screen it was given on (an approved hand-off's
  *     `screenNodeId` at the host door, the screen an elicited person was
  *     asked about): a run now paused on another screen is refused 409
- *     `RESOURCE_CONFLICT` and left alone.
+ *     `RESOURCE_CONFLICT` and left alone. So is a call whose own
+ *     `screenNodeId` names another screen: its answer was given for that one.
  *     [#43185] The record ids the values answer that screen with (a `lookup`
  *     field, an object form's saved record) are then read as the caller, as
  *     `run_action` reads a param's: one the caller cannot read is refused
@@ -2719,7 +2720,7 @@ export async function resumeActionRun(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
     runId: string,
-    input: { values?: Record<string, unknown> } & AIActionConfirmation,
+    input: { values?: Record<string, unknown>; screenNodeId?: string } & AIActionConfirmation,
     wiring: {
         driver: any;
         envId?: string;
@@ -2760,6 +2761,10 @@ export async function resumeActionRun(
     const values = input?.values;
     if (values !== undefined && (values === null || typeof values !== 'object' || Array.isArray(values))) {
         throw resumeDoorError(deps, 'values must be an object that maps screen field names to values', 400);
+    }
+    const answeredScreenNodeId = input?.screenNodeId;
+    if (answeredScreenNodeId !== undefined && (typeof answeredScreenNodeId !== 'string' || answeredScreenNodeId === '')) {
+        throw resumeDoorError(deps, 'screenNodeId must be the nodeId of the screen the values answer', 400);
     }
 
     // ── 1. the service, and the three members this door reads ────────────────
@@ -2882,7 +2887,7 @@ export async function resumeActionRun(
     // about (below). Step 5 refuses a run no longer paused on it.
     let boundScreenNodeId = hostDoor?.screenNodeId;
     if (handOff && elicitConfirmation) {
-        const { subject, screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData, values });
+        const { subject, screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData, values, answeredScreenNodeId });
         const elicited = await actionExec.elicitActionConfirmation(
             elicitConfirmation,
             actionExec.actionConfirmationElicitSubject(
@@ -2908,7 +2913,7 @@ export async function resumeActionRun(
     } else if (handOff) {
         // [#34515] The hand-off names the screen the values were given for,
         // so the host can bind its approval to it (`dispatchActionResume`).
-        const { screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData, values });
+        const { screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData, values, answeredScreenNodeId });
         const screenNodeId = screenNodeIdOf(screen);
         const answer = await actionExec.handOffActionConfirmation(deps, context, envId, {
             actionName: typeof action?.name === 'string' && action.name ? action.name : String(flowName),
@@ -2947,7 +2952,7 @@ export async function resumeActionRun(
     let answer: any;
     try {
         answer = await continueAdmittedRun(deps, automation, runId, values, {
-            action, objectName, recordId, driver, envId, ec, callData, boundScreenNodeId, context,
+            action, objectName, recordId, driver, envId, ec, callData, boundScreenNodeId, answeredScreenNodeId, context,
         });
     } catch (err) {
         await recordActionInvocation(deps, context, envId, {
@@ -3078,6 +3083,8 @@ async function continueAdmittedRun(
         callData: (action: string, params: any, dataDriver?: any, scopeId?: string, ec?: any) => Promise<any>;
         /** [#34515] The screen the approval was given on, when it is bound to one. */
         boundScreenNodeId?: string;
+        /** The screen the caller says `values` answer. */
+        answeredScreenNodeId?: string;
         context: HttpProtocolContext;
     },
 ): Promise<any> {
@@ -3085,8 +3092,12 @@ async function continueAdmittedRun(
     await refuseUnresumableAdmittedRun(deps, automation, runId, { ...admitted, values });
 
     // ── 6. resume, answered through the table the REST door uses ─────────────
-    const signal: { variables?: Record<string, unknown> } = {};
+    const signal: { variables?: Record<string, unknown>; screenNodeId?: string } = {};
     if (values !== undefined) signal.variables = values;
+    // Named for the engine too, which asks it of the pause the resume takes: the
+    // run can move on between the check above and here.
+    const screenNodeId = admitted.boundScreenNodeId ?? admitted.answeredScreenNodeId;
+    if (screenNodeId !== undefined) signal.screenNodeId = screenNodeId;
     // The record ids in `values` are judged as the REST door judges them.
     const result = await automation.resume(runId, withSuppliedRecordAdmission(signal, {
         automation,
@@ -3110,7 +3121,8 @@ async function continueAdmittedRun(
  * it moves from screen to screen, so step 2 alone would let an approval given
  * for one screen (a second approval of the same hand-off, or one that lands
  * after the person advanced the wizard in the app) submit its values to the
- * next screen, as the approver.
+ * next screen, as the approver. A caller's own `answeredScreenNodeId` is held
+ * to the same comparison, for the same reason.
  *
  * [#43185] And it reads the record ids `values` answers that screen with, in
  * the caller's own scope, so nobody is asked to confirm a resume that names a
@@ -3128,11 +3140,12 @@ async function refuseUnresumableAdmittedRun(
         ec: any;
         callData: (action: string, params: any, dataDriver?: any, scopeId?: string, ec?: any) => Promise<any>;
         boundScreenNodeId?: string;
+        answeredScreenNodeId?: string;
         /** [#43185] The screen's answer, as the resume carries it. */
         values: Record<string, unknown> | undefined;
     },
 ): Promise<{ subject: actionExec.ActionSubjectRecordLoad; screen: ScreenSpec }> {
-    const { objectName, recordId, driver, envId, ec, callData, boundScreenNodeId, values } = admitted;
+    const { objectName, recordId, driver, envId, ec, callData, boundScreenNodeId, answeredScreenNodeId, values } = admitted;
 
     // ── 4. the subject record, read again in the caller's own scope ──────────
     const subject = await actionExec.loadActionSubjectRecord(objectName, recordId, () =>
@@ -3152,11 +3165,16 @@ async function refuseUnresumableAdmittedRun(
         );
     }
     // [#34515] An approval bound to a screen resumes that screen and no other.
-    if (boundScreenNodeId !== undefined && screenNodeIdOf(screen) !== boundScreenNodeId) {
+    // So does an answer that names the screen it is for.
+    const given = boundScreenNodeId ?? answeredScreenNodeId;
+    if (given !== undefined && screenNodeIdOf(screen) !== given) {
         throw resumeDoorError(
             deps,
-            `Run '${runId}' has moved on: this approval was given for screen '${boundScreenNodeId}', and the run is `
-                + `now paused on ${screenNodeIdOf(screen) !== undefined ? `screen '${screenNodeIdOf(screen)}'` : 'another screen'}. `
+            (boundScreenNodeId !== undefined
+                ? `Run '${runId}' has moved on: this approval was given for screen '${given}'`
+                : `Run '${runId}' is not at screen '${given}', which these values are for`)
+                + ', and the run is now paused on '
+                + `${screenNodeIdOf(screen) !== undefined ? `screen '${screenNodeIdOf(screen)}'` : 'another screen'}. `
                 + 'Nothing was resumed and the run stays where it is; ask again on the screen it is on now.',
             409,
         );

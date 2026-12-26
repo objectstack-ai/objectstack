@@ -23,6 +23,9 @@ import { rowSurfaceText } from './dataTableRowText';
 import { ActiveListRow, listRecordIdOf } from '../../custom/record-list-face';
 import { describeIgnoredBind, describeNonArrayData, describeUnsavableEditable } from './dataTableBindDiagnostic';
 import { CellOverlay } from './dataTableCellOverlay';
+import type { ClipboardCell, ClipboardTable } from './dataTableCellClipboard';
+import { CellRangeLayer, CellRangeMark, pastedTable, readTable, useTableRange, type RangeTable } from './dataTableRange';
+import { readClipboardCell } from './dataTableRangeWrite';
 import { CELL_OVERLAY_HOST_CLASS, isCellContentTruncated, type CellOverlaySize } from './dataTableCellOverlayDom';
 import { ComponentRegistry, compareByOptionOrder, compareSortValues, csvBlob, evalRowPredicate, formatDate, hasDeclaredPredicate, isActionSwitchedOff, formatDateTime, fromDateTimeInputValue, getSortValue, isEmptyValue, isImpossibleStoredDay, optionRanksOf, toDateInputValue, toDateTimeInputValue } from '@object-ui/core';
 import type { DataTableSchema, TableColumn, TableSortItem, TableColumnType } from '@object-ui/types';
@@ -291,6 +294,15 @@ function stageCellChange(
 }
 
 /**
+ * Whether a value committed in a cell is one of its own. The value a running
+ * save sends is not, by the same reading as `removeSentEdits`: it stands or
+ * goes with that save.
+ */
+function changesCell(row: any, columnKey: string, value: unknown, inFlight: Record<string, unknown> | undefined): boolean {
+  return inFlight && columnKey in inFlight ? !Object.is(value, inFlight[columnKey]) : !isUnchangedCellValue(value, row?.[columnKey]);
+}
+
+/**
  * The pending edits once a save of `sent` (record key -> the changes it
  * handed over) has landed (objectui#12322). For each record sent, each column
  * whose staged value is still the very value sent is removed, and the
@@ -398,6 +410,8 @@ const TABLE_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'table.cellInvalid': 'This value isn\'t valid.',
   // objectstack#36289 — why a cell menu's Paste left the cell as it was.
   'table.pasteNotValue': 'The copied text can\'t go in this cell.',
+  'table.cellHasNoEmpty': 'This cell is either on or off, so it can\'t be left empty.',
+  'table.rangeSelected': 'Selected {{rows}} rows by {{columns}} columns',
   'table.pasteUnavailable': 'The browser didn\'t let the list read the clipboard. Select the cell and press Ctrl+V (⌘V) to paste.',
   'validation.email': 'Please enter a valid email address',
   'validation.url': 'Please enter a valid URL',
@@ -2274,6 +2288,30 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const runningSavesRef = useRef<Set<PendingRowKey>>(new Set());
   const saveAgainRef = useRef<Set<PendingRowKey>>(new Set());
   const autosaveDueRef = useRef<Set<PendingRowKey>>(new Set());
+  /** Each running save, for a range write that covers its record (`saveRangeRows`). */
+  const rowSavesRef = useRef<Map<PendingRowKey, Promise<void>>>(new Map());
+  // objectstack#45404 — the range writes under way, by record: what each one
+  // writes, from the paste on, and the last one asked for. `rangeEdits` is the
+  // first as render reads it.
+  const rangeHoldsRef = useRef<Map<PendingRowKey, Array<Record<string, unknown>>>>(new Map());
+  const rangeSavesRef = useRef<Map<PendingRowKey, Promise<unknown>>>(new Map());
+  /**
+   * What a save that has ended may take from the pending edits: not a cell a
+   * later range write holds, whose pending value was put there after that one.
+   */
+  const settledOf = (sent: ReadonlyMap<PendingRowKey, Record<string, unknown>>): Map<PendingRowKey, Record<string, unknown>> =>
+    new Map(Array.from(sent, ([rowKey, changes]) => {
+      const later = rangeHoldsRef.current.get(rowKey) ?? [];
+      return [rowKey, Object.fromEntries(Object.entries(changes).filter(([columnKey]) => !later.some((held) => columnKey in held)))];
+    }));
+  const [rangeEdits, setRangeEdits] = useState<ReadonlyMap<PendingRowKey, Record<string, unknown>>>(new Map());
+  /** Whether a save of the record is under way: a commit on it waits for that one. */
+  const isRowSaving = (rowKey: PendingRowKey): boolean => runningSavesRef.current.has(rowKey) || rangeHoldsRef.current.has(rowKey);
+  /** What the saves under way write into the record. */
+  const sendingOf = (rowKey: PendingRowKey): Record<string, unknown> | undefined => {
+    const held = rangeHoldsRef.current.get(rowKey);
+    return held ? Object.assign({}, inFlightRef.current.get(rowKey), ...held) : inFlightRef.current.get(rowKey);
+  };
   const [autosaveTick, setAutosaveTick] = useState(0);
   // What each running autosave sent, by record: `inFlightRef` as render reads it.
   const [sendingEdits, setSendingEdits] = useState<ReadonlyMap<PendingRowKey, Record<string, unknown>>>(new Map());
@@ -2284,7 +2322,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // also once the list was left), and for one that is not: a refusal kept it,
   // or it waits for its row's running save (objectstack#45197). Leaving drops
   // those, so the page asks first and may drop them here.
-  const underWay = underWayEdits(sendingEdits, askedEdits);
+  const beingSaved = underWayEdits(sendingEdits, rangeEdits);
+  const underWay = underWayEdits(beingSaved, askedEdits);
   const atRest = editsAtRest(pendingChanges, underWay);
   const restingEdits = new Map(Array.from(pendingChanges).filter(([rowKey]) => !underWay.has(rowKey)));
   const dropRefusalsOf = (rowKeys: readonly PendingRowKey[]) => {
@@ -2305,7 +2344,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       // What a running save sent stays, and nothing follows it.
       for (const ask of Array.from(asksRef.current)) takeBackAsk(ask);
       saveAgainRef.current.clear();
-      setPendingChanges((prev) => keepUnderWay(prev, sendingEdits));
+      setPendingChanges((prev) => keepUnderWay(prev, beingSaved));
       dropRefusalsOf(Array.from(pendingChanges.keys()));
     },
   });
@@ -3189,8 +3228,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     // Update pending changes — or drop this cell's entry when the committed
     // value is the one the row loaded with (objectui#11816). An updater, so a
     // save that settled since this render is not undone (objectui#12322).
-    const inFlight = inFlightRef.current.get(rowKey);
+    const inFlight = sendingOf(rowKey);
     setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, valueToStage, editingCell.row, inFlight));
+    if (changesCell(row, columnKey, valueToStage, inFlight)) range.written(rowKey, columnKey);
     clearCellError(rowKey, columnKey);
     // objectstack#35685 — the select-first model saves the commit at once.
     requestAutosave(rowKey);
@@ -3295,7 +3335,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
 
   /** Whether the record's running save sent this cell. */
   const isOnTheWire = (rowKey: PendingRowKey, columnKey: string): boolean =>
-    columnKey in (inFlightRef.current.get(rowKey) ?? {});
+    columnKey in (sendingOf(rowKey) ?? {});
 
   /** The question about a cell is over: its mark goes, unless a save of the cell is running. */
   const endAsk = (ask: AskedCommit) => {
@@ -3335,7 +3375,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const asked = same ? null : commitConfirmationOf(rowKey, row, columnKey, value, startedOn, kept, older !== undefined);
     if (older && !same) endAsk(older);
     if (!asked && !same) return false;
-    const inFlight = inFlightRef.current.get(rowKey);
+    const inFlight = sendingOf(rowKey);
     setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, same ? older.value : value, startedOn, inFlight));
     if (!asked) return true;
     const ask: AskedCommit = { rowKey, columnKey, value, row, startedOn, kept, replaced: older ?? replaced };
@@ -3373,7 +3413,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const active = editingCellRef.current;
     const snap = editRevertRef.current;
     editRevertRef.current = null;
-    if (revert && active && autosaves && !runningSavesRef.current.has(active.rowKey) && !askOn(active.rowKey, active.columnKey)) {
+    if (revert && active && autosaves && !isRowSaving(active.rowKey) && !askOn(active.rowKey, active.columnKey)) {
       // objectstack#35685 — Esc goes back to the stored value, a kept
       // (refused) edit of this cell included. While the row's save is on the
       // wire, or the host asks about the cell's value, it only takes back this
@@ -3405,7 +3445,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const { rowKey, columnKey } = editingCell;
     // The row the edit is addressed to, the way `saveEdit` addresses it.
     const row = heldRowOf(rowKey) ?? editingCell.row;
-    const inFlight = inFlightRef.current.get(rowKey);
+    const inFlight = sendingOf(rowKey);
     setEditValue(value);
     setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, value, editingCell.row, inFlight));
     clearCellError(rowKey, columnKey);
@@ -3530,10 +3570,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const autosaveRow = async (rowKey: PendingRowKey, pending: PendingRow | undefined) => {
     const sentChanges = Object.fromEntries(Object.entries(pending?.changes ?? {}).filter(([key]) => !askOn(rowKey, key)));
     if (!pending || Object.keys(sentChanges).length === 0 || !schema.onRowSave) {
-      if (!runningSavesRef.current.has(rowKey)) endSaveHold(rowKey);
+      if (!isRowSaving(rowKey)) endSaveHold(rowKey);
       return;
     }
-    if (runningSavesRef.current.has(rowKey)) {
+    if (isRowSaving(rowKey)) {
       saveAgainRef.current.add(rowKey);
       if (tableGoneRef.current) {
         const left = leftEditsRef.current.get(rowKey);
@@ -3557,9 +3597,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
         if (startedOn === row) await schema.onRowSave?.(rowIndexOf(rowKey), sentChanges, row);
         else await schema.onRowSave?.(rowIndexOf(rowKey), sentChanges, row, startedOn);
       });
-      setPendingChanges((prev) => removeSentEdits(prev, sent));
-      leftEditsRef.current = removeSentEdits(leftEditsRef.current, sent);
-      settleKeptEdits(rowKey, sentChanges, null);
+      const settled = settledOf(sent);
+      setPendingChanges((prev) => removeSentEdits(prev, settled));
+      leftEditsRef.current = removeSentEdits(leftEditsRef.current, settled);
+      settleKeptEdits(rowKey, settled.get(rowKey)!, null);
       setRowCellErrors(rowKey, null);
       setRowRefusals((prev) => {
         if (!prev.has(rowKey)) return prev;
@@ -3626,8 +3667,89 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     if (!autosaves || autosaveDueRef.current.size === 0) return;
     const due = Array.from(autosaveDueRef.current);
     autosaveDueRef.current.clear();
-    for (const rowKey of due) void autosaveRow(rowKey, pendingChanges.get(rowKey));
+    for (const rowKey of due) {
+      const waits = isRowSaving(rowKey);
+      const save = autosaveRow(rowKey, pendingChanges.get(rowKey));
+      if (waits) continue;
+      rowSavesRef.current.set(rowKey, save);
+      void save.finally(() => { if (rowSavesRef.current.get(rowKey) === save) rowSavesRef.current.delete(rowKey); });
+    }
   }, [autosaveTick, pendingChanges]);
+
+  /**
+   * objectstack#45404 — a range write's records, from the paste on: their cells
+   * draw the new values as being saved, and a cell committed on one meanwhile
+   * is saved after. The write itself waits for the saves of its own records
+   * that began before it, and for no other. What `run` refuses goes back to
+   * the stored value.
+   */
+  const saveRangeRows: RangeTable['saveRows'] = (rows, run) => {
+    const earlier = rows.flatMap(({ rowKey }) => rangeSavesRef.current.get(rowKey) ?? []);
+    const save = writeRangeRows(rows, earlier, run);
+    for (const { rowKey } of rows) rangeSavesRef.current.set(rowKey, save);
+    return save.finally(() => {
+      for (const { rowKey } of rows) if (rangeSavesRef.current.get(rowKey) === save) rangeSavesRef.current.delete(rowKey);
+    });
+  };
+  const writeRangeRows = async (
+    rows: Parameters<RangeTable['saveRows']>[0], earlier: Promise<unknown>[], run: Parameters<RangeTable['saveRows']>[1],
+  ): ReturnType<RangeTable['saveRows']> => {
+    const sent = new Map(rows.map(({ rowKey, changes }) => [rowKey, changes]));
+    const releases = rows.map(({ rowKey }) => holdRowEdit(rowKey));
+    const drawHolds = () => setRangeEdits(new Map(Array.from(rangeHoldsRef.current, ([rowKey, held]) => [rowKey, Object.assign({}, ...held)])));
+    const drawSaving = () => {
+      for (const { rowKey, changes } of rows) {
+        for (const columnKey of Object.keys(changes)) clearCellError(rowKey, columnKey);
+        setCellSaveState(rowKey, Object.keys(changes), 'saving');
+      }
+    };
+    for (const { rowKey, row, changes } of rows) {
+      rangeHoldsRef.current.set(rowKey, [...(rangeHoldsRef.current.get(rowKey) ?? []), changes]);
+      setSortBasis((prev) => (prev.has(rowKey) ? prev : new Map(prev).set(rowKey, row)));
+    }
+    drawHolds();
+    drawSaving();
+    setPendingChanges((prev) => rows.reduce(
+      (staged, { rowKey, row, changes }) => Object.entries(changes).reduce(
+        (next, [columnKey, value]) => stageCellChange(next, rowKey, row, columnKey, value, row, changes), staged,
+      ), prev,
+    ));
+    let refused: Awaited<ReturnType<typeof run>> = null;
+    try {
+      const saves = [...earlier, ...rows.flatMap(({ rowKey }) => rowSavesRef.current.get(rowKey) ?? [])];
+      if (saves.length > 0) {
+        await Promise.allSettled(saves);
+        // An earlier save's end cleared what the cells they share said.
+        drawSaving();
+      }
+      refused = await run();
+      return refused;
+    } finally {
+      for (const { rowKey, changes } of rows) {
+        const later = (rangeHoldsRef.current.get(rowKey) ?? []).filter((held) => held !== changes);
+        if (later.length > 0) rangeHoldsRef.current.set(rowKey, later);
+        else rangeHoldsRef.current.delete(rowKey);
+      }
+      const settled = settledOf(sent);
+      setPendingChanges((prev) => removeSentEdits(prev, settled));
+      leftEditsRef.current = removeSentEdits(leftEditsRef.current, settled);
+      const kept = new Set((refused ?? []).map(({ row, columnKey }) => `${String(pendingRowKeyOf(row))}:${columnKey}`));
+      for (const { rowKey, changes } of rows) {
+        const columnKeys = Object.keys(changes);
+        setCellSaveState(rowKey, columnKeys, null);
+        if (refused) flashSaved(rowKey, columnKeys.filter((columnKey) => !kept.has(`${String(rowKey)}:${columnKey}`)));
+        settleKeptEdits(rowKey, settled.get(rowKey)!, null);
+        if (rangeHoldsRef.current.has(rowKey)) continue;
+        const left = leftEditsRef.current.get(rowKey);
+        leftEditsRef.current.delete(rowKey);
+        if (left) void autosaveRow(rowKey, left);
+        if (saveAgainRef.current.delete(rowKey)) requestAutosave(rowKey);
+        else if (!autosaveDueRef.current.has(rowKey)) endSaveHold(rowKey);
+      }
+      drawHolds();
+      for (const release of releases) release();
+    }
+  };
 
   /**
    * Esc on a cell whose edit is kept: the edit is dropped and the cell shows
@@ -3678,7 +3800,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       if (!ask.declined) continue;
       endAsk(ask);
       const written = moved && !own;
-      const sending = isOnTheWire(rowKey, columnKey) && Object.is(inFlightRef.current.get(rowKey)![columnKey], kept.value);
+      const sending = isOnTheWire(rowKey, columnKey) && Object.is(sendingOf(rowKey)![columnKey], kept.value);
       let back: KeptEdit = kept.had && (sending || !written) ? kept : { had: false, value: undefined };
       if (replaced && !written) {
         back = { had: true, value: replaced.value };
@@ -3837,10 +3959,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     e: React.KeyboardEvent,
     rowIndex: number,
     colIndex: number,
+    shifted = false,
   ): { rowIndex: number; colIndex: number } | null => {
     // Shift / Alt / Meta combinations belong to the browser and the OS (text
     // selection, history, app shortcuts); Ctrl only qualifies Home / End.
-    if (e.shiftKey || e.altKey || e.metaKey) return null;
+    // `shifted` asks where Shift extends a range to (objectstack#45404).
+    if (e.shiftKey !== shifted || e.altKey || e.metaKey) return null;
     const lastRow = paginatedData.length - 1;
     const lastCol = columns.length - 1;
     if (e.ctrlKey) {
@@ -3966,7 +4090,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const row = paginatedData[rowIndex];
     const col = columns[colIndex];
     if (row === undefined || col === undefined) return;
-    setCellNotice(null);
+    range.collapse();
+    // objectstack#45404 — a cell the last paste left as it was says why.
+    const mark = range.markOf(pendingRowKeyOf(row), col.accessorKey);
+    setCellNotice(mark === undefined ? null : { rowIndex, colIndex, text: mark });
     const waiting = waitingEditRef.current;
     if (waiting && (waiting.rowKey !== pendingRowKeyOf(row) || waiting.columnKey !== col.accessorKey)) {
       waitingEditRef.current = null;
@@ -3988,6 +4115,35 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   };
 
   const factsOf = (row: any, col: TableColumn) => cellSelection?.describeCell?.(row, col.accessorKey) ?? null;
+
+  /** What a cell holds: the value of an edit still to be saved, or the record's. */
+  const heldValueOf = (row: any, col: TableColumn): unknown => {
+    const staged = pendingChanges.get(pendingRowKeyOf(row))?.changes;
+    return staged && col.accessorKey in staged ? staged[col.accessorKey] : columnValueOf(row, col);
+  };
+  // objectstack#45404 — a range of cells around the selected one (`./dataTableRange`).
+  const range = useTableRange({
+    selection: selectFirst ? cellSelection : null,
+    rows: paginatedData,
+    columns,
+    keyOf: pendingRowKeyOf,
+    selected: selectedPos,
+    element: () => tableRef.current,
+    selectCell: (rowIndex, colIndex) => selectCell(rowIndex, colIndex),
+    valueOf: heldValueOf,
+    editable: (row, col) => editable && col.editable !== false && !col.masked && rowMayEdit(row),
+    sameValue: isUnchangedCellValue,
+    notice: (text) => setCellNotice(text !== null && selectedPos ? { ...selectedPos, text } : null),
+    refocus: () => {
+      const focused = document.activeElement;
+      if (focused !== null && focused !== document.body && !tableRef.current?.contains(focused)) return;
+      focusSelectionRef.current = true;
+      bumpConfirmSettled();
+    },
+    announce: (text) => setSaveAnnouncement((prev) => ({ seq: prev.seq + 1, text })),
+    saveRows: saveRangeRows,
+    t,
+  });
 
   // objectstack#36015 — the host's reference cells: a chip in one opens its
   // record in place on a single click, and the cell draws an edit button.
@@ -4059,6 +4215,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       return;
     }
     waitingEditRef.current = null;
+    range.collapse();
+    range.unmark(pendingRowKeyOf(row), col.accessorKey);
     // A rating is set in place (digits, a click on a star); it opens no editor.
     if (starsOf(row, col) !== null) return;
     setCellNotice(null);
@@ -4098,8 +4256,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       void autosaveRow(rowKey, { row: held, startedOn: confirmedOn ?? held, changes: { [columnKey]: value } });
       return;
     }
-    const inFlight = inFlightRef.current.get(rowKey);
+    const inFlight = sendingOf(rowKey);
     setPendingChanges((prev) => stageCellChange(prev, rowKey, held, columnKey, value, confirmedOn ?? held, inFlight));
+    if (changesCell(held, columnKey, value, inFlight)) range.written(rowKey, columnKey);
     clearCellError(rowKey, columnKey);
     schema.onCellChange?.(rowIndexOf(rowKey), columnKey, value, held);
     requestAutosave(rowKey);
@@ -4125,6 +4284,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       return;
     }
     waitingEditRef.current = null;
+    range.collapse();
+    range.unmark(pendingRowKeyOf(row), col.accessorKey);
     commitCellValue(row, col.accessorKey, value);
   };
 
@@ -4163,16 +4324,19 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
    * the column, or a value the checks refuse, leaves the cell as it is and
    * says why on it.
    */
-  const pasteIntoCell = (rowIndex: number, colIndex: number, text: string) => writeCell(rowIndex, colIndex, (row, col) => {
-    const facts = factsOf(row, col);
-    const value = facts?.fromText ? facts.fromText(text) : defaultValueFromText(col, text);
-    const refusal = value === undefined ? t('table.pasteNotValue') : facts?.validate?.(value) || null;
-    if (refusal) {
-      setCellNotice({ rowIndex, colIndex, text: refusal });
-      return undefined;
-    }
-    return value;
+  const pasteIntoCell = (rowIndex: number, colIndex: number, source: ClipboardCell) => writeCell(rowIndex, colIndex, (row, col) => {
+    const read = readClipboardCell(col, factsOf(row, col), source, t);
+    if ('value' in read) return read.value;
+    setCellNotice({ rowIndex, colIndex, text: read.reason });
+    return undefined;
   });
+  /** The clipboard pasted from the selected cell on: over the range, or into the one cell. */
+  const pasteTable = (rowIndex: number, colIndex: number, pasted: ClipboardTable | null, text: string) => {
+    if (!pasted || range.paste(pasted, rowIndex, colIndex)) return;
+    // Where no block can be written, the cell takes the whole text.
+    const source = pasted.length === 1 && pasted[0].length === 1 ? pasted[0][0] : { text };
+    if (source.text !== '') pasteIntoCell(rowIndex, colIndex, source);
+  };
 
   /** Where a row and a column are drawn on this page, or `null` when either is not. */
   const cellIndexOf = (rowKey: PendingRowKey, columnKey: string): { rowIndex: number; colIndex: number } | null => {
@@ -4187,6 +4351,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
    * clipboard API, the reader declined, the page lacks focus); the cell then
    * says so and names the keyboard paste, which needs no permission.
    */
+  const pasteTableAtRef = useRef(pasteTable);
+  pasteTableAtRef.current = pasteTable;
   const pasteClipboardInto = (row: any, columnKey: string) => {
     const rowKey = pendingRowKeyOf(row);
     const sayUnavailable = () => {
@@ -4204,7 +4370,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       (text) => whenRowContextMenuClosed(() => {
         // Read where the cell is once the text arrives: the rows may have moved.
         const at = cellIndexOf(rowKey, columnKey);
-        if (at && text !== '') pasteIntoCell(at.rowIndex, at.colIndex, text);
+        if (at) pasteTableAtRef.current(at.rowIndex, at.colIndex, readTable(text), text);
       }),
       () => whenRowContextMenuClosed(sayUnavailable),
     );
@@ -4252,12 +4418,13 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const bare = !e.ctrlKey && !e.metaKey && !e.altKey;
     if (e.key === 'Escape') {
       const rowKey = pendingRowKeyOf(row);
-      if (cellNotice) setCellNotice(null);
+      if (range.dismiss()) e.preventDefault();
+      else if (cellNotice) setCellNotice(null);
       else if (previewKey !== null) {
         // objectstack#35688 — the full-content preview closes; the cell stays selected.
         e.preventDefault();
         setPreviewKey(null);
-      } else if (autosaves && pendingChanges.get(rowKey)?.changes && col.accessorKey in pendingChanges.get(rowKey)!.changes && !runningSavesRef.current.has(rowKey) && !askOn(rowKey, col.accessorKey)) {
+      } else if (autosaves && pendingChanges.get(rowKey)?.changes && col.accessorKey in pendingChanges.get(rowKey)!.changes && !isRowSaving(rowKey) && !askOn(rowKey, col.accessorKey)) {
         // objectstack#35685 — a kept (refused) edit: Esc drops it.
         e.preventDefault();
         discardCellChange(rowKey, col.accessorKey);
@@ -4285,6 +4452,13 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     if (next) {
       e.preventDefault();
       selectCell(next.rowIndex, next.colIndex);
+      return;
+    }
+    const reach = onCatcher && range.end ? navigationTarget(e, range.end.rowIndex, range.end.colIndex, true) : null;
+    if (reach) {
+      // objectstack#45404 — Shift moves the far end of the range.
+      e.preventDefault();
+      range.extendTo(reach.rowIndex, reach.colIndex);
       return;
     }
     if (e.key === 'Tab' && bare) {
@@ -4324,7 +4498,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       // host refuses to clear (a required field, a required rating included)
       // says why and keeps its value.
       e.preventDefault();
-      clearCell(rowIndex, colIndex);
+      if (!range.clear()) clearCell(rowIndex, colIndex);
     }
     // A printable key lands in the catcher, which reads it (`typeIntoCell`).
   };
@@ -4372,6 +4546,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       // with its default intact — the mask rule below goes first.
       if (!columns.find((col) => col.accessorKey === columnKey)?.masked && hasTextSelectionIn(e.currentTarget)) return;
       e.preventDefault();
+      if (selectFirst && range.copy(rowIndex, colIndex)) return;
       // A MASKED column copies NOTHING (objectui#10583) — the producer drew a
       // mask, so the keyboard must not hand out what the cell hides. The
       // detail page's house shape (objectui#8440, option A): no copy at all,
@@ -4624,10 +4799,23 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const col = columns.find((c) => c.accessorKey === columnKey);
     if (!col) return undefined;
     const rowKey = pendingRowKeyOf(row);
+    const drawnAt = cellIndexOf(rowKey, columnKey);
+    if (drawnAt && range.holds(drawnAt.rowIndex, drawnAt.colIndex)) {
+      // objectstack#45404 — opened inside the range, the items act on all of it.
+      return {
+        copy: () => { range.copy(drawnAt.rowIndex, drawnAt.colIndex); },
+        ...(range.writable
+          ? {
+              paste: () => pasteClipboardInto(row, columnKey),
+              clear: () => whenRowContextMenuClosed(() => { range.clear(); }),
+            }
+          : {}),
+      };
+    }
     const writable = readOnlyReasonOf(row, col) === null;
     const clearable = writable && !togglesCell(row, col) && !factsOf(row, col)?.clearRefusal;
     return {
-      ...(col.masked ? {} : { copy: () => copyCellValue(row, columnKey) }),
+      ...(col.masked ? {} : { copy: () => { if (!drawnAt || !range.copy(drawnAt.rowIndex, drawnAt.colIndex)) copyCellValue(row, columnKey); } }),
       ...(writable ? { paste: () => pasteClipboardInto(row, columnKey) } : {}),
       ...(clearable
         ? {
@@ -4832,6 +5020,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
           // tells assistive tech the arrow keys move between cells. Only when
           // the table really does that; otherwise it stays a plain table.
           role={keyboardNavigation ? 'grid' : undefined}
+          aria-multiselectable={selectFirst || undefined}
+          // No text is selected while the pointer drags over cells.
+          className={range.dragging ? 'select-none' : undefined}
         >
           {caption && <TableCaption>{caption}</TableCaption>}
           {/* The header's layer: above the pinned body cells (z-10), which come
@@ -5525,9 +5716,16 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                               // opens nothing. A modifier click opens it as it always did.
                               if (isEditing || followingOpenerRef.current || isTouchPress(e)) return;
                               if (cellOpenerAt(e.target, e.currentTarget) === null) return;
-                              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                              if (e.metaKey || e.ctrlKey || e.altKey || e.button !== 0) return;
+                              if (e.shiftKey && (!selectedPos || editingCell)) return;
                               e.preventDefault();
                               e.stopPropagation();
+                              if (e.shiftKey) {
+                                // objectstack#45404 — it selects up to here, as `onClick` does.
+                                range.extendTo(rowIndex, colIndex);
+                                focusSelectionRef.current = true;
+                                return;
+                              }
                               selectCell(rowIndex, colIndex);
                               // A reference cell's chip opens its record in place: the
                               // list's side drawer, with the list and its selection kept.
@@ -5539,6 +5737,11 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                               // The double-click is the edit gesture here, so its second
                               // press does not select the word under the pointer.
                               if (e.detail > 1 && !isEditing && !isCellWidgetTarget(e.target, e.currentTarget)) e.preventDefault();
+                              // objectstack#45404 — a press on the cell, a link or a chip in it
+                              // included, may become a drag over a range; a widget keeps its own.
+                              if (e.button !== 0 || isEditing || isTouchPress(e) || isCellWidgetTarget(e.target, e.currentTarget)) return;
+                              if (e.shiftKey) e.preventDefault();
+                              else if (!e.metaKey && !e.ctrlKey && !e.altKey) range.press(e, rowIndex, colIndex);
                             } : undefined}
                             onDoubleClick={(e) => {
                               if (selectFirst) {
@@ -5566,7 +5769,13 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                                 if (isTouchPress(e) || isCellWidgetTarget(e.target, e.currentTarget)) return;
                                 e.stopPropagation();
                                 if (isEditing) return;
-                                const wasSelected = isSelectedCell;
+                                if (e.shiftKey && selectedPos && !editingCell) {
+                                  // objectstack#45404 — Shift+click selects from the selected cell to this one.
+                                  range.extendTo(rowIndex, colIndex);
+                                  focusSelectionRef.current = true;
+                                  return;
+                                }
+                                const wasSelected = isSelectedCell && !range.rect;
                                 selectCell(rowIndex, colIndex);
                                 if (wasSelected && togglesCell(row, col)) toggleCell(rowIndex, colIndex);
                                 // objectstack#36023 — on a rating already selected, the star
@@ -5593,7 +5802,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                             // browser's context menu (`keepsBrowserContextMenu`).
                             data-editing-cell={isEditing ? '' : undefined}
                             data-selected-cell={isSelectedCell ? '' : undefined}
-                            aria-selected={selectFirst ? isSelectedCell : undefined}
+                            aria-selected={selectFirst ? isSelectedCell || range.holds(rowIndex, colIndex) : undefined}
                             aria-readonly={cellReadOnly || undefined}
                             data-cell-error={cellError}
                             title={cellError}
@@ -5606,6 +5815,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                                 data-slot="cell-selection-frame"
                                 className="pointer-events-none absolute inset-0 z-[1] border-2 border-primary"
                               />
+                            )}
+                            {range.rect && range.holds(rowIndex, colIndex) && (
+                              <CellRangeLayer rect={range.rect} rowIndex={rowIndex} colIndex={colIndex} anchor={isSelectedCell} />
+                            )}
+                            {selectFirst && !isEditing && !cellSaveStates.get(rowKey)?.[col.accessorKey] && range.markOf(rowKey, col.accessorKey) !== undefined && (
+                              <CellRangeMark reason={range.markOf(rowKey, col.accessorKey)!} />
                             )}
                             {isSelectedCell && !isEditing && (
                               <input
@@ -5643,9 +5858,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                                   typeIntoCell(rowIndex, colIndex, text);
                                 }}
                                 onPaste={(e) => {
-                                  const text = e.clipboardData?.getData('text/plain') ?? '';
                                   e.preventDefault();
-                                  if (text !== '') pasteIntoCell(rowIndex, colIndex, text);
+                                  pasteTable(rowIndex, colIndex, pastedTable(e.clipboardData), e.clipboardData?.getData('text/plain') ?? '');
                                 }}
                               />
                             )}

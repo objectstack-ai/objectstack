@@ -156,9 +156,9 @@ A recipient string, written or evaluated, may be an audience selector:
 ## Value slots and the other silent traps — the rest
 
 1. **Value slots** also: notify `templateData.*` / `sourceId`; `input.*` is
-   `subflow` / `map`'s, `inputs.*` `script`'s, `collection` `loop` / `map`'s,
-   `filter` a CRUD node's. A `{…}` token is refused at `os validate`,
-   `registerFlow` and the executor. The spellings it is given:
+   `subflow` / `map`'s, `inputs.*` `script`'s, `collection` `loop` / `map` /
+   `create_record`'s, `filter` a CRUD node's. A `{…}` token is refused at
+   `os validate`, `registerFlow` and the executor. The spellings it is given:
    - a field that may be empty: `source: 'has(record.owner) ? record.owner : null'`
    - CEL refuses an absent key where the template wrote nothing, so nothing /
      `null` / a default is now YOUR call; an indexed path is `'record.tags[0]'`;
@@ -341,7 +341,7 @@ export const EscalateOverdueCasesFlow = defineFlow({
         objectName: 'support_case',
         filter: {
           status: { $in: ['new', 'open'] },
-          due_date: { $lt: '{today}' }, // query placeholder
+          due_date: { $lt: '{today}' },
         },
         // `fields`, not `values`
         fields: { status: 'escalated' },

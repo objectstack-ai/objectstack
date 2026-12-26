@@ -52,7 +52,7 @@ function recordingLogger() {
  * `lockRows: true` declares `supports.lockRows` (#34373): `reads` records the
  * options each `find()` carried, so a pin can ask which read asked for a lock.
  */
-function makeDriver(opts: { transactional?: boolean; lockRows?: boolean } = {}) {
+function makeDriver(opts: { transactional?: boolean; lockRows?: boolean; skipLockedRows?: boolean } = {}) {
   const stores = new Map<string, Map<string, Record<string, unknown>>>();
   const storeFor = (o: string) => {
     let s = stores.get(o);
@@ -88,7 +88,7 @@ function makeDriver(opts: { transactional?: boolean; lockRows?: boolean } = {}) 
   const driver: any = {
     name: 'primary',
     version: '0.0.0',
-    supports: opts.lockRows ? { lockRows: true } : {},
+    supports: { ...(opts.lockRows && { lockRows: true }), ...(opts.skipLockedRows && { skipLockedRows: true }) },
     writes,
     reads,
     begun,
@@ -235,7 +235,7 @@ const loner = {
 
 async function makeEngine(
   objects: any[],
-  opts: { transactional?: boolean; lockRows?: boolean } = {},
+  opts: { transactional?: boolean; lockRows?: boolean; skipLockedRows?: boolean } = {},
 ) {
   const rec = recordingLogger();
   const engine = new ObjectQL({ logger: rec.logger } as any);
@@ -828,5 +828,48 @@ describe('[#34373] a predicate delete with a cascade locks the rows it walks', (
     expect(driver.rowsOf('loner')).toHaveLength(1);
     expect(driver.writes.filter((w: any) => w.op === 'create')).toHaveLength(1);
     expect(driver.writes[0].transaction).toBe(driver.begun[0]);
+  });
+
+  // `skipLockedRows` never passes the hop: the engine's own locked reads take
+  // these options, and would read a held row as one that is gone.
+  it.each([
+    [{ lockRows: true }, 'driver-cannot-skip'],
+    [{ lockRows: true, skipLockedRows: true }, 'engine-does-not-skip'],
+  ])('refuses a skipLockedRows on a driver that declares %j: NOT_IMPLEMENTED / 501, nothing written', async (declares, reason) => {
+    const { engine, driver } = await makeEngine([loner], declares);
+    await engine.insert('loner', { name: 'solo' });
+    driver.reads.length = 0;
+    driver.writes.length = 0;
+
+    await engine.transaction(async () => {
+      await expect(engine.insert('loner', { name: 'second' }, { lockRows: true, skipLockedRows: true } as unknown as DataEngineInsertOptions))
+        .rejects.toMatchObject({ code: 'NOT_IMPLEMENTED', status: 501, object: 'loner', reason });
+    });
+    expect(driver.writes).toHaveLength(0);
+    expect(driver.rowsOf('loner')).toHaveLength(1);
+  });
+
+  it('refuses a skipLockedRows a before-hook adds to an update, whatever the driver declares', async () => {
+    const { engine, driver } = await makeEngine([loner], { lockRows: true, skipLockedRows: true });
+    const row = await engine.insert('loner', { name: 'solo' });
+    engine.registerHook('beforeUpdate', async (ctx: any) => {
+      ctx.input.options = { ...ctx.input.options, skipLockedRows: true };
+    }, { object: 'loner' });
+    driver.writes.length = 0;
+
+    await expect(engine.update('loner', { id: row.id, name: 'changed' }))
+      .rejects.toMatchObject({ code: 'NOT_IMPLEMENTED', status: 501, reason: 'engine-does-not-skip' });
+    expect(driver.writes).toHaveLength(0);
+    expect(driver.rowsOf('loner')[0]).toMatchObject({ name: 'solo' });
+  });
+
+  it('refuses a skipLockedRows in the find, update and delete verbs as an unknown option', async () => {
+    const { engine } = await makeEngine([loner], { lockRows: true, skipLockedRows: true });
+    await expect(engine.update('loner', { name: 'x' }, { where: { name: 'solo' }, multi: true, skipLockedRows: true } as never))
+      .rejects.toThrow(/does not recognise option 'skipLockedRows'/);
+    await expect(engine.delete('loner', { where: { name: 'solo' }, multi: true, skipLockedRows: true } as never))
+      .rejects.toThrow(/does not recognise option 'skipLockedRows'/);
+    await expect(engine.find('loner', { where: { name: 'solo' }, skipLockedRows: true } as unknown as EngineQueryOptions))
+      .rejects.toThrow(/does not recognise option 'skipLockedRows'/);
   });
 });

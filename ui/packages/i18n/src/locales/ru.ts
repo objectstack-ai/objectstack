@@ -759,6 +759,8 @@ const ru = {
     clearCell: "Очистить",
     pasteNotValue: "Скопированный текст нельзя поместить в эту ячейку.",
     pasteUnavailable: "Браузер не разрешил читать буфер обмена. Выберите ячейку и нажмите Ctrl+V (⌘V), чтобы вставить.",
+    cellHasNoEmpty: 'Эта ячейка может быть только включена или выключена, поэтому пустой она быть не может.',
+    rangeSelected: 'Выбрано строк: {{rows}}, столбцов: {{columns}}',
     // objectstack#35685 — a list cell's own save state, and the way out of a rule the list cannot complete.
     cellSaving: "Сохранение…",
     cellSaved: "Сохранено",
