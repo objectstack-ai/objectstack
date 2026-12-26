@@ -356,9 +356,11 @@ The two folders move together, because the reference pages are generated from `p
 folder is installed with the versions of the tag's own lockfile, everything else with `main`'s.
 
 **To correct a released page before the next release,** merge the correction on `main`, then add the
-file to `CORRECTIONS` in `docs-channel.mjs`, under the release. The released docs then take the whole
-file from `main`, so do it only if all of its text is true for the release. An entry for an older
-release does nothing and can go.
+file to `CORRECTIONS` in `docs-channel.mjs`, under the release. Until the next release, every run then
+takes the whole file as it is on `main`, later changes included. So do not list a page that also carries
+text about the next release, and remove the entry if such text is about to land. An entry for an older
+release does nothing and can go. A page under `content/docs/references` is generated: correct it through
+its schema source in `packages/spec`, because listing the `.mdx` has no effect.
 
 **A red `released` job** leaves objectstack.ai as it is, and says why:
 
@@ -367,6 +369,8 @@ release does nothing and can go.
 - The secret `VERCEL_TOKEN` is not visible, or the run was started from another branch than `main`.
 - The tree to build is not the release: its number, or a file that is not listed. That is a mistake
   in `docs-channel.mjs`, so do not list the file to get past it.
+- "Setup workspace" stops with `ERR_PNPM_OUTDATED_LOCKFILE`: an override of `main` does not fit the
+  release's `packages/spec`. The comment on `releaseLockfile` in `docs-channel.mjs` names the cases.
 - The site code of `main` does not build with the text of the release. Fix it on `main`.
 
 It never falls back to `main`'s text. The next docs do not wait for any of this: without the release,
@@ -377,8 +381,8 @@ login page. The host needs an entry under
 [Deployment Protection Exceptions](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/deployment-protection-exceptions)
 in the settings of the Vercel project.
 
-To build the released docs on your machine, in a worktree you can throw away (`tree` replaces files
-and moves HEAD to the tag):
+To build the released docs on your machine, use a fresh worktree at `origin/main`. The block works once
+per worktree, because `tree` replaces files and moves HEAD to the tag:
 
 ```bash
 V=$(npm view @objectstack/spec dist-tags.latest)

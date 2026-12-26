@@ -78,7 +78,9 @@ name: Docs Deploy
 #
 # The same holds when npm does not answer or the release has no tag: the
 # `released` job goes red and production keeps what it serves. It never falls
-# back to `main`, which would put unreleased text under a release's number.
+# back to `main`, which would put unreleased text under a release's number. The
+# one exception is by name: a file listed as a correction in docs-channel.mjs is
+# whatever `main` has in it, until the next release.
 
 on:
   schedule:
@@ -106,7 +108,7 @@ on:
     # patrol here gives: scheduled runs queue behind everyone else's :00 cron.
     #
     # This job spends almost nothing of the per-repository GITHUB_TOKEN budget
-    # (the checkout, and one API read), so unlike the board readers it is not
+    # (the checkout only), so unlike the board readers it is not
     # placed against that pool.
     #
     # ⚠️ GitHub delays scheduled runs under load and occasionally drops one. For
@@ -184,8 +186,9 @@ jobs:
           cp -R "$RUNNER_TEMP/main/.github/actions" .github/actions
 
       # The same key ci.yml's jobs use, so a run restores the store CI already
-      # saved for this lockfile instead of downloading it again. `save-store:
-      # 'false'` is hardening.
+      # saved for this lockfile instead of downloading it again. A released tree
+      # whose lockfile was merged has a key nobody saved: it starts from the newest
+      # store and downloads the rest. `save-store: 'false'` is hardening.
       # `vercel build` runs vercel.json's `installCommand` again; with the tree
       # already installed from the frozen lockfile that pass has nothing to do,
       # and a lockfile problem fails HERE, under its own name.

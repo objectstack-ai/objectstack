@@ -47,8 +47,10 @@ export const CHANNELS = {
 /**
  * Corrections: files the released docs take from `main` instead of the release
  * tag, by release. How to correct a page before the next release: merge it on
- * `main`, then list it here, only if ALL of its text is true for the release. An
- * entry for any other release than npm's `latest` does nothing.
+ * `main`, then list it here, only if ALL of its text is true for the release. A
+ * listed file is not frozen: it follows `main` until the next release, so remove
+ * the entry before text about that release lands in it. An entry for any other
+ * release than npm's `latest` does nothing.
  */
 export const CORRECTIONS = {
   // The tag's upgrade pages say that they are built from `main`.
@@ -91,10 +93,15 @@ export function stableRelease(latest) {
  * Once a dependency of `packages/spec` has moved on `main`, `main`'s lockfile and
  * the tag's `package.json` disagree, and `pnpm install --frozen-lockfile` stops.
  * The tag's own entry brings the versions the release was built with, and the
- * packages only the tag's lockfile names come with it. A dependency that `main`
- * overrides in `pnpm-workspace.yaml` stays `main`'s, because pnpm applies the
- * override to the tag's `package.json` too. Nothing is resolved anew: each version
- * installed is one that a lockfile of this repository names.
+ * packages only the tag's lockfile names come with it. A dependency whose
+ * specifier on `main` is the value of an override in `pnpm-workspace.yaml` stays
+ * `main`'s, because pnpm applies the override to the tag's `package.json` too.
+ * Nothing is resolved anew: each version installed is one that a lockfile of this
+ * repository names.
+ *
+ * Not served, so the frozen install stops and the job is red: an override that
+ * reaches the release's specifier but not `main`'s, or the other way round, and
+ * one of a dependency that `packages/spec` no longer has on `main`.
  */
 export function releaseLockfile(main, tag) {
   const spec = '  packages/spec:';
@@ -113,11 +120,12 @@ export function releaseLockfile(main, tag) {
   if (head.split('\n', 1)[0] !== tagHead.split('\n', 1)[0]) {
     throw new Error("the dependencies of packages/spec moved on main, and main's pnpm-lock.yaml has another format than the release's.");
   }
-  const overridden = new Set([...head.matchAll(/^  '?(@?[^@'>:\s]+)(?:@.*)?: ./gm)].map(([, name]) => name));
+  const overrides = new Set([...head.matchAll(/^  '?(@?[^@'>:\s]+)(?:@[^'\n]*)?'?: (.+)$/gm)].map(([, name, value]) => `${name}: ${value}`));
   const dependencies = (importer) => new Map([...importer.matchAll(/^ {6}'?([^'\s]+?)'?:\n(?: {8}.*\n)+/gm)].map(([text, name]) => [name, text]));
   let merged = theirs;
   for (const [name, text] of dependencies(theirs)) {
-    if (overridden.has(name)) merged = merged.replace(text, () => dependencies(ours).get(name) ?? text);
+    const mains = dependencies(ours).get(name);
+    if (overrides.has(`${name}: ${/ specifier: (.+)/.exec(mains)?.[1]}`)) merged = merged.replace(text, () => mains);
   }
   return [head, importers.replace(ours, () => merged), union(packages, tagPackages), union(snapshots, tagSnapshots)].join('');
 }

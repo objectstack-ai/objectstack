@@ -78,7 +78,9 @@ test('the lockfile of the released docs is that of main, with the versions the r
   const lockfile = ({ zod, site, fixed = '1.0.0', extra = '', format = '9.0' }) => `lockfileVersion: '${format}'
 
 overrides:
-  '@x/fixed@<3.0.0': ^2.0.0
+  '@x/fixed': 2.0.0
+  '@x/ranged@<3.0.0': 2.0.0
+  zod@<3.0.0: ^3.25.0
 
 importers:
 
@@ -90,8 +92,13 @@ importers:
   packages/spec:
     dependencies:
       '@x/fixed':
+        specifier: ${fixed}
+        version: ${fixed}
+      '@x/ranged':
+        specifier: ${fixed}
         version: ${fixed}
       zod:
+        specifier: ^${zod}
         version: ${zod}
 
 packages:
@@ -118,7 +125,10 @@ ${extra}`;
   const tag = lockfile({ zod: '4.0.0', site: '16.0.0', extra: '\n  only-the-tag@1.0.0: {}\n' });
   const merged = releaseLockfile(main, tag);
   const count = (text) => merged.split(text).length - 1;
-  assert.match(merged, /packages\/spec:\n    dependencies:\n      '@x\/fixed':\n        version: 2\.0\.0\n      zod:\n        version: 4\.0\.0/);
+  // An override of `main` applies to the tag's package.json as well: with or without a range in its key.
+  for (const name of ['fixed', 'ranged']) assert.equal(count(`      '@x/${name}':\n        specifier: 2.0.0\n        version: 2.0.0\n`), 1, name);
+  // One that names zod and does not reach it leaves it the tag's.
+  assert.equal(count('      zod:\n        specifier: ^4.0.0\n        version: 4.0.0\n'), 1);
   assert.match(merged, /apps\/docs:\n    dependencies:\n      next:\n        version: 17\.0\.0/);
   for (const key of ['  zod@4.0.0: {}', '  zod@5.0.0: {}', '  only-the-tag@1.0.0: {}', '  zod@4.0.0:\n']) assert.equal(count(key), 1, key);
   // An entry both have is main's.

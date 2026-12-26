@@ -11,7 +11,7 @@ import {
 import { SOURCE_REF } from '@/lib/version';
 import { onSourceRef } from '@/source-ref.mjs';
 
-/** The same link, leading to this build's branch when it names a reference page on GitHub. */
+/** The same link, leading to the ref this build is made from when it names a reference page on GitHub. */
 function onThisBranch<P extends { href?: string }>(Link: ComponentType<P>) {
   return function SourceRefLink(props: P) {
     return <Link {...props} href={props.href && onSourceRef(props.href, SOURCE_REF)} />;
