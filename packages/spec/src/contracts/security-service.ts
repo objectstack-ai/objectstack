@@ -341,6 +341,8 @@ export interface PositionObjectAccessEntry {
   allowCreate: boolean;
   allowEdit: boolean;
   allowDelete: boolean;
+  /** Delete of a record the holder owns, by its id. `true` wherever `allowDelete` is, which covers it. */
+  allowDeleteOwn: boolean;
   allowExport: boolean;
   allowTransfer: boolean;
   /**
@@ -517,6 +519,8 @@ export interface ObjectAccessVerbs {
   allowCreate: boolean;
   allowEdit: boolean;
   allowDelete: boolean;
+  /** As {@link PositionObjectAccessEntry.allowDeleteOwn}. */
+  allowDeleteOwn: boolean;
   allowExport: boolean;
   allowTransfer: boolean;
   /** As {@link PositionObjectAccessEntry.readScope}: `null` reads "the object's default record visibility decides". */

@@ -44,7 +44,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_id: {
         label: "Destinataire",
-        help: "ID de l’utilisateur, du groupe ou du poste qui reçoit l’accès"
+        help: "ID de l’utilisateur, du groupe, du poste ou de l’unité commerciale qui reçoit l’accès"
       },
       access_level: {
         label: "Niveau d’accès",

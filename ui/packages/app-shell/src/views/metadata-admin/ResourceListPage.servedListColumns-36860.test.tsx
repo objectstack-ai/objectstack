@@ -25,7 +25,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/metadata-core';
-import { render, cleanup, screen, within } from '@testing-library/react';
+import { render, cleanup, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -237,7 +237,10 @@ describe('the generic list reads the served columns (objectstack#36860)', () => 
 
   it('the view list keeps its derived display type through its console cell override', async () => {
     mount('view');
-    expect((await rowOf('all_accounts')).slice(0, 2)).toEqual(['all_accounts', 'kanban']);
+    // The cell loads on first draw; the stored type stands in until its name lands.
+    await waitFor(async () =>
+      expect((await rowOf('all_accounts')).slice(0, 2)).toEqual(['all_accounts', 'Kanban']),
+    );
   });
 });
 

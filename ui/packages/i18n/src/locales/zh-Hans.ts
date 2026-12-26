@@ -3255,6 +3255,7 @@ const zh = {
         outsideMode: '共享视图在「{{mode}}」中修改。请从应用菜单开启它，再修改此视图。',
         viewPendingDraft: '这个视图在应用搭建里有未发布的改动。请先在那里发布或丢弃，再在这里修改。',
         viewNotWritable: '这个视图来自只读的包，不能在这里修改。可以把列表另存为你自己的视图。',
+        viewUnreadable: '读不到这个视图的定义，现在不能修改。请刷新页面后再试。',
       },
       linkFilterRefused: '此链接的筛选条件未应用：其中包含你在此处无法筛选的字段，因此列表按视图本身显示。',
       personalizedParts: {
@@ -3317,7 +3318,7 @@ const zh = {
       deleteDefaultViewConfirm: '确定要删除视图 "{{name}}" 吗？它是这个列表的默认视图。删除后，没有固定其他视图的人打开列表时，看到的是 "{{next}}"。此操作无法撤销。',
       restoreFactory: '恢复',
       restoreFactoryTitle: '恢复出厂版本',
-      restoreFactoryConfirm: '将视图 "{{name}}" 恢复为其包自带的版本？此视图的所有用户都将重新看到出厂版本，在此处修改的名称、固定和默认设置将被移除。',
+      restoreFactoryConfirm: '将视图 "{{name}}" 恢复为其包自带的版本？此视图的所有用户都将重新看到出厂版本，在此处做过的修改（如名称、列、筛选）都将被移除。',
       restoreFactoryDone: '已恢复 "{{name}}" 的出厂版本',
       bulkDeleteConfirm: '确定要删除选中的 {{count}} 条记录吗？此操作无法撤销。',
       bulkDeleteConfirm_one: '确定要删除选中的 {{count}} 条记录吗？此操作无法撤销。',

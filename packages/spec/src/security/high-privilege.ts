@@ -115,6 +115,13 @@ function appDeclaredCapabilityNames(
  * (`member_default` deliberately carries no `allowExport`, so the platform's
  * own baseline stays anchor-bindable.)
  *
+ * [ADR-0090 D5, note of 2026-12-24] `allowDeleteOwn` is NOT on the list: it
+ * deletes a record the person owns and nothing else, whatever the other sets
+ * they hold widen, so a set bound to `everyone` may carry it. `allowDelete`
+ * stays on the list, because its reach follows the widest write depth of all
+ * the person's sets, which a check of one set cannot see. The guest tier
+ * refuses the own bit ({@link anchorForbiddenBitOf}).
+ *
  * ## [#17189] `systemPermissions` carries TWO unlike kinds of token
  *
  * One list, two things: the platform's own powers (`manage_users` and friends
@@ -163,16 +170,17 @@ export function describeHighPrivilegeBits(def: any, context?: AnchorBindingConte
  *   (the purge grant) on `object`.
  * - `export` — `allowExport` on `object`.
  *
- * The guest tier adds two ({@link anchorForbiddenBitOf}):
+ * The guest tier adds three ({@link anchorForbiddenBitOf}):
  *
  * - `guest_wildcard` — a `'*'` object entry.
  * - `guest_edit` — `allowEdit` on `object`.
+ * - `guest_delete_own` — `allowDeleteOwn` on `object`.
  */
 export type AnchorForbiddenBit =
   | { kind: 'system_permissions'; tokens: string[] }
   | { kind: 'view_modify_all' | 'view_all_fields' | 'delete_transfer' | 'export'; object: string }
   | { kind: 'guest_wildcard' }
-  | { kind: 'guest_edit'; object: string };
+  | { kind: 'guest_edit' | 'guest_delete_own'; object: string };
 
 /**
  * {@link describeHighPrivilegeBits}'s verdict as a code: the same bit, judged
@@ -227,15 +235,16 @@ export function describeAnchorBit(bit: AnchorForbiddenBit): string {
     case 'export': return `bulk export on '${bit.object}'`;
     case 'guest_wildcard': return "a '*' wildcard grant (guest bindings admit explicit objects only)";
     case 'guest_edit': return `edit on '${bit.object}' (guest bindings are read-only; create is the only case-by-case write)`;
+    case 'guest_delete_own': return `delete of one's own records on '${bit.object}' (guest bindings are read-only; create is the only case-by-case write)`;
   }
 }
 
 /**
  * [ADR-0090 D9] Anchor-tier predicate. `everyone` uses the high-privilege
  * predicate as-is; `guest` faces the STRICTEST tier — additionally no `'*'`
- * wildcard (explicit objects only) and no edit bit on any object (guest
- * bindings are read-only by default; create is the single case-by-case
- * exception, e.g. public form intake).
+ * wildcard (explicit objects only), no edit bit and no own-record delete bit
+ * on any object (guest bindings are read-only by default; create is the single
+ * case-by-case exception, e.g. public form intake).
  *
  * Returns a description of the first offending bit, or `null` when the set
  * may be bound to the given anchor.
@@ -270,6 +279,7 @@ export function anchorForbiddenBitOf(
       const p: any = rawPerm ?? {};
       if (objName === '*') return { kind: 'guest_wildcard' };
       if (p.allowEdit) return { kind: 'guest_edit', object: objName };
+      if (p.allowDeleteOwn) return { kind: 'guest_delete_own', object: objName };
     }
   }
   return null;

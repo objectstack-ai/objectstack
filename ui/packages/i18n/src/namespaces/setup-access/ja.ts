@@ -698,7 +698,7 @@ const ja = {
           baseline: "全メンバーの「{{set}}」", derived: "本人の立場に応じて与えられる「{{set}}」",
         },
         cell: {
-          allowRead: "参照", allowCreate: "作成", allowEdit: "編集", allowDelete: "削除", allowExport: "エクスポート",
+          allowRead: "参照", allowCreate: "作成", allowEdit: "編集", allowDelete: "削除", allowDeleteOwn: "自分が所有するレコードの削除", allowExport: "エクスポート",
           allowTransfer: "所有者の変更", allowRestoreOwnDeleted: "自分が削除したレコードの復元", manageRecycleBin: "ごみ箱の管理",
           viewAllRecords: "すべてのレコードの参照", modifyAllRecords: "すべてのレコードの編集", viewAllFields: "すべての項目の参照", other: "その他の権限の使用",
         },
@@ -919,7 +919,7 @@ const ja = {
       bit: {
         system: "システム機能", viewModifyAll: "「{{obj}}」の「すべて参照」または「すべて変更」",
         viewAllFields: "「{{obj}}」のすべての項目", deleteTransfer: "「{{obj}}」の削除、ごみ箱の管理、移管のいずれか",
-        export: "「{{obj}}」のエクスポート", guestWildcard: "すべてのオブジェクトへのアクセス", guestEdit: "「{{obj}}」の編集",
+        export: "「{{obj}}」のエクスポート", guestWildcard: "すべてのオブジェクトへのアクセス", guestEdit: "「{{obj}}」の編集", guestDeleteOwn: "「{{obj}}」の自分が所有するレコードの削除",
       },
       adj: {
         adjust: "調整", done: "調整を終了", intro: "{{app}} の既定から {{n}} 件を調整", header: "{{count}} か所を調整済み",
