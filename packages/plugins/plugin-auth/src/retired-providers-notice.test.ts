@@ -7,6 +7,8 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
+// Loaded here so that no case pays for it inside its own time limit.
+import '@objectstack/core/egress';
 import { AUTH_PROVIDERS_RETIRED } from '@objectstack/spec/system';
 
 import { AuthManager, type AuthManagerOptions } from './auth-manager.js';
