@@ -522,7 +522,7 @@ export function ObjectPermissionsTab({
                       <span className="text-muted-foreground" data-testid="permission-set-delete-own-none">—</span>
                     ) : (
                       <MarkedCell adjust={adjust} kind="object" target={object} cell="allowDeleteOwn" onRestore={() => restore(object, 'allowDeleteOwn')}>
-                        <span className="inline-flex" title={own !== 'implied' && adjust?.marks.has(cellKey('object', object, 'allowDeleteOwn')) ? undefined : ownHint}>
+                        <span className="inline-flex align-middle" title={own !== 'implied' && adjust?.marks.has(cellKey('object', object, 'allowDeleteOwn')) ? undefined : ownHint}>
                           <Checkbox
                             checked={own !== 'none'}
                             disabled={ro || own === 'implied'}

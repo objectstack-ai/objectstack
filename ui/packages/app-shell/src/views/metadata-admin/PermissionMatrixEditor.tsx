@@ -2949,7 +2949,7 @@ function ObjectRuleBox({
   if (action.key !== 'allowDeleteOwn') return box;
   // The hint sits on a wrapper: a closed box takes no pointer.
   return (
-    <span className="inline-flex" title={t(implied ? 'perm.object.deleteOwn.implied' : 'perm.object.deleteOwn.tip')}>
+    <span className="inline-flex align-middle" title={t(implied ? 'perm.object.deleteOwn.implied' : 'perm.object.deleteOwn.tip')}>
       {box}
     </span>
   );
