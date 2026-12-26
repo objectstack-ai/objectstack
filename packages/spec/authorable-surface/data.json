@@ -358,6 +358,7 @@
     "data/Field:minLength",
     "data/Field:multiple",
     "data/Field:name",
+    "data/Field:nullLabel",
     "data/Field:options",
     "data/Field:percentDisplay",
     "data/Field:picklist",
