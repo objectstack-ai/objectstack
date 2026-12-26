@@ -190,51 +190,6 @@ export const REGEN_ARTIFACTS = Object.freeze([
     gen: 'gen:meta-url-spelling',
     check: 'check:meta-url-spelling',
   },
-  // #5107. Unlike its neighbours this one is derived from the AST *plus* a
-  // hand-written column (the ledger's `Class` verdicts feed the per-class
-  // subtotals), which is exactly why it belongs here rather than in the ledger:
-  // the arithmetic composes on a merge, the judgement does not, so they had to
-  // stop living in one file. The ledger itself stays hand-written and is NOT
-  // driver-managed — regenerating prose would delete somebody's evidence.
-  //
-  // #20361 SHARDED it — one `<dir>.md` per source directory, the cross-directory
-  // totals summed by the gate instead of committed — because the single file's
-  // global section and posture total were rewritten by every schema PR, and in
-  // the driver-less server-side merge two PRs in different directories conflicted
-  // on them. A same-directory pair is the residue this row still routes.
-  {
-    path: 'docs/audits/2026-07-unknown-key-strictness-ledger.counts/**',
-    gen: 'gen:strictness-ledger',
-    check: 'check:strictness-ledger',
-  },
-  // #7377. The liveness ledger's "Current state" table, split the way its
-  // strictness neighbour above was: the NUMBERS here, the Notes prose left in
-  // `packages/spec/liveness/README.md`, which is emphatically NOT driver-managed —
-  // a Note is hand-written measurement, and regenerating one would manufacture a
-  // verdict. The drift that forced the split was 9 of 30 rows disagreeing with the
-  // gate, several beside Notes cells that enumerate their dead sets by hand.
-  //
-  // Two things distinguish it from the entry above. Its input is not the AST but
-  // the LIVENESS GATE's own report (`check-liveness.mts --json`, the counting
-  // method fixed in #4488), spawned by the generator rather than re-implemented —
-  // a second walker would be a second definition of "classified", and the one that
-  // wins would be whichever the artifact happened to be rendered from. And its
-  // `check` is that same gate, so freshness is proven by the instrument that
-  // produces the numbers rather than by a parser reading them back. No
-  // `readsDist`: the gate walks `src/` Zod schemas through tsx, so a merge that
-  // moved sources is all it needs to be re-run against.
-  //
-  // #20361 SHARDED it — one `<type>.md` per governed type, no committed total —
-  // for the reason the three directory rows above were sharded (#5837): this
-  // driver runs only in a local merge, and the single file's shared total row
-  // made any two in-flight liveness PRs conflict in GitHub's server-side one.
-  // Different types now touch disjoint files; a same-type pair still meets on
-  // that type's one row, and that residue is what this row still routes.
-  {
-    path: 'packages/spec/liveness/state-counts/**',
-    gen: 'gen:liveness-counts',
-    check: 'check:liveness',
-  },
   // #13646 → #22927. `content/docs/permissions/system-context.mdx`, the elevation
   // census page, was the row here: the first one owned by ROOT tooling and the one
   // row with `mixed: 'line-anchors'` (#14064 measured a whole-side deferral dropping
@@ -370,6 +325,15 @@ export const REGEN_ARTIFACTS = Object.freeze([
  *     reason expires and a real disposition is owed.
  */
 export const NOT_DRIVER_MANAGED = Object.freeze([
+  {
+    path: '.changeset/*.md',
+    gen: 'gen:strictness-ledger',
+    why:
+      'hand-written release prose. `gen:strictness-ledger` adds one line per strictness count the '
+      + 'branch moves to the changeset that branch adds, and touches no other. Every change adds its '
+      + 'own changeset file, so two of them never meet in a merge, and regenerating one could not '
+      + 'restore the prose around the lines.',
+  },
   {
     path: 'skills/*/SKILL.md',
     gen: 'version',
