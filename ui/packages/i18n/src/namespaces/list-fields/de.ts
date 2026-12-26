@@ -85,6 +85,8 @@ const de = {
       result: 'Feld: {{fields}}',
       unsaved: 'Nicht gespeichert: Änderungen am Feld {{fields}}. Nach dem Speichern sehen sie alle.',
       saved: 'Gespeichert. Die Änderungen am Feld {{fields}} gelten jetzt für alle.',
+      unsavedNames: 'Nicht gespeichert: Änderungen am Feld {{fields}}. Nach dem Speichern sehen sie alle, die Ihre Sprache verwenden.',
+      savedNames: 'Gespeichert. Alle, die Ihre Sprache verwenden, sehen die Änderungen am Feld {{fields}}.',
       typeHint: 'Typ (unter „Weitere Einstellungen“ ändern)',
       more: 'Weitere Einstellungen',
       inUse: '{{count}}-mal verwendet',

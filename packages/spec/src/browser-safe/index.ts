@@ -299,6 +299,7 @@ export { isPublicFormServedField } from '../security/public-form';
 
 // ── shared ──────────────────────────────────────────────────────────────────
 export { EXTERNAL_ERROR_CODES } from '../shared/external-errors';
+export { previousWindow, type PreviousWindow } from '../shared/previous-window';
 export { currencyForLocale } from '../shared/region-currency';
 export { isSnakeCaseIdentifier } from '../shared/snake-case-identifier';
 export { isValueDomainMember } from '../shared/value-domain-membership';

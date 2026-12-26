@@ -12,7 +12,7 @@ import React, { useEffect } from 'react';
 import type { ObjectGridSchema, DataSource, DependsOnInput, ViewData } from '@object-ui/types';
 import { useDataInvalidation, type OwnWrites } from '@object-ui/react';
 import { recordCurrencyReadField } from '@object-ui/i18n';
-import { resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, ownRowDeleteField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
+import { definitionsInHand, relatedReadFields, resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, ownRowDeleteField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
 import type { usePermissions } from '@object-ui/permissions';
 import { findParamsSignature } from './objectGridQuery';
 import { normalizeColumns } from './objectGridColumns';
@@ -812,6 +812,11 @@ export function useObjectGridRowLoad({
           ).filter(expandReadable).filter((f) => !refersToDraftOnly(f, draftOnly));
           if (expand.length > 0) {
             params.$expand = expand;
+            // Of each related record, only what the grid draws of it.
+            const expandFields = relatedReadFields({
+              objectDef: resolvedSchema, expand, columns: expandColumns, definitionOf: definitionsInHand(dataSource),
+            });
+            if (expandFields) params.$expandFields = expandFields;
           }
 
           // [objectui#7189] Server-grouped: no flat window is fetched. The

@@ -714,6 +714,7 @@ const ar = {
       removeRow: "إزالة الصف",
       columnHelp: "المساعدة",
       untouchedHint: "لا تُحتسب الأسطر الباهتة ولا تُحفظ حتى تقوم بتعديلها.",
+      refusedColumns: "ليس لديك إذن بتحرير: {{columns}}.",
     },
   },
   table: {
@@ -1975,6 +1976,7 @@ const ar = {
     showEmptySections: "توسيع",
     hideEmptySections: "طي",
     owner: "المالك",
+    linkExisting: "ربط سجل موجود",
     relatedCardMenu: "المزيد لـ {{title}}",
     relatedCardEnlarge: "تكبير",
     relatedCardAllColumns: "كل الأعمدة",

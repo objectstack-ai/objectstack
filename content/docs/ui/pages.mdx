@@ -511,6 +511,13 @@ such an object (`403 FEEDS_DISABLED`).
   none. New, Edit, Delete and opening a row are not actions: they follow the object's
   `userActions` and the user's permissions. An id that names no action of the child, or one
   with no list location, shows a notice naming it rather than being dropped.
+- **New comes first on a tab.** On a record page's related tab whose child points at the
+  parent with a `lookup` field, **New** is the button, with the parent filled in; no key turns
+  it on. The **⋮** beside it holds **Link existing**, which picks child records that have no
+  parent yet, and **Import**, each where the user may do it. A user who may link but not create
+  gets **Link existing** as the button. Link existing is not offered where the lookup is
+  `required` or read-only, where its `lookupFilters` compare with `$record`, or where the
+  parent has no value for a field its `dependsOn` names.
 
 ### The page header
 

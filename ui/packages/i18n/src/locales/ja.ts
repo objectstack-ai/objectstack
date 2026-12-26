@@ -688,6 +688,7 @@ const ja = {
       removeRow: "行を削除",
       columnHelp: "ヘルプ",
       untouchedHint: "薄く表示された行は、編集するまで合計に含まれず、保存もされません。",
+      refusedColumns: "次の項目を編集する権限がありません：{{columns}}。",
     },
   },
   table: {
@@ -1559,6 +1560,7 @@ const ja = {
     showEmptySections: "展開",
     hideEmptySections: "折りたたむ",
     owner: "所有者",
+    linkExisting: "既存を関連付け",
     relatedCardMenu: "{{title}} のその他の操作",
     relatedCardEnlarge: "拡大",
     relatedCardAllColumns: "すべての列",

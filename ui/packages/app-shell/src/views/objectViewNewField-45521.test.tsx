@@ -157,6 +157,8 @@ describe('objectstack#45521 — where the new column goes', () => {
     expect(stored(own, { columns: ['name', 'stage'], summary: { function: 'sum', field: 'paid' }, hideEmptyFields: false }))
       .toStrictEqual({ ...own, columns: ['name'], hideEmptyFields: false });
     expect(boardWithoutStaged({ groupByField: 'stage' }, staged)).toBeUndefined();
+    // Chosen on a lane field that is staged, not picked in this draft.
+    expect(boardWithoutStaged({ lanes: ['one'] }, staged, 'stage')).toBeUndefined();
     // A view that names no lane field keeps the one its board draws.
     const object = { fields: { status: { type: 'select', options: [{ value: 'new' }] } } };
     expect(kanbanDraftToSave({}, object, boardWithoutStaged({ groupByField: 'stage', showFieldLabels: false }, staged)))
@@ -177,6 +179,25 @@ describe('objectstack#45521 — where the new column goes', () => {
       type: 'kanban', kanban: { groupByField: 'grade' }, columns: ['name', 'grade'], sort: [{ field: 'name', order: 'asc' }],
       grouping: { fields: [{ field: 'grade' }] }, rowColor: { field: 'grade' }, filter: [['upgrade', '=', 1]],
     }, { grade: {} }, stored)).toStrictEqual({ ...stored, sort: [{ field: 'name', order: 'asc' }], filter: [['upgrade', '=', 1]] });
+    // The layout goes back in whatever order the body has the two, and stands when another lane field was picked since.
+    const board = { kanban: { groupByField: 'grade', lanes: ['a'], columns: ['name'] }, type: 'kanban' };
+    expect(viewWithoutStaged(board, { grade: {} }, { type: 'grid' })).toStrictEqual({ type: 'grid' });
+    expect(viewWithoutStaged(board, { grade: {} }, { type: 'grid' }, 'grade')).toStrictEqual({ type: 'grid' });
+    expect(viewWithoutStaged(board, { grade: {} }, { type: 'grid' }, 'status')).toEqual({ type: 'kanban', kanban: { groupByField: 'status', columns: ['name'] } });
+    // An any-of group that names the field goes whole.
+    const anyOf = (field: string) => ({ or: [{ field, operator: 'equals', value: true }, { field, operator: 'equals', value: false }] });
+    expect(viewWithoutStaged({ filter: [anyOf('grade'), anyOf('active')] }, { grade: {} })).toEqual({ filter: [anyOf('active')] });
+    expect(viewWithoutStaged({ filter: [anyOf('grade')] }, { grade: {} })).toEqual({});
+    // Beside it, everything else the reader changed stays; a value or a direction is no field, whatever it is spelled like.
+    const rest = {
+      sort: [{ field: 'name', order: 'asc' }], filter: [{ field: 'status', operator: 'equals', value: 'order' }],
+      kanban: { groupByField: 'status', lanes: ['order'], columns: ['name'] },
+    };
+    expect(viewWithoutStaged({
+      sort: [...rest.sort, { field: 'order', order: 'asc' }], filter: [...rest.filter, { field: 'value', operator: 'equals', value: 1 }],
+      kanban: { ...rest.kanban, columns: ['name', 'order'], summary: { function: 'sum', field: 'value' } },
+      userFilters: { fields: [{ field: 'status' }, { field: 'order' }] },
+    }, { order: {}, value: {} })).toStrictEqual({ ...rest, userFilters: { fields: [{ field: 'status' }] } });
   });
 });
 

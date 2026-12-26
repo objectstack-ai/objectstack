@@ -179,10 +179,11 @@ once, and follows the dates at each start only.
 
 When the pass cannot bring somebody's access in step, it tries again every five
 minutes, and you can see it: under **Setup → Audit & Data → Job Runs**, the newest
-run of `sharing_passed_dates_recompute` is `failed` and its error says for how many
-people a date waits and since when. After three such runs in a row the
+run of **Update access after dates pass** is `failed` and its error says for
+how many people a date waits and since when. After three such runs in a row the
 administrators get
-[the message about a job that keeps failing](/docs/automation/jobs#when-a-job-keeps-failing).
+[the message about a job that keeps failing](/docs/automation/jobs#when-a-job-keeps-failing),
+which calls the job by its stored name, `sharing_passed_dates_recompute`.
 The run names nobody; the server log does, with the cause. Once a run is complete,
 the newest one is `success` and nothing waits any more.
 

@@ -3522,6 +3522,7 @@ const WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set([
   'queue-ref',
   'sharing-rule-ref',
   'setting-ref',
+  'job-ref',
   'filter-condition',
   'position-ref',
   'permission-ref',
@@ -4300,6 +4301,9 @@ registerFieldRenderer('sharing-rule-ref', TextCellRenderer);
 // A setting's key within the row's `namespace`: the host's face names it by the
 // settings manifest's label, in the reader's language (objectstack#41947).
 registerFieldRenderer('setting-ref', TextCellRenderer);
+// The name a job is scheduled under: the host's face names a platform job in the
+// reader's language (objectstack#45905).
+registerFieldRenderer('job-ref', TextCellRenderer);
 // The registry-name keys draw their label in this package: the reader is the
 // edit widget's own `listMetadataItems` catalog, one shared read per data
 // source and type, which `check:eager-closure` weighs with the rest of it.

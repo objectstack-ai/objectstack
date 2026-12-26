@@ -85,6 +85,8 @@ const ko = {
       result: '필드: {{fields}}',
       unsaved: '저장 안 됨: 필드 {{fields}} 변경. 저장하면 모든 사용자에게 적용됩니다.',
       saved: '저장했습니다. 필드 {{fields}} 변경이 모든 사용자에게 적용되었습니다.',
+      unsavedNames: '저장 안 됨: 필드 {{fields}} 변경. 저장하면 같은 언어를 사용하는 사용자에게 적용됩니다.',
+      savedNames: '저장했습니다. 같은 언어를 사용하는 사용자에게 필드 {{fields}} 변경이 적용되었습니다.',
       typeHint: '유형("추가 설정"에서 변경)',
       more: '추가 설정',
       inUse: '{{count}}개 사용 중',

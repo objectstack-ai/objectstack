@@ -32,6 +32,7 @@ import {
   type KnowledgeBuildLock,
   type KnowledgeReconcileReport,
 } from './knowledge-build.js';
+import { contributeKnowledgeJobNames } from './knowledge-job-names.js';
 import type { KnowledgeFieldSecurity } from './knowledge-source-admission.js';
 import { createKnowledgeReapGuard, guardedObjectsFor } from './knowledge-reap-guard.js';
 import { KnowledgeRecordHooks, recordHookEngineOf } from './knowledge-record-hooks.js';
@@ -720,6 +721,7 @@ export class KnowledgeServicePlugin implements Plugin {
 
   async start(ctx: PluginContext): Promise<void> {
     this.loadPublishedSources(ctx);
+    contributeKnowledgeJobNames(ctx);
 
     // The embedder is provided at `kernel:bootstrapped`, after every
     // `kernel:ready` handler has settled: an embedder another plugin registers

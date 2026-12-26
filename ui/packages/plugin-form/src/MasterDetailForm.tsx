@@ -35,7 +35,7 @@ import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
 import { computeRow, decimalSum, isRowArithmetic, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LookupAutofillByField } from '@object-ui/fields';
-import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
+import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, FormKeepsInputContext, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
   pickLocalized,
@@ -58,7 +58,7 @@ import { MasterDetailFrameContext } from './masterDetailFrame';
 import { useFormChromeTranslation } from './formChrome';
 import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
 import { scrollToHeading } from './FormSectionNav';
-import { OpenLineNotice, lineAsOpened, lineNowAt, useOpenLineHold } from './openLineHold';
+import { OpenLineNotice, lineAsOpened, markOpenLine, openLineAt, useOpenLineHold, withOwnMarks } from './openLineHold';
 import { FormSlotStore, type FormSlotHandoff, type FormSlotRequest } from './formSlots';
 import {
   buildMasterDetailBatch,
@@ -84,7 +84,7 @@ import { initialRowsFor } from './initialRows';
 import { rowAfterEditor, rowForEditor, settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { LinesNotRead, linesStatus, type LinesRead, type LinesStatus } from './linesRead';
-import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
+import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies, lineColumnCurrencies } from './parentCurrencyColumns';
 // objectui#11428 — the per-row form's offer test is the spec's rule.
 import { isInlineRowFormOffered } from '@objectstack/spec/browser-safe';
 // objectui#11396 — one `details` entry, by reference: the spec's own type for
@@ -448,10 +448,11 @@ interface DetailEntry {
   /**
    * The child object's own definition of `config.amountField`, kept from the
    * schema the resolve effect loaded, so the document totals stack can read the
-   * amount's currency off the FIELD (objectui#11132). Absent when no schema was
-   * loaded for this entry (a fully configured entry skips the fetch) or the
-   * child declares no such field; the stack then resolves to the tenant's
-   * currency. Internal state, never part of the authored config.
+   * amount's currency off the FIELD (objectui#11132). A fully configured entry
+   * skips that load and gets it where the lines are drawn (objectstack#45940).
+   * Absent when no schema was loaded or the child declares no such field; the
+   * stack then resolves to the tenant's currency. Internal state, never part of
+   * the authored config.
    */
   amountFieldDef?: CurrencyFieldDef;
   /**
@@ -1184,9 +1185,16 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       const served = { objectName: d.childObject, objectSchema: childSchemas[d.childObject], perms };
       const columns = d.columns && servedColumns(d.columns, served);
       const amountField = servedAmountField(d.amountField, served);
+      const childFields = childSchemas[d.childObject]?.fields;
       return {
         ...entry,
         config: { ...d, columns, amountField },
+        // An entry with every column typed skips the resolve effect's read, and
+        // its amounts, and the totals over them, are in the currency their
+        // fields say all the same (objectstack#45940).
+        amountFieldDef: entry.amountFieldDef ?? childFieldDef(childSchemas[d.childObject], amountField),
+        parentCurrencyFields: entry.parentCurrencyFields ?? parentCurrencyFieldsOf(childFields, d.relationshipField),
+        currencyFields: entry.currencyFields ?? currencyFieldDefsOf(childFields),
         offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchemas[d.childObject]), served),
         fieldAccess: lineFieldAccess(perms, d.childObject, childSchemas[d.childObject]),
       };
@@ -1285,12 +1293,14 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         facts: defaultsFacts,
         columns,
         canCreate: fieldWriteGate(perms, entry.config.childObject, 'create'),
+        // The grid is drawn, and Add with it, before the child schema answers.
+        startsOn: newRowValuesByChild[entry.config.childObject] ?? null,
         recompute: (row) =>
-          computeRow(columns, row, tenantCurrency, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.fieldAccess),
+          computeRow(columns, row, tenantCurrency, lineColumnCurrencies(row, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.currencyFields, tenantCurrency), entry.fieldAccess),
       });
       if (settled !== rows) settleLines(entry.id, rows, settled);
     }
-  }, [entries, rowState, childSchemas, defaultsFacts, perms, saving, settleLines, tenantCurrency, parentRecord]);
+  }, [entries, rowState, childSchemas, newRowValuesByChild, defaultsFacts, perms, saving, settleLines, tenantCurrency, parentRecord]);
 
   // objectstack#45096 — a line applied from its full form is worked out as an
   // edited cell's line is: that form holds no computed field, so its amount
@@ -1300,7 +1310,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       const entry = entries.find((e) => e.id === entryId);
       if (!entry) return row;
       const columns = workedOutColumnsOf(entry).filter((c) => !!c.expr && isRowArithmetic(c.expr));
-      return computeRow(columns, row, tenantCurrency, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.fieldAccess);
+      return computeRow(columns, row, tenantCurrency, lineColumnCurrencies(row, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency), entry.currencyFields, tenantCurrency), entry.fieldAccess);
     };
   });
 
@@ -2128,11 +2138,14 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   const [expanded, setExpanded] = useState<{ entryId: string; rowIdx: number; opening: number; place: unknown; isNew?: boolean } | null>(null);
   // Names each opening, so the form drawn for one goes with its line when the line moves.
   const openingsRef = useRef(0);
-  const openRow = useCallback((entryId: string, rowIdx: number, isNew?: boolean) => {
+  // `added` is the line Add is putting there, not in the lines yet.
+  const openRow = useCallback((entryId: string, rowIdx: number, added?: Record<string, any>) => {
     openingsRef.current += 1;
+    const line = added ?? rowStateRef.current[entryId]?.rows[rowIdx];
+    if (line) markOpenLine(line, openingsRef.current);
     const sortField = entries.find((e) => e.id === entryId)?.sortField;
-    const place = sortField && rowStateRef.current[entryId]?.rows[rowIdx]?.[sortField];
-    setExpanded({ entryId, rowIdx, isNew, opening: openingsRef.current, place });
+    const place = sortField && line?.[sortField];
+    setExpanded({ entryId, rowIdx, isNew: added !== undefined, opening: openingsRef.current, place });
   }, [entries]);
   // objectui#10853 — the collection the row editor is open on. The editor holds
   // its draft in its own form, not in `rowState`, so the rows alone cannot say
@@ -2345,22 +2358,21 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   const linesOwner = useMemo(() => ({ recordId: schema.recordId }), [schema.recordId]);
   const linesOwnerRef = useRef(linesOwner);
   linesOwnerRef.current = linesOwner;
-  const setRows = useCallback((entryId: string, rows: Record<string, any>[]) => {
+  const setRows = useCallback((entryId: string, changed: Record<string, any>[]) => {
     if (linesOwnerRef.current !== linesOwner) return;
     nextEntryStarted(true);
     // The open full form goes with its line, and closes with it.
-    const before = rowStateRef.current[entryId]?.rows ?? [];
-    const sortField = entries.find((e) => e.id === entryId)?.sortField;
+    const rows = withOwnMarks(changed);
     setExpanded((cur) => {
       if (cur?.entryId !== entryId) return cur;
-      const rowIdx = lineNowAt(before, rows, cur.rowIdx, sortField);
+      const rowIdx = openLineAt(rows, cur.opening);
       return rowIdx < 0 ? null : { ...cur, rowIdx };
     });
     setRowState((prev) => ({
       ...prev,
       [entryId]: { ...prev[entryId], rows, original: prev[entryId]?.original ?? [] },
     }));
-  }, [nextEntryStarted, linesOwner, entries]);
+  }, [nextEntryStarted, linesOwner]);
 
   const settleLines = useCallback<MasterDetailLinesProps['settleLines']>((entryId, from, settled) => {
     setRowState((prev) => (prev[entryId]?.rows === from ? { ...prev, [entryId]: { ...prev[entryId], rows: settled } } : prev));
@@ -2387,7 +2399,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   const { reportDirty: reportOpenLineDirty, refuse: openLineRefuses } = openLine;
   // In a tabbed document the open line can be in a tab that is not shown: mark it.
   const refusedEntry = openLine.refused ? expanded?.entryId : undefined;
-  useEffect(() => { slotStore.refuse(refusedEntry === undefined ? [] : [refusedEntry]); }, [slotStore, refusedEntry]);
+  useEffect(() => { slotStore.hold(refusedEntry); }, [slotStore, refusedEntry]);
   // The user's first change in the header or in the row editor also starts a
   // page's next entry (`usePageCreate`).
   const reportHeaderDirty = useCallback((dirty: boolean) => {
@@ -2454,9 +2466,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       const isEmptied = (name: string) => rowEditorRef.current?.isEmptied(name) ?? false;
       const recompute = recomputeLineRef.current;
       const applied = (r: Record<string, any>) => {
-        // A line added before the child's schema answered has no defaults yet.
-        const started = isUntouchedNewRow(r) ? { ...newRowValuesByChild[config?.childObject ?? ''], ...r } : r;
-        const line = rowAfterEditor(withoutUntouchedMark(started), values, defaultsInput, isEmptied);
+        const line = rowAfterEditor(withoutUntouchedMark(r), values, defaultsInput, isEmptied);
         return recompute ? recompute(entryId, line) : line;
       };
       setRowState((prev) => {
@@ -2469,7 +2479,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         };
       });
     },
-    [nextEntryStarted, entries, childSchemas, defaultsFacts, perms, newRowValuesByChild],
+    [nextEntryStarted, entries, childSchemas, defaultsFacts, perms],
   );
 
   /**
@@ -2483,7 +2493,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     nextEntryStarted(true);
     const childObject = entries.find((e) => e.id === entryId)?.config.childObject;
     const line = { ...(childObject ? newRowValuesByChild[childObject] : undefined), [UNTOUCHED_NEW_ROW]: true };
-    openRow(entryId, rowStateRef.current[entryId]?.rows.length ?? 0, true);
+    openRow(entryId, rowStateRef.current[entryId]?.rows.length ?? 0, line);
     setRowState((prev) => {
       const cur = prev[entryId] ?? { rows: [], original: [] };
       return { ...prev, [entryId]: { ...cur, rows: [...cur.rows, line] } };
@@ -3083,6 +3093,9 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                   every collection out of its slot and loses the scroll place. */}
               <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">{t('common.loading')}</p>}>
               <RowFormInView key={`view-${expanded.opening}`} />
+              {/* A cell of this line edited in the grid reaches the form as its
+                  new opening value: what was typed here stays (objectstack#45941). */}
+              <FormKeepsInputContext.Provider value>
               <LineObjectForm
                 key={`row-${expanded.opening}`}
                 header={headerRecord}
@@ -3115,6 +3128,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 }}
                 dataSource={dataSource}
               />
+              </FormKeepsInputContext.Provider>
               </Suspense>
               </FormDirtyReportContext.Provider>
             </fieldset>

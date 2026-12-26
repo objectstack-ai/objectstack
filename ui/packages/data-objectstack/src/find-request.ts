@@ -62,21 +62,37 @@ function sortNodes(sort: string): Array<{ field: string; order: string }> {
 }
 
 /**
+ * The body's `expand`, when the read asks for part of at least one related
+ * record; `undefined` otherwise. The body names every relation's object, so a
+ * read that leaves one out brings whole records.
+ */
+function expandNode(params: QueryParams | undefined): QueryParams['$expandFields'] {
+  const { $expand, $expandFields } = params ?? {};
+  if (!$expand || !$expandFields) return undefined;
+  if (!$expand.some((relation) => $expandFields[relation]?.fields?.length)) return undefined;
+  if (!$expand.every((relation) => $expandFields[relation])) return undefined;
+  return Object.fromEntries($expand.map((relation) => [relation, $expandFields[relation]]));
+}
+
+/**
  * The `POST /data/:object/query` body for `params`, or `undefined` while the
- * read fits in an address.
+ * read fits in an address. One that asks for part of the related records
+ * (`$expandFields`) never does: the GET's `populate` names relations only.
  */
 export function longListReadBody(
   params: QueryParams | undefined,
   { filter, sort }: LoweredListRead,
 ): Record<string, unknown> | undefined {
+  const expand = expandNode(params);
   // The filter is the one part whose length follows the data; without one the
   // address is as long as its author wrote it.
-  if (!params || filter === undefined) return undefined;
+  if (!params || (filter === undefined && !expand)) return undefined;
 
   const { $expand, $select, $search, $searchFields, $top, $skip, $count } = params;
   const search = $search == null ? '' : String($search).trim();
-  const body: Record<string, unknown> = { filter };
-  if ($expand?.length) body.populate = $expand;
+  const body: Record<string, unknown> = filter === undefined ? {} : { filter };
+  if (expand) body.expand = expand;
+  else if ($expand?.length) body.populate = $expand;
   // Always the id, as on the GET, so every row can be told apart.
   if ($select?.length) body.select = $select.includes('id') ? $select : ['id', ...$select];
   if (search) body.search = search;
@@ -85,12 +101,14 @@ export function longListReadBody(
   if ($skip !== undefined) body.skip = $skip;
   if ($count === false) body.count = false;
 
-  const query = new URLSearchParams();
-  if (sort) query.set('sort', sort);
-  for (const [key, value] of Object.entries(body)) {
-    query.set(key, key === 'filter' ? JSON.stringify(value) : String(value));
+  if (!expand) {
+    const query = new URLSearchParams();
+    if (sort) query.set('sort', sort);
+    for (const [key, value] of Object.entries(body)) {
+      query.set(key, key === 'filter' ? JSON.stringify(value) : String(value));
+    }
+    if (!tooLongForAddress(query)) return undefined;
   }
-  if (!tooLongForAddress(query)) return undefined;
 
   if (sort) body.sort = sortNodes(sort);
   return body;
