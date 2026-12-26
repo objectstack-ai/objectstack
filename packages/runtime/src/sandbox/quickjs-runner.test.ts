@@ -3,7 +3,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TRANSACTION_UNSUPPORTED_CODE } from '@objectstack/objectql';
-import { RELEASE_SYNC } from 'quickjs-emscripten';
+import { QuickJSContext, RELEASE_SYNC } from 'quickjs-emscripten';
 import { QuickJSScriptRunner, SandboxError, safeJsonStringify } from './quickjs-runner.js';
 import type { ScriptContext, ScriptRunOptions } from './script-runner.js';
 
@@ -966,6 +966,105 @@ describe('QuickJSScriptRunner — CPU budget vs wall ceiling (ADR-0102)', () => 
       ),
     ).rejects.toThrow(/wall-clock ceiling of 300ms/);
   }, 10000);
+});
+
+describe('QuickJSScriptRunner — a limit that runs out during the setup of the sandbox', () => {
+  const LIMIT = 5_000;
+  const BODY = "return 'ran';";
+  // Every value the setup marshals and every graft it installs, for its kind.
+  const FULL: Record<'job' | 'hook' | 'action', { ctx: ScriptContext; opts?: Partial<ScriptRunOptions> }> = {
+    job: { ctx: { input: { a: 1 }, api: {}, session: { id: 's' } } as never },
+    hook: {
+      ctx: {
+        input: { a: 1 }, previous: { a: 0 }, user: { id: 'u' }, session: { id: 's' }, api: {}, result: { id: 'r' },
+        dispatch: { mode: 'record' }, inputOptions: { multi: false }, provenance: { flowRunId: 'f' },
+      } as never,
+      opts: { resultChange: 'carry' },
+    },
+    action: { ctx: { input: { a: 1 }, record: { id: 'r' }, user: { id: 'u' }, api: {} } as never },
+  };
+  const KINDS = ['job', 'hook', 'action'] as const;
+
+  /** Runs a body with `step` in the place of every evaluation in the VM, in order. */
+  async function runWith(
+    kind: (typeof KINDS)[number],
+    step: (code: string, index: number, evaluate: (code: string) => ReturnType<QuickJSContext['evalCode']>) => ReturnType<QuickJSContext['evalCode']>,
+  ): Promise<unknown> {
+    const real = QuickJSContext.prototype.evalCode;
+    let index = 0;
+    const spy = vi.spyOn(QuickJSContext.prototype, 'evalCode').mockImplementation(function (this: QuickJSContext, code, ...rest) {
+      return step(code, index++, (c) => real.call(this, c, ...rest));
+    });
+    try {
+      const run = new QuickJSScriptRunner().run(
+        { language: 'js', source: BODY, capabilities: [] }, FULL[kind].ctx,
+        { ...FULL[kind].opts, origin: { kind, name: 'slow' }, timeoutMs: LIMIT },
+      );
+      return await run.then((r) => r.value, (err: unknown) => err);
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  /** What the VM evaluates up to and including the body, in order. */
+  async function stepsOf(kind: (typeof KINDS)[number]): Promise<string[]> {
+    const codes: string[] = [];
+    expect(await runWith(kind, (code, _i, evaluate) => (codes.push(code), evaluate(code)))).toBe('ran');
+    return codes.slice(0, codes.findIndex((code) => code.includes(BODY)) + 1);
+  }
+
+  let now: { ahead: number };
+  beforeEach(() => {
+    now = { ahead: 0 };
+    const clock = Date.now.bind(Date);
+    vi.spyOn(Date, 'now').mockImplementation(() => clock() + now.ahead);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  // The clock jumps over the limit as the step begins, and the step then runs long
+  // enough for the engine to ask whether it is to stop: every step in turn, so one
+  // added later is covered, and no machine has to be slow.
+  it.each(KINDS)("a %s ends with the limit's message, whichever step the limit stops", async (kind) => {
+    const steps = await stepsOf(kind);
+    expect(steps.some((code) => code.includes('JSON.stringify, Array.isArray'))).toBe(true);
+    expect(steps.some((code) => code.includes('__ctx.api.transaction ='))).toBe(true);
+    expect(steps.length).toBeGreaterThan(8);
+
+    const answers: Array<{ step: string; answer: unknown }> = [];
+    for (const [at, code] of steps.entries()) {
+      const answer = await runWith(kind, (source, index, evaluate) => {
+        if (index !== at) return evaluate(source);
+        now.ahead += LIMIT + 1;
+        return evaluate(`{ let spin = 0; while (spin < 20000) spin++; }\n${source}`);
+      });
+      answers.push({ step: code.slice(0, 80), answer });
+    }
+
+    const message = `${kind} 'slow' exceeded CPU budget of ${LIMIT}ms (after 0 pump iterations)`;
+    expect(answers.map(({ step, answer }) => ({ step, message: (answer as Error)?.message ?? answer })))
+      .toEqual(steps.map((code) => ({ step: code.slice(0, 80), message })));
+    for (const { answer } of answers) {
+      expect(answer).toBeInstanceOf(SandboxError);
+      expect((answer as SandboxError).innerMessage).toBe(kind === 'action' ? `Action 'slow' timed out: it exceeded its ${LIMIT} ms time limit and was stopped.` : undefined);
+      expect((answer as SandboxError).status).toBe(kind === 'action' ? 500 : undefined);
+    }
+  });
+
+  // The clock is over the limit here too, once the step has failed: what stopped it decides.
+  it.each([
+    ['JSON.stringify, Array.isArray', 'failed to install the query argument encoder: Error: broken'],
+    ['__ctx.api.transaction =', 'failed to install ctx.api.transaction: Error: broken'],
+  ])('a step that fails for another reason keeps its own message (%s)', async (mark, message) => {
+    for (const kind of KINDS) {
+      const answer = await runWith(kind, (code, _index, evaluate) => {
+        if (!code.includes(mark)) return evaluate(code);
+        const failed = evaluate("throw new Error('broken')");
+        now.ahead += LIMIT + 1;
+        return failed;
+      });
+      expect((answer as Error).message).toContain(message);
+    }
+  });
 });
 
 describe('QuickJSScriptRunner — long-running async host work (pump budget)', () => {

@@ -446,6 +446,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // Set while the runner's own code runs in the VM on a budget of its own (the
     // `ctx.result` comparison): the body's budget is then neither read nor spent.
     let ownDeadline: number | undefined;
+    // The runner's own setup runs on the body's limit. `cut` is the limit's error
+    // once it stopped a step of the setup. The step cannot tell: one throws a
+    // message of its own, another goes on without the value it was marshalling.
+    const setup: { running: boolean; cut: SandboxError | null } = { running: true, cut: null };
     // Every host call hands the VM a `vm.newPromise()` deferred; the newPromise
     // contract requires each be `dispose()`d. On the settled path the runner
     // already lets them go, which the old asyncify build tolerated — but the sync
@@ -457,11 +461,18 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // Fires only while VM code runs, so `now - sliceStart` is the in-flight slice;
     // added to finished `cpuMs` it is total CPU. Cuts a runaway synchronous loop
     // the instant the CPU budget (or the wall ceiling) is exceeded.
-    runtime.setInterruptHandler(
-      () => ownDeadline !== undefined
-        ? Date.now() > ownDeadline
-        : cpuMs + (Date.now() - sliceStart) > cpuBudget || deferreds.isOver(),
-    );
+    runtime.setInterruptHandler(() => {
+      if (ownDeadline !== undefined) return Date.now() > ownDeadline;
+      const inFlight = Date.now() - sliceStart;
+      if (cpuMs + inFlight <= cpuBudget && !deferreds.isOver()) return false;
+      if (setup.running) {
+        // Charged here: no step of the setup adds its own slice to `cpuMs`.
+        cpuMs += inFlight;
+        sliceStart += inFlight;
+        setup.cut ??= budgetError(0);
+      }
+      return true;
+    });
     // Map a settled-VM state to the right budget error, or null if the body is
     // simply still progressing. Callers add the just-run slice to `cpuMs` first,
     // so `cpuMs` here is inclusive.
@@ -533,39 +544,48 @@ export class QuickJSScriptRunner implements ScriptRunner {
     let resultCarry: HookResultCarry | undefined;
 
     try {
-      crossing = openQueryArgumentCrossing(vm);
-      this.installCtx(
-        vm, args.resultChange ? { ...args.ctx, result: undefined } : args.ctx,
-        new Set(args.capabilities), args.origin, txState, deferreds, crossing,
-      );
-      if (args.resultChange) {
-        const ctxH = vm.getProp(vm.global, '__ctx');
-        try {
-          resultCarry = openHookResultCarry(vm, ctxH, args.ctx.result, {
-            offBodyBudget(run) {
-              ownDeadline = Date.now() + Math.max(RESULT_CARRY_BUDGET_MS, cpuBudget);
-              try {
-                return run();
-              } finally {
-                ownDeadline = undefined;
-                sliceStart = Date.now();
-              }
-            },
-            allowExtraMemory: (bytes) => runtime.setMemoryLimit(args.memoryMb * 1024 * 1024 + bytes),
-            faultMark: SANDBOX_FAULT_PROP,
-            refusal: (reason) => new SandboxError(
-              `${args.origin.kind} '${args.origin.name}' changed ctx.result, but the change cannot be carried back: ${reason}. `
-                + 'The caller gets this error rather than an answer without the change.',
-            ),
-          });
-        } finally {
-          ctxH.dispose();
+      // Every step that runs before the body belongs in here: when the limit stops
+      // one, the run ends with the limit's message, whatever the step made of it. A
+      // step that fails for another reason keeps its own message.
+      try {
+        crossing = openQueryArgumentCrossing(vm);
+        this.installCtx(
+          vm, args.resultChange ? { ...args.ctx, result: undefined } : args.ctx,
+          new Set(args.capabilities), args.origin, txState, deferreds, crossing,
+        );
+        if (args.resultChange) {
+          const ctxH = vm.getProp(vm.global, '__ctx');
+          try {
+            resultCarry = openHookResultCarry(vm, ctxH, args.ctx.result, {
+              offBodyBudget(run) {
+                ownDeadline = Date.now() + Math.max(RESULT_CARRY_BUDGET_MS, cpuBudget);
+                try {
+                  return run();
+                } finally {
+                  ownDeadline = undefined;
+                  sliceStart = Date.now();
+                }
+              },
+              allowExtraMemory: (bytes) => runtime.setMemoryLimit(args.memoryMb * 1024 * 1024 + bytes),
+              faultMark: SANDBOX_FAULT_PROP,
+              refusal: (reason) => new SandboxError(
+                `${args.origin.kind} '${args.origin.name}' changed ctx.result, but the change cannot be carried back: ${reason}. `
+                  + 'The caller gets this error rather than an answer without the change.',
+              ),
+            });
+          } finally {
+            ctxH.dispose();
+          }
         }
+        // [#28898] `Intl.DateTimeFormat`, host-backed through plain values only.
+        // Every body kind runs through here, so hooks, actions and jobs share one
+        // global set (see `sandbox-intl.ts`).
+        installSandboxIntl(vm);
+      } catch (err) {
+        if (!setup.cut) throw err;
       }
-      // [#28898] `Intl.DateTimeFormat`, host-backed through plain values only.
-      // Every body kind runs through here, so hooks, actions and jobs share one
-      // global set (see `sandbox-intl.ts`).
-      installSandboxIntl(vm);
+      setup.running = false;
+      if (setup.cut) throw setup.cut;
 
       // L1 expressions are pure-sync: evaluate and read __result.
       if (args.isExpression) {
