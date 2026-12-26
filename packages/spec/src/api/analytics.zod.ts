@@ -758,7 +758,10 @@ export const DatasetSelectionSchema = lazySchema(() => {
       offset: shared.offset,
       /**
        * Compare-to directive — runs a shifted query and attaches
-       * `<measure>__compare` columns.
+       * `<measure>__compare` columns. On a bucketed time axis, a bucket the
+       * shifted window has no counterpart for (29 to 31 March against February)
+       * answers `null` there; one whose counterpart holds no records answers
+       * the empty value of its aggregate (`0` for a count or a sum).
        */
       compareTo: DatasetCompareToSchema.optional().describe(
         'Period-over-period comparison window ({ kind, dimension? }); attaches `<measure>__compare` '

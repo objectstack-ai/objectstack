@@ -31,6 +31,7 @@ import { durationMeasureIn } from './duration-measure-sql.js';
 import type { OrderLabelResolver } from './dimension-labels.js';
 import { assertHideZeroRowsBySelected, withoutZeroRows, type ZeroDecimals } from './zero-rows.js';
 import { axisBoundsStatedByFilter, narrowDayWindow, type AxisBounds } from './filter-axis-bounds.js';
+import { blankUncomparedBuckets, type ComparedAxis } from './compare-counterpart.js';
 import { noteWholeRead, withGroupCountRequest, type GroupCountRequest, type WholeGridProof } from './dataset-group-count.js';
 
 // Re-export the shared protocol shapes so existing importers keep working.
@@ -60,7 +61,8 @@ export type CompareTo = DatasetCompareTo;
  *     the shifted dimension is the grid's own time axis — restating the
  *     comparison rows' bucket keys in CURRENT-period terms so the two grids
  *     merge into one row per bucket instead of stacking two windows on one
- *     axis (#6007),
+ *     axis (#6007), and answering a bucket the other window has none of with a
+ *     null comparison (#45989),
  *   - computes server-side totals (`selection.totals.groupings`, #1753) by
  *     re-running the selection per dimension subset, so matrix subtotals and
  *     the grand total use each measure's true aggregate,
@@ -1000,8 +1002,9 @@ export const NO_CURRENT_COUNTERPART: unique symbol = Symbol('no current-window c
  *    from anything already here. It holds for a window of whole months too, whose
  *    previous one starts on the first day of a month and may hold more or fewer
  *    days (#45811): December pairs with November, 1 March with 1 February. The
- *    current days past the previous window's last one (29 to 31 March) get no
- *    comparison row.
+ *    current days past the previous window's last one (29 to 31 March) have no
+ *    counterpart, and their `<measure>__compare` answers `null`
+ *    (`compare-counterpart.ts`, #45989).
  *
  * ## Fail-closed, in both directions
  *
@@ -1431,15 +1434,17 @@ export class DatasetExecutor {
     });
 
     // compareTo — run the SAME pass over the shifted window and attach.
+    let comparedAxis: ComparedAxis | undefined;
     if (selection.compareTo) {
-      const compareRows = await this.runCompare(compiled, selection, [...baseMeasures], dimensions, baseFilter, context, wholeness, comparison);
+      const compared = await this.runCompare(compiled, selection, [...baseMeasures], dimensions, baseFilter, context, wholeness, comparison);
       result.rows = mergeByDimensions(
         result.rows,
-        compareRows,
+        compared.rows,
         dimensions,
         [...baseMeasures].map((m) => `${m}__compare`),
       );
       for (const m of baseMeasures) result.fields.push({ name: `${m}__compare`, type: 'number' });
+      comparedAxis = compared.axis;
     }
 
     // [#26893] Empty time buckets — the rows a `GROUP BY` never emitted for a
@@ -1486,6 +1491,10 @@ export class DatasetExecutor {
       if (selection.compareTo) fillColumns[`${m}__compare`] = aggregate;
     }
     fillEmptyGroups(result.rows, fillColumns);
+    // [#45989] The fill reads "no value here" as "counted, and nothing matched".
+    // For the comparison of a bucket the other window has none of (29 to 31 March
+    // against February) nothing was counted: its cells are null, for every measure.
+    if (comparedAxis) blankUncomparedBuckets(result.rows, baseMeasures, comparedAxis);
 
     // Derived measures (computed from base + compare columns already present).
     result.rows = evaluateDerivedMeasures(result.rows, selectedDerived);
@@ -1710,7 +1719,8 @@ export class DatasetExecutor {
    * either window holds is a row already, left as the merge made it, and what
    * the fill adds is only a bucket empty in BOTH windows. {@link fillEmptyGroups}
    * then gives that row's `<measure>__compare` cells the empty values its
-   * primary cells get. An axis with no `dateRange` of its own (the anchor is
+   * primary cells get, unless the compared window has no such bucket
+   * (`compare-counterpart.ts`). An axis with no `dateRange` of its own (the anchor is
    * another, window-only dimension) gets its interior gaps filled, as a plain
    * series does. Every other guard holds for `compareTo` as for a plain series.
    *
@@ -1882,7 +1892,7 @@ export class DatasetExecutor {
     context?: ExecutionContext,
     wholeness?: WholeGridProof,
     comparison?: ComparisonReadRequest,
-  ): Promise<Record<string, unknown>[]> {
+  ): Promise<{ rows: Record<string, unknown>[]; axis?: ComparedAxis }> {
     const cmp = selection.compareTo!;
     // `dimension` is optional since #5011; resolve it (or fail loudly) before
     // touching a window. Both the "which one?" and the "with a dateRange"
@@ -1997,7 +2007,12 @@ export class DatasetExecutor {
     if (comparison && (granularity || !dimensions.includes(dimension))) {
       comparison.outcome = { dimension, dateRange: shifted, groupOf: (row) => groups.get(dimensionKeyOf(row, dimensions)) };
     }
-    return out;
+    return {
+      rows: out,
+      ...(granularity
+        ? { axis: { dimension, granularity, kind: cmp.kind, current: range, compared: shifted, ordinalOfDay: bucketOrdinalOfDay } }
+        : {}),
+    };
   }
 }
 

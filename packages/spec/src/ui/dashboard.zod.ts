@@ -1266,7 +1266,9 @@ export const DashboardWidgetSchema = lazySchema(() => strictObject({
    *   window of whole calendar months (a month, a quarter, a year) steps back by
    *   that many months, so March is compared with February; any other window (a
    *   week, the last 30 days, a hand-picked range) steps back by its number of
-   *   days. The rule is `previousWindow` (`shared/previous-window.ts`).
+   *   days. Only the days are read: a rolling window that covers exactly whole
+   *   months is compared as whole months. The rule is `previousWindow`
+   *   (`shared/previous-window.ts`).
    * - `kind: 'previousYear'` — the same window shifted back one calendar year.
    * - `dimension` — OPTIONAL. Which time dimension's window to shift; omit it
    *   and the executor resolves it (see below).

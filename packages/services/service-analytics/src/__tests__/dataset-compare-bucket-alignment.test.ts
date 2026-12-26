@@ -883,9 +883,9 @@ describe('a comparison bucket with no counterpart in the current window is dropp
  * #45811 — a window of whole months steps back by months, so the two windows can
  * hold a different number of days. The ordinal is counted from each window's own
  * start, so day n still pairs with day n and week n with week n. What differs is
- * the tail: a day the shorter previous month has no counterpart for reads no
- * comparison value (`0` for a count, the empty-group fill), and a day of a longer
- * previous month has no current day to land on and is dropped.
+ * the tail: a day the shorter previous month does not have reads no comparison
+ * (`null`, #45989), and a day of a longer previous month has no current day to
+ * land on and is dropped.
  */
 describe('#45811 — two whole months of different lengths align from their first day', () => {
   /** One opportunity on day 1 of `month`, two on day 2, … so every day's count names the day. */
@@ -908,14 +908,14 @@ describe('#45811 — two whole months of different lengths align from their firs
     return { rows: result.rows, filter: calls[1].filter };
   };
 
-  it('31 March days against 28 February days: 1 to 28 pair, 29 to 31 read 0', async () => {
+  it('31 March days against 28 February days: 1 to 28 pair, 29 to 31 read nothing (#45989)', async () => {
     const { rows, filter } = await byDay([...dayByDay('2026-02', 28), ...dayByDay('2026-03', 31)], ['2026-03-01', '2026-03-31']);
     expect(filter).toMatchObject({ close_date: { $gte: '2026-02-01', $lte: '2026-02-28' } });
     expect(rows).toEqual(
       Array.from({ length: 31 }, (_, i) => ({
         close_date: `2026-03-${String(i + 1).padStart(2, '0')}`,
         opp_count: i + 1,
-        opp_count__compare: i < 28 ? i + 1 : 0,
+        opp_count__compare: i < 28 ? i + 1 : null,
       })),
     );
   });
@@ -932,7 +932,7 @@ describe('#45811 — two whole months of different lengths align from their firs
     );
   });
 
-  it('March 2026 by week: week n of February onto week n of March, and the sixth week reads 0', async () => {
+  it('March 2026 by week: week n of February onto week n of March, and the sixth week reads nothing (#45989)', async () => {
     // Both months start on a Sunday, the last day of an ISO week. February covers
     // 2026-W05 … W09 (five weeks), March 2026-W09 … W14 (six): W09 is in both, and
     // February's own W09 lands on W13, never on March's W09.
@@ -974,7 +974,7 @@ describe('#45811 — two whole months of different lengths align from their firs
       { close_date: '2026-W11', opp_count: 11, opp_count__compare: 700 },
       { close_date: '2026-W12', opp_count: 12, opp_count__compare: 800 },
       { close_date: '2026-W13', opp_count: 13, opp_count__compare: 900 },
-      { close_date: '2026-W14', opp_count: 14, opp_count__compare: 0 },
+      { close_date: '2026-W14', opp_count: 14, opp_count__compare: null },
     ]);
   });
 });
