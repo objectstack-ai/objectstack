@@ -17,7 +17,7 @@
 // exactly as an author and CI run them. The routed `.gitattributes` is the real one,
 // and no driver is registered, which is what GitHub's merge sees.
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -77,7 +77,7 @@ class FixtureRepo {
 
   constructor() {
     for (const f of ['scripts/git-env.mjs', 'scripts/invoked-as.mjs', '.gitattributes']) this.write(f, readFileSync(path.join(REPO, f), 'utf8'));
-    this.write('packages/spec/package.json', '{ "name": "fixture", "type": "module" }\n');
+    this.write('packages/spec/package.json', '{ "name": "fixture", "type": "module", "version": "1.0.0" }\n');
     for (const f of ['lib', 'check-strictness-ledger.mts', 'build-strictness-ledger-counts.mts']) {
       cpSync(path.join(HERE, f), path.join(this.root, 'packages/spec/scripts', f), {
         recursive: true,
@@ -168,6 +168,9 @@ function event(repo: FixtureRepo, name: string, payload: unknown): NodeJS.Proces
   return { GITHUB_EVENT_NAME: name, GITHUB_EVENT_PATH: file };
 }
 
+/** Judge the working tree as the queue does when `base` is the commit below it. */
+const queued = (base: string) => repo.check(event(repo, 'merge_group', { merge_group: { base_sha: base } }));
+
 const API_EXPORT = 'packages/spec/src/api/export.zod.ts';
 const API_IMPORT = 'packages/spec/src/api/import.zod.ts';
 
@@ -220,8 +223,8 @@ describe('two changes that each add a schema under one directory, no merge drive
 
     // The queue builds `b` on top of `a`, and `origin/main` is still behind both.
     repo.must('checkout', '-qf', '--detach', second.commit);
-    const queued = repo.check(event(repo, 'merge_group', { merge_group: { base_sha: first.commit } }));
-    expect(queued.status, queued.output).toBe(0);
+    const r = queued(first.commit);
+    expect(r.status, r.output).toBe(0);
   });
 
   it('passes on one queue group that lands both, measured from below both', () => {
@@ -229,7 +232,7 @@ describe('two changes that each add a schema under one directory, no merge drive
     repo.author('b', pairs[0].b);
     const { commit } = repo.land(repo.land('base', 'a').commit, 'b');
     repo.must('checkout', '-qf', '--detach', commit);
-    const r = repo.check(event(repo, 'merge_group', { merge_group: { base_sha: repo.must('rev-parse', 'base') } }));
+    const r = queued(repo.must('rev-parse', 'base'));
     expect(r.status, r.output).toBe(0);
   });
 
@@ -319,8 +322,104 @@ describe('a moved count needs the author\'s confirmation', () => {
     const { commit } = repo.land('base', 'c');
     repo.must('checkout', '-qf', '--detach', commit);
     repo.must('revert', '--no-edit', commit);
-    const r = repo.check(event(repo, 'merge_group', { merge_group: { base_sha: commit } }));
+    const r = queued(commit);
     expect(r.status, r.output).toBe(0);
+  });
+});
+
+describe('a changeset that has already landed', () => {
+  const LANDED = '.changeset/landed.md';
+  const REWORDED = '---\n\'@objectstack/spec\': minor\n---\n\nfeat(spec): landed, said better\n';
+
+  /** Main with one confirmed schema on it. The next change starts here. */
+  let main: string;
+  let landedText: string;
+  beforeAll(() => {
+    repo.author('landed', { [API_IMPORT]: module_('ImportA', 'ImportB') });
+    main = repo.land('base', 'landed').commit;
+    landedText = repo.read(LANDED);
+    expect(landedText).toContain('api/ sites +1 -->');
+  });
+  beforeEach(() => startFrom(main));
+  afterEach(() => {
+    repo.must('clean', '-qfd');
+    repo.must('update-ref', 'refs/remotes/origin/main', 'base');
+  });
+
+  function startFrom(commit: string): void {
+    repo.must('checkout', '-qf', '-B', 'next', commit);
+    repo.must('update-ref', 'refs/remotes/origin/main', commit);
+  }
+
+  /** A schema of the next change's own, with a changeset that does not confirm it yet. */
+  const ownSchema = () => {
+    repo.write(API_EXPORT, module_('ExportA', 'ExportB', 'ExportC', 'ExportD'));
+    repo.write('.changeset/next.md', '---\n\'@objectstack/spec\': minor\n---\n\nfeat(spec): next\n');
+  };
+
+  /** `gen:` confirms the own schema in its own changeset, once, and leaves every other changeset alone. */
+  const confirmsOnlyItsOwn = (base: string) => {
+    const others = () => repo.must('diff', base, '--', '.changeset', ':!.changeset/next.md');
+    const before = others();
+    expect(queued(base).status).toBe(1);
+    const r = repo.gen();
+    expect(r.status, r.output).toBe(0);
+    expect(repo.read('.changeset/next.md').match(/strictness-count: .*/g)).toEqual(['strictness-count: api/ sites +1 -->']);
+    expect(others()).toBe(before);
+    const green = queued(base);
+    expect(green.status, green.output).toBe(0);
+  };
+
+  it('can be reworded and lose its line: no count moved, so nothing is owed', () => {
+    repo.write(LANDED, REWORDED);
+    const r = queued(main);
+    expect(r.status, r.output).toBe(0);
+    expect(repo.gen().status).toBe(0);
+    expect(repo.read(LANDED)).toBe(REWORDED);
+  });
+
+  it('can be reworded and lose its line beside a schema of the change\'s own', () => {
+    repo.write(LANDED, REWORDED);
+    ownSchema();
+    confirmsOnlyItsOwn(main);
+  });
+
+  it('confirms nothing for the next change when it is only renamed', () => {
+    repo.must('mv', LANDED, '.changeset/another-name.md');
+    ownSchema();
+    confirmsOnlyItsOwn(main);
+  });
+
+  it('comes back when a release commit is reverted: nothing is owed, and it keeps its bytes', () => {
+    repo.must('rm', '-q', LANDED);
+    repo.write('packages/spec/package.json', '{ "name": "fixture", "type": "module", "version": "1.1.0" }\n');
+    const release = repo.commit('chore: version packages');
+    expect(queued(main).status).toBe(0);
+
+    startFrom(release);
+    repo.must('revert', '--no-edit', release);
+    const r = queued(release);
+    expect(r.status, r.output).toBe(0);
+    expect(repo.gen().status).toBe(0);
+    expect(repo.read(LANDED)).toBe(landedText);
+
+    // Its line is about a count that is on the base, so it does not confirm this one.
+    ownSchema();
+    confirmsOnlyItsOwn(release);
+    expect(repo.read(LANDED)).toBe(landedText);
+  });
+
+  it('comes back when a revert is reverted: it confirms its own schema again, and keeps its bytes', () => {
+    repo.must('revert', '--no-edit', main);
+    const reverted = repo.must('rev-parse', 'HEAD');
+    startFrom(reverted);
+    repo.must('revert', '--no-edit', reverted);
+    const r = queued(reverted);
+    expect(r.status, r.output).toBe(0);
+
+    ownSchema();
+    confirmsOnlyItsOwn(reverted);
+    expect(repo.read(LANDED)).toBe(landedText);
   });
 });
 

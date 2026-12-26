@@ -72,7 +72,7 @@ One question decides the class: **who writes this schema's input?**
 | **wire** | Another machine: server responses, connector payloads, runtime envelopes, persisted runtime state | stay tolerant (`.strip` / `.passthrough`); strictness here turns an upstream *addition* into our parse crash |
 | **open** | Deliberately schemaless user data (record bodies, per-node-type `config`, React props) | stay open; a *sibling* contract validates it (e.g. a node executor's `configSchema`, #4027/#4040) |
 | **no door** | **Nobody — nothing parses it.** The shape is exported and typed, but no schema declares a carrier key for it, so it is unreachable from every metadata-type root and from `defineStack`, and nothing calls `.parse()` on it outside its own test. Added at 批 13, when the first run of files resolved its `(p)` this way | **out of this ratchet's scope.** `.strict()` is a property of a PARSE; with no parse it enforces nothing and only makes a dead slot look load-bearing — *"a precisely-validated dead slot is the more convincing lie"* (#4583). The live question is ADR-0049 enforce-or-remove — retire the vocabulary or give it a carrier — so a row here points at an issue, never at a batch (#4988, #5015) |
-| **no gate** | **An author — through a carrier this protocol does not PARSE.** The carrier key exists and is live (authors write it, a renderer reads it), but no `.parse()` sits between them; whatever checking exists re-derives the schema's rules by hand. Added at 批 15 on `ChartAggregateSchema` (`<ObjectChart aggregate={…}>`); 批 17 then found the same shape at scale — all 29 sites of `ui/component.zod.ts`, behind `PageComponentSchema.properties`, which made it the largest class in `ui/` **at the time**. ⚠️ **Both exemplars have since had their parse wired and LEFT the class** (#5020 / #5068 — their strip rows carry the flips), so this bucket's current population is **ZERO**: `check:strictness-ledger --list` prints no `no gate` bucket in any of the five triaged directories, and the global split it prints reads 0. Read the exemplars as the shape's definition, not as a live inventory — there is no un-wired `no gate` site anywhere in the tree today. The verdict stays in the vocabulary regardless: an empty class is not a defect, it is a word waiting for the next site that measures this way (#5249 established exactly that when it ADDED `covered` rather than rounding an unlike shape onto a wrong-action verdict) | **out of this ratchet's scope, for the opposite reason.** Same absent parse, so closing it still enforces nothing — but the vocabulary is ALIVE, so the fix is to wire the parse at the carrier's own gate, not to retire anything. A row here points at that wiring issue |
+| **no gate** | **An author — through a carrier this protocol does not PARSE.** The carrier key exists and is live (authors write it, a renderer reads it), but no `.parse()` sits between them; whatever checking exists re-derives the schema's rules by hand. Added at 批 15 on `ChartAggregateSchema` (`<ObjectChart aggregate={…}>`); 批 17 then found the same shape at scale — all 29 sites of `ui/component.zod.ts`, behind `PageComponentSchema.properties`, which made it the largest class in `ui/` **at the time**. ⚠️ **Both exemplars have since had their parse wired and LEFT the class** (#5020 / #5068 — their strip rows carry the flips), so this bucket's current population is **ZERO**: `check:strictness-ledger --list` prints no `no gate` bucket in any of the five triaged directories, and the global split, which the plain run prints, reads 0. Read the exemplars as the shape's definition, not as a live inventory — there is no un-wired `no gate` site anywhere in the tree today. The verdict stays in the vocabulary regardless: an empty class is not a defect, it is a word waiting for the next site that measures this way (#5249 established exactly that when it ADDED `covered` rather than rounding an unlike shape onto a wrong-action verdict) | **out of this ratchet's scope, for the opposite reason.** Same absent parse, so closing it still enforces nothing — but the vocabulary is ALIVE, so the fix is to wire the parse at the carrier's own gate, not to retire anything. A row here points at that wiring issue |
 | **covered** | **An author — but never through THIS site.** A module-private shape FRAGMENT with no carrier key and no `.parse()` of its own, whose keys reach authors only after being copied into consumers that each gate them. The copy must be a `...X.shape` SPREAD, because a spread lands the keys in a fresh `z.object` whose posture is its own — `.extend()` / `.merge()` / `.omit()` INHERIT the base's posture, which makes the base a real door and puts it back in `authorable` (finding 16, and `view.zod.ts`'s `FormFieldBaseSchema` one directory over). Added at #5249 on `ui/app.zod.ts`'s `BaseNavItemSchema` | **out of this ratchet's scope, and the follow-up is NOTHING.** Same absent parse, so closing it enforces nothing — and unlike `no door` the vocabulary is fully ALIVE and fully GATED, at every consumer, so retirement would delete keys those consumers still accept and check. This is the one verdict that prescribes no next step, which is exactly why it needed its own word: a row here is DONE, not queued |
 
 A fourth answer to "who writes this input" is **nobody**, and it is only
@@ -1771,8 +1771,8 @@ quietly, and its row cannot be deleted while it is strip.
 The campaign ends without a standing worklist, so the posture has to be held by
 mechanism. Four, and each has been shown to go red:
 
-1. **The strictness-ledger gate** (`check:strictness-ledger`, wired into the
-   Spec Liveness Check workflow) — every count a change moves must be
+1. **The strictness-ledger gate** (`check:strictness-ledger`, run in the
+   required `TypeScript Type Check` and in the Spec Liveness Check workflow) — every count a change moves must be
    confirmed in its changeset, every sited file in a triaged directory must have a row, and
    every `Class` cell must parse. A new `*.zod.ts` in `ui/` / `data/` /
    `automation/` / `security/` / `studio/` is **undeclared surface** and fails
@@ -1826,10 +1826,10 @@ from an abandoned one.
 
 ## This file is now machine-checked
 
-`pnpm --filter @objectstack/spec check:strictness-ledger` (wired into the Spec
-Liveness Check workflow) holds the claims here that are mechanically checkable,
-so this map cannot go stale in silence again. Since #5107 it holds them from two
-directions:
+`pnpm --filter @objectstack/spec check:strictness-ledger` (run in the required
+`TypeScript Type Check` and in the Spec Liveness Check workflow) holds the
+claims here that are mechanically checkable, so this map cannot go stale in
+silence again. Since #5107 it holds them from two directions:
 
 - **Confirmation of every moved count.** The gate counts the change's tree and its
   base commit from the AST, and each count that differs must be confirmed in the

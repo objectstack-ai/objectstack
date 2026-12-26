@@ -5271,6 +5271,21 @@ jobs:
         continue-on-error: true
         run: pnpm --filter @objectstack/spec check:liveness
 
+      # The strictness ledger's counts are computed, never committed. A change
+      # that moves one confirms it in its changeset, and this command compares
+      # the two (packages/spec/scripts/lib/strictness-count-moves.ts). It runs
+      # here for the same reason as the step above: `Spec property liveness` is
+      # scoped by `paths:` and is not a required context. A vitest case cannot
+      # stand in for it: the answer depends on `.changeset/` and on the base
+      # commit, and the turbo hash of `@objectstack/spec#test` covers neither.
+      # The base is the queue group's `base_sha` or the first parent of the
+      # pull request's merge ref. This lane's checkout has full history, so it
+      # is on disk; one that cannot be read is red. No build.
+      - name: Check every moved strictness count is confirmed
+        id: check-moved-strictness-counts-are-confirmed
+        continue-on-error: true
+        run: pnpm --filter @objectstack/spec check:strictness-ledger
+
       # The two ADR-0087 D4 projections, under the #22449 B′ ruling. They are
       # generated where they ship — at publish, by scripts/release-spec-changes.sh,
       # which also verifies the packed copies against a fresh generation — so

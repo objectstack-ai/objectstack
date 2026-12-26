@@ -951,13 +951,18 @@ gate's numbers are what CI actually enforces. Three corollaries:
   with the count beside it the prose is what a reader believes — see the
   `translation` row for this table's own worked example of that failing.
 
-**What makes you look again when a count moves.** A count moves only with a line
-somebody writes by hand: a row in `<type>.json`, a `describe()` marker, or an
-entry in `CHILDREN_DEFAULT_KEYS` for a child that takes its container's
-`childrenDefault`. A schema change without that line leaves an unclassified or an
-orphaned key, `check:liveness` goes red, and its failure asks you to read the
-type's Notes cell again. Those lines are one per property, so two changes to one
-type merge, and the counts are right after the merge.
+**What makes you look again when a count moves.** A property an author can write
+moves a count only with a line somebody writes by hand: a row in `<type>.json`, a
+`describe()` marker, or an entry in `CHILDREN_DEFAULT_KEYS` for a child that takes
+its container's `childrenDefault`. A schema change without that line leaves an
+unclassified or an orphaned key, `check:liveness` goes red, and its failure asks
+you to read the type's Notes cell again. Those lines are one per property, so two
+changes to one type merge, and the counts are right after the merge.
+
+The exception is the ADR-0010 protection envelope named above. Its keys count as
+`live` with no row, so a schema that gains or loses them moves its count and
+nothing goes red. The platform stamps those keys and no author writes them, so
+there is no verdict to read again.
 
 When a governed type has no row in this table, `check:liveness` prints a
 **skeleton row** for it. The skeleton stops at the type name on purpose: it prints

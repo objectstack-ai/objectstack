@@ -29,8 +29,8 @@
  * per change, so two of them never meet, and the release that consumes it removes
  * it: nothing accumulates. An HTML comment stays out of the rendered release notes.
  *
- * `gen:strictness-ledger` writes the lines and `check:strictness-ledger` holds them
- * equal to the moves it measures against the base.
+ * `gen:strictness-ledger` writes the lines, and `check:strictness-ledger` measures every
+ * move against the base and fails when the lines do not say it.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -46,6 +46,7 @@ export type CountMoves = Map<string, number>;
 
 const SPEC_SRC = 'packages/spec/src';
 const CHANGESET_DIR = '.changeset';
+const SPEC_MANIFEST = 'packages/spec/package.json';
 
 /* ----------------------------------------------------------------------- git */
 
@@ -228,38 +229,98 @@ export function confirmationLines(moves: CountMoves): string[] {
     .map(([unit, n]) => `<!-- ${LINE_HINT} ${unit} ${signed(n)} -->`);
 }
 
-function readConfirmations(text: string | null, sign: 1 | -1, into: CountMoves, malformed?: string[]): void {
-  for (const line of (text ?? '').split('\n')) {
-    if (!line.includes(LINE_HINT)) continue;
-    const m = LINE_RE.exec(line.trim());
-    if (m) add(into, m[1], sign * Number(m[2]));
-    else malformed?.push(line.trim());
+/** A changeset that differs from the base. `was` is its text there, `now` its text in the tree. */
+interface ChangesetEdit {
+  file: string;
+  was: string | null;
+  now: string | null;
+}
+
+function changesetEdits(repo: string, base: string): ChangesetEdit[] {
+  const edits = changedPaths(repo, base, CHANGESET_DIR)
+    .filter((f) => f.endsWith('.md') && !f.endsWith('/README.md'))
+    .map((file) => ({ file, was: readAt(repo, base, file), now: readNow(repo, file) }));
+  // The same bytes under another name confirm nothing new.
+  const from = new Set(edits.filter((e) => e.now === null).map((e) => e.was));
+  const to = new Set(edits.filter((e) => e.was === null).map((e) => e.now));
+  return edits.filter((e) => !(e.was === null ? from.has(e.now) : e.now === null && to.has(e.was)));
+}
+
+/** True when this change moves the package version: it cuts a release, or reverts one. */
+function movesVersion(repo: string, base: string): boolean {
+  const version = (text: string | null) => (text === null ? null : (JSON.parse(text) as { version?: string }).version);
+  return version(readAt(repo, base, SPEC_MANIFEST)) !== version(readNow(repo, SPEC_MANIFEST));
+}
+
+/**
+ * True when `edit` puts back, byte for byte, a changeset that landed before and that a
+ * later commit deleted: a release that consumed it, or a revert.
+ *
+ * The commit that deleted it can be beyond a shallow clone's history. That is fatal
+ * when the version moves, because then it is likely. It is not in an ordinary change:
+ * whoever reverts a commit holds that commit.
+ */
+function isRestored(repo: string, base: string, edit: ChangesetEdit, recut: boolean): boolean {
+  if (edit.was !== null || edit.now === null) return false;
+  const deletedBy = must(repo, ['log', '-1', '--no-renames', '--diff-filter=D', '--format=%H', base, '--', edit.file]).trim();
+  if (deletedBy) return readAt(repo, `${deletedBy}^`, edit.file) === edit.now;
+  if (recut && must(repo, ['rev-parse', '--is-shallow-repository']).trim() === 'true') {
+    throw new Error(
+      `this change moves the package version, and this clone's history is too short to tell whether ${edit.file} landed before.\n` +
+        `    → git fetch --unshallow origin`,
+    );
   }
+  return false;
 }
 
 export interface Confirmed {
-  /** What the changesets this change adds or edits confirm. */
+  /** What the lines this change adds confirm. */
   added: CountMoves;
-  /** What the changesets it deletes had confirmed, negated. */
-  deleted: CountMoves;
+  /** What the lines it takes out of landed changesets had confirmed, negated. */
+  removed: CountMoves;
   /** Lines that name the marker and do not parse. */
   malformed: string[];
 }
 
-function changesetPaths(repo: string, base: string): string[] {
-  return changedPaths(repo, base, CHANGESET_DIR).filter((f) => f.endsWith('.md') && !f.endsWith('/README.md'));
-}
-
-export function readConfirmedMoves(repo: string, base: string): Confirmed {
-  const out: Confirmed = { added: new Map(), deleted: new Map(), malformed: [] };
-  for (const file of changesetPaths(repo, base)) {
-    const now = readNow(repo, file);
-    const problems: string[] = [];
-    readConfirmations(now, 1, out.added, problems);
-    readConfirmations(readAt(repo, base, file), -1, now === null ? out.deleted : out.added);
-    out.malformed.push(...problems.map((l) => `${file}: ${l}`));
+/**
+ * The confirmation lines a set of changeset edits adds and removes.
+ *
+ * Line by line, so an edit that loses a line of a landed changeset reads as the
+ * deletion of a changeset with that line. In a change that moves the package version,
+ * what a release consumes or its revert puts back is not read at all: those counts
+ * are on the base already.
+ */
+function readEdits(repo: string, base: string, edits: readonly ChangesetEdit[]): Confirmed {
+  const recut = movesVersion(repo, base);
+  const out: Confirmed = { added: new Map(), removed: new Map(), malformed: [] };
+  for (const edit of edits) {
+    const was = hintLines(edit.was);
+    const gained = hintLines(edit.now).filter((line) => {
+      const at = was.indexOf(line);
+      if (at >= 0) was.splice(at, 1);
+      return at < 0;
+    });
+    // `was` now holds the lines the edit lost.
+    if (gained.length && !(recut && isRestored(repo, base, edit, recut))) {
+      out.malformed.push(...addLines(gained, 1, out.added).map((l) => `${edit.file}: ${l}`));
+    }
+    if (!(recut && edit.now === null)) addLines(was, -1, out.removed);
   }
   return out;
+}
+
+const hintLines = (text: string | null): string[] =>
+  (text ?? '').split('\n').map((l) => l.trim()).filter((l) => l.includes(LINE_HINT));
+
+/** Add what `lines` confirm to `into`, and return the ones that do not parse. */
+function addLines(lines: readonly string[], sign: 1 | -1, into: CountMoves): string[] {
+  const malformed: string[] = [];
+  for (const line of lines) {
+    const m = LINE_RE.exec(line);
+    if (m) add(into, m[1], sign * Number(m[2]));
+    else malformed.push(line);
+  }
+  return malformed;
 }
 
 export interface Unconfirmed {
@@ -271,30 +332,58 @@ export interface Unconfirmed {
 /**
  * The units whose measured move is not the confirmed one.
  *
- * A deleted changeset is read both ways. A version bump deletes changesets and moves
+ * A count that did not move owes nothing, whatever the changesets say about it.
+ *
+ * A removed line is read both ways. Rewording a landed changeset can lose one and move
  * no count; a revert deletes one and takes its counts back with it.
  */
-export function unconfirmedMoves(moves: CountMoves, confirmed: Pick<Confirmed, 'added' | 'deleted'>): Unconfirmed[] {
+function unconfirmedMoves(moves: CountMoves, confirmed: Confirmed): Unconfirmed[] {
   const out: Unconfirmed[] = [];
-  for (const unit of [...new Set([...moves.keys(), ...confirmed.added.keys()])].sort()) {
-    const moved = moves.get(unit) ?? 0;
+  for (const [unit, moved] of [...moves].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const added = confirmed.added.get(unit) ?? 0;
-    if (moved === added || moved === added + (confirmed.deleted.get(unit) ?? 0)) continue;
+    if (moved === added || moved === added + (confirmed.removed.get(unit) ?? 0)) continue;
     out.push({ unit, moved, confirmed: added });
   }
   return out;
 }
 
+/** What `check:strictness-ledger` asks: the moves nobody confirmed, and the lines it cannot read. */
+export function judgeConfirmation(
+  repo: string,
+  base: string,
+  moves: CountMoves,
+): { unconfirmed: Unconfirmed[]; malformed: string[] } {
+  if (!moves.size) return { unconfirmed: [], malformed: [] };
+  const confirmed = readEdits(repo, base, changesetEdits(repo, base));
+  return { unconfirmed: unconfirmedMoves(moves, confirmed), malformed: confirmed.malformed };
+}
+
 /**
- * Rewrite this change's confirmation lines, whole. Only changesets the change adds
- * are touched: one that is on the base belongs to somebody else.
+ * Rewrite this change's confirmation lines, whole.
  *
- * Returns the changeset written to, or `null` when counts moved and the change adds
- * no changeset to carry the lines.
+ * Only a changeset this change writes is touched. One that has landed keeps its bytes,
+ * and so does one that was deleted after it landed and that this change puts back:
+ * the changelog finds the commit an entry names by those bytes.
+ *
+ * Returns the changeset written to, or `null` when there is none to carry the lines, and
+ * the lines that are owed.
  */
-export function writeConfirmation(repo: string, base: string, moves: CountMoves): { file: string | null } {
-  const own = changesetPaths(repo, base).filter((f) => readNow(repo, f) !== null && readAt(repo, base, f) === null);
-  const bare = new Map(own.map((f) => [f, readNow(repo, f)!]));
+export function writeConfirmation(repo: string, base: string, moves: CountMoves): { file: string | null; owed: CountMoves } {
+  const recut = movesVersion(repo, base);
+  const edits = changesetEdits(repo, base);
+  const own = edits.filter(
+    (e) =>
+      e.was === null && e.now !== null && (moves.size > 0 || e.now.includes(LINE_HINT)) && !isRestored(repo, base, e, recut),
+  );
+
+  // What the landed changesets this change edits or puts back confirm already.
+  const others = readEdits(repo, base, edits.filter((e) => !own.includes(e)));
+  const owed: CountMoves = new Map();
+  if (own.length || unconfirmedMoves(moves, others).length) {
+    for (const [unit, n] of moves) add(owed, unit, n - (others.added.get(unit) ?? 0));
+  }
+
+  const bare = new Map(own.map(({ file, now }) => [file, now!]));
   for (const [f, text] of bare) {
     if (!text.includes(LINE_HINT)) continue;
     const kept = text.split('\n').filter((l) => !l.includes(LINE_HINT)).join('\n');
@@ -302,9 +391,10 @@ export function writeConfirmation(repo: string, base: string, moves: CountMoves)
   }
 
   // The changeset that releases the spec package, when there are several.
-  const file = own.find((f) => /^['"]@objectstack\/spec['"]:/m.test(bare.get(f)!)) ?? own[0] ?? null;
-  if (file && moves.size) bare.set(file, `${bare.get(file)!.trimEnd()}\n\n${confirmationLines(moves).join('\n')}\n`);
+  const names = [...bare.keys()];
+  const file = names.find((f) => /^['"]@objectstack\/spec['"]:/m.test(bare.get(f)!)) ?? names[0] ?? null;
+  if (file && owed.size) bare.set(file, `${bare.get(file)!.trimEnd()}\n\n${confirmationLines(owed).join('\n')}\n`);
 
   for (const [f, text] of bare) if (text !== readNow(repo, f)) fs.writeFileSync(path.join(repo, f), text);
-  return { file: moves.size ? file : null };
+  return { file: owed.size ? file : null, owed };
 }

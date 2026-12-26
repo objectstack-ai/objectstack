@@ -67,10 +67,9 @@ import url from 'node:url';
 import { RETIRED_STRICTNESS_COUNTS, retiredCountErrors } from './lib/retired-count-files';
 import {
   confirmationLines,
+  judgeConfirmation,
   measureCountMoves,
-  readConfirmedMoves,
   resolveCountBase,
-  unconfirmedMoves,
 } from './lib/strictness-count-moves';
 import { analyzeSites, countSites, countStripSites, listSchemaFiles } from './lib/strictness-ledger';
 import {
@@ -113,11 +112,11 @@ let confirmedMoves = '';
 try {
   const base = resolveCountBase(REPO);
   const { moves, files } = measureCountMoves(REPO, base, parsed.triagedDirs);
-  const confirmed = readConfirmedMoves(REPO, base);
-  for (const line of confirmed.malformed) {
+  const { unconfirmed, malformed } = judgeConfirmation(REPO, base, moves);
+  for (const line of malformed) {
     errors.push(`${line}\n    → not a line this gate can read. ${GEN_COMMAND}`);
   }
-  for (const { unit, moved, confirmed: said } of unconfirmedMoves(moves, confirmed)) {
+  for (const { unit, moved, confirmed: said } of unconfirmed) {
     const from = files.get(unit);
     errors.push(
       `${unit}: the count moved by ${moved} against ${base.slice(0, 12)}, and this change's changesets confirm ${said}.\n` +

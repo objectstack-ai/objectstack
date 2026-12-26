@@ -38,18 +38,20 @@ for (const p of removeRetiredCounts(REPO)) console.log(`✓ deleted ${p}: no cou
 const { parsed } = loadLedger(REPO, SRC);
 const base = resolveCountBase(REPO);
 const { moves, files } = measureCountMoves(REPO, base, parsed.triagedDirs);
-const { file } = writeConfirmation(REPO, base, moves);
+const { file, owed } = writeConfirmation(REPO, base, moves);
 
 if (!moves.size) {
   console.log(`✓ no strictness count moved against ${base.slice(0, 12)}, so there is nothing to confirm.`);
+} else if (!owed.size) {
+  console.log(`✓ the changesets this change edits already confirm every count it moved against ${base.slice(0, 12)}.`);
 } else if (file) {
-  console.log(`✓ ${file} confirms ${moves.size} moved count(s) against ${base.slice(0, 12)}:`);
-  for (const [unit, from] of files) if (moves.has(unit)) console.log(`    ${unit}: ${from.join(', ')}`);
+  console.log(`✓ ${file} confirms ${owed.size} moved count(s) against ${base.slice(0, 12)}:`);
+  for (const [unit, from] of files) if (owed.has(unit)) console.log(`    ${unit}: ${from.join(', ')}`);
   console.log(`  Now READ those directories' rows in ${LEDGER_PATH}:`);
   console.log('  the line says the `Class` verdict still covers what moved. Fix the row if it does not.');
 } else {
-  console.error(`✗ ${moves.size} strictness count(s) moved, and this change adds no changeset to confirm them in.`);
+  console.error(`✗ ${owed.size} strictness count(s) moved, and this change adds no changeset to confirm them in.`);
   console.error('  Write the changeset of this change, then run this command again. It adds:\n');
-  for (const line of confirmationLines(moves)) console.error(`    ${line}`);
+  for (const line of confirmationLines(owed)) console.error(`    ${line}`);
   process.exit(1);
 }
