@@ -27,6 +27,10 @@ absent, misconfigured or unreachable one once, with the setting to fix. A token
 with no remote endpoint, or beside a local executable, is misconfigured. The
 endpoint is logged by its scheme and host only; the token is never logged.
 
+A host that boots many kernels against one remote browser passes
+`probeAtStart: false`: a boot then opens no browser, `status()` reads `unprobed`,
+and the first print opens it. It has no environment variable.
+
 The requesting user's session cookie, and the token, travel in the DevTools
 connection: use `wss://` for a remote browser, with `ws://` in two cases only —
 a browser on loopback, or one on a private container network this host shares

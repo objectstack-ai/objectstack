@@ -144,6 +144,8 @@ The child grid of a master-detail form (and of `record:line_items`) is typed int
 
 Esc in a cell puts its line back as it was when you entered the cell (a lookup pick's filled-in fields included) and goes no further: a form open in a dialog stays open, with its other lines. Adding, removing, duplicating or moving a line ends that: after it, Esc in a cell takes back only what was changed since you came back to it.
 
+A line's full form opens in a card below its table and scrolls into view. It holds the fields the placement declares for it, or all of the child's own, and never the link to the parent: the save writes that link.
+
 ## A record-pointer pair
 
 A field can point at a record of *any* object with two columns: a `text` field holding the record's id, which declares `referenceVia` naming its sibling column, and that sibling holding the object's machine name. A task's or a note's primary record is one such pair (`record_id` with `referenceVia: 'object_name'`), and the server accepts the two halves together or not at all.

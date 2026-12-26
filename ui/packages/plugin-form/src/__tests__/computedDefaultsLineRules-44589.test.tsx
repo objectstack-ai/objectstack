@@ -69,11 +69,20 @@ const permitted = (children: React.ReactElement, fields: Record<string, { readab
   );
 };
 
-interface Mounted { lineGrant?: object; stored?: object[] }
-const mount = (detail: Record<string, unknown>, fields: Record<string, { readable: boolean; editable: boolean }> = {}, line: object = LINE, { lineGrant, stored }: Mounted = {}) => {
+interface Mounted {
+  lineGrant?: object;
+  stored?: object[];
+  /** The line object's schema is answered once this settles. */
+  lineSchemaAfter?: Promise<void>;
+}
+const mount = (detail: Record<string, unknown>, fields: Record<string, { readable: boolean; editable: boolean }> = {}, line: object = LINE, { lineGrant, stored, lineSchemaAfter }: Mounted = {}) => {
   const batchTransaction = vi.fn(async (_ops: any[]) => ({ results: [{ id: 'q1' }, { id: stored ? 'l2' : 'l1' }] }));
   const ds: any = {
-    getObjectSchema: vi.fn(async (name: string) => (name === 'quote_line' ? line : QUOTE)),
+    getObjectSchema: vi.fn(async (name: string) => {
+      if (name !== 'quote_line') return QUOTE;
+      await lineSchemaAfter;
+      return line;
+    }),
     find: vi.fn(async () => ({ data: (stored ?? []).map((row) => ({ ...row })) })),
     findOne: vi.fn(async () => (stored ? { id: 'q1', title: 'First' } : null)),
     create: vi.fn(async () => ({ id: 'q1' })),
@@ -287,6 +296,19 @@ describe('a line added through its full form starts on the default of a field th
     const [quote, line] = await save();
     expect(quote.data).toMatchObject({ total: 42 });
     expect('price' in line.data).toBe(Object.keys(fields).length === 0);
+  });
+
+  it('also when it was added before the schema of the line object was read', async () => {
+    let answer = () => {};
+    const { save } = mount(DETAIL, PRICE_LOCKED, FEE, { lineSchemaAfter: new Promise<void>((resolve) => { answer = resolve; }) });
+    await addLine();
+    answer();
+    await waitFor(() => expect(edited('price')?.value).toBe('42'));
+    fireEvent.change(edited('name')!, { target: { value: 'Bolts' } });
+    fireEvent.submit(editor()!.querySelector('form')!);
+    await waitFor(() => expect(editor()).toBeNull());
+    expect(footer()).toBe('42');
+    expect((await save())[0].data).toMatchObject({ total: 42 });
   });
 
   it('CONTROL: a line whose form was never applied is not written', async () => {
