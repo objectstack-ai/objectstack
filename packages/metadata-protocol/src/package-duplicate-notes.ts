@@ -28,11 +28,19 @@
  *
  * {@link besideOriginal} is the one door to the first four. Each answers new
  * bodies and leaves what it was handed as it was.
+ *
+ * [#43630] An unmanaged install copies a package beside whatever the
+ * deployment holds, not beside one original, so it does not remove every
+ * link: {@link withoutHeldPublicLinks} removes a form's link only where
+ * another form already holds the address, as {@link heldPublicFormSlugs}
+ * reads them before the first save, and says so with the same note.
  */
 
 import type { DuplicatePackageResponse } from '@objectstack/spec/api';
 import { resolveFlowTriggerKind } from '@objectstack/spec/automation';
 import { pluralToSingular } from '@objectstack/spec/shared';
+import { readEffectiveForms, type FormReadHost } from './protocol-form-reads.js';
+import { formHeldSlug } from './protocol-form-writes.js';
 
 /** One entry of the duplicate answer's `notes[]`. */
 export type DuplicatePackageNote = NonNullable<DuplicatePackageResponse['notes']>[number];
@@ -168,4 +176,65 @@ export function copiedAppNaming(plan: {
         }
         return body;
     };
+}
+
+/**
+ * [#43630, ADR-0159 ruled question 3] Every public address a form of the
+ * deployment holds, as the slug its link names.
+ *
+ * The occupancy the save door's own refusal judges (`formAddressClashRefusal`):
+ * the same identification read of the `form` type, the forms of stored
+ * old-shape rows included, and the same rule that a form holds an address
+ * while its link names it, switched on or off. Asked once, before an install
+ * writes anything.
+ */
+export async function heldPublicFormSlugs(host: FormReadHost): Promise<Set<string>> {
+    const forms = await readEffectiveForms(host, { type: 'form' }, 'execution', 'before-the-switch');
+    const held = new Set<string>();
+    for (const form of forms) {
+        const slug = formHeldSlug(form);
+        if (slug !== undefined) held.add(slug);
+    }
+    return held;
+}
+
+/**
+ * [#43630] The items of an unmanaged install with the public link removed from
+ * every form whose address is already held, and the notes that name them.
+ *
+ * Judged in the order the items are written: an address is held when the
+ * deployment holds it, or when an earlier form of these items keeps it. So of a
+ * package's own two forms over one free address, the first written keeps the
+ * link and the second arrives without it, whatever their switches say. A form
+ * is judged on its link alone, switched on or off, because a switched-off form
+ * that kept the link would hold the address and leave its holder refused when
+ * it is switched on again. A form whose address is free keeps its link.
+ *
+ * `readHeld` answers the addresses the deployment holds; it is asked only
+ * when a form of the items names a link, so an install with none reads
+ * nothing more. Returns the items in their order, a changed item as a new
+ * object; the items handed in are left as they were.
+ */
+export async function withoutHeldPublicLinks<T extends { type: string; name: string; item: unknown }>(
+    items: readonly T[],
+    readHeld: () => Promise<ReadonlySet<string>>,
+): Promise<{ items: T[]; notes: DuplicatePackageNote[] }> {
+    const linked = items.some((entry) => pluralToSingular(entry.type) === 'form' && formHeldSlug(entry.item) !== undefined);
+    if (!linked) return { items: [...items], notes: [] };
+    const taken = new Set(await readHeld());
+    const notes: DuplicatePackageNote[] = [];
+    const out = items.map((entry) => {
+        if (pluralToSingular(entry.type) !== 'form') return entry;
+        const slug = formHeldSlug(entry.item);
+        if (slug === undefined) return entry;
+        if (!taken.has(slug)) {
+            taken.add(slug);
+            return entry;
+        }
+        const changed = withoutPublicLink({ type: entry.type, name: entry.name, body: entry.item });
+        if (changed === undefined) return entry;
+        notes.push(changed.note);
+        return { ...entry, item: changed.body };
+    });
+    return { items: out, notes };
 }
