@@ -2064,14 +2064,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // `custom` operations are untouched: they route through the action runner
   // and carry their own gates. (An `update` operation is the edit verdict's —
   // see `bulkActionDefs` below.)
-  //
-  // ADR-0148 D2 — "select all N matching" names a filter, not records, and the
-  // caller's own among them cannot be told from here, so a Delete that covers
-  // the caller's own rows alone is not offered over it.
-  const deletesOwnRowsByGrant = ownDelete?.through === 'data';
-  const bulkCanDelete = objectCanDelete && !(deletesOwnRowsByGrant && selectAllMatching);
   const declaredBulkActions = schema.batchActions ?? schema.bulkActions;
-  const explicitBulkActions = bulkCanDelete
+  const explicitBulkActions = objectCanDelete
     ? declaredBulkActions
     : declaredBulkActions?.filter((a: unknown) => String(a).toLowerCase() !== 'delete');
   // [objectstack#36496] The object's actions placed at `selection` are the
@@ -2113,7 +2107,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // `custom` defs are untouched, as above.
   const bulkActionDefs: BulkActionDef[] = resolvedBulkDefs.filter(
     (def: BulkActionDef) =>
-      (bulkCanDelete || def?.operation !== 'delete')
+      (objectCanDelete || def?.operation !== 'delete')
       && (rowEditVerdict.allowed || def?.operation !== 'update'),
   );
   // The one name still dispatched by string: `'delete'` when the author asked
@@ -2134,13 +2128,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // verdict) is not drawn, so it does not switch the built-in Delete off.
   const authoredBulkDefCount = (Array.isArray(schema.bulkActionDefs) ? schema.bulkActionDefs : []).filter(
     (def: BulkActionDef) =>
-      (bulkCanDelete || def?.operation !== 'delete')
+      (objectCanDelete || def?.operation !== 'delete')
       && (rowEditVerdict.allowed || def?.operation !== 'update'),
   ).length;
   const effectiveBulkActions: string[] = [
     ...(explicitBulkActions && explicitBulkActions.length > 0
       ? keptDeleteAction
-      : canDelete && bulkCanDelete && onBulkDelete && authoredBulkDefCount === 0
+      : canDelete && onBulkDelete && authoredBulkDefCount === 0
         ? ['delete']
         : []),
     // objectstack#35403 — the built-in bulk Change Owner, offered wherever its
@@ -2149,6 +2143,45 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     ...(changeOwnerDrawn ? [CHANGE_OWNER_BULK_ACTION] : []),
   ];
   const hasBulkActions = effectiveBulkActions.length > 0 || bulkActionDefs.length > 0;
+  /**
+   * [objectui#4420] The built-in Delete, as a def — so the ONE selection whose
+   * records the predicate split can be reported on the surface built to report
+   * it. Constructed when the dialog route is taken (`dispatchBulkAction`), and
+   * drawn in the bar only to say why Delete is off (`drawnBulkDefs` below):
+   * otherwise the bar's Delete stays the legacy string button it has always
+   * been, because the ruling is explicit that the predicate must not change
+   * whether the button is offered.
+   */
+  const builtInDeleteDef = (count: number): BulkActionDef => ({
+    name: 'delete',
+    // The word on the bar's button and on the button that runs it.
+    label: t('grid.delete', { defaultValue: 'Delete' }),
+    confirmLabel: t('grid.delete', { defaultValue: 'Delete' }),
+    confirmText: t('grid.bulk.confirmDelete', { count, defaultValue: `${count} record(s) will be deleted.` }),
+    operation: 'delete',
+    variant: 'danger',
+  });
+  // ADR-0148 D2 — "select all N matching" names a filter, not records, and the
+  // caller's own among them cannot be told from here, so a Delete that covers
+  // the caller's own rows alone does not run over it. It stays in the bar,
+  // off, with the reason: a button that vanishes explains nothing.
+  const deletesOwnRowsByGrant = ownDelete?.through === 'data';
+  const deleteIsOff = deletesOwnRowsByGrant && selectAllMatching;
+  const switchedOffDelete = (def: BulkActionDef): BulkActionDef => ({
+    ...def,
+    actionDef: {
+      ...def.actionDef,
+      disabled: true,
+      disabledReason: t('grid.bulk.deleteNotOverAll', { defaultValue: "Can't delete with all records selected: some may not be owned by you." }),
+    },
+  });
+  const drawnBulkActions = deleteIsOff ? effectiveBulkActions.filter((action) => action !== 'delete') : effectiveBulkActions;
+  const drawnBulkDefs = deleteIsOff
+    ? [
+        ...bulkActionDefs.map((def) => (def.operation === 'delete' ? switchedOffDelete(def) : def)),
+        ...(effectiveBulkActions.includes('delete') ? [switchedOffDelete(builtInDeleteDef(0))] : []),
+      ]
+    : bulkActionDefs;
   // The names the two folds above did not draw, said once in development, and
   // only once there is nothing left to wait for. Keyed on the RESOLVED
   // `objectName` (a grid may name its object only through
@@ -3066,7 +3099,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // (objectui#4138, #4464).
   //
   // Nor where the bar's whole offer is a Delete of the caller's own rows, which
-  // "all matching" would take away (`bulkCanDelete` above).
+  // does not run over "all matching" (`deleteIsOff` above).
   const canOfferSelectAllMatching = !singleSelection && bulkFanoutParams !== null
     && !(deletesOwnRowsByGrant
       && effectiveBulkActions.every((action) => action === 'delete')
@@ -3148,23 +3181,6 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     if (row && !selectedRows.some((r) => cardRowKey(r) === cardRowKey(row))) toggleCardRow(row);
   };
 
-  /**
-   * [objectui#4420] The built-in Delete, as a def — so the ONE selection whose
-   * records the predicate split can be reported on the surface built to report
-   * it. Constructed only when the dialog route is taken (see below), never
-   * rendered in the bar: the bar's Delete stays the legacy string button it has
-   * always been, because the ruling is explicit that the predicate must not
-   * change whether the button is offered.
-   */
-  const builtInDeleteDef = (): BulkActionDef => ({
-    name: 'delete',
-    // The word on the bar's button and on the button that runs it.
-    label: t('grid.delete', { defaultValue: 'Delete' }),
-    confirmLabel: t('grid.delete', { defaultValue: 'Delete' }),
-    operation: 'delete',
-    variant: 'danger',
-  });
-
   // objectstack#45103 — the read after a bulk run that was refused, or whose
   // answer says nothing certain about the rows. It is declared on the
   // data-invalidation bus, the path a successful action's refresh takes (the
@@ -3239,7 +3255,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         // must produce "a legible refusal, not a hidden button whose absence is
         // unexplained". The dialog reports zero affected records beside the
         // skipped notice, and declines to run (see `noEligibleRows` there).
-        setActiveBulkDef(builtInDeleteDef());
+        setActiveBulkDef(builtInDeleteDef(eligible.length));
         setActiveBulkRows(eligible);
         setActiveBulkSkipped(skipped);
         setActiveBulkNotOwned(notOwned);
@@ -4087,8 +4103,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       return (
         <SelectionContextMenuItems
           selectedRows={selectedRows}
-          actions={effectiveBulkActions ?? []}
-          actionDefs={bulkActionDefs}
+          actions={drawnBulkActions}
+          actionDefs={drawnBulkDefs}
           objectFields={objectSchema?.fields}
           recordVerdicts={recordVerdict}
           allMatchingSelected={selectAllMatching}
@@ -4173,8 +4189,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     <BulkActionBar
       selectedRows={selectedRows}
       singleRowMenu={listPageGrid && selectedRows.length === 1 ? rowActionMenuProps(selectedRows[0]) : undefined}
-      actions={effectiveBulkActions ?? []}
-      actionDefs={bulkActionDefs}
+      actions={drawnBulkActions}
+      actionDefs={drawnBulkDefs}
       pinned={selectionBarOrder.pinned}
       objectFields={objectSchema?.fields}
       recordVerdicts={recordVerdict}

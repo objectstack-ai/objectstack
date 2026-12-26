@@ -64,12 +64,14 @@ interface Setup {
   object?: Record<string, unknown>;
   schema?: Record<string, unknown>;
   total?: number;
+  /** Owns every row, in place of the rows' own owners. */
+  owner?: string;
 }
 
-async function mount({ grants, object, schema, total = ROWS.length }: Setup) {
+async function mount({ grants, object, schema, total = ROWS.length, owner }: Setup) {
   const onBulkDelete = vi.fn();
   const dataSource: any = {
-    find: vi.fn(async () => ({ data: ROWS.map((r) => ({ ...r })), total, hasMore: total > ROWS.length, pageSize: 50 })),
+    find: vi.fn(async () => ({ data: ROWS.map((r) => ({ ...r, ...(owner ? { owner_id: owner } : {}) })), total, hasMore: total > ROWS.length, pageSize: 50 })),
     delete: vi.fn(async () => ({ success: true })),
     update: vi.fn(async () => ({ success: true })),
     getObjectSchema: async () => ({
@@ -190,12 +192,27 @@ describe('bulk Delete on the allowDeleteOwn grant (objectstack#40588)', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByTestId('bulk-not-owned-notice')).toHaveTextContent(/^1 selected record/);
     expect(within(dialog).queryByTestId('bulk-skipped-notice')).toBeNull();
-    expect(within(dialog).getByText(new RegExp(MINE.title))).toBeInTheDocument();
+    const listed = within(dialog).getByText(new RegExp(MINE.title));
+    expect(within(dialog).getByText(/^1 record.* will be deleted\.$/)).toBeInTheDocument();
+    // Under the list: above it, the list would read as the records left out.
+    expect(listed.compareDocumentPosition(within(dialog).getByTestId('bulk-not-owned-notice')))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(within(dialog).queryByText(new RegExp(THEIRS.title))).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: /confirm|delete|run/i }));
     await waitFor(() => expect(dataSource.delete).toHaveBeenCalledTimes(1));
     expect(dataSource.delete.mock.calls[0].slice(0, 2)).toEqual([OBJECT, MINE.id]);
     expect(onBulkDelete).not.toHaveBeenCalled();
+  });
+
+  it('where none of the selected records is the caller\'s, says only that, and cannot be run', async () => {
+    const { dataSource } = await mount({ grants: OWN, owner: 'u2' });
+    await tick(MINE, THEIRS);
+    await pressBulkDelete();
+    const dialog = await screen.findByRole('dialog', { description: /^2 selected record.* are not owned by you/ });
+    expect(within(dialog).queryByText(/will be deleted|Affected records/)).toBeNull();
+    expect(within(dialog).queryByRole('list')).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeDisabled();
+    expect(dataSource.delete).not.toHaveBeenCalled();
   });
 
   it('counts a row its own predicate holds back apart from the rows of others', async () => {
@@ -214,14 +231,18 @@ describe('bulk Delete on the allowDeleteOwn grant (objectstack#40588)', () => {
     expect(screen.queryByTestId('bulk-select-all-matching')).toBeNull();
   });
 
-  it('where the bar offers another action, the escalation stays and takes Delete away', async () => {
+  it('where the bar offers another action, the escalation stays and turns Delete off, with the reason', async () => {
     const bulkActionDefs = [{ name: 'close', label: 'Close', operation: 'update', patch: { title: 'x' } }];
     await mount({ grants: OWN, total: 40, schema: { bulkActions: ['delete'], bulkActionDefs } });
     await tick(...ROWS);
-    expect(await screen.findByTestId('bulk-action-delete')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('bulk-action-delete')).toBeEnabled());
     fireEvent.click(await screen.findByTestId('bulk-select-all-matching'));
-    await waitFor(() => expect(screen.queryByTestId('bulk-action-delete')).toBeNull());
-    expect(screen.getByTestId('bulk-action-close')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('bulk-action-delete')).toBeDisabled());
+    expect(screen.getAllByTestId('bulk-action-delete')).toHaveLength(1);
+    expect(screen.getByTestId('bulk-action-delete')).toHaveAccessibleDescription(
+      "Can't delete with all records selected: some may not be owned by you.",
+    );
+    expect(screen.getByTestId('bulk-action-close')).toBeEnabled();
   });
 
   it('CONTROL: allowDelete deletes the whole selection and keeps the escalation', async () => {
