@@ -1460,6 +1460,8 @@ const fr = {
     exportColumnsNotServed: "Le fichier exporté ne contient pas ces colonnes : {{columns}}. L'enregistrement associé ne contient plus cette information, ou les informations de ce type ne peuvent pas être exportées. Masquez ou retirez ces colonnes pour ne plus voir ce message.",
     exportColumnsNothingToWrite: "Ces colonnes ne contiennent rien qui puisse être exporté : {{columns}}. L'enregistrement associé ne contient plus cette information, ou les informations de ce type ne peuvent pas être exportées. Masquez-les ou retirez-les, affichez au moins une autre colonne, puis relancez l'exportation.",
     exportNoFile: "Aucun fichier n'a été exporté. {{reasons}}",
+    exportFewerRecords: "Le fichier exporté contient {{held}} enregistrements sur {{total}}. Pour exporter les autres, filtrez la liste et exportez à nouveau.",
+    exportTooLarge: "Filtrez la liste ou affichez moins de colonnes, puis exportez à nouveau. Aucun fichier n’a été créé, car il serait trop volumineux.",
     noObject: "Aucun objet indiqué : définissez {{property}} ou dataSource.object.",
   },
   designer: {
@@ -6325,6 +6327,7 @@ const fr = {
     waiting: 'Le flux « {{flow}} » n’est pas encore terminé. Il est en attente et reprendra à la fin de l’attente.',
     alreadySubmitted: 'Votre envoi précédent a abouti. Le flux est passé à cette étape.',
     noLongerWaiting: 'Cette étape a peut-être déjà été traitée. Fermez cette boîte de dialogue et vérifiez l’enregistrement avant de réessayer.',
+    answerNotUsed: 'Le flux s’est poursuivi, mais ce que vous avez saisi ici n’a pas été utilisé.',
     savedRecordHidden: 'Votre enregistrement a été sauvegardé, mais vous n’y avez pas accès : le flux ne peut pas continuer. Contactez votre administrateur.',
     invalidScreenInput: 'Certaines valeurs de cette étape n’ont pas été acceptées. Vérifiez-les et réessayez.',
     fieldNotAccepted: '{{field}} : cette valeur n’est pas acceptée',

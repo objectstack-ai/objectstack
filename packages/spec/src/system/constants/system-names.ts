@@ -235,6 +235,18 @@ export const SystemFieldName = {
    */
   OWNING_BUSINESS_UNIT_ID: 'owning_business_unit_id',
   /**
+   * [ADR-0117] The company a record belongs to — a lookup to
+   * `sys_business_unit`, holding a unit of kind `company` or nothing.
+   * **INJECTED** exactly where `owner_id` is (`ownership: 'user'` or omitted);
+   * an eligible object that declares its own field of the name is refused at
+   * registration. The engine writes it when a record is created
+   * (`packages/objectql/src/owning-company-stamp.ts`); a caller may name it on
+   * a create and never on an update, and it is on the public-form denylist with
+   * the other anchors. No permission reads it. Not
+   * {@link SystemFieldName.OWNING_BUSINESS_UNIT_ID}, which may hold a department.
+   */
+  OWNING_COMPANY_ID: 'owning_company_id',
+  /**
    * [ADR-0142 D3] The ownership queue — a queue machine name. A record SITS IN
    * queue Q when this column is Q and {@link SystemFieldName.OWNER_ID} is
    * empty; with an owner set it names the record's home queue, conferring no

@@ -13,9 +13,10 @@
  * Six symbols in this package were declared under names the spec already owns.
  * Their doc comments claimed alignment with the spec's auth contract; reading
  * the two side by side, three genuinely WERE the spec's (and are now its
- * binding), two were different objects wearing the spec's name (renamed), and
- * one is a React component whose name collides with a spec enum by pure
- * coincidence (excused in the guard's ALLOW, pinned here).
+ * binding), two were different objects wearing the spec's name (renamed; the
+ * spec has since retired one of those names, `AuthProviderConfig`, so only the
+ * other is pinned), and one is a React component whose name collides with a spec
+ * enum by pure coincidence (excused in the guard's ALLOW, pinned here).
  *
  * ## Why the spec's names are read through the compiler, not `import * as`
  *
@@ -36,14 +37,13 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 
-import type { AuthUser, AuthClientSession, AuthProviderOptions, DelegableScope, TenancyPosture } from '../types';
+import type { AuthUser, AuthClientSession, DelegableScope, TenancyPosture } from '../types';
 import type {
   AuthUser as SpecAuthUser,
   AuthSession as SpecAuthSession,
   DelegableScope as SpecDelegableScope,
 } from '@objectstack/spec/contracts';
 import type { TenancyPosture as SpecTenancyPosture } from '@objectstack/spec/security';
-import type { AuthProviderConfig as SpecAuthProviderConfig } from '@objectstack/spec/system';
 
 /** Every name `@objectstack/spec` exports from any subpath — types AND values. */
 function specExportNames(): Set<string> {
@@ -100,7 +100,7 @@ describe('the spec export-name probe itself works', () => {
 });
 
 /**
- * The two renames. Each entry is `[local dialect name, the spec name it used to
+ * The renames. Each entry is `[local dialect name, the spec name it used to
  * collide with, what the spec's symbol actually means]` — the last column is the
  * claim the old name silently made.
  */
@@ -109,11 +109,6 @@ const RENAMES: Array<[local: string, formerly: string, specMeaning: string]> = [
     'AuthClientSession',
     'AuthSession',
     "the SERVER's session record ({ id, userId, expiresAt: ISO string, token? })",
-  ],
-  [
-    'AuthProviderOptions',
-    'AuthProviderConfig',
-    'an OAuth/OIDC provider registration ({ id, clientId, clientSecret, scope? })',
   ],
 ];
 
@@ -229,19 +224,6 @@ describe('AuthClientSession is NOT the spec session (the rename is load-bearing)
 
     type _ExpiryIsADate = Assert<Equal<AuthClientSession['expiresAt'], Date | undefined>>;
     type _SpecExpiryIsAString = Assert<Equal<SpecAuthSession['expiresAt'], string>>;
-
-    expect(true).toBe(true);
-  });
-});
-
-describe('AuthProviderOptions is NOT the spec provider registration', () => {
-  it('is pinned at compile time', () => {
-    type _SpecNotAny = Assert<Equal<IsAny<SpecAuthProviderConfig>, false>>;
-
-    // Zero key overlap — the collision was the word "auth provider", nothing else.
-    type _NoSharedKeys = Assert<
-      Equal<Extract<keyof AuthProviderOptions, keyof SpecAuthProviderConfig>, never>
-    >;
 
     expect(true).toBe(true);
   });

@@ -83,6 +83,7 @@ const ru = {
         runFlow: 'Запустить поток',
         failed: 'Ошибка',
         waitingForInput: 'Ожидает ввода',
+        completedWithFailures: 'завершён, шагов с ошибкой: {{failed}}',
         result: 'Результат',
         pausedAtScreen: 'Этот запуск приостановлен на экране {{node}}.',
         continueRun: 'Продолжить запуск',

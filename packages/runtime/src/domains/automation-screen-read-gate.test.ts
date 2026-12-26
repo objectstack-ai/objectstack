@@ -120,6 +120,8 @@ interface Options {
     screen?: unknown;
     /** Omit `getSuspendedScreen`: the capability this deployment does not have. */
     withoutScreenLookup?: boolean;
+    /** What the engine answers when asked whether the run only needs to be continued. */
+    ready?: () => Promise<boolean>;
 }
 
 /**
@@ -154,6 +156,7 @@ function makeDispatcher(
     };
     if (!options.withoutScreenLookup) automation.getSuspendedScreen = getSuspendedScreen;
     if (!options.withoutGetRun) automation.getRun = getRun;
+    if (options.ready) automation.isSuspendedRunReadyToContinue = options.ready;
 
     const services: Record<string, unknown> = { automation };
     if (security === 'partial') {
@@ -551,5 +554,45 @@ describe('[#37811] the screen-lookup 501 follows the request\'s language', () =>
             expect((response as any).body?.error?.message).toBe(sentence37811(locale, 'automation_screen_lookup_unsupported'));
             expect(vary37811(response)).toBe('Accept-Language');
         }
+    });
+});
+
+describe('the screen read of a run that shows no screen and only needs to be continued', () => {
+    const READY = { screen: null, ready: async () => true };
+    const read = async (h: Harness, caller: HttpProtocolContext, path = SCREEN_PATH) => {
+        const { response } = await h.dispatcher.handleAutomation(path, 'GET', undefined, caller, undefined);
+        return response as any;
+    };
+    const plain = async (caller: HttpProtocolContext) => (await read(makeDispatcher('refusing', { screen: null }), caller)).body;
+
+    it('says so to the person who started the run, to an operator and to the platform, on the 404', async () => {
+        for (const [security, caller] of [['refusing', TRIGGERING_USER()], ['granting', STRANGER()], ['refusing', SYSTEM_CTX()]] as const) {
+            const response = await read(makeDispatcher(security, READY), caller);
+            expect(response.status).toBe(404);
+            expect(response.body.error).toMatchObject({ code: 'RESOURCE_NOT_FOUND', details: { readyToContinue: true } });
+            expect(response.body.error.message).toContain('Resume it with an empty body');
+        }
+    });
+
+    it('tells everyone else what it tells of a run that shows no screen', async () => {
+        const response = await read(makeDispatcher('refusing', READY), STRANGER());
+        expect(response.status).toBe(404);
+        expect(response.body).toEqual(await plain(STRANGER()));
+        expect(textOf(response)).not.toContain('readyToContinue');
+    });
+
+    it('is not said under another flow\'s name, nor of a run that waits for something else', async () => {
+        const elsewhere = await read(makeDispatcher('granting', READY), TRIGGERING_USER(), 'other_flow/runs/run_1/screen');
+        const waiting = await read(makeDispatcher('granting', { screen: null, ready: async () => false }), TRIGGERING_USER());
+        for (const response of [elsewhere, waiting]) {
+            expect(response.status).toBe(404);
+            expect(response.body).toEqual(await plain(TRIGGERING_USER()));
+        }
+    });
+
+    it('a store that cannot answer is an outage, and no "no screen"', async () => {
+        const response = await read(makeDispatcher('refusing', { screen: null, ready: async () => { throw new Error('down'); } }), TRIGGERING_USER());
+        expect(response.status).toBe(503);
+        expect(codeOf(response)).toBe('STORE_UNAVAILABLE');
     });
 });

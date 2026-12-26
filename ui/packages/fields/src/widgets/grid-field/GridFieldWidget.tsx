@@ -51,10 +51,11 @@ import { RatingField } from '../RatingField.js';
 import { UnitCodeField } from '../UnitCodeField.js';
 import { useBooleanValueLabel } from '../booleanValueLabel.js';
 import { isImeKey } from '../imeKey.js';
-import { GRID_FIELD_RETIRED_KEYS, type GridFieldMetadata, type GridFieldRetiredKey } from '@object-ui/types';
+import { GRID_FIELD_RETIRED_KEYS, type AddressFieldMetadata, type GridFieldMetadata, type GridFieldRetiredKey } from '@object-ui/types';
 import { SchemaRendererContext, usePrintPage } from '@object-ui/react';
 import { GridUnitCell, unitCodeFieldOf } from './GridUnitCell.js';
 import { gridNumberStored, gridNumberText, gridNumberTyped, withoutResidue } from './gridNumber.js';
+import { GridAddressCell, missingAddressParts } from './GridAddressCell.js';
 import { GridObjectValue, objectPaperText, objectTypeOf } from './GridObjectValue.js';
 import { PAPER_FRAME_ATTRIBUTE, paperSheet, staysWhole } from './gridPaper.js';
 import { usePaperFace } from './paperFace.js';
@@ -1868,8 +1869,24 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
   // and the `error` the lookup and file cells take. One expression for all
   // three, reading the pack's `validation.required` with the column's label
   // in `{{field}}`: the sentence the form renderer shows for a required field.
-  const requiredCellText = (c: GridColumn) =>
-    t('validation.required', { field: c.label || c.name, defaultValue: '{{field}} is required' });
+  // An address that lacks required parts names them, as the form's field does.
+  const requiredCellText = (c: GridColumn, val?: unknown) => {
+    const field = c.label || c.name;
+    const parts = missingAddressParts(columnFields?.[c.name] as AddressFieldMetadata | undefined, val);
+    if (parts.length === 0) return t('validation.required', { field, defaultValue: '{{field}} is required' });
+    const partLabels: Record<string, string> = {
+      street: t('fields.address.street'),
+      city: t('fields.address.city'),
+      state: t('fields.address.state'),
+      postalCode: t('fields.address.postalCode'),
+      country: t('fields.address.country'),
+    };
+    return t('validation.requiredParts', {
+      field,
+      parts: parts.map((part) => partLabels[part] ?? part).join(t('validation.formInvalidJoiner', { defaultValue: ', ' })),
+      defaultValue: '{{field}} must include {{parts}}',
+    });
+  };
 
   /** Cell content: read-only display (list mode / computed columns) or an
    *  editable borderless control (spreadsheet feel).
@@ -1922,9 +1939,25 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
         </span>
       );
     }
-    // No editor of the grid takes an object apart, and a text box over one
+    // An address is edited part by part, in a panel under the cell. A value that
+    // is not an object is left to the read-only face below, which shows it.
+    const objectType = objectTypeOf(c, val, columnFields);
+    if (objectType === 'address' && !locked && (isEmptyCell(val) || typeof val === 'object')) {
+      return (
+        <GridAddressCell
+          field={columnFields?.[c.name] as AddressFieldMetadata}
+          value={isEmptyCell(val) ? null : val}
+          onWrite={(next) => act.setCellValue(rowIdx, c.name, next)}
+          error={invalid ? requiredCellText(c, val) : undefined}
+          label={c.label || c.name}
+          onNavKeyDown={(e) => act.onCellKeyDown(e, rowIdx, colIdx)}
+          data-cell={`${rowIdx}-${colIdx}`}
+        />
+      );
+    }
+    // No other editor of the grid takes an object apart, and a text box over one
     // stores what is typed over the whole object (objectstack#45162).
-    if (objectTypeOf(c, val, columnFields)) {
+    if (objectType) {
       return (
         <div className={cn('px-2 text-sm', isEmptyCell(val) ? 'text-muted-foreground' : 'text-foreground')} data-object-value={c.name}>
           {readOnlyFace(c, val, row, cellSource, columnFields) ?? '—'}
@@ -2292,13 +2325,16 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
         const newRowWaits =
           (newRowRequiredShown === false && !isGhost && !rowHasId(row)) ||
           isUntouchedNewRow(row);
+        // An address someone started is judged by its parts, on a new line
+        // too: what it lacks is a part left out, not a cell not reached yet.
+        const lacksParts =
+          objectTypeOf(c, row[c.name], columnFields) === 'address' &&
+          missingAddressParts(columnFields?.[c.name] as AddressFieldMetadata, row[c.name]).length > 0;
         const invalid =
           (!isGhost || hostFailedEmpty) &&
-          !newRowWaits &&
           !isList &&
-          required &&
           !c.computed &&
-          isEmptyCell(row[c.name]);
+          (lacksParts ? !isUntouchedNewRow(row) : !newRowWaits && required && isEmptyCell(row[c.name]));
         return (
           <td
             key={c.name}
@@ -2309,7 +2345,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
             // exists to forbid (objectui#3318 / #5223). The td
             // keeps the VISUAL ring and the test hook; the state
             // travels with `invalid` into `renderCellInput`.
-            title={invalid ? requiredCellText(c) : undefined}
+            title={invalid ? requiredCellText(c, row[c.name]) : undefined}
             data-testid={invalid ? `line-items-invalid-${rowIdx}-${c.name}` : undefined}
             data-grid-cell={`${rowIdx}:${c.name}`}
             className={cn(

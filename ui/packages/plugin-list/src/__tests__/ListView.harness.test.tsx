@@ -113,9 +113,10 @@ function restoreAfterBlock() {
 // ── ListView.cardReadExpand-41073 ──────────────────────────────────────────────
 
 /**
- * objectstack#41073 — the list's fetch EXPANDS the reference fields a phone
- * card draws whether or not a column shows them: the object's
- * `highlightFields` (the card body, objectstack#37891) and its declared name
+ * objectstack#41073 — the list's fetch EXPANDS the reference fields a card
+ * may draw beyond the shown columns: the object's `highlightFields` (a board
+ * with no card field of its own, the phone card of a list that declares no
+ * columns, objectstack#45792) and its declared name
  * field (the title, objectstack#40742). `$select` already asked for both, so a
  * `Field.user` assignee that a view leaves out of its columns (`sys_task`'s
  * "Assigned to Me") arrived as its bare id and the card drew the id with the
@@ -3630,11 +3631,10 @@ describe('ListView.nameFieldSelect-13116', () => {
 
 /**
  * objectstack#37891 — an ungrouped list asks for the object's
- * `highlightFields` (ADR-0085). On a phone the grid draws each row this fetch
- * hands it as a card whose amount and subtitle are those fields, in that
- * order, whether or not a column shows them; without this arm a list showing
- * `unit_price` but not `total_price` handed the grid rows with no total to
- * put in the amount slot. Fetched, never drawn as columns. A grouped grid
+ * `highlightFields` (ADR-0085). A board whose view leaves it no card field
+ * draws them, and so does the phone card of a list that declares no columns
+ * (objectstack#45792); without this arm those rows arrived without the values.
+ * Fetched, never drawn as columns. A grouped grid
  * that owns its fetch projects through `ObjectGrid`'s `getSelectFields`,
  * pinned in plugin-grid's `phoneCardAmount-34615.test.tsx`.
  *

@@ -136,14 +136,21 @@ const CELL_ORDER = [
   'allowCreate',
   'allowEdit',
   'allowDelete',
-  'allowDeleteOwn',
   'allowExport',
   'allowTransfer',
-  'allowRestoreOwnDeleted',
   'manageRecycleBin',
   'viewAllRecords',
   'modifyAllRecords',
   'viewAllFields',
+] as const;
+
+/**
+ * The cells that reach a person's own records only. Each is said in a part of
+ * its own: in one list with the others, "their own" would be read of them all.
+ */
+const OWN_CELLS = [
+  ['allowDeleteOwn', 'impact.deleteOwn'],
+  ['allowRestoreOwnDeleted', 'impact.restoreOwn'],
 ] as const;
 
 function cellWords(cells: readonly string[], c: Copy): string {
@@ -156,13 +163,18 @@ function cellWords(cells: readonly string[], c: Copy): string {
 function objectParts(objects: ReadonlyArray<{ object: string; cells: readonly string[] }>, c: Copy, l: ImpactLabels): string[] {
   const groups = new Map<string, string[]>();
   for (const entry of objects) {
-    if (entry.cells.length === 0) continue;
-    const verbs = cellWords(entry.cells, c);
+    const cells = entry.cells.filter((cell) => !OWN_CELLS.some(([own]) => own === cell));
+    if (cells.length === 0) continue;
+    const verbs = cellWords(cells, c);
     const list = groups.get(verbs) ?? [];
     list.push(l.object(entry.object));
     groups.set(verbs, list);
   }
-  return [...groups].map(([verbs, list]) => c('impact.objects', { verbs, objects: joinNames(list, c('list.sep')) }));
+  const own = OWN_CELLS.flatMap(([cell, key]) => {
+    const list = objects.filter((entry) => entry.cells.includes(cell)).map((entry) => l.object(entry.object));
+    return list.length > 0 ? [c(key, { objects: joinNames(list, c('list.sep')) })] : [];
+  });
+  return [...[...groups].map(([verbs, list]) => c('impact.objects', { verbs, objects: joinNames(list, c('list.sep')) })), ...own];
 }
 
 /** An object a row-level rule is written for; `*` is a rule written for every object. */

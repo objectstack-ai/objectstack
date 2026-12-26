@@ -10,11 +10,14 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * `sys_team`** (which is the flat better-auth collaboration grouping).
  *
  * A single tenant typically has one `kind='company'` root, then nested
- * `division` / `department` / `office` nodes underneath. The recursive
- * structure works identically whatever the `kind`: it moves no unit in the
- * tree and changes nobody's membership. Two things read it beyond grouping
- * and labels: the form and the record page draw the company profile fields
- * for a `company` only, and the asker's location walk stops at a `company`
+ * `division` / `department` / `office` nodes underneath; a group has a
+ * `company` unit per company below its top unit. The recursive structure works
+ * identically whatever the `kind`: it moves no unit in the tree and changes
+ * nobody's membership. Three things read it beyond grouping and labels, each
+ * for `company` alone: a record belongs to a unit of that kind
+ * (`owning_company_id`, ADR-0117; the rule is `resolveOwningCompanies`,
+ * `@objectstack/core`), the form and the record page draw the company profile
+ * fields for one, and the asker's location walk stops at one
  * (`resolveCallerIdentity`, `@objectstack/core`).
  *
  * Drives:
@@ -143,7 +146,7 @@ export const SysBusinessUnit = ObjectSchema.create({
       required: true,
       defaultValue: 'department',
       description:
-        'For grouping and reporting. A unit of kind Company also has a company profile on its form: legal name, tax number, address, bank account and logo. The kind does not change where the unit sits in the organization or who it covers.',
+        'A new record belongs to a unit of kind Company, normally the nearest one above its owner; a top unit with companies below it is never used. A unit of kind Company also has a company profile on its form: legal name, tax number, address, bank account and logo. The other kinds are for grouping and reporting. The kind does not change where the unit sits in the organization or who it covers.',
       group: 'Identity',
       options: [
         { value: 'company', label: 'Company' },

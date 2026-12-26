@@ -74,6 +74,9 @@ export * from './filter-not-an-option.js'; // [#45413] the same two readers, the
 // adapters and `@objectstack/service-segmenter`, which cannot import each other.
 export * from './keyword-terms.js';
 export * from './caller-identity.js';
+// [ADR-0117] Which company a business unit belongs to: one answer for every
+// writer of a record's owning company.
+export * from './owning-company.js';
 // [ADR-0160 D3] The one envelope a record-material tool answer is built in
 // (`get_record_context`, `@objectstack/service-record-context`).
 export * from './record-material-envelope.js';

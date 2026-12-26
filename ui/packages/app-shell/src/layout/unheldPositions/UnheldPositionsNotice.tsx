@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * One line above an app's pages: the app ships positions nobody holds, and
+ * One line over an app's pages: the app ships positions nobody holds, and
  * this person may assign them (objectstack#44221). An app's positions start
  * with no holders, so after an install its actions answer 403 to everyone,
  * the first administrator included, until somebody is assigned. The line says
@@ -14,19 +14,30 @@
  * It grants nothing itself, and a read that fails shows no line, because the
  * app underneath works as it did.
  *
+ * The line never moves a page that is drawn (objectstack#45875). Its reads
+ * answer after the page's own often enough that a line put above the page then
+ * pushed the rows out from under the pointer. So on the page that is open when
+ * the answer arrives it lies over the page's lower part, out of the flow, and
+ * steps aside at the first press or typing in the page, so no control stays
+ * under it. From the next page on it stands above the page, in the flow from
+ * that page's first frame. ⛔ Never hold its place while the reads are pending:
+ * every administrator of an app with nothing to say would get the empty strip.
+ *
  * 「Don't show again」 is kept in this browser for this person, organization
  * and app, by the names of the positions listed at the time: a position a
  * later version of the app adds shows the line again.
  */
 
 import * as React from 'react';
-import { Button } from '@object-ui/components';
+import { Button, cn } from '@object-ui/components';
 import { useAuth, type DelegableScope } from '@object-ui/auth';
 import { UsersRound } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 import { useMetadataClient } from '../../views/metadata-admin/useMetadata.js';
 import type { ServedPosition } from '../../views/setup/positions/positionsModel.js';
 import { useUnheldPositionsCopy } from './unheldPositionsCopy.js';
 import {
+  openPageOf,
   putAwayStorage,
   readPutAway,
   showsNotice,
@@ -51,6 +62,10 @@ interface Answer {
   key: string;
   unheld: ServedPosition[];
   report: DelegableScope | null;
+  /** The page it arrived on, which the line lies over; `null` once another page was opened. */
+  over: string | null;
+  /** The person pressed or typed in that page, so the line is not drawn over it. */
+  aside: boolean;
 }
 
 export function UnheldPositionsNotice({ packageId, appLabel }: UnheldPositionsNoticeProps): React.ReactElement | null {
@@ -61,6 +76,8 @@ export function UnheldPositionsNotice({ packageId, appLabel }: UnheldPositionsNo
   const organizationId = activeOrganization?.id ?? null;
   const key = JSON.stringify([userId, organizationId, packageId]);
 
+  const page = openPageOf(useLocation().pathname);
+
   const [answer, setAnswer] = React.useState<Answer | null>(null);
   const [putAwayHere, setPutAwayHere] = React.useState<string | null>(null);
   const [open, setOpen] = React.useState(false);
@@ -68,20 +85,30 @@ export function UnheldPositionsNotice({ packageId, appLabel }: UnheldPositionsNo
   const [round, setRound] = React.useState(0);
 
   // Held in refs, never keyed on their identity: the effect re-runs on what is asked.
-  const readers = React.useRef({ client, describeDelegableScope });
+  const current = React.useRef({ client, describeDelegableScope, page });
   React.useEffect(() => {
-    readers.current = { client, describeDelegableScope };
+    current.current = { client, describeDelegableScope, page };
   });
   React.useEffect(() => {
     if (!userId) return undefined;
     let cancelled = false;
     const read = async () => {
-      const { client: from, describeDelegableScope: describe } = readers.current;
+      const { client: from, describeDelegableScope: describe } = current.current;
       const positions = await from.list<ServedPosition>('position', { include: 'grants' });
       if (cancelled) return;
       const candidates = positions.filter((p) => p._packageId === packageId && p._holderCount === 0);
       const report = candidates.length > 0 ? await describe() : null;
-      if (!cancelled) setAnswer({ key, unheld: unheldPositionsOf(candidates, packageId, report), report });
+      if (cancelled) return;
+      const unheld = unheldPositionsOf(candidates, packageId, report);
+      const arrivedOn = current.current.page;
+      // Read again after an assignment, the line keeps the place it has.
+      setAnswer((prev) => ({
+        key,
+        unheld,
+        report,
+        over: prev?.key === key ? prev.over : arrivedOn,
+        aside: prev?.key === key && prev.aside,
+      }));
     };
     read().catch(() => {
       /* no line: the app underneath works as it did, and Setup says why a read is refused */
@@ -91,18 +118,48 @@ export function UnheldPositionsNotice({ packageId, appLabel }: UnheldPositionsNo
     };
   }, [key, userId, packageId, round]);
 
+  // Set during the render that draws the next page, so the line is above that page in its first frame.
+  if (answer !== null && answer.over !== null && answer.over !== page) setAnswer({ ...answer, over: null });
+
+  const line = React.useRef<HTMLDivElement>(null);
+  const lies = answer !== null && answer.over !== null && !answer.aside && !open;
+  React.useEffect(() => {
+    if (!lies) return undefined;
+    const stepAside = (event: Event) => {
+      if (event.target instanceof Node && !line.current?.contains(event.target)) {
+        setAnswer((prev) => prev && { ...prev, aside: true });
+      }
+    };
+    document.addEventListener('pointerdown', stepAside, true);
+    document.addEventListener('input', stepAside, true);
+    return () => {
+      document.removeEventListener('pointerdown', stepAside, true);
+      document.removeEventListener('input', stepAside, true);
+    };
+  }, [lies]);
+
   if (!userId || answer === null || answer.key !== key || putAwayHere === key) return null;
   const scope: PutAwayScope = { userId, organizationId, packageId };
-  const { unheld, report } = answer;
+  const { unheld, report, over, aside } = answer;
+  if (over !== null && aside) return null;
   if (!open && !showsNotice(unheld, readPutAway(putAwayStorage(), scope))) return null;
 
   return (
     <>
       <div
+        ref={line}
         role="status"
         data-testid="unheld-positions-notice"
         data-package={packageId}
-        className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-muted/40 px-4 py-2 text-sm"
+        className={cn(
+          'flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 text-sm',
+          over === null
+            ? 'border-b bg-muted/40'
+            : // Above what a page keeps at its bottom edge (a list's record count, a form's or a
+              // record's Save bar, the phone's own bar), clear of the phone's 「New」 button at the
+              // end side and of the sidebar at the start, and under every dialog.
+              'fixed bottom-20 start-4 end-20 z-30 rounded-lg border bg-background shadow-lg md:end-auto md:start-[calc(var(--sidebar-width)+1rem)] md:max-w-xl',
+        )}
       >
         <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
           <UsersRound className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />

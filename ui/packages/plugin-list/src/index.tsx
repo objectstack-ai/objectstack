@@ -36,7 +36,7 @@ export type { ConditionCandidateField } from './ListView';
 // The provider-less fallback table, exported so objectui#4401's mirror gate can
 // compare it against the `en` pack from a package that depends on both.
 export { LIST_DEFAULT_TRANSLATIONS } from './ListView';
-export type { ListViewProps, ListViewHandle, ListViewRowGroup, ListExportDoor, ListToolbarTrailingState } from './ListView';
+export type { ListViewProps, ListViewHandle, ListViewRowGroup, ListFieldCreation, ListExportDoor, ListToolbarTrailingState } from './ListView';
 export type { ExportGrantLink } from './exportGrant';
 // objectstack#39085 — what `onEffectiveFilterChange` tells a host.
 export type { ListEffectiveFilter } from './listEffectiveFilter';
@@ -59,6 +59,9 @@ export type { ConditionDiscardButtonProps } from './conditions/ListConditionCont
 // objectstack#43833 — the fields of related records in a field picker, for the
 // Studio's column editor to draw them as the list's own "Add column" does.
 export { useRelatedFieldGroups } from './conditions/FieldList';
+// objectstack#45521 — the icon "Add column" draws a field type with, for the
+// host's form that creates a field from it.
+export { fieldTypeIcon } from './conditions/FieldList';
 export type { RelatedFieldGroup, FieldListItem } from './conditions/FieldList';
 // The read that names the records a lookup condition points at, for a host
 // that draws its own condition chips over the same object (the `/data` page's

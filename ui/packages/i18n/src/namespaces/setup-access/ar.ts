@@ -98,6 +98,7 @@ const ar = {
         colCreate: "الإنشاء",
         colEdit: "التعديل",
         colDelete: "الحذف",
+        colDeleteOwn: "حذف ما يملكه المستخدم",
         colExport: "التصدير",
         colTransfer: "النقل",
         colReadScope: "نطاق السجلات (العرض)",
@@ -168,6 +169,7 @@ const ar = {
         create: "إنشاء",
         edit: "تعديل",
         delete: "حذف",
+        deleteOwn: "حذف ما يملكه المستخدم",
         export: "تصدير",
         sep: "، ",
         objSep: "، ",
@@ -762,6 +764,7 @@ const ar = {
         keep: "لا يزال يمكنه: {{what}}، من {{source}}",
         keepPosition: "يشغل أيضًا المنصب «{{position}}» الذي يتضمن مجموعة الأذونات هذه نفسها",
         objects: "{{verbs}} ({{objects}})", fieldsRead: "رؤية الحقول {{fields}}", fieldsEdit: "تعديل الحقول {{fields}}",
+        deleteOwn: "حذف السجلات التي يملكها، بما فيها البنود ({{objects}})", restoreOwn: "استعادة السجلات التي حذفها ({{objects}})",
         apps: "رؤية التطبيقات {{apps}}", system: "استخدام أذونات النظام {{permissions}}",
         records: "السجلات المرئية افتراضيًا ({{object}}) تتغير من «{{from}}» إلى «{{to}}»",
         rec: { private: "ما يملكه فقط", read: "عرض الكل، وتعديل ما يملكه", public: "عرض الكل وتعديله" },
@@ -777,8 +780,8 @@ const ar = {
           baseline: "«{{set}}» لدى كل الأعضاء", derived: "«{{set}}» بحكم صفة الشخص",
         },
         cell: {
-          allowRead: "العرض", allowCreate: "الإنشاء", allowEdit: "التعديل", allowDelete: "الحذف", allowDeleteOwn: "حذف ما يملكه المستخدم", allowExport: "التصدير",
-          allowTransfer: "تغيير المالك", allowRestoreOwnDeleted: "استعادة ما حذفه", manageRecycleBin: "إدارة سلة المحذوفات",
+          allowRead: "العرض", allowCreate: "الإنشاء", allowEdit: "التعديل", allowDelete: "الحذف", allowExport: "التصدير",
+          allowTransfer: "تغيير المالك", manageRecycleBin: "إدارة سلة المحذوفات",
           viewAllRecords: "عرض كل السجلات", modifyAllRecords: "تعديل كل السجلات", viewAllFields: "عرض كل الحقول", other: "استخدام أذونات أخرى",
         },
         notice: {
@@ -959,6 +962,9 @@ const ar = {
       write: { working: "جارٍ الحفظ…", failed: "لم يُحفظ: {{reason}}" },
       obj: {
         object: "الكائن", allTitle: "غير مقيّد بقواعد المشاركة", fields: "الحقول", all: "الكل",
+        deleteOwnTip: "يمكنه حذف السجلات التي يملكها واستعادة ما حذفه بنفسه",
+        deleteOwnImplied: "علامة رمادية: مشمول بالفعل في «{{delete}}».",
+        deleteOwnRecords: "حذف السجلات التي يملكها", restoreOwnDeletedRecords: "استعادة السجلات التي حذفها بنفسه",
         fieldsAll: "كلها ظاهرة", fieldsRestricted: "الحقول المقيّدة: {{count}}",
         fieldsRestricted_zero: "الحقول المقيّدة: {{count}}",
         fieldsRestricted_one: "الحقول المقيّدة: {{count}}",
@@ -1126,7 +1132,7 @@ const ar = {
           confirmRestrict: "تقييد وحفظ",
           recordsRead: "يسجّل الحفظ أيضًا أن من لديهم مجموعة الأذونات هذه يمكنهم قراءة «{{fields}}». ومن تخفيها عنه مجموعة أذونات أخرى سيتمكن من قراءتها.",
           lifts: "يزيل الحفظ أيضًا القيد على «{{cells}}». لا يتغير ما تمنحه مجموعة الأذونات هذه هناك، لكن من تسمح له مجموعة أذونات أخرى بذلك سيتمكن من القيام به.",
-          widenIntro: "يمنح هذا التغيير من لديهم المجموعة أكثر مما لديهم الآن:", saved: "حُفظ التعديل",
+          withDeleteOwn: " (تُمنح مع البند السابق)", widenIntro: "يمنح هذا التغيير من لديهم المجموعة أكثر مما لديهم الآن:", saved: "حُفظ التعديل",
           unchanged: "لا يوجد اختلاف عما يسري الآن؛ لم يُحفظ شيء.", refusedAt: "رُفض هنا: {{reason}}",
         },
         audienceFloor: {

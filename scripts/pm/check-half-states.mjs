@@ -19121,10 +19121,11 @@ export function h66SpeaksAbout(issue) {
  *
  * The standing caller is `.github/workflows/half-state-patrol.yml` on
  * `PATROL_CRON` — `37 1,7,13,19 * * *`, FOUR runs a day — under the Actions
- * token's **1000 requests per hour per repository**. Each run already spends
+ * token's **15,000 requests per hour per repository**, the limit this
+ * repository's own run logs print. Each run already spends
  * the label pages, the unscoped listing, the PR windows, H50's walks, H43's
  * review probes, H45's parent reads and the seat pages; 100 is a ceiling that
- * adds at most a tenth of one hour's budget to a run that happens at most once
+ * adds under a hundredth of one hour's budget to a run that happens at most once
  * every six hours, and it covers the whole measured population of unassigned
  * `pm:queue` cards on this board with room to spare (194 candidates, of which
  * the overwhelming majority are old and quiet — see the ordering below).
@@ -19495,8 +19496,8 @@ export const H67_TIMELINE_PAGE_SIZE = 100;
  * no free half, its ROW ceiling too.
  *
  * The standing caller is `.github/workflows/half-state-patrol.yml` on
- * `PATROL_CRON` — FOUR runs a day — under the Actions token's 1000 requests per
- * hour per repository. 120 is a little over a tenth of one hour's budget added
+ * `PATROL_CRON` — FOUR runs a day — under the Actions token's 15,000 requests per
+ * hour per repository. 120 is under a hundredth of one hour's budget added
  * to a run that happens at most once every six hours, and it covers 59% of the
  * 202 open unassigned `pm:queue` cards measured on this board on 2026-09-17,
  * taken in the order a dispatching seat reaches them. ⚠️ The remaining 41% are

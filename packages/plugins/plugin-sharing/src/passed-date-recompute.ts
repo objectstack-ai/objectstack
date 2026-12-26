@@ -149,7 +149,8 @@ export interface PassedDateEngine {
 
 export interface PassedDateRecomputeDeps {
   engine: PassedDateEngine;
-  rules: RecipientMembershipRuleService;
+  /** `storesUnitRows`: does the rule store rows that name its unit? Absent, none does. */
+  rules: RecipientMembershipRuleService & { storesUnitRows?(rule: SharingRuleRow): boolean };
   queues?: QueueLookThrough;
   logger?: OptionalSharingLogger;
   /**
@@ -422,14 +423,17 @@ export class PassedDateRecompute {
     const chains = await unitsAbove.of(units);
     const chainOf = (unit: string): ReadonlySet<string> => chains.get(unit) ?? new Set([unit]);
     const every = new Set([...units].flatMap((unit) => [...chainOf(unit)]));
+    // [ADR-0170 D5] Left out where their rows name the unit: the date is asked for when a record is read.
+    const namingPeople = async (recipientType: 'business_unit' | 'unit_and_subordinates', recipientIds: ReadonlySet<string>) =>
+      (await rules.listEveryRule({ recipientType, recipientIds }, SYSTEM_CTX)).filter((rule) => !rules.storesUnitRows?.(rule));
     return [
       ...peopleOf(
-        await rules.listEveryRule({ recipientType: 'business_unit', recipientIds: units }, SYSTEM_CTX),
+        await namingPeople('business_unit', units),
         rows,
         (rule, row) => rule.recipient_id === row.recipient,
       ),
       ...peopleOf(
-        await rules.listEveryRule({ recipientType: 'unit_and_subordinates', recipientIds: every }, SYSTEM_CTX),
+        await namingPeople('unit_and_subordinates', every),
         rows,
         (rule, row) => chainOf(row.recipient).has(rule.recipient_id),
       ),

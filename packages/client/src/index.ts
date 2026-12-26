@@ -7130,6 +7130,9 @@ export class ObjectStackClient {
        * }
        * ```
        *
+       * A resume that succeeds without using what was sent (a restored run goes
+       * on with the answers it already had) names it in `unusedAnswer`.
+       *
        * **Since #15221 the 400 tells a stranded run from a plain failure.**
        * A resume that consumed the pause and then failed downstream leaves
        * the run *stranded* — terminal like any failure, but the pause a
@@ -7184,6 +7187,9 @@ export class ObjectStackClient {
        * Fetch the screen a paused run is waiting on — lets a client that did
        * not launch the run (a reload, a different tab, an inbox) render the
        * pending step before calling {@link resume}.
+       *
+       * Rejects with **404** when the run shows no screen. `err.details.readyToContinue`
+       * is `true` when it has every answer it needs: call {@link resume} with no signal.
        */
       getScreen: async <T extends { runId: string; screen: ScreenSpec } = { runId: string; screen: ScreenSpec }>(flowName: string, runId: string, address?: QualifiedAddressOptions): Promise<T> => {
           const route = this.getRoute('automation');

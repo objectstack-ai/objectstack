@@ -55,6 +55,13 @@ export const GRID_CELL_CONTROL_CLASS =
 /** The panel's popper box: under the cell, at least as wide as it. */
 const PANEL_CLASS = 'w-auto min-w-[var(--radix-popover-trigger-width)] p-1';
 
+/** The tabbable controls inside `root`, in document order. */
+function tabbablesIn(root: HTMLElement): HTMLElement[] {
+  return Array.from(
+    root.querySelectorAll<HTMLElement>('input, button, select, textarea, [tabindex]:not([tabindex="-1"])'),
+  ).filter((el) => !(el as HTMLInputElement).disabled && el.tabIndex >= 0);
+}
+
 /**
  * The tabbable control after (or before) `from` in its table, so Tab pressed
  * inside a panel (which the popover portals out of the table) still moves to
@@ -63,9 +70,7 @@ const PANEL_CLASS = 'w-auto min-w-[var(--radix-popover-trigger-width)] p-1';
 function neighbourTabbable(from: HTMLElement, backwards: boolean): HTMLElement | null {
   const table = from.closest('table');
   if (!table) return null;
-  const all = Array.from(
-    table.querySelectorAll<HTMLElement>('input, button, select, textarea, [tabindex]:not([tabindex="-1"])'),
-  ).filter((el) => !(el as HTMLInputElement).disabled && el.tabIndex >= 0);
+  const all = tabbablesIn(table);
   const at = all.indexOf(from);
   if (at < 0) return null;
   return all[at + (backwards ? -1 : 1)] ?? null;
@@ -232,6 +237,12 @@ export interface GridPanelCellProps<V> {
    * it. Absent, the cell takes neither.
    */
   onPasteText?: (text: string) => boolean;
+  /**
+   * For a face of several inputs (the address cell): Tab moves between them,
+   * and leaves the panel only from the last (Shift+Tab, from the first).
+   * Absent, any Tab leaves.
+   */
+  tabWithinPanel?: boolean;
   /** The panel's test id. */
   panelTestId: string;
   /** The face drawn in the panel: a widget's own `inCell` face. */
@@ -265,6 +276,7 @@ export function GridPanelCell<V>({
   onNavKeyDown,
   'data-cell': dataCell,
   onPasteText,
+  tabWithinPanel,
   panelTestId,
   children,
 }: GridPanelCellProps<V>) {
@@ -347,6 +359,8 @@ export function GridPanelCell<V>({
         align="start"
         side="bottom"
         sideOffset={2}
+        // On a phone the panel is about as wide as the screen: keep it off the edges.
+        collisionPadding={16}
         className={cn(PANEL_CLASS, 'max-w-[min(24rem,calc(100vw-2rem))]')}
         data-testid={panelTestId}
         onOpenAutoFocus={onPasteText && focusSearchBox}
@@ -358,6 +372,11 @@ export function GridPanelCell<V>({
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Tab') return;
+          if (tabWithinPanel) {
+            const inside = tabbablesIn(e.currentTarget);
+            const at = inside.indexOf(e.target as HTMLElement);
+            if (at >= 0 && inside[at + (e.shiftKey ? -1 : 1)]) return;
+          }
           // The panel lives outside the table, so Tab is moved on by hand.
           e.preventDefault();
           close(true);

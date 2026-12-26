@@ -538,6 +538,23 @@ describe('[#41801] the save asks the door, then confirms', () => {
     expect(door.submitAdjustment.mock.calls[1][2]).toEqual({ note: '', confirmWidening: true });
   });
 
+  it('"delete their own" (objectstack#40588): the confirmation names it and its restore, and one press puts both back', async () => {
+    door.submitAdjustment.mockImplementation(async (_t: unknown, _d: unknown, o: { dryRun?: boolean }) => savedAnswer({ dryRun: !!o.dryRun }));
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-adjust'));
+    fireEvent.click(flagOf('crm_account', 'allowDeleteOwn'));
+    const cell = document.querySelector('[data-cell="object:crm_account:allowDeleteOwn"], [data-cell*="crm_account"][data-cell*="allowDeleteOwn"]') as HTMLElement;
+    fireEvent.click(within(cell).getByTestId('permission-set-cell-restore'));
+    expect(flagOf('crm_account', 'allowDeleteOwn')).toHaveAttribute('data-state', 'unchecked');
+    fireEvent.click(flagOf('crm_account', 'allowDeleteOwn'));
+    fireEvent.click(screen.getByTestId('permission-set-save'));
+    const dialog = await screen.findByTestId('permission-set-adjust-save');
+    const changes = within(dialog).getAllByTestId('permission-set-adjust-change').map((n) => n.textContent ?? '');
+    expect(changes).toHaveLength(2);
+    expect(changes.join('\n')).toContain('「客户 × 删除自己负责的记录」不允许 → 允许');
+    expect(changes.join('\n')).toContain('「客户 × 恢复自己删除的记录（随上一项一起给）」不允许 → 允许');
+  });
+
   describe('[#44584] the dialog names what widens, and only that', () => {
     /** The door's answer for a first entry of a field: it also records that the field can be read (`from` absent). */
     const RECORDS_READ = { kind: 'field', target: 'crm_account.region', cell: 'readable', to: true };
