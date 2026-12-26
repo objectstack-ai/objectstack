@@ -2014,11 +2014,14 @@ export const CEILINGS = new Map([
   // `master_detail`, a `tree` naming another object refused and a `user` field's declared
   // delete behaviour (`rules/relationships.md`, the type table and § Delete Behaviors), the
   // yes/no flag's literal and "not the `NOT NULL` dial" (`SKILL.md` § Field Type Selection and
-  // trap 1), and seven clauses that said their own sentence again ("No other per-type display
-  // knob exists", "encrypted on write", "decimal places are `scale`", "never `$`", "so never
-  // `'fixed'` with it", "(at most one dot)", "`in` takes none"). 19745 -> 19742 bytes; pinned
-  // AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(19742 / 4)
+  // trap 1), "(approver, reviewer)" on the optional person (the `user` row of § Relational,
+  // `SKILL.md` § Relationship Patterns), and seven clauses that said their own sentence again
+  // ("No other per-type display knob exists", "encrypted on write", "decimal places are
+  // `scale`", "never `$`", "with it" after "so never `'fixed'`", "(at most one dot)", "`in`
+  // takes none"). The roll-up sentence keeps "so never `'fixed'`": it names `defaultCurrency`,
+  // and `currency-mode-family-closure.pin.test.ts` rule A reads the `fixed` condition there.
+  // 19745 -> 19741 bytes; pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(19741 / 4)
   ['skills/objectstack-data/rules/field-types.md', 4936],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`

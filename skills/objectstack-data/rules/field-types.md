@@ -182,7 +182,7 @@ before `rateDate` is refused (`ERR_EXCHANGE_RATE_MISSING`).
 **A roll-up of home amounts.** A `sum` / `min` / `max` / `avg` `summary` over a
 child's `'dynamic'` `currency` field, or over a child summary declared the same
 way, declares `currencyMode: 'dynamic'`, no `defaultCurrency` (ADR-0144:
-metadata never names the home currency). Such a
+metadata never names the home currency, so never `'fixed'`). Such a
 chain ends at a `currency` field: `defineStack` (`os validate`, the build)
 refuses a cycle (a summary over itself included), `'dynamic'` on any other
 roll-up, and any `currencyConfig` on a `count`.
@@ -310,7 +310,7 @@ Beyond `SKILL.md` § Field Type Selection:
   condition: { dialect: 'cel', source: 'record.accepted != true' }, message: 'Accept the terms.' }`.
   The `false` default also lands seeded or imported rows that omit the column on
   `false`, not a null that only looks unchecked.
-- A person (approver, reviewer) stays optional: the platform already
+- A person stays optional: the platform already
   stamps the owner and `created_by`.
 - A dynamic default may also be `'NOW()'` or a CEL envelope. The console's
   create form shows, as it opens, the ones it can work out: `'current_user'` on
