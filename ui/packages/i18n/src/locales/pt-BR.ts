@@ -275,6 +275,7 @@ const pt = {
       lineItem: "Item de linha",
       rowTitle: "{{title}} — linha {{row}}",
       applyRow: "Aplicar",
+      openLineChanged: "Não salvo: a linha aberta tem alterações. Escolha “{{apply}}” ou “{{cancel}}” nela e depois salve.",
       editorDescription: "Preencha o registro e seus itens de linha e depois salve.",
       noChildObject: "Esta coleção não tem nenhum objeto filho configurado: defina {{property}} como o objeto cujas linhas ela lista.",
       schemaUnavailable: "Não foi possível carregar o esquema de {{object}}, portanto esta coleção não tem colunas para mostrar. Verifique se o objeto existe e pode ser lido e depois recarregue.",

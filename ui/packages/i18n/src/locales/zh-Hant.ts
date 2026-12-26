@@ -285,6 +285,7 @@ const zhHant = {
       lineItem: '明細行',
       rowTitle: '{{title}} — 第 {{row}} 行',
       applyRow: '應用',
+      openLineChanged: '尚未儲存：開啟的明細列有變更。請先在該列中點選「{{apply}}」或「{{cancel}}」，再儲存。',
       editorDescription: '填寫記錄及其明細行，然後儲存。',
       noChildObject: '此集合未配置子物件：請將 {{property}} 設為其所列行所屬的物件。',
       schemaUnavailable: '無法載入 {{object}} 的物件結構，因此此集合沒有可顯示的列。請檢查該物件是否存在且可讀，然後重新載入。',

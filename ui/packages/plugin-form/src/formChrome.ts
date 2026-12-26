@@ -65,6 +65,7 @@ const FORM_CHROME_DEFAULTS = {
   'form.masterDetail.lineItem': 'Line item',
   'form.masterDetail.rowTitle': '{{title}} — row {{row}}',
   'form.masterDetail.applyRow': 'Apply',
+  'form.masterDetail.openLineChanged': 'Not saved: the open line has changes. Choose {{apply}} or {{cancel}} there, then save.',
   'detail.add': 'Add',
   'common.close': 'Close',
   'detail.saving': 'Saving…',

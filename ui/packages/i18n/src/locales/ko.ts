@@ -273,6 +273,7 @@ const ko = {
       lineItem: "라인 항목",
       rowTitle: "{{title}} — {{row}}행",
       applyRow: "적용",
+      openLineChanged: "저장되지 않았습니다. 열려 있는 항목에 변경 사항이 있습니다. 해당 항목에서 '{{apply}}' 또는 '{{cancel}}'을(를) 선택한 후 저장하세요.",
       editorDescription: "레코드와 라인 항목을 입력한 다음 저장하세요.",
       noChildObject: "이 컬렉션에 하위 개체가 구성되지 않았습니다. {{property}}을(를) 행을 나열할 개체로 설정하세요.",
       schemaUnavailable: "{{object}}의 스키마를 불러올 수 없어 이 컬렉션에 표시할 열이 없습니다. 개체가 존재하고 읽을 수 있는지 확인한 다음 다시 불러오세요.",

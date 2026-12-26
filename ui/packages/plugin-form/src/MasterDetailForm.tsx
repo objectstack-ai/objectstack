@@ -30,7 +30,7 @@
  * `lookup`) FK on the child object.
  */
 
-import React, { startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
@@ -52,10 +52,12 @@ import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fie
 import { servedAmountField, servedColumns } from './servedColumns';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { FormDirtyReportContext, SaveUnknownReportContext } from './formDirtyReport';
-import { underLineHeader, useHeldHeader, useHeldValue, type HeldHeader, type LineHeaderHandoff } from './lineHeader';
+import { underLineHeader, useHeldHeader, useHeldValue, type LineHeaderHandoff } from './lineHeader';
+import { headerAsStored, taxPercentOf, useHeaderAsStored, type StoredHeader } from './headerAsStored';
 import { MasterDetailFrameContext } from './masterDetailFrame';
 import { useFormChromeTranslation } from './formChrome';
 import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
+import { OpenLineNotice, useOpenLineHold } from './openLineHold';
 import { FormSlotStore, type FormSlotHandoff, type FormSlotRequest } from './formSlots';
 import {
   buildMasterDetailBatch,
@@ -78,7 +80,6 @@ import { sectionEntryName } from './sectionFields';
 import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { initialRowsFor } from './initialRows';
-import { isStoredAsNull, type BlankableSchema } from './insertBlanks';
 import { rowAfterEditor, rowForEditor, settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { LinesNotRead, linesStatus, type LinesRead, type LinesStatus } from './linesRead';
@@ -721,7 +722,7 @@ function linesUnsaved(
  * A listener set, not React state in <MasterDetailForm>: a landing reaches only
  * <MasterDetailLines>, and never re-renders the header <ObjectForm> (#1581).
  */
-interface HeaderRecordFeed extends HeldHeader {
+interface HeaderRecordFeed extends StoredHeader {
   /** The header object's field names, once its schema read has answered. */
   objectFields: readonly string[] | null;
   /**
@@ -773,20 +774,6 @@ function createHeaderRecordFeed(opening: Record<string, unknown>): HeaderRecordF
     },
   };
   return feed;
-}
-
-/**
- * The header as a save of the form would store it: the loaded record under the
- * form's own values. A blank the form holds for a field stored as null is that
- * null, and so is one an insert stores as null.
- */
-function headerAsStored({ record, values, objectSchema }: HeaderRecordFeed): Record<string, unknown> {
-  const out = { ...record };
-  for (const [name, value] of Object.entries(values ?? {})) {
-    const blank = value === '' && (record[name] == null || isStoredAsNull(name, value, (objectSchema ?? {}) as BlankableSchema));
-    out[name] = blank ? null : value;
-  }
-  return out;
 }
 
 /**
@@ -907,45 +894,6 @@ function declaredHeaderFields(schema: {
 }
 
 /**
- * Read the header's controls as the user edits them, by scraping the named
- * controls of the rendered parent-form host. It runs ONLY on the host's
- * bubbling `input` / `change` events, overlaid on the header record above: the
- * header is owned by react-hook-form (inside <ObjectForm>), which exposes no
- * values callback to this host. Radix <Select> renders a visually-hidden native
- * `<select name=...>` for form participation, so selects (e.g. an invoice
- * `status`) are captured too, and a user's pick dispatches a bubbling `change`
- * the host listener catches.
- */
-function scrapeHeaderRecord(host: HTMLElement | null): Record<string, unknown> {
-  if (!host) return {};
-  const out: Record<string, unknown> = {};
-  const els = host.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[name]');
-  els.forEach((el) => {
-    const name = el.getAttribute('name');
-    if (!name) return;
-    // A collection the header form places at its field group is drawn inside
-    // the header's element (objectstack#35889): its cells are not header fields.
-    if (el.closest('[data-form-slot]')) return;
-    if (el.tagName === 'INPUT') {
-      const input = el as HTMLInputElement;
-      if (input.type === 'checkbox') { out[name] = input.checked; return; }
-      if (input.type === 'radio') { if (input.checked) out[name] = input.value; return; }
-      if (input.type === 'number' || input.type === 'range') {
-        if (input.value === '') { out[name] = null; return; }
-        const n = Number(input.value);
-        out[name] = Number.isFinite(n) ? n : input.value;
-        return;
-      }
-      out[name] = input.value;
-      return;
-    }
-    // <select> (incl. Radix's hidden native select) and <textarea>.
-    out[name] = (el as HTMLSelectElement | HTMLTextAreaElement).value;
-  });
-  return out;
-}
-
-/**
  * A configuration hint's pack sentence, with each `{{hole}}` rendered as code
  * (objectui#11160).
  *
@@ -1009,13 +957,11 @@ interface MasterDetailLinesProps {
    * created without its id.
    */
   saving: boolean;
-  /** Host wrapping the header <ObjectForm> — scraped on the user's edits. */
-  formHostRef: React.RefObject<HTMLDivElement | null>;
   taxRateField: string;
   /**
-   * The header's record and object field set (objectui#13062). A new feed per
-   * record and per header remount (after create), which drops the edits
-   * scraped against the old one.
+   * The header's record, its form's live values and its object's field set
+   * (objectui#13062). A new feed per record and per header remount (after
+   * create), which drops the edits made over the old one.
    */
   headerRecord: HeaderRecordFeed;
   /** The header fields the author declared, or null for the object's own set. */
@@ -1167,16 +1113,15 @@ function useGridBodySettled(): boolean {
 /**
  * The line-item grids + document totals, isolated from the header form.
  *
- * It owns `parentRecord` — the header's record (`headerRecord`) with the user's
- * live edits scraped from the form host over it — and binds it to every grid as
+ * It owns `parentRecord` — the header as a save would store it, the user's live
+ * edits included (`useHeaderAsStored`) — and binds it to every grid as
  * `contextRecord`, so a column's `readonlyWhen` / `requiredWhen` CEL rule can
  * react to the header (the "paid invoice → lock lines" case,
  * `parent.status == 'paid'`; see #1581 / ADR-0036).
  *
  * Holding `parentRecord` HERE rather than in <MasterDetailForm> is the whole
  * point: a header keystroke re-renders only these lines, never the header
- * <ObjectForm> whose react-hook-form state would otherwise reset mid-edit. The
- * scrape is deduped by value so an identical re-read causes no state churn.
+ * <ObjectForm> whose react-hook-form state would otherwise reset mid-edit.
  */
 const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   entries: resolvedEntries,
@@ -1187,7 +1132,6 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   settleLines,
   childSchemas,
   saving,
-  formHostRef,
   taxRateField,
   headerRecord,
   declaredHeaderFieldNames,
@@ -1250,23 +1194,15 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   const objectPluralLabel = 'objectPluralLabel' in fieldLabels
     ? fieldLabels.objectPluralLabel
     : (def: { label: string }) => def.label;
-  // The user's edits, scraped from the host on its input/change events; null
-  // until the first one. A landing record replaces the form's values, so it
-  // drops them.
-  const [editedRecord, setEditedRecord] = useState<Record<string, unknown> | null>(null);
-  const editedKeyRef = useRef<string>('');
-
   useEffect(() => {
     const land = (landed: 'record' | 'objectFields' | 'values') => {
-      if (landed === 'values') return; // read by `useHeldHeader`
+      if (landed === 'values') return; // read by `useHeaderAsStored` and `useHeldHeader`
       if (landed === 'objectFields') {
         setObjectFields(headerRecord.objectFields);
         setParentHandLock(headerRecord.objectHandLock);
         setParentFieldGroups(headerRecord.objectFieldGroups);
         return;
       }
-      editedKeyRef.current = '';
-      setEditedRecord(null);
       setLoadedRecord(headerRecord.record);
     };
     // What landed before this subscription (or a new feed's opening).
@@ -1278,42 +1214,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
     };
   }, [headerRecord]);
 
-  useEffect(() => {
-    const host = formHostRef.current;
-    if (!host) return;
-    const onEvt = () => {
-      const next = scrapeHeaderRecord(host);
-      let key: string;
-      try { key = JSON.stringify(next); } catch { key = String(Math.random()); }
-      if (key === editedKeyRef.current) return; // value-identical → no re-render
-      editedKeyRef.current = key;
-      // A TRANSITION, never a plain update (objectstack#28471). This listener
-      // sits on the host, INSIDE the React root, so a keystroke reaches it
-      // before React's own root listener has handed the value to the
-      // header's react-hook-form. A plain update here is sync priority (the
-      // event is `input`), and the browser's microtask checkpoint between
-      // two listeners flushes it right there, together with whatever
-      // default-priority work the page has pending (a fetch that just
-      // landed): that render repaints the header input with its old
-      // controlled value, React's value tracker then sees no change, and the
-      // keystroke is dropped without a word — measured on the showcase
-      // master-detail page, where a Create then failed "Project Name is
-      // required" with the name visibly typed. A transition is not flushed
-      // in that checkpoint, so React reads the keystroke first.
-      startTransition(() => setEditedRecord(next));
-    };
-    host.addEventListener('input', onEvt);
-    host.addEventListener('change', onEvt);
-    return () => {
-      host.removeEventListener('input', onEvt);
-      host.removeEventListener('change', onEvt);
-    };
-  }, [formHostRef]);
-
-  const parentRecord = useMemo(
-    () => (editedRecord ? { ...loadedRecord, ...editedRecord } : loadedRecord),
-    [loadedRecord, editedRecord],
-  );
+  const parentRecord = useHeaderAsStored(headerRecord);
   // objectstack#45389 — the header the line pickers' filters read.
   const pickerHeader = useHeldHeader(
     headerRecord,
@@ -1332,9 +1233,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   const predicateScope = usePredicateScope();
   // Per collection, the child's `create.visibleWhen`, by New's own function
   // over the parent as a save of this form would store it (objectstack#45599).
-  // Read off the header form itself, never its controls: a control draws a
-  // value its own way (a percent times 100, an unset yes/no as unticked). A
-  // create form has no parent record yet, so there it is not judged.
+  // A create form has no parent record yet, so there it is not judged.
   const createVisible = useHeldValue(headerRecord, () => (formMode !== 'edit' ? '' : entries.map(({ config: { childObject } }) => {
     const objectSchema = (childSchemas[childObject] ?? null) as SchemaLike | null;
     const visible = relatedCreateVisible(resolveAffordance('relatedNew', { objectSchema, objectName: childObject, perms }).predicates, {
@@ -1399,10 +1298,12 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // "The header carries the field" is the header's field set, not whether the
   // record happens to hold a value for it (objectui#13062).
   const headerCarriesTax =
-    Object.prototype.hasOwnProperty.call(parentRecord, taxRateField) ||
+    Object.prototype.hasOwnProperty.call(loadedRecord, taxRateField) ||
     (declaredHeaderFieldNames ?? objectFields ?? []).includes(taxRateField);
-  const taxRaw = parentRecord[taxRateField];
-  const taxRate = !headerCarriesTax ? null : (Number.isFinite(Number(taxRaw)) ? Number(taxRaw) : 0);
+  const taxRate = !headerCarriesTax ? null : taxPercentOf(
+    parentRecord[taxRateField],
+    (headerRecord.objectSchema as { fields?: Record<string, unknown> } | undefined)?.fields?.[taxRateField],
+  );
   // ⚠️ Addressed by ENTRY ID. This reducer read `state[i]` — so a reorder did
   // not merely show a collection the wrong grid, it MIS-COMPUTED the document
   // total: each entry summed a different collection's rows, under its own
@@ -2454,7 +2355,8 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // body scrolls in its own box and the bar sits below it. See `masterDetailFrame`.
   const frame = useContext(MasterDetailFrameContext);
   const [headerDirty, setHeaderDirty] = useState(false);
-  const [rowEditorDirty, setRowEditorDirty] = useState(false);
+  const openLine = useOpenLineHold(expanded ? `${expanded.entryId}-${expanded.rowIdx}` : null);
+  const { reportDirty: reportOpenLineDirty, refuseSave: openLineRefusesSave } = openLine;
   // The user's first change in the header or in the row editor also starts a
   // page's next entry (`usePageCreate`).
   const reportHeaderDirty = useCallback((dirty: boolean) => {
@@ -2463,8 +2365,8 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   }, [nextEntryStarted]);
   const reportRowEditorDirty = useCallback((dirty: boolean) => {
     nextEntryStarted(dirty);
-    setRowEditorDirty(dirty);
-  }, [nextEntryStarted]);
+    reportOpenLineDirty(dirty);
+  }, [nextEntryStarted, reportOpenLineDirty]);
   const linesDirty = useMemo(
     () =>
       entries.some((e) =>
@@ -2472,12 +2374,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       ),
     [entries, rowState, parentIdKey, perms],
   );
-  // A closed row editor holds no draft: Apply wrote it into the lines, and
-  // cancel dropped it. Its renderer reports nothing on its way out.
-  useEffect(() => {
-    if (!expanded) setRowEditorDirty(false);
-  }, [expanded]);
-  const unsavedInput = headerDirty || rowEditorDirty || linesDirty;
+  const unsavedInput = headerDirty || openLine.dirty || linesDirty;
   useEffect(() => {
     reportUnsaved?.(unsavedInput);
   }, [reportUnsaved, unsavedInput]);
@@ -2609,6 +2506,8 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         // record is the same statement the per-detail rebuild made, without
         // re-deriving it from positions.
         setRowState({});
+        // An open full form is on a line that is gone with them.
+        setExpanded(null);
         seededEntriesRef.current.clear();
         setFormKey((k) => k + 1);
       }
@@ -2899,6 +2798,9 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
    * header `ObjectForm` neither advances its baseline nor reports a success
    * for a write that was never sent, and `handleError` releases nothing.
    *
+   * A submit while the open line holds changes nobody applied sends nothing
+   * either (`openLineHold.tsx`), whatever asked for it.
+   *
    * On a page's create form one entry is written once (`usePageCreate`,
    * objectstack#44210): a press on the cleared, untouched form sends no batch,
    * answers the header form as an unsent save, and gives the guard back.
@@ -2907,6 +2809,10 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     async (parentValues: Parameters<typeof sendBatch>[0]) => {
       if (batchInFlightRef.current) {
         throw new Error('This save was not sent: another save of this form was still in progress.');
+      }
+      if (openLineRefusesSave()) {
+        releaseSave();
+        return OCC_SAVE_KEPT_EDITING;
       }
       const writeEntry = () => writeBatch(parentValues);
       if (!pageCreate) return writeEntry();
@@ -2918,7 +2824,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       setSaveTried(false);
       return OCC_SAVE_KEPT_EDITING;
     },
-    [pageCreate, once, writeBatch, releaseSave],
+    [pageCreate, once, writeBatch, releaseSave, openLineRefusesSave],
   );
 
   // The parent form renders WITHOUT its own submit button — the master-detail
@@ -3018,6 +2924,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     // Drive the (button-less) parent form's submit so its validation + RHF
     // onSubmit fire; success chains into child persistence via onSuccess.
     if (savingRef.current) return; // guard against duplicate submits
+    if (openLineRefusesSave()) return;
     const form = formHostRef.current?.querySelector('form') as HTMLFormElement | null;
     if (!form) return;
     savingRef.current = true;
@@ -3048,7 +2955,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     // Save under a batch slower than it, and a second click wrote the same
     // records again (objectui#10631).
     saveGuardTimer.current = setTimeout(() => releaseSave(), 1500);
-  }, [releaseSave, outcomeToastId, uploadGate.uploading, uploadGate.reason]);
+  }, [releaseSave, outcomeToastId, uploadGate.uploading, uploadGate.reason, openLineRefusesSave]);
 
   useEffect(() => () => { if (saveGuardTimer.current) clearTimeout(saveGuardTimer.current); }, []);
 
@@ -3079,7 +2986,6 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         settleLines={settleLines}
         childSchemas={childSchemas}
         saving={saving}
-        formHostRef={formHostRef}
         taxRateField={taxRateField}
         headerRecord={headerRecord}
         declaredHeaderFieldNames={declaredHeaderFields(schema)}
@@ -3105,7 +3011,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       {expanded && expandedDetail && (
         // Beside its collection: where the header placed that collection, there.
         <FormSlotPlacement store={slotStore} id={expanded.entryId} ownsForm>
-        <Card className="border-primary/40 shadow-none ring-1 ring-primary/10" data-testid="md-row-form">
+        <Card ref={openLine.frameRef} className="scroll-mb-24 border-primary/40 shadow-none ring-1 ring-primary/10" data-testid="md-row-form">
           <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2 space-y-0">
             <CardTitle className="text-sm font-medium">
               {t('form.masterDetail.rowTitle', {
@@ -3210,6 +3116,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
           {/* Why Save is unavailable — above the row so it reads before the
               dead control (objectui#10166). */}
           <UploadInFlightNotice gate={uploadGate} />
+          <OpenLineNotice hold={openLine} />
           <div className="flex flex-wrap items-center justify-end gap-2">
             <SaveConfirming step={saveStep} />
             {schema.onCancel && (
