@@ -28,7 +28,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { PermissionProvider } from '@object-ui/permissions';
 import { InlineEditProvider, PrintPageProvider, RecordContextProvider, SchemaRenderer } from '@object-ui/react';
-import '../../index';
+import { RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema } from '../../index';
 import { resetUnresolvedSectionGroupReports } from '../record-details';
 
 /** `useRecordEditable`'s explain probe, answered with its fail-open 501 (the binding suites do the same). */
@@ -294,5 +294,125 @@ describe('the approval band of a block with no field', () => {
   it('is not drawn on a print page, so nothing keeps the block there', () => {
     const wrap = (node: React.ReactElement) => wrapIn({ locked: true })(<PrintPageProvider value={{}}>{node}</PrintPageProvider>);
     expect(draw(hideAll, { object: OWNER, wrap }).matches(':empty')).toBe(true);
+  });
+});
+
+/**
+ * objectstack#45872 — on a page with several details blocks `'*'` draws what
+ * none of them draws. The object is the card's: `project` is a field an
+ * extension placed into `head`, `remark` one it placed nowhere.
+ *
+ * Each page is drawn through the two doors a record page has: an authored page
+ * through `SchemaRenderer`, a slotted one laid out by `RecordPageColumns`.
+ */
+describe('several details blocks on one page', () => {
+  const ORDER = {
+    name: OBJECT,
+    highlightFields: ['customer'],
+    fields: {
+      title: text('Title', { hidden: true }),
+      customer: text('Customer'),
+      note: text('Note'),
+      project: text('Project', { group: 'head' }),
+      remark: text('Remark'),
+    } as Record<string, any>,
+    fieldGroups: [
+      { key: 'head', label: 'Head', fields: ['customer'] },
+      { key: 'more', label: 'More', fields: ['note'] },
+    ] as Array<Record<string, any>>,
+  };
+  const ORDER_ROW = { id: 'P1', customer: 'v-customer', note: 'v-note', project: 'v-project', remark: 'v-remark' };
+  const TEXTS = ['Head', 'More', 'Other', 'v-customer', 'v-note', 'v-project', 'v-remark'];
+  const EACH_ONCE = ['Head', 'v-customer', 'v-project', 'More', 'v-note', 'Other', 'v-remark'];
+  const details = (sections: unknown[], node: Record<string, unknown> = {}, properties: Record<string, unknown> = {}) => ({
+    type: 'record:details', ...node, properties: { sections, ...properties },
+  });
+  const HEAD = details([{ group: 'head' }]);
+  const LINES = { type: 'element:text', properties: { content: 'the lines' } };
+  const REMAINDER = details([{ group: 'more' }, REST]);
+
+  type Wrap = (node: React.ReactElement) => React.ReactElement;
+  interface On { object?: Record<string, any>; row?: Record<string, any>; wrap?: Wrap; dataSource?: any }
+  const provide = (node: React.ReactElement, { object = ORDER, row = ORDER_ROW, wrap = (n) => n, dataSource }: On) =>
+    render(wrap(
+      <RecordContextProvider objectName={OBJECT} recordId="P1" data={row} objectSchema={object} dataSource={dataSource}>{node}</RecordContextProvider>,
+    )).container as HTMLElement;
+  const authored = (blocks: unknown[], on: On = {}) =>
+    provide(<SchemaRenderer schema={{ type: 'record', pageType: 'record', object: OBJECT, regions: [{ name: 'main', components: blocks }] } as any} />, on);
+  const slotted = (blocks: unknown[], on: On = {}) => {
+    const page = buildDefaultPageSchema((on.object ?? ORDER) as any, { slots: { details: blocks }, hideDiscussion: true } as any);
+    return provide(<RecordPageColumns tier="stack" columns={buildDefaultPageColumns(page)!} />, on);
+  };
+  const drawnBy = (container: HTMLElement) => shown(container, ...TEXTS);
+
+  it.each([['an authored page', authored], ['a slotted page', slotted]] as const)('%s: a field placed into a group another block names shows once, under it', (_kind, page) => {
+    expect(drawnBy(page([HEAD, LINES, REMAINDER]))).toEqual(EACH_ONCE);
+    cleanup();
+    // The order of the blocks changes where they stand, not what each draws.
+    expect(drawnBy(page([REMAINDER, LINES, HEAD]))).toEqual(['More', 'v-note', 'Other', 'v-remark', 'Head', 'v-customer', 'v-project']);
+  });
+
+  it('CONTROL: a page with one block draws every group in it', () => {
+    expect(drawnBy(authored([REMAINDER, LINES]))).toEqual(['More', 'v-note', 'Head', 'v-customer', 'v-project', 'Other', 'v-remark']);
+  });
+
+  it('a block in a tab nobody opened counts', () => {
+    const tabs = { type: 'page:tabs', properties: { items: [
+      { value: 'a', label: 'A', children: [LINES] },
+      { value: 'b', label: 'B', children: [HEAD] },
+    ] } };
+    expect(drawnBy(authored([tabs, REMAINDER]))).toEqual(['More', 'v-note', 'Other', 'v-remark']);
+  });
+
+  it('a field another block lists by name counts, and so do the highlight fields of a block that names nothing', () => {
+    expect(drawnBy(authored([details([{ fields: ['project'] }]), details([REST])]))).toEqual(
+      ['v-project', 'Head', 'v-customer', 'More', 'v-note', 'Other', 'v-remark']);
+    cleanup();
+    expect(drawnBy(authored([{ type: 'record:details', properties: {} }, details([REST])]))).toEqual(
+      ['v-customer', 'Head', 'v-project', 'More', 'v-note', 'Other', 'v-remark']);
+  });
+
+  it('leaves what another block hides to that block, and does not name it', () => {
+    const hiddenGroup = { ...ORDER, fieldGroups: [{ ...ORDER.fieldGroups[0], visibleWhen: "record.note == 'x'" }, ORDER.fieldGroups[1]] };
+    const rest = ['More', 'v-note', 'Other', 'v-remark'];
+    expect(drawnBy(authored([HEAD, REMAINDER], { object: hiddenGroup }))).toEqual(rest);
+    cleanup();
+    // A field the reader may not read, listed by the other block.
+    const denied = authored([details([{ label: 'Named', fields: ['remark'] }]), REMAINDER, HEAD], { wrap: denying('remark') });
+    expect(drawnBy(denied)).toEqual(['More', 'v-note', 'Head', 'v-customer', 'v-project']);
+    expect(denied.textContent).not.toMatch(/Remark|empty sections/);
+    cleanup();
+    // A block its own condition hides still owns the group it names.
+    expect(drawnBy(authored([details([{ group: 'head' }], { visibleWhen: "record.note == 'x'" }), REMAINDER]))).toEqual(rest);
+  });
+
+  it('a block bound to another record claims nothing here', () => {
+    const dataSource = { find: vi.fn(async () => ({ data: [], total: 0 })), getObjectSchema: vi.fn(async () => ORDER) };
+    const bound = details([{ group: 'head' }], { dataSource: { object: OBJECT, filter: { id: 'P2' }, limit: 1 } });
+    expect(drawnBy(authored([bound, REMAINDER], { dataSource }))).toEqual(
+      expect.arrayContaining(['Head', 'v-customer', 'v-project', 'Other', 'v-remark']));
+  });
+
+  it("two blocks that hold '*' draw the rest once: the first one shown", () => {
+    const [one, two] = [details([{ group: 'head' }, REST]), details([{ group: 'more' }, REST])];
+    const first = ['Head', 'v-customer', 'v-project', 'Other', 'v-remark', 'More', 'v-note'];
+    const second = ['More', 'v-note', 'Other', 'v-remark'];
+    expect(drawnBy(authored([one, two]))).toEqual(first);
+    cleanup();
+    // The first is hidden by its condition, or by its container's: the second draws the rest.
+    const hidden = { visibleWhen: "record.note == 'x'" };
+    expect(drawnBy(authored([{ ...one, ...hidden }, two]))).toEqual(second);
+    cleanup();
+    expect(drawnBy(authored([{ type: 'page:section', ...hidden, properties: { children: [one] } }, two]))).toEqual(second);
+    cleanup();
+    expect(drawnBy(authored([{ ...one, visibleWhen: "record.note == 'v-note'" }, two]))).toEqual(first);
+  });
+
+  it('a second block left with nothing to draw takes no room', () => {
+    const cell = (block: Record<string, unknown>) => authored([HEAD, block]).querySelectorAll('[data-obj-type="record:details"]').length;
+    const emptyRest = details([REST], {}, { hideFields: ['note', 'remark'] });
+    const full = cell(details([REST]));
+    cleanup();
+    expect(cell(emptyRest)).toBe(full - 1);
   });
 });
