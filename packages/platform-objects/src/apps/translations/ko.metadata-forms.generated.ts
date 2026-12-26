@@ -3627,15 +3627,15 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "오류 처리",
-        helpText: "노드가 실패했을 때 할 일(fail, retry, continue)"
+        helpText: "노드가 실패했을 때 할 일(fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "단계가 실패하면",
-        helpText: "중지는 오류와 함께 실행을 끝냅니다. 계속도 현재는 똑같이 동작합니다. 다시 시도는 플로 전체를 첫 단계부터 다시 시작합니다. 대기, 승인 또는 화면 뒤의 실패는 다시 시도하지 않습니다.",
+        helpText: "중지는 오류와 함께 실행을 끝냅니다. 다시 시도는 플로 전체를 첫 단계부터 다시 시작합니다. 대기, 승인 또는 화면 뒤의 실패는 다시 시도하지 않습니다. 계속은 해당 단계를 실패로 표시하고 다음 단계로 넘어갑니다. 단, 결정, 승인, 화면 또는 대기 단계가 실패하면 실행은 그대로 끝납니다.",
         options: {
           fail: "중지",
           retry: "다시 시도",
-          continue: "계속"
+          continue_on_error: "계속"
         }
       },
       "errorHandling.maxRetries": {

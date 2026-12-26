@@ -3627,15 +3627,15 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Gestion des erreurs",
-        helpText: "Que faire lorsqu’un nœud échoue (fail, retry, continue)"
+        helpText: "Que faire lorsqu’un nœud échoue (fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "Quand une étape échoue",
-        helpText: "Arrêter termine l’exécution avec une erreur, et Continuer fait de même aujourd’hui. Réessayer relance tout le flux depuis sa première étape ; un échec après une attente, une approbation ou un écran n’est pas réessayé.",
+        helpText: "Arrêter termine l’exécution avec une erreur. Réessayer relance tout le flux depuis sa première étape ; un échec après une attente, une approbation ou un écran n’est pas réessayé. Continuer marque l’étape comme échouée et passe à la suivante ; si une décision, une approbation, un écran ou une attente échoue, l’exécution se termine quand même.",
         options: {
           fail: "Arrêter",
           retry: "Réessayer",
-          continue: "Continuer"
+          continue_on_error: "Continuer"
         }
       },
       "errorHandling.maxRetries": {
