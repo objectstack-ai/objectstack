@@ -56,8 +56,9 @@ export const SORT_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       'because `sort` reaches only the object\'s own columns.',
     'Walked: an object\'s built-in `listViews`, a `defineView` aggregate\'s `list` and `listViews`, a ' +
       'flattened list overlay (a `views[]` entry with `viewKind: \'list\'`, the shape ' +
-      '`PUT /api/v1/meta/view` carries) and a ViewItem record\'s `config`. A report\'s ordering, a ' +
-      'dashboard widget\'s `sortBy` and flow nodes have no field-name sort to judge here.',
+      '`PUT /api/v1/meta/view` carries) and a ViewItem record\'s `config`. A report\'s ordering and a ' +
+      'dashboard widget\'s `sortBy` have no field-name sort to judge here; a flow node\'s `sort` is ' +
+      '`flow-read-sort-field-unknown`\'s.',
     LIST_VIEW_FIELD_SKIPS,
   ],
 };

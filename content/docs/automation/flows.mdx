@@ -110,7 +110,7 @@ Each node performs a specific action in the flow.
 | `create_record` | Create a new record, or [one per item of a list](#create-record-list) |
 | `update_record` | Update existing records |
 | `delete_record` | Delete records |
-| `get_record` | Query records |
+| `get_record` | Query records, [in the order you name](#get-record-sort) |
 | `http` | Make an HTTP API call |
 | `notify` | Send an outbound notification via the messaging service |
 | `script` | Call a registered function named by `config.function` |
@@ -680,6 +680,55 @@ refuses it.
   },
 }
 ```
+
+#### Reading records in an order [#get-record-sort]
+
+A `get_record` node reads records in no particular order unless its `sort` names
+one. Name one wherever the order matters: before a `loop` that builds document
+lines, or to read the latest record.
+
+```typescript
+{
+  id: 'read_lines',
+  type: 'get_record',
+  label: 'Read Quote Lines',
+  config: {
+    objectName: 'quote_line',
+    filter: { quote: { dialect: 'cel', source: 'record.id' } },
+    sort: [
+      { field: 'section', order: 'asc' },
+      { field: 'line_no' },            // `asc` when absent
+    ],
+    limit: 200,
+    outputVariable: 'lines',
+  },
+}
+```
+
+Each later entry decides the ties of the ones before it. The order is applied
+before `limit`, so `limit: 5` with a sort keeps the first five records of that
+order. A node with no `limit`, or `limit: 1`, reads one record: the first of the
+order. `sort: [{ field: 'created_at', order: 'desc' }]` therefore reads the latest
+one, with or without a `filter`.
+
+A sort names one field of the object it reads, by its field name. An entry that
+is not one field name, such as `product.name` or a blank, is refused when the flow
+is saved, and by the step before it reads anything. To order by a value of a
+related record, store it in a field of the object and sort by that field.
+
+Saving the flow and `objectstack validate` also refuse two sorts that would fail
+the step on every run that reaches it, for an object they can see:
+
+- a name the object does not have (`flow-read-sort-field-unknown`);
+- a `formula` field, which is computed on read and never stored
+  (`flow-read-sort-field-unsortable`).
+
+In a flow that runs as the user, a sort by an internal field, by a `secret` or
+`password` field, or by a field that user may not read fails the step.
+
+An object another package declares is not checked by `objectstack validate`, so
+check that spelling yourself: a wrong one fails the step. A field with
+`sortable: false` can be sorted by here: that key governs lists and the Data API.
 
 #### Creating one record per item of a list [#create-record-list]
 
