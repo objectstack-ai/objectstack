@@ -14,15 +14,14 @@ Metadata-protocol: none
 
 The file keeps its size: the new text is paid for by cuts in the same file. What left it, and where it still stands:
 
-- The `screen` and `schedule` rows of the Flow Types table. `SKILL.md` § Flows lists every type and says what a `schedule` flow is, and the `screen` row of its § Flow Node Types gives the `screen` node to screen flows. The table keeps the types it says more about.
 - "`connectorConfig.input` is a value-slot map like `subflow` `input`", in the `connector_action` row. `references/integration-recipes.md` § Holds on every recipe says it in full, and item 1 of § Value slots in this file lists the `input.*` of `subflow`.
 - "system context has no trigger user", in the paragraph on a `runAs: 'system'` sweep. The scheduled example in this file says on its `runAs: 'system'` line that a scheduled run has no trigger user.
-- "A flow `function` does NOT read/write the database". Item 3 of `SKILL.md` § Valid-but-silently-wrong calls the function a pure compute step, whose returned value a later `update_record` persists.
-- "Read the field's `options`", at the end of the `select` item. First check 2 of `SKILL.md` says to read the option `value`s.
+- The sentence that the request says "Lost" and the row stores `lost`, and "Read the field's `options`", both in the `select` item. Item 4 of `SKILL.md` § Valid-but-silently-wrong says that a `select` is compared and written by its option `value`, never its label, and first check 2 says to read the option `value`s. The item still shows `'Lost'` as a label.
 - "The `config` itself: `SKILL.md` § Flows", under Trigger Configuration. It pointed back at the entry file, which says that a trigger is the start node's `config`.
 - The pointer from § Assignment rules to the `queue` approver. `SKILL.md` § Assignment rules shows that approver, and its § Where to go names the approvals file.
 - The two glosses of `outside-closure` and `ambiguous-in-closure` in the paragraph on a packaged rule's queue. The `subflow` row of this file explains both codes, and the paragraph still states the rule they refuse by.
 - "(`{ source, target }`)" after "Nodes connect via `edges`". The example under that note shows its edges, and `SKILL.md` § Failure routing shows the shape.
 - "The cadence lives HERE", in the comment of the scheduled example. `SKILL.md` § Flows places the cadence on the start node's `config.schedule`, and the commented line is that key.
+- "Full schema: `node_modules/@objectstack/spec/src/automation/time-relative-trigger.zod.ts`", at the end of § Time-relative triggers. `references/_index.md` lists that path, and first check 3 of `SKILL.md` sends the reader there for each type's source.
 
 The skill's eval set gains a case on the rule. Nothing an author can write changes.

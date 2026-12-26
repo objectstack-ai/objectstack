@@ -10,6 +10,8 @@
 | Type | When to Use |
 |:--|:--|
 | `autolaunched` | No user interaction: started by events, APIs or other flows |
+| `screen` | Shows UI screens |
+| `schedule` | `SKILL.md` § Flows |
 | `record_change` | Fires on record create/update/delete. `autolaunched` + the same `record-*` binding behaves identically; `record_change` also opts into the trigger-readiness lint |
 | `api` | Inbound **webhook**; a flow only ever started explicitly is `autolaunched` |
 
@@ -208,11 +210,11 @@ A recipient string, written or evaluated, may be an audience selector:
    'RESOURCE_CONFLICT'` in a `try_catch`); a flow door's `innerRefusal` names
    each holder. Fix: declare the dependency, or rename.
 
-   With `effect: 'writes'` declared, the run reports "cannot say" rather than
-   `acted: 0`.
+   **A flow `function` does NOT read/write the database.** With
+   `effect: 'writes'` declared, the run reports "cannot say" rather than `acted: 0`.
 
-3. **`select`** (item 4). The request says "Lost"; the row stores `lost`.
-   A start or edge `condition: "record.status == 'Lost'"`, or `filter` /
+3. **`select`** (item 4). With a label, a start or edge
+   `condition: "record.status == 'Lost'"`, or `filter` /
    `fields: { status: 'Lost' }`, is refused at publish (inline options), else
    matches no row or fails the run (`invalid_option`); a filter for rows still
    holding the label takes a CEL envelope operand.
@@ -436,5 +438,4 @@ query placeholder (`{today}`) is refused there (`expression-invalid`).
 For "days remaining" in a message: `daysBetween(today(), record.end_date)`.
 
 `timeRelative` ships in `@objectstack/trigger-schedule` (`requires` tokens:
-§ Prerequisite above). Full schema:
-`node_modules/@objectstack/spec/src/automation/time-relative-trigger.zod.ts`.
+§ Prerequisite above).
