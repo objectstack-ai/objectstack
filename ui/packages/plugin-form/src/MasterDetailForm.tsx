@@ -30,7 +30,7 @@
  * `lookup`) FK on the child object.
  */
 
-import React, { startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { startTransition, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
@@ -56,6 +56,7 @@ import { underLineHeader, useHeldHeader, useHeldValue, type HeldHeader, type Lin
 import { MasterDetailFrameContext } from './masterDetailFrame';
 import { useFormChromeTranslation } from './formChrome';
 import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
+import { scrollToHeading } from './FormSectionNav';
 import { FormSlotStore, type FormSlotHandoff, type FormSlotRequest } from './formSlots';
 import {
   buildMasterDetailBatch,
@@ -807,6 +808,16 @@ function LineObjectForm({ header, relationshipField, childSchema, schema, dataSo
     [record, relationshipField],
   );
   return <ObjectForm schema={{ ...schema, lineHeader } satisfies LineHeaderHandoff as any} dataSource={dataSource} />;
+}
+
+/** Brings the card of a line's full form into view when it opens: it opens below its table, often past the fold. */
+function RowFormInView() {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const card = ref.current?.closest<HTMLElement>('[data-testid="md-row-form"]');
+    if (card) scrollToHeading(card);
+  }, []);
+  return <span ref={ref} hidden />;
 }
 
 /**
@@ -2500,6 +2511,13 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     expanded ? rowState[expanded.entryId]?.rows?.[expanded.rowIdx] : undefined;
   const expandedDetail = expanded ? entries.find((e) => e.id === expanded.entryId)?.config : undefined;
 
+  // The declared or derived fields, else the child's own, always without the link to the parent.
+  const rowFormFields = (
+    expandedDetail?.formFields?.length
+      ? expandedDetail.formFields
+      : Object.keys(childSchemas[expandedDetail?.childObject ?? '']?.fields ?? {})
+  ).filter((name) => name !== expandedDetail?.relationshipField);
+
   const defaultsFacts = useCreateDefaultsFacts();
   // The open row editor's answer to "did somebody empty this field".
   const rowEditorRef = useRef<ComputedDefaultsForm | null>(null);
@@ -3107,7 +3125,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       {expanded && expandedDetail && (
         // Beside its collection: where the header placed that collection, there.
         <FormSlotPlacement store={slotStore} id={expanded.entryId} ownsForm>
-        <Card className="border-primary/40 shadow-none ring-1 ring-primary/10" data-testid="md-row-form">
+        <Card className="scroll-mt-16 border-primary/40 shadow-none ring-1 ring-primary/10" data-testid="md-row-form">
           <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2 space-y-0">
             <CardTitle className="text-sm font-medium">
               {t('form.masterDetail.rowTitle', {
@@ -3134,6 +3152,11 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 editor, "Apply" included, until the save has settled. */}
             <fieldset disabled={saving} className="min-w-0">
               <FormDirtyReportContext.Provider value={reportRowEditorDirty}>
+              {/* The form's own boundary: a field widget still loading would
+                  otherwise suspend the host's, which hides the whole form, takes
+                  every collection out of its slot and loses the scroll place. */}
+              <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">{t('common.loading')}</p>}>
+              <RowFormInView key={`view-${expanded.entryId}-${expanded.rowIdx}`} />
               <LineObjectForm
                 key={`row-${expanded.entryId}-${expanded.rowIdx}`}
                 header={headerRecord}
@@ -3148,7 +3171,10 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                   connectComputedDefaults: (form: ComputedDefaultsForm) => { rowEditorRef.current = form; },
                   // No recordId → ObjectForm uses initialData (no backend fetch).
                   initialData: rowForEditor(expandedRow ?? {}, childSchemas[expandedDetail.childObject]),
-                  ...(expandedDetail.formFields?.length ? { fields: expandedDetail.formFields } : {}),
+                  // Never the link to the parent: this form's record is the
+                  // parent, one being created has no row to pick, and the save
+                  // writes the link itself.
+                  ...(rowFormFields?.length ? { fields: rowFormFields } : {}),
                   submitText: t('form.masterDetail.applyRow'),
                   // Non-persisting: return the values; the atomic batch on the
                   // parent Save does the real write.
@@ -3161,6 +3187,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 }}
                 dataSource={dataSource}
               />
+              </Suspense>
               </FormDirtyReportContext.Provider>
             </fieldset>
           </CardContent>
