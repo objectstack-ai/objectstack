@@ -2635,7 +2635,7 @@ export function selfTest() {
       .filter((abs) => builtEntrypointSpawns(abs, readFileSync(abs, 'utf8')).spawns > 0)
       .map((abs) => relative(REPO_ROOT, abs).split(sep).join('/'))
       .sort();
-    t('the built-entrypoint population is exactly the twenty-nine files that spawn bin/run.js',
+    t('the built-entrypoint population is exactly the thirty files that spawn bin/run.js',
       JSON.stringify(builtFiles) === JSON.stringify([
         // [#36646] Joined the population deliberately: its `os dev` boots need
         // no source loader, which costs each child seconds of transpiling. Its

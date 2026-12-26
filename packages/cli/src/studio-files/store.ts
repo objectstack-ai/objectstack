@@ -53,6 +53,8 @@ export interface StudioFilesOptions {
 
 const ABSENT = 'absent';
 const digest = (text: string | undefined): string => (text === undefined ? ABSENT : createHash('sha256').update(text).digest('hex'));
+type FilesState = ReadonlyMap<string, ReadonlyMap<string, string>>;
+const stateKey = (state: FilesState): string => JSON.stringify([...state].map(([id, files]) => [id, [...files].sort()]).sort());
 const itemKey = (item: PackageSourceItemRef): string => `${item.type}/${item.name}`;
 
 /** Every `.ts` file of a package folder, by its path below it. */
@@ -107,7 +109,7 @@ function definedItems(artifact: unknown): Map<string, Defined> {
 
 export class StudioFiles implements PackageSourceFiles {
   /** The files each package was last served from: path → digest. */
-  private served = new Map<string, Map<string, string>>();
+  private served: FilesState = new Map();
   private defined = new Map<string, Defined>();
   private queue: Promise<unknown> = Promise.resolve();
   /** The state of the files whose build was refused last: said once, not at every poll. */
@@ -116,7 +118,7 @@ export class StudioFiles implements PackageSourceFiles {
 
   constructor(private readonly options: StudioFilesOptions) {
     this.baselines = new Baselines(path.join(options.root, '.objectstack', 'studio-files.json'));
-    this.took(fs.existsSync(options.artifact.path) ? JSON.parse(fs.readFileSync(options.artifact.path, 'utf8')) : {});
+    this.took(fs.existsSync(options.artifact.path) ? JSON.parse(fs.readFileSync(options.artifact.path, 'utf8')) : {}, this.stateOnDisk());
   }
 
   holds(packageId: string): boolean {
@@ -173,7 +175,7 @@ export class StudioFiles implements PackageSourceFiles {
         this.options.log.info(`${where}: ${[...writes].map(([file, text]) => `${text === null ? 'deleted' : 'wrote'} ${file}`).join(', ')}`);
       }
       // A draft saved while this ran was edited from what is now in the file.
-      const after = readPackageTexts(this.absolute(packageId));
+      const after = withWrites(texts, writes);
       this.baselines.set(packageId, new Map([
         ...change.items.map((item) => [itemKey(item), digest(after.get(definingFile(after, item)))] as const),
         ...change.removed.map((item) => [itemKey(item), ABSENT] as const),
@@ -185,8 +187,8 @@ export class StudioFiles implements PackageSourceFiles {
   filesChanged(): Promise<void> {
     return this.enqueue(async () => {
       const state = this.stateOnDisk();
-      const key = JSON.stringify([...state].map(([id, files]) => [id, [...files]]));
-      if (key === JSON.stringify([...this.served].map(([id, files]) => [id, [...files]])) || key === this.refusedState) return;
+      const key = stateKey(state);
+      if (key === stateKey(this.served) || key === this.refusedState) return;
       const started = Date.now();
       const built = await this.compile();
       if (!built.ok) {
@@ -207,7 +209,7 @@ export class StudioFiles implements PackageSourceFiles {
         }
         const gone = [...this.served.keys()].filter((id) => !state.has(id));
         await built.install();
-        await this.serve(artifact, true);
+        await this.serve(artifact, state, true);
         this.refusedState = undefined;
         this.options.log.info(`took the change in ${PACKAGES_DIRECTORY}/ (${Date.now() - started} ms)`);
         if (built.packageFolders) this.options.log.info(built.packageFolders);
@@ -258,8 +260,15 @@ export class StudioFiles implements PackageSourceFiles {
     );
   }
 
-  /** Build the files as `writes` leaves them, write them, and serve the result; or leave everything as it was. */
+  /**
+   * Build the files as `writes` leaves them, write them, and serve the result;
+   * or leave everything as it was. The build takes seconds in which a person can
+   * save the same file: such an edit is never written over, not by the publish
+   * and not when it is undone, and one to any file is taken after this.
+   */
   private async apply(packageId: string, texts: PackageTexts, writes: PackageWrites): Promise<void> {
+    const state = new Map(this.stateOnDisk());
+    state.set(packageId, new Map([...withWrites(texts, writes)].map(([file, text]) => [file, digest(text)])));
     const built = await this.compile(Object.fromEntries([...writes].map(([file, text]) => [this.absolute(packageId, file), text])));
     if (!built.ok) {
       throw new PackageSourceRefusal('build-refused', `The build refuses this, so nothing was published and no file was changed.\n${built.output}`);
@@ -268,16 +277,28 @@ export class StudioFiles implements PackageSourceFiles {
     const artifactBefore = fs.existsSync(artifactPath) ? fs.readFileSync(artifactPath, 'utf8') : undefined;
     const isNew = !this.served.has(packageId);
     try {
+      const now = readPackageTexts(this.absolute(packageId));
+      const changed = [...writes.keys()].find((file) => now.get(file) !== texts.get(file));
+      if (changed !== undefined) {
+        throw new PackageSourceRefusal(
+          'file-changed',
+          `Nothing was written: ${this.directoryOf(packageId)}/${changed} was changed while this was being built, and writing would undo that change. `
+            + (isNew ? 'Remove the folder, or pick another id.' : 'Discard the draft, reload the page and make the change again.'),
+        );
+      }
       try {
         // Removals last: at no moment does the entry import a file that is gone.
         for (const [file, text] of [...writes].sort(([, x], [, y]) => Number(x === null) - Number(y === null))) {
           writeFile(this.absolute(packageId, file), text);
         }
         await built.install();
-        await this.serve(JSON.parse(built.text), false);
+        await this.serve(JSON.parse(built.text), state, false);
       } catch (error) {
-        for (const [file] of writes) writeFile(this.absolute(packageId, file), texts.get(file) ?? null);
-        if (isNew) fs.rmSync(this.absolute(packageId), { recursive: true, force: true });
+        const written = readPackageTexts(this.absolute(packageId));
+        for (const [file, text] of writes) {
+          if (written.get(file) === (text ?? undefined)) writeFile(this.absolute(packageId, file), texts.get(file) ?? null);
+        }
+        if (isNew) removeIfEmpty(this.absolute(packageId));
         if (artifactBefore !== undefined) {
           writeFile(artifactPath, artifactBefore);
           await this.options.artifact.reload({ changed: [artifactPath], refreshBrowsers: false });
@@ -289,8 +310,8 @@ export class StudioFiles implements PackageSourceFiles {
     }
   }
 
-  /** The running server on `artifact`, which is in place. Throws when it keeps its previous definitions. */
-  private async serve(artifact: any, refreshBrowsers: boolean): Promise<void> {
+  /** The running server on `artifact`, which is in place and was built from the files in `state`. Throws when it keeps its previous definitions. */
+  private async serve(artifact: any, state: FilesState, refreshBrowsers: boolean): Promise<void> {
     const { engine } = this.options;
     const body = artifact.manifest && typeof artifact.manifest === 'object' ? { ...artifact.manifest, ...artifact } : artifact;
     const entries = resolveArtifactPackageEntries(engine.convertPackageBodyForward(body), { posture: 'at-rest' }) as Array<{ manifest: { id: string } }>;
@@ -305,16 +326,17 @@ export class StudioFiles implements PackageSourceFiles {
       throw new Error(`The running server refused the new definitions of ${kept.join(', ')} and keeps the previous ones; its log says why.`);
     }
     this.withdrawRemoved(definedItems(artifact));
-    this.took(artifact);
+    this.took(artifact, state);
   }
 
   private isDirectory(packageId: string): boolean {
     return fs.existsSync(this.absolute(packageId, 'index.ts'));
   }
 
-  private took(artifact: unknown): void {
+  /** `state` is read before the build: an edit saved during it differs from what is served, so it is taken next. */
+  private took(artifact: unknown, state: FilesState): void {
     const defined = definedItems(artifact);
-    this.served = new Map([...this.stateOnDisk()].filter(([id]) => defined.has(id)));
+    this.served = new Map([...state].filter(([id]) => defined.has(id)));
     this.defined = new Map([...defined].filter(([id]) => this.served.has(id)));
   }
 
@@ -333,6 +355,24 @@ export class StudioFiles implements PackageSourceFiles {
         metadata.unregisterInMemory(type, name, { packageId, notify: false });
       }
     }
+  }
+}
+
+/** The files as `writes` leaves them. */
+function withWrites(texts: PackageTexts, writes: PackageWrites): Map<string, string> {
+  const after = new Map(texts);
+  for (const [file, text] of writes) {
+    if (text === null) after.delete(file);
+    else after.set(file, text);
+  }
+  return after;
+}
+
+function removeIfEmpty(directory: string): void {
+  try {
+    fs.rmdirSync(directory);
+  } catch (error) {
+    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
   }
 }
 

@@ -37,6 +37,8 @@ let registry: Map<string, { manifest: any }>;
 let withdrawn: string[];
 let builds: number;
 let refuse: string | undefined;
+/** What a person does while the build runs, once. */
+let meanwhile: (() => void) | undefined;
 let reload: (options: { refreshBrowsers: boolean }) => Promise<void>;
 let store: StudioFiles;
 const said: string[] = [];
@@ -60,6 +62,8 @@ async function build(options: CompileProjectOptions): Promise<ProjectCompile> {
     manifest: config.manifest,
     packages: (config.packages ?? []).map(({ manifest, ...body }: any) => ({ manifest: { ...manifest, ...body } })),
   });
+  meanwhile?.();
+  meanwhile = undefined;
   return { ok: true, text, dispose: async () => {}, install: async () => fs.writeFileSync(options.artifactPath, text) };
 }
 
@@ -86,6 +90,7 @@ beforeEach(() => {
   withdrawn = [];
   builds = 0;
   refuse = undefined;
+  meanwhile = undefined;
   said.length = 0;
   reload = async () => { for (const { manifest } of artifact().packages) registry.set(manifest.id, { manifest }); };
   store = open();
@@ -227,6 +232,76 @@ describe('a file changed after the draft was opened', () => {
     await published();
     fs.appendFileSync(at('objects/leave_request.object.ts'), '// later\n');
     await expect(store.publish({ packageId: ID, items: [await edit('Leave')], removed: [] })).rejects.toMatchObject({ code: 'METADATA_CONFLICT' });
+  });
+});
+
+describe('a file saved by hand while a build runs', () => {
+  const OBJECT_FILE = 'objects/leave_request.object.ts';
+  const save = (file: string, from: string, to: string): void => {
+    expect(read(file)).toContain(from);
+    fs.writeFileSync(at(file), read(file).replace(from, to));
+  };
+
+  it('stops the publish that would write over it, and is served next', async () => {
+    await published();
+    const change = await edit('Leave');
+    const servedBefore = fs.readFileSync(artifactPath(), 'utf8');
+    meanwhile = () => save(OBJECT_FILE, "label: 'Name'", "label: 'Who'");
+    await expect(store.publish({ packageId: ID, items: [change], removed: [] })).rejects.toMatchObject({
+      code: 'METADATA_CONFLICT', status: 409, message: expect.stringContaining(`packages/${ID}/${OBJECT_FILE} was changed while this was being built`),
+    });
+    expect(read(OBJECT_FILE)).toContain("label: 'Who'");
+    expect(read(OBJECT_FILE)).not.toContain("label: 'Leave'");
+    expect(fs.readFileSync(artifactPath(), 'utf8')).toBe(servedBefore);
+    await store.filesChanged();
+    expect(registry.get(ID)!.manifest.objects[0].fields.name.label).toBe('Who');
+  });
+
+  it('stops the publish that would delete it', async () => {
+    await published();
+    meanwhile = () => save(OBJECT_FILE, "label: 'Name'", "label: 'Who'");
+    await expect(store.publish({ packageId: ID, items: [], removed: [{ type: 'view', name: ALL.name }, OBJECT] })).rejects.toMatchObject({ code: 'METADATA_CONFLICT' });
+    expect(read(OBJECT_FILE)).toContain("label: 'Who'");
+    expect(Object.keys(snapshot())).toHaveLength(3);
+  });
+
+  it('does not stop a publish of another file, and is served next', async () => {
+    await published();
+    const change = await edit('Leave');
+    meanwhile = () => save('views/leave_request.all.view.ts', ALL.label, 'Everything');
+    await store.publish({ packageId: ID, items: [change], removed: [] });
+    expect(JSON.stringify(registry.get(ID)!.manifest)).not.toContain('Everything');
+    await store.filesChanged();
+    expect(JSON.stringify(registry.get(ID)!.manifest)).toContain('Everything');
+    expect(registry.get(ID)!.manifest.objects[0].label).toBe('Leave');
+  });
+
+  it('is kept when the publish is undone', async () => {
+    await published();
+    const change = await edit('Leave');
+    let saved = false;
+    reload = async () => {
+      if (!saved) save(OBJECT_FILE, "label: 'Name'", "label: 'Who'");
+      saved = true;
+    };
+    await expect(store.publish({ packageId: ID, items: [change], removed: [] })).rejects.toThrow('keeps the previous ones');
+    expect(read(OBJECT_FILE)).toContain("label: 'Who'");
+  });
+
+  it('is taken when it comes during the build of another edit', async () => {
+    await published();
+    save(OBJECT_FILE, 'Leave Request', 'Time off');
+    meanwhile = () => save(OBJECT_FILE, 'Time off', 'Holiday');
+    await store.filesChanged();
+    await store.filesChanged();
+    expect(registry.get(ID)!.manifest.objects[0].label).toBe('Holiday');
+  });
+
+  it('stops the creation of a package in its folder', async () => {
+    meanwhile = () => { fs.mkdirSync(at(''), { recursive: true }); fs.writeFileSync(at('index.ts'), '// mine\n'); };
+    await expect(store.create(MANIFEST)).rejects.toMatchObject({ code: 'METADATA_CONFLICT' });
+    expect(read('index.ts')).toBe('// mine\n');
+    expect(store.holds(ID)).toBe(false);
   });
 });
 
