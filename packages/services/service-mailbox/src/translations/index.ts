@@ -13,6 +13,7 @@
 
 import type { TranslationBundle, TranslationData } from '@objectstack/spec/system';
 import { withSourceFallback } from '@objectstack/platform-objects/apps';
+import { MAILBOX_SYNC_JOB } from '../mailbox-sync-job.js';
 import { enObjects } from './en.objects.generated.js';
 import { zhCNObjects } from './zh-CN.objects.generated.js';
 import { jaJPObjects } from './ja-JP.objects.generated.js';
@@ -35,23 +36,25 @@ import { ruGeneratedSourceHashes } from './ru.source-hashes.generated.js';
 import { deGeneratedSourceHashes } from './de.source-hashes.generated.js';
 import { koGeneratedSourceHashes } from './ko.source-hashes.generated.js';
 
+const MAILBOX_SYNC_JOB_NAME = `jobName_${MAILBOX_SYNC_JOB}`;
+
 /**
  * What Setup's Job Runs list calls the job this plugin schedules (#45905):
  * HAND-AUTHORED, under `jobName_` and the job's stored name
  * (`MAILBOX_SYNC_JOB`), which the console's `job-ref` cell looks up.
  */
 const jobNames = {
-  en: { 'jobName_mailbox:imap-sync': 'Fetch mail from the mailboxes' },
-  'zh-CN': { 'jobName_mailbox:imap-sync': '从邮箱收取邮件' },
-  'ja-JP': { 'jobName_mailbox:imap-sync': 'メールボックスからメールを受信' },
-  'es-ES': { 'jobName_mailbox:imap-sync': 'Recibir el correo de los buzones' },
-  'zh-Hant': { 'jobName_mailbox:imap-sync': '從郵件信箱收取郵件' },
-  ar: { 'jobName_mailbox:imap-sync': 'جلب الرسائل من صناديق البريد' },
-  fr: { 'jobName_mailbox:imap-sync': 'Relever les boîtes aux lettres' },
-  'pt-BR': { 'jobName_mailbox:imap-sync': 'Buscar e-mails das caixas de correio' },
-  ru: { 'jobName_mailbox:imap-sync': 'Получение писем из ящиков' },
-  de: { 'jobName_mailbox:imap-sync': 'E-Mails aus den Postfächern abrufen' },
-  ko: { 'jobName_mailbox:imap-sync': '메일함에서 메일 가져오기' },
+  en: { [MAILBOX_SYNC_JOB_NAME]: 'Fetch mail from the mailboxes' },
+  'zh-CN': { [MAILBOX_SYNC_JOB_NAME]: '从邮箱收取邮件' },
+  'ja-JP': { [MAILBOX_SYNC_JOB_NAME]: 'メールボックスからメールを受信' },
+  'es-ES': { [MAILBOX_SYNC_JOB_NAME]: 'Recibir el correo de los buzones' },
+  'zh-Hant': { [MAILBOX_SYNC_JOB_NAME]: '從郵件信箱收取郵件' },
+  ar: { [MAILBOX_SYNC_JOB_NAME]: 'جلب الرسائل من صناديق البريد' },
+  fr: { [MAILBOX_SYNC_JOB_NAME]: 'Relever les boîtes aux lettres' },
+  'pt-BR': { [MAILBOX_SYNC_JOB_NAME]: 'Buscar e-mails das caixas de correio' },
+  ru: { [MAILBOX_SYNC_JOB_NAME]: 'Получение писем из ящиков' },
+  de: { [MAILBOX_SYNC_JOB_NAME]: 'E-Mails aus den Postfächern abrufen' },
+  ko: { [MAILBOX_SYNC_JOB_NAME]: '메일함에서 메일 가져오기' },
 } satisfies Record<string, NonNullable<TranslationData['messages']>>;
 
 /**

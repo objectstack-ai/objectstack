@@ -204,10 +204,11 @@ export function SettingRefCellFace({ value, field, dependentValues }: CellRender
 }
 
 /**
- * `job-ref`: the name of the platform job a stored job name names
- * (objectstack#45905), in the reader's language, with the same name as its
- * tooltip. Any other job (an app's own, a flow's) has no such name and draws
- * the stored text as the text cell does: that text is its name, not a miss.
+ * `job-ref`: the name of the job a stored job name names, in the reader's
+ * language, with the same name as its tooltip: a platform job's own
+ * (objectstack#45905), the label of the flow a flow's job belongs to, or the
+ * label an app gives its job (objectstack#46018). A job nothing names, such as
+ * one whose flow is gone, draws the stored text as the text cell does.
  */
 export function JobRefCellFace({ value, field }: CellRendererProps) {
   const label = useJobRefLabel(value);
