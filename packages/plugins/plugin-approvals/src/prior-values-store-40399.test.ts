@@ -339,6 +339,45 @@ describe('#40399 a request stores its prior values and readings through the flow
     expect(served!.prior_values_from_send_back).toEqual(['category']);
   });
 
+  it('a second revise window adds its names to the ones the request already carries (#45266)', async () => {
+    await automation.execute('expense_approval', { object: OBJECT, record: SAVED, previous: BEFORE, userId: 'submitter' });
+    const round1 = await pending();
+    await service.sendBack(round1.id, { actorId: 'u1' } as any, asUser('u1'));
+    editRecord({ category: 'meals' });
+    await service.resubmit(round1.id, {} as any, asUser('submitter'));
+    const round2 = await pending();
+    await service.sendBack(round2.id, { actorId: 'u1' } as any, asUser('u1'));
+    editRecord({ note: 'n2' });
+    await service.resubmit(round2.id, {} as any, asUser('submitter'));
+
+    const all = await requests();
+    expect(all).toHaveLength(3);
+    expect(held(all[0]).prior_values_from_send_back).toEqual(['category']);
+    for (const r of all.slice(1)) {
+      expect(held(r).prior_values).toEqual({ amount: 500, category: 'travel', note: 'n1' });
+      expect(held(r).prior_values_from_send_back).toEqual(['category', 'note']);
+    }
+  });
+
+  it('a request opened before the names were recorded gets none when its revise window closes (#45266)', async () => {
+    await automation.execute('expense_approval', { object: OBJECT, record: SAVED, previous: BEFORE, userId: 'submitter' });
+    const round1 = await pending();
+    const row = fake.tables.get('sys_approval_request')!.find((r: any) => r.id === round1.id)!;
+    const { prior_values_from_send_back: names, ...older } = held(row);
+    expect(names).toEqual([]);
+    row.prior_values_json = JSON.stringify(older);
+    await service.sendBack(round1.id, { actorId: 'u1' } as any, asUser('u1'));
+    editRecord({ category: 'meals' });
+    await service.resubmit(round1.id, {} as any, asUser('submitter'));
+
+    const all = await requests();
+    expect(all).toHaveLength(2);
+    for (const r of all) {
+      expect(held(r).prior_values).toEqual({ amount: 500, category: 'travel' });
+      expect(held(r)).not.toHaveProperty('prior_values_from_send_back');
+    }
+  });
+
   it('a resubmit whose prior-values write fails still resumes the run, with one resubmit action row', async () => {
     await automation.execute('expense_approval', { object: OBJECT, record: SAVED, previous: BEFORE, userId: 'submitter' });
     const round1 = await pending();

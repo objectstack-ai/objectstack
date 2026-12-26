@@ -47,7 +47,9 @@ export interface HeldReadings {
    * save. Written beside a set on every request; absent where an earlier
    * request of the approval, opened before requests recorded the names, held a
    * set without them: which of its values came from a send-back is then not
-   * known, and is never guessed.
+   * known, and is never guessed. A server of an earlier release that closes a
+   * revise window grows the set and keeps this list as it was, so after a
+   * rollback, or beside an older node, the list can miss a name.
    */
   prior_values_from_send_back?: string[];
   opening_reading?: Record<string, unknown>;

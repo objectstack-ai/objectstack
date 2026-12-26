@@ -231,7 +231,7 @@ export interface ApprovalDecisionPanelProps {
    * the declared actions run against (`{id}` resolves to it) and the `viewer`
    * block their `visible` predicates read.
    */
-  request: ApprovalRequestLite & { viewer?: unknown } & Pick<ApprovalRequestRow, 'payload' | 'payload_display' | 'payload_withheld' | 'prior_values' | 'opening_reading'>;
+  request: ApprovalRequestLite & { viewer?: unknown } & Pick<ApprovalRequestRow, 'payload' | 'payload_display' | 'payload_withheld' | 'prior_values' | 'prior_values_from_send_back' | 'opening_reading'>;
   className?: string;
 }
 

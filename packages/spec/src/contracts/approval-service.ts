@@ -275,7 +275,8 @@ export interface ApprovalRequestRow {
    * holds, which can differ from its prior value where a step of the flow wrote
    * it in between. Every prior value not named here is the value before the save.
    *
-   * `[]`: no prior value was read at a send-back. Absent: not recorded, on a
+   * `[]`: no prior value was read at a send-back, or, as served, every one
+   * that was is withheld from this reader. Absent: not recorded, on a
    * request whose approval began before requests recorded the names, and where
    * `prior_values` is `null` or absent. Narrowed to the fields the reader may
    * read, and withheld, as `prior_values` is.

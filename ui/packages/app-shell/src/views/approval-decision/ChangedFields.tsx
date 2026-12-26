@@ -119,7 +119,9 @@ type ChangedRequest = ChangedFieldsSource & { round?: unknown };
  * - The request does not say which prior values came from a send-back (its
  *   approval began before requests recorded that, objectstack#45266). The unit
  *   then stands only where the request shows no change to it after the save,
- *   and, after a revision, where it is no prior value.
+ *   and, after a revision, where it is no prior value. `round` counts per
+ *   step, so a later step at its own round 1 does not show an earlier step's
+ *   revision: there a unit read at the send-back can still stand.
  *
  * ⛔ Never fill the unit from another reading: a unit from the wrong one makes
  * the old number wrong. Every other field stays in the row.
