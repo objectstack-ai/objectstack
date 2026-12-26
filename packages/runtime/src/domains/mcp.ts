@@ -1083,6 +1083,18 @@ export function buildMcpBridge(
     // bridge's tool surface below reads exactly as it did — while every call it
     // makes stays pinned to THIS request's kernel.
     const callData = actionExec.callData.bind(null, deps, context);
+    // [engine-undeclared-field-refusal] The no-readable-schema refusal binds the
+    // MCP TOOL path ONLY, stated here at the bridge's own entry — where a caller
+    // names the object freely. An
+    // endpoint names its object in its own declaration and an internal probe is
+    // server code, so neither reaches this; the signal is never anything a
+    // request can carry. An object the registry cannot resolve a field set for
+    // is refused rather than served a query that cannot be checked; it falls
+    // open when there is no engine/registry to ask.
+    const refuseUnjudgeableObject = async (object: string, operation: string): Promise<void> => {
+        const engine = (await deps.getObjectQL(context, envId)) ?? await deps.resolveService(context, 'objectql', envId);
+        actionExec.assertObjectFieldsJudgeableBy(engine, object, operation, ec);
+    };
     const { getMeta, getProtocol, readMergedObjects, readServedObjects, readServedActions } = actionDeclarationReads(deps, context);
 
     /**
@@ -1390,6 +1402,7 @@ export function buildMcpBridge(
             return (localized ?? def) as Record<string, unknown>;
         },
         query: async (object: string, o: any) => {
+            const judge = (obj: string) => refuseUnjudgeableObject(obj, 'query');
             const query: any = {};
             if (o?.where) query.where = o.where;
             if (o?.fields) query.fields = o.fields;
@@ -1400,12 +1413,12 @@ export function buildMcpBridge(
             // lowers, gates (`assertExpandTargetsExist`, `servedExpand`) and
             // the engine expands in one batched read per field, as on REST.
             if (Array.isArray(o?.expand) && o.expand.length > 0) query.expand = o.expand;
-            if (!o?.latestPer) return await callData('query', { object, query }, driver, envId, ec);
+            if (!o?.latestPer) return await callData('query', { object, query }, driver, envId, ec, judge);
             // [latest per group] One row per group rides to the engine on the
             // engine's own symbol key (never a wire key), through `findData`,
             // which judges the query as it judges every other.
             const latestPer: LatestPerRequest = { by: o.latestPer.by, orderBy: o.latestPer.orderBy };
-            return await callData('query', { object, query, [LATEST_PER]: latestPer }, driver, envId, ec);
+            return await callData('query', { object, query, [LATEST_PER]: latestPer }, driver, envId, ec, judge);
         },
         /**
          * [ADR-0090 D10 — maintainer ruling 2026-09-08, #16549] The
@@ -1459,7 +1472,8 @@ export function buildMcpBridge(
             return { served: describedFieldNames(described), readable };
         },
         get: async (object: string, id: string) => {
-            const res: any = await callData('get', { object, id }, driver, envId, ec);
+            const res: any = await callData('get', { object, id }, driver, envId, ec,
+                (obj: string) => refuseUnjudgeableObject(obj, 'get'));
             return res?.record ?? res ?? null;
         },
         aggregate: async (object: string, o: any) => {
@@ -1479,6 +1493,7 @@ export function buildMcpBridge(
                 undefined,
                 envId,
                 ec,
+                (obj: string) => refuseUnjudgeableObject(obj, 'aggregate'),
             );
             return res?.rows ?? [];
         },
@@ -1507,6 +1522,7 @@ export function buildMcpBridge(
                 undefined,
                 envId,
                 ec,
+                (obj: string) => refuseUnjudgeableObject(obj, 'aggregate'),
             );
             if (typeof res?.totalGroups !== 'number') {
                 throw {
