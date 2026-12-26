@@ -77,6 +77,7 @@ import {
     assertGroupByTargetsAreStored,
 } from './aggregate-query-shape-door.js';
 import { applyInMemoryAggregation } from './in-memory-aggregation.js';
+import { readRowsToGroup } from './in-memory-aggregate-budget.js';
 import { aggregatedRowColumnClasses, aggregatedRowColumnTypes, aggregatedRowColumns, applyHaving, assertAggregationFilterIsEvaluable, assertFilterNodeShapes, assertHavingIsEvaluable, assertHavingIsFilterCondition } from './having-filter.js';
 import { coerceBooleanFields } from './validation/record-validator.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, withDeclaredColumnsOnly } from './declared-read-columns.js';
@@ -1835,7 +1836,9 @@ export class DeleteAndAggregateFacet {
         delete rowsAst.groupBy;
         delete rowsAst.aggregations;
         delete rowsAst.having;
-        const raw = await driver.find(object, rowsAst, aggregateOptions);
+        // [#45810] …and held to the operator's row budget, which the door
+        // judges on the groups and cannot judge on these rows.
+        const raw = await readRowsToGroup(object, rowsAst, { context: opCtx.context, options }, (rows) => driver.find(object, rows, aggregateOptions), this.logger);
         return applyHaving(applyInMemoryAggregation(raw, ast, tz, declaredFields), ast.having, havingColumnClasses);
       });
 
