@@ -105,7 +105,8 @@ function usePhoneToaster(): boolean {
  * dialog (`role="dialog"`, `data-state="open"`) laid out fixed against the
  * top, right and bottom edges, or floating up to 16px off them. Every `side="right"` sheet in the console
  * matches, the record drawer included; popovers, centred dialogs, left and
- * bottom sheets do not. Its header is the dialog's top-level block that holds
+ * bottom sheets do not. In a right-to-left page those sheets open from the left,
+ * and everything here is mirrored (objectstack#45420). Its header is the dialog's top-level block that holds
  * its `aria-labelledby` title. Sizes are layout sizes (`offsetWidth`,
  * `offsetTop`), so the drawer's slide-in transform does not skew them, and a
  * control's `offsetTop` is where it sits with the drawer scrolled to the top:
@@ -116,9 +117,13 @@ const MOBILE_VIEWPORT_GAP = 16; // sonner's MOBILE_VIEWPORT_OFFSET
 const TOAST_WIDTH = 356; // sonner's TOAST_WIDTH
 
 interface DialogClearance {
+  position: ToasterProps['position'];
   offset: ToasterProps['offset'];
   mobileOffset: ToasterProps['mobileOffset'];
 }
+
+/** The side a drawer opens from by default: the end of the page, left in a right-to-left one. */
+const endSide = (): 'left' | 'right' => (document.documentElement.dir === 'rtl' ? 'left' : 'right');
 
 /** The open dialogs laid out against the window, in the order they were opened (Radix appends each to `<body>`). */
 function openDialogs(): HTMLElement[] {
@@ -127,9 +132,10 @@ function openDialogs(): HTMLElement[] {
   ).filter((el) => window.getComputedStyle(el).position === 'fixed');
 }
 
-function isRightDrawer(el: HTMLElement): boolean {
+function isEndDrawer(el: HTMLElement): boolean {
+  const end = endSide();
   const style = window.getComputedStyle(el);
-  return [style.top, style.right, style.bottom].every((edge) => parseFloat(edge) <= 16);
+  return [style.top, style[end], style.bottom].every((edge) => parseFloat(edge) <= 16);
 }
 
 function headerOf(drawer: HTMLElement): HTMLElement | null {
@@ -206,6 +212,7 @@ function phoneDialogClearance(dialog: HTMLElement): DialogClearance {
   const byItsMiddle = window.getComputedStyle(dialog).translate?.split(' ')[1] === '-50%';
   const top = dialog.offsetTop - (byItsMiddle ? dialog.offsetHeight / 2 : 0);
   return {
+    position: `top-${endSide()}`,
     offset: DEFAULT_OFFSET,
     mobileOffset: { top: top >= PHONE_TOAST_ROOM ? MOBILE_VIEWPORT_GAP : top + chromeBottom(dialog) + MOBILE_VIEWPORT_GAP },
   };
@@ -213,15 +220,17 @@ function phoneDialogClearance(dialog: HTMLElement): DialogClearance {
 
 function clearanceFor(drawers: HTMLElement[]): DialogClearance | null {
   if (drawers.length === 0) return null;
+  const end = endSide();
   let width = 0;
   let clearBelow = 0;
   for (const drawer of drawers) {
-    width = Math.max(width, drawer.offsetWidth + parseFloat(window.getComputedStyle(drawer).right));
+    width = Math.max(width, drawer.offsetWidth + parseFloat(window.getComputedStyle(drawer)[end]));
     clearBelow = Math.max(clearBelow, drawer.offsetTop + chromeBottom(drawer));
   }
   const fitsBeside = window.innerWidth - width >= TOAST_WIDTH + 2 * VIEWPORT_GAP;
   return {
-    offset: fitsBeside ? { right: width + VIEWPORT_GAP } : { top: clearBelow + VIEWPORT_GAP },
+    position: `top-${end}`,
+    offset: fitsBeside ? { [end]: width + VIEWPORT_GAP } : { top: clearBelow + VIEWPORT_GAP },
     // Below 600px sonner spans the toaster across the viewport, so there is
     // never a strip beside the drawer: always drop below its header and its
     // first row of controls.
@@ -241,8 +250,8 @@ function useDialogClearance(phone: boolean): DialogClearance | null {
       frame = 0;
       const dialogs = openDialogs();
       const topmost = dialogs[dialogs.length - 1];
-      const phoneDialog = phone && topmost && !isRightDrawer(topmost) ? topmost : undefined;
-      const cleared = phoneDialog ? [phoneDialog] : dialogs.filter(isRightDrawer);
+      const phoneDialog = phone && topmost && !isEndDrawer(topmost) ? topmost : undefined;
+      const cleared = phoneDialog ? [phoneDialog] : dialogs.filter(isEndDrawer);
       // Observed again only when the drawers or their headers are other
       // elements: a ResizeObserver reports every element it starts to observe,
       // so observing here each time asked for the next measure on every frame
@@ -353,7 +362,7 @@ export function ConsoleToaster(props: ToasterProps) {
         // `useDialogClearance`). objectstack#42236 — on a phone, bottom-centre
         // above the bottom bar (see `PHONE_OFFSET`) until a drawer or a
         // dialog needs clearing (objectstack#45490).
-        position={clearance ? 'top-right' : phone ? 'bottom-center' : 'top-center'}
+        position={clearance ? clearance.position : phone ? 'bottom-center' : 'top-center'}
         offset={clearance?.offset ?? DEFAULT_OFFSET}
         mobileOffset={clearance?.mobileOffset ?? (phone ? PHONE_OFFSET : undefined)}
         closeButton

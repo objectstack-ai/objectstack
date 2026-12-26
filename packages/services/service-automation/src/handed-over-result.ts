@@ -2,7 +2,8 @@
 
 /**
  * The result an ended run hands to the run that waits for it: a called run to
- * its `subflow` step, an item run to its `map` step.
+ * its `subflow` step, an item run to its `map` step. A run that failed hands
+ * over its failure the same way, to a step that takes one (./child-run-failure.ts).
  *
  * The waiting run takes it once. When a step after that fails, the pause is
  * kept for a restore, and the result is kept with it
@@ -14,6 +15,7 @@
 import type { ResumeSignal } from '@objectstack/spec/contracts';
 import { carriesSubflowChildOutput, engineBuilt, tellsEndOf, type SuspendedRun } from './engine-resume.js';
 import { copyHeldValue } from './scope-key-segments.js';
+import { childRunFailedSignal, childRunFailureOf, type ChildRunFailure } from './child-run-failure.js';
 
 /** A copy of `output`; one that holds itself cannot be stored either, and is kept as it is. */
 function copied(output: unknown): unknown {
@@ -31,6 +33,8 @@ export interface HandedOverResult {
     output: unknown;
     /** The variable the `subflow` step puts it in, when it names one. */
     outputVariable?: string;
+    /** Set when the run failed: it ended with this, and with no output. */
+    failure?: ChildRunFailure;
 }
 
 /** The signal that gives a `subflow` step the output of the run it called. */
@@ -62,6 +66,8 @@ export function handedOverBy(run: SuspendedRun, signal: ResumeSignal): HandedOve
     const awaited = awaitedBy(run);
     if (!awaited) return undefined;
     const { runId } = awaited;
+    const failure = tellsEndOf(signal, runId) ? childRunFailureOf(signal, run.nodeId) : undefined;
+    if (failure) return { runId, output: null, failure };
     if (awaited.link === 'map') {
         if (!tellsEndOf(signal, runId) || signal.variables?.[`${run.nodeId}.$mapItemDone`] !== true) return undefined;
         return { runId, output: copied(signal.variables[`${run.nodeId}.$mapItemOutput`]) };
@@ -76,6 +82,16 @@ export function handedOverBy(run: SuspendedRun, signal: ResumeSignal): HandedOve
 }
 
 /**
+ * Whether `run` holds the result of the run it waits for. Such a run is not
+ * waiting for anybody: the next resume gives it that result, whatever else it
+ * carries, so the screen on its row, where the call first paused, asks nothing.
+ */
+export function holdsKeptResult(run: SuspendedRun): boolean {
+    const awaited = awaitedBy(run);
+    return awaited !== undefined && run.handedOver?.runId === awaited.runId;
+}
+
+/**
  * The signal that gives `run` the result kept with its pause, or `undefined`
  * when none is kept for the run it waits for. `who` says who resumes; nothing
  * else a caller sends is taken.
@@ -83,7 +99,8 @@ export function handedOverBy(run: SuspendedRun, signal: ResumeSignal): HandedOve
 export function keptResultSignal(run: SuspendedRun, who: ResumeSignal): ResumeSignal | undefined {
     const kept = run.handedOver;
     const awaited = awaitedBy(run);
-    if (!kept || !awaited || kept.runId !== awaited.runId) return undefined;
+    if (!kept || !awaited || !holdsKeptResult(run)) return undefined;
+    if (kept.failure) return Object.assign(childRunFailedSignal(run.nodeId, kept.failure), who);
     const result = awaited.link === 'map' ? itemResultSignal(kept.output, run.nodeId) : calledRunResultSignal(kept.output, kept.outputVariable);
     return engineBuilt({ ...who, ...result }, kept.runId);
 }

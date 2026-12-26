@@ -36,7 +36,7 @@
 
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BatchTransactionOperation, GridFieldMetadata } from '@object-ui/types';
-import { resolveAffordance, type SchemaLike } from '@object-ui/core';
+import { relatedCreateVisible, resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { computeRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import { cn } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
@@ -56,6 +56,7 @@ import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, parent
 import { schemaDefaultValues } from './schemaDefaults';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
+import { underLineHeader } from './lineHeader';
 import { currencyFieldDefsOf, followedColumnCurrencies, parentCurrencyFieldsOf } from './parentCurrencyColumns';
 import { useFormChromeTranslation } from './formChrome';
 
@@ -359,6 +360,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   // the edit state saves a code change on the record and its new lines in one
   // batch, so a code staged in the inline draft is the code the lines are
   // saved under. A live value is `{ ...data, ...draft }` (InlineEditContext).
+  // The line pickers' filters read that same record (objectstack#45389).
   const inline = useInlineEdit();
   const savedRow = record?.data as Record<string, unknown> | undefined;
   const draftRow = inline?.draft;
@@ -415,6 +417,18 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     () => parentHandLockHolds(parentSchema, headerRow, { previous: savedRow, scope: predicateScope, parentObjectName: parentObject }),
     [parentSchema, headerRow, savedRow, predicateScope, parentObject],
   );
+
+  // The two writes are the child's: a new line is a child created under this
+  // record, so its `create.visibleWhen` reads the record as New's does
+  // (objectstack#45599), with the changes of the open edit.
+  const lineAddAllowed = useMemo(() => {
+    const verdict = resolveAffordance('relatedNew', { objectSchema: childSchema as SchemaLike | null, objectName, perms });
+    return verdict.allowed && relatedCreateVisible(verdict.predicates, {
+      record: headerRow,
+      fields: parentSchema?.fields,
+      scope: predicateScope,
+    });
+  }, [childSchema, objectName, perms, headerRow, parentSchema, predicateScope]);
 
   const snapshotRef = useRef<BodyTableSnapshot | null>(null);
   snapshotRef.current = rows && derived
@@ -488,14 +502,17 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
           // server stays the judge of what is missing.
           newRowRequiredShown={rowErrors !== null || tableErrors !== null}
           field={({
-            columns: parentHandLocked ? lockColumnsByParentHandLock(derived.columns as GridColumn[]) : (derived.columns as GridColumn[]),
+            columns: underLineHeader(
+              parentHandLocked ? lockColumnsByParentHandLock(derived.columns as GridColumn[]) : (derived.columns as GridColumn[]),
+              headerRow && { field: relationshipField, record: headerRow },
+            ),
             // The placing group's declared `amountField`, never a derived
             // column: no declaration, no totals line (ruling 7720512413).
             totalField: derived.amountField,
             sortField: derived.sortField,
             // The record's hand lock withholds add (and Duplicate), remove and
             // reorder (objectstack#38521).
-            allowAdd: !parentHandLocked && resolveAffordance('relatedNew', lineSource).allowed,
+            allowAdd: !parentHandLocked && lineAddAllowed,
             allowDelete: !parentHandLocked && resolveAffordance('relatedRowDelete', lineSource).allowed,
             ...(parentHandLocked ? { allowReorder: false } : {}),
           } satisfies Partial<GridFieldMetadata>) as GridFieldMetadata}

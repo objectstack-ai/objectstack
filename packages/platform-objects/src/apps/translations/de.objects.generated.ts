@@ -1292,7 +1292,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Art",
-        help: "Zur Gruppierung und für Berichte. Bei einer Einheit der Art „Unternehmen“ enthält das Formular auch das Unternehmensprofil: Firmenname, Steuernummer, Adresse, Bankkonto und Logo. Die Art ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
+        help: "Ein neuer Datensatz gehört zu einer Einheit der Art „Unternehmen“, in der Regel zur nächsten oberhalb seines Eigentümers; eine oberste Einheit, unter der es Unternehmen gibt, wird nie verwendet. Bei einer Einheit der Art „Unternehmen“ enthält das Formular auch das Unternehmensprofil: Firmenname, Steuernummer, Adresse, Bankkonto und Logo. Die anderen Arten dienen der Gruppierung und den Berichten. Die Art ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
         options: {
           company: "Unternehmen",
           division: "Sparte",
@@ -3890,6 +3890,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Aktualisiert am"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "Erneut ausführen",
+        confirmText: "{{ record.name }} jetzt erneut ausführen? Die letzte Ausführung, vom {{ record.last_run_at | datetime }}, hat nicht alle Arbeit erledigt. Der Job läuft mit dem heutigen Stand, nicht für den Tag jener Ausführung. Ein Flow, der Datensätze nach Datum abarbeitet, lässt bereits erledigte aus. Jeder andere Job beginnt von vorn und kann wiederholen, was er vor dem Fehler getan hat.",
+        successMessage: "{{ result.job }} wurde gestartet. Die neue Ausführung steht in dieser Liste."
+      }
     }
   },
   sys_job_run: {
@@ -3948,6 +3955,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           title: "Keine Jobausführungen",
           message: "Bisher ist kein Hintergrundjob gelaufen."
         }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Erneut ausführen",
+        confirmText: "{{ record.job_name }} jetzt erneut ausführen? Die Ausführung vom {{ record.started_at | datetime }} hat nicht alle Arbeit erledigt. Der Job läuft mit dem heutigen Stand, nicht für den Tag jener Ausführung. Ein Flow, der Datensätze nach Datum abarbeitet, lässt bereits erledigte aus. Jeder andere Job beginnt von vorn und kann wiederholen, was er vor dem Fehler getan hat.",
+        successMessage: "{{ result.job }} wurde gestartet. Die neue Ausführung steht in dieser Liste."
       }
     }
   },
@@ -4074,6 +4088,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "Fehler"
+      },
+      document_counts: {
+        label: "Dokumente und Positionen",
+        help: "Wird gesetzt, wenn ein Import von Dokumenten mit ihren Positionen beendet ist: wie viele Dokumente und wie viele Positionen. Bei einem abgebrochenen Import kann das Feld leer bleiben. Die Zähler darüber sind Zeilen der Datei"
       },
       write_mode: {
         label: "Schreibmodus",
@@ -5349,6 +5367,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Quelle",
         help: "Die Quelle, wie Aufrufer sie nennen: NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name."
+      },
+      source_label: {
+        label: "Quellenname",
+        help: "Die eigene Bezeichnung der Quelle, wie ihr Autor sie geschrieben hat. Wird neu geschrieben, sobald die Quelle mit einer anderen registriert wird."
       },
       package_id: {
         label: "Paket",

@@ -51,6 +51,7 @@ import {
 } from '@objectstack/spec/data';
 import type { EngineAggregateOptions, EngineCountOptions } from '@objectstack/spec/data';
 import { malformedFilterArrayError } from './protocol-data-request-shapes.js';
+import { assertExpandProjectionsExist } from './protocol-expand-projections.js';
 import {
     RESERVED_LIST_QUERY_PARAMS,
     assertQueryParamArity,
@@ -63,6 +64,7 @@ import {
     unusableFilterError,
 } from './protocol-list-query-params.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { assertExpandConditionFieldsExist, resolveQueryFields } from './protocol-query-validation.js';
 
 /**
  * The engine's latest-per read option (`@objectstack/objectql`, `latest-per.ts`):
@@ -390,7 +392,22 @@ export class ProtocolDataCrudFacet {
             // of the `internal: true` walk below, so nothing about a withheld
             // target is judged, named or read.
             options.expand = host.servedExpand(request.object, options.expand, 0);
+            // [#43835] …and what is left of the tree has its nested projections judged.
+            assertExpandProjectionsExist(host.engine, request.object, options.expand, slotParam('expand'));
             if (Object.keys(options.expand).length === 0) delete options.expand;
+            // [expand-condition field check] …and every served entry's own
+            // `where` condition, at every level, is judged for undeclared field
+            // names against that entry's TARGET object — the same
+            // field-existence check the top-level filter takes. An expand
+            // condition filters the engine's sub-read of the target, so its field
+            // names are judged against the target as the top-level filter's are
+            // judged against the source. Over the SERVED tree, so a dropped
+            // target is judged on nothing, exactly as it is named and read on
+            // nothing above.
+            if (options.expand) assertExpandConditionFieldsExist.call({
+                assertFilterFieldsExist: host.assertFilterFieldsExist,
+                resolveQueryFields: (object: string) => resolveQueryFields.call({ engine: host.engine }, object),
+            }, request.object, options.expand);
         }
 
         // [#4254] The `searchFields` override is validated on the value the
@@ -661,6 +678,10 @@ export class ProtocolDataCrudFacet {
                 // validated above on both branches (#4254 gate).
                 search: options.search,
                 searchFields: options.searchFields,
+                // [#45463] The filter reads a bare day in this zone, so the
+                // groups are cut on its days too. An anonymous request
+                // carries none and groups in UTC.
+                timezone: options.context?.timezone,
                 context: options.context,
             };
             const records = await host.engine.aggregate(request.object, aggregateQuery);

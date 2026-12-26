@@ -3,7 +3,7 @@
 /**
  * The ONE write of an installed object's arrangement (ADR-0146 D2/D3/D10): the
  * keys `CUSTOM_ARRANGEMENT_KEYS` names (`fieldGroups`, `relatedLists`,
- * `actionLayout`), written
+ * `actionLayout`), and the fields created with them (objectstack#45521), written
  * into the object extension of the base's paired `.custom` package and
  * published at once, so everyone sees it.
  *
@@ -97,7 +97,16 @@ export type ExtensionArrangementValue<K extends CustomArrangementKey> = K extend
   : unknown[];
 
 /** The arrangement keys to write: a key present replaces the stored one; `undefined` takes it off. */
-export type ExtensionArrangementPatch = { [K in CustomArrangementKey]?: ExtensionArrangementValue<K> | undefined };
+export type ExtensionArrangementPatch = { [K in CustomArrangementKey]?: ExtensionArrangementValue<K> | undefined } & {
+  /**
+   * objectstack#45521 — the extension's own fields, whole, when a field was
+   * created on a list. The design mode writes one object in one document, so
+   * its fields go through this writer too, with its arrangement.
+   */
+  fields?: Record<string, unknown>;
+  /** The extension's patches of the app's own fields, whole, when one was edited on a list. */
+  fieldPatches?: Record<string, unknown> | undefined;
+};
 
 /** A document as stored, less what a read adds and what belongs to its package. */
 function documentOf(read: unknown): Record<string, unknown> {
@@ -143,6 +152,8 @@ export async function saveObjectExtensionArrangement(
      * version, `If-None-Match: *` for none); absent or `null`, unpinned.
      */
     publishPin?: DraftPin | null;
+    /** What goes live with it, written once its draft was taken; refused, nothing is published. */
+    beforePublish?: () => Promise<void>;
   },
   texts: ExtensionArrangementTexts,
   doors: ExtensionArrangementDoors,
@@ -177,6 +188,7 @@ export async function saveObjectExtensionArrangement(
   // refused, and nothing is published on their behalf.
   const pin = draftVersion ? { draftVersion } : {};
   try {
+    await input.beforePublish?.();
     await doors.client.publish(OBJECT_EXTENSION_TYPE, objectName, { packageId: target, ...(input.publishPin ?? {}), ...pin });
   } catch (err) {
     // The discard is pinned to the same draft: one that moved holds the

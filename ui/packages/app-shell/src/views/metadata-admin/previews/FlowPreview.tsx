@@ -39,6 +39,7 @@ import type { MetadataPreviewProps, MetadataSelection } from '../preview-registr
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 import { appendArray } from '../inspectors/_shared.js';
 import { useObjectCatalog, type ObjectCatalogEntry } from '../inspectors/ObjectPicker.js';
+import { FORMER_CONTINUE_STRATEGY } from '../inspectors/FlowSettingsInspector.js';
 import { t as tr, tFormat, translateFlowMeta } from '../i18n.js';
 import { FlowCanvas } from './FlowCanvas.js';
 import { FlowLabelTranslationsProvider, useFlowLabelTranslations, type FlowLabelTranslations } from './flow-label-translations.js';
@@ -217,18 +218,17 @@ export function FlowSelectionTitle({ heading, locale }: { heading: { title: stri
  * so the header and the inspector name one trigger one way.
  *
  * The object reads as its label (objectui#13056), from the catalog the Start
- * node's object picker reads, with its name on the pill's `title`; while the
- * catalog loads, when it fails, or for an object it does not label, the name
- * is the text, as before.
+ * node's object picker reads; while the catalog loads, when it fails, or for
+ * an object it does not label, the name is the text.
  */
 function flowTriggerLabel(
   d: Record<string, unknown>,
   nodes: FlowNode[],
   objects: readonly ObjectCatalogEntry[],
   locale?: string,
-): { value: string; title?: string } {
+): string {
   const kind = resolveFlowTriggerKind(d);
-  if (!kind) return { value: translateFlowMeta('type', String(d.type ?? 'autolaunched'), locale) };
+  if (!kind) return translateFlowMeta('type', String(d.type ?? 'autolaunched'), locale);
   const config = nodes.find((n) => n?.type === 'start')?.config ?? {};
   // A record kind means the Start node's `triggerType` IS a `record-*` token —
   // the resolver read it to answer.
@@ -242,9 +242,8 @@ function flowTriggerLabel(
       : kind === 'time_relative'
         ? (typeof sweep?.object === 'string' ? sweep.object : config.objectName)
         : undefined;
-  if (typeof object !== 'string' || !object) return { value: label };
-  const objectLabel = objects.find((o) => o.name === object)?.label;
-  return objectLabel ? { value: `${label} · ${objectLabel}`, title: object } : { value: `${label} · ${object}` };
+  if (typeof object !== 'string' || !object) return label;
+  return `${label} · ${objects.find((o) => o.name === object)?.label || object}`;
 }
 
 /** The catalog before it answered, or when it failed: one stable empty list. */
@@ -284,7 +283,11 @@ export function FlowMetaPills({
   const runAs = String(draft.runAs ?? 'user');
   const version = draft.version != null ? String(draft.version) : undefined;
   const errorStrategy = (draft.errorHandling as { strategy?: unknown } | undefined)?.strategy;
-  const onError = typeof errorStrategy === 'string' && errorStrategy ? errorStrategy : undefined;
+  // The former `continue` never took effect: such a flow stops at a failed step
+  // until its owner chooses again (`FlowSettingsInspector` asks).
+  const onError = errorStrategy === FORMER_CONTINUE_STRATEGY
+    ? 'fail'
+    : typeof errorStrategy === 'string' && errorStrategy ? errorStrategy : undefined;
   const header = variant === 'header';
   const catalog = useObjectCatalog();
   const trigger = flowTriggerLabel(draft, nodes, catalog.status === 'loaded' ? catalog.data : NO_OBJECTS, locale);
@@ -298,13 +301,12 @@ export function FlowMetaPills({
   const runAsValue = translateFlowMeta('runAs', runAs, locale);
   add(
     'trigger',
-    `${triggerLabel}: ${trigger.value}`,
+    `${triggerLabel}: ${trigger}`,
     <Pill
       key="trigger"
       icon={header ? undefined : Zap}
       label={triggerLabel}
-      value={trigger.value}
-      title={trigger.title}
+      value={trigger}
       compact={header}
     />,
   );

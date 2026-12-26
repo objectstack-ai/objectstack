@@ -121,8 +121,11 @@ import { fileURLToPath } from 'node:url';
 import { scanDefaultsTables } from '@object-ui/test-support/defaults-table-scan';
 import { en } from '@object-ui/i18n';
 import { loadChartNotesCatalogue } from '@object-ui/i18n/namespaces/chart-notes';
+import { loadBlockWordsCatalogue } from '@object-ui/i18n/namespaces/block-words';
 import { loadDeveloperCatalogue } from '@object-ui/i18n/namespaces/developer';
 import { loadGridImportCatalogue } from '@object-ui/i18n/namespaces/grid-import';
+import { loadGridRangeCatalogue } from '@object-ui/i18n/namespaces/grid-range';
+import { loadListFieldsCatalogue } from '@object-ui/i18n/namespaces/list-fields';
 import { loadMarketplaceCatalogue } from '@object-ui/i18n/namespaces/marketplace';
 import { loadOrganizationCatalogue } from '@object-ui/i18n/namespaces/organization';
 import { loadSettingsPagesCatalogue } from '@object-ui/i18n/namespaces/settings-pages';
@@ -142,8 +145,11 @@ import { DESIGNER_DEFAULT_TRANSLATIONS } from '@object-ui/plugin-designer';
  */
 const LAZY_EN_CATALOGUES: readonly unknown[] = [
   await loadChartNotesCatalogue('en'),
+  await loadBlockWordsCatalogue('en'),
   await loadDeveloperCatalogue('en'),
   await loadGridImportCatalogue('en'),
+  await loadGridRangeCatalogue('en'),
+  await loadListFieldsCatalogue('en'),
   await loadMarketplaceCatalogue('en'),
   await loadOrganizationCatalogue('en'),
   await loadSettingsPagesCatalogue('en'),

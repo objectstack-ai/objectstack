@@ -1041,6 +1041,9 @@ function LoginFormCard({
         ssoEmailRequiredText: t('auth.login.ssoEmailRequiredText', {
           defaultValue: 'Enter your work email to sign in with SSO.',
         }),
+        ssoNoProviderText: t('auth.login.ssoNoProviderText', {
+          defaultValue: 'No SSO provider is configured for this email domain.',
+        }),
         ssoOnlyDescription: t('auth.login.ssoOnlyDescription', {
           defaultValue: "Sign in with your organization's single sign-on",
         }),

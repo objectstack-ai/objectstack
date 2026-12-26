@@ -586,7 +586,8 @@ export function validateAction(action, index, repo) {
   const errors = [];
   if (!isPlainObject(action)) return [`${where} must be an object, got ${Array.isArray(action) ? 'an array' : typeof action}`];
   const op = action.op;
-  if (typeof op !== 'string' || !(op in OPS)) {
+  // Own rows only: `in` also answers for `constructor` and the other names every object inherits.
+  if (typeof op !== 'string' || !Object.hasOwn(OPS, op)) {
     return [`${where}.op ${quote(op ?? null)} is not an op the relay executes — the closed list is ${OP_NAMES.join(', ')}`];
   }
   const spec = OPS[op];
@@ -1254,7 +1255,7 @@ export function payloadInStepEnv(text) {
 const SELF_TEST_BATTERIES = Object.freeze({
   'the envelope: five keys, every one required, nothing else admitted': 9,
   'the fields: request_id shape and cap, the one organization, the session id': 8,
-  'the actions: count, the closed op list, closed keys per op, typed values': 33,
+  'the actions: count, the closed op list, closed keys per op, typed values': 34,
   'the platform ceilings: ten top-level properties and under 64KB, pinned with their source': 6,
   'refused by construction: no row reaches a merge, a review, a ref, contents, a workflow, a release or an org endpoint': 24,
   "the mailbox_branch_delete row: pull and a claude/mailbox-* branch and nothing else, any other name refused before the dispatch and never echoed; ONE bodiless DELETE of that one ref, carrying the pull and the branch to the executor's fences; contents write, a literal grant, so the mint widens nothing; and it rides the close stroke": 6,
@@ -1390,6 +1391,7 @@ export async function selfTest() {
     t('twenty actions is accepted', validatePayload(fixturePayload({ actions: Array.from({ length: 20 }, () => ({ op: 'comment', issue: 1, body: 'x' })) })).ok);
     t('an action that is not an object is refused', refuses(fixturePayload({ actions: ['comment'] }), 'must be an object'));
     t('an op outside the closed list is refused, naming the list', refuses(one({ op: 'merge', pull: 1 }), 'not an op the relay executes'));
+    t('⛔ a name every object inherits is no op: each is refused as an unknown op, never read as a row', ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__'].map((op) => refuses(one({ op, pull: 1 }), `actions[0].op \"${op}\" is not an op the relay executes`)), [true, true, true, true, true]);
     t('…and a review op does not exist either', refuses(one({ op: 'review', pull: 1 }), 'not an op the relay executes'));
     t('a missing required key is refused', refuses(one({ op: 'comment', issue: 1 }), 'actions[0].body is required'));
     t('an unknown per-action key is refused BY NAME', refuses(one({ op: 'comment', issue: 1, body: 'x', title: 'no' }), 'actions[0].title is not a key `comment` takes'));

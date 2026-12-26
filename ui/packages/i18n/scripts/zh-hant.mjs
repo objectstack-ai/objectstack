@@ -458,6 +458,16 @@ export const ZH_HANT_TARGETS = Object.freeze([
     generate: generateZhHantNamespaceCatalogue,
   }),
   Object.freeze({
+    source: 'src/namespaces/grid-range/zh-Hans.ts',
+    target: 'src/namespaces/grid-range/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/list-fields/zh-Hans.ts',
+    target: 'src/namespaces/list-fields/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
     source: 'src/namespaces/settings-pages/zh-Hans.ts',
     target: 'src/namespaces/settings-pages/zh-Hant.ts',
     generate: generateZhHantNamespaceCatalogue,
@@ -470,6 +480,11 @@ export const ZH_HANT_TARGETS = Object.freeze([
   Object.freeze({
     source: 'src/namespaces/chart-notes/zh-Hans.ts',
     target: 'src/namespaces/chart-notes/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/block-words/zh-Hans.ts',
+    target: 'src/namespaces/block-words/zh-Hant.ts',
     generate: generateZhHantNamespaceCatalogue,
   }),
 ]);

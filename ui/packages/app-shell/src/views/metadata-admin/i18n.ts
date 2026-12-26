@@ -585,6 +585,18 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
       label: '恢复提交前的值',
       help: '此步骤的请求被驳回、撤回或被放弃时,把记录恢复为触发审批的那次保存之前的值。只有由修改记录触发的审批才有可恢复的值。',
     },
+    outcomeNotice: {
+      label: '由谁通知提交人审批结果',
+      help:
+        '默认由平台通知,站内信和邮件都会发。如果这个流程自己会通知提交人,请选择由流程通知,避免同一个结果收到两次。' +
+        '选了以后,平台不再发这个结果的通知,也不会检查流程是否真的发出了通知。以最后作出决定的那个审批步骤的设置为准。',
+      opts: {
+        platform: '平台(默认)',
+        flow: '此流程',
+        flow_on_approve: '通过时由此流程,驳回时由平台',
+        flow_on_reject: '驳回时由此流程,通过时由平台',
+      },
+    },
     approvalStatusField: {
       label: '状态字段',
       help: '将请求状态(待审 / 通过 / 驳回)镜像到的业务对象字段。应为只读。',
@@ -843,7 +855,7 @@ const FLOW_META_ZH: Record<string, Record<string, string>> = {
   },
   status: { active: '启用', draft: '草稿', inactive: '停用' },
   runAs: { user: '用户', system: '系统', owner: '记录所有者' },
-  onError: { stop: '停止', continue: '继续', rollback: '回滚', retry: '重试', fail: '失败' },
+  onError: { stop: '停止', continue_on_error: '继续', rollback: '回滚', retry: '重试', fail: '失败' },
 };
 
 /** Localized display for a flow-level meta value (header pills). English = raw. */
@@ -968,11 +980,41 @@ const ENUM_FIELD_TO_META: Record<string, keyof typeof FLOW_META_ZH> = {
 };
 
 /**
+ * The chart types, by the names the dashboard widget's Type select shows. A form
+ * option's value cannot carry the hyphen of `horizontal-bar` and `solid-gauge`,
+ * so a form's chart type row declares no options and reads these.
+ */
+export const CHART_TYPE_NAME_KEY: Readonly<Record<string, string>> = {
+  bar: 'engine.inspector.widget.type.bar',
+  'horizontal-bar': 'engine.inspector.widget.type.horizontalBar',
+  column: 'engine.inspector.widget.type.column',
+  line: 'engine.inspector.widget.type.line',
+  area: 'engine.inspector.widget.type.area',
+  pie: 'engine.inspector.widget.type.pie',
+  donut: 'engine.inspector.widget.type.donut',
+  funnel: 'engine.inspector.widget.type.funnel',
+  scatter: 'engine.inspector.widget.type.scatter',
+  treemap: 'engine.inspector.widget.type.treemap',
+  sankey: 'engine.inspector.widget.type.sankey',
+  combo: 'engine.inspector.widget.type.combo',
+  gauge: 'engine.inspector.widget.type.gauge',
+  'solid-gauge': 'engine.inspector.widget.type.solidGauge',
+  metric: 'engine.inspector.widget.type.metric',
+  kpi: 'engine.inspector.widget.type.kpi',
+  bullet: 'engine.inspector.widget.type.bullet',
+  radar: 'engine.inspector.widget.type.radar',
+  table: 'engine.inspector.widget.type.table',
+  pivot: 'engine.inspector.widget.type.pivot',
+};
+
+/**
  * Enum values the strings table names in every language it carries, English
  * included: field name -> value -> key. For a value whose name the form cannot
  * hold, because a form option's value has to start with a lower-case letter
- * (`_self`, `_blank`). The menu link's `target` reads the words the app
- * navigation inspector shows for the same setting.
+ * and cannot carry a hyphen (`_self`, `_blank`, `horizontal-bar`). The menu
+ * link's `target` reads the words the app navigation inspector shows for the
+ * same setting. A chart's `type` is not here: other fields are called `type`
+ * too, so {@link translateEnumOption} tells a chart's by its whole list.
  */
 const ENUM_VALUE_NAME_KEY: Record<string, Record<string, string>> = {
   target: {
@@ -989,13 +1031,20 @@ const ENUM_VALUE_NAME_KEY: Record<string, Record<string, string>> = {
  * value {@link ENUM_VALUE_NAME_KEY} names, which reads its name in every
  * language. Reuses {@link FLOW_META_ZH} for type/status/runAs, plus an `engine.enum.<field>.<value>`
  * strings-table extension point for anything else.
+ *
+ * `values` is the field's whole list. When every one of them is a chart type,
+ * the value reads its chart name in every language; a list that only shares a
+ * word with the charts (a chart annotation's `line` or `region`) keeps its own.
  */
 export function translateEnumOption(
   fieldName: string,
   value: string,
   locale?: SupportedLocale | string,
+  values?: readonly unknown[],
 ): string {
-  const nameKey = ENUM_VALUE_NAME_KEY[fieldName]?.[value];
+  const isChartType =
+    fieldName === 'type' && !!values?.length && values.every((v) => CHART_TYPE_NAME_KEY[String(v)] !== undefined);
+  const nameKey = isChartType ? CHART_TYPE_NAME_KEY[value] : ENUM_VALUE_NAME_KEY[fieldName]?.[value];
   if (nameKey) return lookupString(nameKey, locale) ?? value;
   if (!isZhLocale(locale)) return value;
   const kind = ENUM_FIELD_TO_META[fieldName];

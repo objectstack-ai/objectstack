@@ -288,6 +288,30 @@ describe('MasterDetailForm — a refused save marks the tab of the placed lines 
     await waitFor(() => expect(screen.getByTestId('form-tab:lines').getAttribute('data-error')).toBe('true'));
   });
 
+  it('a save held by an open line with changes marks the lines tab, until the line is let go (objectstack#45671)', async () => {
+    const parent = parentWith([HEADER_GROUP, LINES_GROUP, TOTALS_GROUP]);
+    const child = { name: 'po_line', fields: { qty: { type: 'number', label: 'Qty' }, note: { type: 'text', label: 'Note' }, po: { type: 'master_detail', label: 'PO', reference: 'po' } } };
+    const ds = makeDataSource(parent, {
+      batchTransaction: vi.fn(),
+      getObjectSchema: vi.fn(async (object: string) => (object === 'po_line' ? child : parent)),
+      findOne: vi.fn().mockResolvedValue({ id: 'po1', ref: 'PO-7', memo: 'm' }),
+      find: vi.fn().mockResolvedValue({ data: [{ id: 'l1', po: 'po1', qty: 3, note: 'n' }] }),
+    });
+    render(<MasterDetailForm schema={{ ...tabbed, details: [{ childObject: 'po_line', relationshipField: 'po', inlineMode: 'form', formFields: ['qty', 'note'] }] } as any} dataSource={ds} />);
+    fireEvent.click(await screen.findByTestId('line-items-expand-0'));
+    const note = await waitFor(() => {
+      const el = screen.getByTestId('md-row-form').querySelector('[data-field="note"] input');
+      if (!el) throw new Error('line form not drawn');
+      return el;
+    });
+    fireEvent.change(note, { target: { value: 'typed' } });
+    fireEvent.click(screen.getByTestId('md-form-submit'));
+    const marked = () => screen.getByTestId('form-tab:lines').getAttribute('data-error');
+    await waitFor(() => expect(marked()).toBe('true'));
+    fireEvent.click(screen.getByTestId('md-row-form').querySelector('button')!);
+    await waitFor(() => expect(marked()).toBeNull());
+  });
+
   it('control: a refusal on the header\'s own field marks its tab and leaves the lines tab unmarked', async () => {
     await saveRefusedWith(refusal('ref'));
     await waitFor(() => expect(screen.getByTestId('form-tab:header').getAttribute('data-error')).toBe('true'));

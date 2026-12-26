@@ -7,15 +7,16 @@
  */
 
 /**
- * objectstack#41073 — a phone card's body line for a reference field the view
- * shows no column for reads the referenced record's NAME, as the table does.
+ * objectstack#41073 — a phone card's body line for a highlighted reference
+ * field reads the referenced record's NAME, as the table does.
  *
- * The card draws the object's `highlightFields` whether or not a column shows
- * them (objectstack#37891), and the fetch asked for them in `$select`, but
- * `$expand` named only the shown columns. So a `Field.user` assignee that a
- * view leaves out of its columns (`sys_task`'s "Assigned to Me") arrived as
- * its bare id and the card drew it with the unresolved marker, while the wide
- * table, showing the field as a column, drew the name.
+ * The card of a list that declares no columns draws the object's
+ * `highlightFields` (objectstack#37891), and the fetch asked for them in
+ * `$select`, but `$expand` named only the columns handed over. So a
+ * `Field.user` assignee arrived as its bare id and the card drew it with the
+ * unresolved marker, while the wide table drew the name. A list that declares
+ * its columns draws no field it does not show (objectstack#45792), so the
+ * empty `columns` below is the list this is about.
  *
  * The data source here answers as the server does: a reference named in
  * `$expand` comes back as the related record, any other as its bare id.
@@ -104,8 +105,7 @@ async function phoneCard() {
           schema={{
             type: 'object-grid',
             objectName: OBJECT,
-            // "Assigned to Me": the view shows no assignee column.
-            columns: ['title', 'status', 'due_at'].map((field) => ({ field })),
+            columns: [],
             pagination: { pageSize: 50 },
           } as never}
           dataSource={dataSource as never}
@@ -118,7 +118,7 @@ async function phoneCard() {
   return { card, dataSource };
 }
 
-describe('the phone card names a reference no column shows (objectstack#41073)', () => {
+describe('the phone card names a highlighted reference (objectstack#41073)', () => {
   it('expands the highlighted user field and draws the user\'s name, not the id', async () => {
     const { card, dataSource } = await phoneCard();
     const params = dataSource.find.mock.calls.at(-1)?.[1] as { $expand?: string[] };

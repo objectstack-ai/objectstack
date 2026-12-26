@@ -42,6 +42,7 @@
  * there stays exactly ONE copy of "translate a select option label".
  */
 
+import type { NotAnOption } from '@objectstack/spec/ai';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
   isMultiValueField,
@@ -50,7 +51,8 @@ import {
   STANDARD_UNIT_NAMES,
   type DisplayNameObjectMeta,
 } from '@objectstack/spec/data';
-import { bucketDateKey, bucketKeyToCalendarRange, isBucketGranularity } from '@objectstack/core';
+import { bucketDateKey, bucketKeyToCalendarRange, filterValuesNotAnOption, isBucketGranularity } from '@objectstack/core';
+import type { MayTellOfField } from './field-read-admission.js';
 
 /** The minimal field shape this resolver needs. */
 export interface FieldMetaLite {
@@ -269,32 +271,41 @@ function optionLabelsOf(
  * There a `$contains` names one member of the list, a whole option value, where
  * on any other field it looks for a piece of text.
  *
- * Both slots stay unset where no query ran against the live source, or no label
- * could be read.
+ * [#45539] `steps` is the third: each of `fields` as the fields it walks, one
+ * for a column of the dataset's object and one a hop for a relationship path,
+ * by the object that declares each. It says where a field's own label is read.
+ *
+ * No slot holds a field this caller may not be told of. Every slot stays unset
+ * where no query ran against the live source, or no label could be read.
  */
 export interface FilterOptionLabelRequest {
   readonly fields: readonly string[];
   readonly locale: string | undefined;
   labels?: ReadonlyMap<string, ReadonlyMap<unknown, string>>;
   multiValue?: ReadonlySet<string>;
+  steps?: ReadonlyMap<string, ReadonlyArray<{ readonly object: string; readonly field: string }>>;
 }
 
 /**
  * Answer `request`. A field is read as a dimension over it is
  * ({@link LabelDimension}), so a value in the filter and the same value in a row
- * are named alike. No record is read. A label is decoration: a fault leaves the
+ * are named alike. A field is answered for only where `mayTell` lets this caller
+ * be told of it. No record is read. A label is decoration: a fault leaves the
  * slots unset and is logged, and the answer stands.
  */
-export function answerFilterOptionLabels(
+export async function answerFilterOptionLabels(
   request: FilterOptionLabelRequest,
   baseObject: string,
   columnObjectOfField: (field: string) => string,
   deps: DimensionLabelDeps,
+  mayTell: MayTellOfField,
   logger?: { warn?(message: string): void },
-): void {
+): Promise<void> {
   try {
+    const told: string[] = [];
+    for (const field of request.fields) if (await mayTell(field)) told.push(field);
     const multiValue = new Set<string>();
-    request.labels = new Map(request.fields.flatMap((field) => {
+    request.labels = new Map(told.flatMap((field) => {
       const col = dimensionFieldMeta(baseObject, { name: field, field, columnObject: columnObjectOfField(field) }, deps);
       const labels = optionLabelsOf(col, deps, request.locale);
       if (!labels) return [];
@@ -303,8 +314,54 @@ export function answerFilterOptionLabels(
       return [[field, labels] as const];
     }));
     request.multiValue = multiValue;
+    request.steps = new Map(told.map((field) => [field, field.split('.').map((_, hop, names) => {
+      const path = names.slice(0, hop + 1).join('.');
+      const { object, column } = dimensionColumn(baseObject, { name: path, field: path, columnObject: columnObjectOfField(path) });
+      return { object, field: column };
+    })]));
   } catch (e) {
     logger?.warn?.(`[Analytics] the option labels of a filter on "${baseObject}" could not be read: ${String((e as Error)?.message ?? e)}`);
+  }
+}
+
+/**
+ * [#45413] The caller's filter as sent, and the slot for the values in it that
+ * are none of their field's options (`filterValuesNotAnOption`,
+ * `@objectstack/core`), the options in `locale`. The slot stays unset where no
+ * query ran against the live source, or the options could not be read.
+ */
+export interface NotAnOptionRequest {
+  readonly filter: unknown;
+  readonly locale: string | undefined;
+  entries?: readonly NotAnOption[];
+}
+
+/**
+ * Answer `request`, once the query ran. A field is read off the registry's own
+ * declaration, as {@link answerFilterOptionLabels} reads it, so each one is put
+ * to `mayTell` before it is named: the slot holds only fields this caller may
+ * read and query on. No record is read, and a fault is logged and leaves the
+ * answer as it was.
+ */
+export async function answerNotAnOption(
+  request: NotAnOptionRequest,
+  baseObject: string,
+  columnObjectOfField: (field: string) => string,
+  deps: DimensionLabelDeps,
+  mayTell: MayTellOfField,
+  logger?: { warn?(message: string): void },
+): Promise<void> {
+  try {
+    const found = filterValuesNotAnOption([request.filter], (field) => {
+      const { object, column, meta } = dimensionFieldMeta(baseObject, { name: field, field, columnObject: columnObjectOfField(field) }, deps);
+      if (!Array.isArray(meta?.options)) return undefined;
+      return { ...meta, options: deps.translateSelectOptions?.(object, column, meta.options, request.locale) ?? meta.options };
+    });
+    const told: NotAnOption[] = [];
+    for (const entry of found) if (await mayTell(entry.field)) told.push(entry);
+    request.entries = told;
+  } catch (e) {
+    logger?.warn?.(`[Analytics] the options a filter on "${baseObject}" is judged by could not be read: ${String((e as Error)?.message ?? e)}`);
   }
 }
 

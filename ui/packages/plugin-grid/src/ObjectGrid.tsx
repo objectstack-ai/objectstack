@@ -51,8 +51,8 @@ import { groupingLevelLabel, groupingLevelOf } from './objectGridGroupingText';
 import { stateMachineNextValues } from './inline-edit-options';
 import { isStateMachineField, stateLabelOf, type StateChangeConfirm } from './objectGridStateConfirm';
 import { useCellRequiredPrompt } from './objectGridRequiredPrompt';
-import { cellReadOnlyKind, readOnlyReasonText, inlineTyping, inlineEditorPlacement, clearRefusalText, cellValueRefusal } from './objectGridCellFacts';
-import { cellTextReader, cellTextWriter, pastesFromText } from './objectGridCellText';
+import { cellReadOnlyKind, readOnlyOnEveryRecord, readOnlyReasonText, inlineTyping, inlineEditorPlacement, clearRefusalText, cellValueRefusal } from './objectGridCellFacts';
+import { cellTextReader, cellTextTakes, cellTextWriter, pastesFromText } from './objectGridCellText';
 import {
   Badge, Button, NavigationOverlay, EmptyValue,
   legacyRecordDrawerWidthKey, recordOverlayWidthStorageKey,
@@ -66,6 +66,7 @@ import {
   GridCellSelectionProvider,
   GridHeaderMenuProvider,
   type GridCellSelection,
+  type GridRangeWrite,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -76,7 +77,7 @@ import {
   AlertDialogTitle,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, statedActionRecord, type AffordanceVerdict } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, ownRowDeleteOf, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, refersToWithheldField, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, fieldStaticallyReadOnlyByHand, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, statedActionRecord } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -93,6 +94,7 @@ import {
 import { withObjectUnitCode } from '@object-ui/core';
 import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Download, Rows2, Rows3, Rows4, AlignJustify, Loader2, Check } from 'lucide-react';
 import { useRowColor, rowTintClass } from './useRowColor';
+import { phoneCardListColumns } from './objectGridPhoneCardColumns';
 import { phoneCardTint } from './objectGridPhoneCardTint';
 import { ruleRowLook } from './objectGridRuleRow';
 import { GroupRow } from './GroupRow';
@@ -105,24 +107,26 @@ import { useStagedActionLayout } from './stagedActionLayout';
 import { resolveBulkActions, resolvePromotedBulkParams, selectionBarActions } from './resolveBulkActions';
 import { useUndeclaredActionNamesWarning } from './undeclaredActionNames';
 import { disabledReadsRecord, partitionBulkRows } from './bulkEligibility';
-import { RowActionMenu, formatActionLabel } from './components/RowActionMenu';
+import { RowActionMenu } from './components/RowActionMenu';
 import { BulkActionBar, FloatingSelectionBarAnchor } from './components/SelectionBar';
 import { RowContextMenuItems, SelectionContextMenuItems } from './components/RowContextMenu';
 import { BulkActionDialog } from './components/BulkActionDialog';
 import type { AggregateSuccessReport, BulkRecordVerdict, BulkResult } from './hooks/useBulkExecutor';
 import type { BulkActionDef } from '@object-ui/types';
 import { type ObjectGridColumnDraft, normalizeColumns } from './objectGridColumns';
-import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns } from './relatedColumns';
+import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns, type RelatedColumnResolver } from './relatedColumns';
 import { rowRecordId } from './objectGridLinkCell';
 import { recordIsGone } from './objectGridRecordGone';
 import { pruneSelectionToRows } from './objectGridSelection';
-import { useGridTranslation } from './objectGridTranslations';
+import { useGridRangeTranslation, useGridTranslation } from './objectGridTranslations';
 import { inlineEditRuleRefusals, inlineRuleRefusalError } from './objectGridInlineRules';
 import { DEFAULT_DISPLAY_PAGE_SIZE, DEFAULT_SELECTION_TYPE, type RowHeightMode, resolvePageSize, resolveRowHeightMode } from './objectGridDefaults';
 import { type RowConflictChoice, type WrittenRowVersion, rowVersionOf, rowVersionToSend, writtenAfter } from './objectGridRowVersion';
 import { type RowPatch, mergeSavedRow, rowsAsSaved } from './objectGridRowPatch';
 import { usableGroupingFields } from './useGroupedData';
-import { type CellSaveUndo, createCellUndoStack, isCellUndoKey, undoKeyCellOf } from './objectGridCellUndo';
+import { type CellSaveUndo, createCellUndoStack, isCellUndoKey, isRangeSaveUndo, undoKeyCellOf } from './objectGridCellUndo';
+import { cellTokenReader, cellTokenWriter } from './objectGridCellToken';
+import { useGridRangeSave } from './objectGridRangeSave';
 import { type ObjectGridExternalPaginationProps, type ObjectGridFooterSummary, type ObjectGridRowGroup } from './objectGridProps';
 import { FooterSummaryReport } from './objectGridFooterSummaryReport';
 import { useObjectGridDiagnostics } from './objectGridDiagnostics';
@@ -304,14 +308,16 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
   rowActionsPlacement?: 'column' | 'overlay';
   /**
    * [objectstack#38895] The fields the phone card's BODY reads, in priority
-   * order, in place of the object's `highlightFields`: its amount is the first
-   * that draws as money and its subtitle the next three, as for
-   * `highlightFields`. A related list passes the list its relationship
-   * declares (ADR-0035 §3/§4: the parent's `relatedLists` entry `columns`,
-   * else the child's `highlightFields`), never the lookup back to the page's own
-   * record, which is the same value on every card. Absent: the object's
-   * `highlightFields`, else the shown columns. Only the card reads it; the
-   * table keeps its columns. A HOST prop, never authored metadata.
+   * order, in place of the grid's own columns and the object's
+   * `highlightFields`: its amount is the first that draws as money and its
+   * subtitle the next three, as for both. A related list passes the list its
+   * relationship declares (ADR-0035 §3/§4: the parent's `relatedLists` entry
+   * `columns`, else the child's `highlightFields`), never the lookup back to
+   * the page's own record, which is the same value on every card. Absent
+   * ([objectstack#45792]): the columns this grid declares, as its table shows
+   * them; the object's `highlightFields` where it declares none; else the
+   * shown columns. Only the card reads it; the table keeps its columns. A HOST
+   * prop, never authored metadata.
    */
   cardFields?: readonly string[];
   /**
@@ -323,7 +329,7 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
   cardTitleField?: string;
   /**
    * [objectstack#41200] The card's subtitle draws EVERY field of its body
-   * (`cardFields`, else `highlightFields`, else the shown columns) but the
+   * (`cardFields`, else the grid's own columns, else `highlightFields`) but the
    * title, the amount and the status chip, instead of the first three (two
    * for shown columns). For a host whose fields are exactly what the reader
    * asked to see, so none may go missing on a narrow box: a chat answer's
@@ -1034,13 +1040,6 @@ const NO_HELD_RECORDS: ReadonlySet<string> = new Set();
  */
 const UNDECLARED_EXPORT_OPTIONS: Readonly<ListViewExportOptions> = Object.freeze({});
 
-/**
- * objectstack#40996 — the object-level Delete verdict where the caller deletes
- * through an owner's delete door: open, with no `userActions` predicates (the
- * door reads none); each row is narrowed to the caller's own.
- */
-const OWN_DOOR_DELETE_VERDICT: AffordanceVerdict = Object.freeze({ allowed: true });
-
 export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   schema,
   dataSource,
@@ -1118,6 +1117,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // language → 'en' (objectui#4272). Read unconditionally at component level.
   const displayLocale = useDisplayLocale();
   const { t, language: uiLanguage } = useGridTranslation();
+  const { t: tRange } = useGridRangeTranslation();
   const { fieldLabel: resolveFieldLabel, fieldOptionLabel: resolveFieldOptionLabel, translateOptions, actionLabel: resolveActionLabel } = useSafeFieldLabel();
   const localizeActionTexts = useActionTextLocalizer();
   // The session's object metadata (objectui#12105) — what a promoted bulk
@@ -1211,6 +1211,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // Selected records the def's `visible` excluded (#3067) — shown in the
   // dialog so a run over fewer records than the user picked says so.
   const [activeBulkSkipped, setActiveBulkSkipped] = useState(0);
+  // Selected records left out because the caller does not own them (ADR-0148 D2).
+  const [activeBulkNotOwned, setActiveBulkNotOwned] = useState(0);
   const lastFindParamsRef = React.useRef<Record<string, unknown> | null>(null);
   // Grouped view paginates whole groups (groups stay intact, never split across
   // pages). Defaults to the schema page size, falling back to the display
@@ -1314,6 +1316,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
    */
   const objectFields: Record<string, any> | undefined =
     objectSchema?.fields ?? hostObjectFields ?? undefined;
+  // objectstack#45521 — what a column's field is for, said on its header.
+  const describeColumn = useCallback((name: string): string | undefined => {
+    const description = objectFields?.[name]?.description;
+    return typeof description === 'string' && description ? description : undefined;
+  }, [objectFields]);
   /**
    * Are this grid's OBJECT field types still unknown (objectui#10657, which
    * folded objectui#10706)? True while an object definition is expected (an
@@ -1372,17 +1379,23 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // in for it as open, `deleteRowsOwned` below narrows it to the caller's own
   // rows, and the record-level explain verdict (which answers the DATA door's
   // delete, refused to this caller) is not asked for delete at all.
-  const deletesThroughOwnDoor = resolveOwnRowDelete('rowDeleteOwn', { objectName, perms, userId: perms.userId });
-  const rowDeleteVerdict = deletesThroughOwnDoor ? OWN_DOOR_DELETE_VERDICT : resolveAffordance('rowDelete', affordanceSource);
+  //
+  // ADR-0148 D2 — a caller whose whole say is `allowDeleteOwn` is offered it on
+  // the rows they own too, through the data door: there the record-level
+  // verdict answers for this caller, and is asked as for any other Delete.
+  const ownDelete = ownRowDeleteOf('rowDeleteOwn', { ...affordanceSource, userId: perms.userId });
+  const deletesThroughOwnDoor = ownDelete?.through === 'door';
+  const rowDeleteVerdict = ownDelete?.verdict ?? resolveAffordance('rowDelete', affordanceSource);
   // …and the narrowing to the caller's own rows rides the host's per-row
   // channel (`rowOperations`, objectui#8674), an intersection with it: a row
   // someone else owns offers no Delete. The bulk Delete runs every selected
   // row through the door, which refuses any row the caller does not own and
-  // the summary names it.
-  const rowOperations = deletesThroughOwnDoor
+  // the summary names it; on the grant it leaves those rows out before it asks
+  // (`dispatchBulkAction` below).
+  const rowOperations = ownDelete
     ? (row: any): ObjectGridRowOperations | null | undefined => {
         const host = hostRowOperations?.(row);
-        return ownsOwnRowDoorRow(objectName, row, perms.userId) ? host : { ...host, delete: false };
+        return ownDelete.owns(row) ? host : { ...host, delete: false };
       }
     : hostRowOperations;
   // [#5148] …and the same verdict for `create`, the third face of the shape.
@@ -1695,11 +1708,16 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // what this render holds through `latestCellHooks`.
   const gridEditable = schema.editable ?? false;
   const isRecordGone = (row: any) => recordIsGone(dataSource, objectName, rowRecordId(row));
-  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone });
+  // objectstack#45404 — bound where the helpers a range write needs are in scope.
+  const rangeSave = useGridRangeSave();
+  const latestCellHooks = React.useRef({ requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone, saveRange: rangeSave.saveRange });
   React.useLayoutEffect(() => {
-    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone };
+    latestCellHooks.current = { requiredPrompt, askStateMove, openReferencedRecord, translateOptions, isRecordGone, saveRange: rangeSave.saveRange };
   });
+  // `relatedColumn`, resolved further down, for what a cell answers when asked.
+  const relatedColumnRef = React.useRef<RelatedColumnResolver>(() => null);
   const opensReferencedRecords = !!openReferencedRecord;
+  const savesRanges = !onRowSave && !!dataSource && !!objectName;
   // The host's predicate scope for the cell gate's lock predicates, as the
   // edit dialog binds it (objectstack#36806).
   const cellLockScope = usePredicateScope();
@@ -1743,7 +1761,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             ? latestCellHooks.current.translateOptions(objectName, columnKey, fieldDef.options)
             : null;
           const fromText = cellTextReader(fieldDef, options);
-          const toText = cellTextWriter(fieldDef, options, perms);
+          // A related column is copied as its own field's cell reads.
+          const toText = cellTextWriter(fieldDef ?? relatedColumnRef.current(columnKey)?.def, options, perms);
+          const toToken = cellTokenWriter(fieldDef);
+          const fromToken = cellTokenReader(fieldDef);
+          const takes = cellTextTakes(fieldDef);
           const type = fieldDef?.type;
           return {
             readOnlyReason: kind ? readOnlyReasonText(kind, t) : null,
@@ -1754,6 +1776,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             ...(type === 'rating' ? { stars: ratingScaleOf(fieldDef) } : {}),
             ...(fromText ? { fromText } : {}),
             ...(toText ? { toText } : {}),
+            ...(toToken ? { toToken } : {}),
+            ...(fromToken ? { fromToken } : {}),
+            ...(takes ? { textRefusal: tRange(takes) } : {}),
+            ...(readOnlyOnEveryRecord(kind, fieldDef) ? { readOnlyColumn: true } : {}),
             // objectstack#36023 — a picker opens under the cell; a required
             // field refuses Backspace; a commit is judged by the form's rules.
             ...(inlineEditorPlacement(type) ? { editor: inlineEditorPlacement(type) } : {}),
@@ -1777,6 +1803,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           const { requiredPrompt: prompt, askStateMove: askMove } = latestCellHooks.current;
           return prompt.ask(row, columnKey, value, () => askMove(row, columnKey, value), startedOn);
         },
+        // objectstack#45404 — a block pasted into the list, or a range cleared.
+        ...(savesRanges ? { saveRange: (write: GridRangeWrite) => latestCellHooks.current.saveRange(write, objectName) } : {}),
         // objectstack#45197 — a refused edit the table keeps goes with its record.
         isRecordGone: (row) => latestCellHooks.current.isRecordGone(row),
         // objectstack#36015 — a lookup cell's chip opens its record in place.
@@ -1791,20 +1819,23 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           : {}),
       }
     : null), [
-    hostCellSelection, opensReferencedRecords, objectFields, objectSchema, objectName, perms,
-    gridEditable, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, leaveHeldRows, cellLockScope,
+    hostCellSelection, opensReferencedRecords, savesRanges, objectFields, objectSchema, objectName, perms,
+    gridEditable, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, tRange, leaveHeldRows, cellLockScope,
   ]);
+  /** A state-machine field's value as the reader sees it. */
+  function stateValueLabel(columnKey: string, value: unknown): string {
+    return stateLabelOf(
+      objectFields?.[columnKey]?.options,
+      value,
+      (code, fallback) => (objectName ? resolveFieldOptionLabel(objectName, columnKey, code, fallback) : fallback),
+      t('grid.empty'),
+    );
+  }
   // objectstack#35685 — the state-machine confirm, the grid's next question
   // when the required-fields prompt has nothing to ask.
   function askStateMove(row: any, columnKey: string, value: unknown): Promise<boolean> | null {
     if (!isStateMachineField(objectSchema, columnKey)) return null;
-    const options = objectFields?.[columnKey]?.options;
-    const labelOf = (v: unknown) => stateLabelOf(
-      options,
-      v,
-      (code, fallback) => (objectName ? resolveFieldOptionLabel(objectName, columnKey, code, fallback) : fallback),
-      t('grid.empty'),
-    );
+    const labelOf = (v: unknown) => stateValueLabel(columnKey, v);
     const declared = objectFields?.[columnKey]?.label;
     const fallback = typeof declared === 'string' && declared.length > 0 ? declared : columnKey;
     const recordId = resolveRecordId(row);
@@ -1934,6 +1965,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const { relatedColumn, targets: relatedTargets, lookups: shownRelatedLookups } = useRelatedColumns({
     dataSource, objectName, fields: objectFields, columns: normalizeColumns(schemaColumns) ?? schemaFields,
   });
+  React.useLayoutEffect(() => { relatedColumnRef.current = relatedColumn; }, [relatedColumn]);
 
   const { invalidationNonce } = useObjectGridRowLoad({
     schema, dataSource, objectName, dataConfig, hasInlineData, perms, refreshKey,
@@ -2116,6 +2148,45 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     ...(changeOwnerDrawn ? [CHANGE_OWNER_BULK_ACTION] : []),
   ];
   const hasBulkActions = effectiveBulkActions.length > 0 || bulkActionDefs.length > 0;
+  /**
+   * [objectui#4420] The built-in Delete, as a def — so the ONE selection whose
+   * records the predicate split can be reported on the surface built to report
+   * it. Constructed when the dialog route is taken (`dispatchBulkAction`), and
+   * drawn in the bar only to say why Delete is off (`drawnBulkDefs` below):
+   * otherwise the bar's Delete stays the legacy string button it has always
+   * been, because the ruling is explicit that the predicate must not change
+   * whether the button is offered.
+   */
+  const builtInDeleteDef = (count: number): BulkActionDef => ({
+    name: 'delete',
+    // The word on the bar's button and on the button that runs it.
+    label: t('grid.delete', { defaultValue: 'Delete' }),
+    confirmLabel: t('grid.delete', { defaultValue: 'Delete' }),
+    confirmText: t('grid.bulk.confirmDelete', { count, defaultValue: `${count} record(s) will be deleted.` }),
+    operation: 'delete',
+    variant: 'danger',
+  });
+  // ADR-0148 D2 — "select all N matching" names a filter, not records, and the
+  // caller's own among them cannot be told from here, so a Delete that covers
+  // the caller's own rows alone does not run over it. It stays in the bar,
+  // off, with the reason: a button that vanishes explains nothing.
+  const deletesOwnRowsByGrant = ownDelete?.through === 'data';
+  const deleteIsOff = deletesOwnRowsByGrant && selectAllMatching;
+  const switchedOffDelete = (def: BulkActionDef): BulkActionDef => ({
+    ...def,
+    actionDef: {
+      ...def.actionDef,
+      disabled: true,
+      disabledReason: t('grid.bulk.deleteNotOverAll', { defaultValue: "Can't delete with all records selected: some may not be owned by you." }),
+    },
+  });
+  const drawnBulkActions = deleteIsOff ? effectiveBulkActions.filter((action) => action !== 'delete') : effectiveBulkActions;
+  const drawnBulkDefs = deleteIsOff
+    ? [
+        ...bulkActionDefs.map((def) => (def.operation === 'delete' ? switchedOffDelete(def) : def)),
+        ...(effectiveBulkActions.includes('delete') ? [switchedOffDelete(builtInDeleteDef(0))] : []),
+      ]
+    : bulkActionDefs;
   // The names the two folds above did not draw, said once in development, and
   // only once there is nothing left to wait for. Keyed on the RESOLVED
   // `objectName` (a grid may name its object only through
@@ -2432,6 +2503,15 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         || resolveInlineI18nLabel(schema.title, displayLocale),
     });
 
+    // objectstack#45725 — said once the file is there, on a toast as the
+    // columns left out are: the menu that ran the export has closed by now.
+    // `known` is the total that came with the rows of the file.
+    const sayFewerRecords = async (held: number, query: Record<string, unknown>, known?: number | null) => {
+      const count = async () => (known != null ? { total: known } : dataSource!.find(objectName!, { ...query, $top: 0 }));
+      const text = await exportedFewerText(held, count, t, displayLocale);
+      if (text) toast.warning(text, { duration: EXPORT_NOTICE_MS });
+    };
+
     // Server-streamed path: csv / xlsx / json via dataSource.exportDownload.
     // XLSX is server-only; type-aware value formatting, field resolution and
     // permission enforcement all happen server-side. Mirrors the grid's
@@ -2466,12 +2546,18 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       const withheld = readWithheldFieldNames(objectSchema);
       const servedFilter = withoutWithheldFilterFields(schemaFilter, withheld);
       const filter = Array.isArray(servedFilter) ? servedFilter : undefined;
-      const servedSort = withoutWithheldSort(schemaSort, withheld);
+      // objectstack#45725 — the sort of a header click and the term in the
+      // search box, as the rows on screen were asked for: a file taken during
+      // a search held every record, in the order of the view.
+      const servedSort = headerSort && headerSort.length > 0 ? headerSort : withoutWithheldSort(schemaSort, withheld);
       const sort = Array.isArray(servedSort)
         ? servedSort
             .filter((s: any) => s && s.field)
             .map((s: any) => ({ field: s.field, direction: (s.order as 'asc' | 'desc') ?? 'asc' }))
         : undefined;
+      const search = querySearchTerm.trim();
+      const searchFields = schema.searchableFields?.filter((name) => !refersToWithheldField(name, withheld));
+      const searchesFields = search !== '' && !!searchFields && searchFields.length > 0;
 
       setExportError(null);
       setExportBusy(true);
@@ -2481,6 +2567,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             format: format as 'csv' | 'xlsx' | 'json',
             fields: fields.length ? fields : undefined,
             filter,
+            ...(search ? { search } : {}),
+            ...(searchesFields ? { searchFields } : {}),
             sort,
             includeHeaders,
             limit: maxRecords > 0 ? maxRecords : undefined,
@@ -2498,6 +2586,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           // On a toast: the menu that ran the export has closed by now.
           const notice = columnsLeftOutText(leftOut, true, t, labelsOf);
           if (notice) toast.warning(notice, { duration: EXPORT_NOTICE_MS });
+          void sayFewerRecords(exportRowLimit(maxRecords), {
+            ...(filter ? { $filter: filter } : {}),
+            ...(search ? { $search: search } : {}),
+            ...(searchesFields ? { $searchFields: searchFields } : {}),
+          });
         } catch (err) {
           // Surface the failure instead of swallowing it (e.g. permission denied
           // or a server error) — the toolbar shows the message.
@@ -2507,6 +2600,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           const refused = relatedColumnRefused(err);
           setExportError(refused ? columnsLeftOutText(refused, false, t, labelsOf)
             : isPermissionError(err) ? t('view.exportNotPermitted')
+              : exportTooLarge(err) ? t('view.exportTooLarge')
               : err instanceof Error ? err.message : String(err));
         } finally {
           setExportBusy(false);
@@ -2565,7 +2659,17 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       downloadFile(new Blob([JSON.stringify(unmasked, null, 2)], { type: 'application/json' }), fileNameFor('json'));
     }
     setShowExport(false);
-  }, [data, exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, t, perms, relatedColumn]);
+    // Only the rows the grid has loaded are in this file.
+    const loadedBy = lastFindParamsRef.current;
+    if (dataSource && objectName && !hasInlineData && loadedBy) {
+      const { $filter, $search, $searchFields } = loadedBy;
+      void sayFewerRecords(exportData.length, {
+        ...($filter !== undefined ? { $filter } : {}),
+        ...($search !== undefined ? { $search } : {}),
+        ...($searchFields !== undefined ? { $searchFields } : {}),
+      }, totalMatching);
+    }
+  }, [data, totalMatching, exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, headerSort, querySearchTerm, schema.searchableFields, t, displayLocale, perms, relatedColumn]);
 
   // objectstack#40303 — the selection holds only rows the grid holds
   // (`./objectGridSelection`): a selected record deleted through the row
@@ -2998,7 +3102,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // ONE condition, consumed by the selection bar below. Do NOT re-spell
   // it at a consumption site — a second copy is how one of them gets missed
   // (objectui#4138, #4464).
-  const canOfferSelectAllMatching = !singleSelection && bulkFanoutParams !== null;
+  //
+  // Nor where the bar's whole offer is a Delete of the caller's own rows, which
+  // does not run over "all matching" (`deleteIsOff` above).
+  const canOfferSelectAllMatching = !singleSelection && bulkFanoutParams !== null
+    && !(deletesOwnRowsByGrant
+      && effectiveBulkActions.every((action) => action === 'delete')
+      && bulkActionDefs.every((def) => def.operation === 'delete'));
 
   // Resolve the rows the bulk action should actually operate on. When
   // "select all N matching" is active, fan out a paged find against the
@@ -3076,21 +3186,6 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     if (row && !selectedRows.some((r) => cardRowKey(r) === cardRowKey(row))) toggleCardRow(row);
   };
 
-  /**
-   * [objectui#4420] The built-in Delete, as a def — so the ONE selection whose
-   * records the predicate split can be reported on the surface built to report
-   * it. Constructed only when the dialog route is taken (see below), never
-   * rendered in the bar: the bar's Delete stays the legacy string button it has
-   * always been, because the ruling is explicit that the predicate must not
-   * change whether the button is offered.
-   */
-  const builtInDeleteDef = (): BulkActionDef => ({
-    name: 'delete',
-    label: resolveActionLabel(schema.objectName, 'delete', formatActionLabel('delete')),
-    operation: 'delete',
-    variant: 'danger',
-  });
-
   // objectstack#45103 — the read after a bulk run that was refused, or whose
   // answer says nothing certain about the rows. It is declared on the
   // data-invalidation bus, the path a successful action's refresh takes (the
@@ -3098,6 +3193,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // holds the rows, and `refreshKey` reads only where this grid loads its own.
   const rereadAfterRefusal = () => {
     if (objectName) notifyDataChanged({ objectName });
+  };
+
+  /** ADR-0148 D2 — a Delete that covers the caller's own rows alone leaves the others out, counted. */
+  const leaveOutOthersRows = (rows: any[]): { own: any[]; notOwned: number } => {
+    if (!deletesOwnRowsByGrant) return { own: rows, notOwned: 0 };
+    const own = rows.filter((row) => ownDelete.owns(row));
+    return { own, notOwned: rows.length - own.length };
   };
 
   const dispatchBulkAction = (action: string, rows: any[]) => {
@@ -3130,12 +3232,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         // ROW wiring (`onDelete`), and bulk delete rides `onBulkDelete`. A
         // consumer wiring only the bulk handler would otherwise have the
         // author's predicate silently dropped.
+        const { own, notOwned } = leaveOutOthersRows(expanded);
         const { eligible, skipped } = partitionRowsByPredicate(
           objectDeletePredicates?.visibleWhen as never,
-          expanded,
+          own,
           { scope: predicateScope, fields: objectSchema?.fields, label: 'delete' },
         );
-        if (skipped === 0) {
+        if (skipped === 0 && notOwned === 0) {
           // Nothing was excluded, so there is nothing to report and no reason
           // to change surfaces: the consumer's own delete flow — which owns the
           // confirmation, the toast and the refresh — runs exactly as before.
@@ -3157,9 +3260,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         // must produce "a legible refusal, not a hidden button whose absence is
         // unexplained". The dialog reports zero affected records beside the
         // skipped notice, and declines to run (see `noEligibleRows` there).
-        setActiveBulkDef(builtInDeleteDef());
+        setActiveBulkDef(builtInDeleteDef(eligible.length));
         setActiveBulkRows(eligible);
         setActiveBulkSkipped(skipped);
+        setActiveBulkNotOwned(notOwned);
         return;
       }
       // A string bulk action (e.g. a consumer-registered runner handler)
@@ -3215,7 +3319,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // may not edit; an answer still on the wire is waited for, so a press
       // that outruns it does not write to them.
       if (def.operation === 'update') await recordVerdict.settling();
-      const { eligible, skipped } = partitionBulkRows(def, expanded, {
+      const { own, notOwned } = def.operation === 'delete' ? leaveOutOthersRows(expanded) : { own: expanded, notOwned: 0 };
+      const { eligible, skipped } = partitionBulkRows(def, own, {
         scope: predicateScope,
         fields: objectSchema?.fields,
         recordVerdict: recordVerdict.current,
@@ -3223,6 +3328,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       setActiveBulkDef(await resolveDialogParams(def));
       setActiveBulkRows(eligible);
       setActiveBulkSkipped(skipped);
+      setActiveBulkNotOwned(notOwned);
     })();
   };
 
@@ -3353,6 +3459,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     setActiveBulkDef(null);
     setActiveBulkRows([]);
     setActiveBulkSkipped(0);
+    setActiveBulkNotOwned(0);
     // Only reset selection when the run actually changed something. A total
     // failure (0 succeeded — e.g. a "推计划" precondition error) leaves the data
     // untouched, so we keep the selection *and* the toolbar so the user can fix
@@ -3570,6 +3677,33 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     return refusals.length > 0 ? inlineRuleRefusalError(refusals) : null;
   };
 
+  /** The lookups of `changes` that point the row at another record whose fields the list draws. */
+  const repointedBy = (changes: Record<string, unknown>): string[] =>
+    Object.keys(changes).filter((field) => shownRelatedLookups.has(field));
+  /**
+   * Keep the list from reading again for this grid's own write of a record,
+   * until released. A write that points the row at another record answers with
+   * that record's id alone, so the columns reading its fields need the row read
+   * again: the list is not kept from that one.
+   */
+  const holdOwnWrite = (id: string, changes: Record<string, unknown>): (() => void) =>
+    (repointedBy(changes).length > 0 ? () => {} : ownWrites.hold(objectName!, id));
+  /** Draw a record as its landed write left it: `shown` over `row`, then what the write answered. */
+  const drawSavedRow = (id: string, changes: Record<string, unknown>, row: any, shown: Record<string, unknown>, answer: unknown): void => {
+    // The ref is the patches' one source and moves with the write, not after
+    // the render: an undo pressed once this row is drawn, before React's
+    // effects ran, reads this patch and not the one it replaced.
+    const prev = rowPatchesRef.current;
+    const next = new Map(prev);
+    const held = prev.get(id);
+    const saved = mergeSavedRow(row, shown, answer);
+    awaitRelatedRecords(saved, repointedBy(changes), row);
+    next.set(id, { base: held && held.row === row ? held.base : row, row: saved });
+    rowPatchesRef.current = next;
+    setRowPatches(next);
+    noteSavedPlace(id, Object.keys(changes));
+  };
+
   /**
    * objectstack#35685 — one select-first write of `changes` on `row`, drawn
    * in place: the list holding the grid lets the write's own bus change go by
@@ -3591,11 +3725,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     guard?: string,
     startedOn: any = row,
   ): Promise<{ outcome: 'saved'; result: unknown } | { outcome: 'reloaded' }> => {
-    // A write that points the row at another record answers with that record's
-    // id alone, so the columns reading its fields need the row read again: the
-    // list is not kept from this write.
-    const repointed = Object.keys(changes).filter((field) => shownRelatedLookups.has(field));
-    const releaseOwnWrite = repointed.length > 0 ? () => {} : ownWrites.hold(objectName!, id);
+    const releaseOwnWrite = holdOwnWrite(id, changes);
     try {
       let answer: unknown;
       try {
@@ -3606,18 +3736,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         if (resolved.outcome === 'reloaded') return resolved;
         answer = resolved.result;
       }
-      // The ref is the patches' one source and moves with the write, not after
-      // the render: an undo pressed once this row is drawn, before React's
-      // effects ran, reads this patch and not the one it replaced.
-      const prev = rowPatchesRef.current;
-      const next = new Map(prev);
-      const held = prev.get(id);
-      const saved = mergeSavedRow(row, shown, answer);
-      awaitRelatedRecords(saved, repointed, row);
-      next.set(id, { base: held && held.row === row ? held.base : row, row: saved });
-      rowPatchesRef.current = next;
-      setRowPatches(next);
-      noteSavedPlace(id, Object.keys(changes));
+      drawSavedRow(id, changes, row, shown, answer);
       return { outcome: 'saved', result: answer };
     } finally {
       releaseOwnWrite();
@@ -3695,6 +3814,30 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     }
   };
 
+  // objectstack#45404 — a block pasted into the list, or a range cleared
+  // (`./objectGridRangeSave`). A host that saves the rows itself has its own
+  // way to write one, and none to write many: its list selects and copies.
+  rangeSave.bind({
+    objectName,
+    objectSchema,
+    objectFields,
+    dataSource,
+    toast,
+    labelOf: (field) => relatedColumn(field)?.label ?? fieldLabelOf(field),
+    showsField: (column) => !!objectFields?.[column] || relatedColumn(column) !== null,
+    stateLabel: stateValueLabel,
+    fillable: (name, def) => !fieldStaticallyReadOnlyByHand(def)
+      && (!objectName || resolveFieldAffordance('listInlineEdit', perms, objectName, name)),
+    recordIdOf: resolveRecordId,
+    versionToSend: (id, readVersion) => rowVersionToSend(writtenVersionsRef.current.get(id), readVersion),
+    writtenVersion: (id) => writtenVersionsRef.current.get(id)?.version,
+    rememberWrite: rememberRowWrite,
+    holdOwnWrite,
+    drawSaved: drawSavedRow,
+    currentRowOf: (id) => currentRowOf(id, undefined),
+    undoStack: cellUndoRef.current,
+  });
+
   /** Ctrl+Z (Cmd+Z) on one of this grid's cells: the newest save goes back. */
   const handleUndoKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!hostCellSelection || e.defaultPrevented || !isCellUndoKey(e)) return;
@@ -3705,7 +3848,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // the browser's are not reached.
     e.preventDefault();
     e.stopPropagation();
-    void undoCellSave(entry, undefined);
+    if (isRangeSaveUndo(entry)) void rangeSave.undoRange(entry);
+    else void undoCellSave(entry, undefined);
   };
 
   const defaultRowSave = async (
@@ -3964,8 +4108,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       return (
         <SelectionContextMenuItems
           selectedRows={selectedRows}
-          actions={effectiveBulkActions ?? []}
-          actionDefs={bulkActionDefs}
+          actions={drawnBulkActions}
+          actionDefs={drawnBulkDefs}
           objectFields={objectSchema?.fields}
           recordVerdicts={recordVerdict}
           allMatchingSelected={selectAllMatching}
@@ -4050,8 +4194,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     <BulkActionBar
       selectedRows={selectedRows}
       singleRowMenu={listPageGrid && selectedRows.length === 1 ? rowActionMenuProps(selectedRows[0]) : undefined}
-      actions={effectiveBulkActions ?? []}
-      actionDefs={bulkActionDefs}
+      actions={drawnBulkActions}
+      actionDefs={drawnBulkDefs}
       pinned={selectionBarOrder.pinned}
       objectFields={objectSchema?.fields}
       recordVerdicts={recordVerdict}
@@ -4807,11 +4951,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // A WITHHELD column (objectui#10657: the object's field types are still
     // unknown, and the column has no type of its own) is handled the same way:
     // its `cell` draws the mask.
-    // objectstack#37891 — the card's BODY. When the object declares
+    // objectstack#37891, objectstack#45792 — the card's BODY. A list that
+    // declares its columns is read from them, in the order its table draws
+    // them (`phoneCardListColumns`), so each list of one object draws the card
+    // it is about. A list that declares none follows the object's
     // `highlightFields` (ADR-0085's "which fields matter most", in priority
-    // order) the card reads its amount and subtitle from that list, in that
-    // order, whether or not the view shows each field as a column: the wide
-    // table keeps its own columns and the phone card follows the object. A
+    // order), whether or not the table shows each field as a column. There a
     // shown column is drawn through its own draft; a field no column shows is
     // drawn through the draft the synthesized grid would give it
     // (`synthesizeFieldColumn`: the field's renderer, its translated label, and
@@ -4820,15 +4965,18 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // field. An object that declares none keeps the shown columns' order.
     // objectstack#38895 — a host's `cardFields` (a related list: the list its
     // relationship declares, minus the key back to the page's record) stands
-    // in for `highlightFields` and is read the same way.
+    // in for both and is read the same way.
     const declaredCardFields: unknown = hostCardFields ?? (objectSchema as any)?.highlightFields;
     const highlightNames = Array.isArray(declaredCardFields)
       ? [...new Set((declaredCardFields as unknown[])
           .filter((n): n is string => typeof n === 'string' && !!objectFields?.[n]))]
       : [];
     const followsHighlights = highlightNames.length > 0;
+    const listCardColumns = followsHighlights && hostCardFields === undefined
+      ? phoneCardListColumns(schema, bodyColumns, columnState.order)
+      : undefined;
     const cardColMap = new Map(colMap);
-    const highlightColumns = highlightNames
+    const highlightColumns = listCardColumns ? [] : highlightNames
       .filter((n) => n !== titleKey)
       .map((n) => {
         const shown = colMap.get(n);
@@ -4838,7 +4986,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         return drafted;
       })
       .filter((c): c is ObjectGridColumnDraft => c !== null && c !== undefined);
-    const cardBodyColumns = followsHighlights ? highlightColumns : bodyColumns;
+    const cardBodyColumns = listCardColumns ?? (followsHighlights ? highlightColumns : bodyColumns);
 
     const isMaskedCardColumn = (key: string) => cardColMap.get(key)?.masked === true
       || isMaskedGridColumn(cardColMap.get(key)?.type, objectFields?.[key]?.type, objectTypesPending);
@@ -5185,6 +5333,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       def={activeBulkDef}
       rows={activeBulkRows}
       skippedCount={activeBulkSkipped}
+      notOwnedCount={activeBulkNotOwned}
       open={!!activeBulkDef}
       onClose={handleBulkDialogClose}
       dataSource={dataSource!}
@@ -5329,6 +5478,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     schema.operations?.export !== false &&
     objectExportOffered;
   const hasToolbar = exportEnabled || showRowHeightToggle;
+  const rowHeightLabel = {
+    compact: t('grid.rowHeight.compact'),
+    short: t('grid.rowHeight.short'),
+    medium: t('grid.rowHeight.medium'),
+    tall: t('grid.rowHeight.tall'),
+    extra_tall: t('grid.rowHeight.extraTall'),
+  }[rowHeightMode];
   const gridToolbar = hasToolbar ? (
     <div className="flex items-center justify-end gap-1 px-2 py-1">
       {/* Row height toggle */}
@@ -5338,10 +5494,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           size="sm"
           className="h-7 px-2 text-muted-foreground hover:text-primary text-xs"
           onClick={cycleRowHeight}
-          title={`Row height: ${rowHeightMode}`}
+          title={t('grid.rowHeight.current', { mode: rowHeightLabel })}
         >
           <RowHeightIcon className="h-3.5 w-3.5 me-1.5" />
-          <span className="hidden sm:inline capitalize">{rowHeightMode}</span>
+          <span className="hidden sm:inline">{rowHeightLabel}</span>
         </Button>
       )}
 
@@ -5880,7 +6036,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       {groupingDraftOnlyNote}
       {groupsPartialNote}
       {gridToolbar}
-      <GridHeaderMenuProvider value={hostHeaderMenu === true}>
+      <GridHeaderMenuProvider value={hostHeaderMenu === true} describeColumn={describeColumn}>
         <GridCellSelectionProvider value={gridCellSelection}>{renderedGridContent}</GridCellSelectionProvider>
       </GridHeaderMenuProvider>
       {isGrouped && onRowGroupsChange && (
@@ -5897,6 +6053,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       )}
       {rowConflictDialog}
       {stateChangeDialog}
+      {hostCellSelection && rangeSave.renderDialog()}
       {requiredPrompt.renderDialog()}
     </div>
     {bulkDialog}

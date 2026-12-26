@@ -148,13 +148,14 @@ export interface ApprovalRequestRow {
   /**
    * Server-computed aggregation progress (#3266) for pending multi-approver
    * requests: unanimous/quorum = approvals got/need; per_group = satisfied
-   * groups got/need plus per-group detail. Absent for first_response.
+   * groups got/need plus per-group detail, each group with its name in the
+   * reader's locale (`label`) where the app gives one. Absent for first_response.
    */
   decision_progress?: {
     behavior: 'unanimous' | 'quorum' | 'per_group';
     got: number;
     need: number;
-    groups?: Array<{ group: string; got: number; need: number; satisfied: boolean }>;
+    groups?: Array<{ group: string; label?: string; got: number; need: number; satisfied: boolean }>;
   };
   /**
    * Server-computed capability for the current viewer (framework#3310), attached

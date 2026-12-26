@@ -14,8 +14,9 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, waitFor, fireEvent, cleanup, act, screen } from '@testing-library/react';
 import React from 'react';
 import { LocalizationProvider } from '@object-ui/i18n';
-import { RecordContextProvider } from '@object-ui/react';
+import { RecordContextProvider, SchemaRendererProvider } from '@object-ui/react';
 import { registerAllFields } from '@object-ui/fields';
+import { LineItemsPanel } from '../LineItemsPanel';
 import { MasterDetailForm } from '../MasterDetailForm';
 import {
   RecordBodyTableEditor,
@@ -164,5 +165,68 @@ describe('RecordBodyTableEditor', () => {
     fireEvent.click(screen.getByTestId('line-items-add'));
     await waitFor(() => expect(rows()[1]).toMatchObject({ days: 7, code: 'L-7' }));
     expect(rows()[0].code).toBeNull();
+  });
+});
+
+describe('LineItemsPanel', () => {
+  const PRICED = {
+    name: 'quote_line',
+    fields: {
+      ...LINE.fields,
+      fee: { type: 'number', label: 'Fee', defaultValue: cel('record.days * 2') },
+      amount: { type: 'number', label: 'Amount' },
+    },
+  };
+  const COLS = [
+    ...COLUMNS,
+    { name: 'fee', label: 'Fee', type: 'number' },
+    { name: 'amount', label: 'Amount', type: 'number', computed: true, expr: 'days + fee' },
+  ];
+
+  const mount = async (rows: object[] = []) => {
+    const batchTransaction = vi.fn(async (_ops: any[]) => ({ results: [{ id: 'q1' }, { id: 'l2' }] }));
+    const ds: any = {
+      getObjectSchema: vi.fn(async () => PRICED),
+      find: vi.fn(async () => ({ data: rows.map((r) => ({ ...r })) })),
+      batchTransaction,
+      onMutation: () => () => {},
+    };
+    render(
+      <LocalizationProvider value={{ locale: 'en-US', timezone: 'UTC' } as any}>
+        <SchemaRendererProvider dataSource={ds}>
+          <LineItemsPanel
+            schema={{ childObject: 'quote_line', relationshipField: 'quote', parentObject: 'quote', parentId: 'q1', columns: COLS, amountField: 'amount', totalField: 'total' } as any}
+          />
+        </SchemaRendererProvider>
+      </LocalizationProvider>,
+    );
+    await screen.findByTestId('line-items-add');
+    const saveButton = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    const save = async () => {
+      fireEvent.click(saveButton());
+      await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
+      return batchTransaction.mock.calls[0][0] as Array<{ object: string; data: Record<string, unknown> }>;
+    };
+    return { save, saveButton };
+  };
+
+  it('a new line shows them and follows, and the amount and the stored total count them', async () => {
+    const { save } = await mount();
+    fireEvent.click(screen.getByTestId('line-items-add'));
+    fireEvent.change(cell(0, 1)!, { target: { value: '3' } });
+    await waitFor(() => expect(cell(0, 2)?.value).toBe('L-3'));
+    expect(cell(0, 3)?.value).toBe('6');
+    expect(screen.getByTestId('line-items-total').textContent).toBe('9');
+    fireEvent.change(cell(0, 0)!, { target: { value: 'Bolts' } });
+    const ops = await save();
+    expect(ops.find((op) => op.object === 'quote_line')!.data).toMatchObject({ name: 'Bolts', days: 3, code: 'L-3', fee: 6, amount: 9 });
+    expect(ops.find((op) => op.object === 'quote')!.data).toEqual({ total: 9 });
+  });
+
+  it('a stored line keeps its blank, and nothing is to be saved for it', async () => {
+    const { saveButton } = await mount([{ id: 'l1', name: 'Stored', days: 1, code: null, fee: null, amount: null, quote: 'q1' }]);
+    await waitFor(() => expect(cell(0, 1)?.value).toBe('1'));
+    expect([cell(0, 2)?.value, cell(0, 3)?.value]).toEqual(['', '']);
+    expect(saveButton().disabled).toBe(true);
   });
 });

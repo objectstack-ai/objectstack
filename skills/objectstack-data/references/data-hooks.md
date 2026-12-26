@@ -23,9 +23,8 @@
 | `beforeDelete` | Before deleting a record (single **or** bulk `multi:true`) | Check dependencies, prevent deletion |
 | `afterDelete` | After deleting a record (single **or** bulk) | Clean up related data, notify users |
 
-> **Why so few?** The read events fire for `findOne` as well as `find`, so one
-> subscription covers every read shape — there is no `beforeFindOne`/`afterFindOne`. Likewise the
-> write events fire on bulk `multi:true` operations, so there is no `*Many` event. A
+> **Why so few?** As the table says, there is no `beforeFindOne`/`afterFindOne` and no
+> `*Many` event. A
 > bulk write hands hooks **no** row-scoping predicate: it lives on the engine-internal
 > `OperationContext.ast`, so the RLS / sharing filters composed onto it bind
 > the driver call itself, where no handler can widen them — scope a batch through
@@ -33,15 +32,14 @@
 > each on a single-record-shaped context whose `input.id` (`handler`; a `body`: `ctx.previous.id`) names that row and
 > whose `previous` is that row's pre-image (ADR-0058 Addendum II). And there is
 > no `beforeCount`/`beforeAggregate`: read authorization and
-> row filtering belong to **RLS / permission rules**, and field masking to
-> **field-level metadata** — declarative mechanisms that apply everywhere, rather than
+> row filtering belong to **RLS / permission rules** — declarative mechanisms that apply everywhere, rather than
 > a hook every author must remember to re-attach.
 
 ### Before vs After Hooks
 
 | Aspect | `before*` Hooks | `after*` Hooks |
 |:-|:-|:-|
-| **Can modify** | `ctx.input` (mutable) | `ctx.result` (mutable) |
+| **Can modify** | `ctx.input` | `ctx.result` |
 | **Can abort** | Yes (throw error → rollback) | A sync after-hook's throw still rolls back the transaction (see error handling) |
 | **Transaction** | One transaction with the outer write: a refusal anywhere in it (a validation, a later hook, a driver constraint) rolls back the hook's `ctx.api` writes; no per-hook opt-out. Exits: a caller's open transaction decides; a hooked object off the default datasource, or a default driver with no transactions (Turso's remote transport), opens none, so those writes stay stored after a refusal; a hook registered in code (`registerHook`) opens none. A standalone MongoDB refuses every write of such a transaction (501 `NOT_IMPLEMENTED`); a single-node replica set is enough. On PostgreSQL and a MongoDB replica set a failed `ctx.api` statement refuses the outer write even when caught, logged (`onError: 'log'`) or retried (`25P02` / `251`); SQLite lets it through | **Within the transaction**. `async: true` on `afterInsert` / `afterUpdate` / `afterDelete`: starts once the outermost transaction commits, never if it rolls back (a failed commit included); on `afterFind`: starts as the read is dispatched; outside a transaction: starts at once |
 | **Error handling** | Aborts by default (`onError: 'abort'`) | **Also aborts by default**; set `onError: 'log'` on side-effect hooks |
@@ -203,6 +201,10 @@ body: {
   `return { x: … }` (a returned object is shallow-merged onto `ctx.input`).
 - `language: 'expression'` is a pure CEL formula for a computed value or
   predicate — no IO, no `ctx.api`.
+- A write that waits for a record another transaction holds (PostgreSQL, MySQL) throws
+  `e.code` `LOCK_CONFLICT` shortly before the run's wall-clock limit (30 s by default) and is
+  not carried out later. A hook lets it end the hook: once it is caught, PostgreSQL refuses
+  every later write of the request, and MySQL stores the request without this one.
 
 ### What lives on the sandbox `ctx`
 
@@ -219,7 +221,7 @@ The sandbox is handed a **JSON snapshot** of these (built by
 | `ctx.event` | string | e.g. `'afterUpdate'` — dispatch on it when one hook subscribes to several events. |
 | `ctx.object` | string | The target object name. |
 | `ctx.api` | object | Cross-object CRUD. Gated by `api.read` / `api.write` — see below. |
-| `ctx.log` | `{ debug, info, warn, error }` | Gated by `log`. Call **`ctx.log.info(msg, data?)`** — `ctx.log` is an **object, not** callable as `ctx.log(msg)`. Emission is **best-effort** (see Troubleshooting). |
+| `ctx.log` | `{ debug, info, warn, error }` | Gated by `log`. `ctx.log` is an **object, not** callable as `ctx.log(msg)`. |
 | `ctx.crypto` | `{ randomUUID }` | Gated by `crypto.uuid`. |
 | `ctx.email` | `{ send }` | Gated by `email.send`. |
 | `ctx.activity` | `{ append }` | Gated by `activity.append`. |
@@ -317,8 +319,7 @@ table below whose token is missing is refused at save
 token the message names, or remove the call. The rule reads a call on `ctx`,
 on a local bound once to it (`const log = ctx.log`) or on a handle bound once
 to `.object(…)`; one spelled another way **throws inside the VM** —
-`capability '<token>' not granted to hook '<name>' …` — which surfaces as a
-hook error (see Troubleshooting). The legal tokens (`HookBodyCapability`):
+`capability '<token>' not granted to hook '<name>' …`. The legal tokens (`HookBodyCapability`):
 
 | Token | Unlocks |
 |:-|:-|
@@ -362,7 +363,7 @@ The body's VM is **not** Node:
 
 > **A deadline stamped from an hours table is wall-clock hours** — nights, weekends and
 > holidays count. Name it `*_WALL_CLOCK_HOURS`, add `hours * 3_600_000` ms, never label it
-> "business hours"; an approval's `escalation.clock: 'working_time'` counts working hours.
+> "business hours".
 
 ### Code in `logic/` — `handler` + `capabilities`
 
@@ -380,7 +381,7 @@ export default defineHook({ name: 'keep_warehouse', object: 'warehouse', events:
 ```
 
 - The function is called as the body's wrapper is: `(ctx)`, an action's `(input, ctx)`.
-  `capabilities` is what says "bundle this one"; no `body`, `target` or `memoryMb` beside it.
+  `capabilities` is what says "bundle this one"; no `body` or `target` beside it, a `memoryMb` may.
 - A `logic/` file imports code by relative path only: `logic/` files (its package's and
   `src/logic/`), a file of nothing but types and `export const` literals, JSON. An
   `import type` may name anything. Anything else (an npm package, a Node module, a function
@@ -388,13 +389,15 @@ export default defineHook({ name: 'keep_warehouse', object: 'warehouse', events:
   no fallback outside the sandbox.
 - `bootStack(config)` refuses such a config: build, then
   `bootStack(config, { artifact: 'dist/objectstack.json' })`.
+- `os lint` names five or more equal lines of function bodies in two places of `src/`
+  (`repeated-code`, a suggestion; `source` text is not read): move them to a `logic/` function.
 
 ### ⚠️ Gotcha 1 — on afterUpdate only `ctx.input` is partial
 
 `ctx.input` carries only the fields this PATCH touched; `ctx.result` is the whole record
 after the write (bulk: stored ⊕ payload). Read a field you did **not** write — a lookup FK,
 a status — off `ctx.result`; query only for *another* record. By id `ctx.result` is `null`
-when the update moved the row out of the caller's scope: guard it (the row: `ctx.previous.id`).
+when the update moved the row out of the caller's scope: guard it.
 
 An update whose every caller key a strip took (`readonly`, a TRUE `readonlyWhen`, `formula`,
 primary key) writes nothing and runs **no** `afterUpdate`, stamp, roll-up or realtime event: by
@@ -403,9 +406,8 @@ id it answers the current record, by predicate 0, and still reports the drops. A
 
 ### ⚠️ Gotcha 2 — cross-object writes obey the *target's* sharing model
 
-A hook's `ctx.api.object('other').update(…)` goes through the engine's normal
-write path, so it is gated by **`other`'s** permission / sharing rules — not by
-whoever is elevated. If the acting user cannot edit the target (e.g. it is
+A hook's `ctx.api.object('other').update(…)` is gated by **`other`'s** permission /
+sharing rules — not by whoever is elevated. If the acting user cannot edit the target (e.g. it is
 `public_read`), the write throws:
 
 ```
@@ -425,7 +427,7 @@ When a `candidate` is marked `hired`, flip its `position` to `filled`:
 ```ts
 import { defineHook } from '@objectstack/spec/data';
 
-const fillPositionOnHire = defineHook({
+export default defineHook({
   name: 'crm_fill_position_on_hire',
   object: 'candidate',
   events: ['afterUpdate'],
@@ -442,8 +444,6 @@ const fillPositionOnHire = defineHook({
   },
   onError: 'log',
 });
-
-export default fillPositionOnHire;
 ```
 
 ### Troubleshooting (`[BodyRunner]` log lines)
@@ -455,13 +455,17 @@ export default fillPositionOnHire;
   `OS_LOG_LEVEL=info`)* — the body raised. `at` names the hook and the line and column of
   `body.source` (`hook 'order_guard' line 12, column 9`); for a `logic/` function the file
   and line too: `source` in development, `os locate server.log` on a production log. Throw
-  an `Error`: an object or a string has no position. The usual causes are a missing
-  capability, a `FORBIDDEN` cross-object write (gotcha 2), or a `ReferenceError` from a
-  free identifier or an unavailable global.
+  an `Error`: an object or a string has no position. Usual causes: a missing capability, gotcha 2,
+  a free identifier or an unavailable global.
 - **`ctx.log.*` produced no output** — without the `log` capability the call
   **throws**; **with** it, it emits only when the runtime wired a logger into the
   hook context — otherwise it is a **silent no-op**. Never proof a hook ran: assert on
   the data it writes.
+- **Try one without a server** — `os run hook order_guard --record '{"number":"SO-1001"}'
+  --input '{"status":"open"}'` (`action NAME`, `job NAME` too) runs it once from the source, on a new
+  in-memory database with the seed data, and prints what happened: exit 1 when it was
+  refused, failed or did not run. For a hook, `--input` alone inserts and `--record` alone
+  **deletes**.
 
 ---
 
@@ -504,16 +508,12 @@ const orgOf = (ctx: HookContext) => ctx.user?.organizationId ?? ctx.session?.org
 > **org row-scoping**: many organizations share one database and every row
 > carries its owning org (`current_user.organizationId` filters reads/writes;
 > it needs a walled posture — `OS_TENANCY_POSTURE=isolated` — with
-> `@objectstack/organizations` declared by the app, open core since
-> ADR-0132). That is different from
+> `@objectstack/organizations` declared by the app). That is different from
 > **environment / database-per-tenant** isolation (`service-tenant`,
 > `driver-turso`), where "tenant" means an entire environment/database and the
 > generic driver-layer `tenantId` knob (`execCtx.tenantId` / `DriverOptions.tenantId`)
-> can carry that environment id. The
-> object-metadata `tenancy.*` knob configures the *mechanism* (isolation on/off
-> + which column); the *value* you read and write is your `organization_id`
-> column. Under `single` the bootstrapped Default Organization is the only
-> one, so there is nothing to scope by (`rules/security.md` § Multi-tenancy).
+> can carry that environment id. The object's `tenancy` knob and `single`:
+> `rules/security.md` § Multi-tenancy.
 
 ### `input` — Operation Parameters
 
@@ -550,15 +550,18 @@ const orgOf = (ctx: HookContext) => ctx.user?.organizationId ?? ctx.session?.org
 ```ts
 // afterInsert
 { id: '123', name: 'Acme Corp', ... }
-// afterUpdate by id: `null` if the row left the caller's scope (bulk: per row, stored ⊕ payload)
+// afterUpdate: gotcha 1
 { id: '123', status: 'active', ... }
-// afterDelete by id (bulk: per row, unset); id: `ctx.previous.id`
+// afterDelete by id (bulk: per row, unset)
 true
 // afterFind on `find`
 [{ id: '1', ... }, { id: '2', ... }]
 // afterFind on `findOne`: `null` on no match
 { id: '1', ... }
 ```
+
+On `afterInsert`, never set `ctx.result` to empty or to anything but a record (the
+row stays stored); to hide a field, `delete ctx.result.field`.
 
 ---
 
@@ -707,8 +710,7 @@ file, default-exported, then listed in the stack's `hooks` array (method 1).
 
 ## Best Practices
 
-✅ **DO** — set `async: true` for non-critical background work; go through
-`ctx.api` for cross-object operations.
+✅ **DO** — set `async: true` for non-critical background work.
 
 ❌ **DON'T** — do expensive work in `before*` (it blocks the transaction); write
 business records to another datasource from a `before*` hook through `ctx.api`
@@ -723,8 +725,8 @@ where the write is made.
 
 ## Error Handling
 
-A throw aborts the operation and rolls back its transaction; `onError: 'log'`
-(above) makes an `after*` hook log and continue instead; neither gives the hook's own code.
+A throw aborts and rolls back, or is logged under `onError: 'log'` (Before vs After,
+above); neither gives the hook's own code.
 
 ### Declared refusals (`refusals`)
 

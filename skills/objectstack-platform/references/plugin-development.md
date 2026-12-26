@@ -1,9 +1,10 @@
 # Part 2 — Plugin Development & Kernel Extension
 
+`check:skill-examples` skips every block here: it does not resolve
+`@objectstack/core`.
+
 
 ## Quick Reference — Detailed Rules
-
-For comprehensive documentation with incorrect/correct examples:
 
 - **[Plugin Lifecycle](../rules/plugin-lifecycle.md)** — 3-phase lifecycle (init/start/destroy), execution order, complete examples
 - **[Service Registry](../rules/service-registry.md)** — DI container, factories, lifecycles (singleton/transient/scoped), core fallbacks
@@ -99,10 +100,10 @@ See [rules/service-registry.md](../rules/service-registry.md) for factories and 
 `ctx.trigger(event, payload)` fires one. The built-in events, their payloads
 and the handler patterns: [references/plugin-hooks.md](./plugin-hooks.md).
 
-> **⚠️ There are no `data:*` kernel hooks.** `ctx.hook()` accepts any string,
-> so a handler registered for `'data:beforeInsert'` registers successfully and
-> then **silently never fires**. Record-level lifecycle logic runs on the
-> ObjectQL engine: [why, and where to author it](./plugin-hooks.md#data-lifecycle-hooks-live-elsewhere).
+> **⚠️ There are no `data:*` kernel hooks.** Any handler registered for
+> `'data:beforeInsert'` registers successfully and then **silently never
+> fires**. Record-level lifecycle logic runs on the ObjectQL engine:
+> [why, and where to author it](./plugin-hooks.md#data-lifecycle-hooks-live-elsewhere).
 
 ### Logger
 
@@ -297,7 +298,7 @@ false` rather than throwing. The kernel side is three calls:
 ```typescript
 const health = await kernel.checkPluginHealth('com.example.db');
 const allHealth = await kernel.checkAllPluginsHealth();
-const metrics = kernel.getPluginMetrics();  // Map<name, startup ms>
+const durations = kernel.getPluginStartupDurations();  // Map<name, startup ms>
 ```
 
 ---

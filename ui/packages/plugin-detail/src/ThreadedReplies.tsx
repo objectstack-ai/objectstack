@@ -176,7 +176,7 @@ export const ThreadedReplies: React.FC<ThreadedRepliesProps> = ({
             className="h-6 w-6 shrink-0"
             onClick={handleSubmitReply}
             disabled={!replyText.trim() || isSubmitting}
-            aria-label="Send reply"
+            aria-label={t('detail.sendReply')}
           >
             <Send className="h-3 w-3" />
           </Button>

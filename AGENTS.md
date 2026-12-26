@@ -242,9 +242,8 @@ See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
     `.claude/hooks/guard-main-checkout-bash.sh` blocks the identical write arriving through **Bash** (`>`/`>>`
     redirection, `sed -i`, `perl -i`, `tee`, `cp`, `mv`, `rm`, `touch`) — and both check the **target file's own
     repo**, so sibling repos (`cloud`, `hotcrm`) you touch are covered too (deliberate non-task override:
-    `OS_ALLOW_MAIN_EDITS=1`, one switch for both). The Bash guard is precision-first: it never blocks reads, and any
-    shape it cannot resolve with confidence (`bash -c …`, `xargs`, `node -e`, a `$VAR`/glob target) is allowed through
-    — the rule still outranks the hook. **A worktree isolates neither the stash nor the build cache** — another
+    `OS_ALLOW_MAIN_EDITS=1`, one switch for both). The Bash guard's header lists what it lets through; the rule still
+    outranks the hook. **A worktree isolates neither the stash nor the build cache** — another
     hook (`guard-shared-stash.sh`, `OS_ALLOW_STASH=1`) and the replacements live in Multi-agent discipline below.
 12. **Contract-first — fix the metadata, not the runtime.** `packages/spec` is the one contract between metadata
     *producers* and the runtime/renderers that *consume* it. When metadata "doesn't work," ask **first**:
@@ -347,10 +346,8 @@ mandatory, hook-enforced, and specified in **Prime Directive #11**. What it does
 **⛔ `git stash` is the sharpest thing the worktree does NOT isolate — never run a bare
 `git stash push`/`pop`** ([why](docs/agents/multi-agent-discipline.md#the-shared-stash)). A PreToolUse hook
 (`.claude/hooks/guard-shared-stash.sh`; details and the `OS_ALLOW_STASH=1` escape in its
-header, self-test alongside) blocks the mutating forms — including `stash@{N}`, a
-*position* in a stack you don't own — allows `list`/`show`/`create` and `apply`/`store`
-pinned to a literal hex object id, and fails open on shapes it cannot parse, so the rule
-still outranks the hook. The collision-free replacements, all inside your own worktree:
+header, self-test alongside) blocks the mutating forms, and the rule still outranks the
+hook. The collision-free replacements, all inside your own worktree:
 
 ```
 git diff > /tmp/wip.patch && git checkout -- <paths>    # then: git apply /tmp/wip.patch
@@ -379,12 +376,8 @@ touched, unrepaired by a plain rebuild because that rebuild is a cache **HIT** �
 that package. Ablating a build tool is a sanctioned producer; `--force` writes the whole closure.
 
 **Doing reverse verification ("revert the fix, watch the diagnostics")? Commit the fix
-FIRST.** Committed, restoring is `git checkout <your-branch> -- <path>`, out of a real
-commit ([why](docs/agents/multi-agent-discipline.md#reverse-verification-against-an-uncommitted-edit)).
-Prove any retyped change identical
-with `git diff` against a saved patch or `git hash-object <path>` (a matching `--stat`
-insertion count is **not** byte-identity), then re-run from the committed state so your
-red/green numbers hold.
+FIRST** ([why](docs/agents/multi-agent-discipline.md#reverse-verification-against-an-uncommitted-edit)).
+The procedure, restore and proof included: `.claude/skills/pm-dispatch/references/dev-ablation.md`.
 
 **⛔ And `git checkout <ref> -- <path>` STAGES what it retrieves — putting the file back
 with `cp` undoes only half of it**
@@ -537,11 +530,9 @@ Even inside your own worktree, operate defensively:
    fully green, rebasing other open branches before merging the next
    ([why](docs/agents/multi-agent-discipline.md#the-serial-merge-fallback)).
 8. **Testing needs a server? Start your own temporary one — never stop someone else's**
-   ([why](docs/agents/multi-agent-discipline.md#why-you-never-stop-someone-elses-server)). Spin up your own
-   instance on a
-   random high port (`pnpm dev -- --fresh -p <random>`) and **shut it down yourself when
-   the task is done** (`kill $(lsof -ti tcp:<port>)`). ⛔ One process table per container: **kill only a PID you
-   recorded, and wait only on one, never a name** — `pgrep -f` matches the asking shell (`guard-process-kill.sh`).
+   ([why](docs/agents/multi-agent-discipline.md#why-you-never-stop-someone-elses-server)). ⛔ One process
+   table per container: **kill only a PID you recorded, and wait only on one, never a name** — `pgrep -f` matches the
+   asking shell (`guard-process-kill.sh`).
 9. **After pulling `main` into a long-lived worktree, refresh its build state before you
    trust a test or gate**
    ([why](docs/agents/multi-agent-discipline.md#stale-build-state-after-a-merge-the-artefacts-that-lie)).
@@ -566,20 +557,10 @@ Even inside your own worktree, operate defensively:
    (`pnpm check:merge-driver` reconciles both directions); the driver does **not** regenerate — it records
    each path in `$GIT_DIR/os-regen-pending` and `pre-commit` refuses the commit until those artifacts
    check clean ([why](docs/agents/multi-agent-discipline.md#generated-artifacts-and-the-merge-driver)).
-   Sequence after a merge unchanged from §9: rebuild, then `check:generated --fix`. Worth knowing:
-   - **The MERGE commit itself is the one exemption, and it is a deferral, not a pass.**
-     `scripts/pm/os-regen-merge.sh` is the in-repo authority for landing one onto `main`,
-     and its step 3 commits the merge **before** regenerating on purpose. ⛔ So this step never needs
-     `--no-verify`, which skips *every* pre-commit check, not this one.
-   - **Corollary — a local `merge-tree` is NOT GitHub's mergeability**: probe from a throwaway bare
-     clone with no driver registered that FETCHES both commits (recipe: `os-regen-merge.sh`'s header). ⛔ Never
-     with `-c merge.os-regen.driver=` or `-c merge.os-regen.driver=false`, neither of which
-     disables the driver: git runs the configured program, it fails, and every routed path
-     is reported conflicted, including ones that text-merge cleanly.
-   - **The ratchet baselines are deliberately excluded**: recomputing a shrink-only
-     ratchet can *widen* it, laundering a new exemption in as merge noise — those
-     conflicts are yours to read (`NOT_DRIVER_MANAGED` in `scripts/regen-artifacts.mjs`
-     says why, per path).
+   Sequence after a merge unchanged from §9: rebuild, then `check:generated --fix`. Merge
+   `main` over them with `scripts/pm/os-regen-merge.sh`, whose header is the authority: the merge commit is a deferral,
+   ⛔ never a reason for `--no-verify`; a local `merge-tree` is NOT GitHub's mergeability; a conflict in a ratchet
+   baseline is yours to read (`NOT_DRIVER_MANAGED` in `scripts/regen-artifacts.mjs` says why, per path).
 
 ---
 ## Kernel
@@ -773,31 +754,9 @@ zero rows, and no status, header or field distinguishes either from a real answe
 AI caller cannot see it at all. This is review-enforceable: a PR adding a `GET` route
 that reads `req.query` without declaring a closed set is incomplete.
 
-Get these right:
-
-- ⛔ **Measure the set from the handler's ACTUAL read points, never from the docs or
-  the card.** It is not "the filters" — it is paging, ordering, format, alias spellings
-  and anything middleware reads. **Forgetting `limit` trades a silent-widening bug for
-  a loud pagination outage**, which is worse than the defect. **Read the helpers the
-  handler calls, not just the handler**: a parameter such as the export route's
-  `?locale=` is read a frame down (`extractLocale`), never in the handler body. Pin
-  **both halves** per route: a refusal pin (status + nested `error.code` + **the service
-  was never called**) beside a preservation pin (**the arguments the service actually
-  received**). Neither half is optional, and a bare status assertion is not a pin —
-  "still 200" is exactly what the defect looked like.
-- ⛔ **Routes whose parameter set is genuinely OPEN are excluded, by name.**
-  `GET /data/:object` hands its whole query to the normalizer, which lowers every
-  leftover key into an implicit field filter (`?status=open` *is* the filter) — the
-  valid names are the object's own fields, so any list here would be wrong. It is
-  already gated one layer down, against the right authority: an unknown **field** is
-  refused there with `400 INVALID_FIELD`, judged against the object's real field map
-  (the registry's, including the audit/tenant/owner columns it injects — not the
-  author's declaration). The test: *if an unrecognised name has a defined meaning on
-  this route, the set is open* — gate it where the authority for the name lives.
-- **Existing routes convert per lane, ⛔ never as one sweep** (data read routes first).
-
-Recognition runs **before** the arity gate (`refuseRepeatedQueryParams`); both answer
-the same nested ADR-0112 `VALIDATION_ERROR`, so composing them adds no dialect.
+Measure the set from the handler's actual read points, never from the docs; recognition runs
+before arity; pin both halves per route, refusal and preservation; a route whose parameter
+set is genuinely open is excluded by name. The `query-allowlist.ts` header says how.
 
 **Verifying any of this:** "who serves this path" is a question about the composed,
 *provisioned* runtime — not about which plugin declares it, not about registration
@@ -841,22 +800,9 @@ degradation, not once per failed write.
 to skim `error`. An `if (!service)` composition branch is usually functional and belongs
 at `warn`; a `catch` around a write, a DDL call, or a store initialization is where this
 rule bites. **And a failure handed to the CALLER is not a degradation at all** — the
-third legal answer: a `catch` that answers `errorFromThrown(e, 400)`, or a batch whose
-contract IS a per-item outcome report, does not look normal from the outside — the
-requester was told. Do **not** bolt a `logger.error` onto such a site; declare **how it
-delivers** instead — and which declaration exists depends on how the failure leaves the
-`catch`. Delivered by CALLING something: name that callee, repo-wide in
-`FAILURE_PROPAGATION_CALLEES` or function-scoped in `FAILURE_PROPAGATION_SITES`, and the
-checker then proves structurally that *every* path out of the `catch` reaches it.
-Delivered by **RETURNING** an outcome object — `return { ok: false, error }`, a `failed`
-receipt — there is **no callee to declare**: the delivery IS the constructed value, and
-both maps key on a name. ⛔ Never add such a seam to `DURABILITY_CRITICAL_CALLEES` or to
-either `FAILURE_PROPAGATION_*` map, ⛔ never baseline it, ⛔ never bolt on a
-`logger.error` to green the checker: the shape is outside its reach by construction. Pin
-it in **its own file's test** asserting the returned failure outcome (the
-`failed`-receipt case is the reference shape), and read its population from
-`scripts/measure-return-propagating-durability-seams.mjs`. ⭐ The invariant does not
-move: silent data loss must be loud, so what this checker cannot see, that test holds.
+third legal answer: it does not look normal from the outside — the requester was told. Do
+**not** bolt a `logger.error` onto such a site; declare **how it delivers**, or, for an
+outcome RETURNED as a value, pin it in its own file's test. The gate's header says how.
 
 **It has teeth**: `pnpm check:durability-log-level`
 (`scripts/check-durability-degradation-log-level.mjs`; its header is the authority)
@@ -869,29 +815,10 @@ baseline (`scripts/durability-degradation.baseline.json`) is shrink-only and cur
 a site the gate cannot classify; a caller-propagating seam is declared via the
 propagation vocabulary, not baselined.
 
-**The same command has a SECOND set of teeth — the read-seam invention rule.** The
-log-level axis is structurally blind to reads: `catch { return []; }` has no log to
-grade. The second rule asks — **the read did not happen; did you make an answer up
-anyway, and tell nobody?** — and goes red only when every part holds: the `try`
-performs a storage read (`IDataDriver` read methods or a same-file wrapper), the
-`catch` logs nothing at any level, some path out of it returns an **invented answer**
-(an empty/zero value, or an enclosing function's own parameter handed straight back —
-for an enrichment function the un-enriched input is byte-identical to a successful
-read with nothing to hydrate), and that path was never reached by discriminating the
-error's **type**. What it protects is DISTINGUISHABILITY, not the spelling of the
-returned value: fix by asking the error's type or reporting the failure once — never
-by inventing a different empty. Its scan surface is deliberately narrow —
-`packages/metadata/src`, `packages/metadata-protocol/src`, `packages/objectql/src`
-only: the persistence layer first, widening is its own issue — which is also what
-lets names as generic as `find`/`findOne`/`count` mean "a storage seam" at all.
-Benign read failures are proven by the declared `READ_FAILURE_DISCRIMINATORS`
-predicates (today `isMissingTableError`) — a hand-rolled `if (e.code === '42P01')` is
-flagged on purpose; ask the shared predicate rather than growing a second vocabulary.
-Reviewed-legitimate seams go in this rule's OWN shrink-only ledger,
-`scripts/durability-read-invention.baseline.json` (**not** the empty one above); its
-steady state is *not* empty — read the entries and their reasons, never the count.
-The two rules share one script, one CI step and one AST pass, and share no vocabulary,
-no baseline and no verdict.
+**The same command has a SECOND set of teeth — the read-seam invention rule**: when a
+storage read fails, never answer with an invented value in silence; ask the error's type or
+report the failure once. Its scope, predicates and own ledger: READ-SEAM INVENTION RULE in
+that script.
 
 ---
 
@@ -909,17 +836,8 @@ Decide with **one question**, the counterpart of the degradation-log-level one:
 > outlives the moment?**
 > **Yes and yes → defect.**
 
-Three parts, all three or it is not a finding:
-
-1. a read of a registry that is still filling — the service registry during `init()`,
-   or a plugin-extensible capability registry before it is sealed;
-2. a terminal conclusion drawn from "absent";
-3. that conclusion **recorded** — cached in an instance field or module binding,
-   asserted in a `warn`, or persisted.
-
-Part 3 is what makes this a rule and not noise. **A read-only probe is completely
-legal**: `AutomationEngine.getUnknownNodeTypeAudit()` reads the executor registry on
-every call, records nothing, and is correct.
+It is a finding only when all three parts of the shape in the header of
+`scripts/check-startup-registry-verdict.mjs` hold; a read-only probe that records nothing is legal.
 
 **The three cures, in preference order:**
 

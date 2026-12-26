@@ -47,7 +47,7 @@ import type { IRealtimeService } from '@objectstack/spec/contracts';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { postureUsesUnionScope } from '@objectstack/spec/security';
-import { EXCHANGE_RATE_OBJECT, RATE_FIELDS, homeAmountsTouched, memoizeHomeAmountServing, planHomeAmounts, projectHomeAmounts, refuseHomeCurrencyRate } from './home-amount-projection.js';
+import { EXCHANGE_RATE_OBJECT, RATE_FIELDS, homeAmountsTouched, memoizeHomeAmountServing, namedAmountOf, planHomeAmounts, projectHomeAmounts, refuseHomeCurrencyRate } from './home-amount-projection.js';
 import type { HomeAmountPlanEntry, HomeAmountReads, HomeAmountServing, HomeLocalization, HomeLocalizationResolver } from './home-amount-projection.js';
 import { PARENT_CODE_UNREAD } from './validation/record-currency-code.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
@@ -189,6 +189,8 @@ export class ReferencesAndMasterDetailFacet {
         for (const row of Array.isArray(rows) ? rows : []) if (row?.id != null && readable.has(String(row.id))) out.set(String(row.id), row);
         return out;
       },
+      // The amount a `homeAmount.rateFrom` names, as its object is served now.
+      amountOf: (object, field) => namedAmountOf(this._registry.getObject(object), field),
     });
   }
 

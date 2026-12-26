@@ -648,7 +648,7 @@ describe('#4271 / #13657 an undeclared field written by an L2 body — one answe
  * recording-driver pins (batch, `insertMany`, multi, strict, the hooks' view)
  * are `packages/objectql/src/engine-formula-write-strip.test.ts`; this block
  * holds the claim this file exists for — ONE answer on both families.
- * PostgreSQL is not a cell: no CI job provisions one for this package.
+ * PostgreSQL is not a cell here: this file reads no live server's URL.
  */
 const FORMULA_OBJECT = {
   name: 'fx_proj',

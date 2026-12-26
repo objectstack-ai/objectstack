@@ -14,8 +14,9 @@
  * read `String(value)`: `[object Object]`, on the screen, on paper, and as the
  * text of an edit box that then stored what was typed over the object. The cell
  * now draws what a list draws for the same field, through the same cell
- * renderers, and it is never typed into: the grid has no editor for a value of
- * several parts, so the record's own form is where one is changed.
+ * renderers, and it is never typed into. An address has an editor of its own
+ * (`GridAddressCell`), and this face only where it is read; for every other
+ * value of several parts the record's own form is where it is changed.
  */
 
 import React from 'react';

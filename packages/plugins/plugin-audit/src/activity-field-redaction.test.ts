@@ -706,6 +706,7 @@ describe('referenceTitlesPerRead — a referenced title is served only to a read
       fields: {
         name: { type: 'text' },
         target: { type: 'lookup', reference: 'target' },
+        line: { type: 'lookup', reference: 'target_line' },
         visible: { type: 'lookup', reference: 'target', referenceNameVisible: true },
         untitled: { type: 'lookup', reference: 'untitled' },
         gone: { type: 'lookup', reference: 'not_registered' },
@@ -714,6 +715,7 @@ describe('referenceTitlesPerRead — a referenced title is served only to a read
       },
     },
     target: { name: 'target', nameField: 'title', fields: { title: { type: 'text' } } },
+    target_line: { name: 'target_line', nameField: 'title', sharingModel: 'controlled_by_parent', fields: { title: { type: 'text' }, target: { type: 'master_detail', required: true, reference: 'target' } } },
     untitled: { name: 'untitled', nameField: 'id', fields: {} },
     hidden: { name: 'hidden', nameField: 'title', enable: { apiEnabled: false }, fields: { title: { type: 'text' } } },
     listonly: { name: 'listonly', nameField: 'title', enable: { apiMethods: ['list'] }, fields: { title: { type: 'text' } } },
@@ -744,6 +746,19 @@ describe('referenceTitlesPerRead — a referenced title is served only to a read
     expect(await referenceTitlesPerRead(schemaOf, security(true), reader, answer(['title']))('parent', ['target'])).toBe(true);
     expect(await referenceTitlesPerRead(schemaOf, security(true), reader, answer([]))('parent', ['target'])).toBe(false);
     expect(await referenceTitlesPerRead(schemaOf, security(false), reader, answer(['title']))('parent', ['target'])).toBe(false);
+  });
+
+  it('admitted means by a grant: a reader admitted for particular records of the target is served no title, a grant holder is', async () => {
+    // The target as a record under review, and as a detail of one: the service answers a read of particular records either way.
+    const reads = (granted: boolean) => ({
+      ...security(true),
+      canReadObject: async (_object: string, _context?: unknown, question?: { readonly byGrant?: boolean }): Promise<boolean> =>
+        granted || question?.byGrant !== true,
+    });
+    for (const field of ['target', 'line']) {
+      expect(await referenceTitlesPerRead(schemaOf, reads(false), reader, answer(['title']))('parent', [field]), field).toBe(false);
+      expect(await referenceTitlesPerRead(schemaOf, reads(true), reader, answer(['title']))('parent', [field]), `${field}, by a grant`).toBe(true);
+    }
   });
 
   it('referenceNameVisible lifts the admission and never the field-level answer', async () => {

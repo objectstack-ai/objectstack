@@ -57,12 +57,13 @@ import '@objectstack/formula/eval-permissions';
 // registration off for every block after it.
 import '@object-ui/plugin-grid';
 import { RelatedCountStore } from '@object-ui/components';
-import { ComponentRegistry, announceActionWrite } from '@object-ui/core';
+import { ComponentRegistry, SaveNotConfirmedError, announceActionWrite } from '@object-ui/core';
 import { UploadProvider, type UploadAdapter } from '@object-ui/fields';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { PermissionProvider, MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { AdapterCtx, MetadataCtx, SchemaRendererProvider, notifyDataChanged, subscribeDataChanges, useMutationInvalidationBridge } from '@object-ui/react';
+import type { BatchTransactionOptions } from '@object-ui/types';
 import { PageSchema as SpecPageSchema } from '@objectstack/spec/ui';
 import { appSegmentOf } from '../console/home/appLastOpened';
 import { recentItemObject } from '../console/home/recentItemTypeLabel';
@@ -72,6 +73,7 @@ import { RecordDetailView } from './RecordDetailView';
 import { useDrawnActions, useTopRecordScope } from '../chrome/recordScopes';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
+import { sendRepeatableSave } from '../../../data-objectstack/src/repeatableSave';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -3218,11 +3220,11 @@ describe('RecordDetailView.recordEditState-35599', () => {
   };
 
   /**
-   * `i18n`: under the real English provider, so a notice reads as the pack writes it.
+   * `i18n`: under the real provider, so a notice reads as the pack of `language` (English) writes it.
    * `record`: more values on the record as it is read. `upload`: the adapter a picked file goes through.
    * `versions`: the record and every line are served with this `updated_at`, read at each answer.
    */
-  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean; versions?: { record: string; line: string }; upload?: UploadAdapter; record?: Record<string, unknown> } = {}) {
+  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean; language?: string; versions?: { record: string; line: string }; upload?: UploadAdapter; record?: Record<string, unknown> } = {}) {
     const lineVersion = () => (opts.versions ? { updated_at: opts.versions.line } : {});
     const recordVersion = () => (opts.versions ? { updated_at: opts.versions.record } : {});
     const metadata = {
@@ -3260,7 +3262,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
     );
     const view = render(
       opts.i18n
-        ? <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>{page}</I18nProvider>
+        ? <I18nProvider config={{ defaultLanguage: opts.language ?? 'en', detectBrowserLanguage: false }} persistLanguage={false}>{page}</I18nProvider>
         : opts.upload
           ? <UploadProvider adapter={opts.upload}>{page}</UploadProvider>
           : page,
@@ -3313,10 +3315,10 @@ describe('RecordDetailView.recordEditState-35599', () => {
   const summaryInput = (container: HTMLElement) =>
     (Array.from(container.querySelectorAll('[data-record-column="details"] input')) as HTMLInputElement[]).find((i) => i.value === 'First') ?? null;
 
-  async function enterEditState(view: ReturnType<typeof renderPage>) {
-    await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+  async function enterEditState(view: ReturnType<typeof renderPage>, edit = 'Edit') {
+    await waitFor(() => expect(headerButton(edit)).not.toBeNull(), { timeout: 5000 });
     await waitFor(() => expect(view.container.querySelector('[data-record-column="details"]')?.textContent).toContain('Tasks'), { timeout: 5000 });
-    fireEvent.click(headerButton('Edit')!);
+    fireEvent.click(headerButton(edit)!);
     await waitFor(() => expect(editor(view.container, 'showcase_line.quote')).not.toBeNull(), { timeout: 5000 });
     await waitFor(() => expect(cells(editor(view.container, 'showcase_line.quote')!, 'Product').length).toBeGreaterThanOrEqual(2), { timeout: 5000 });
     await waitFor(() => expect(cells(editor(view.container, 'showcase_task.quote')!, 'Subject').length).toBeGreaterThanOrEqual(1), { timeout: 5000 });
@@ -4099,6 +4101,208 @@ describe('RecordDetailView.recordEditState-35599', () => {
       await save();
       await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
       expect(versionsOf(opsOf(view, 0))).toEqual({ [`${PARENT}:update:${RECORD_ID}`]: READ });
+    });
+  });
+
+  // objectstack#45565 — one save per edit state until it is confirmed.
+  describe('a save whose answer was lost (objectstack#45565)', () => {
+    type Op = { object: string; action: string; id?: string; data?: Record<string, unknown> };
+    type Send = (ops: Op[], options: BatchTransactionOptions) => Promise<{ results: unknown[] }>;
+    const answers = (view: ReturnType<typeof renderPage>, send: Send) =>
+      view.dataSource.batchTransaction.mockImplementation(send as never);
+    /** As the adapter leaves it: nobody answered for these operations, twice. */
+    const unanswered: Send = async (ops, { save }) => {
+      save!.unconfirmed.push(ops as never);
+      throw new SaveNotConfirmedError();
+    };
+    const inTurn = (...sends: Send[]): Send => {
+      let call = 0;
+      return (ops, options) => sends[call++](ops, options);
+    };
+    const accepted: Send = async (ops) => ({ results: ops.map((op, i) => ({ id: op.id ?? `new${i}` })) });
+    const keysOf = (view: ReturnType<typeof renderPage>) => {
+      const keys: string[] = [];
+      const send = view.dataSource.batchTransaction.getMockImplementation() as unknown as Send;
+      answers(view, (ops, options) => { keys.push(options.save!.key); return send(ops, options); });
+      return keys;
+    };
+    const press = (label: string) => act(async () => { fireEvent.click(headerButton(label)!); });
+    const bar = () => document.querySelector('[data-record-edit-state]');
+    const line = () => document.querySelector('[data-record-edit-error]');
+    const lines = (view: ReturnType<typeof renderPage>) => editor(view.container, 'showcase_line.quote')!;
+    function addLine(view: ReturnType<typeof renderPage>, product: string) {
+      fireEvent.click(lines(view).querySelector('[data-testid="line-items-add"]') as HTMLElement);
+      const products = cells(lines(view), 'Product');
+      fireEvent.change(products[products.length - 1], { target: { value: product } });
+    }
+    const until = (check: () => void) => waitFor(check, { timeout: 5000 });
+    const readsOf = (view: ReturnType<typeof renderPage>, object: string) =>
+      view.dataSource.find.mock.calls.filter(([o]) => o === object).length;
+
+    /** The adapter's real repeat, over a server that stores one save per key and answers while `online`. */
+    function keyedServer() {
+      const server = { online: true, stored: new Map<string, { content: string; ops: Op[] }>() };
+      const send: Send = (ops, { save, onConfirming }) => sendRepeatableSave(ops as never, save!, async (sent, key) => {
+        const content = JSON.stringify(sent);
+        const before = server.stored.get(key);
+        if (before && before.content !== content) {
+          throw Object.assign(new Error('Key reused'), { httpStatus: 422, code: 'ERR_IDEMPOTENCY_KEY_REUSED' });
+        }
+        if (!before) server.stored.set(key, { content, ops: sent as Op[] });
+        if (!server.online) throw new TypeError('Failed to fetch');
+        return { results: sent.map((op, i) => ({ id: op.id ?? `new${i}` })) };
+      }, onConfirming);
+      const created = () => [...server.stored.values()].flatMap((s) => s.ops).filter((op) => op.action === 'create').map((op) => op.data?.product);
+      return { server, send, created };
+    }
+
+    it('an answer lost after the server stored the lines, and a second press, store each line once', async () => {
+      const view = renderPage(objectsWith());
+      const { server, send, created } = keyedServer();
+      answers(view, send);
+      await enterEditState(view);
+      addLine(view, 'Crate');
+      server.online = false;
+      await press('Save');
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      server.online = true;
+      await press('Check again');
+      await until(() => expect(headerButton('Edit')).not.toBeNull());
+      expect(created()).toEqual(['Crate']);
+    });
+
+    it('edited in between: still each line once; the bar says what is stored, and "Open saved version" reads it without a save', async () => {
+      const view = renderPage(objectsWith());
+      const { server, send, created } = keyedServer();
+      answers(view, send);
+      await enterEditState(view);
+      addLine(view, 'Crate');
+      server.online = false;
+      await press('Save');
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      server.online = true;
+      addLine(view, 'Drum');
+      await press('Check again');
+      await until(() => expect(headerButton('Open saved version')).not.toBeNull());
+      expect(line()!.textContent).toContain('already saved, without your latest changes');
+      expect(line()!.className).toContain('bg-warning-subtle');
+      expect(cells(lines(view), 'Product').map((i) => i.value)).toContain('Drum');
+
+      const { batchTransaction, findOne } = view.dataSource;
+      const before = { saves: batchTransaction.mock.calls.length, record: findOne.mock.calls.length, lines: readsOf(view, 'showcase_line') };
+      await press('Open saved version');
+      await until(() => expect(headerButton('Edit')).not.toBeNull());
+      await until(() => expect(findOne.mock.calls.length).toBeGreaterThan(before.record));
+      await until(() => expect(readsOf(view, 'showcase_line')).toBeGreaterThan(before.lines));
+      expect(batchTransaction.mock.calls.length).toBe(before.saves);
+      expect(created()).toEqual(['Crate']);
+    });
+
+    it('asks, then says in a notice that it is not known yet; the next press is the same save', async () => {
+      const view = renderPage(objectsWith());
+      let giveUp!: () => void;
+      answers(view, inTurn(
+        (ops, options) => {
+          options.onConfirming!();
+          return new Promise((_, reject) => { giveUp = () => unanswered(ops, options).catch(reject); });
+        },
+        accepted,
+      ));
+      const keys = keysOf(view);
+      await enterEditState(view);
+      editEverything(view.container);
+      expect(bar()).toBeNull();
+      // A live region is read out only when it was there before its text.
+      const region = document.querySelector('[data-testid="save-confirming"]');
+      expect(region!.getAttribute('role')).toBe('status');
+      expect(region!.textContent).toBe('');
+      expect(region!.className).not.toMatch(/(^|[\s:])hidden(\s|$)/);
+      await press('Save');
+      expect(bar()!.textContent).toBe('Confirming whether it was saved');
+      expect(region!.textContent).toBe('Confirming whether it was saved');
+      expect(headerButton('Saving…')!.disabled).toBe(true);
+      await act(async () => { giveUp(); });
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      expect(headerButton('Save')).toBeNull();
+      expect(line()!.textContent).toContain('Press "Check again": if it was not saved, it will be saved now');
+      expect(line()!.className).toContain('bg-warning-subtle');
+      expect(line()!.className).not.toContain('text-destructive');
+      expect(cells(lines(view), 'Quantity')[0].value).toBe('5');
+      await press('Check again');
+      await until(() => expect(headerButton('Edit')).not.toBeNull());
+      expect(new Set(keys).size).toBe(1);
+      expect(keys).toHaveLength(2);
+    });
+
+    it('says it in the language of the page', async () => {
+      const page = renderPage(objectsWith(), { i18n: true, language: 'zh' });
+      answers(page, unanswered);
+      await enterEditState(page, '编辑');
+      addLine(page, 'Crate');
+      await press('保存');
+      await until(() => expect(headerButton('再确认一次')).not.toBeNull());
+      expect(line()!.textContent).toContain('暂时无法确定是否已保存');
+      expect(line()!.textContent).toContain('「再确认一次」');
+    });
+
+    it('a refusal after it keeps the note that the earlier attempt may be stored', async () => {
+      const view = renderPage(objectsWith());
+      answers(view, inTurn(unanswered, async () => { throw Object.assign(new Error('Validation failed'), { httpStatus: 400 }); }));
+      await enterEditState(view);
+      addLine(view, 'Crate');
+      await press('Save');
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      await press('Check again');
+      await until(() => expect(line()!.textContent).toBe('Validation failed'));
+      expect(line()!.className).toContain('text-destructive');
+      expect(bar()!.textContent).toContain('An earlier attempt may already have been saved.');
+      expect(headerButton('Check again')).not.toBeNull();
+    });
+
+    it.each([
+      ['Cancel', 'Cancel', false],
+      ['every edit taken back, then "Check again"', 'Check again', true],
+    ])('%s reads the record and its lists again and saves nothing; the next edit is another save', async (_what, button, takeBack) => {
+      const view = renderPage(objectsWith());
+      answers(view, inTurn(unanswered, accepted));
+      const keys = keysOf(view);
+      await enterEditState(view);
+      const quantity = () => cells(lines(view), 'Quantity')[0];
+      fireEvent.change(quantity(), { target: { value: '5' } });
+      await press('Save');
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      if (takeBack) fireEvent.change(quantity(), { target: { value: '1' } });
+      const reads = view.dataSource.findOne.mock.calls.length;
+      // Not a table of the edit state: those read their lines whenever it closes.
+      const readNotes = readsOf(view, 'showcase_note');
+      await press(button);
+      await until(() => expect(headerButton('Edit')).not.toBeNull());
+      await until(() => expect(view.dataSource.findOne.mock.calls.length).toBeGreaterThan(reads));
+      await until(() => expect(readsOf(view, 'showcase_note')).toBeGreaterThan(readNotes));
+      expect(keys).toHaveLength(1);
+
+      await enterEditState(view);
+      expect(headerButton('Save')).not.toBeNull();
+      expect(bar()).toBeNull();
+      addLine(view, 'Drum');
+      await press('Save');
+      await until(() => expect(keys).toHaveLength(2));
+      expect(keys[1]).not.toBe(keys[0]);
+    });
+
+    it('CONTROL — a server that does not store one save per key: nothing is asked again, and Save stays Save', async () => {
+      const view = renderPage(objectsWith());
+      answers(view, async () => { throw new TypeError('Failed to fetch'); });
+      await enterEditState(view);
+      addLine(view, 'Crate');
+      await press('Save');
+      // Never the browser's own "Failed to fetch" (objectstack#42846).
+      await until(() => expect(line()?.textContent).toBe(
+        'The connection was lost, so it is not known whether this was saved. Check the list before you try again.',
+      ));
+      expect(line()!.className).not.toContain('text-destructive');
+      expect(headerButton('Save')).not.toBeNull();
+      expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -4909,17 +5113,21 @@ describe('RecordDetailView.closedLock-37773', () => {
     return `${described} ${button.getAttribute('title') ?? ''} ${button.parentElement?.getAttribute('title') ?? ''}`;
   }
 
-  async function mountPage(dataLock: Record<string, unknown>, requests: unknown[] = []) {
+  async function mountPage(
+    dataLock: Record<string, unknown>,
+    requests: unknown[] = [],
+    { objects = OBJECTS, values = {} }: { objects?: any[]; values?: Record<string, unknown> } = {},
+  ) {
     stubWire(dataLock, requests);
     const dataSource = {
       find: vi.fn(async () => ({ data: [] })),
-      findOne: vi.fn(async () => ({ id: RECORD_ID, name: 'Invoice one' })),
+      findOne: vi.fn(async () => ({ id: RECORD_ID, name: 'Invoice one', ...values })),
       create: vi.fn(async () => ({})),
       update: vi.fn(async () => ({})),
       delete: vi.fn(async () => ({})),
     } as any;
     const metadata = {
-      objects: OBJECTS, pages: [], loading: false, error: null,
+      objects, pages: [], loading: false, error: null,
       refresh: async () => {}, invalidate: () => {}, ensureType: async () => [],
       getItem: async () => null, getItemsByType: () => [],
     } as any;
@@ -4930,7 +5138,7 @@ describe('RecordDetailView.closedLock-37773', () => {
           <MetadataCtx.Provider value={metadata}>
             <RecordDetailView
               dataSource={dataSource}
-              objects={OBJECTS}
+              objects={objects}
               onEdit={() => {}}
               objectNameOverride={OBJECT_NAME}
               recordIdOverride={RECORD_ID}
@@ -5014,6 +5222,35 @@ describe('RecordDetailView.closedLock-37773', () => {
     expect(headerEdit()).not.toBeDisabled();
     expect(screen.queryByTestId('record-closed-lock')).toBeNull();
     expect(await overflowItems()).toContain('Delete');
+  });
+
+  /**
+   * objectstack#45520 — 「已驳回」 / 「已退回修改」 name how the latest request
+   * ended, until the record itself ends another way. The rule's own cases are in
+   * `endedApprovalOutcome.test.ts`; these pin that the page asks it of the
+   * record and the object definition it holds.
+   */
+  it.each([
+    ['rejected, then cancelled', 'rejected', 'cancelled', null],
+    ['returned, then cancelled', 'returned', 'cancelled', null],
+    ['rejected and still open', 'rejected', 'draft', 'Rejected'],
+    ['closed because it was rejected', 'rejected', 'rejected', 'Rejected'],
+  ])('the approval tag of a record %s', async (_label, requestStatus, status, tag) => {
+    const objects = [{
+      ...OBJECTS[0],
+      fields: { ...OBJECTS[0]!.fields, status: { type: 'select', label: 'Status', options: ['draft', 'rejected', 'cancelled'] } },
+      closedStates: { status: ['rejected', 'cancelled'] },
+    }];
+    const closed = status !== 'draft';
+    await mountPage(
+      closed ? { locked: true, lockSource: 'record', lockReason: 'closed_state' } : { locked: false },
+      [{ ...PENDING, status: requestStatus, pending_approvers: [] }],
+      { objects, values: { status } },
+    );
+    // The scene: the page has the request, which its approvals tab lists.
+    await screen.findByRole('tab', { name: /approvals/i });
+    if (tag) await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toHaveTextContent(tag));
+    else expect(screen.queryByTestId('record-approval-tag')).toBeNull();
   });
 });
 
@@ -6330,7 +6567,7 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
     type: 'record:related_list',
     properties: { objectName, relationshipField: 'account', columns: ['name', 'email'], ...more },
   });
-  const page = {
+  const pageWith = (closedList = list(DEAL)) => ({
     name: 'account_45359_page', type: 'record', object: ACCOUNT, kind: 'full', template: 'default', isDefault: true,
     regions: [{
       name: 'main', width: 'full',
@@ -6343,12 +6580,12 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
           type: 'page:tabs',
           properties: { items: [
             { value: 'notes', label: 'Notes', children: [] },
-            { value: 'deals', label: 'Deals', children: [list(DEAL)] },
+            { value: 'deals', label: 'Deals', children: [closedList] },
           ] },
         },
       ],
     }],
-  };
+  });
 
   function source({ pageRequest = true } = {}) {
     const row = (id: string, name: string): Row => ({ id, name, email: `${id}@example.com`, account: 'A-1' });
@@ -6360,6 +6597,7 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
       [LINE]: [row('l1', 'Anvil')],
     };
     const asked: string[] = [];
+    const down = new Set<string>();
     const answer = (object: string, top?: number, skip = 0) => {
       const rows = tables[object] ?? [];
       return { rows: rows.slice(skip, top === undefined ? undefined : skip + top).map((r) => ({ ...r })), total: rows.length };
@@ -6367,6 +6605,7 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
     const dataSource = {
       find: vi.fn(async (object: string, params?: { $top?: number; $skip?: number; $select?: string[] }) => {
         asked.push(object);
+        if (down.has(object)) throw Object.assign(new Error('Server error'), { status: 500 });
         const { rows, total } = answer(object, params?.$top, params?.$skip);
         const kept = params?.$select;
         return { data: kept ? rows.map((r) => Object.fromEntries(kept.map((k) => [k, r[k]]))) : rows, total };
@@ -6380,6 +6619,7 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
           return {
             record: { ...account },
             related: (request.related ?? []).map((r) => {
+              if (down.has(r.object)) return { object: r.object, error: { status: 500, code: 'INTERNAL', message: 'Server error' } };
               const { rows, total } = answer(r.object, r.top);
               return { object: r.object, records: rows, total };
             }),
@@ -6387,11 +6627,11 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
         }),
       } : {}),
     };
-    return { dataSource, tables, account, asked, row };
+    return { dataSource, tables, account, asked, down, row };
   }
   type Source = ReturnType<typeof source>;
 
-  async function open(s: Source) {
+  async function mount(s: Source, page = pageWith()) {
     const metadata = {
       objects, pages: [page], loading: false, error: null,
       refresh: async () => {}, invalidate: () => {},
@@ -6414,6 +6654,9 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
         </MetadataCtx.Provider>
       </I18nProvider>,
     );
+  }
+  async function open(s: Source, page?: ReturnType<typeof pageWith>) {
+    await mount(s, page);
     await screen.findByText('Ada', undefined, { timeout: 5000 });
     await screen.findByText('Kick-off');
     await waitFor(() => expect(lineNames()).toEqual(['Anvil']));
@@ -6519,6 +6762,40 @@ describe('RecordDetailView.assistantTurnRelated-45359', () => {
     await turnOver();
     expect(await screen.findByText('Grace')).toBeInTheDocument();
     expect(await screen.findByText('Review done')).toBeInTheDocument();
+  });
+
+  it('the badge of a closed list the page request cannot name is counted again, and no other list is (objectstack#45464)', async () => {
+    const s = source();
+    await open(s, pageWith(list(DEAL, { filter: [{ field: 'owner', operator: 'equals', value: '{current_user_id}' }] })));
+    s.tables[DEAL].push(s.row('d2', 'Expansion'));
+    await turnOver();
+    await waitFor(() => expect(dealBadge()).toBe('Deals2'));
+    expect(s.asked.slice().sort()).toEqual([DEAL, LINE, 'page'].sort());
+    s.asked.length = 0;
+    await quietTurnOver();
+    expect(dealBadge()).toBe('Deals2');
+    expect(s.asked.slice().sort()).toEqual([DEAL, LINE, 'page'].sort());
+  });
+
+  it.each([
+    ['a related list', CONTACT, () => screen.findByText('Ada')],
+    ['a reference rail', VISIT, () => screen.findByText('Kick-off')],
+    ['a line grid', LINE, () => waitFor(() => expect(lineNames()).toEqual(['Anvil']))],
+  ])('%s that failed to load is tried again, and the other parts are not (objectstack#45464)', async (_, object, shown) => {
+    const s = source();
+    s.down.add(object);
+    await mount(s);
+    await waitFor(() => expect(s.asked).toContain(object === LINE ? LINE : 'page'));
+    if (object !== CONTACT) await screen.findByText('Ada', undefined, { timeout: 5000 });
+    if (object !== VISIT) await screen.findByText('Kick-off', undefined, { timeout: 5000 });
+    await quietTurnOver();
+    await expect(shown()).rejects.toThrow();
+    s.down.clear();
+    s.asked.length = 0;
+    await turnOver();
+    await shown();
+    // The record is read with a list that differs (objectui#12244), and the line grid asks for itself.
+    expect(s.asked.filter((name) => ![object, 'page', LINE, ACCOUNT].includes(name))).toEqual([]);
   });
 
   it('keeps what it shows when the request fails', async () => {
@@ -7038,19 +7315,27 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
     return { answer, release: () => act(async () => { release(); await answer; }) };
   }
 
-  function mount({ request = null as Record<string, unknown> | null, requestDef = Promise.resolve(REQUEST_DEF) as Promise<unknown>, ownPage = null as Record<string, unknown> | null } = {}) {
+  function mount({ request = null as Record<string, unknown> | null, requestDef = Promise.resolve(REQUEST_DEF) as Promise<unknown>, ownPage = null as Record<string, unknown> | null, more = [] as unknown[], requestAfterRun = null as Record<string, unknown> | null } = {}) {
     const record = held({ id: REC, name: 'Order one', status: 'open' });
     const verdict = held({ allowed: true, record: { visible: true } });
-    const approvals = held(request);
+    let pending = request;
+    const approvals = held(null);
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes(`/actions/${OBJECT}/`)) {
+        pending = requestAfterRun;
+        return json({ success: true });
+      }
       if (url.includes('/security/explain')) return json(await verdict.answer);
       if (url.includes(`/approvals/requests/${REQUEST}/actions`)) return json({ data: [] });
-      if (url.includes(`/approvals/requests/${REQUEST}`)) return json(await approvals.answer);
+      if (url.includes(`/approvals/requests/${REQUEST}`)) {
+        await approvals.answer;
+        return json(pending);
+      }
       if (url.includes('/approvals/requests')) {
-        const row = await approvals.answer;
-        return json({ data: row ? [row] : [] });
+        await approvals.answer;
+        return json({ data: pending ? [pending] : [] });
       }
       return json({ allowed: true, data: [] });
     }));
@@ -7061,7 +7346,7 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
       update: vi.fn(async () => ({})),
       delete: vi.fn(async () => ({})),
     };
-    const objects = [objectDef];
+    const objects = [{ ...objectDef, actions: [...objectDef.actions, ...more] }];
     const metadata = {
       apps: [], objects, pages: [], loading: false, error: null,
       refresh: async () => {}, invalidate: () => {},
@@ -7080,11 +7365,16 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
       <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
         <AdapterCtx.Provider value={dataSource as never}>
           <MemoryRouter initialEntries={[`/apps/a/${OBJECT}/record/${REC}`]}>
+            <BrowserBack />
             <Metadata>
               <MePermissionsProvider initialPermissions={ME}>
                 <Routes>
                   <Route
                     path="/apps/:appName/:objectName/record/:recordId"
+                    element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
+                  />
+                  <Route
+                    path="/apps/:appName/:objectName/record/:recordId/page/:pageName"
                     element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
                   />
                 </Routes>
@@ -7094,7 +7384,12 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
         </AdapterCtx.Provider>
       </I18nProvider>,
     );
-    return { record, verdict, approvals, pages: pages! };
+    return { record, verdict, approvals, pages: pages!, dataSource };
+  }
+
+  function BrowserBack() {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Browser back</button>;
   }
 
   const width = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, value });
@@ -7193,5 +7488,80 @@ describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
     expect(items()).toEqual(expect.arrayContaining(['Refresh', 'Delete']));
     expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
     await escapeReturnsToMore();
+  });
+
+  /**
+   * An entry chosen from that menu ends it (objectstack#45785): while the entry
+   * runs, its menu stays with the row busy, and the header drawn after it
+   * starts closed, whatever the entry led to.
+   */
+  describe('an entry chosen from the menu, objectstack#45785', () => {
+    const PRINT_PAGE = {
+      name: 'order_print', label: 'Order print', type: 'record', object: OBJECT, kind: 'full', isDefault: false, print: { paperSize: 'A4' },
+      regions: [{ name: 'main', components: [{ type: 'text', properties: { content: 'Printed order' } }] }],
+    };
+    const PRINT = entry('print_order', 'Print Order', { target: `/apps/a/${OBJECT}/record/${REC}/page/order_print` });
+    const NEXT = entry('next_order', 'Next order', { target: `/apps/a/${OBJECT}/record/SO-2` });
+    const SUBMIT = entry('submit_order', 'Submit', { type: 'api', method: 'POST', target: '/api/v1/orders/submit', refreshAfter: true });
+
+    async function atRest(options: Parameters<typeof mount>[0]) {
+      const page = mount(options);
+      await page.pages?.release();
+      await page.record.release();
+      await page.verdict.release();
+      await page.approvals.release();
+      return page;
+    }
+    async function choose(label: string, by: 'mouse' | 'keyboard' = 'mouse') {
+      await openMenu();
+      const item = await within(screen.getByRole('menu')).findByRole('menuitem', { name: label });
+      if (by === 'mouse') fireEvent.click(item);
+      else {
+        item.focus();
+        fireEvent.keyDown(item, { key: 'Enter' });
+      }
+    }
+
+    it.each([
+      ['desktop, by mouse', 1280, 'mouse'],
+      ['desktop, by keyboard', 1280, 'keyboard'],
+      ['a phone, by mouse', 390, 'mouse'],
+      ['a phone, by keyboard', 390, 'keyboard'],
+    ] as const)('on %s: it opens a page of the record, and no menu stands over that page', async (_where, w, by) => {
+      width(w);
+      await atRest({ ownPage: PRINT_PAGE, more: [PRINT] });
+      expect(screen.queryByText('Printed order')).toBeNull();
+      await choose('Print Order', by);
+      expect(await screen.findByText('Printed order')).toBeTruthy();
+      expect(screen.queryByRole('menu')).toBeNull();
+      // The page is back in reach, and its own `⋯` opens as before.
+      await openMenu();
+      await escapeReturnsToMore();
+    });
+
+    it.each([['desktop', 1280], ['a phone', 390]])('on %s: it opens another record, and no menu stands there, nor on the way back', async (_where, w) => {
+      width(w);
+      const page = await atRest({ more: [NEXT] });
+      await choose('Next order');
+      await waitFor(() => expect(page.dataSource.findOne.mock.calls.some((call: unknown[]) => call[1] === 'SO-2')).toBe(true));
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      fireEvent.click(await screen.findByRole('button', { name: 'Browser back' }));
+      await more();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it.each([
+      ['an approver, whose levers take the row', { can_act: true }],
+      ['a reader, whose row stays', { can_act: false }],
+    ])('it reloads the record, now waiting for an approval: for %s no menu stands over it', async (_who, viewer) => {
+      width(1280);
+      await atRest({ more: [SUBMIT], requestAfterRun: requestRow(viewer) });
+      await choose('Submit');
+      await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toBeTruthy());
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      await openMenu();
+      expect(items()).toContain('Submit');
+      await escapeReturnsToMore();
+    });
   });
 });

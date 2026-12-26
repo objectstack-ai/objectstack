@@ -453,29 +453,36 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Systemfunktionen aktivieren/deaktivieren"
       },
       "enable.trackHistory": {
-        label: "Verlauf verfolgen"
+        label: "Verlauf verfolgen",
+        helpText: "Änderungen an den Feldern eines Datensatzes in seiner Zeitleiste anzeigen."
       },
       "enable.fieldHistory": {
         label: "Feldänderungswerte",
         helpText: "Alte → neue Werte geänderter Felder in der Aktivitätszeitleiste des Datensatzes. Standard ist an. Aus schaltet die Werte für das ganze Objekt ab, gleich was ein Feld sagt."
       },
       "enable.searchable": {
-        label: "Durchsuchbar"
+        label: "Durchsuchbar",
+        helpText: "Die Datensätze dieses Objekts in die globale Suche aufnehmen."
       },
       "enable.apiEnabled": {
-        label: "API aktiviert"
+        label: "API aktiviert",
+        helpText: "Die Datensätze dieses Objekts über die API bereitstellen. Ist dies aus, funktionieren auch Seiten nicht mehr, die sie über die API lesen."
       },
       "enable.files": {
-        label: "Dateien"
+        label: "Dateien",
+        helpText: "Einen Bereich für Anhänge an Datensätzen anzeigen. Ist dies aus, kann keine Datei angehängt werden."
       },
       "enable.feeds": {
-        label: "Feeds"
+        label: "Feeds",
+        helpText: "Benutzern erlauben, Datensätze zu kommentieren. Ist dies aus, werden neue Kommentare abgelehnt."
       },
       "enable.activities": {
-        label: "Aktivitäten"
+        label: "Aktivitäten",
+        helpText: "In einer Zeitleiste festhalten, wann ein Datensatz angelegt, geändert oder gelöscht wurde."
       },
       "enable.clone": {
-        label: "Klonen"
+        label: "Klonen",
+        helpText: "Benutzern erlauben, einen Datensatz zu kopieren."
       },
       "enable.approvalsVisibleToReaders": {
         label: "Genehmigungen für Leser sichtbar",
@@ -546,6 +553,14 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           org: "Organisation",
           none: "Keine — kein Besitzer pro Datensatz, keiner der beiden Anker"
         }
+      },
+      owningCompany: {
+        label: "Herkunft des Unternehmens",
+        helpText: "Welche verknüpften Datensätze einem neuen Datensatz sein Unternehmen geben, z. B. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: Diese Lookup-Felder des Objekts werden der Reihe nach geprüft, und das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gilt; sonst das Unternehmen des Eigentümers. Ohne Angabe übernimmt ein Detaildatensatz das Unternehmen seines Master-Datensatzes, jeder andere das seines Eigentümers. Wird einmal gelesen, beim Anlegen des Datensatzes."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Lookup-Felder",
+        helpText: "Namen der Lookup-Felder dieses Objekts in der Reihenfolge, in der sie geprüft werden. Das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gibt es dem neuen Datensatz."
       },
       sharingModel: {
         label: "Freigabemodell",
@@ -662,19 +677,43 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       actionLayout: {
         label: "Aktionsanordnung",
-        helpText: "Die Reihenfolge der Aktionen dieses Objekts und welche davon Schaltflächen sind, je Bereich: pinned (höchstens 3 Schaltflächen, in Reihenfolge) und more (die Reihenfolge des Menüs „Mehr“; eine in keinem von beiden genannte Aktion folgt in ihrer Standardreihenfolge). Nicht gesetzt: Jede Oberfläche wählt ihre Schaltflächen wie bisher nach der Reihenfolge der Aktionen."
+        helpText: "Welche Aktionen dieses Objekts als Schaltflächen erscheinen und in welcher Reihenfolge alle stehen. Leer gelassen, wählt jede Stelle ihre Schaltflächen nach der üblichen Reihenfolge der Aktionen."
       },
       "actionLayout.list": {
         label: "Liste",
-        helpText: "Die Symbolleiste der Listenseite, als {\"pinned\": [...], \"more\": [...]}: Namen von Aktionen in der Listen-Symbolleiste; $import / $export nur in pinned. Höchstens 3 angeheftet. Nicht angeheftet zeigt die Seite weiterhin ihr eigenes Import-/Export-Menü. os validate lehnt einen Namen ab, der keine Aktion dieses Objekts ist oder nicht in der Listen-Symbolleiste platziert ist; ein solcher Name zeichnet nichts."
+        helpText: "Die Symbolleiste der Listenseite. Geben Sie die API-Namen von Aktionen an, die dort platziert sind; andere Namen zeigen nichts. $import und $export stehen für Import und Export und können nur Schaltflächen sein. Ohne sie zeigt die Seite ihr eigenes Menü für beide."
+      },
+      "actionLayout.list.pinned": {
+        label: "Schaltflächen",
+        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Eine leere Liste verschiebt alle Aktionen nach „Mehr“."
+      },
+      "actionLayout.list.more": {
+        label: "Menü „Mehr“",
+        helpText: "Namen der Aktionen am Anfang des Menüs „Mehr“, in dieser Reihenfolge. Die übrigen folgen in ihrer gewohnten Reihenfolge."
       },
       "actionLayout.record": {
         label: "Datensatz",
-        helpText: "Die Datensatzkopfzeile (Datensatzseite, Seitenvorschau, Leiste unten auf dem Telefon), als {\"pinned\": [...], \"more\": [...]}: Namen von Aktionen in der Datensatzkopfzeile oder ihrem Menü „Mehr“. Höchstens 3 angeheftet. os validate lehnt einen Namen ab, der keine Aktion dieses Objekts ist oder nicht auf der Datensatzseite platziert ist; ein solcher Name zeichnet nichts."
+        helpText: "Der Kopf eines Datensatzes: auf seiner Seite, in der Seitenvorschau und in der Leiste auf dem Telefon. Geben Sie die API-Namen von Aktionen an, die auf der Datensatzseite platziert sind; andere Namen zeigen nichts."
+      },
+      "actionLayout.record.pinned": {
+        label: "Schaltflächen",
+        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Eine leere Liste verschiebt alle Aktionen nach „Mehr“."
+      },
+      "actionLayout.record.more": {
+        label: "Menü „Mehr“",
+        helpText: "Namen der Aktionen am Anfang des Menüs „Mehr“, in dieser Reihenfolge. Die übrigen folgen in ihrer gewohnten Reihenfolge."
       },
       "actionLayout.selection": {
         label: "Auswahl",
-        helpText: "Die Auswahlleiste, die ein Raster ab zwei ausgewählten Zeilen zeigt, in jeder Rasteransicht dieses Objekts, als {\"pinned\": [...], \"more\": [...]}: Namen von Aktionen, die an der Stelle selection platziert sind. Höchstens 3 unter pinned; [] heftet keine an, dann stehen alle Aktionen, auch Löschen, unter „Mehr“. Ist das gesetzt, führen die eigenen Massenaktionen einer Ansicht „Mehr“ an, sonst die Leiste. os validate lehnt einen Namen ab, der keine Aktion dieses Objekts ist oder nicht an selection platziert ist; ein solcher Name zeigt nichts an."
+        helpText: "Die Leiste, die erscheint, wenn in einer Tabelle zwei oder mehr Zeilen ausgewählt sind. Geben Sie die API-Namen von Aktionen an, die dort platziert sind; andere Namen zeigen nichts. Sobald dies gesetzt ist, stehen die Massenaktionen einer Ansicht zuerst unter „Mehr“."
+      },
+      "actionLayout.selection.pinned": {
+        label: "Schaltflächen",
+        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Eine leere Liste verschiebt alle Aktionen nach „Mehr“."
+      },
+      "actionLayout.selection.more": {
+        label: "Menü „Mehr“",
+        helpText: "Namen der Aktionen am Anfang des Menüs „Mehr“, in dieser Reihenfolge. Die übrigen folgen in ihrer gewohnten Reihenfolge."
       },
       editMode: {
         label: "Bearbeitungsmodus",
@@ -1193,10 +1232,12 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Kennung in snake_case (nach dem Anlegen unveränderlich)"
       },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Der Name, unter dem dieser Hook angezeigt wird."
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Was der Hook tut und warum, für alle, die ihn pflegen."
       },
       object: {
         label: "Objekt",
@@ -1284,6 +1325,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       onError: {
         label: "Bei Fehler",
+        helpText: "Was geschieht, wenn der Hook fehlschlägt. „Abbrechen“ lehnt den Vorgang ab und zeigt den Fehler; „Protokollieren“ hält den Fehler fest und macht weiter.",
         options: {
           abort: "Abbrechen",
           log: "Protokollieren"
@@ -1433,10 +1475,12 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, eindeutig pro Umgebung"
       },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Der Name, unter dem diese Ansicht angezeigt wird."
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Ein Satz, der erklärt, was diese Ansicht zeigt."
       },
       type: {
         label: "Typ",
@@ -1444,7 +1488,23 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       data: {
         label: "Daten",
-        helpText: "Datenquelle – z. B. {\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "Woher die Ansicht ihre Zeilen bekommt."
+      },
+      "data.provider": {
+        label: "Quelle",
+        helpText: "Die Datensätze eines Objekts lesen oder eine feste Liste von Zeilen zeigen.",
+        options: {
+          object: "Ein Objekt",
+          value: "Eine feste Liste"
+        }
+      },
+      "data.object": {
+        label: "Objekt",
+        helpText: "Das Objekt, dessen Datensätze die Ansicht zeigt."
+      },
+      "data.items": {
+        label: "Zeilen",
+        helpText: "Die Zeilen der festen Liste."
       },
       columns: {
         label: "Spalten",
@@ -1588,22 +1648,363 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Verfügbare Optionen für die Seitengröße"
       },
       kanban: {
-        label: "Kanban"
+        label: "Kanban",
+        helpText: "Wie das Board und seine Karten dargestellt werden."
+      },
+      "kanban.groupByField": {
+        label: "Spalten nach",
+        helpText: "Das Board hat eine Spalte für jede Option dieses Felds, meist eines Statusfelds."
+      },
+      "kanban.lanes": {
+        label: "Sichtbare Spalten",
+        helpText: "Die Spalten, die gezeigt werden, in dieser Reihenfolge. Geben Sie den gespeicherten Wert jeder Option an, nicht ihren Namen. Leer gelassen, hat jede Option eine Spalte. Datensätze mit einem anderen Wert stehen unter „Nicht kategorisiert“."
+      },
+      "kanban.columns": {
+        label: "Kartenfelder",
+        helpText: "Die Felder, die jede Karte unter ihrem Titel zeigt."
+      },
+      "kanban.titleField": {
+        label: "Titelfeld",
+        helpText: "Das Feld, das jede Karte als Titel trägt. Leer gelassen, ist es der Name des Datensatzes."
+      },
+      "kanban.summarizeField": {
+        label: "Spaltensumme",
+        helpText: "Ein Zahlenfeld. Oben in jeder Spalte steht dessen Summe. Entfällt, wenn unten eine Spaltenauswertung gesetzt ist."
+      },
+      "kanban.summary": {
+        label: "Spaltenauswertung",
+        helpText: "Eine Zahl am Fuß jeder Spalte, etwa eine Anzahl oder ein Durchschnitt."
+      },
+      "kanban.summary.type": {
+        label: "Kennzahl",
+        helpText: "Was die Zahl angibt.",
+        options: {
+          none: "Keine",
+          count: "Anzahl",
+          sum: "Summe",
+          avg: "Durchschnitt",
+          min: "Minimum",
+          max: "Maximum"
+        }
+      },
+      "kanban.summary.field": {
+        label: "Feld",
+        helpText: "Das Feld, aus dem die Zahl berechnet wird. Summe, Durchschnitt, Minimum und Maximum brauchen eines."
+      },
+      "kanban.showFieldLabels": {
+        label: "Feldnamen anzeigen",
+        helpText: "Den Namen jedes Felds neben seinen Wert schreiben. Eingeschaltet, solange Sie es nicht ausschalten."
+      },
+      "kanban.hideEmptyFields": {
+        label: "Leere Felder ausblenden",
+        helpText: "Ein Feld ohne Wert weglassen. Eingeschaltet, solange Sie es nicht ausschalten."
+      },
+      "kanban.cardFooter": {
+        label: "Zähler auf der Karte",
+        helpText: "Zähler am Fuß jeder Karte; jeder erscheint, wenn er über null liegt."
+      },
+      "kanban.cardFooter.comments": {
+        label: "Offene Kommentare",
+        helpText: "Wie viele Kommentarverläufe des Datensatzes noch nicht erledigt sind."
+      },
+      "kanban.cardFooter.attachments": {
+        label: "Anhänge",
+        helpText: "Wie viele Dateien am Datensatz hängen. Das Objekt muss Anhänge zulassen."
       },
       calendar: {
-        label: "Kalender"
+        label: "Kalender",
+        helpText: "Welche Felder einen Datensatz im Kalender platzieren und wie er dort aussieht."
+      },
+      "calendar.startDateField": {
+        label: "Startdatumsfeld",
+        helpText: "Der Kalender platziert jeden Datensatz an diesem Datum."
+      },
+      "calendar.endDateField": {
+        label: "Enddatumsfeld",
+        helpText: "Der letzte Tag eines Datensatzes, der über mehrere Tage läuft. Leer gelassen, belegt ein Datensatz einen Tag."
+      },
+      "calendar.titleField": {
+        label: "Titelfeld",
+        helpText: "Der Text eines Eintrags. Leer gelassen, ist es der Name des Datensatzes."
+      },
+      "calendar.colorField": {
+        label: "Farbfeld",
+        helpText: "Jeder Eintrag bekommt die Farbe der Option, die in diesem Feld gewählt ist."
+      },
+      "calendar.allDayField": {
+        label: "Ganztägig-Feld",
+        helpText: "Ein Ja/Nein-Feld. Ein Eintrag mit „Ja“ steht oben am Tag, ohne Uhrzeit."
+      },
+      "calendar.initialDate": {
+        label: "Öffnet bei",
+        helpText: "Leer gelassen, öffnet der Kalender beim heutigen Tag. Schreiben Sie first_record für den frühesten Datensatz, next_record für den nächsten ab heute oder ein Datumswort wie {next_month_start}."
       },
       gantt: {
-        label: "Gantt"
+        label: "Gantt",
+        helpText: "Welche Felder einen Balken bilden und was Personen im Diagramm tun können."
+      },
+      "gantt.startDateField": {
+        label: "Startdatumsfeld",
+        helpText: "Jeder Balken beginnt an diesem Datum."
+      },
+      "gantt.endDateField": {
+        label: "Enddatumsfeld",
+        helpText: "Jeder Balken endet an diesem Datum."
+      },
+      "gantt.titleField": {
+        label: "Titelfeld",
+        helpText: "Der Name eines Vorgangs in der Vorgangsliste und auf seinem Balken."
+      },
+      "gantt.progressField": {
+        label: "Fortschrittsfeld",
+        helpText: "Ein Prozentwert von 0 bis 100. So weit ist der Balken gefüllt."
+      },
+      "gantt.dependenciesField": {
+        label: "Vorgängerfeld",
+        helpText: "Das Feld, das die Vorgänge nennt, auf die dieser wartet. Das Diagramm zieht eine Linie zwischen ihnen."
+      },
+      "gantt.colorField": {
+        label: "Farbfeld",
+        helpText: "Jeder Balken bekommt die Farbe der Option, die in diesem Feld gewählt ist."
+      },
+      "gantt.parentField": {
+        label: "Übergeordnetes Feld",
+        helpText: "Das Feld, das den übergeordneten Vorgang nennt. Die Vorgangsliste zeigt die Vorgänge dann als Baum."
+      },
+      "gantt.typeField": {
+        label: "Zeilentyp-Feld",
+        helpText: "Ein Feld mit dem Wert task, summary, milestone oder group. Es bestimmt, wie die Zeile gezeichnet wird."
+      },
+      "gantt.baselineStartField": {
+        label: "Feld für geplanten Start",
+        helpText: "Wann der Vorgang beginnen sollte. Mit beiden Plandaten wird der Plan neben dem Balken gezeichnet."
+      },
+      "gantt.baselineEndField": {
+        label: "Feld für geplantes Ende",
+        helpText: "Wann der Vorgang enden sollte."
+      },
+      "gantt.groupByField": {
+        label: "Gruppierungsfeld",
+        helpText: "Vorgänge mit demselben Wert in diesem Feld stehen zusammen unter einer Überschrift."
+      },
+      "gantt.resourceView": {
+        label: "Auslastung anzeigen",
+        helpText: "Statt der Vorgangsbalken zeigen, wie viel Arbeit jede Person oder Ressource hat. Dafür ist ein Ressourcenfeld nötig."
+      },
+      "gantt.assigneeField": {
+        label: "Ressourcenfeld",
+        helpText: "Die Person oder Ressource, für die ein Vorgang in der Auslastung zählt."
+      },
+      "gantt.effortField": {
+        label: "Aufwandsfeld",
+        helpText: "Ein Zahlenfeld: wie stark ein Vorgang in der Auslastung zählt. Leer gelassen, zählt jeder Vorgang als 1."
+      },
+      "gantt.capacity": {
+        label: "Kapazität",
+        helpText: "Wie viel eine Person oder Ressource in der Auslastung übernehmen kann. Alles darüber wird markiert. Leer gelassen, ist es 1."
+      },
+      "gantt.tooltipFields": {
+        label: "Tooltip-Felder",
+        helpText: "Felder, die erscheinen, wenn der Mauszeiger auf einem Balken steht, in dieser Reihenfolge. Schreiben Sie ihre Namen als Liste, zum Beispiel [\"status\", \"owner\"]."
+      },
+      "gantt.quickFilters": {
+        label: "Schnellfilter",
+        helpText: "Filtermenüs über dem Diagramm, eines je Zeile. Bleiben die Optionen leer, stehen die Werte des Feldes selbst zur Wahl."
+      },
+      "gantt.quickFilters.field": {
+        label: "Feld"
+      },
+      "gantt.quickFilters.label": {
+        label: "Bezeichnung"
+      },
+      "gantt.quickFilters.options": {
+        label: "Optionen"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "Auf gefilterte Vorgänge zoomen",
+        helpText: "Nach dem Filtern den Zeitraum an die übrigen Vorgänge anpassen. Eingeschaltet, solange Sie es nicht ausschalten."
+      },
+      "gantt.viewMode": {
+        label: "Zeiteinheit",
+        helpText: "Wofür eine Spalte steht, wenn das Diagramm geöffnet wird.",
+        options: {
+          day: "Tag",
+          week: "Woche",
+          month: "Monat",
+          quarter: "Quartal",
+          year: "Jahr"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "Feld für Umrissfarbe",
+        helpText: "Ein Feld, das eine Farbe enthält, etwa red oder #ff0000. Der Balken bekommt einen Umriss in dieser Farbe, zum Beispiel bei einem überfälligen Vorgang."
+      },
+      "gantt.lockField": {
+        label: "Sperrfeld",
+        helpText: "Ein Ja/Nein-Feld. Ein Balken mit „Ja“ lässt sich öffnen, aber nicht verschieben, in der Länge ändern oder verknüpfen."
+      },
+      "gantt.objectField": {
+        label: "Feld für das Objekt der Zeile",
+        helpText: "Für ein Diagramm, das Datensätze mehrerer Objekte mischt: das Feld mit dem API-Namen des Objekts, zu dem eine Zeile gehört. Beim Öffnen der Zeile öffnet sich dann dieser Datensatz."
+      },
+      "gantt.summaryExtent": {
+        label: "Länge eines übergeordneten Balkens",
+        helpText: "Woher der Balken eines übergeordneten Vorgangs seine Termine nimmt. Leer gelassen, aus seinen Teilvorgängen. Ein übergeordneter Vorgang ohne eigene Termine nimmt sie immer aus seinen Teilvorgängen.",
+        options: {
+          children: "Aus seinen Teilvorgängen",
+          self: "Aus seinen eigenen Daten"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "Eingeklappt ab Ebene",
+        helpText: "Vorgänge ab dieser Ebene sind anfangs eingeklappt. Die oberste Ebene ist 0. Leer gelassen, ist anfangs alles ausgeklappt."
+      },
+      "gantt.dependencyTypes": {
+        label: "Arten von Verknüpfungen",
+        helpText: "Personen die Art einer Verknüpfung wählen lassen, etwa Anfang zu Anfang. Standardmäßig eingeschaltet. Schalten Sie es aus, wenn das Vorgängerfeld nur speichert, welcher Vorgang zuerst kommt."
+      },
+      "gantt.timeZone": {
+        label: "Zeitzone",
+        helpText: "Die Zeitzone des Diagramms, etwa Asia/Shanghai. Leer gelassen, ist es die der anderen Seiten."
+      },
+      "gantt.exportFileName": {
+        label: "Name der Exportdatei",
+        helpText: "Womit der Name einer exportierten PNG- oder PDF-Datei beginnt. Die Uhrzeit wird danach angefügt."
+      },
+      "gantt.interactions": {
+        label: "Was geändert werden kann",
+        helpText: "Was eine Person, die die Datensätze bearbeiten darf, im Diagramm tun kann. Alles ist eingeschaltet, solange Sie es nicht ausschalten."
+      },
+      "gantt.interactions.move": {
+        label: "Balken verschieben",
+        helpText: "Einen Balken auf andere Daten ziehen."
+      },
+      "gantt.interactions.resize": {
+        label: "Länge ändern",
+        helpText: "Den Anfang oder das Ende eines Balkens ziehen."
+      },
+      "gantt.interactions.progress": {
+        label: "Fortschritt setzen",
+        helpText: "Den Fortschritt eines Balkens ziehen."
+      },
+      "gantt.interactions.link": {
+        label: "Vorgänge verknüpfen",
+        helpText: "Linien zwischen Vorgängen hinzufügen und entfernen."
+      },
+      "gantt.timeSegments": {
+        label: "Schichten",
+        helpText: "Jeden Tag in Schichten teilen. Wird verwendet, wenn die Zeiteinheit „Tag“ ist."
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "Tagesbeginn",
+        helpText: "Wann die erste Schicht beginnt, etwa 08:00. Leer gelassen, beginnt ein Tag um Mitternacht."
+      },
+      "gantt.timeSegments.bands": {
+        label: "Schichten eines Tages",
+        helpText: "Die Schichten der Reihe nach, ab dem Tagesbeginn. Schreiben Sie Uhrzeiten wie 08:00."
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "Schlüssel"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "Bezeichnung"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "Beginn"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "Ende"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "Farbe"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "Mitternacht markieren",
+        helpText: "In einer Schicht, die über Mitternacht läuft, dort eine gestrichelte Linie zeichnen. Eingeschaltet, solange Sie es nicht ausschalten."
       },
       gallery: {
-        label: "Galerie"
+        label: "Galerie",
+        helpText: "Was jede Karte zeigt und wie groß sie ist."
+      },
+      "gallery.coverField": {
+        label: "Bildfeld",
+        helpText: "Das Bild- oder Anhangsfeld, aus dem das Titelbild jeder Karte kommt."
+      },
+      "gallery.coverFit": {
+        label: "Bildanpassung",
+        helpText: "Ein ausgefülltes Titelbild schneidet das Bild zu. Ein ganzes Bild steht klein neben dem Titel; das passt zu Logos und Symbolen.",
+        options: {
+          cover: "Titelbild ausfüllen",
+          contain: "Ganzes Bild"
+        }
+      },
+      "gallery.cardSize": {
+        label: "Kartengröße",
+        helpText: "Wie groß die Karten anfangs sind. Jede Person kann es in der Symbolleiste für sich ändern.",
+        options: {
+          small: "Klein",
+          medium: "Mittel",
+          large: "Groß"
+        }
+      },
+      "gallery.titleField": {
+        label: "Titelfeld",
+        helpText: "Das Feld, das jede Karte als Titel trägt. Leer gelassen, ist es der Name des Datensatzes."
+      },
+      "gallery.visibleFields": {
+        label: "Kartenfelder",
+        helpText: "Die Felder, die jede Karte unter ihrem Titel zeigt."
       },
       timeline: {
-        label: "Zeitleiste"
+        label: "Zeitleiste",
+        helpText: "Welche Felder einen Datensatz auf der Zeitachse platzieren und wie Einträge gruppiert werden."
+      },
+      "timeline.startDateField": {
+        label: "Startdatumsfeld",
+        helpText: "Jeder Datensatz steht nach diesem Datum auf der Zeitachse."
+      },
+      "timeline.endDateField": {
+        label: "Enddatumsfeld",
+        helpText: "Weicht es vom Startdatum ab, zeigt ein Eintrag beide Daten."
+      },
+      "timeline.titleField": {
+        label: "Titelfeld",
+        helpText: "Der Text eines Eintrags."
+      },
+      "timeline.groupByField": {
+        label: "Gruppierungsfeld",
+        helpText: "Einträge mit demselben Wert stehen zusammen. Leer gelassen, werden sie nach Datum gruppiert, etwa „Heute“ und „Diese Woche“."
+      },
+      "timeline.colorField": {
+        label: "Farbfeld",
+        helpText: "Jeder Eintrag bekommt die Farbe der Option, die in diesem Feld gewählt ist."
       },
       chart: {
-        label: "Diagramm"
+        label: "Diagramm",
+        helpText: "Was das Diagramm zeichnet. Es braucht ein Dataset und mindestens eine Kennzahl."
+      },
+      "chart.chartType": {
+        label: "Diagrammtyp",
+        helpText: "Wie die Zahlen gezeichnet werden. Leer gelassen, ist es ein Balkendiagramm.",
+        options: {
+          bar: "Balkendiagramm",
+          line: "Liniendiagramm",
+          pie: "Kreisdiagramm",
+          area: "Flächendiagramm",
+          scatter: "Streudiagramm"
+        }
+      },
+      "chart.dataset": {
+        label: "Diagramm-Dataset",
+        helpText: "Das Dataset, aus dem das Diagramm seine Zahlen liest."
+      },
+      "chart.dimensions": {
+        label: "Dimensionen",
+        helpText: "Wonach die Zahlen gruppiert werden, mit den Namen aus dem Dataset."
+      },
+      "chart.values": {
+        label: "Kennzahlen",
+        helpText: "Die Zahlen, die gezeichnet werden, mit den Namen aus dem Dataset."
       },
       userFilters: {
         label: "Benutzerfilter",
@@ -1692,10 +2093,6 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Zeilenfarbe",
         helpText: "Benutzern erlauben, die Zeilenfärbung über die Symbolleiste zu konfigurieren. Boolescher Umschalter – die Farbregeln selbst stehen im Block `rowColor` der Ansicht. Standardmäßig aus: Die Zeilenfärbung muss ausdrücklich aktiviert werden."
       },
-      "userActions.buttons": {
-        label: "Schaltflächen",
-        helpText: "IDs benutzerdefinierter Aktionsschaltflächen, die in der Symbolleiste angezeigt werden"
-      },
       addRecord: {
         label: "Datensatz hinzufügen",
         helpText: "Konfiguration des Einstiegspunkts zum Hinzufügen von Datensätzen"
@@ -1706,7 +2103,12 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "addRecord.position": {
         label: "Platzierung",
-        helpText: "Platzierung der Schaltfläche zum Hinzufügen von Datensätzen: `top` (die Symbolleiste, Standard), `bottom` (unter der Liste) oder `both`"
+        helpText: "Platzierung der Schaltfläche zum Hinzufügen von Datensätzen: `top` (die Symbolleiste, Standard), `bottom` (unter der Liste) oder `both`",
+        options: {
+          top: "In der Symbolleiste",
+          bottom: "Unter der Liste",
+          both: "An beiden Stellen"
+        }
       },
       showRecordCount: {
         label: "Anzahl der Datensätze anzeigen",
@@ -1892,6 +2294,14 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Darstellung",
         helpText: "Zulässige Visualisierungen (Raster / Kanban / Kalender / …) und Sichtbarkeit der Beschreibung"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "Beschreibung anzeigen",
+        helpText: "Die Beschreibung über der Liste anzeigen."
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "Zulässige Visualisierungen",
+        helpText: "In welchen Formen diese Liste betrachtet werden kann. Ist nur eine gewählt, bleibt die Seite bei dieser."
+      },
       "interfaceConfig.userFilters": {
         label: "Benutzerfilter",
         helpText: "Filterleiste für Endbenutzer: Keine (keine Leiste) / Registerkarten (benannte Vorgaben) / Dropdown (pro Feld). „Keine“ entfernt die Konfiguration."
@@ -1900,19 +2310,82 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Benutzeraktionen",
         helpText: "Umschalter der Symbolleiste (Suchen, Sortieren, Filtern, Zeilenhöhe)"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "Sortierung",
+        helpText: "Benutzern das Sortieren von Datensätzen erlauben"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "Suchen",
+        helpText: "Benutzern das Suchen von Datensätzen erlauben"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "Filter",
+        helpText: "Benutzern das Filtern von Datensätzen erlauben"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "Zeilenhöhe",
+        helpText: "Benutzern erlauben, die Höhe der Zeilen zu ändern."
+      },
+      "interfaceConfig.userActions.group": {
+        label: "Gruppe",
+        helpText: "Benutzern erlauben, die Gruppierung der Liste zu ändern."
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "Inline bearbeiten",
+        helpText: "Wer einen Datensatz bearbeiten darf, kann ihn direkt in der Liste ändern."
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "Felder ausblenden",
+        helpText: "Benutzern erlauben, Spalten für sich selbst aus- und einzublenden."
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "Zeilenfarbe",
+        helpText: "Benutzern erlauben, die Zeilen über die Symbolleiste einzufärben."
+      },
       "interfaceConfig.addRecord": {
         label: "Datensatz hinzufügen",
         helpText: "Einstiegspunkt zum Hinzufügen von Datensätzen"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "Aktiviert"
+        label: "Aktiviert",
+        helpText: "Die Schaltfläche anzeigen, mit der ein Datensatz hinzugefügt wird."
       },
       "interfaceConfig.addRecord.position": {
-        label: "Platzierung"
+        label: "Platzierung",
+        helpText: "Wo die Schaltfläche zum Hinzufügen eines Datensatzes steht.",
+        options: {
+          top: "In der Symbolleiste",
+          bottom: "Unter der Liste",
+          both: "An beiden Stellen"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "Leerer Zustand",
         helpText: "Was die Seite anzeigt, wenn ihre Liste keine Zeilen hat: eine Überschrift, eine Meldung, ein Symbol und ein Link. Hier festgelegt, ersetzt er den leeren Zustand der Quellansicht."
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "Überschrift",
+        helpText: "Die Überschrift, wenn die Liste keine Zeilen hat."
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "Meldung",
+        helpText: "Eine Textzeile unter der Überschrift, zum Beispiel was als Nächstes zu tun ist."
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "Symbol",
+        helpText: "Das Symbol über der Überschrift. Leer: Das Standardsymbol wird angezeigt."
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "Weiterführender Link",
+        helpText: "Ein Link unter der Meldung, zum Beispiel zu einer Anleitung."
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "Linktext",
+        helpText: "Die Wörter, auf die geklickt wird."
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "Adresse",
+        helpText: "Die Seite oder Webadresse, die der Link öffnet."
       },
       "interfaceConfig.buttons": {
         label: "Schaltflächen",
@@ -1946,6 +2419,18 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       aria: {
         label: "ARIA",
         helpText: "Barrierefreiheitsattribute (ARIA-Bezeichnungen, Rollen)"
+      },
+      "aria.ariaLabel": {
+        label: "Name für Screenreader",
+        helpText: "Wie ein Screenreader diese Seite nennt."
+      },
+      "aria.ariaDescribedBy": {
+        label: "Beschrieben durch",
+        helpText: "ID des Elements auf der Seite, dessen Text die Seite näher beschreibt."
+      },
+      "aria.role": {
+        label: "Rolle",
+        helpText: "Wofür ein Screenreader diese Seite hält, zum Beispiel main oder region. Im Zweifel leer lassen."
       }
     }
   },
@@ -1987,7 +2472,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Der Titel, den Benutzer für dieses Dashboard sehen."
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Ein Satz dazu, was dieses Dashboard zeigt; er steht unter dem Titel."
       },
       columns: {
         label: "Spalten",
@@ -2567,6 +3053,22 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Branding",
         helpText: "Primär-/Sekundärfarben, Logo, Design"
       },
+      "branding.primaryColor": {
+        label: "Hauptfarbe",
+        helpText: "Die Hauptfarbe der Seite, solange diese App geöffnet ist, als Hex-Code wie #1D4ED8."
+      },
+      "branding.accentColor": {
+        label: "Akzentfarbe",
+        helpText: "Die Farbe hinter hervorgehobenen Einträgen, solange diese App geöffnet ist, als Hex-Code."
+      },
+      "branding.logo": {
+        label: "App-Logo",
+        helpText: "Webadresse des Logos. Verwenden Sie ein quadratisches Bild mit mindestens 64 Pixeln, möglichst SVG."
+      },
+      "branding.favicon": {
+        label: "Symbol im Browser-Tab",
+        helpText: "Webadresse des Symbols im Browser-Tab, solange diese App geöffnet ist."
+      },
       requiredPermissions: {
         label: "Erforderliche Berechtigungen",
         helpText: "Für den Zugriff auf diese App erforderliche Berechtigungen"
@@ -2937,7 +3439,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Eindeutige Kennung in snake_case"
       },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Der Name, unter dem dieser Bericht angezeigt wird."
       },
       description: {
         label: "Beschreibung",
@@ -3031,6 +3534,144 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       chart: {
         label: "Diagramm",
         helpText: "Diagrammkonfiguration (Typ, Legende, Farben)"
+      },
+      "chart.type": {
+        label: "Diagrammtyp",
+        helpText: "Wie das Diagramm gezeichnet wird. Ein Diagramm braucht diese Angabe, eine horizontale und eine vertikale Achse."
+      },
+      "chart.title": {
+        label: "Titel",
+        helpText: "Die Überschrift über dem Diagramm."
+      },
+      "chart.subtitle": {
+        label: "Untertitel",
+        helpText: "Eine kleinere Zeile unter der Überschrift."
+      },
+      "chart.description": {
+        label: "Beschreibung für Screenreader",
+        helpText: "Was das Diagramm zeigt, vorgelesen von einem Screenreader."
+      },
+      "chart.xAxis": {
+        label: "Horizontale Achse (Gruppe)",
+        helpText: "Name der Dimension der Datenquelle, nach der das Diagramm gruppiert wird."
+      },
+      "chart.yAxis": {
+        label: "Vertikale Achse (Kennzahl)",
+        helpText: "Name der Kennzahl der Datenquelle, die das Diagramm zeigt."
+      },
+      "chart.series": {
+        label: "Datenreihen",
+        helpText: "Ändert das Aussehen einzelner Datenreihen. Jede Zeile nennt die Kennzahl oder einen Wert der Aufteilung weiter unten."
+      },
+      "chart.series.name": {
+        label: "Bezeichner"
+      },
+      "chart.series.label": {
+        label: "Anzeigename"
+      },
+      "chart.series.type": {
+        label: "Diagrammtyp",
+        helpText: "Zeichnet diese Datenreihe als Balken, Linie oder Fläche. Jeder andere Typ ändert nichts."
+      },
+      "chart.series.color": {
+        label: "Farbe"
+      },
+      "chart.series.stack": {
+        label: "Stapelgruppe"
+      },
+      "chart.series.yAxis": {
+        label: "Seite der Achse",
+        options: {
+          left: "Links",
+          right: "Rechts"
+        }
+      },
+      "chart.series.variant": {
+        label: "Rolle",
+        options: {
+          primary: "Hauptreihe",
+          comparison: "Vergleich"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "Strichmuster"
+      },
+      "chart.series.opacity": {
+        label: "Deckkraft"
+      },
+      "chart.colors": {
+        label: "Farben",
+        helpText: "Die Farben des Diagramms in der Reihenfolge, in der sie verwendet werden."
+      },
+      "chart.height": {
+        label: "Höhe (px)",
+        helpText: "Eine feste Höhe in Pixeln. Leer: 280."
+      },
+      "chart.showLegend": {
+        label: "Legende anzeigen",
+        helpText: "Anzeigen, welche Farbe wofür steht."
+      },
+      "chart.showDataLabels": {
+        label: "Werte anzeigen",
+        helpText: "Die Zahlen im Diagramm anzeigen."
+      },
+      "chart.annotations": {
+        label: "Referenzlinien und -bänder",
+        helpText: "Linien oder Bänder über dem Diagramm, zum Beispiel ein Zielwert."
+      },
+      "chart.annotations.type": {
+        label: "Art",
+        options: {
+          line: "Linie",
+          region: "Band (Bereich)"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "Achse",
+        options: {
+          x: "Horizontale Achse",
+          y: "Vertikale Achse"
+        }
+      },
+      "chart.annotations.value": {
+        label: "Wert"
+      },
+      "chart.annotations.endValue": {
+        label: "Endwert"
+      },
+      "chart.annotations.color": {
+        label: "Farbe"
+      },
+      "chart.annotations.label": {
+        label: "Anzeigename"
+      },
+      "chart.annotations.style": {
+        label: "Linienstil",
+        options: {
+          solid: "Durchgezogen",
+          dashed: "Gestrichelt",
+          dotted: "Gepunktet"
+        }
+      },
+      "chart.interaction": {
+        label: "Interaktion",
+        helpText: "Was Benutzer im Diagramm tun können."
+      },
+      "chart.interaction.tooltips": {
+        label: "Details beim Zeigen",
+        helpText: "Die Zahlen unter dem Mauszeiger anzeigen."
+      },
+      "chart.interaction.brush": {
+        label: "Bereichsauswahl",
+        helpText: "Unter dem Diagramm einen Regler anzeigen, der einen Ausschnitt vergrößert."
+      },
+      "chart.seriesBy": {
+        label: "Aufteilen nach",
+        helpText: "Name einer zweiten Dimension; das Diagramm zeichnet für jeden ihrer Werte eine Datenreihe. Sie darf nicht die der horizontalen Achse sein. Kreis-, Ring-, Trichter-, Treemap- und Sankey-Diagramme lassen sich nicht aufteilen."
+      },
+      "chart.showEmptyGroups": {
+        label: "Leere Gruppen anzeigen",
+        helpText: "Auch die Auswahlwerte der horizontalen Achse ohne Datensätze anzeigen. Wirkt bei Balken-, Säulen-, horizontalen Balken-, Linien-, Flächen-, Netz- und Kombidiagrammen."
       },
       dateRange: {
         label: "Datumsbereich",
@@ -3354,7 +3995,36 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Fehlerbehandlung",
-        helpText: "Was zu tun ist, wenn ein Knoten fehlschlägt (fail, retry, continue)"
+        helpText: "Was zu tun ist, wenn ein Knoten fehlschlägt (fail, retry, continue_on_error)"
+      },
+      "errorHandling.strategy": {
+        label: "Wenn ein Schritt fehlschlägt",
+        helpText: "„Anhalten“ beendet den Lauf mit einem Fehler. „Erneut versuchen“ startet den ganzen Flow beim ersten Schritt neu; ein Fehler nach einer Wartezeit, einer Genehmigung oder einem Bildschirm wird nicht wiederholt. „Fortfahren“ markiert den Schritt als fehlgeschlagen und macht mit dem nächsten weiter; schlägt eine Entscheidung, eine Genehmigung, ein Bildschirm oder eine Wartezeit fehl, endet der Lauf trotzdem.",
+        options: {
+          fail: "Anhalten",
+          retry: "Erneut versuchen",
+          continue_on_error: "Fortfahren"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "Anzahl der Wiederholungen",
+        helpText: "Wie oft erneut versucht wird, 1 bis 10. Ausfüllen, wenn der Flow erneut versucht wird."
+      },
+      "errorHandling.backoffMs": {
+        label: "Erste Wartezeit (ms)",
+        helpText: "Wartezeit vor der ersten Wiederholung in Millisekunden."
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "Wartezeit-Faktor",
+        helpText: "Jede weitere Wartezeit ist die vorherige mal dieser Zahl. Bei 1 bleibt sie immer gleich."
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "Längste Wartezeit (ms)",
+        helpText: "Keine Wartezeit zwischen zwei Wiederholungen ist länger als dieser Wert in Millisekunden."
+      },
+      "errorHandling.jitter": {
+        label: "Wartezeit variieren",
+        helpText: "Jede Wartezeit wird um einen zufälligen Betrag verkürzt, damit gleichzeitig fehlgeschlagene Läufe nicht alle im selben Moment neu starten."
       },
       successMessage: {
         label: "Erfolgsmeldung",
@@ -3537,15 +4207,24 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "Übersetzung",
+    sections: {
+      basics: {
+        label: "Grundlagen",
+        description: "Wie diese Übersetzung heißt und in welcher Sprache sie ist. Die zu übersetzenden Texte kommen nach dem Speichern hinzu."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Name in Listen, zum Beispiel Vertriebs-App Japanisch."
+      },
+      name: {
+        label: "Name",
+        helpText: "Eindeutige Kennung in snake_case, zum Beispiel sales_ja_jp. Nach dem Anlegen nicht mehr änderbar."
       },
       locale: {
-        label: "Gebietsschema"
+        label: "Gebietsschema",
+        helpText: "Code der Zielsprache, zum Beispiel zh-CN oder ja-JP."
       }
     }
   },
@@ -3570,7 +4249,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variablen",
-        description: "Deklarierte Variablen. Werden in App Studio als Hinweise angezeigt und von sendTemplate() geprüft, wenn sie erforderlich sind."
+        description: "Die Werte, die diese Vorlage braucht. Fehlt ein erforderlicher, wird das Senden abgelehnt."
       },
       delivery_overrides: {
         label: "Zustellungsüberschreibungen",
@@ -3586,31 +4265,69 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case mit Punkten (z. B. auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Name in Listen."
       },
       locale: {
         label: "Gebietsschema",
         helpText: "BCP-47-Tag – z. B. en-US, zh-CN"
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Wofür die E-Mail ist. Empfänger sehen das nicht."
       },
       subject: {
-        label: "Betreff"
+        label: "Betreff",
+        helpText: "Eine Zeile. Schreiben Sie {{user.name}}, wo ein Wert stehen soll, oder {{amount | currency:EUR}}, um ihn zu formatieren."
       },
       bodyHtml: {
-        label: "HTML-Inhalt"
+        label: "HTML-Inhalt",
+        helpText: "Schreiben Sie {{user.name}}, wo ein Wert stehen soll, oder {{amount | currency:EUR}}, um ihn zu formatieren."
       },
       bodyText: {
-        label: "Textinhalt"
+        label: "Textinhalt",
+        helpText: "Für E-Mail-Programme, die kein HTML anzeigen. Leer: wird aus dem HTML-Inhalt erzeugt."
       },
       variables: {
         label: "Variablen",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Eine Zeile je Wert, der in Klammern steht, zum Beispiel {{user.name}}."
+      },
+      "variables.name": {
+        label: "Name",
+        helpText: "So geschrieben wie zwischen den Klammern, zum Beispiel user.name."
+      },
+      "variables.type": {
+        label: "Typ",
+        helpText: "Art des Werts. Leer: Text.",
+        options: {
+          string: "Beliebiger Text",
+          number: "Zahl",
+          boolean: "Ja oder nein",
+          date: "Datum",
+          url: "Webadresse",
+          user: "Benutzer",
+          record: "Datensatz"
+        }
+      },
+      "variables.required": {
+        label: "Erforderlich",
+        helpText: "Senden ablehnen, solange dieser Wert fehlt."
+      },
+      "variables.description": {
+        label: "Beschreibung",
+        helpText: "Hinweis für alle, die diese Vorlage bearbeiten."
       },
       fromOverride: {
         label: "Absenderüberschreibung",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Sendet diese E-Mail von einer anderen Adresse. Leer: der übliche Absender."
+      },
+      "fromOverride.name": {
+        label: "Absendername",
+        helpText: "Name, der neben der Adresse steht."
+      },
+      "fromOverride.address": {
+        label: "E-Mail-Adresse",
+        helpText: "Adresse, von der die E-Mail gesendet wird."
       },
       replyTo: {
         label: "Antwort an",
@@ -3618,7 +4335,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Aktiv",
-        helpText: "Wenn deaktiviert, gibt sendTemplate() TEMPLATE_INACTIVE zurück."
+        helpText: "Ausgeschaltet wird das Senden mit dieser Vorlage abgelehnt."
       }
     }
   },
@@ -3746,7 +4463,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Seiten in dieser Reihenfolge",
-        helpText: "Seitennamen in der Reihenfolge, in der sie erscheinen. Ist diese Liste ausgefüllt, werden die Namen oben nicht verwendet."
+        helpText: "Seitennamen in der Reihenfolge, in der sie erscheinen. Ist diese Liste ausgefüllt, werden die Namen oben nicht verwendet. Wird sie geleert, gelten wieder die Namen oben."
       },
       "groups.order": {
         label: "Reihenfolge",
@@ -3836,13 +4553,15 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "Name",
-        helpText: "snake_case"
+        helpText: "Eindeutige Kennung in snake_case, zum Beispiel sales_manager."
       },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Name, den Benutzer sehen, zum Beispiel Vertriebsleitung."
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Wofür die Position da ist."
       },
       permissionSets: {
         label: "Berechtigungssätze",
@@ -3850,7 +4569,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "Delegierbar",
-        helpText: "Inhaber dürfen diese Position selbst delegieren, befristet und mit Begründung. Standard false – Delegieren ist Administratoren vorbehalten."
+        helpText: "Inhaber dürfen diese Position selbst delegieren, befristet und mit Begründung. Ausgeschaltet können das nur Administratoren."
       }
     }
   },
@@ -3991,17 +4710,94 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Modell",
         helpText: "Konfiguration des KI-Modells (Modellname, Temperatur usw.)"
       },
+      "model.model": {
+        label: "Modell",
+        helpText: "Das KI-Modell dieses Agenten. Leer: das Standardmodell dieser Umgebung."
+      },
+      "model.temperature": {
+        label: "Temperatur",
+        helpText: "Wie stark die Antworten variieren, 0 bis 2. Niedriger ist gleichmäßiger, höher ist freier. Leer: 0,7."
+      },
+      "model.maxTokens": {
+        label: "Längste Antwort (Token)",
+        helpText: "Die längste Antwort, die das Modell schreiben darf, in Token."
+      },
+      "model.topP": {
+        label: "Top-P-Wert",
+        helpText: "Eine andere Art, die Streuung der Antworten festzulegen, über 0 bis 1. Setzen Sie nur diesen Wert oder die Temperatur; manche Modelle nehmen keinen von beiden an."
+      },
       planning: {
         label: "Planung",
         helpText: "Konfiguration des autonomen Denkens: eine Sicherung gegen endlose Schleifen, gezählt in Modellaufrufen (je ein Modellaufruf samt seinem Tool-Stapel), nach der der Agent stoppt (1–1000, Standard 10)."
+      },
+      "planning.maxIterations": {
+        label: "Schrittgrenze",
+        helpText: "Wie oft ein Lauf das Modell höchstens aufruft, bevor er stoppt, 1 bis 1000. Leer: 10."
       },
       memory: {
         label: "Gedächtnis",
         helpText: "Langzeitgedächtnis: verdichtete Notizen pro Benutzer, vor jedem Gespräch abgerufen und von einer Reflexion nach jeweils reflectionInterval abgeschlossenen Interaktionen geschrieben. Ist das Langzeitgedächtnis aktiviert, sind maxEntries und reflectionInterval erforderlich. Von der Cloud-KI-Laufzeit durchgesetzt."
       },
+      "memory.longTerm": {
+        label: "Langzeitgedächtnis",
+        helpText: "Notizen, die für jede Person aufbewahrt und zu Beginn eines Gesprächs abgerufen werden."
+      },
+      "memory.longTerm.enabled": {
+        label: "Aktiviert",
+        helpText: "Notizen von einem Gespräch zum nächsten behalten. Füllen Sie dann die beiden Zahlen darunter aus."
+      },
+      "memory.longTerm.maxEntries": {
+        label: "Aufbewahrte Notizen",
+        helpText: "Wie viele Notizen für jede Person aufbewahrt werden. Die ältesten entfallen zuerst."
+      },
+      "memory.reflectionInterval": {
+        label: "Antworten zwischen Notizen",
+        helpText: "Nach jeweils so vielen Antworten des Agenten wird eine neue Notiz geschrieben. Ohne Langzeitgedächtnis leer lassen."
+      },
       structuredOutput: {
         label: "Strukturierte Ausgabe",
         helpText: "Ausgabevertrag für die endgültige Antwort des Agenten: JSON-Format, das JSON-Schema, gegen das sie geprüft wird, Wiederholungen, Ausweichformat und Transformationsschritte. Von der Cloud-KI-Laufzeit durchgesetzt."
+      },
+      "structuredOutput.format": {
+        label: "Antwortformat",
+        helpText: "Was die endgültige Antwort sein muss. Ausfüllen, sobald hier etwas anderes gesetzt ist.",
+        options: {
+          json_object: "JSON-Objekt",
+          json_schema: "JSON nach einem Schema"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "JSON-Schema",
+        helpText: "Die Form, die die Antwort haben muss, als JSON Schema geschrieben."
+      },
+      "structuredOutput.strict": {
+        label: "Streng",
+        helpText: "Die Antwort muss dem Schema genau entsprechen."
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "Bei nicht bestandener Prüfung wiederholen",
+        helpText: "Das Modell erneut fragen, wenn seine Antwort die Prüfung nicht besteht."
+      },
+      "structuredOutput.maxRetries": {
+        label: "Anzahl der Wiederholungen",
+        helpText: "Wie oft das Modell erneut gefragt wird. Leer: 3."
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "Ersatzformat",
+        helpText: "Sind die Wiederholungen aufgebraucht, wird die letzte Antwort stattdessen gegen dieses Format geprüft.",
+        options: {
+          json_object: "JSON-Objekt",
+          json_schema: "JSON nach einem Schema"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "Schritte an der Antwort",
+        helpText: "Was mit der Antwort geschieht, bevor sie verwendet wird.",
+        options: {
+          trim: "Leerzeichen am Rand entfernen",
+          parse_json: "Als JSON lesen",
+          validate: "Gegen das Schema prüfen"
+        }
       },
       skills: {
         label: "Fähigkeiten",
@@ -4056,8 +4852,17 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Schutzmaßnahmen",
         helpText: "Sicherheitsregeln und Inhaltsrichtlinien"
       },
-      "model.model": {
-        label: "Modell"
+      "guardrails.maxTokensPerInvocation": {
+        label: "Token-Grenze",
+        helpText: "Wie viele Token eine Runde höchstens verbrauchen darf. Danach stoppt sie."
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "Zeitgrenze (Sekunden)",
+        helpText: "Wie lange eine Runde höchstens dauern darf, in Sekunden."
+      },
+      "guardrails.blockedTopics": {
+        label: "Gesperrte Werkzeuge und Aktionen",
+        helpText: "Was der Agent nicht verwenden darf. Geben Sie den genauen Namen eines Werkzeugs, eine Werkzeugkategorie oder action_ und die Art der Aktion ein."
       }
     }
   },
@@ -4288,7 +5093,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "source.content": {
         label: "Inhaltsfelder",
-        helpText: "Die Felder, deren Text indiziert wird, der Reihe nach. Jedes Feld wird einzeln genannt, es gibt keinen Platzhalter. Beim Embedding verlassen Daten das System, und ein Aufbau kostet Geld: Der erste liest jeden Datensatz, den der Filter trifft, und sendet den Text jedes aufgeführten Feldes an Ihren Embedding-Anbieter, der ihn berechnet; der Text bleibt in einem Index außerhalb des Datensatzspeichers. Ein Neuaufbau nach einem Wechsel des Embedding-Modells oder der Aufteilung sendet alles erneut. Ein später zum Objekt hinzugefügtes Feld wird erst indiziert, wenn Sie es hier eintragen. Felder mit Anmeldedaten und interne Felder werden nie indiziert, auch wenn sie aufgeführt sind."
+        helpText: "Die Felder, deren Text indiziert wird, der Reihe nach. Jedes Feld wird einzeln genannt, es gibt keinen Platzhalter. Beim Embedding verlassen Daten das System, und ein Aufbau kostet Geld: Der erste liest jeden Datensatz, den der Filter trifft, und sendet den Text jedes aufgeführten Feldes an Ihren Embedding-Anbieter, der dafür Kosten berechnet; der Text bleibt in einem Index außerhalb des Datensatzspeichers. Ein Neuaufbau nach einem Wechsel des Embedding-Modells oder des Verfahrens sendet alles erneut. Ein später zum Objekt hinzugefügtes Feld wird erst indiziert, wenn Sie es hier eintragen. Felder mit Anmeldedaten und interne Felder werden nie indiziert, auch wenn sie aufgeführt sind."
       },
       "source.metadataFields": {
         label: "Filterfelder",
@@ -4304,11 +5109,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "source.retrieval": {
         label: "Suche",
-        helpText: "Wie eine Suche in dieser Quelle Passagen findet. Leer lassen für den Standard des Speichers. Eine Änderung löst keinen Neuaufbau aus."
+        helpText: "Wie eine Suche in dieser Quelle Abschnitte findet. Leer lassen für den Standard des Speichers. Eine Änderung löst keinen Neuaufbau aus."
       },
       "source.retrieval.mode": {
         label: "Abrufmodus",
-        helpText: "Leer: der Standard des Speichers (hybrid bei turso und pgvector). Vektor ordnet Passagen nach Bedeutung; Stichwort nach den enthaltenen Wörtern, ohne Aufruf des Embedding-Anbieters, was zu Dokument- oder Klauselnummern passt; hybrid führt beides zusammen. Ein Modus, den der Speicher nicht ausführt, wird beim Speichern abgelehnt.",
+        helpText: "Leer: der Standard des Speichers (hybrid bei turso und pgvector). Vektor ordnet Abschnitte nach Bedeutung; Stichwort nach den enthaltenen Wörtern, ohne Aufruf des Embedding-Anbieters, was zu Dokument- oder Klauselnummern passt; hybrid führt beides zusammen. Ein Modus, den der Speicher nicht ausführt, wird beim Speichern abgelehnt.",
         options: {
           vector: "Nur Vektor (nach Bedeutung)",
           keyword: "Nur Stichwort (nach Wörtern)",
@@ -4321,7 +5126,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "source.expand.window": {
         label: "Benachbarte Abschnitte",
-        helpText: "Optional. Wie viele Abschnitte vor und nach dem Treffer im selben Dokument er mitbringt (1 bis 9). Sie zählen nicht zur Trefferzahl, und ein Abschnitt, der schon in der Antwort steht, wird nicht doppelt geliefert. Nicht möglich bei der Aufteilung Ganz, bei der ein Dokument ein einziger Abschnitt ist."
+        helpText: "Optional. Wie viele Abschnitte vor und nach dem Treffer im selben Dokument er mitbringt (1 bis 9). Sie zählen nicht zur Trefferzahl, und ein Abschnitt, der schon in der Antwort steht, wird nicht doppelt geliefert. Nicht möglich beim Verfahren Ganz, bei dem ein Dokument ein einziger Abschnitt ist."
       },
       "source.expand.follow": {
         label: "Verknüpfte Datensätze",

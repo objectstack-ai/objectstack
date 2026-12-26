@@ -8,11 +8,15 @@ import { UNPROVISIONED_ANCHOR_CAUSE, UNPROVISIONED_ANCHOR_REMEDY, AGGREGATE_PAIR
 // list view's `sort` and `searchableFields` against one object index, so the
 // two axes share their surfaces, their skips and their storage fact.
 
-/** Which declarations the two axes judge, and where they stop (both write it out). */
-const LIST_VIEW_FIELD_SKIPS =
+/** The objects neither axis can judge. */
+const UNJUDGED_OBJECTS =
   'Not judged, so a miss is never a false finding: an object this stack does not define (it may ' +
   'come from another package), an object with no authored field map (an ADR-0015 external object ' +
-  'or an introspected datasource), and a registry-injected system column such as `created_at`, ' +
+  'or an introspected datasource)';
+
+/** Which declarations the two axes judge, and where they stop (both write it out). */
+const LIST_VIEW_FIELD_SKIPS =
+  `${UNJUDGED_OBJECTS}, and a registry-injected system column such as \`created_at\`, ` +
   'which exists at runtime but is never in authored `fields` — whose one question, on an external ' +
   'object, is the matching `*-unprovisioned` warning\'s.';
 
@@ -48,8 +52,8 @@ export const SORT_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       'load of the view answers `400 INVALID_SORT`, and the cause is an authoring typo made long ' +
       'before. `ListViewSchema.sort` types the name as a bare string, so the parse cannot see it.',
     'The name is judged on its HEAD segment, as the ingress gate judges it, so the two agree about ' +
-      'which names are unknown; a dotted name with a known head passes here and is refused at request ' +
-      'time, because `sort` reaches only the object\'s own columns.',
+      'which names are unknown; a dotted name with a known head is `list-view-field-dotted`, ' +
+      'because `sort` reaches only the object\'s own columns.',
     'Walked: an object\'s built-in `listViews`, a `defineView` aggregate\'s `list` and `listViews`, a ' +
       'flattened list overlay (a `views[]` entry with `viewKind: \'list\'`, the shape ' +
       '`PUT /api/v1/meta/view` carries) and a ViewItem record\'s `config`. A report\'s ordering and a ' +
@@ -96,6 +100,26 @@ export const SORT_FIELD_UNPROVISIONED_EXPLANATION: RuleExplanation = {
       'ingress gate on its own. The rule is a warning because it cannot see the remote table, only ' +
       'that the platform provisions no storage.',
     UNPROVISIONED_ANCHOR_REMEDY,
+  ],
+};
+
+export const SORT_FIELD_BY_RECORD_ID_EXPLANATION: RuleExplanation = {
+  rule: 'sort-field-by-record-id',
+  covers: 'why sorting by a linked record looks like no order',
+  paragraphs: [
+    'A `lookup`, `master_detail`, `user` or `tree` field stores the id of the record it points at, and ' +
+      '`sort` orders by the stored value. The list shows the record\'s name in that column, so the rows ' +
+      'follow no order a reader can see, and the Console\'s sort button names the field "(by ID)". ' +
+      'Nothing refuses it, so this is a warning.',
+    'To keep the rows of one linked record together, group the list by the field where the view can group: a ' +
+      'grid, a gallery, or a kanban board, which reads one level. No other view reads `grouping`. To order by a name or ' +
+      'another value of the linked record, store that value on the object the list shows and sort by it: ' +
+      '`sort` reaches only the object\'s own columns, so a path such as `account.name` is no way round. A ' +
+      'field that holds several records (`multiple: true`) cannot be grouped by.',
+    'Judged on a list view\'s sort and on every stored page sort, a column the platform adds (`owner_id`, ' +
+      '`created_by`) included. A field another sort check already reports is not reported twice, and a view that already ' +
+      'groups by the field is silent.',
+    `${UNJUDGED_OBJECTS}, and a dotted name.`,
   ],
 };
 

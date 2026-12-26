@@ -37,8 +37,8 @@ export const hookForm = defineMetadataForm({
       columns: 2,
       fields: [
         { field: 'name', type: 'text', required: true, immutable: true, colSpan: 1, helpText: 'snake_case identifier (immutable after creation)' },
-        { field: 'label', type: 'text', colSpan: 1 },
-        { field: 'description', type: 'textarea', colSpan: 2 },
+        { field: 'label', type: 'text', colSpan: 1, helpText: 'The name people see for this hook.' },
+        { field: 'description', type: 'textarea', colSpan: 2, helpText: 'What the hook does and why, for the people who maintain it.' },
         { field: 'object', type: 'text', required: true, colSpan: 1, helpText: 'Target object name (or "*" for global)' },
         { field: 'events', type: 'tags', required: true, colSpan: 1, helpText: 'Lifecycle events (e.g. beforeInsert, afterUpdate)' },
         { field: 'priority', type: 'number', colSpan: 1, helpText: 'Lower numbers run first' },
@@ -123,7 +123,7 @@ export const hookForm = defineMetadataForm({
       columns: 2,
       fields: [
         { field: 'async', type: 'boolean', colSpan: 1, helpText: 'Run in background, do not block the transaction' },
-        { field: 'onError', type: 'select', colSpan: 1, options: [
+        { field: 'onError', type: 'select', colSpan: 1, helpText: 'What happens when the hook fails. Abort refuses the operation and shows the error; Log records the error and goes on.', options: [
           { label: 'Abort', value: 'abort' },
           { label: 'Log', value: 'log' },
         ] },

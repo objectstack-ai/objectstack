@@ -254,6 +254,21 @@ describe('one set\'s summary groups (objectGrantGroups)', () => {
       { objects: ['note'], ops: ['read'] },
     ]);
   });
+
+  it('names the delete of one\'s own records, unless the set deletes every record (objectstack#40588)', () => {
+    expect(
+      objectGrantGroups({
+        name: 's',
+        objects: {
+          leave: { allowRead: true, allowDeleteOwn: true },
+          account: { allowRead: true, allowDelete: true, allowDeleteOwn: true },
+        },
+      }),
+    ).toEqual([
+      { objects: ['leave'], ops: ['read', 'deleteOwn'] },
+      { objects: ['account'], ops: ['read', 'delete'] },
+    ]);
+  });
 });
 
 // ─── objectstack#41800 — an app's position adjusted in place ────────────────

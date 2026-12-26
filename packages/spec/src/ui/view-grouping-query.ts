@@ -749,12 +749,13 @@ export function deriveColumnSummary(
   if (raw === undefined || raw === null) return undefined;
   const filled = Number(raw);
   const total = Number(row[LIST_VIEW_GROUP_COUNT_ALIAS]);
-  const percentFilled = total === 0 ? 0 : filled / total;
   switch (member) {
     case 'count_filled': return filled;
     case 'count_empty': return total - filled;
-    case 'percent_filled': return percentFilled;
-    case 'percent_empty': return 1 - percentFilled;
+    case 'percent_filled': return total === 0 ? 0 : filled / total;
+    // One division of the two counts: `1 − filled / total` leaves a binary rest
+    // (77 of 80 filled read 0.03749999999999998, not 0.0375).
+    case 'percent_empty': return total === 0 ? 1 : (total - filled) / total;
     default: return undefined;
   }
 }

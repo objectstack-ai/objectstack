@@ -314,7 +314,7 @@ describe('the upgrade notices page in a language that is neither Chinese nor Eng
 const IMPACT = (() => {
   const given = { objects: [], fields: [], apps: [], systemPermissions: [] };
   const none = { ...given, records: [] };
-  const cells = ['allowRead', 'allowTransfer', 'allowRestoreOwnDeleted', 'manageRecycleBin', 'viewAllRecords', 'modifyAllRecords', 'viewAllFields'];
+  const cells = ['allowRead', 'allowDeleteOwn', 'allowTransfer', 'allowRestoreOwnDeleted', 'manageRecycleBin', 'viewAllRecords', 'modifyAllRecords', 'viewAllFields'];
   const rules = (...objects: string[]) => objects.map((object) => ({ object, permissionSets: ['S1'] }));
   const lost = { ...none, objects: [{ object: 'o1', cells }], fields: [{ field: 'o1.f1', cells: ['readable', 'editable'] }], apps: [{ app: 'A1', from: 'visible', to: null }], systemPermissions: ['c1', 'c2'], recordRules: rules('*', 'sys_a', 'sys_b') };
   const gained = { ...none, objects: [{ object: 'o2', cells: ['allowCreate', 'allowEdit', 'allowDelete', 'allowExport'] }], fields: [{ field: 'o1.f2', cells: ['readable'], overriding: ['S2'] }], records: [{ object: 'o1', from: 'private', to: 'public' }], recordRules: rules('o3') };
@@ -743,7 +743,7 @@ describe('the Datasources page in a language that is neither Chinese nor English
   /** Latin words but the names the server gave, the product's own name and the drawn example of a name. */
   const latin = (root: HTMLElement) =>
     texts(root)
-      .flatMap((text) => text.replace(/ObjectStack|my_database|\bds_\w+|\bdrv\b|\bruntime\b|\bo_id\b/g, '').match(/[A-Za-z]{3,}/g) ?? [])
+      .flatMap((text) => text.replace(/ObjectStack|my_database|\bds_\w+|\bdrv\b|\bo_id\b/g, '').match(/[A-Za-z]{3,}/g) ?? [])
       // The dialog's own close button is `@object-ui/components`'.
       .filter((word) => word !== 'Close');
   const bare = (text: string | null | undefined) => (text ?? '').replace(/[\u2066-\u2069]/g, '');
@@ -758,7 +758,7 @@ describe('the Datasources page in a language that is neither Chinese nor English
     client.list = async () => [{ name: 'ob_1', label: 'B1', datasource: 'ds_a' }, { name: 'ob_2', datasource: 'ds_a' }];
     const { container } = render(<MemoryRouter>{inLanguage(language, <DatasourceResourcePage />)}</MemoryRouter>);
     const row = (await screen.findByText('ds_a', { selector: 'code' })).closest<HTMLElement>('div.flex.items-center.gap-3')!;
-    for (const word of [words.title, words.statusOk, words.statusUnvalidated, words.statusError, words.statusBlocked, words.noSyncManaged]) {
+    for (const word of [words.title, words.statusOk, words.statusUnvalidated, words.statusError, words.statusBlocked, words.originRuntime, words.noSyncManaged]) {
       expect(container).toHaveTextContent(word);
     }
     expect(latin(container)).toEqual([]);

@@ -386,6 +386,166 @@ describe('PluginLoader', () => {
         });
     });
 
+    describe('Services needed by several callers at once', () => {
+        const { SINGLETON, SCOPED, TRANSIENT } = ServiceLifecycle;
+
+        /** Register `name`; its factory waits a turn, then resolves `needs` in order. Returns its run count. */
+        function register(name: string, lifecycle: ServiceLifecycle, needs: string[] = []) {
+            const runs = { count: 0 };
+            loader.registerServiceFactory({
+                name,
+                lifecycle,
+                factory: async (_ctx, scopeId) => {
+                    runs.count++;
+                    await new Promise((resolve) => setTimeout(resolve, 1));
+                    for (const need of needs) await loader.getService(need, scopeId);
+                    return { name, scopeId };
+                },
+            });
+            return runs;
+        }
+
+        it('creates a scoped service for two scopes at the same time', async () => {
+            const runs = register('uow', SCOPED);
+
+            const [one, two] = await Promise.all([
+                loader.getService('uow', 'request-1'),
+                loader.getService('uow', 'request-2'),
+            ]);
+
+            expect(one).toEqual({ name: 'uow', scopeId: 'request-1' });
+            expect(two).toEqual({ name: 'uow', scopeId: 'request-2' });
+            expect(runs.count).toBe(2);
+        });
+
+        it.each([
+            ['scoped, one scope', SCOPED, 'request-1'],
+            ['singleton', SINGLETON, undefined],
+        ])('gives callers that arrive together one instance (%s)', async (_title, lifecycle, scopeId) => {
+            const runs = register('shared', lifecycle);
+
+            const [one, two] = await Promise.all([
+                loader.getService('shared', scopeId),
+                loader.getService('shared', scopeId),
+            ]);
+
+            expect(one).toBe(two);
+            expect(await loader.getService('shared', scopeId)).toBe(one);
+            expect(runs.count).toBe(1);
+        });
+
+        it('gives callers that arrive together a transient instance each', async () => {
+            register('transient', TRANSIENT);
+
+            const [one, two] = await Promise.all([loader.getService('transient'), loader.getService('transient')]);
+
+            expect(one).not.toBe(two);
+        });
+
+        it('lets a factory need two services that share a third', async () => {
+            const runs = register('pool', SINGLETON);
+            register('orders', SCOPED, ['pool']);
+            register('invoices', SCOPED, ['pool']);
+            loader.registerServiceFactory({
+                name: 'checkout',
+                lifecycle: SCOPED,
+                factory: (_ctx, scopeId) =>
+                    Promise.all([loader.getService('orders', scopeId), loader.getService('invoices', scopeId)]),
+            });
+
+            await expect(loader.getService('checkout', 'request-1')).resolves.toHaveLength(2);
+            expect(runs.count).toBe(1);
+        });
+
+        it('fails every waiting caller when the factory fails, then tries again', async () => {
+            let fail = true;
+            loader.registerServiceFactory({
+                name: 'flaky',
+                lifecycle: SCOPED,
+                factory: async () => {
+                    await Promise.resolve();
+                    if (fail) throw new Error('no connection');
+                    return { ok: true };
+                },
+            });
+
+            const both = await Promise.allSettled([
+                loader.getService('flaky', 'request-1'),
+                loader.getService('flaky', 'request-1'),
+            ]);
+            expect(both.map((r) => (r as PromiseRejectedResult).reason?.message)).toEqual([
+                'no connection',
+                'no connection',
+            ]);
+
+            fail = false;
+            await expect(loader.getService('flaky', 'request-1')).resolves.toEqual({ ok: true });
+        });
+
+        it.each([
+            ['scoped', SCOPED, 'request-1'],
+            ['singleton', SINGLETON, undefined],
+            ['transient', TRANSIENT, undefined],
+        ])('still refuses a real cycle (%s)', async (_title, lifecycle, scopeId) => {
+            register('a', lifecycle, ['b']);
+            register('b', lifecycle, ['a']);
+            register('self', lifecycle, ['self']);
+
+            await expect(loader.getService('a', scopeId)).rejects.toThrow('Circular dependency detected: a -> b -> a');
+            await expect(loader.getService('self', scopeId)).rejects.toThrow(
+                'Circular dependency detected: self -> self',
+            );
+        });
+
+        it('refuses a cycle that two callers close from both ends, instead of waiting for ever', async () => {
+            register('a', SCOPED, ['b']);
+            register('b', SCOPED, ['a']);
+
+            const both = await Promise.allSettled([
+                loader.getService('a', 'request-1'),
+                loader.getService('b', 'request-1'),
+            ]);
+
+            for (const result of both) {
+                expect(result.status).toBe('rejected');
+                expect((result as PromiseRejectedResult).reason.message).toContain('Circular dependency detected');
+            }
+        });
+
+        it('allows a scoped factory to read the same service of another scope', async () => {
+            loader.registerServiceFactory({
+                name: 'settings',
+                lifecycle: SCOPED,
+                factory: async (_ctx, scopeId) => ({
+                    scopeId,
+                    parent: scopeId === 'child' ? await loader.getService('settings', 'parent') : undefined,
+                }),
+            });
+
+            await expect(loader.getService('settings', 'child')).resolves.toEqual({
+                scopeId: 'child',
+                parent: { scopeId: 'parent', parent: undefined },
+            });
+        });
+
+        it('does not count work a factory left running as part of its creation', async () => {
+            let late: Promise<unknown> | undefined;
+            loader.registerServiceFactory({
+                name: 'refresher',
+                lifecycle: TRANSIENT,
+                factory: () => {
+                    late ??= new Promise((resolve) => setTimeout(resolve, 5)).then(() =>
+                        loader.getService('refresher'),
+                    );
+                    return {};
+                },
+            });
+
+            await loader.getService('refresher');
+            await expect(late).resolves.toEqual({});
+        });
+    });
+
     describe('Plugin Health Checks', () => {
         it('should return healthy for plugin without health check', async () => {
             const plugin: Plugin = {

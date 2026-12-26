@@ -124,6 +124,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:flow-condition-mixed-or-index-spelling-date-text-refused': ['flows'],
   '19:flow-condition-record-date-arithmetic-refused': ['flows'],
   '19:flow-dotted-write-read-by-run-expressions-only': ['flows'],
+  '19:flow-error-strategy-continue-retired': ['flows'],
   '19:flow-hook-condition-stamped-column-null-guard-at-build': ['hooks', 'flows'],
   '19:flow-sequential-branch-durable-pause-refused': ['flows'],
   '19:flow-value-envelope-macro-date-read-date-text-fault-refused': ['flows'],
@@ -157,6 +158,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:mapping-upsert-key-unmatchable-refused': ['mappings'],
   '19:master-detail-total-field-requires-amount-field': ['pages', 'objects'],
   '19:master-detail-related-list-tab-by-default': ['objects', 'objectExtensions'],
+  '19:menu-entry-view-on-another-packages-object-judged': ['apps'],
   '19:navigation-mode-record-open-deprecated': ['views', 'viewItems', 'objects'],
   '19:object-display-positions-option-label-refused': ['objects', 'objectExtensions'],
   '19:object-extension-place-and-cross-package-lists': ['objects', 'objectExtensions'],
@@ -215,8 +217,10 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:object-extension-placing-group-not-body-refused': ['objectExtensions'],
   '19:object-extension-rule-stops-sign-up-refused': ['objectExtensions'],
   '19:object-extension-stops-sign-up-refused': ['objectExtensions'],
+  '19:page-block-sort-judged-by-data-object': ['pages'],
   '19:private-object-unit-owned-refused': ['objects'],
   '19:private-object-without-owner-refused': ['objects'],
+  '19:sort-by-a-dotted-path-refused': ['views', 'viewItems', 'objects', 'pages'],
   '19:transfer-cascade-never-offered-refused': ['objects', 'objectExtensions'],
   '19:transfer-cascade-publish-door-refused': ['objects', 'objectExtensions'],
   '19:translation-form-tails-move-to-forms': ['translations'],
@@ -236,6 +240,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:validation-rule-required-when-injected-column-null-guard': ['objects', 'objectExtensions'],
   '19:view-bulk-actions-declared-on-the-action': ['views', 'objects', 'pages'],
   '19:view-conditional-formatting-option-label-refused': ['views', 'pages'],
+  '19:view-container-bound-by-its-list-views': ['views'],
 };
 
 /** The keys the evaluation reads as carriers of other definitions, never as a family. */

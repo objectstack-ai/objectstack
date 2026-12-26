@@ -999,6 +999,20 @@ holds no link or button of its own, so a tap on it opens the record: a phone
 number, an email, a web address or rich text is the stored text, and a file or
 an image is its name. A checkbox or a switch on a card carries its field's label.
 
+### What a card shows under its title
+
+A card follows the grid's own columns, the ones the table shows and in the same
+order: the first money column is the amount at the card's lower right, the
+object's status field, when a column shows it, is the chip, and the next three
+other columns are the line under the title. To change a card, order the
+columns. A hidden, masked or unreadable column is never on it, and the column
+that titles the card is not repeated.
+
+A grid that declares no columns takes its card from the object's
+`highlightFields`, read the same way. An object that declares none of those
+keeps the first two shown columns. A host may name the fields itself with
+`cardFields`, as a related list does with the columns its relationship declares.
+
 ### Rows that open nothing
 
 A host that owns the row click (`onRowClick`) and knows that it opens nothing
@@ -1050,11 +1064,11 @@ the differences listed under the table:
 |:--|:--|:--|
 | Figures | `2300.5`, `2,300.50`, `$2,300.50`, `¥5,600`, `(500)` as minus 500 | `2.300,50`, `12 pcs` |
 | Percent | `25%` and `25`, both 25% | `a quarter` |
-| Date, date and time | `2027-01-07`, `2027/1/7`, `2027.1.7`, `20270107`, `2027年1月7日`, then optionally `09:30` | `1/7/2027`, `7 Jan 2027`: which part is the month depends on the reader |
+| Date, date and time | `2027-01-07`, `2027/1/7`, `2027.1.7`, `20270107`, `2027年1月7日`, then `09:30` after any but `20270107` | `1/7/2027`, `7 Jan 2027`: which part is the month depends on the reader |
 | Choice | an option by its value or its label, in the reader's language or as declared, in any case | a word that names no option |
 | Several choices | options separated by a comma, `;` or `、` | a list with one word that names no option |
 | Yes/no | `true`, `yes`, `1`, `是`, and `false`, `no`, `0`, `否` | any other word |
-| Time | `9:00`, `09:00`, `09:00:30` | `9am`, a time with a zone |
+| Time | `9:00`, `09:00`, `09:00:30` | `9am`, `09:00Z` |
 
 A cell differs from an imported file in these points:
 
@@ -1065,9 +1079,10 @@ A cell differs from an imported file in these points:
   clock; the import takes it as midnight UTC. A date and time with a zone, in a
   date cell, is the day the page shows it on; the import takes the UTC day.
 - **Read here and not by the import:** `2027.1.7`, `2027年1月7日` and `9:00`. A file
-  needs `2027.01.07` and `09:00`.
+  needs `2027.01.07` and `09:00`, and takes a clock after the `-` and `/` forms
+  only. A choice in double quotes, `"Berlin, Mitte"`, is one choice here.
 - **Read by the import and not here:** a whole number past 9,007,199,254,740,991,
-  and a time with a zone.
+  and a date and time with a zone in a time cell.
 
 `data-table` hands these to the host's `renderRowContextMenu` as
 `context.cell` (`copy`, `paste`, `clear`, each absent where the table refuses
@@ -1178,6 +1193,18 @@ WAI-ARIA grid pattern (objectui#11068):
 - While it is on, the table is exposed to assistive technology as a `grid`. A
   grouped grid navigates within each group's table; the mobile card layout has
   no cells and is unaffected.
+
+### A range of cells
+
+Drag, Shift+click or Shift+arrow selects a rectangle of the drawn rows and columns
+(objectstack#45404). Ctrl/Cmd+C copies it as rows and columns a spreadsheet lines
+up; a pasted value fills it, a pasted block goes in by position; Backspace clears
+it. Cells that cannot take their value keep the one they have and are marked, one
+message says how much changed and why the rest did not, and one Undo takes the whole
+paste back. The grid writes through the data source's `updateRecords`, each record
+with its own changes and version, or one `update` per record where the adapter has
+none. A grid with `onRowSave` selects and copies a range only. The behaviour in
+full: `content/docs/frontend/plugins/plugin-grid.mdx`, "A range of cells".
 
 ### Owning persistence: `onRowSave`
 

@@ -903,8 +903,8 @@ Sorting uses the **`orderBy`** array of `SortNode` objects.
 Over the REST/protocol ingress, `orderBy` also accepts `'-created_at'`,
 `['-created_at']` and `{created_at: 'desc'}` — all normalized to the
 `SortNode[]` above. A sort naming a field the object does not have is
-`400 INVALID_SORT` there, rather than being dropped. Internal callers reaching
-`engine.find()` directly are unaffected.
+`400 INVALID_SORT`, at the engine read path and the REST/protocol ingress alike
+— an internal caller reaching `engine.find()` directly is refused the same way.
 </Callout>
 
 ### Single Field Sort
@@ -1013,7 +1013,7 @@ has the same correction.
 
 ## 4. Relationships (Expand)
 
-The `expand` property enables **recursive loading of related records** through the reference field types — `lookup`, `master_detail`, `user` and `tree` (`REFERENCE_VALUE_TYPES`). Each key is a relationship field name; the value is a nested `QueryAST`. Over the REST/protocol ingress, a key that is not one of those is `400 INVALID_FIELD` rather than a silently absent relation.
+The `expand` property enables **recursive loading of related records** through the reference field types — `lookup`, `master_detail`, `user` and `tree` (`REFERENCE_VALUE_TYPES`). Each key is a relationship field name; the value is a nested `QueryAST`. Over the REST/protocol ingress, a key that is not one of those is `400 INVALID_FIELD` rather than a silently absent relation. The same ingress judges the nested `fields` on the related object: an unknown or dotted name is `400 INVALID_FIELD` naming its place, such as `expand.account.fields`.
 
 ### Basic Expand
 

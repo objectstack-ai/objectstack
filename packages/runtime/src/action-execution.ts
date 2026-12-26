@@ -45,6 +45,7 @@ import { checkApiExposure, type ApiExposureDecision, type ObjectApiDef } from '.
 // door's and the MCP stdio bridge's, imported rather than re-walked so this door
 // cannot disagree with them about which conditions a filter holds.
 import { registryObjectPackageDisabled, relationConditionSites } from '@objectstack/core';
+import { assertObjectFieldsJudgeable } from '@objectstack/core';
 // [ADR-0090 D10 rule 5] The agent forward credential: minted here, redeemed by
 // the doors that serve forward targets (the dispatcher, the REST face, the
 // identity mount). One module in `@objectstack/rest`, which all three reach.
@@ -69,6 +70,7 @@ import {
     classifyFlowRefusal,
     flowFailureDetails,
     flowFailureEnvelope,
+    flowFailureMessage,
     flowIsUnknown,
     flowNotFoundMessage,
     FLOW_NOT_FOUND_STATUS,
@@ -708,6 +710,27 @@ function assertNoInternalFieldEvaluatedBy(engine: unknown, object: string, query
     gate.call(engine, object, query);
 }
 
+/**
+ * [engine-undeclared-field-refusal] Refuse an MCP read on an object whose field
+ * schema this process cannot read — an external-datasource object, or a package
+ * object with no registered schema. With no declared field set nothing can be
+ * judged against the object's columns, so the data bridge must not SERVE it: a
+ * query name could not be checked against its columns, so the object is refused
+ * rather than served, as a name the object does not declare is refused wherever
+ * the schema IS readable.
+ * The generic engine read path serves such an object (an in-process read on a
+ * raw table); this arm, the external MCP caller, does not — the judgement and
+ * the ADR-0112 refusal envelope are the engine's one {@link
+ * assertObjectFieldsJudgeable}. Falls OPEN when there is no registry to ask (a
+ * raw driver on the multi-env path), as {@link assertNoInternalFieldEvaluatedBy}
+ * does — then the object either has a schema elsewhere or is the caller's own.
+ */
+export function assertObjectFieldsJudgeableBy(engine: unknown, object: string, operation: string, context: { isSystem?: unknown } | undefined): void {
+    const registry = (engine as { registry?: { getObject?: (name: string) => unknown } } | null | undefined)?.registry;
+    if (typeof registry?.getObject !== 'function') return;
+    assertObjectFieldsJudgeable(object, operation, registry.getObject(object), context);
+}
+
 export async function callData(deps: ActionExecutionDeps,
     requestContext: HttpProtocolContext,
     action: string,
@@ -715,6 +738,14 @@ export async function callData(deps: ActionExecutionDeps,
     dataDriver?: any,
     scopeId?: string,
     executionContext?: ExecutionContext,
+    // [undeclared-field-refusal] An optional gate the caller runs AFTER this
+    // function's disabled-package and exposure verdicts and before the read —
+    // the one place the MCP data tools interpose their schema-less-object
+    // refusal ({@link assertObjectFieldsJudgeableBy}), so a disabled package or
+    // an unexposed object answers its own refusal first and this gate is asked
+    // only of an object that is otherwise served. REST passes none; its reads
+    // are unchanged.
+    afterExposure?: (object: string) => void | Promise<void>,
 ): Promise<any> {
     // The object-level API exposure gate ({@link refuseUnexposedDataAction}).
     // [#22823] Decided ONCE, here: the same bypass covers each nested-relation
@@ -734,6 +765,10 @@ export async function callData(deps: ActionExecutionDeps,
     // [#25120] `'refuse'`: a disabled package's object is refused here, on
     // every arm, the `aggregate` arm that never reaches the protocol included.
     await refuseUnexposedDataAction(deps, requestContext, action, params?.object, scopeId, executionContext, 'refuse');
+    // [undeclared-field-refusal] The MCP data tools' schema-less-object refusal,
+    // after the disabled-package and exposure verdicts above and before the
+    // read below. Only the MCP data tools pass one; REST passes none.
+    if (afterExposure && typeof params?.object === 'string') await afterExposure(params.object);
 
     const protocol = await deps.resolveService(requestContext, 'protocol', scopeId);
     const qlService = dataDriver ?? await deps.getObjectQL(requestContext, scopeId);
@@ -3114,6 +3149,7 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
     // available and ignored. A disabled flow invoked through an action told the
     // caller a run had failed when no node ever executed.
     const refusal = classifyFlowRefusal(action.target, result);
+    const describeFailure = (error: string | undefined) => `Flow '${action.target}' failed: ${error ?? 'unknown error'}`;
     if (refusal) {
         // The ran-and-failed row keeps THIS door's wording, byte for byte:
         // it has been on the wire since #3962, the ruling is about status
@@ -3140,7 +3176,7 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
             // the carrier for the handler to put at the envelope's top level.
             // The message keeps this door's wording byte for byte.
             throw new FlowActionRefusal(
-                `Flow '${action.target}' failed: ${result.error ?? 'unknown error'}`,
+                flowFailureMessage(result, describeFailure),
                 refusal,
                 flowFailureDetails(result),
                 flowFailureEnvelope(result)?.userMessage,
@@ -3159,7 +3195,7 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
     // narrowing which refusals reach it is this card's change, re-labelling
     // the residual is not.
     if (result && typeof result === 'object' && 'success' in result && result.success === false) {
-        const err: any = new Error(`Flow '${action.target}' failed: ${result.error ?? 'unknown error'}`);
+        const err: any = new Error(flowFailureMessage(result, describeFailure));
         err.status = 400;
         err.code = 'FLOW_FAILED';
         throw err;

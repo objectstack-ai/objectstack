@@ -37,6 +37,7 @@ import {
 } from './positionsModel.js';
 import type { SetupPositionsData } from './useSetupPositions.js';
 import { submitPositionAdjustment, type AdjustIo } from './positionWrites.js';
+import { useAdjustmentAdvisories } from '../useAdjustmentAdvisories.js';
 import { ensureCustomizationPackage } from '../../studio-design/packages-io.js';
 
 export interface PositionsContextValue {
@@ -151,6 +152,7 @@ const OP_KEY: Record<SummaryOp, PositionsCopyKey> = {
   create: 'ops.create',
   edit: 'ops.edit',
   delete: 'ops.delete',
+  deleteOwn: 'ops.deleteOwn',
   export: 'ops.export',
 };
 
@@ -234,12 +236,23 @@ export function positionAdjustState(position: ServedPosition, source: PositionSo
 
 /**
  * The extension writes' IO: the pair, where the row is read, is the ensure
- * door's answer; the row's one write is the server's adjustment door.
+ * door's answer; the row's one write is the server's adjustment door, whose
+ * findings are announced as the write lands.
  */
-export const ADJUST_IO: AdjustIo = {
-  ensurePair: (appPackageId) => ensureCustomizationPackage(appPackageId),
-  submit: (position, request) => submitPositionAdjustment(position, request),
-};
+export function useAdjustIo(): AdjustIo {
+  const announceAdvisories = useAdjustmentAdvisories();
+  return React.useMemo(
+    () => ({
+      ensurePair: (appPackageId) => ensureCustomizationPackage(appPackageId),
+      submit: async (position, request) => {
+        const outcome = await submitPositionAdjustment(position, request);
+        if (outcome.kind === 'published') announceAdvisories('position_extension', position, outcome.advisories);
+        return outcome;
+      },
+    }),
+    [announceAdvisories],
+  );
+}
 
 /** The 「已调整」 mark of the list row and the page header. */
 export function AdjustedBadge({ className, testId = 'position-adjusted' }: { className?: string; testId?: string }): React.ReactElement {

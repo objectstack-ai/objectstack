@@ -63,6 +63,12 @@ permissions:
   contents: read
   pull-requests: read
 
+# Every git transfer here is cut under 500000 bytes/s for 120 s, so checkout's own
+# retry runs. The reasons and the price: the header above lint.yml's `env:` block.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
+
 jobs:
   governed-surface-guard:
     # ⚠️ THIS LITERAL IS THE CHECK-RUN NAME branch protection would pin, and it
@@ -151,7 +157,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
 
       # ⭐ THE QUEUE LEG JUDGES A CHANGE WITH THE BASE'S INSTRUMENTS (maintainer
       # ruling 2026-11-21, option A). The guard script, the register and its

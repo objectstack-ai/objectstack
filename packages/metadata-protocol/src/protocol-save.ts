@@ -57,7 +57,7 @@ import { droppedWithheldKeyNotices } from './protocol-credential-carry-forward.j
 import { overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
 import { isNameHolderRow, isNameHolderType, isOwnPackageItem, isOwnPackageItemType, ownItemShippersOf } from './protocol-own-package-item.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
-import { flowVerdictBody } from './protocol-flow-save-replay.js';
+import { flowVerdictBody, storableFlowBody } from './protocol-flow-save-replay.js';
 import { withParsedStoredActions } from './protocol-stored-action-parse.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { withNullMasterRowCounts } from './protocol-destructive-null-master.js';
@@ -113,6 +113,7 @@ import { packagelessContentPackage, shippingPackageIds } from './protocol-enviro
 import type { StoredOverlayRow } from './item-lock.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { soleEnabledRowHolder } from './protocol-enabled-holders.js';
+import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import { pairsOf } from '@objectstack/metadata-core';
 import { BatchRowHealError, canJudgeBatchObjects, isBatchObjectType, readActiveBatchRow, settleBatchObjectRows, undoBatchRowWrite, undoOutcomeForLog, type WrittenBatchRow } from './batch-object-registration.js';
@@ -120,7 +121,8 @@ import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
 import { isPositionAdjustmentWrite, positionAdjustmentDoorRefusal } from './protocol-position-adjustment-judge.js';
-import { CreateOnlyTaken, createOnlyConflict, createOnlyGuardedPut, createOnlyTaken } from './protocol-save-conflict.js';
+import { CreateOnlyTaken, createOnlyConflict, createOnlyTaken, type CreateOnlyHeadReader } from './protocol-save-conflict.js';
+import { holdItemRows } from './stored-item-rows.js';
 // [cloud ADR-0118 D5] The app skill text cap's save-door read; the measure is the spec's.
 import { packageSkillTextCapRefusal } from './protocol-skill-text-cap.js';
 
@@ -367,7 +369,7 @@ export class ProtocolSaveFacet {
     }
 
     /** [#28355] The body of {@link saveMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async saveMetaItemUnaudited(host: Pick<ProtocolHost, 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'assertRuntimeAuthoringRules' | 'authoredLockFamily' | 'authoringChannel' | 'carryForwardRedactedCredentials' | 'classifyObjectContribution' | 'codeOnlyCreateError' | 'codeOnlyOverrideError' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'envWritableTypes' | 'externalBindingSaveRefusal' | 'flowCanonicalizeFallbackWarned' | 'flowSaveReplaysRetired' | 'foldObjectExtendersFromRegistry' | 'getMetaItems' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseOverride' | 'refuseUngrammaticalMetaItemName' | 'refuseUnmintableMetaType' | 'registryAllowsOverlay' | 'resolveFlowCanonicalizer' | 'resolveSduiManifest' | 'restoreInjectedColumnEchoes' | 'restoreTranslatedObjectEchoes' | 'restoredCredentialPathsFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runAuthoringGate' | 'runMutationProjector' | 'saveConflict' | 'saveWriteBinding' | 'seedExternalIdSaveRefusal' | 'summaryReadSaveRefusal' | 'shippedArtifactsOf' | 'storableViewFallbackWarned' | 'storedParentForToken' | 'stripServedObjectColumns' | 'tenantAuthoredWriteRefusal' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'viewContainerNameCollisionRefusal' | 'expandRuntimeViewContainer' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers' | 'restoreArtifactRegistryView' | 'mutationProjectors'>, request: SaveMetaItemRequest) {
+    static async saveMetaItemUnaudited(host: Pick<ProtocolHost, 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'assertRuntimeAuthoringRules' | 'authoredLockFamily' | 'authoringChannel' | 'carryForwardRedactedCredentials' | 'classifyObjectContribution' | 'codeOnlyCreateError' | 'codeOnlyOverrideError' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'envWritableTypes' | 'externalBindingSaveRefusal' | 'flowCanonicalizeFallbackWarned' | 'flowSaveReplaysRetired' | 'foldObjectExtendersFromRegistry' | 'getMetaItems' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseOverride' | 'refuseUngrammaticalMetaItemName' | 'refuseUnmintableMetaType' | 'registryAllowsOverlay' | 'resolveFlowCanonicalizer' | 'resolveSduiManifest' | 'restoreInjectedColumnEchoes' | 'restoreTranslatedObjectEchoes' | 'restoredCredentialPathsFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runAuthoringGate' | 'runMutationProjector' | 'saveConflict' | 'saveWriteBinding' | 'seedExternalIdSaveRefusal' | 'summaryReadSaveRefusal' | 'shippedArtifactsOf' | 'storableViewFallbackWarned' | 'storedParentForToken' | 'stripServedObjectColumns' | 'tenantAuthoredWriteRefusal' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'viewContainerNameCollisionRefusal' | 'expandRuntimeViewContainer' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers' | 'restoreArtifactRegistryView' | 'mutationProjectors' | 'facade' | 'overlayLockLayerAt' | 'findEnvironmentRows'>, request: SaveMetaItemRequest) {
         // [ADR-0168 D3.1] The Setup door's pass, read off the request as it
         // entered: later steps may copy the request.
         const visibilityPass = isObjectDefaultVisibilityWrite(request);
@@ -805,8 +807,21 @@ export class ProtocolSaveFacet {
         // it refuses, so that question always answered "no refusal" here and
         // is gone. One request, one refusal code, on both kernels — the
         // `_lock` gate never pre-empts `NOT_OVERRIDABLE` on either topology.
+        //
+        // [#44844] Before those rows are read, as a publish has it: the first
+        // write of a process on a host that hydrates nothing fills the member
+        // of bundled rows stored before that column existed. Held as they were
+        // before the fill, such a row is not this save's parent, and the write,
+        // which reads it filled, would refuse the save as a conflict with
+        // itself. Once per process; a warm one asks the store nothing here.
+        await host.ensureOverlayIndex();
+        // [#44844] The item's stored rows are read here, once, and held for
+        // this save: this gate, the lock family, the create-only check and the
+        // parent below are picked from the one answer. The write judges a read
+        // of its own, inside its transaction ({@link holdItemRows}).
+        const held = holdItemRows(host, canonicalMetaType(request.type), request.name);
         {
-            const lockErr = await host.assertLockAllowsWrite({
+            const lockErr = await held.host.assertLockAllowsWrite({
                 type: request.type,
                 name: request.name,
                 // [#21761] The save's address carries its package, as the read's does.
@@ -855,6 +870,10 @@ export class ProtocolSaveFacet {
         // [#23514] Whether the CALLER named a package, read before the address
         // below may name one for it: the D9.9 refusal's prescription differs.
         const namedNoPackage = request.packageId == null;
+        // [#43855] The refusal of a row or draft hidden in a disabled package's
+        // customization pair: thrown below the override write gate, whose own
+        // refusal of the pair's body comes first, as with the package enabled.
+        let hiddenRefusal: Error | undefined;
         if (
             mode === 'publish'
             && request.packageId == null
@@ -916,10 +935,10 @@ export class ProtocolSaveFacet {
                     // With every holder disabled it is their customization,
                     // hidden with them, and the save is refused, never
                     // written unseen ({@link packagelessHolderRefusal}).
-                    const hiddenRefusal = packagelessHolderRefusal(
+                    const customizationRefusal = packagelessHolderRefusal(
                         host, 'save', request.type, writeType, request.name, member, address,
                     );
-                    if (hiddenRefusal) throw hiddenRefusal;
+                    if (customizationRefusal) throw customizationRefusal;
                 }
             } else if (address.candidates.length > 1) {
                 // [#34681] …where the read naming no package serves the
@@ -959,6 +978,12 @@ export class ProtocolSaveFacet {
                     host, 'save', request.type, writeType, request.name, request.packageId ?? null, address,
                 );
                 if (disabledRefusal) throw disabledRefusal;
+                // [#43855] …nor one hidden with its disabled holders, or a new
+                // one no read would show ({@link hiddenWithDisabledHoldersRefusal}).
+                hiddenRefusal = hiddenWithDisabledHoldersRefusal(host, 'save', request.type, writeType, request.name, {
+                    target: request.packageId ?? null, candidates: address.candidates, unbound: address.unbound,
+                });
+                if (hiddenRefusal && request.packageId == null) throw hiddenRefusal;
             }
         }
 
@@ -1076,15 +1101,22 @@ export class ProtocolSaveFacet {
         if (draftAddress !== undefined && draftAddress.kind !== 'ambiguous') {
             const member = itemDiscriminator(singularType, request.item);
             const active = await host.packagelessAddress(singularType, request.name, member, 'active');
-            const holderRefusal = packagelessHolderRefusal(host, 'save', request.type, singularType, request.name, member, {
+            const stored = {
                 candidates: [...new Set([...active.candidates, ...draftAddress.drafts.candidates])],
                 unbound: active.unbound || draftAddress.drafts.unbound,
-            });
+            };
+            const holderRefusal = packagelessHolderRefusal(host, 'save', request.type, singularType, request.name, member, stored);
             if (holderRefusal) throw holderRefusal;
             // [#42826] …and, of every type, a draft that would still land in
             // a disabled package ({@link disabledDraftAddressRefusal}).
             const disabledRefusal = disabledDraftAddressRefusal(host, 'save', request.type, request.name, draftAddress.into);
             if (disabledRefusal) throw disabledRefusal;
+            // [#43855] …or be hidden with its disabled holders
+            // ({@link hiddenWithDisabledHoldersRefusal}).
+            hiddenRefusal = hiddenWithDisabledHoldersRefusal(host, 'save', request.type, singularType, request.name, {
+                target: draftAddress.into, ...stored,
+            });
+            if (hiddenRefusal && draftAddress.into === null) throw hiddenRefusal;
         }
 
         // [#26921] THE NAMED-BASE RULE for the binding a save naming no
@@ -1129,7 +1161,7 @@ export class ProtocolSaveFacet {
         // `saveMetaItem` still returned a SUCCESS RECEIPT for a write the
         // runtime had discarded (#6995, the silent write-side divergence).
         // The receipt and the registry now agree because the write never
-        // happens: this precedes `ensureOverlayIndex` and every `put`.
+        // happens: this precedes every `put`.
         //
         // [#23514] The same holds for an object its package-less definition
         // owns (the `'sys_metadata'` sentinel): a save naming a package beside
@@ -1259,7 +1291,7 @@ export class ProtocolSaveFacet {
         if (request.source === undefined && request.writeFace !== 'package-duplicate') {
             const protectionRefusal = protectionBlockRefusal(singularType, request.item, request.name);
             if (protectionRefusal) throw protectionRefusal;
-            request.item = await host.authoredLockFamily({
+            request.item = await held.host.authoredLockFamily({
                 type: singularType,
                 name: request.name,
                 packageId: request.packageId,
@@ -1857,7 +1889,10 @@ export class ProtocolSaveFacet {
                     result = undefined;
                 }
                 if (result) {
-                    request.item = result.storable;
+                    // Judged in the canonical spelling; stored so too, but for
+                    // a setting its owner has not chosen yet.
+                    flowGateVerdictBody = result.storable;
+                    request.item = storableFlowBody(request.item, result.storable);
                     canonicalized = true;
                 }
             }
@@ -2294,8 +2329,8 @@ export class ProtocolSaveFacet {
         //    ADR-0005 (revised 2026-05): isolation key is `organization_id`
         //    (each env = its own DB, so environment_id is redundant). Org-scoped
         //    rows belong to the active organization in the request; env-wide
-        //    overlays are written with organization_id = NULL.
-        await host.ensureOverlayIndex();
+        //    overlays are written with organization_id = NULL. The table's
+        //    indexes were made sure of before the item's rows were read, above.
 
         // ADR-0008 — persistence has exactly ONE route: the repository write
         // path. Every mutation appends to the change log and emits a watch
@@ -2355,6 +2390,7 @@ export class ProtocolSaveFacet {
             }
         }
         if (lateOverrideVerdict.verdict === 'refuse') throw overrideWriteRefusalError(lateOverrideVerdict);
+        if (hiddenRefusal) throw hiddenRefusal;
         const singularTypeForRepo = pluralToSingular(request.type);
         const artifactBacked = host.isArtifactBacked(singularTypeForRepo, request.name) && !isOwnPackageItem(host.engine, singularTypeForRepo, request.name, request.packageId);
         // [ADR-0146 D2] An admitted declared override writes the pair's own
@@ -2468,13 +2504,13 @@ export class ProtocolSaveFacet {
         if (singularTypeForRepo === 'object' && request.source === undefined) {
             const pendingMember = itemDiscriminator(singularTypeForRepo, request.item);
             const draftHead = mode === 'draft'
-                ? await repo.headAt(ref, { state: 'draft', packageId: request.packageId ?? null, member: pendingMember, body: request.item })
+                ? await held.repo.headAt(ref, { state: 'draft', packageId: request.packageId ?? null, member: pendingMember, body: request.item })
                 : undefined;
             const heads = [
                 ...(draftHead ? [{ state: 'draft' as const, head: draftHead.head }] : []),
                 {
                     state: 'active' as const,
-                    head: (await repo.headAt(ref, {
+                    head: (await held.repo.headAt(ref, {
                         state: 'active',
                         packageId: draftHead ? draftHead.packageId : request.packageId ?? null,
                         member: pendingMember,
@@ -2492,12 +2528,12 @@ export class ProtocolSaveFacet {
         // draft, before anything is written. Absent, nothing here runs and the
         // first-write pin keeps its "no row of this lifecycle" meaning.
         const createOnly = request.createOnly === true;
-        const createOnlyCheck = () => createOnlyTaken(
-            repo, ref, request,
+        const createOnlyCheck = (heads: CreateOnlyHeadReader) => createOnlyTaken(
+            heads, ref, request,
             { mode: mode === 'draft' ? 'draft' : 'publish', member: itemDiscriminator(singularTypeForRepo, request.item) },
         );
         if (createOnly) {
-            const taken = await createOnlyCheck();
+            const taken = await createOnlyCheck(held.repo);
             if (taken) throw await createOnlyConflict(host, taken.conflict, request, taken.holder, writeSource);
         }
         let parentVersion: string | null;
@@ -2516,13 +2552,16 @@ export class ProtocolSaveFacet {
             // current published hash. ADR-0048 — scope to the same
             // package the upsert targets so a collision's other-package
             // row is never read as this item's parent.
+            // [#44844] Picked from the held rows: a row that moved since is
+            // refused by the put's own lock, which judges what it reads inside
+            // its transaction.
             // [#22114] The head the item read's `version` is the keyed form of
             // — one read for both halves (`repo.headAt`, the read
             // {@link storedHeadAt} makes for the item read). [#22128] The
             // row the repository's `put` resolves for this address and locks
             // against, the inherited draft binding included. [#23495] Read
             // whole here, since its `packageId` is the receipt's too.
-            const writeHead = await repo.headAt(ref, {
+            const writeHead = await held.repo.headAt(ref, {
                 state: mode === 'draft' ? 'draft' : 'active',
                 packageId: request.packageId ?? null,
                 // [#22877] The write's bundle member, from the body it writes —
@@ -2556,7 +2595,7 @@ export class ProtocolSaveFacet {
                 // head stays `null`, as before.
                 const firstDraft = mode === 'draft' && currentStored === null && typeof request.parentVersion === 'string';
                 const comparedStored = firstDraft
-                    ? (await repo.headAt(ref, {
+                    ? (await held.repo.headAt(ref, {
                         state: 'active',
                         packageId: writeHead.packageId,
                         member: itemDiscriminator(singularTypeForRepo, request.item),
@@ -2692,12 +2731,13 @@ export class ProtocolSaveFacet {
         };
         try {
             // [#39998] A create re-asks its question inside the put's
-            // transaction, so a row of the other lifecycle stored since the
-            // check above is refused there too (`createOnlyGuardedPut`). A
+            // transaction (`refusalAt`), of the rows the put itself reads
+            // there, so a row of the other lifecycle stored since the
+            // check above is refused there too. A
             // finding leaves the transaction as the plain `CreateOnlyTaken`
             // marker; the refusal and its audit row are built in the catch
             // below, after the rollback.
-            const result = await putFormAware(() => createOnlyGuardedPut(host.engine, createOnly ? createOnlyCheck : undefined, () => repo.put(ref, request.item, {
+            const result = await putFormAware(() => repo.put(ref, request.item, {
                 parentVersion,
                 // #4556 — `actor` lands in `sys_metadata_history.recorded_by`,
                 // a lookup('sys_user'). No caller actor → NULL, never the
@@ -2721,7 +2761,8 @@ export class ProtocolSaveFacet {
                         ...(request.client !== undefined ? { draftChangesClient: authoringClientOf(request.client) } : {}),
                     }
                     : {}),
-            })));
+                ...(createOnly ? { refusalAt: createOnlyCheck } : {}),
+            }));
             // [ADR-0159 D5] The registry heal of each old-shape row the write
             // removed or re-saved, after the commit.
             await healOldShapeFormRowRemovals(host, removedOldShapeRows);
@@ -4114,7 +4155,7 @@ export async function besideOwnItemHoldersRefusal(
  * pair is that holder's. `false` for a name no package holds, and over a
  * registry without the reads.
  */
-function everyHolderDisabled(
+export function everyHolderDisabled(
     host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
     type: string,
     name: string,

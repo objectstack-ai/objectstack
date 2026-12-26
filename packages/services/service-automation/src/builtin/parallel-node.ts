@@ -8,6 +8,7 @@ import type { AutomationEngine, StepLogEntry } from '../engine.js';
 import { parseNodeConfig } from './parse-config.js';
 import { isRegionSuspensionRefusal } from '../region-suspension-refusal.js';
 import { attachPartialSteps } from '../partial-steps.js';
+import { carriedRunStop, isRunStop } from '../continue-on-error.js';
 
 /**
  * `parallel` built-in node — a **structured parallel block** with an
@@ -141,7 +142,10 @@ export function registerParallelNode(engine: AutomationEngine, ctx: PluginContex
         // routable by a `fault` edge on the `parallel`, with the same step
         // code, error text and `$error`. The engine folds a returned failure's
         // `childSteps` into the run log right behind the block's own step.
-        return { success: false, error: `parallel '${node.id}': branch failed — ${message}`, childSteps };
+        // Under `continue_on_error` a branch fails only for a reason the run
+        // must stop at, so the block may not be passed over for it either.
+        const runStop = rejections.map((r) => carriedRunStop(r.err)).find((c) => isRunStop(c)) ?? {};
+        return { success: false, error: `parallel '${node.id}': branch failed — ${message}`, childSteps, ...runStop };
       }
 
       return { success: true, output: { branches: branches.length }, childSteps };

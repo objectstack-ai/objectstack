@@ -120,6 +120,7 @@ import {
   setCarriesAdministratorCapability,
 } from './permissionSetAdjustment.js';
 import { refusedCellOf, submitAdjustment, type AdjustmentOutcome } from './permissionSetAdjustmentWrites.js';
+import { useAdjustmentAdvisories } from '../useAdjustmentAdvisories.js';
 import {
   AdjustmentLogTab,
   CompareWithAppDialog,
@@ -238,6 +239,7 @@ export function PermissionSetPage(): React.ReactElement {
   const { c, locale } = usePermissionSetsCopy();
   const navigate = useNavigate();
   const client = useMetadataClient();
+  const announceAdvisories = useAdjustmentAdvisories();
   const sourceOf = useSourceOf();
   const { label: objectLabel } = useObjectLabels();
   const set = data.sets.find((s) => s.name === name);
@@ -435,7 +437,10 @@ export function PermissionSetPage(): React.ReactElement {
       showRefusal(outcome);
       return outcome.reason === 'audience_floor' ? audienceFloorSentence() : outcome.message;
     }
-    toast.success(outcome.outcome === 'deleted' ? c('adj.restoreAll.done') : c('adj.save.saved'));
+    // A toast of findings says the save landed, so it stands alone.
+    if (outcome.outcome === 'deleted') toast.success(c('adj.restoreAll.done'));
+    else if (!outcome.advisories) toast.success(c('adj.save.saved'));
+    announceAdvisories('permission_extension', adjustTarget.name, outcome.advisories);
     setAdjusting(false);
     setLogKey((k) => k + 1);
     await data.refresh();
@@ -448,6 +453,7 @@ export function PermissionSetPage(): React.ReactElement {
     const outcome = await submitAdjustment(adjustTarget, appDefinition, { confirmWidening: true }, doorFallback);
     if (outcome.kind !== 'saved') return outcome.message;
     toast.success(c('adj.restoreAll.done'));
+    announceAdvisories('permission_extension', adjustTarget.name, outcome.advisories);
     setAdjusting(false);
     setDraft(null);
     setLogKey((k) => k + 1);

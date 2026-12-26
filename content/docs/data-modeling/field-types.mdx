@@ -242,7 +242,7 @@ what a record-currency amount refuses.
 | `currencyConfig.currencyMode` | `'dynamic' \| 'fixed' \| 'record'` | `'dynamic'` | Whether the column is pinned to `defaultCurrency` (`fixed`), displays in the tenant default currency, the `localization.currency` setting (`dynamic`), or takes each record's own code from the field `currencyField` names (`record`); the value is a bare number in every mode |
 | `currencyConfig.defaultCurrency` | `string` | — | The column's currency code under `fixed`, where it is required; not the displayed currency under `dynamic`; refused under `record` |
 | `currencyConfig.currencyField` | `string` | — | `record` only, and required there: the field on the same object holding each record's ISO 4217 code, a `text` field with `valueDomain: 'iso_4217_currency'` (conventionally `currency_code`); refused under `dynamic` and `fixed` |
-| `currencyConfig.homeAmount` | `object` | — | `record` only, and optional there: where the engine stores the amount converted into the home currency (the `localization.currency` setting) and the rate it used. Three required pointers into the same object: `field`, a `dynamic`-mode `currency` field declaring `readonly: true`; `rateDate`, a `date` or `datetime` field holding the document date that picks the rate; `rateField`, a `number` field declaring `readonly: true`. Refused under `dynamic` and `fixed`. See [Declaring the home amount](/docs/data-modeling/currency#declaring-the-home-amount) |
+| `currencyConfig.homeAmount` | `object` | — | `record` only, and optional there: where the engine stores the amount converted into the home currency (the `localization.currency` setting) and the rate it used. Three required pointers into the same object: `field`, a `dynamic`-mode `currency` field declaring `readonly: true`; `rateDate`, a `date` or `datetime` field holding the document date that picks the rate; `rateField`, a `number` field declaring `readonly: true`. An optional fourth, `rateFrom`, takes over the rate another record stored; see [Reversals and corrections](/docs/data-modeling/currency#reversals-and-corrections). Refused under `dynamic` and `fixed`. See [Declaring the home amount](/docs/data-modeling/currency#declaring-the-home-amount) |
 
 ```typescript
 { name: 'price', label: 'Price', type: 'currency', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'USD' } }
@@ -637,6 +637,9 @@ which is the grid) the parent's form edits the children as rows of a table:
   thumbnails for images; `accept` and `multiple` restrict it. Derived columns map `file`,
   `image` and `avatar` child fields to `file` cells, an image field accepting `image/*`. Shown as
   text, a file cell reads the file's name, or a count when it holds several.
+- **Addresses.** An `address` child field is edited in a panel under its cell, with the form's
+  address inputs and the field's `requiredParts`. Any other value of several parts (a `location`,
+  a `composite`) is shown in the grid and edited in the row's full form.
 - **Booleans.** A derived `boolean` or `toggle` child field becomes a checkbox cell storing
   `true` / `false`; read-only, it shows the session language's yes / no word. A column authored
   as `type: 'select'` over a boolean field keeps the select.
@@ -776,7 +779,7 @@ Roll-up summary from child records.
 | `summaryOperations.filter` | `FilterCondition` | — | Only child rows matching this `where` predicate are aggregated |
 
 The platform gives a business object lookups of its own: `created_by`, `updated_by` and
-`owner_id` to Users, `owning_business_unit_id` to business units, `organization_id` to
+`owner_id` to Users, `owning_business_unit_id` and `owning_company_id` to business units, `organization_id` to
 organizations. To roll up through one of them, name it: `relationshipField: 'created_by'`
 on a Users field counts the records that person created. When such a column is the child's
 only link to the parent, an unnamed roll-up uses it and the publish check warns

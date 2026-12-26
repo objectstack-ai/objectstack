@@ -28,7 +28,7 @@ import '@testing-library/jest-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LookupField } from './LookupField';
 import { lookupFiltersToRecord } from './RecordPickerDialog';
-import { RECORD_BEING_EDITED_KEY, resolveLookupFilters, withRecordBeingEdited } from './lookupRecordReference';
+import { RECORD_BEING_EDITED_KEY, headerFieldsRead, resolveLookupFilters, withLineHeader, withRecordBeingEdited } from './lookupRecordReference';
 
 const books = [{ id: 'b1', name: 'Standard 2026' }];
 
@@ -503,5 +503,35 @@ describe('LookupField — a { $record } path through or to a multi-valued field 
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe('withLineHeader: the header a line is entered under (objectstack#45389)', () => {
+  const line = { order: { type: 'master_detail', reference: 'sales_order' }, product: { type: 'lookup', reference: 'product' } };
+  const lookup = (path: string) => ({ lookupFilters: [{ field: 'x', operator: 'eq', value: { $record: path } }] });
+  const header = (record: Record<string, unknown>) => ({ field: 'order', record });
+
+  it('keeps one stamp while the fields the filters read are the same, and issues a new one when one changes', () => {
+    const def = withRecordBeingEdited(lookup('order.customer'), line);
+    const stampOf = (record: Record<string, unknown>) =>
+      (withLineHeader(def, header(record)) as Record<string, unknown>)[RECORD_BEING_EDITED_KEY];
+    const first = stampOf({ id: 'o1', customer: 'c1', note: 'a' });
+    expect(first).toEqual({ hopObjects: { order: 'sales_order' }, hopRows: { order: { id: 'o1', customer: 'c1' } } });
+    expect(stampOf({ id: 'o1', customer: 'c1', note: 'b' })).toBe(first);
+    expect(stampOf({ id: 'o1', customer: 'c2' })).not.toBe(first);
+  });
+
+  it('CONTROL: leaves a lookup that reads no header, one with no stamp and one with no header as they are', () => {
+    const byProduct = withRecordBeingEdited(lookup('product.family'), line);
+    const unstamped = lookup('order.customer');
+    expect(withLineHeader(byProduct, header({ id: 'o1' }))).toBe(byProduct);
+    expect(withLineHeader(unstamped, header({ customer: 'c1' }))).toBe(unstamped);
+    const def = withRecordBeingEdited(unstamped, line);
+    expect(withLineHeader(def, undefined)).toBe(def);
+  });
+
+  it('names the header fields the filters read, `id` for the relationship itself', () => {
+    expect(headerFieldsRead([lookup('order.customer'), lookup('order'), lookup('orders.x'), lookup('product.family'), {}], 'order'))
+      .toEqual(['customer', 'id']);
   });
 });

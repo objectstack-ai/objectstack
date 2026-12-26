@@ -22,7 +22,7 @@ import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
 import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
-import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
+import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
@@ -117,6 +117,7 @@ import { arrangedHeaderActions, placedHeaderActions } from '@object-ui/types';
 import type { ActionContext, ActionDef, ActionParamDef, ActionResult, ConfirmationHandler, ParamCollectionHandler } from '@object-ui/core';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useRecordApprovals, openApprovalOf, isSubmitterOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
+import { endedApprovalOutcome } from './endedApprovalOutcome.js';
 import { recordDeleteRefusedByLock } from './recordDeleteHeldByMaster.js';
 import { useRecordDuplicate } from './recordDuplicateHost.js';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel.js';
@@ -1296,7 +1297,19 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // objectstack#30035 — the feed's re-read of the streams the open asked, once
   // this record changed after the open: one ask per record and invalidation
   // count, joined by every later run of the feed effect at that count.
-  const feedStreamsReread = useRef<{ feedKey: string; generation: number; payload: Promise<RecordPagePayload | null> } | null>(null);
+  // objectstack#45464 — or the streams that came with the assistant's turn
+  // (`takeTurnStreams` below): `generation` is null while the page is about to
+  // read again, and the next run takes them at its count.
+  const feedStreamsReread = useRef<{
+    feedKey: string;
+    generation: number | null;
+    streams: RecordPageStreamsAsk;
+    payload: Promise<RecordPagePayload | null>;
+  } | null>(null);
+  const [feedTurnNonce, setFeedTurnNonce] = useState(0);
+  // The streams the feed shows, as the turn's request asks them; written below,
+  // where the feed says what it shows.
+  const turnStreamsRef = useRef<RecordPageStreamsAsk | null>(null);
   // objectstack#26589 — the record this viewer just decided an approval on,
   // as `objectName` + `recordId`. A pending approver with no standing access
   // reads the record only while their step waits (objectstack#26180): the
@@ -1392,6 +1405,27 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // objectstack#45359 — when it does not, the related lists that came with it
   // are compared with what the page shows of them (`relatedReaders`).
   const recordPagePlanRef = useRef('');
+  // objectstack#45464 — the comments and activity that came with the turn's
+  // request: the feed takes them where they differ from its last answer.
+  const takeTurnStreams = async (page: RecordPagePayload, streams: RecordPageStreamsAsk, pageRefreshes: boolean) => {
+    const turn = { feedKey: `${objectName}:${pureRecordId}`, streams, payload: Promise.resolve(page) };
+    // The page's refresh runs the feed's read by itself.
+    if (pageRefreshes) {
+      feedStreamsReread.current = { ...turn, generation: null };
+      return;
+    }
+    const generation = recordPageGenerationRef.current;
+    const opened = recordPageRead.current;
+    const held = feedStreamsReread.current?.feedKey === turn.feedKey
+      ? feedStreamsReread.current.payload
+      : opened?.feedKey === turn.feedKey ? opened.parts : null;
+    const last = await held?.catch(() => null);
+    const streamsOf = (answer: RecordPagePayload | null | undefined) =>
+      JSON.stringify([answer?.discussion, answer?.activity, answer?.timeline]);
+    if (streamsOf(last) === streamsOf(page)) return;
+    feedStreamsReread.current = { ...turn, generation };
+    setFeedTurnNonce((n) => n + 1);
+  };
   const { rowEdits, relatedReaders, takeRead: takeRereadRecord } = useRecordPageReread({
     enabled: hasPage && !!pureRecordId && !!objectName && !recordDeleted,
     dataSource,
@@ -1399,6 +1433,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     recordId: pureRecordId,
     expand: pageRecordExpand,
     relatedLists: () => (recordPagePlanRef.current ? JSON.parse(recordPagePlanRef.current).related : null),
+    streams: () => turnStreamsRef.current,
+    takeStreams: (page, streams, pageRefreshes) => { void takeTurnStreams(page, streams, pageRefreshes); },
+    attachments: () => recordPageStreamsRef.current.attachments !== undefined,
     held: pageRecordFor === routeRecordKey ? pageRecord : null,
     refreshPage: notifyViewChanged,
   });
@@ -2507,6 +2544,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const [recordEditSaving, setRecordEditSaving] = useState(false);
   // The Save label while a file of the edit state uploads (objectstack#44729).
   const [recordEditUploading, setRecordEditUploading] = useState<string | null>(null);
+  // The Save label while an earlier attempt is not cleared up (objectstack#45565).
+  const [recordEditSaveLabel, setRecordEditSaveLabel] = useState<string | null>(null);
   // Out of the edit state, an upload that holds the header's Edit.
   const [recordEditHeld, setRecordEditHeld] = useState<RecordEditHold | null>(null);
   const recordEditControlRef = useRef<RecordEditStateControl | null>(null);
@@ -2720,11 +2759,17 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // record-level verdict answers the DATA door's delete, which refuses this
   // caller, so it is not asked: the owner column decides the offer, and the
   // door decides the write.
-  const deletesThroughOwnDoor = resolveOwnRowDelete('recordDeleteOwn', {
+  //
+  // ADR-0148 D2 — a caller whose whole say is `allowDeleteOwn` is offered it
+  // on a record they own too, through the data door: there the record-level
+  // verdict answers for this caller, so it is asked and both have to agree.
+  const ownDelete = ownRowDeleteOf('recordDeleteOwn', {
+    objectSchema: objectDef,
     objectName: objectDef?.name,
     perms,
     userId: perms.userId,
   });
+  const deletesThroughOwnDoor = ownDelete?.through === 'door';
   //
   // objectstack#41788 — the verdicts are parts of the open's follow-up request,
   // which the page sends after the record has painted. While a verdict is on
@@ -2771,7 +2816,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const changeOwnerOffer = useRecordChangeOwnerOffer(objectDef, pureRecordId, pageRecord);
   const [changeOwnerOpen, setChangeOwnerOpen] = useState(false);
   // objectstack#43804 — Duplicate, offered where New is and the object lets its records be copied.
-  const recordDuplicate = useRecordDuplicate({ object: objectDef, recordId: pureRecordId, dataSource, perms });
+  const recordDuplicate = useRecordDuplicate({ object: objectDef, recordId: pureRecordId, record: loadedRecord, objects, dataSource, perms });
 
   // ─── The record page payload (objectstack#27627) ─────────────────────
   // Everything this page asks of the server when it opens, in ONE read
@@ -3613,6 +3658,15 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       : null;
   const [settledFeedKey, setSettledFeedKey] = useState<string | null>(null);
   const feedLoading = feedFetchKey !== null && settledFeedKey !== feedFetchKey;
+  // objectstack#45464 — what the turn's request asks for the feed: the streams
+  // it shows, as the open asked them, else as the feed's own read asks them.
+  turnStreamsRef.current = !feedWanted || !feedPlanReady || feedFetchKey === null ? null : {
+    ...(feedsEnabled ? { discussion: true } : {}),
+    ...(activitiesEnabled && activityFeedWanted
+      ? { activity: recordPageRead.current?.streams.activity ?? RECORD_PAGE_ACTIVITY_ROWS }
+      : {}),
+    ...(recordPageRead.current?.streams.timeline ? { timeline: recordPageRead.current.streams.timeline } : {}),
+  };
 
   // Fetch comments from API.
   //
@@ -3657,13 +3711,24 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // nothing polls. Every run at one invalidation count joins one ask.
     const generation = recordPageGenerationRef.current;
     let fromPage = openedHere;
-    if (openedHere && openedHere.generation !== generation) {
+    // objectstack#45464 — the newest answer is the assistant's turn's, when one
+    // came after the open and nothing has changed since.
+    const held = feedStreamsReread.current?.feedKey === threadId ? feedStreamsReread.current : null;
+    if (held?.generation === null) held.generation = generation;
+    if (openedHere && held?.generation === generation) {
+      fromPage = {
+        ...openedHere,
+        parts: held.payload,
+        discussion: held.streams.discussion === true,
+        activity: held.streams.activity !== undefined,
+        activityRows: held.streams.activity ?? 0,
+        timeline: held.streams.timeline !== undefined,
+      };
+    } else if (openedHere && openedHere.generation !== generation) {
       if (typeof dataSource.getRecordPage === 'function') {
-        const held = feedStreamsReread.current;
-        const payload = held && held.feedKey === threadId && held.generation === generation
-          ? held.payload
-          : dataSource.getRecordPage(objectName, pureRecordId, recordPageStreamsRequestOf(openedHere.streams));
-        feedStreamsReread.current = { feedKey: threadId, generation, payload };
+        const { streams } = openedHere;
+        const payload = dataSource.getRecordPage(objectName, pureRecordId, recordPageStreamsRequestOf(streams));
+        feedStreamsReread.current = { feedKey: threadId, generation, streams, payload };
         fromPage = { ...openedHere, parts: payload };
       } else {
         fromPage = null;
@@ -3802,7 +3867,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // keyed on: a new object every render, its comment read depends on the
     // primitives listed here (`reactionStore` included).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataSource, objectName, pureRecordId, currentUser, feedsEnabled, activitiesEnabled, activityFeedWanted, feedFetchKey, reactionStore, feedWanted, feedPlanReady, feedRetryNonce, recordInvalidationNonce]);
+  }, [dataSource, objectName, pureRecordId, currentUser, feedsEnabled, activitiesEnabled, activityFeedWanted, feedFetchKey, reactionStore, feedWanted, feedPlanReady, feedRetryNonce, recordInvalidationNonce, feedTurnNonce]);
 
   // objectstack#29188 — the load-failure notice's Retry: read this record's
   // FAILED feed reads again, and only those. The feed shows its loading state
@@ -4610,9 +4675,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       // line held by its MASTER's approval, offer no Delete — the server
       // refuses it — as the grid's row menu does.
       // objectstack#40996: through the owner's delete door, on the caller's own record.
-      delete: (deletesThroughOwnDoor
-        ? ownsOwnRowDoorRow(objectName, pageRecord as Record<string, unknown> | null, perms.userId)
-        : objectAffordances.delete && recordDeleteAllowed)
+      // ADR-0148 D2: on the `allowDeleteOwn` grant, on the caller's own record.
+      delete: (ownDelete ? ownDelete.owns(pageRecord as Record<string, unknown> | null) : objectAffordances.delete)
+        && (deletesThroughOwnDoor || recordDeleteAllowed)
         && deleteVisible && !recordDeleteRefusedByLock(approvals),
     };
     const items: ActionDef[] = [];
@@ -4653,7 +4718,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         name: 'sys_record_edit_save',
         label: recordEditSaving
           ? t('detail.saving', { defaultValue: 'Saving…' })
-          : recordEditUploading ?? t('detail.save', { defaultValue: 'Save' }),
+          : recordEditUploading ?? recordEditSaveLabel ?? t('detail.save', { defaultValue: 'Save' }),
         icon: 'check',
         type: 'script',
         locations: ['record_page'],
@@ -5004,7 +5069,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
               },
               deleteTarget,
               entryId,
-              () => navigate(recordUrl),
+              () => {
+                // The server's word on this record was asked again while the
+                // record was gone, and is held as a refusal: ask afresh, or the
+                // page comes back without its Edit and Delete.
+                notifyDataChanged({ objectName: objectName!, recordId: pureRecordId! });
+                navigate(recordUrl);
+              },
             );
             navigate(`${baseAppUrl}/${objectName}`, { replace: true });
           } catch (err: any) {
@@ -5438,7 +5509,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // objectstack#35593 — the approval's short status tag in the header: 「待你
   // 审批」 for the approver, 「审批中」 for everyone else while the request is
   // pending (or the record lock says one is), 「已退回修改」 / 「已驳回」 for the
-  // latest request that ended there. It opens the approval's detail: today the
+  // latest request that ended there, unless the record has ended another way
+  // since (objectstack#45520). It opens the approval's detail: today the
   // approvals panel on this page (the 审批 tab takes it over).
   // objectstack#35890 (item 6) — for everyone but the approver, 「审批中 ·
   // 当前步骤」 names the step the request waits at, when it has one.
@@ -5446,6 +5518,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const approvalStep = approvals.pendingRequest
     ? stepDisplayText(approvals.pendingRequest.step_label, approvals.pendingRequest.current_step) ?? ''
     : '';
+  const endedOutcome = endedApprovalOutcome(
+    approvals.latestRequest?.status,
+    loadedRecord,
+    (objectDef as { closedStates?: unknown } | undefined)?.closedStates,
+  );
   // objectstack#39801 — a request whose step named no one and went to the
   // administrators says so here, to the submitter and to the administrators.
   const approvalTagText = adminRescueTagText(t, approvals.pendingRequest, approvalStep) ?? (approvals.pendingRequest
@@ -5456,14 +5533,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         : t('detail.approvalPending', { defaultValue: 'In approval' })
     : lockedForReader
       ? t('detail.approvalPending', { defaultValue: 'In approval' })
-      : approvals.latestRequest?.status === 'returned'
+      : endedOutcome === 'returned'
         ? t('approvalsInbox.statusReturned', { defaultValue: 'Returned for revision' })
-        : approvals.latestRequest?.status === 'rejected'
+        : endedOutcome === 'rejected'
           ? t('approvalsInbox.statusRejected', { defaultValue: 'Rejected' })
           : '');
   const approvalTagTone = approvals.pendingRequest && isActingApprover(approvals.pendingRequest)
     ? 'border-primary/30 bg-primary/10 text-primary'
-    : approvals.latestRequest?.status === 'rejected' && !approvals.pendingRequest && !lockedForReader
+    : endedOutcome === 'rejected' && !approvals.pendingRequest && !lockedForReader
       ? 'border-destructive/30 bg-destructive/10 text-destructive'
       : 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300';
   // Open the record's approvals: the panel where the page draws it, else its
@@ -5745,6 +5822,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           keepEditingLabel={t('form.keepEditing', { defaultValue: 'Keep editing' })}
           onSavingChange={setRecordEditSaving}
           onUploadingChange={setRecordEditUploading}
+          onSaveLabelChange={setRecordEditSaveLabel}
           onEditHeldChange={setRecordEditHeld}
           dataSource={dataSource}
           objectName={objectName}

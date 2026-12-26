@@ -769,6 +769,25 @@ describe('the diagnosis names the answer that was really sent', () => {
     });
   });
 
+  it('names the answer the handler had set when it throws after a write (#45725)', async () => {
+    const s = new HonoHttpServer(0);
+    const rec = recording();
+    s.setLogger(rec.logger);
+    s.get('/api/v1/export', async (_req, res) => {
+      res.write!('a row');
+      res.status(413).json({ code: 'PAYLOAD_TOO_LARGE' });
+      throw new Error('too large');
+    });
+
+    const res = await call(s, '/api/v1/export');
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ code: 'PAYLOAD_TOO_LARGE' });
+    expect(rec.errors).toHaveLength(1);
+    expect(rec.errors[0]!.message).toBe('[hono] route handler threw — request answered with what the handler had set');
+    expect(rec.errors[0]!.meta).toEqual({ method: 'GET', path: '/api/v1/export', status: 413 });
+  });
+
   it('keeps the old sentence for a throw that took the fallback arm', async () => {
     const s = new HonoHttpServer(0);
     const rec = recording();

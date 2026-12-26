@@ -311,6 +311,7 @@ const EXTRA_ENTRIES = {
     'src/kernel/install-modes.ts': SPEC_ENUM_TWIN_REASON,
     'src/ui/action-locations.ts': SPEC_ENUM_TWIN_REASON,
     'src/api/dataset-query-batch-limit.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/api/export-limit.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/api/record-timeline-undrawn-activity-types.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/api/sortability-reasons.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/api/well-known-capability-keys.ts': SPEC_ZOD_FREE_HELPER_REASON,

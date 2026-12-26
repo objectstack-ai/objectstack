@@ -3,10 +3,13 @@
 /**
  * [ADR-0153] One test read of a connector source
  * (`IAutomationService.trialConnectorSource`), asked before a mapping's
- * `connectorSource` is saved. A block written by hand goes wrong in silence: a
- * paged list with no `paging` copies its first page and says `completed`, and a
- * change parameter the source does not know reads everything every time. So the
- * first page is read, and the way to the second is not guessed but tried.
+ * `connectorSource` is saved. A block written by hand can go wrong without an
+ * error: a paged list with no `paging` copies its first page and says
+ * `completed`, with a warning in the log only, and a change parameter the
+ * source does not know reads everything every time. So the first page is read,
+ * and the way to the second is not guessed but tried. So is the start: a pull
+ * asks for page 1, or offset 0, first, and a source that counts its pages from
+ * 0 would leave out its first page without a word.
  *
  * It resolves the connector (`readableConnectorAction`) and reads its pages
  * (`readConnectorPages`) with the pull's own code, so what a test finds is what
@@ -18,9 +21,10 @@
  * - **It writes nothing** but one log line, which names who asked for what and
  *   never a value: no record, no `sys_sync_run` row, no read position, no lease.
  * - **It calls the connector at most {@link MAX_CALLS} times**, waits
- *   {@link TRIAL_WAIT_MS} in all, and answers at most {@link SAMPLE_RECORDS}
- *   records. The connector may send one call again after a `429`, a `5xx` or a
- *   network failure, as it does for a pull.
+ *   {@link TRIAL_WAIT_MS} for the pages and up to half as long again for the
+ *   start, and answers at most {@link SAMPLE_RECORDS} records. The connector may
+ *   send one call again after a `429`, a `5xx` or a network failure, as it does
+ *   for a pull.
  *
  * The wait cannot end the request behind it (a connector handler takes no
  * signal), so a test that timed out keeps its person's place on that connector
@@ -43,9 +47,13 @@ import { declaredOutputSchema, readableConnectorAction, type ConnectorPullDeps }
 import type { ConnectorPullRefusalReason } from './pull-refusal.js';
 import { declaredRecordFields } from './source-drift.js';
 
-/** The most calls one test makes: the first page, and the second or the change parameter. */
-export const MAX_CALLS = 2;
-/** How long one test waits for the source, over all its calls. */
+/** The most calls one test makes: the first page, the second, and the start a pull reads from. */
+export const MAX_CALLS = 3;
+/**
+ * How long one test waits for the source: for its first two calls together. The
+ * third, for the start, may have what one of two calls has on average even when
+ * nothing is left, so a source slow enough to take all of it can still be tested.
+ */
 export const TRIAL_WAIT_MS = 30_000;
 /** The most records an answer carries. */
 export const SAMPLE_RECORDS = 20;
@@ -79,9 +87,14 @@ export class SourceTrialError extends Error {
     }
 }
 
-/** Ends the test with what is known: the source was asked. */
+/**
+ * Ends the test with what is known: the source was asked. `passing` marks an
+ * end that the next try may not give, so it says nothing of how the source
+ * answers this request. The outcome alone does not tell: a `408` is `rejected`,
+ * and a credential store that cannot be read is `unauthorized`.
+ */
 class TrialEnd extends Error {
-    constructor(readonly outcome: Report['outcome'], readonly sourceStatus?: number) {
+    constructor(readonly outcome: Report['outcome'], readonly sourceStatus?: number, readonly passing = false) {
         super(outcome);
     }
 }
@@ -214,10 +227,15 @@ function keysOf(records: readonly Rec[], fields: readonly Field[]): string[] {
         .filter((f) => records.every((r) => !/\s/.test(String(r[f.name])) && String(r[f.name]).length <= SAMPLE_TEXT))
         .filter((f) => new Set(records.map((r) => String(r[f.name]))).size === records.length)
         .map((f) => f.name);
+    // A link signed anew on every request is no key to go by while there is another.
     const rank = (name: string): number => (/^(id|uuid|guid)$/i.test(name) ? 0
-        : /(?:^|_)(id|uuid|guid|key|code|number|no)$/i.test(name) || /[a-z](Id|ID|Key|Code|Number|No)$/.test(name) ? 1 : 2);
+        : isIdLike(name) ? 1 : records.some((r) => isSigned(r[name])) ? 3 : 2);
     return unique.sort((a, b) => rank(a) - rank(b));
 }
+
+/** Whether a field is named as an id is. */
+const isIdLike = (name: string): boolean =>
+    /(?:^|_)(id|uuid|guid|key|code|number|no)$/i.test(name) || /[a-z](Id|ID|Key|Code|Number|No)$/.test(name);
 
 function changeTimesOf(records: readonly Rec[], fields: readonly Field[]): Report['changeTimes'] {
     const rank = (name: string): number => (/updat|modif|chang/i.test(name) ? 0 : /last|sync|time/i.test(name) ? 1 : 2);
@@ -283,6 +301,20 @@ function saysMore(result: Rec, records: number): boolean {
 }
 
 const isLink = (value: unknown): value is string => typeof value === 'string' && (/^https?:\/\//i.test(value) || value.startsWith('/'));
+
+/** The query parameters a link is signed by: they change on every request, and the rest of the link does not. */
+const SIGNED_BY = /^(x-(amz|goog)-.+|sig|signature|(\w+_)?token|expires?|policy|key-pair-id|hash|hmac|st|se)$/i;
+/** A link without what signs it; any other value as it is. */
+function unsigned(value: unknown): unknown {
+    if (!isLink(value) || !value.includes('?')) return value;
+    const at = value.indexOf('?');
+    const query = value.slice(at + 1).split('&');
+    const kept = query.filter((part) => !SIGNED_BY.test(part.split('=')[0]));
+    return kept.length === query.length ? value : `${value.slice(0, at)}?${kept.join('&')}`;
+}
+const isSigned = (value: unknown): boolean => unsigned(value) !== value;
+/** A value as text to compare by, with the links in it unsigned. */
+const textOf = (value: unknown): string => JSON.stringify(value, (_key, inner: unknown) => unsigned(inner)) ?? '';
 
 /** The query parameter a next cursor found under `mark` is usually sent back as, first guess first. */
 function cursorParams(mark: Mark): string[] {
@@ -494,6 +526,9 @@ interface TrialRead {
     declaredQuery: ReadonlySet<string> | undefined;
 }
 
+/** The statuses a connector sends its call again after, by default (`retryConfig.retryableStatusCodes`), and every other 5xx. */
+const mayPass = (status: number): boolean => status === 408 || status === 429 || status >= 500;
+
 /** What an answer that is not a page says. */
 function outcomeOfStatus(status: unknown): TrialEnd {
     const answered = typeof status === 'number' ? status : undefined;
@@ -501,21 +536,26 @@ function outcomeOfStatus(status: unknown): TrialEnd {
         : answered === 401 || answered === 403 ? 'unauthorized'
             : answered === 404 || answered === 410 ? 'not_found'
                 : answered === 429 ? 'rate_limited' : answered >= 500 ? 'source_error' : 'rejected';
-    return new TrialEnd(outcome, answered);
+    return new TrialEnd(outcome, answered, answered === undefined || mayPass(answered));
 }
 
 /** What a call that threw says: the connector's own refusal of its credential, a body it could not read, or no answer. */
 function outcomeOfThrown(err: unknown): TrialEnd {
     const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown };
-    if (code === 'SERVICE_UNAVAILABLE') return new TrialEnd('unauthorized');
+    if (code === 'SERVICE_UNAVAILABLE') return new TrialEnd('unauthorized', undefined, true);
     if (code === 'VALIDATION_ERROR') return new TrialEnd('rejected');
-    return new TrialEnd(typeof message === 'string' && message.endsWith('a body that is not valid JSON') ? 'not_json' : 'unreachable');
+    // `readConnectorAnswer`'s words, which name the status: a gateway's error page is not the source's answer.
+    const notJson = typeof message === 'string' ? /(?:HTTP (\d{3}) with )?a body that is not valid JSON$/.exec(message) : null;
+    return notJson ? new TrialEnd('not_json', undefined, mayPass(Number(notJson[1] ?? 0))) : new TrialEnd('unreachable', undefined, true);
 }
 
 async function readTrial(read: TrialRead): Promise<Report> {
     const { deps, request, paging, began } = read;
-    const until = began + (deps.waitMs ?? TRIAL_WAIT_MS);
+    const wait = deps.waitMs ?? TRIAL_WAIT_MS;
+    let until = began + wait;
     let calls = 0;
+    // The last call is kept for the start: the reader goes on past a page with no records.
+    let mayCall = MAX_CALLS - 1;
     let lists: Report['lists'] = [];
     let recordsPath = request.recordsPath;
     let first: Rec | undefined;
@@ -523,13 +563,12 @@ async function readTrial(read: TrialRead): Promise<Report> {
 
     /** Send one request, or end the test when the time is up. */
     const send = async (sent: Rec): Promise<Rec> => {
-        // The reader goes on past a page with no records, so the limit is kept here.
-        if (calls >= MAX_CALLS) throw new CallsSpent();
+        if (calls >= mayCall) throw new CallsSpent();
         calls += 1;
         const going = read.call(sent);
         read.out.push(going);
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TrialEnd('timed_out')), Math.max(0, until - Date.now())); });
+        const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TrialEnd('timed_out', undefined, true)), Math.max(0, until - Date.now())); });
         let result: unknown;
         try {
             result = await Promise.race([going, late]);
@@ -627,7 +666,27 @@ async function readTrial(read: TrialRead): Promise<Report> {
     const state = second.state === 'complete' && saysMore(first!, records.length)
         ? latest === first ? 'marker_missing' : 'second_page_empty'
         : second.state;
-    return answer('records', { ...page, paging: { ...by, ...second, state } });
+    // A pull asks for page 1, or offset 0, first. What is compared with that page is an answer to the request without the
+    // parameter: a guess began with one, and a request that declares its pages did not. A declared offset was sent as 0,
+    // and a cursor is not sent first.
+    if (by.style === 'cursor' || (by.style === 'offset' && paging) || (state !== 'proven' && state !== 'complete')) {
+        return answer('records', { ...page, paging: { ...by, ...second, state } });
+    }
+    mayCall = MAX_CALLS;
+    until = Math.max(until, Date.now() + wait / 2);
+    let asked: Rec[];
+    try {
+        asked = (await pagesOf(paging ? undefined : { style: by.style, param: by.param }).next()).value?.records ?? [];
+    } catch (err) {
+        if (!(err instanceof TrialEnd || err instanceof PageRefused)) throw err;
+        // A source may need the parameter: where it refuses the request without one, or answers it in another shape, there is
+        // nothing to compare and the declared way stands. A failure that may pass says nothing. A pull needs page 1.
+        const stands = paging !== undefined && !(err instanceof TrialEnd && err.passing);
+        const failed = stands ? { state } : { state: 'second_page_failed' as const, ...(err instanceof TrialEnd && err.sourceStatus !== undefined ? { sourceStatus: err.sourceStatus } : {}) };
+        return answer('records', { ...page, paging: { ...by, ...failed } });
+    }
+    const starts = paging ? asked.length === 0 || startsWith(records, asked, page.keys[0]) : startsWith(asked, records, page.keys[0]);
+    return answer('records', { ...page, paging: { ...by, state: starts ? state : by.style === 'page' ? 'zero_based' : 'unknown' } });
 }
 
 /** A page the pull's reader would refuse the pull for. */
@@ -640,24 +699,64 @@ class PageRefused extends Error {
 const statusOf = (result: Rec | undefined): { sourceStatus?: number } => (typeof result?.status === 'number' ? { sourceStatus: result.status } : {});
 
 /**
- * Ask for the second page, and say what it proves. A record is new when the
- * field a sync would key on says so, as the pull compares its pages: a source
- * that answers the same records again may still write a new link into each.
+ * What tells one record from another: the field a sync would key on, because a
+ * source that answers the same records again may still write a new link into
+ * each. Where there is no such field, or it is itself a link signed anew, it is
+ * the whole record without the signatures. A pull compares the pages of `page`
+ * and `offset` by its key as well, but those of a `cursor` by their whole
+ * content.
  */
+const namedBy = (key: string | undefined) => (record: Rec): string =>
+    textOf(key === undefined || isBlankValue(record[key]) || isSigned(record[key]) ? record : record[key]);
+
+/**
+ * Whether `start`, the page a pull asks for first, is where the source starts:
+ * most of the records that lead `plain`, its answer to a request that names no
+ * page, are on it. Most, because a record added between the two calls moves the
+ * others along; those that lead, because a source may answer everything when no
+ * page is named.
+ */
+function startsWith(start: readonly Rec[], plain: readonly Rec[], key: string | undefined): boolean {
+    const named = namedBy(key);
+    const onIt = new Set(start.map(named));
+    const leading = plain.slice(0, start.length);
+    return leading.filter((r) => onIt.has(named(r))).length * 2 > leading.length;
+}
+
+/**
+ * Whether `second` is `first` again though the first of `keys` differs: that
+ * field may change on every request where it is not named as an id is. So it is
+ * when all the other fields read the same on both pages, in order, and one of
+ * them is a text that differs in each record. All, because one text may repeat
+ * on every page of a source that does page (a weekday, an hour). A number does
+ * not tell: it may count the records of each page. Nor does a page of one
+ * record, in which every text is different in each.
+ */
+function sameButForTheKey(first: readonly Rec[], second: readonly Rec[], key: string | undefined): boolean {
+    if (key === undefined || isIdLike(key) || first.length < 2 || second.length !== first.length) return false;
+    const others = [...new Set([...first, ...second].flatMap((r) => Object.keys(r)))].filter((name) => name !== key);
+    const tells = (name: string): boolean => first.every((r) => typeof r[name] === 'string' && !isBlankValue(r[name]))
+        && first.some((r) => Number.isNaN(Number(r[name])))
+        && new Set(first.map((r) => textOf(r[name]))).size === first.length;
+    return others.some(tells) && others.every((name) => first.every((r, i) => textOf(r[name]) === textOf(second[i][name])));
+}
+
+/** Ask for the second page, and say what it proves. A record is new by {@link namedBy}, unless {@link sameButForTheKey}. */
 async function secondPage(
     pages: ReturnType<typeof readConnectorPages>,
     first: readonly Rec[],
     key: string | undefined,
     onIt: () => number,
 ): Promise<Pick<Paging, 'state' | 'sourceStatus'>> {
-    const named = (record: Rec): string => JSON.stringify(key === undefined || isBlankValue(record[key]) ? record : record[key]);
+    const named = namedBy(key);
     let proven = false;
     try {
         const second = await pages.next();
         // Nothing on it, or the marker said that there is none.
         if (second.done) return { state: 'complete' };
         const seen = new Set(first.map(named));
-        if (!second.value.records.some((r) => !seen.has(named(r)))) return { state: 'repeated' };
+        const { records } = second.value;
+        if (!records.some((r) => !seen.has(named(r))) || sameButForTheKey(first, records, key)) return { state: 'repeated' };
         proven = true;
         // The pull's reader judges the way to the third page before it asks for it, and it is not asked for.
         await pages.next();

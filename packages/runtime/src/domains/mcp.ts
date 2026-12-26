@@ -27,7 +27,8 @@ import {
     type BuiltinMembershipRole,
     type MembershipReachEntry,
 } from '@objectstack/spec/identity';
-import type { AIActionConfirmation, IExternalDatasourceService, ScreenSpec } from '@objectstack/spec/contracts';
+import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
+import type { AIActionConfirmation, IExternalDatasourceService, ResumeSuppliedStep, ScreenSpec } from '@objectstack/spec/contracts';
 import {
     FEDERATION_READ_CAPABILITY,
     FEDERATION_WRITE_CAPABILITY,
@@ -50,6 +51,7 @@ import { actionInvocationFailure, recordActionInvocation, withActionSurface } fr
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import type { ActionDispatchAnswer, ActionResumeRequest, PlaceRequestInEnvironment } from '../action-dispatch.js';
+import { isRunReadyToContinue } from '../run-ready-to-continue.js';
 import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
 // [#34766] The open MCP draft door: its registry, behind `metadata:write` and the user's own `manage_metadata`.
@@ -1081,6 +1083,18 @@ export function buildMcpBridge(
     // bridge's tool surface below reads exactly as it did — while every call it
     // makes stays pinned to THIS request's kernel.
     const callData = actionExec.callData.bind(null, deps, context);
+    // [engine-undeclared-field-refusal] The no-readable-schema refusal binds the
+    // MCP TOOL path ONLY, stated here at the bridge's own entry — where a caller
+    // names the object freely. An
+    // endpoint names its object in its own declaration and an internal probe is
+    // server code, so neither reaches this; the signal is never anything a
+    // request can carry. An object the registry cannot resolve a field set for
+    // is refused rather than served a query that cannot be checked; it falls
+    // open when there is no engine/registry to ask.
+    const refuseUnjudgeableObject = async (object: string, operation: string): Promise<void> => {
+        const engine = (await deps.getObjectQL(context, envId)) ?? await deps.resolveService(context, 'objectql', envId);
+        actionExec.assertObjectFieldsJudgeableBy(engine, object, operation, ec);
+    };
     const { getMeta, getProtocol, readMergedObjects, readServedObjects, readServedActions } = actionDeclarationReads(deps, context);
 
     /**
@@ -1254,7 +1268,9 @@ export function buildMcpBridge(
      * is served it ({@link servedToCaller}), its authored label, and the same
      * object through {@link inCallerLocale}, whose label is the translation
      * bundle's for this request's locale (the locale `loadDatasets`
-     * translates for). A field the caller is not served has no label; an
+     * translates for). [#45539] With the field's select options from that same
+     * localized object, by which `query_dataset` names the values of a filter.
+     * A field the caller is not served has neither label nor options; an
      * object not served answers `undefined`. Each object is read once per
      * request.
      */
@@ -1273,9 +1289,11 @@ export function buildMcpBridge(
         }
         const read = await pair;
         if (!read) return undefined;
+        const localized = fieldOfObject(read.localized, field);
         return {
             authored: fieldOfObject(read.served, field)?.label,
-            translated: fieldOfObject(read.localized, field)?.label,
+            translated: localized?.label,
+            ...(Array.isArray(localized?.options) ? { options: localized.options } : {}),
         };
     };
 
@@ -1384,6 +1402,7 @@ export function buildMcpBridge(
             return (localized ?? def) as Record<string, unknown>;
         },
         query: async (object: string, o: any) => {
+            const judge = (obj: string) => refuseUnjudgeableObject(obj, 'query');
             const query: any = {};
             if (o?.where) query.where = o.where;
             if (o?.fields) query.fields = o.fields;
@@ -1394,12 +1413,12 @@ export function buildMcpBridge(
             // lowers, gates (`assertExpandTargetsExist`, `servedExpand`) and
             // the engine expands in one batched read per field, as on REST.
             if (Array.isArray(o?.expand) && o.expand.length > 0) query.expand = o.expand;
-            if (!o?.latestPer) return await callData('query', { object, query }, driver, envId, ec);
+            if (!o?.latestPer) return await callData('query', { object, query }, driver, envId, ec, judge);
             // [latest per group] One row per group rides to the engine on the
             // engine's own symbol key (never a wire key), through `findData`,
             // which judges the query as it judges every other.
             const latestPer: LatestPerRequest = { by: o.latestPer.by, orderBy: o.latestPer.orderBy };
-            return await callData('query', { object, query, [LATEST_PER]: latestPer }, driver, envId, ec);
+            return await callData('query', { object, query, [LATEST_PER]: latestPer }, driver, envId, ec, judge);
         },
         /**
          * [ADR-0090 D10 — maintainer ruling 2026-09-08, #16549] The
@@ -1453,7 +1472,8 @@ export function buildMcpBridge(
             return { served: describedFieldNames(described), readable };
         },
         get: async (object: string, id: string) => {
-            const res: any = await callData('get', { object, id }, driver, envId, ec);
+            const res: any = await callData('get', { object, id }, driver, envId, ec,
+                (obj: string) => refuseUnjudgeableObject(obj, 'get'));
             return res?.record ?? res ?? null;
         },
         aggregate: async (object: string, o: any) => {
@@ -1473,6 +1493,7 @@ export function buildMcpBridge(
                 undefined,
                 envId,
                 ec,
+                (obj: string) => refuseUnjudgeableObject(obj, 'aggregate'),
             );
             return res?.rows ?? [];
         },
@@ -1501,6 +1522,7 @@ export function buildMcpBridge(
                 undefined,
                 envId,
                 ec,
+                (obj: string) => refuseUnjudgeableObject(obj, 'aggregate'),
             );
             if (typeof res?.totalGroups !== 'number') {
                 throw {
@@ -1829,7 +1851,7 @@ export function buildMcpBridge(
         // {@link resumeActionRun}.
         resumeRun: async (
             runId: string,
-            input: { values?: Record<string, unknown> } & AIActionConfirmation,
+            input: { values?: Record<string, unknown>; screenNodeId?: string } & AIActionConfirmation,
             door?: McpActionCallDoor,
             facts?: McpActionCallDoorFacts,
         ) => resumeActionRun(deps, context, runId, input ?? {}, {
@@ -2075,8 +2097,8 @@ export interface McpDatasetToolsService {
         loadDatasets: (context: unknown) => Promise<readonly unknown[] | { items: readonly unknown[]; warning?: string; translationWarning?: string }>;
         translationLocale?: (context: unknown) => Promise<string | undefined>;
         diagnoseDelegation?: (object: string, context: unknown) => Promise<{ narrowed: boolean; statement?: string } | undefined>;
-        /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale. */
-        readFieldLabel?: (object: string, field: string, context: unknown) => Promise<{ authored?: unknown; translated?: unknown } | undefined>;
+        /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale, [#45539] with its select options in it. */
+        readFieldLabel?: (object: string, field: string, context: unknown) => Promise<{ authored?: unknown; translated?: unknown; options?: ReadonlyArray<{ value?: unknown; label?: unknown }> } | undefined>;
         maxQueryLimit?: number;
     }): {
         readonly definitions: ReadonlyArray<{ name: string; description: string }>;
@@ -2210,7 +2232,7 @@ function metaTranslationSources(
 }
 
 /** A field of an object definition by name: `fields` as a name-keyed record, or a list of named fields. */
-function fieldOfObject(def: any, field: string): { label?: unknown } | undefined {
+function fieldOfObject(def: any, field: string): { label?: unknown; options?: any } | undefined {
     const fields = def?.fields;
     if (Array.isArray(fields)) return fields.find((f: any) => f?.name === field);
     const found = fields && typeof fields === 'object' ? fields[field] : undefined;
@@ -2237,8 +2259,8 @@ function fieldOfObject(def: any, field: string): { label?: unknown } | undefined
  *   `selection.limit` to it.
  * - [ADR-0149 D3, note of 2026-12-01] `readFieldLabel` is the bridge's own
  *   field-label read over the object `describe_object` serves and localizes
- *   (`datasetFieldLabelRead` in {@link buildMcpBridge}): the authored label
- *   and the bundle label for this request's locale.
+ *   (`datasetFieldLabelRead` in {@link buildMcpBridge}): the authored label,
+ *   the bundle label for this request's locale and the select options in it.
  */
 function datasetToolMembers(
     service: McpDatasetToolsService,
@@ -2676,11 +2698,14 @@ function storeDownError(deps: DomainHandlerDeps): Error {
  *     the run is not resumed.
  *  5. **A screen pause only.** `getSuspendedScreen` must return a screen.
  *     The verb submits screen values. A run parked on any other node (a
- *     timer `wait`, for example) is refused 409 and left alone. [#34515] An
+ *     timer `wait`, for example) is refused 409 and left alone. One that
+ *     shows no screen because it only needs to be continued goes on, and
+ *     `unusedAnswer` names the values it did not use. [#34515] An
  *     approval is bound to the screen it was given on (an approved hand-off's
  *     `screenNodeId` at the host door, the screen an elicited person was
  *     asked about): a run now paused on another screen is refused 409
- *     `RESOURCE_CONFLICT` and left alone.
+ *     `RESOURCE_CONFLICT` and left alone. So is a call whose own
+ *     `screenNodeId` names another screen: its answer was given for that one.
  *     [#43185] The record ids the values answer that screen with (a `lookup`
  *     field, an object form's saved record) are then read as the caller, as
  *     `run_action` reads a param's: one the caller cannot read is refused
@@ -2715,7 +2740,7 @@ export async function resumeActionRun(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
     runId: string,
-    input: { values?: Record<string, unknown> } & AIActionConfirmation,
+    input: { values?: Record<string, unknown>; screenNodeId?: string } & AIActionConfirmation,
     wiring: {
         driver: any;
         envId?: string;
@@ -2756,6 +2781,10 @@ export async function resumeActionRun(
     const values = input?.values;
     if (values !== undefined && (values === null || typeof values !== 'object' || Array.isArray(values))) {
         throw resumeDoorError(deps, 'values must be an object that maps screen field names to values', 400);
+    }
+    const answeredScreenNodeId = input?.screenNodeId;
+    if (answeredScreenNodeId !== undefined && (typeof answeredScreenNodeId !== 'string' || answeredScreenNodeId === '')) {
+        throw resumeDoorError(deps, 'screenNodeId must be the nodeId of the screen the values answer', 400);
     }
 
     // ── 1. the service, and the three members this door reads ────────────────
@@ -2878,7 +2907,7 @@ export async function resumeActionRun(
     // about (below). Step 5 refuses a run no longer paused on it.
     let boundScreenNodeId = hostDoor?.screenNodeId;
     if (handOff && elicitConfirmation) {
-        const { subject, screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData, values });
+        const { subject, screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData, values, answeredScreenNodeId });
         const elicited = await actionExec.elicitActionConfirmation(
             elicitConfirmation,
             actionExec.actionConfirmationElicitSubject(
@@ -2900,12 +2929,12 @@ export async function resumeActionRun(
         if (regated instanceof Error) throw regated;
         // [#34515] The person answered for the screen the run was parked on
         // then: a run that moved on meanwhile is refused at step 5.
-        boundScreenNodeId = screenNodeIdOf(screen);
+        boundScreenNodeId = screen ? screenNodeIdOf(screen) : noScreenOf(runId);
     } else if (handOff) {
         // [#34515] The hand-off names the screen the values were given for,
         // so the host can bind its approval to it (`dispatchActionResume`).
-        const { screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData, values });
-        const screenNodeId = screenNodeIdOf(screen);
+        const { screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData, values, answeredScreenNodeId });
+        const screenNodeId = screen ? screenNodeIdOf(screen) : noScreenOf(runId);
         const answer = await actionExec.handOffActionConfirmation(deps, context, envId, {
             actionName: typeof action?.name === 'string' && action.name ? action.name : String(flowName),
             ...(actionExec.isObjectLessActionKey(objectName) ? {} : { objectName }),
@@ -2943,7 +2972,7 @@ export async function resumeActionRun(
     let answer: any;
     try {
         answer = await continueAdmittedRun(deps, automation, runId, values, {
-            action, objectName, recordId, driver, envId, ec, callData, boundScreenNodeId, context,
+            action, objectName, recordId, driver, envId, ec, callData, boundScreenNodeId, answeredScreenNodeId, context,
         });
     } catch (err) {
         await recordActionInvocation(deps, context, envId, {
@@ -2975,7 +3004,8 @@ export async function resumeActionRun(
  *    without it. Nothing is handed off again, and an AI service account is
  *    refused whatever it carries (ADR-0151 D3 rule 3).
  *  - Steps 4 and 5 read the subject record again as the person and require
- *    the run to be paused on a screen; step 6 resumes it.
+ *    the run to be paused on a screen, or to need nothing but to be continued
+ *    ({@link isRunReadyToContinue}); step 6 resumes it.
  *
  * Step 2 refuses only a run that is no longer paused: a wizard moved on to
  * its next screen is still paused under the same run id. [#34515] So the
@@ -3074,22 +3104,43 @@ async function continueAdmittedRun(
         callData: (action: string, params: any, dataDriver?: any, scopeId?: string, ec?: any) => Promise<any>;
         /** [#34515] The screen the approval was given on, when it is bound to one. */
         boundScreenNodeId?: string;
+        /** The screen the caller says `values` answer. */
+        answeredScreenNodeId?: string;
         context: HttpProtocolContext;
     },
 ): Promise<any> {
     const { action, objectName, recordId, driver, envId, ec, callData } = admitted;
-    await refuseUnresumableAdmittedRun(deps, automation, runId, { ...admitted, values });
+    const { screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { ...admitted, values });
 
     // ── 6. resume, answered through the table the REST door uses ─────────────
-    const signal: { variables?: Record<string, unknown> } = {};
+    const signal: { variables?: Record<string, unknown>; screenNodeId?: string } = {};
     if (values !== undefined) signal.variables = values;
-    // The record ids in `values` are judged as the REST door judges them.
-    const result = await automation.resume(runId, withSuppliedRecordAdmission(signal, {
-        automation,
-        registry: async () => automationAddressRegistryOf(await deps.getObjectQL(admitted.context, envId).catch(() => undefined)),
-        executionContext: ec,
-        readRecord: (object, id) => callData('get', { object, id }, driver, envId, ec),
-    }));
+    // Named for the engine too, which asks it of the pause the resume takes: the
+    // run can move on between the check above and here.
+    const screenNodeId = admitted.boundScreenNodeId ?? admitted.answeredScreenNodeId;
+    // {@link noScreenOf} is this door's own word, and no screen to the engine.
+    if (screenNodeId !== undefined && screenNodeId !== noScreenOf(runId)) signal.screenNodeId = screenNodeId;
+    const result = await automation.resume(runId, screen
+        // The record ids in `values` are judged as the REST door judges them.
+        ? withSuppliedRecordAdmission(signal, {
+            automation,
+            registry: async () => automationAddressRegistryOf(await deps.getObjectQL(admitted.context, envId).catch(() => undefined)),
+            executionContext: ec,
+            readRecord: (object, id) => callData('get', { object, id }, driver, envId, ec),
+        })
+        // The run only needed to be continued, and no step of such a run takes
+        // the signal. A step that does was reached since the check above.
+        : {
+            ...signal,
+            [RESUME_SUPPLIED_ADMISSION]: async (step: ResumeSuppliedStep) => {
+                throw resumeDoorError(
+                    deps,
+                    `Run '${runId}' has moved on: it only needed to be continued, and is now paused at step '${step.nodeId}'. `
+                        + 'Nothing was resumed and the run stays where it is; ask again.',
+                    409,
+                );
+            },
+        });
     const refusal = await classifyResumeResult(deps, automation, runId, result);
     if (refusal) throw resumeDoorError(deps, refusal.message, refusal.status, refusal.details, refusal.extra);
     return { ok: true, action: action.name, objectName, ...(recordId ? { recordId } : {}), result: result ?? null };
@@ -3106,7 +3157,8 @@ async function continueAdmittedRun(
  * it moves from screen to screen, so step 2 alone would let an approval given
  * for one screen (a second approval of the same hand-off, or one that lands
  * after the person advanced the wizard in the app) submit its values to the
- * next screen, as the approver.
+ * next screen, as the approver. A caller's own `answeredScreenNodeId` is held
+ * to the same comparison, for the same reason.
  *
  * [#43185] And it reads the record ids `values` answers that screen with, in
  * the caller's own scope, so nobody is asked to confirm a resume that names a
@@ -3124,11 +3176,12 @@ async function refuseUnresumableAdmittedRun(
         ec: any;
         callData: (action: string, params: any, dataDriver?: any, scopeId?: string, ec?: any) => Promise<any>;
         boundScreenNodeId?: string;
+        answeredScreenNodeId?: string;
         /** [#43185] The screen's answer, as the resume carries it. */
         values: Record<string, unknown> | undefined;
     },
-): Promise<{ subject: actionExec.ActionSubjectRecordLoad; screen: ScreenSpec }> {
-    const { objectName, recordId, driver, envId, ec, callData, boundScreenNodeId, values } = admitted;
+): Promise<{ subject: actionExec.ActionSubjectRecordLoad; screen: ScreenSpec | null }> {
+    const { objectName, recordId, driver, envId, ec, callData, boundScreenNodeId, answeredScreenNodeId, values } = admitted;
 
     // ── 4. the subject record, read again in the caller's own scope ──────────
     const subject = await actionExec.loadActionSubjectRecord(objectName, recordId, () =>
@@ -3139,20 +3192,36 @@ async function refuseUnresumableAdmittedRun(
     // [#43185] `strict`: a store that cannot say which screen it is throws the
     // engine's `503 STORE_UNAVAILABLE`; an unread pause is not one with no screen.
     const screen = await automation.getSuspendedScreen(runId, { strict: true });
+    // [#34515] An approval bound to a screen resumes that screen and no other.
+    // So does an answer that names the screen it is for.
+    const given = boundScreenNodeId ?? answeredScreenNodeId;
     if (!screen) {
+        // Nothing is asked of a run that only needs to be continued, so no
+        // value is read, and what the call carries is answered as not used
+        // (`AutomationResult.unusedAnswer`). A screen that is named must be the
+        // one the run showed before it was restored.
+        const named = given === noScreenOf(runId) ? undefined : given;
+        if (await isRunReadyToContinue(automation, runId, named)) return { subject, screen: null };
         throw resumeDoorError(
             deps,
-            `Run '${runId}' is paused, but not on a screen. resume_run submits the values of a screen; it does `
-                + 'not continue a run that is waiting on anything else.',
+            named !== undefined && await isRunReadyToContinue(automation, runId)
+                ? `Run '${runId}' shows no screen and only needs to be continued, and `
+                    + (boundScreenNodeId !== undefined ? 'this approval was given ' : 'these values are ')
+                    + `for screen '${named}'. Nothing was resumed and the run stays where it is; ask again without a screen.`
+                : `Run '${runId}' is paused, but not on a screen. resume_run submits the values of a screen; it does `
+                    + 'not continue a run that is waiting on anything else.',
             409,
         );
     }
-    // [#34515] An approval bound to a screen resumes that screen and no other.
-    if (boundScreenNodeId !== undefined && screenNodeIdOf(screen) !== boundScreenNodeId) {
+    if (given !== undefined && screenNodeIdOf(screen) !== given) {
         throw resumeDoorError(
             deps,
-            `Run '${runId}' has moved on: this approval was given for screen '${boundScreenNodeId}', and the run is `
-                + `now paused on ${screenNodeIdOf(screen) !== undefined ? `screen '${screenNodeIdOf(screen)}'` : 'another screen'}. `
+            (boundScreenNodeId !== undefined
+                ? `Run '${runId}' has moved on: this approval was given `
+                    + (given === noScreenOf(runId) ? 'to continue it while it showed no screen' : `for screen '${given}'`)
+                : `Run '${runId}' is not at screen '${given}', which these values are for`)
+                + ', and the run is now paused on '
+                + `${screenNodeIdOf(screen) !== undefined ? `screen '${screenNodeIdOf(screen)}'` : 'another screen'}. `
                 + 'Nothing was resumed and the run stays where it is; ask again on the screen it is on now.',
             409,
         );
@@ -3171,6 +3240,15 @@ async function refuseUnresumableAdmittedRun(
     // [#33712] The subject as read, so an elicitation can name the record by its title.
     return { subject, screen };
 }
+
+/**
+ * What an approval is bound to, in place of a screen's node id, when it is
+ * given for a run that shows no screen and only needs to be continued: a run
+ * that has reached a screen since is refused, as one on another screen is. A
+ * host passes it back with the approval like any other id. It carries the run's
+ * id, which is made when the run starts, so no node id is reserved for it.
+ */
+const noScreenOf = (runId: string): string => `(no screen of run ${runId})`;
 
 /** [#34515] A screen's node id (`ScreenSpec.nodeId`), when the engine named one. */
 function screenNodeIdOf(screen: ScreenSpec | null | undefined): string | undefined {

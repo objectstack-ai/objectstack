@@ -35,12 +35,16 @@
  * be quietly deleted.
  */
 
+// The page loads these on demand: load them here, not inside a clocked case.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 /** The object-permission keys the matrix may author, in column order (Export since objectstack#26885). */
-const LIVE_COLUMN_SHORTS = ['C', 'R', 'U', 'D', 'E', 'Tr', 'VA', 'MA'];
+const LIVE_COLUMN_SHORTS = ['C', 'R', 'U', 'D', 'DO', 'E', 'Tr', 'VA', 'MA'];
 
 let clientImpl: any;
 let saved: Record<string, any> | null = null;

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
+import { ToolSchema } from '@objectstack/spec/ai';
 import { ActionSchema } from '@objectstack/spec/ui';
 
 import {
@@ -10,6 +11,7 @@ import {
 import { AUTHORING_RULES, runAuthoringRules } from './authoring-rules.js';
 import { explainRule } from './rule-explanations.js';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
+import { recordStackReads } from './subject-reads.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -147,5 +149,107 @@ describe('action-delete-unconfirmed', () => {
 
   it('has an `os explain` entry', () => {
     expect(explainRule(ACTION_DELETE_UNCONFIRMED)?.rule).toBe(ACTION_DELETE_UNCONFIRMED);
+  });
+});
+
+describe('action-delete-unconfirmed on a tool record that binds the action', () => {
+  const unexposed = (over: AnyRec = {}): AnyRec => deleteLine({ ai: undefined, ...over });
+  const record = (over: AnyRec = {}): AnyRec => ({
+    name: 'remove_line',
+    label: 'Remove invoice line',
+    description: 'Deletes one line of a draft invoice.',
+    parameters: { type: 'object', properties: { recordId: { type: 'string' } } },
+    binding: { type: 'action', objectName: 'invoice_line', name: 'delete_line' },
+    ...over,
+  });
+  const bound = (tools: AnyRec[], action: AnyRec = unexposed(), rest: AnyRec = {}) =>
+    validateActionDeleteConfirmation({ objects: [line(action)], tools, ...rest });
+
+  it('warns, at the record and naming it, when neither side declares a confirmation', () => {
+    expect(ToolSchema.safeParse(record()).error?.issues ?? []).toEqual([]);
+    const findings = bound([record()]);
+    expect(findings).toMatchObject([{
+      severity: 'warning',
+      rule: ACTION_DELETE_UNCONFIRMED,
+      where: 'tool "remove_line" · binding',
+      path: 'tools[0].binding',
+    }]);
+    expect(findings[0]!.message).toContain('"remove_line"');
+  });
+
+  it('is silent when the record, or the action, declares `requiresConfirmation: true`', () => {
+    expect(bound([record({ requiresConfirmation: true })])).toEqual([]);
+    expect(bound([record()], unexposed({ ai: { requiresConfirmation: true } }))).toEqual([]);
+  });
+
+  it('is an info note when the action declares `requiresConfirmation: false`', () => {
+    expect(bound([record()], unexposed({ ai: { requiresConfirmation: false } }))).toMatchObject([{ severity: 'info' }]);
+  });
+
+  it('names only the record without a confirmation, of two that bind one action', () => {
+    const findings = bound([record({ name: 'asks_first', requiresConfirmation: true }), record()]);
+    expect(findings.map((f) => f.path)).toEqual(['tools[1].binding']);
+  });
+
+  it('leaves an action that is `ai.exposed` too to its own finding, a confirming record beside it or not', () => {
+    for (const tool of [record(), record({ requiresConfirmation: true })]) {
+      expect(bound([tool], deleteLine()).map((f) => f.path)).toEqual(['objects[0].actions[0].ai']);
+    }
+  });
+
+  it('resolves the target as the tool-record door does: no `objectName` names a top-level action only', () => {
+    const unbound = record({ binding: { type: 'action', name: 'delete_line' } });
+    expect(bound([unbound])).toEqual([]);
+    for (const objectName of [undefined, 'global', '*']) {
+      expect(validateActionDeleteConfirmation({ actions: [unexposed({ objectName })], tools: [unbound] }), objectName).toHaveLength(1);
+    }
+    const global = record({ binding: { type: 'action', objectName: 'global', name: 'delete_line' } });
+    expect(validateActionDeleteConfirmation({ actions: [unexposed()], tools: [global] })).toHaveLength(1);
+    // Authored top-level, bound to its object, and merged onto it by `defineStack`.
+    const owned = unexposed({ objectName: 'invoice_line' });
+    expect(validateActionDeleteConfirmation({ actions: [owned], objects: [line(owned)], tools: [record()] })).toHaveLength(1);
+    const elsewhere = record({ binding: { type: 'action', objectName: 'quote_line', name: 'delete_line' } });
+    expect(bound([elsewhere])).toEqual([]);
+  });
+
+  it('is silent for a record that opens no delete: a flow, a missing action, one that writes or has nothing to run', () => {
+    expect(bound([record({ binding: { type: 'flow', name: 'delete_line' }, effect: 'write' })])).toEqual([]);
+    expect(bound([record({ binding: undefined })])).toEqual([]);
+    expect(bound([record({ binding: { type: 'action', objectName: 'invoice_line', name: 'gone' } })])).toEqual([]);
+    expect(bound([record()], unexposed({ body: body("await ctx.api.object('invoice_line').updateById(ctx.recordId, {});") }))).toEqual([]);
+    expect(bound([record()], unexposed({ type: 'modal', mode: 'delete', body: undefined, target: 'x' }))).toEqual([]);
+  });
+
+  it('is silent where the door runs nothing: an action on a `sys_*` object, a platform package\'s record', () => {
+    const onUser = record({ binding: { type: 'action', objectName: 'sys_user', name: 'delete_line' } });
+    expect(validateActionDeleteConfirmation({ actions: [unexposed({ objectName: 'sys_user' })], tools: [onUser] })).toEqual([]);
+    expect(bound([record()], unexposed(), { manifest: { id: 'com.example.core', scope: 'system' } })).toEqual([]);
+    expect(bound([record({ _provenance: 'platform' })])).toEqual([]);
+  });
+
+  it('judges a carried package\'s record in that package\'s pass, never in the artifact\'s union pass', () => {
+    // A pair's record on a base action the base does not expose: the door confirms every call.
+    const base = { id: 'com.example.billing', objects: [line(unexposed())] };
+    const pair = { id: 'com.example.billing.custom', tools: [record()] };
+    const packages = [{ manifest: base }, { manifest: pair }];
+    expect(bound([record()], unexposed(), { manifest: { id: 'com.example.billing' }, packages })).toEqual([]);
+    expect(validateActionDeleteConfirmation({ ...pair, manifest: pair, packages })).toEqual([]);
+    // The control: a package's own record on its own action, in its own pass.
+    const own = { id: 'com.example.billing', objects: [line(unexposed())], tools: [record()] };
+    expect(validateActionDeleteConfirmation({ ...own, manifest: own, packages: [{ manifest: own }] })).toHaveLength(1);
+  });
+
+  it('still judges a lone action with no other collection to resolve against (`os lint --item`)', () => {
+    const recording = recordStackReads({ actions: [deleteLine()] });
+    expect(validateActionDeleteConfirmation(recording.stack)).toHaveLength(1);
+    expect([...recording.resolved]).toEqual([]);
+  });
+
+  it('reaches all three commands as a warning', () => {
+    for (const command of ['validate', 'build', 'lint'] as const) {
+      const found = runAuthoringRules(command, { normalized: { objects: [line(unexposed())], tools: [record()] } })
+        .filter((f) => f.rule === ACTION_DELETE_UNCONFIRMED);
+      expect(found.map((f) => f.severity), command).toEqual(['warning']);
+    }
   });
 });

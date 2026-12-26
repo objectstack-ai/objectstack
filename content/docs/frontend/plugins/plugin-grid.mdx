@@ -400,6 +400,20 @@ holds no link or button of its own, so a tap on it opens the record: a phone
 number, an email, a web address or rich text is the stored text, and a file or
 an image is its name. A checkbox or a switch on a card carries its field's label.
 
+### What a card shows under its title
+
+A card follows the grid's own columns, the ones the table shows and in the same
+order: the first money column is the amount at the card's lower right, the
+object's status field, when a column shows it, is the chip, and the next three
+other columns are the line under the title. To change a card, order the
+columns. A hidden, masked or unreadable column is never on it, and the column
+that titles the card is not repeated.
+
+A grid that declares no columns takes its card from the object's
+`highlightFields`, read the same way. An object that declares none of those
+keeps the first two shown columns. A host may name the fields itself with
+`cardFields`, as a related list does with the columns its relationship declares.
+
 ### Rows that open nothing
 
 A host that owns the row click (`onRowClick`) and knows that it opens nothing
@@ -452,11 +466,11 @@ the differences listed under the table:
 |:--|:--|:--|
 | Figures | `2300.5`, `2,300.50`, `$2,300.50`, `¥5,600`, `(500)` as minus 500 | `2.300,50`, `12 pcs` |
 | Percent | `25%` and `25`, both 25% | `a quarter` |
-| Date, date and time | `2027-01-07`, `2027/1/7`, `2027.1.7`, `20270107`, `2027年1月7日`, then optionally `09:30` | `1/7/2027`, `7 Jan 2027`: which part is the month depends on the reader |
+| Date, date and time | `2027-01-07`, `2027/1/7`, `2027.1.7`, `20270107`, `2027年1月7日`, then `09:30` after any but `20270107` | `1/7/2027`, `7 Jan 2027`: which part is the month depends on the reader |
 | Choice | an option by its value or its label, in the reader's language or as declared, in any case | a word that names no option |
 | Several choices | options separated by a comma, `;` or `、` | a list with one word that names no option |
 | Yes/no | `true`, `yes`, `1`, `是`, and `false`, `no`, `0`, `否` | any other word |
-| Time | `9:00`, `09:00`, `09:00:30` | `9am`, a time with a zone |
+| Time | `9:00`, `09:00`, `09:00:30` | `9am`, `09:00Z` |
 
 A cell differs from an imported file in these points:
 
@@ -467,9 +481,10 @@ A cell differs from an imported file in these points:
   clock; the import takes it as midnight UTC. A date and time with a zone, in a
   date cell, is the day the page shows it on; the import takes the UTC day.
 - **Read here and not by the import:** `2027.1.7`, `2027年1月7日` and `9:00`. A file
-  needs `2027.01.07` and `09:00`.
+  needs `2027.01.07` and `09:00`, and takes a clock after the `-` and `/` forms
+  only. A choice in double quotes, `"Berlin, Mitte"`, is one choice here.
 - **Read by the import and not here:** a whole number past 9,007,199,254,740,991,
-  and a time with a zone.
+  and a date and time with a zone in a time cell.
 
 `data-table` hands these to the host's `renderRowContextMenu` as
 `context.cell` (`copy`, `paste`, `clear`, each absent where the table refuses
@@ -684,6 +699,65 @@ row whose new value would sort it elsewhere stays in place until the next load
   those stay as typed, the drawer's save bar says the record was changed
   elsewhere, and Save writes the drawer's edits over the latest version.
 
+### A range of cells
+
+On a mouse, a rectangle of cells is one selection: drag across the cells,
+Shift+click the far corner, or hold Shift with the arrow keys. A click or an
+arrow without Shift is one cell again; Escape takes the range away first and the
+cell after it. A range covers the rows and columns drawn on the page. A drag
+that begins on a link or a chip selects too, and a click there does what it did.
+The title's own link and a button keep their press: begin beside them.
+
+| Do | What happens |
+|:--|:--|
+| Copy (Ctrl/Cmd+C, or the cell menu) | The range goes to the clipboard as rows and columns, so it lines up in Excel or Google Sheets. A masked cell copies nothing. One cell alone is copied as its bare text, for a sentence as much as for a list |
+| Paste one value on a range | It fills every cell |
+| Paste a block | It goes in from the range's first cell, by position. Over a range the block fits a whole number of times it repeats; otherwise it goes in once, and the selection becomes what was pasted. Cells that would fall outside the list are left out and the message says how many |
+| Clear (Backspace, Delete, or the cell menu) | Every cell is emptied. A required cell keeps its value, and a yes/no cell is left as it is |
+
+Pasted text is read cell by cell with the rules above. An empty cell in the block
+empties the one it lands on. A lookup or a person is pasted only from a cell
+copied in a list of the same site, which carries the record itself: a name alone
+can match several records.
+
+A line break in pasted text starts a new row and a tab a new column, as in a
+spreadsheet; text that stands whole in double quotes is one cell and loses them.
+One cell copied in a list is pasted back whole, its line breaks
+included, with Ctrl/Cmd+V; the cell menu knows it only in the page it was copied
+in, since a browser hands a menu the text alone. To keep text from another
+program together in one cell, open the cell's editor and paste there.
+
+- **A cell that cannot take its value keeps the one it has.** It is marked in
+  its corner, and selecting it says why: the reader may not edit it, an approval locks
+  the record, the text cannot be read, a required cell would be empty, or the
+  server refused the record. The other cells are written. A column that is
+  read-only on every record is named in the message, not marked. Escape, or the
+  next paste or clear, takes the marks away; editing a marked cell takes its own.
+- **One record is one update.** Its cells go together, so when the server refuses
+  a record none of its cells change. Each record goes with the version the reader
+  saw: one that someone else changed meanwhile is not overwritten. A paste on a
+  record that is still being saved waits for that save; its cells show the new
+  value at once, and what is typed into one meanwhile is saved after it.
+- **One message** says how many records changed, how many cells did not and why,
+  with **View** (selects the first of them) and **Undo**.
+- **Undo** (the message's button, or Ctrl/Cmd+Z) takes the whole paste back in one
+  step. A record changed since is left as it is and counted. What an automation
+  did because of the paste is not taken back.
+- **A state-machine field asks once** for the whole paste. Cancel writes nothing,
+  the other columns included. A move the rule does not allow is refused by the
+  server for that record alone.
+- **A value that makes another field required** is left out for that record, and
+  the message names the field to fill in first. No dialog opens per record.
+
+Rows stay where they are after a paste, as after any cell save, until the list is
+next read. A range is a mouse and keyboard gesture: on a touch screen a tap opens
+the record.
+
+A grid saves a range through its data source's `updateRecords`, or one `update`
+per record where the adapter has none. A grid whose host saves its rows
+(`onRowSave`) selects and copies a range and offers no paste or clear on it.
+`data-table` asks its host through `GridCellSelection.saveRange`.
+
 ### Footer calculations
 
 A column's `summary` draws its calculation in the table's last row, under the
@@ -694,9 +768,9 @@ clicking a cell opens one menu of the calculations its field type allows, the
 current one ticked and None last; the grid draws the pick at once and the host
 saves it as the column's `summary` (an answer of `false` takes the pick back).
 `summaryPickFields` limits the menu to the columns the host can save. The
-console's list offers it on the columns the view declares and saves only the
-calculation: on a personal view at once, and on a shared view as a draft, which
-the list draws, for the editor and everyone else, once it is published.
+console's list offers it on the columns a saved view would carry and holds the
+pick in the list's own draft: "Update view" keeps it, on a personal view at
+once, and on a shared view under design mode, for everyone.
 
 ### Keyboard navigation
 

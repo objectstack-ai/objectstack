@@ -2,11 +2,11 @@
 
 /**
  * [#38905 item 6] What one `AutomationEngine` is handed from outside after it
- * is built: its logger, and the seven readers the host attaches late, after
+ * is built: its logger, and the readers the host attaches late, after
  * construction, through the engine's setters (the named-function registry,
  * the object registry, the user-grants resolver, the record lookup expander,
- * the organization's default currency and language, and the `i18n` service
- * reader).
+ * the organization's default currency and language, the open-transaction probe,
+ * and the `i18n` service reader).
  *
  * {@link EngineCollaborators} is a holder with no behaviour. The engine
  * builds one in its constructor and hands the same instance, by reference, to
@@ -63,6 +63,8 @@ export class EngineCollaborators {
     tenantCurrencyResolver: FlowTenantCurrencyResolver | null = null;
     /** Bridge to the data engine's reading of a run's time zone, if wired. See {@link FlowTimezoneResolver}. */
     timezoneResolver: FlowTimezoneResolver | null = null;
+    /** Does the running code stand in a transaction the data engine has open? If wired. See `FlowEvaluation#setOpenTransactionProbe`. */
+    openTransactionProbe: (() => boolean) | null = null;
     /** The run organization's language for text a record write keeps, if wired. See {@link FlowOrganizationLocaleResolver}. */
     organizationLocaleResolver: FlowOrganizationLocaleResolver | null = null;
     /** [#22450] The lazy `i18n` service reader — see `AutomationEngine#setI18nServiceSource`. */

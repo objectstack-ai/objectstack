@@ -283,7 +283,7 @@ describe('[ADR-0149 D3] the HTTP dataset tools read a field\'s label for the ter
     const TIMESHEET = {
         name: 'timesheet',
         label: 'Timesheet',
-        fields: { id: { type: 'text', label: 'Id' }, hours: { type: 'number', label: 'Hours' }, billable: { type: 'boolean', label: 'Billable' } },
+        fields: { id: { type: 'text', label: 'Id' }, hours: { type: 'number', label: 'Hours' }, billable: { type: 'boolean', label: 'Billable' }, kind: { type: 'select', label: 'Kind', options: [{ value: 'on_site', label: 'On site' }] } },
     };
     const TIMESHEETS = {
         name: 'timesheets',
@@ -325,7 +325,7 @@ describe('[ADR-0149 D3] the HTTP dataset tools read a field\'s label for the ter
         };
     }
 
-    async function bridgeWith(zhCn: Record<string, unknown>) {
+    async function bridgeWith(zhCn: Record<string, unknown>, services: Record<string, unknown> = {}) {
         const analytics = await wiredAnalytics();
         const protocol = {
             getMetaItems: async ({ type }: { type: string }) => ({
@@ -333,14 +333,14 @@ describe('[ADR-0149 D3] the HTTP dataset tools read a field\'s label for the ter
                 items: type === 'dataset' ? [TIMESHEETS] : type === 'object' ? [TIMESHEET] : [],
             }),
         };
-        const h = harness({ analytics, i18n: i18nWith(zhCn), protocol });
+        const h = harness({ analytics, i18n: i18nWith(zhCn), protocol, ...services });
         h.ctx.request.headers['accept-language'] = 'zh-CN';
         h.ctx.executionContext = { ...EC, locale: 'zh-CN' };
         const datasetTools = vi.spyOn(analytics, 'datasetTools');
         return { bridge: buildMcpBridge(h.deps, h.ctx, { datasetTools: analytics }), datasetTools };
     }
 
-    const ZH_FIELD = { objects: { timesheet: { fields: { hours: { label: '工时' } } } } };
+    const ZH_FIELD = { objects: { timesheet: { fields: { hours: { label: '工时' }, kind: { label: '类型', options: { on_site: '现场' } } } } } };
 
     it('the read answers the authored label and the bundle label for the request\'s locale, from the object describe_object serves', async () => {
         const { bridge, datasetTools } = await bridgeWith(ZH_FIELD);
@@ -349,6 +349,17 @@ describe('[ADR-0149 D3] the HTTP dataset tools read a field\'s label for the ter
         expect(await read('timesheet', 'hours', undefined)).toEqual({ authored: 'Hours', translated: '工时' });
         expect(await read('timesheet', 'no_such_field', undefined)).toEqual({ authored: undefined, translated: undefined });
         expect(await read('no_such_object', 'hours', undefined)).toBeUndefined();
+    });
+
+    it('[#45539] the read answers the select options in the request\'s locale, and neither label nor options of a field the caller is not served', async () => {
+        const readOf = async (services: Record<string, unknown>) => {
+            const { bridge, datasetTools } = await bridgeWith(ZH_FIELD, services);
+            bridge.datasetToolDefinitions();
+            return datasetTools.mock.calls[0][0].readFieldLabel!('timesheet', 'kind', undefined);
+        };
+        expect(await readOf({})).toEqual({ authored: 'Kind', translated: '类型', options: [{ value: 'on_site', label: '现场' }] });
+        const security = { getReadableFields: async () => ['id', 'hours', 'billable'] };
+        expect(await readOf({ security })).toEqual({ authored: undefined, translated: undefined });
     });
 
     it('工时, the bundle label of the field a filtered measure sums ⇒ no_measure, no candidate, the field named', async () => {

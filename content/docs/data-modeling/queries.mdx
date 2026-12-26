@@ -227,11 +227,12 @@ Sort results with `orderBy` (array of sort nodes):
 <Callout type="info">
 Over the REST/protocol ingress, `orderBy` also accepts `'-created_at'`,
 `['-created_at']` and `{created_at: 'desc'}`, all normalized to the node array
-above. A sort naming a field the object does not have, an `order` that is
-neither `asc` nor `desc`, or a dotted path into a related record
-(`account.company_name` — sort reaches only the queried object's own columns)
-is `400 INVALID_SORT` there rather than a dropped sort. Internal callers
-reaching `engine.find()` directly are unaffected.
+above. A sort naming a field the object does not have is `400 INVALID_SORT` at
+the engine read path and at the REST/protocol ingress alike, so an internal
+caller reaching `engine.find()` directly is refused the same way. An `order`
+that is neither `asc` nor `desc`, or a dotted path into a related record
+(`account.company_name` — sort reaches only the queried object's own columns),
+is `400 INVALID_SORT` at the ingress.
 </Callout>
 
 ### Sorting by an option field
@@ -395,6 +396,11 @@ configurable).
 Name each expanded relationship field in `fields` too, when you give `fields`. The field holds
 the id the related record is found by: left out, the read still succeeds, and no related record
 comes back.
+
+A nested `fields` names the related object's own columns. The data API refuses an unknown or a
+dotted name with `400 INVALID_FIELD` and says where it stands (`expand.project.fields`); to read
+one step further, use a nested `expand`. A field the caller may not read is left out of the
+related record.
 
 The engine resolves `expand` via batch `$in` queries (driver-agnostic), so it
 works on every driver. A nested `limit` / `offset` is **not forwarded at all** —
@@ -735,10 +741,16 @@ instance, so every bucket there falls back to fetching rows and bucketing in mem
 fallback is transparent to the query — you get the same buckets either way.
 
 <Callout type="warn">
-Buckets are computed in **UTC**. A non-UTC reference timezone is only reachable through
-`ObjectQL.aggregate(object, { …, timezone })`; the `POST /api/v1/data/:object/query`
-route does not forward `timezone` to the engine, so a query sent over REST always
-buckets on UTC calendar boundaries.
+`POST /api/v1/data/:object/query` cuts its buckets on the days of the **organization's
+time zone**: its own setting, else the deployment's default, UTC where neither is set.
+The bare days of the query's own filter are read in the same zone, so a chart and the
+records behind one bar agree. An anonymous request stays on UTC. Server code names the
+zone itself: `ObjectQL.aggregate(object, { …, timezone })` buckets in **UTC** when
+`timezone` is left out.
+
+In a zone other than UTC, only a driver that declares `supports.zonedDateBucketing`
+(PostgreSQL) buckets in the database. On any other driver the engine reads the matching
+rows and buckets them in memory.
 
 The optional `alias` on a structured `groupBy` node renames the projected column on
 both paths: the SQL driver's pushed-down bucket and the in-memory fallback put the

@@ -1,5 +1,8 @@
 # Platform — bootstrap examples and composition notes
 
+`check:skill-examples` skips the unmarked blocks: they need project files, an
+app helper or runtime packages.
+
 ### Minimal Example
 
 <!-- os:check -->
@@ -18,6 +21,7 @@ export default defineStack({
     {
       name: 'task',
       label: 'Task',
+      sharingModel: 'private',
       fields: {
         title:    Field.text({ required: true }),
         status:   Field.select({ options: [
@@ -45,12 +49,15 @@ Disable it with `defineStack(config, { strict: false })` (objects another plugin
 
 All named collections support **map format** where the key becomes the `name` field:
 
+<!-- os:check -->
 ```typescript
+import { defineStack } from '@objectstack/spec';
+import { Field } from '@objectstack/spec/data';
+
 export default defineStack({
   // Map format — preferred
   objects: {
-    task: { fields: { title: Field.text() } },
-    project: { fields: { name: Field.text() } },
+    task: { sharingModel: 'private', fields: { title: Field.text() } },
   },
 });
 ```
@@ -157,7 +164,7 @@ CLI: `os serve` / `os dev`
      │      surface at /_console/studio/…)
      ├── RESTPlugin (auto-generated API)
      ├── DispatcherPlugin
-     └── AIServicePlugin (cloud / EE only — reverse-mounted by a cloud host)
+     └── AIServicePlugin (reverse-mounted by a cloud host)
   5. Runtime.start() → init + start all plugins
   6. Server listens on the resolved port
 ```
@@ -169,7 +176,7 @@ CLI: `os serve` / `os dev`
 Plugins initialize in registration order.
 
 | Plugin | Depends On | Reason |
-|:-------|:-----------|:-------|
+|:--|:--|:--|
 | ObjectQLPlugin | (none) | Core data engine, should load first |
 | DriverPlugin | (none) | Registers driver service |
 | AppPlugin | ObjectQLPlugin | Registers objects/metadata with engine |
@@ -244,13 +251,13 @@ import { ObjectQLPlugin } from '@objectstack/objectql';
 import { InMemoryDriver } from '@objectstack/driver-memory';
 import appConfig from './objectstack.config';
 
-const runtime = new Runtime();
-runtime.use(new ObjectQLPlugin());
-runtime.use(new DriverPlugin(new InMemoryDriver()));
-runtime.use(new AppPlugin(appConfig));
-await runtime.start();
-
-const kernel = runtime.getKernel();
+// start() waits for every use(), and rejects if a plugin is refused.
+// Booting with getKernel().bootstrap(): await getKernel().use(plugin)
+const runtime = await new Runtime()
+  .use(new ObjectQLPlugin())
+  .use(new DriverPlugin(new InMemoryDriver()))
+  .use(new AppPlugin(appConfig))
+  .start();
 ```
 
 ## Multi-App Composition
@@ -285,20 +292,22 @@ A seed deals records to people (`owner_id: 'Legal Counsel 1'`) declared in
 signing in with the seed password (`--admin-password`, default `admin123`) —
 an entry carries no `password`:
 
+<!-- os:check -->
 ```typescript
-demoStaff: [
+import type { DemoStaff } from '@objectstack/spec/system';
+
+const demoStaff: DemoStaff[] = [
   { name: 'Legal Lead', email: 'lead@example.com' },
   { name: 'Legal Counsel 1', email: 'counsel1@example.com', manager: 'lead@example.com',
-    position: 'crm_legal_counsel', permissionSets: ['crm_contracts_editor'] }],
+    position: 'crm_legal_counsel', permissionSets: ['crm_contracts_editor'] }];
 ```
 
-`name` is what a seed reference resolves by; `position` / `permissionSets`
-name only what this stack declares (a platform set such as
-`admin_full_access` is refused); `manager` is another entry's `email` — the
+`name` is what a seed reference resolves by; a platform set such as
+`admin_full_access` in `permissionSets` is refused; for `manager` the
 boot writes `manager_id` itself once every account exists and keeps one set
 by hand, so no seed hook writes it; a display name, an address no entry
 has, the entry itself or a loop is refused at load; `os build` drops the
-key and a non-dev boot creates nothing. `devLogins` only prints an existing account on the boot
+key. `devLogins` only prints an existing account on the boot
 banner.
 
 ## App or platform
@@ -339,30 +348,13 @@ resuming, re-run the defect's own reproduction on the version you pin.
 types, `indexes:` and the rest of the object surface are **objectstack-data**'s;
 `os generate object task` writes the shape to copy.
 
-**`src/objects/index.ts`**:
-```typescript
-export { Task } from './task.object.js';
-```
-
-**`objectstack.config.ts`**:
-```typescript
-import { defineStack } from '@objectstack/spec';
-import * as objects from './src/objects/index.js';
-
-export default defineStack({
-  manifest: {
-    id: 'com.example.todo',
-    version: '1.0.0',
-    type: 'app',
-    name: 'Todo Manager',
-  },
-  objects: Object.values(objects),
-});
-```
+**`src/objects/index.ts`** and **`objectstack.config.ts`**: the
+[Barrel Import Pattern](#barrel-import-pattern) with `objects` alone, under the
+[Minimal Example](#minimal-example)'s manifest.
 
 ```bash
 os dev --ui
-# → Server at http://localhost:3000 (default port; dev auto-hops if taken)
+# → Server at http://localhost:3000
 # → REST API at http://localhost:3000/api
 # → Console at http://localhost:3000/_console/
 ```

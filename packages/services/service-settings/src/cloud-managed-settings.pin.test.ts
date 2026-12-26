@@ -83,6 +83,13 @@ function expectManaged(answer: { status: number; body?: any }, namespace: string
   expect(answer.body?.error?.details?.namespace).toBe(namespace);
 }
 
+/** The answer of a namespace nobody registered: the feature is absent, not managed. */
+function expectNotOffered(answer: { status: number; body?: any }): void {
+  expect(answer.status).toBe(404);
+  expect(answer.body?.error?.code).toBe('UNKNOWN_NAMESPACE');
+  expect(answer.body?.error?.details?.managedBy).toBeUndefined();
+}
+
 const keysOf = (manifest: any): string[] =>
   (manifest?.specifiers ?? []).map((s: any) => s.key).filter((k: unknown): k is string => typeof k === 'string');
 const idsOf = (manifest: any, type: string): string[] =>
@@ -206,6 +213,25 @@ for (const managed of [true, false]) {
       expect((await service.get('ai', 'title_max_length')).value).toBe(24);
     });
 
+    it('text messages: listed, read, written and tested only self-hosted; hosted answers as for no such page', async () => {
+      const listed = (await call(http, LIST, {})).body?.data?.manifests as any[];
+      const read = await call(http, READ, { namespace: 'sms' });
+      const write = await call(http, WRITE, { namespace: 'sms' }, { daily_quota: 5 });
+      const test = await call(http, ACTION, { namespace: 'sms', actionId: 'test' }, { values: {} });
+      expect(listed.some((m) => m.namespace === 'sms')).toBe(!managed);
+      const unknown = await call(http, READ, { namespace: 'no_such_page' });
+      if (managed) {
+        for (const answer of [read, write, test, unknown]) expectNotOffered(answer);
+      } else {
+        expect([read.status, write.status]).toEqual([200, 200]);
+        // This composition registers no `sms/test` handler: refused for that, not as an absent page.
+        expect(test.status).not.toBe(404);
+        expectNotOffered(unknown);
+      }
+      // The registry stays whole either way (secret attribution reads it).
+      expect(service.listManifests().some((m) => m.namespace === 'sms')).toBe(true);
+    });
+
     const refusedActions: ReadonlyArray<readonly [string, string]> = [
       ['storage', 'test'],
       ...(CLOUD_MANAGED_HIDDEN_SETTINGS.ai.actions as readonly string[]).map((id) => ['ai', id] as const),
@@ -231,6 +257,10 @@ describe('#33891 — the Setup entry', () => {
 
   it('the File Storage entry is drawn only where the environment is not cloud-managed', () => {
     expect(items.find((i) => i.id === 'nav_settings_storage')?.visible).toBe('features.cloudManaged != true');
+  });
+
+  it('the SMS Channel entry is drawn only where the environment is not cloud-managed', () => {
+    expect(items.find((i) => i.id === 'nav_settings_sms')?.visible).toBe('features.cloudManaged != true');
   });
 
   it('the AI entry stays: its conversation titles are served when hosted', () => {

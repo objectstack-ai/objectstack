@@ -20,8 +20,8 @@ A disabled package holds no name, so no read that names no package shows its ite
 FROM a delete that names no package TO one of these:
 
 - Enable the package (`PATCH /api/v1/packages/:id/enable`), then send the same delete again. It then acts on an item you can read.
-- To remove the package's item while the package stays disabled, name the package: `?package=` with its id. That works as before. If a row bound to no package was stored beside it, a delete that names no package removes that row afterwards.
+- To remove the package's item while the package stays disabled, name the package: `?package=` with its id. That works as before. If a row bound to no package was stored beside it, a delete that names no package removes that row afterwards, unless a disabled package still holds the name, for example because it ships the item in code. Then enable the package first.
 
 A package that is not installed is not a disabled one: a row left under its id is still removed by a delete that names no package.
 
-Unchanged: a delete whose target is a row bound to no package, or an enabled package's row; discarding a draft; uninstalling a package. The description of `packageId` on `DeleteMetaItemRequestSchema` states the rule.
+Unchanged, except for the deletes and draft discards the changesets `44343-read-beside-disabled-package-rows` and `44158-stored-row-out-of-the-shippers-slot` refuse: a delete whose target is a row bound to no package, of a name no disabled package holds or an enabled package holds too; a delete of an enabled package's row; discarding a draft; uninstalling a package. The description of `packageId` on `DeleteMetaItemRequestSchema` states the rule.

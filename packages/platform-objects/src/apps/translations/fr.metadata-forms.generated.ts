@@ -453,29 +453,36 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Activer/désactiver les fonctionnalités système"
       },
       "enable.trackHistory": {
-        label: "Suivre l’historique"
+        label: "Suivre l’historique",
+        helpText: "Afficher les changements des champs d’un enregistrement dans sa chronologie."
       },
       "enable.fieldHistory": {
         label: "Valeurs des modifications de champ",
         helpText: "Valeurs ancienne → nouvelle des champs modifiés dans la chronologie d’activité de l’enregistrement. Par défaut, activé. Désactivé n’affiche plus de valeurs pour tout l’objet, quoi que dise un champ."
       },
       "enable.searchable": {
-        label: "Recherchable"
+        label: "Recherchable",
+        helpText: "Inclure les enregistrements de cet objet dans la recherche globale."
       },
       "enable.apiEnabled": {
-        label: "API activée"
+        label: "API activée",
+        helpText: "Fournir les enregistrements de cet objet par l’API. Si c’est désactivé, les pages qui les lisent par l’API ne fonctionnent plus non plus."
       },
       "enable.files": {
-        label: "Fichiers"
+        label: "Fichiers",
+        helpText: "Afficher un volet de pièces jointes sur les enregistrements. Si c’est désactivé, aucun fichier ne peut y être joint."
       },
       "enable.feeds": {
-        label: "Fils d’actualité"
+        label: "Fils d’actualité",
+        helpText: "Permettre aux utilisateurs de commenter les enregistrements. Si c’est désactivé, les nouveaux commentaires sont refusés."
       },
       "enable.activities": {
-        label: "Activités"
+        label: "Activités",
+        helpText: "Garder une chronologie indiquant quand un enregistrement a été créé, modifié ou supprimé."
       },
       "enable.clone": {
-        label: "Cloner"
+        label: "Cloner",
+        helpText: "Permettre aux utilisateurs de copier un enregistrement."
       },
       "enable.approvalsVisibleToReaders": {
         label: "Approbations visibles par les lecteurs",
@@ -546,6 +553,14 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           org: "Organisation",
           none: "Aucun — pas de propriétaire par enregistrement, aucun des deux ancrages"
         }
+      },
+      owningCompany: {
+        label: "Origine de l’entreprise",
+        helpText: "Quels enregistrements liés donnent son entreprise à un nouvel enregistrement, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] } : ces champs de recherche de l’objet sont consultés dans l’ordre, et le premier qui est rempli et dont l’enregistrement a une entreprise répond ; sinon, l’entreprise du propriétaire est retenue. Sans valeur, un détail prend l’entreprise de son enregistrement principal, tout autre enregistrement celle de son propriétaire. Lu une seule fois, à la création de l’enregistrement."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Champs de recherche",
+        helpText: "Noms des champs de recherche de cet objet, dans l’ordre où ils sont consultés. Le premier qui est rempli et dont l’enregistrement a une entreprise la donne au nouvel enregistrement."
       },
       sharingModel: {
         label: "Modèle de partage",
@@ -662,19 +677,43 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       actionLayout: {
         label: "Disposition des actions",
-        helpText: "L’ordre des actions de cet objet et celles qui sont des boutons, par portée : pinned (au plus 3 boutons, dans l’ordre) et more (l’ordre du menu Plus ; une action nommée dans aucun des deux suit dans son ordre par défaut). Non défini : chaque surface choisit ses boutons selon l’ordre des actions, comme avant."
+        helpText: "Quelles actions de cet objet s’affichent en boutons, et l’ordre de toutes. Si ce champ est vide, chaque endroit choisit ses boutons selon l’ordre habituel des actions."
       },
       "actionLayout.list": {
         label: "Liste",
-        helpText: "La barre d’outils de la page de liste, sous la forme {\"pinned\": [...], \"more\": [...]} : noms d’actions placées dans la barre de la liste ; $import / $export seulement dans pinned. Au plus 3 épinglées. Non épinglés, la page affiche toujours son propre menu Importer / Exporter. os validate refuse un nom qui n’est pas une action de cet objet ou qui n’est pas placé dans la barre de la liste ; un tel nom n’affiche rien."
+        helpText: "La barre d’outils de la page de liste. Indiquez les noms d’API des actions qui y sont placées ; les autres noms n’affichent rien. $import et $export désignent Importer et Exporter, et ne peuvent être que des boutons. Sans eux, la page affiche son propre menu pour les deux."
+      },
+      "actionLayout.list.pinned": {
+        label: "Boutons",
+        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Une liste vide envoie toutes les actions dans Plus."
+      },
+      "actionLayout.list.more": {
+        label: "Menu Plus",
+        helpText: "Noms des actions placées en tête du menu Plus, dans cet ordre. Les autres suivent dans leur ordre habituel."
       },
       "actionLayout.record": {
         label: "Enregistrement",
-        helpText: "L’en-tête de l’enregistrement (page de l’enregistrement, aperçu latéral, barre du bas sur téléphone), sous la forme {\"pinned\": [...], \"more\": [...]} : noms d’actions placées dans l’en-tête de l’enregistrement ou son menu Plus. Au plus 3 épinglées. os validate refuse un nom qui n’est pas une action de cet objet ou qui n’est pas placé sur la page de l’enregistrement ; un tel nom n’affiche rien."
+        helpText: "Le haut d’un enregistrement : sur sa page, dans l’aperçu latéral et dans la barre du téléphone. Indiquez les noms d’API des actions placées sur la page de l’enregistrement ; les autres noms n’affichent rien."
+      },
+      "actionLayout.record.pinned": {
+        label: "Boutons",
+        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Une liste vide envoie toutes les actions dans Plus."
+      },
+      "actionLayout.record.more": {
+        label: "Menu Plus",
+        helpText: "Noms des actions placées en tête du menu Plus, dans cet ordre. Les autres suivent dans leur ordre habituel."
       },
       "actionLayout.selection": {
         label: "Sélection",
-        helpText: "La barre de sélection qu’une grille affiche dès que deux lignes sont sélectionnées, sur chaque vue en grille de cet objet, sous la forme {\"pinned\": [...], \"more\": [...]} : noms d’actions placées à selection. 3 épinglées au plus ; [] n’en épingle aucune, et toutes les actions, y compris Supprimer, vont dans « Plus ». Avec ce réglage, les actions groupées propres à une vue viennent en tête de « Plus » ; sans lui, en tête de la barre. os validate refuse un nom qui n’est pas une action de cet objet ou n’est pas placé à selection ; un tel nom n’affiche rien."
+        helpText: "La barre qui apparaît quand au moins deux lignes d’une grille sont sélectionnées. Indiquez les noms d’API des actions qui y sont placées ; les autres noms n’affichent rien. Une fois ce réglage défini, les actions groupées d’une vue viennent en premier sous « Plus »."
+      },
+      "actionLayout.selection.pinned": {
+        label: "Boutons",
+        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Une liste vide envoie toutes les actions dans Plus."
+      },
+      "actionLayout.selection.more": {
+        label: "Menu Plus",
+        helpText: "Noms des actions placées en tête du menu Plus, dans cet ordre. Les autres suivent dans leur ordre habituel."
       },
       editMode: {
         label: "Mode de modification",
@@ -1193,10 +1232,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Identifiant snake_case (non modifiable après la création)"
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le nom sous lequel ce hook est affiché."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "Ce que fait le hook et pourquoi, pour les personnes qui le maintiennent."
       },
       object: {
         label: "Objet",
@@ -1284,6 +1325,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       onError: {
         label: "En cas d’erreur",
+        helpText: "Ce qui se passe quand le hook échoue. Interrompre refuse l’opération et affiche l’erreur ; Journaliser enregistre l’erreur et continue.",
         options: {
           abort: "Interrompre",
           log: "Journaliser"
@@ -1433,10 +1475,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, unique par environnement"
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le nom sous lequel cette vue s’affiche."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "Une phrase qui explique ce que montre cette vue."
       },
       type: {
         label: "Type",
@@ -1444,7 +1488,23 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       data: {
         label: "Données",
-        helpText: "Source de données — par ex. {\"provider\":\"object\",\"object\":\"task\"}"
+        helpText: "D’où la vue tire ses lignes."
+      },
+      "data.provider": {
+        label: "Origine",
+        helpText: "Lire les enregistrements d’un objet, ou afficher une liste fixe de lignes.",
+        options: {
+          object: "Un objet",
+          value: "Une liste fixe"
+        }
+      },
+      "data.object": {
+        label: "Objet",
+        helpText: "L’objet dont la vue affiche les enregistrements."
+      },
+      "data.items": {
+        label: "Lignes",
+        helpText: "Les lignes de la liste fixe."
       },
       columns: {
         label: "Colonnes",
@@ -1588,22 +1648,363 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Options de taille de page disponibles"
       },
       kanban: {
-        label: "Kanban"
+        label: "Kanban",
+        helpText: "Comment le tableau et ses cartes sont dessinés."
+      },
+      "kanban.groupByField": {
+        label: "Colonnes par",
+        helpText: "Le tableau a une colonne pour chaque option de ce champ, en général un statut."
+      },
+      "kanban.lanes": {
+        label: "Colonnes visibles",
+        helpText: "Les colonnes à dessiner, dans cet ordre. Écrivez la valeur enregistrée de chaque option, pas son nom. Si ce champ est vide, chaque option a une colonne. Les enregistrements ayant une autre valeur apparaissent dans « Non catégorisé »."
+      },
+      "kanban.columns": {
+        label: "Champs de la carte",
+        helpText: "Les champs que chaque carte affiche sous son titre."
+      },
+      "kanban.titleField": {
+        label: "Champ de titre",
+        helpText: "Le champ qui sert de titre à chaque carte. S’il est vide, c’est le nom de l’enregistrement."
+      },
+      "kanban.summarizeField": {
+        label: "Total de colonne",
+        helpText: "Un champ numérique. Le haut de chaque colonne en affiche le total. Absent si la synthèse de colonne ci-dessous est définie."
+      },
+      "kanban.summary": {
+        label: "Synthèse de colonne",
+        helpText: "Un chiffre au bas de chaque colonne, comme un nombre ou une moyenne."
+      },
+      "kanban.summary.type": {
+        label: "Chiffre",
+        helpText: "Ce que le chiffre indique.",
+        options: {
+          none: "Aucun",
+          count: "Nombre",
+          sum: "Somme",
+          avg: "Moyenne",
+          min: "Minimum",
+          max: "Maximum"
+        }
+      },
+      "kanban.summary.field": {
+        label: "Champ",
+        helpText: "Le champ qui sert à calculer le chiffre. Une somme, une moyenne, un minimum ou un maximum en a besoin."
+      },
+      "kanban.showFieldLabels": {
+        label: "Afficher les noms des champs",
+        helpText: "Écrire le nom de chaque champ à côté de sa valeur. Activé, sauf si vous le désactivez."
+      },
+      "kanban.hideEmptyFields": {
+        label: "Masquer les champs vides",
+        helpText: "Ne pas afficher un champ sans valeur. Activé, sauf si vous le désactivez."
+      },
+      "kanban.cardFooter": {
+        label: "Compteurs sur la carte",
+        helpText: "Compteurs au bas de chaque carte ; chacun s’affiche s’il est supérieur à zéro."
+      },
+      "kanban.cardFooter.comments": {
+        label: "Commentaires ouverts",
+        helpText: "Combien de fils de commentaires de l’enregistrement ne sont pas encore résolus."
+      },
+      "kanban.cardFooter.attachments": {
+        label: "Pièces jointes",
+        helpText: "Combien de fichiers sont joints à l’enregistrement. L’objet doit autoriser les pièces jointes."
       },
       calendar: {
-        label: "Calendrier"
+        label: "Calendrier",
+        helpText: "Quels champs placent un enregistrement dans le calendrier, et son apparence."
+      },
+      "calendar.startDateField": {
+        label: "Champ de date de début",
+        helpText: "Le calendrier place chaque enregistrement à cette date."
+      },
+      "calendar.endDateField": {
+        label: "Champ de date de fin",
+        helpText: "Le dernier jour d’un enregistrement qui dure plusieurs jours. S’il est vide, un enregistrement occupe un jour."
+      },
+      "calendar.titleField": {
+        label: "Champ de titre",
+        helpText: "Le texte d’une entrée. S’il est vide, c’est le nom de l’enregistrement."
+      },
+      "calendar.colorField": {
+        label: "Champ de couleur",
+        helpText: "Chaque entrée prend la couleur de l’option choisie dans ce champ."
+      },
+      "calendar.allDayField": {
+        label: "Champ « journée entière »",
+        helpText: "Un champ oui/non. Une entrée à « Oui » se place en haut du jour, sans heure."
+      },
+      "calendar.initialDate": {
+        label: "S’ouvre sur",
+        helpText: "Si ce champ est vide, le calendrier s’ouvre sur aujourd’hui. Écrivez first_record pour l’enregistrement le plus ancien, next_record pour le prochain à partir d’aujourd’hui, ou un mot de date comme {next_month_start}."
       },
       gantt: {
-        label: "Gantt"
+        label: "Gantt",
+        helpText: "Quels champs forment une barre, et ce que l’on peut faire dans le diagramme."
+      },
+      "gantt.startDateField": {
+        label: "Champ de date de début",
+        helpText: "Chaque barre commence à cette date."
+      },
+      "gantt.endDateField": {
+        label: "Champ de date de fin",
+        helpText: "Chaque barre se termine à cette date."
+      },
+      "gantt.titleField": {
+        label: "Champ de titre",
+        helpText: "Le nom d’une tâche dans la liste des tâches et sur sa barre."
+      },
+      "gantt.progressField": {
+        label: "Champ de progression",
+        helpText: "Un pourcentage de 0 à 100. La barre est remplie jusque-là."
+      },
+      "gantt.dependenciesField": {
+        label: "Champ des prédécesseurs",
+        helpText: "Le champ qui liste les tâches que celle-ci attend. Le diagramme trace une ligne entre elles."
+      },
+      "gantt.colorField": {
+        label: "Champ de couleur",
+        helpText: "Chaque barre prend la couleur de l’option choisie dans ce champ."
+      },
+      "gantt.parentField": {
+        label: "Champ parent",
+        helpText: "Le champ qui désigne la tâche parente. La liste des tâches s’affiche alors en arborescence."
+      },
+      "gantt.typeField": {
+        label: "Champ de type de ligne",
+        helpText: "Un champ qui contient task, summary, milestone ou group. Il décide de la façon dont la ligne est dessinée."
+      },
+      "gantt.baselineStartField": {
+        label: "Champ de début prévu",
+        helpText: "Quand la tâche devait commencer. Avec les deux dates prévues, le plan est dessiné à côté de la barre."
+      },
+      "gantt.baselineEndField": {
+        label: "Champ de fin prévue",
+        helpText: "Quand la tâche devait se terminer."
+      },
+      "gantt.groupByField": {
+        label: "Champ de regroupement",
+        helpText: "Les tâches ayant la même valeur dans ce champ sont réunies sous un même titre."
+      },
+      "gantt.resourceView": {
+        label: "Afficher la charge de travail",
+        helpText: "Afficher la charge de chaque personne ou ressource, à la place des barres des tâches. Il faut un champ de ressource."
+      },
+      "gantt.assigneeField": {
+        label: "Champ de ressource",
+        helpText: "La personne ou la ressource pour laquelle une tâche compte dans la charge de travail."
+      },
+      "gantt.effortField": {
+        label: "Champ d’effort",
+        helpText: "Un champ numérique : combien une tâche compte dans la charge de travail. S’il est vide, chaque tâche compte pour 1."
+      },
+      "gantt.capacity": {
+        label: "Capacité",
+        helpText: "Ce qu’une personne ou une ressource peut prendre dans la charge de travail. Tout dépassement est signalé. Si ce champ est vide, c’est 1."
+      },
+      "gantt.tooltipFields": {
+        label: "Champs de l’infobulle",
+        helpText: "Champs affichés quand le pointeur est sur une barre, dans cet ordre. Écrivez leurs noms sous forme de liste, par exemple [\"status\", \"owner\"]."
+      },
+      "gantt.quickFilters": {
+        label: "Filtres rapides",
+        helpText: "Menus de filtre au-dessus du diagramme, un par ligne. Laissez les options vides pour proposer celles du champ lui-même."
+      },
+      "gantt.quickFilters.field": {
+        label: "Champ"
+      },
+      "gantt.quickFilters.label": {
+        label: "Libellé"
+      },
+      "gantt.quickFilters.options": {
+        label: "Choix proposés"
+      },
+      "gantt.autoZoomToFilter": {
+        label: "Zoomer sur les tâches filtrées",
+        helpText: "Après un filtrage, ajuster les dates aux tâches restantes. Activé, sauf si vous le désactivez."
+      },
+      "gantt.viewMode": {
+        label: "Unité de temps",
+        helpText: "Ce que représente une colonne à l’ouverture du diagramme.",
+        options: {
+          day: "Jour",
+          week: "Semaine",
+          month: "Mois",
+          quarter: "Trimestre",
+          year: "Année"
+        }
+      },
+      "gantt.borderColorField": {
+        label: "Champ de couleur du contour",
+        helpText: "Un champ qui contient une couleur, comme red ou #ff0000. La barre reçoit un contour de cette couleur, par exemple pour une tâche en retard."
+      },
+      "gantt.lockField": {
+        label: "Champ de verrouillage",
+        helpText: "Un champ oui/non. Une barre à « Oui » peut être ouverte, mais pas déplacée, redimensionnée ni liée."
+      },
+      "gantt.objectField": {
+        label: "Champ de l’objet de la ligne",
+        helpText: "Pour un diagramme qui mélange les enregistrements de plusieurs objets : le champ qui contient le nom d’API de l’objet auquel appartient une ligne. Ouvrir la ligne ouvre alors cet enregistrement."
+      },
+      "gantt.summaryExtent": {
+        label: "Longueur d’une barre parente",
+        helpText: "D’où la barre d’une tâche parente tire ses dates. Si ce champ est vide, de ses sous-tâches. Une tâche parente sans dates propres les prend toujours de ses sous-tâches.",
+        options: {
+          children: "De ses sous-tâches",
+          self: "De ses propres dates"
+        }
+      },
+      "gantt.defaultCollapsedDepth": {
+        label: "Réduit à partir du niveau",
+        helpText: "Les tâches de ce niveau et des niveaux inférieurs sont réduites au départ. Le niveau le plus haut est 0. Si ce champ est vide, tout est ouvert au départ."
+      },
+      "gantt.dependencyTypes": {
+        label: "Types de liens",
+        helpText: "Laisser choisir le type d’un lien, comme début à début. Activé par défaut. Désactivez-le si le champ des prédécesseurs n’enregistre que la tâche qui vient en premier."
+      },
+      "gantt.timeZone": {
+        label: "Fuseau horaire",
+        helpText: "Le fuseau horaire du diagramme, comme Asia/Shanghai. Si ce champ est vide, c’est celui des autres pages."
+      },
+      "gantt.exportFileName": {
+        label: "Nom du fichier exporté",
+        helpText: "Le début du nom d’un fichier PNG ou PDF exporté. L’heure est ajoutée ensuite."
+      },
+      "gantt.interactions": {
+        label: "Ce que l’on peut modifier",
+        helpText: "Ce qu’une personne autorisée à modifier les enregistrements peut faire dans le diagramme. Tout est activé, sauf si vous le désactivez."
+      },
+      "gantt.interactions.move": {
+        label: "Déplacer les barres",
+        helpText: "Faire glisser une barre vers d’autres dates."
+      },
+      "gantt.interactions.resize": {
+        label: "Changer la durée",
+        helpText: "Faire glisser le début ou la fin d’une barre."
+      },
+      "gantt.interactions.progress": {
+        label: "Régler la progression",
+        helpText: "Faire glisser la progression d’une barre."
+      },
+      "gantt.interactions.link": {
+        label: "Lier les tâches",
+        helpText: "Ajouter et supprimer les lignes entre les tâches."
+      },
+      "gantt.timeSegments": {
+        label: "Équipes horaires",
+        helpText: "Diviser chaque jour en équipes horaires. Utilisé quand l’unité de temps est « Jour »."
+      },
+      "gantt.timeSegments.dayStart": {
+        label: "Le jour commence à",
+        helpText: "Quand commence la première équipe, par exemple 08:00. Si ce champ est vide, un jour commence à minuit."
+      },
+      "gantt.timeSegments.bands": {
+        label: "Équipes d’une journée",
+        helpText: "Les équipes dans l’ordre, à partir du début du jour. Écrivez les heures comme 08:00."
+      },
+      "gantt.timeSegments.bands.key": {
+        label: "Clé"
+      },
+      "gantt.timeSegments.bands.label": {
+        label: "Libellé"
+      },
+      "gantt.timeSegments.bands.start": {
+        label: "Début"
+      },
+      "gantt.timeSegments.bands.end": {
+        label: "Fin"
+      },
+      "gantt.timeSegments.bands.color": {
+        label: "Couleur"
+      },
+      "gantt.timeSegments.showMidnight": {
+        label: "Marquer minuit",
+        helpText: "Tracer une ligne pointillée à minuit dans une équipe qui le dépasse. Activé, sauf si vous le désactivez."
       },
       gallery: {
-        label: "Galerie"
+        label: "Galerie",
+        helpText: "Ce que chaque carte affiche, et sa taille."
+      },
+      "gallery.coverField": {
+        label: "Champ d’image",
+        helpText: "Le champ d’image ou de pièce jointe d’où vient la couverture de chaque carte."
+      },
+      "gallery.coverFit": {
+        label: "Ajustement de l’image",
+        helpText: "Une couverture remplie rogne l’image. Une image entière est dessinée en petit à côté du titre, ce qui convient aux logos et aux icônes.",
+        options: {
+          cover: "Remplir la couverture",
+          contain: "Image entière"
+        }
+      },
+      "gallery.cardSize": {
+        label: "Taille des cartes",
+        helpText: "La taille des cartes au départ. Chacun peut la changer pour soi dans la barre d’outils.",
+        options: {
+          small: "Petite",
+          medium: "Moyenne",
+          large: "Grande"
+        }
+      },
+      "gallery.titleField": {
+        label: "Champ de titre",
+        helpText: "Le champ qui sert de titre à chaque carte. S’il est vide, c’est le nom de l’enregistrement."
+      },
+      "gallery.visibleFields": {
+        label: "Champs de la carte",
+        helpText: "Les champs que chaque carte affiche sous son titre."
       },
       timeline: {
-        label: "Chronologie"
+        label: "Chronologie",
+        helpText: "Quels champs placent un enregistrement sur la chronologie, et comment les entrées sont regroupées."
+      },
+      "timeline.startDateField": {
+        label: "Champ de date de début",
+        helpText: "Chaque enregistrement est placé sur la chronologie à cette date."
+      },
+      "timeline.endDateField": {
+        label: "Champ de date de fin",
+        helpText: "Si elle diffère de la date de début, une entrée affiche les deux dates."
+      },
+      "timeline.titleField": {
+        label: "Champ de titre",
+        helpText: "Le texte d’une entrée."
+      },
+      "timeline.groupByField": {
+        label: "Champ de regroupement",
+        helpText: "Les entrées ayant la même valeur sont réunies. Si ce champ est vide, elles sont regroupées par date, comme « Aujourd’hui » et « Cette semaine »."
+      },
+      "timeline.colorField": {
+        label: "Champ de couleur",
+        helpText: "Chaque entrée prend la couleur de l’option choisie dans ce champ."
       },
       chart: {
-        label: "Graphique"
+        label: "Graphique",
+        helpText: "Ce que le graphique dessine. Il faut un jeu de données et au moins une mesure."
+      },
+      "chart.chartType": {
+        label: "Type de graphique",
+        helpText: "Comment les chiffres sont dessinés. Si ce champ est vide, c’est un graphique à barres.",
+        options: {
+          bar: "Graphique à barres",
+          line: "Graphique en courbes",
+          pie: "Graphique circulaire",
+          area: "Graphique en aires",
+          scatter: "Nuage de points"
+        }
+      },
+      "chart.dataset": {
+        label: "Jeu de données",
+        helpText: "Le jeu de données où le graphique lit ses chiffres."
+      },
+      "chart.dimensions": {
+        label: "Dimensions d’analyse",
+        helpText: "Ce par quoi les chiffres sont regroupés, avec leurs noms dans le jeu de données."
+      },
+      "chart.values": {
+        label: "Mesures",
+        helpText: "Les chiffres à dessiner, avec leurs noms dans le jeu de données."
       },
       userFilters: {
         label: "Filtres utilisateur",
@@ -1692,10 +2093,6 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Couleur de ligne",
         helpText: "Autoriser les utilisateurs à configurer la coloration des lignes depuis la barre d’outils. Bascule booléenne — les règles de couleur elles-mêmes se trouvent dans le bloc `rowColor` au niveau de la vue. Désactivé par défaut : la coloration des lignes est facultative."
       },
-      "userActions.buttons": {
-        label: "Boutons",
-        helpText: "ID des boutons d’action personnalisés à afficher dans la barre d’outils"
-      },
       addRecord: {
         label: "Ajouter un enregistrement",
         helpText: "Configuration du point d’entrée d’ajout d’enregistrement"
@@ -1706,7 +2103,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "addRecord.position": {
         label: "Position",
-        helpText: "Position du bouton d’ajout d’enregistrement : `top` (la barre d’outils, par défaut), `bottom` (sous la liste) ou `both`"
+        helpText: "Position du bouton d’ajout d’enregistrement : `top` (la barre d’outils, par défaut), `bottom` (sous la liste) ou `both`",
+        options: {
+          top: "Dans la barre d’outils",
+          bottom: "Sous la liste",
+          both: "Aux deux endroits"
+        }
       },
       showRecordCount: {
         label: "Afficher le nombre d’enregistrements",
@@ -1892,6 +2294,14 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Apparence",
         helpText: "Visualisations autorisées (Grille / Kanban / Calendrier / …) et visibilité de la description"
       },
+      "interfaceConfig.appearance.showDescription": {
+        label: "Afficher la description",
+        helpText: "Afficher la description au-dessus de la liste."
+      },
+      "interfaceConfig.appearance.allowedVisualizations": {
+        label: "Visualisations autorisées",
+        helpText: "Les façons de regarder cette liste. Si une seule est choisie, la page s’y tient."
+      },
       "interfaceConfig.userFilters": {
         label: "Filtres utilisateur",
         helpText: "Barre de filtres de l’utilisateur final : Aucun (pas de barre) / Onglets (préréglages nommés) / Liste déroulante (par champ). Aucun supprime la configuration."
@@ -1900,19 +2310,82 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Actions utilisateur",
         helpText: "Bascules de la barre d’outils (recherche, tri, filtre, hauteur de ligne)"
       },
+      "interfaceConfig.userActions.sort": {
+        label: "Tri",
+        helpText: "Autoriser les utilisateurs à trier les enregistrements"
+      },
+      "interfaceConfig.userActions.search": {
+        label: "Recherche",
+        helpText: "Autoriser les utilisateurs à rechercher des enregistrements"
+      },
+      "interfaceConfig.userActions.filter": {
+        label: "Filtre",
+        helpText: "Autoriser les utilisateurs à filtrer les enregistrements"
+      },
+      "interfaceConfig.userActions.rowHeight": {
+        label: "Hauteur de ligne",
+        helpText: "Permettre aux utilisateurs de changer la hauteur des lignes."
+      },
+      "interfaceConfig.userActions.group": {
+        label: "Groupe",
+        helpText: "Permettre aux utilisateurs de changer le regroupement de la liste."
+      },
+      "interfaceConfig.userActions.editInline": {
+        label: "Modification en ligne",
+        helpText: "Permettre à ceux qui peuvent modifier un enregistrement de le faire directement dans la liste."
+      },
+      "interfaceConfig.userActions.hideFields": {
+        label: "Masquer les champs",
+        helpText: "Permettre à chacun de masquer et d’afficher des colonnes pour lui-même."
+      },
+      "interfaceConfig.userActions.rowColor": {
+        label: "Couleur de ligne",
+        helpText: "Permettre aux utilisateurs de colorer les lignes depuis la barre d’outils."
+      },
       "interfaceConfig.addRecord": {
         label: "Ajouter un enregistrement",
         helpText: "Point d’entrée d’ajout d’enregistrement"
       },
       "interfaceConfig.addRecord.enabled": {
-        label: "Activé"
+        label: "Activé",
+        helpText: "Afficher le bouton qui ajoute un enregistrement."
       },
       "interfaceConfig.addRecord.position": {
-        label: "Position"
+        label: "Position",
+        helpText: "Où se trouve le bouton qui ajoute un enregistrement.",
+        options: {
+          top: "Dans la barre d’outils",
+          bottom: "Sous la liste",
+          both: "Aux deux endroits"
+        }
       },
       "interfaceConfig.emptyState": {
         label: "État vide",
         helpText: "Ce que la page affiche lorsque sa liste ne contient aucune ligne : un titre, un message, une icône et un lien. Défini ici, il remplace l’état vide de la vue source."
+      },
+      "interfaceConfig.emptyState.title": {
+        label: "Titre",
+        helpText: "Le titre affiché quand la liste n’a aucune ligne."
+      },
+      "interfaceConfig.emptyState.message": {
+        label: "Texte",
+        helpText: "Une ligne de texte sous le titre, par exemple ce qu’il faut faire ensuite."
+      },
+      "interfaceConfig.emptyState.icon": {
+        label: "Icône",
+        helpText: "L’icône au-dessus du titre. Vide : l’icône standard est affichée."
+      },
+      "interfaceConfig.emptyState.link": {
+        label: "Lien",
+        helpText: "Un lien sous le texte, par exemple vers un mode d’emploi."
+      },
+      "interfaceConfig.emptyState.link.label": {
+        label: "Texte du lien",
+        helpText: "Les mots sur lesquels on clique."
+      },
+      "interfaceConfig.emptyState.link.url": {
+        label: "Adresse",
+        helpText: "La page ou l’adresse web que le lien ouvre."
       },
       "interfaceConfig.buttons": {
         label: "Boutons",
@@ -1946,6 +2419,18 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       aria: {
         label: "ARIA",
         helpText: "Attributs d’accessibilité (libellés ARIA, rôles)"
+      },
+      "aria.ariaLabel": {
+        label: "Nom pour les lecteurs d’écran",
+        helpText: "Le nom qu’un lecteur d’écran donne à cette page."
+      },
+      "aria.ariaDescribedBy": {
+        label: "Décrit par",
+        helpText: "ID de l’élément de la page dont le texte la décrit plus en détail."
+      },
+      "aria.role": {
+        label: "Rôle",
+        helpText: "Ce pour quoi un lecteur d’écran prend cette page, par exemple main ou region. Laissez vide en cas de doute."
       }
     }
   },
@@ -1987,7 +2472,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Le titre que les utilisateurs voient pour ce tableau de bord."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "Une phrase sur ce que montre ce tableau de bord, affichée sous son titre."
       },
       columns: {
         label: "Colonnes",
@@ -2567,6 +3053,22 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Image de marque",
         helpText: "Couleurs principale/secondaire, logo, thème"
       },
+      "branding.primaryColor": {
+        label: "Couleur principale",
+        helpText: "La couleur principale de la page tant que cette application est ouverte, en code hexadécimal, par exemple #1D4ED8."
+      },
+      "branding.accentColor": {
+        label: "Couleur d’accentuation",
+        helpText: "La couleur derrière les éléments mis en évidence tant que cette application est ouverte, en code hexadécimal."
+      },
+      "branding.logo": {
+        label: "Logo de l’application",
+        helpText: "Adresse web du logo. Utilisez une image carrée d’au moins 64 pixels, si possible en SVG."
+      },
+      "branding.favicon": {
+        label: "Icône de l’onglet du navigateur",
+        helpText: "Adresse web de l’icône affichée sur l’onglet du navigateur tant que cette application est ouverte."
+      },
       requiredPermissions: {
         label: "Autorisations requises",
         helpText: "Autorisations nécessaires pour accéder à cette application"
@@ -2937,7 +3439,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Identifiant unique snake_case"
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le nom sous lequel ce rapport est affiché."
       },
       description: {
         label: "Description",
@@ -3031,6 +3534,144 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       chart: {
         label: "Graphique",
         helpText: "Configuration du graphique (type, légende, couleurs)"
+      },
+      "chart.type": {
+        label: "Type de graphique",
+        helpText: "Comment le graphique est dessiné. Un graphique a besoin de ce choix, d’un axe horizontal et d’un axe vertical."
+      },
+      "chart.title": {
+        label: "Titre",
+        helpText: "Le titre au-dessus du graphique."
+      },
+      "chart.subtitle": {
+        label: "Sous-titre",
+        helpText: "Une ligne plus petite sous le titre."
+      },
+      "chart.description": {
+        label: "Description pour les lecteurs d’écran",
+        helpText: "Ce que montre le graphique, lu à voix haute par un lecteur d’écran."
+      },
+      "chart.xAxis": {
+        label: "Axe horizontal (groupe)",
+        helpText: "Nom de la dimension de la source de données selon laquelle le graphique est regroupé."
+      },
+      "chart.yAxis": {
+        label: "Axe vertical (mesure)",
+        helpText: "Nom de la mesure de la source de données que montre le graphique."
+      },
+      "chart.series": {
+        label: "Séries",
+        helpText: "Change l’aspect de certaines séries. Chaque ligne nomme la mesure à changer, ou une valeur de la répartition ci-dessous."
+      },
+      "chart.series.name": {
+        label: "Nom"
+      },
+      "chart.series.label": {
+        label: "Libellé"
+      },
+      "chart.series.type": {
+        label: "Type de graphique",
+        helpText: "Dessine cette série en barres, en courbe ou en aire. Tout autre type ne change rien."
+      },
+      "chart.series.color": {
+        label: "Couleur"
+      },
+      "chart.series.stack": {
+        label: "Groupe d’empilement"
+      },
+      "chart.series.yAxis": {
+        label: "Côté de l’axe",
+        options: {
+          left: "Gauche",
+          right: "Droite"
+        }
+      },
+      "chart.series.variant": {
+        label: "Rôle",
+        options: {
+          primary: "Principale",
+          comparison: "Comparaison"
+        }
+      },
+      "chart.series.dashArray": {
+        label: "Motif de tirets"
+      },
+      "chart.series.opacity": {
+        label: "Opacité"
+      },
+      "chart.colors": {
+        label: "Couleurs",
+        helpText: "Les couleurs du graphique, dans l’ordre où elles sont utilisées."
+      },
+      "chart.height": {
+        label: "Hauteur (px)",
+        helpText: "Une hauteur fixe en pixels. Vide : 280."
+      },
+      "chart.showLegend": {
+        label: "Afficher la légende",
+        helpText: "Montrer ce que représente chaque couleur."
+      },
+      "chart.showDataLabels": {
+        label: "Afficher les valeurs",
+        helpText: "Écrire les nombres sur le graphique."
+      },
+      "chart.annotations": {
+        label: "Lignes et bandes de référence",
+        helpText: "Lignes ou bandes dessinées sur le graphique, par exemple un objectif."
+      },
+      "chart.annotations.type": {
+        label: "Genre",
+        options: {
+          line: "Ligne",
+          region: "Bande"
+        }
+      },
+      "chart.annotations.axis": {
+        label: "Axe",
+        options: {
+          x: "Axe horizontal",
+          y: "Axe vertical"
+        }
+      },
+      "chart.annotations.value": {
+        label: "Valeur"
+      },
+      "chart.annotations.endValue": {
+        label: "Valeur de fin"
+      },
+      "chart.annotations.color": {
+        label: "Couleur"
+      },
+      "chart.annotations.label": {
+        label: "Libellé"
+      },
+      "chart.annotations.style": {
+        label: "Style de ligne",
+        options: {
+          solid: "Continu",
+          dashed: "Tirets",
+          dotted: "Pointillés"
+        }
+      },
+      "chart.interaction": {
+        label: "Interactions",
+        helpText: "Ce que les utilisateurs peuvent faire sur le graphique."
+      },
+      "chart.interaction.tooltips": {
+        label: "Détails au survol",
+        helpText: "Afficher les nombres sous le pointeur."
+      },
+      "chart.interaction.brush": {
+        label: "Sélecteur de plage",
+        helpText: "Afficher sous le graphique un curseur qui en agrandit une partie."
+      },
+      "chart.seriesBy": {
+        label: "Répartir par",
+        helpText: "Nom d’une deuxième dimension ; le graphique dessine une série pour chacune de ses valeurs. Elle doit être différente de l’axe horizontal. Les graphiques circulaires, en anneau, en entonnoir, en treemap et de Sankey n’en acceptent pas."
+      },
+      "chart.showEmptyGroups": {
+        label: "Afficher les groupes vides",
+        helpText: "Afficher aussi les choix de l’axe horizontal qui n’ont aucun enregistrement. Fonctionne sur les graphiques à barres, en colonnes, à barres horizontales, en courbes, en aires, en radar et combinés."
       },
       dateRange: {
         label: "Plage de dates",
@@ -3354,7 +3995,36 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Gestion des erreurs",
-        helpText: "Que faire lorsqu’un nœud échoue (fail, retry, continue)"
+        helpText: "Que faire lorsqu’un nœud échoue (fail, retry, continue_on_error)"
+      },
+      "errorHandling.strategy": {
+        label: "Quand une étape échoue",
+        helpText: "Arrêter termine l’exécution avec une erreur. Réessayer relance tout le flux depuis sa première étape ; un échec après une attente, une approbation ou un écran n’est pas réessayé. Continuer marque l’étape comme échouée et passe à la suivante ; si une décision, une approbation, un écran ou une attente échoue, l’exécution se termine quand même.",
+        options: {
+          fail: "Arrêter",
+          retry: "Réessayer",
+          continue_on_error: "Continuer"
+        }
+      },
+      "errorHandling.maxRetries": {
+        label: "Nombre de nouvelles tentatives",
+        helpText: "Combien de fois réessayer, de 1 à 10. À remplir quand le flux réessaie."
+      },
+      "errorHandling.backoffMs": {
+        label: "Première attente (ms)",
+        helpText: "Durée d’attente avant la première nouvelle tentative, en millisecondes."
+      },
+      "errorHandling.backoffMultiplier": {
+        label: "Multiplicateur d’attente",
+        helpText: "Chaque attente suivante est la précédente multipliée par ce nombre. Avec 1, elles sont toutes égales."
+      },
+      "errorHandling.maxRetryDelayMs": {
+        label: "Attente maximale (ms)",
+        helpText: "Aucune attente entre deux nouvelles tentatives ne dépasse cette durée, en millisecondes."
+      },
+      "errorHandling.jitter": {
+        label: "Faire varier l’attente",
+        helpText: "Raccourcit chaque attente d’une durée aléatoire, pour que les exécutions qui ont échoué ensemble ne réessaient pas toutes au même moment."
       },
       successMessage: {
         label: "Message de réussite",
@@ -3537,15 +4207,24 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "Traduction",
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Le nom de cette traduction et sa langue. Les textes à traduire s’ajoutent après l’enregistrement."
+      }
+    },
     fields: {
-      name: {
-        label: "Nom"
-      },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Nom affiché dans les listes, par exemple Application Ventes, japonais."
+      },
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case, par exemple sales_ja_jp. Il ne peut plus être modifié après la création."
       },
       locale: {
-        label: "Langue"
+        label: "Langue",
+        helpText: "Code de la langue de traduction, par exemple zh-CN ou ja-JP."
       }
     }
   },
@@ -3570,7 +4249,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variables",
-        description: "Variables déclarées. Affichées comme indications dans App Studio et validées par sendTemplate() lorsqu’elles sont obligatoires."
+        description: "Les valeurs dont ce modèle a besoin. L’envoi est refusé tant qu’une valeur obligatoire manque."
       },
       delivery_overrides: {
         label: "Remplacements d’envoi",
@@ -3586,31 +4265,69 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case à points (par ex. auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Nom affiché dans les listes."
       },
       locale: {
         label: "Langue",
         helpText: "Étiquette BCP-47 — par ex. en-US, zh-CN"
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "À quoi sert l’e-mail. Les destinataires ne le voient pas."
       },
       subject: {
-        label: "Objet"
+        label: "Objet",
+        helpText: "Une seule ligne. Écrivez {{user.name}} à l’endroit d’une valeur, ou {{amount | currency:EUR}} pour la mettre en forme."
       },
       bodyHtml: {
-        label: "Corps HTML"
+        label: "Corps HTML",
+        helpText: "Écrivez {{user.name}} à l’endroit d’une valeur, ou {{amount | currency:EUR}} pour la mettre en forme."
       },
       bodyText: {
-        label: "Corps texte"
+        label: "Corps texte",
+        helpText: "Pour les logiciels de messagerie qui n’affichent pas le HTML. Vide : créé à partir du corps HTML."
       },
       variables: {
         label: "Variables",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Une ligne par valeur écrite entre accolades, par exemple {{user.name}}."
+      },
+      "variables.name": {
+        label: "Nom",
+        helpText: "Écrit comme entre les accolades, par exemple user.name."
+      },
+      "variables.type": {
+        label: "Type",
+        helpText: "Nature de la valeur. Vide : texte.",
+        options: {
+          string: "Texte",
+          number: "Nombre",
+          boolean: "Oui ou non",
+          date: "Date, avec ou sans heure",
+          url: "Adresse web",
+          user: "Utilisateur",
+          record: "Enregistrement"
+        }
+      },
+      "variables.required": {
+        label: "Obligatoire",
+        helpText: "Refuser l’envoi tant que cette valeur manque."
+      },
+      "variables.description": {
+        label: "Description",
+        helpText: "Remarque pour les personnes qui modifient ce modèle."
       },
       fromOverride: {
         label: "Remplacement de l’expéditeur",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Envoie cet e-mail depuis une autre adresse. Vide : l’expéditeur habituel."
+      },
+      "fromOverride.name": {
+        label: "Nom de l’expéditeur",
+        helpText: "Nom affiché à côté de l’adresse."
+      },
+      "fromOverride.address": {
+        label: "Adresse e-mail",
+        helpText: "Adresse d’où part l’e-mail."
       },
       replyTo: {
         label: "Répondre à",
@@ -3618,7 +4335,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Actif",
-        helpText: "Lorsque la case est décochée, sendTemplate() renvoie TEMPLATE_INACTIVE."
+        helpText: "Désactivé, l’envoi avec ce modèle est refusé."
       }
     }
   },
@@ -3746,7 +4463,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Pages dans cet ordre",
-        helpText: "Noms des pages, dans l’ordre d’affichage. Si cette liste est remplie, les noms ci-dessus ne servent pas."
+        helpText: "Noms des pages, dans l’ordre d’affichage. Si cette liste est remplie, les noms ci-dessus ne servent pas. Si elle est vidée, ils servent à nouveau."
       },
       "groups.order": {
         label: "Ordre",
@@ -3836,13 +4553,15 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "Nom",
-        helpText: "snake_case"
+        helpText: "Identifiant unique en snake_case, par exemple sales_manager."
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Nom que les utilisateurs voient, par exemple Responsable des ventes."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "À quoi sert ce poste."
       },
       permissionSets: {
         label: "Ensembles d’autorisations",
@@ -3850,7 +4569,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "Délégable",
-        helpText: "Les titulaires peuvent déléguer eux-mêmes ce poste, pour une durée limitée et avec un motif. Par défaut : false — la délégation est réservée aux administrateurs."
+        helpText: "Les titulaires peuvent déléguer eux-mêmes ce poste, pour une durée limitée et avec un motif. Désactivé, seuls les administrateurs le peuvent."
       }
     }
   },
@@ -3991,17 +4710,94 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Modèle",
         helpText: "Configuration du modèle d’IA (nom du modèle, température, etc.)"
       },
+      "model.model": {
+        label: "Modèle",
+        helpText: "Le modèle d’IA que cet agent utilise. Vide : le modèle par défaut de cet environnement."
+      },
+      "model.temperature": {
+        label: "Température",
+        helpText: "À quel point les réponses varient, de 0 à 2. Plus bas, plus stable ; plus haut, plus libre. Vide : 0,7."
+      },
+      "model.maxTokens": {
+        label: "Réponse la plus longue (jetons)",
+        helpText: "La réponse la plus longue que le modèle peut écrire, en jetons."
+      },
+      "model.topP": {
+        label: "Valeur Top P",
+        helpText: "Une autre façon de dire à quel point les réponses varient, au-dessus de 0 et jusqu’à 1. Réglez cette valeur ou la température, pas les deux ; certains modèles n’acceptent ni l’une ni l’autre."
+      },
       planning: {
         label: "Planification",
         helpText: "Configuration du raisonnement autonome : un fusible contre les boucles incontrôlées, compté en appels au modèle (chacun, un appel au modèle plus son lot d’outils), après lequel l’agent s’arrête (1–1000, 10 par défaut)."
+      },
+      "planning.maxIterations": {
+        label: "Limite d’étapes",
+        helpText: "Combien de fois une exécution peut appeler le modèle avant de s’arrêter, de 1 à 1000. Vide : 10."
       },
       memory: {
         label: "Mémoire",
         helpText: "Mémoire à long terme : notes synthétisées conservées par utilisateur, rappelées avant chaque conversation et rédigées par une réflexion toutes les reflectionInterval interactions menées à terme. Lorsque la mémoire à long terme est activée, maxEntries et reflectionInterval sont obligatoires. Appliqué par l’environnement d’exécution IA cloud."
       },
+      "memory.longTerm": {
+        label: "Mémoire à long terme",
+        helpText: "Notes gardées pour chaque personne et rappelées au début d’une conversation."
+      },
+      "memory.longTerm.enabled": {
+        label: "Activée",
+        helpText: "Garder des notes d’une conversation à l’autre. Si c’est activé, remplissez les deux nombres ci-dessous."
+      },
+      "memory.longTerm.maxEntries": {
+        label: "Notes conservées",
+        helpText: "Combien de notes sont gardées pour chaque personne. Les plus anciennes disparaissent en premier."
+      },
+      "memory.reflectionInterval": {
+        label: "Réponses entre deux notes",
+        helpText: "Une nouvelle note est écrite chaque fois que l’agent a donné ce nombre de réponses. Laissez vide si la mémoire à long terme est désactivée."
+      },
       structuredOutput: {
         label: "Sortie structurée",
         helpText: "Contrat de sortie de la réponse finale de l’agent : format JSON, le JSON Schema par rapport auquel elle est vérifiée, les nouvelles tentatives, le format de repli et les étapes de transformation. Appliqué par l’environnement d’exécution IA cloud."
+      },
+      "structuredOutput.format": {
+        label: "Format de réponse",
+        helpText: "Ce que doit être la réponse finale. À remplir dès que vous réglez autre chose ici.",
+        options: {
+          json_object: "Objet JSON",
+          json_schema: "JSON conforme à un schéma"
+        }
+      },
+      "structuredOutput.schema": {
+        label: "Schéma JSON",
+        helpText: "La forme que doit avoir la réponse, écrite en JSON Schema."
+      },
+      "structuredOutput.strict": {
+        label: "Correspondance stricte",
+        helpText: "La réponse doit correspondre exactement au schéma."
+      },
+      "structuredOutput.retryOnValidationFailure": {
+        label: "Réessayer si la vérification échoue",
+        helpText: "Redemander au modèle quand sa réponse ne passe pas la vérification."
+      },
+      "structuredOutput.maxRetries": {
+        label: "Nombre de nouvelles tentatives",
+        helpText: "Combien de fois redemander au modèle. Vide : 3."
+      },
+      "structuredOutput.fallbackFormat": {
+        label: "Format de repli",
+        helpText: "Une fois les nouvelles tentatives épuisées, la dernière réponse est vérifiée selon ce format.",
+        options: {
+          json_object: "Objet JSON",
+          json_schema: "JSON conforme à un schéma"
+        }
+      },
+      "structuredOutput.transformPipeline": {
+        label: "Traitement de la réponse",
+        helpText: "Ce qui est fait à la réponse avant de l’utiliser.",
+        options: {
+          trim: "Supprimer les espaces aux extrémités",
+          parse_json: "Lire comme du JSON",
+          validate: "Vérifier selon le schéma"
+        }
       },
       skills: {
         label: "Compétences",
@@ -4056,8 +4852,17 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Garde-fous",
         helpText: "Règles de sécurité et politiques de contenu"
       },
-      "model.model": {
-        label: "Modèle"
+      "guardrails.maxTokensPerInvocation": {
+        label: "Limite de jetons",
+        helpText: "Le nombre maximal de jetons qu’un tour peut utiliser. Le tour s’arrête quand il est atteint."
+      },
+      "guardrails.maxExecutionTimeSec": {
+        label: "Limite de temps (secondes)",
+        helpText: "La durée maximale d’un tour, en secondes."
+      },
+      "guardrails.blockedTopics": {
+        label: "Outils et actions bloqués",
+        helpText: "Ce que l’agent ne peut pas utiliser. Saisissez le nom exact d’un outil, une catégorie d’outils, ou action_ suivi du type d’action."
       }
     }
   },
@@ -4304,11 +5109,11 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "source.retrieval": {
         label: "Recherche",
-        helpText: "Comment une recherche dans cette source trouve les passages. Laissez vide pour le mode par défaut du magasin. Le modifier ne reconstruit rien."
+        helpText: "Comment une recherche dans cette source trouve les passages. Laissez vide pour le mode par défaut du stockage. Le modifier ne reconstruit rien."
       },
       "source.retrieval.mode": {
         label: "Mode de recherche",
-        helpText: "Vide : le mode par défaut du magasin (hybride sur turso et pgvector). Vectoriel classe les passages par leur sens ; mot-clé par les mots qu'ils contiennent, sans appel au fournisseur d'embeddings, ce qui convient aux numéros de document ou de clause ; hybride fusionne les deux. Un mode que le magasin n'exécute pas est refusé à l'enregistrement.",
+        helpText: "Vide : le mode par défaut du stockage (hybride sur turso et pgvector). Vectoriel classe les passages par leur sens ; mot-clé par les mots qu'ils contiennent, sans appel au fournisseur d'embeddings, ce qui convient aux numéros de document ou de clause ; hybride fusionne les deux. Un mode que le stockage n'exécute pas est refusé à l'enregistrement.",
         options: {
           vector: "Vectoriel seul (par le sens)",
           keyword: "Mot-clé seul (par les mots)",
@@ -4577,7 +5382,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "retryConfig.retryableStatusCodes": {
         label: "Codes de statut à réessayer",
-        helpText: "Codes de statut HTTP qui méritent une nouvelle tentative. Vide : 408, 429, 500, 502, 503 et 504, ou 429 et tous ceux à partir de 500 si rien n’est rempli pour les tentatives."
+        helpText: "Codes de statut HTTP qui méritent une nouvelle tentative. Vide : 408, 429, 500, 502, 503 et 504, ou 429 et tous ceux à partir de 500 si rien n’est rempli sous « Nouvelles tentatives »."
       },
       "retryConfig.retryOnNetworkError": {
         label: "Réessayer après une erreur réseau",

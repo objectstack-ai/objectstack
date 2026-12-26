@@ -64,6 +64,9 @@ import {
   recordCurrencyFollowedCodeError,
   recordCurrencyRecordRollupError,
   recordCurrencyUnfollowedRollupError,
+  homeAmountRateFromAmountError,
+  homeAmountRateFromLookupError,
+  homeAmountRateFromOf,
 } from './data/record-currency-path';
 import { AUDIT_FIELD_DEFS } from './data/injected-system-column-provenance';
 import { pageComponentSlotPositions } from './ui/component.zod';
@@ -122,6 +125,7 @@ import { ToolSchema } from './ai/tool.zod';
 // Data Protocol (additional)
 import { HookSchema } from './data/hook.zod';
 import { MappingSchema } from './data/mapping.zod';
+import { documentMappingObjectRefusals } from './data/import-mapping-children';
 import { sourcedMappingFindings, type SourcedMappingFindingKind } from './data/sourced-mapping';
 import { PicklistSchema, PicklistExtensionSchema } from './data/picklist.zod';
 import { CubeSchema } from './data/analytics.zod';
@@ -3167,6 +3171,25 @@ function collectObjectNames(config: ObjectStackDefinition): Set<string> {
 }
 
 /**
+ * [#44963] An object as the artifact registers it: its declaration, at the top
+ * level or in a `packages[i]` body, with the fields every `objectExtensions`
+ * entry adds. `undefined` when neither level declares it.
+ */
+function artifactObjectOf(config: ObjectStackDefinition, name: string): Record<string, unknown> | undefined {
+  const levels: Record<string, unknown>[] = [
+    config as unknown as Record<string, unknown>,
+    ...(config.packages ?? []).map((entry) => (isRecord(entry) && isRecord(entry.manifest) ? entry.manifest : {})),
+  ];
+  const listed = (key: string, by: string) => levels
+    .flatMap((level) => (Array.isArray(level[key]) ? (level[key] as unknown[]) : []))
+    .filter((item): item is Record<string, unknown> => isRecord(item) && item[by] === name);
+  const [declared] = listed('objects', 'name');
+  if (!declared) return undefined;
+  const added = listed('objectExtensions', 'extend').map((extension) => extension.fields);
+  return { ...declared, fields: Object.assign({}, declared.fields, ...added) };
+}
+
+/**
  * One inline action found on a page, plus the subject string that identifies it
  * in an error message.
  */
@@ -3695,7 +3718,8 @@ const SAME_STACK_ENTRY_IDENTITY = Object.freeze({
     subject: (object) => `View container '${object}'`,
     consequence: () =>
       'The runtime files a `views` container under the object it binds to (`object`, else ' +
-      '`list.data.object`, else its `name`), so these entries occupy one ' +
+      '`list.data.object`, else its `name`, else the one object every `listViews` entry reads), ' +
+      'so these entries occupy one ' +
       'registry slot and only the last of them is kept in it.',
     remedy: () =>
       'Keep one container per object: merge their `list` and `listViews` into a single entry.',
@@ -5734,6 +5758,12 @@ function recordCurrencyPathOf(field: unknown): { via: string; code: string } | u
  * `dynamic` summary that names no child field or carries a `defaultCurrency`,
  * and a `count` (`refuseUnadmittedSummaryCurrency`).
  *
+ * (e) A `homeAmount.rateFrom` names, on the object its lookup references, a
+ * stored `record`-mode amount that declares its own `homeAmount`
+ * (`homeAmountRateFromAmountError`): any other field stores no rate to take
+ * over. The lookup is the object door's, and is judged here again for an
+ * extension, whose lookup may be its owner's.
+ *
  * Resolution is against the stack's own `objects`, merged with its
  * `objectExtensions` by name; an object this stack does not declare is not
  * judged, nor is a parent it knows only through an extension (whose owner's
@@ -5769,6 +5799,20 @@ function collectRecordCurrencyPathErrors(config: ObjectStackDefinition): string[
           });
           if (refusal !== undefined) errors.push(refusal);
         }
+      }
+
+      // (e) The amount whose stored rate a `homeAmount.rateFrom` takes over is on the object its lookup references.
+      const rateFrom = homeAmountRateFromOf(field);
+      if (rateFrom !== undefined) {
+        const pointer = { object: objectName, field: fieldName, ...rateFrom };
+        const lookup = hasOwnKey(fields, rateFrom.via) ? fields[rateFrom.via] : undefined;
+        const target = isRecord(lookup) && typeof lookup.reference === 'string' ? lookup.reference : undefined;
+        // A lookup this stack does not hold is the owner's or another extension's: the registry judges it.
+        const lookupError = lookup === undefined ? undefined : homeAmountRateFromLookupError(pointer, fields);
+        const targetFields = target === undefined || !declared.has(target) ? undefined : fieldsByObject.get(target);
+        const refusal = lookupError
+          ?? (target === undefined || targetFields === undefined ? undefined : homeAmountRateFromAmountError(pointer, fields, target, targetFields));
+        if (refusal !== undefined) errors.push(refusal);
       }
 
       // (b) A roll-up through that very master_detail says it is in the parent's currency.
@@ -6695,6 +6739,14 @@ function validateCrossReferences(
               `or model the logic as a flow.`,
           );
         }
+      }
+      // [#44963] The lines of a document, judged as the import door judges them. The fields of
+      // an object only `artifactObjects` names are not here, so the door alone judges those.
+      const lines = m.children?.[0]?.targetObject;
+      const linesObject = lines === undefined ? undefined : artifactObjectOf(config, lines);
+      if (lines !== undefined && !linesObject && artifactScope.has(lines)) continue;
+      for (const { path, message } of documentMappingObjectRefusals(m, () => linesObject)) {
+        errors.push(`Mapping '${m.name}' (${path.join('.')}): ${message}`);
       }
     }
   }

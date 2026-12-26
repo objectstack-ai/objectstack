@@ -37,14 +37,19 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { SelectField } from './SelectField';
 import { MultiSelectField } from './MultiSelectField';
 import { CheckboxesField } from './CheckboxesField';
 import { RadioField } from './RadioField';
 
-const OPTIONS = [{ label: 'Alpha', value: 'alpha' }];
+const OPTIONS = [
+  { label: 'Alpha', value: 'alpha' },
+  { label: 'Zeta', value: 'zeta', visibleWhen: "record.tier == 'gold'" },
+];
+/** Removed while records held it, and removed outright. */
+const REMOVED = [{ label: 'Alpha', value: 'alpha' }, { label: 'Old', value: 'old', visibleWhen: { dialect: 'cel', source: 'false' } }];
 
 describe('option widgets — an unconfigured list never deletes the stored value (#4220)', () => {
   it('MultiSelectField keeps its array and shows the unfillable state', () => {
@@ -107,6 +112,7 @@ describe('controls — a CONFIGURED list still cascade-clears what it no longer 
       <MultiSelectField
         value={['alpha', 'zeta']}
         onChange={onChange}
+        dependentValues={{ tier: 'basic' }}
         field={{ name: 'topics', type: 'multiselect', options: OPTIONS } as any}
       />,
     );
@@ -119,6 +125,7 @@ describe('controls — a CONFIGURED list still cascade-clears what it no longer 
       <CheckboxesField
         value={['alpha', 'zeta']}
         onChange={onChange}
+        dependentValues={{ tier: 'basic' }}
         field={{ name: 'perks', type: 'checkboxes', options: OPTIONS } as any}
       />,
     );
@@ -131,6 +138,7 @@ describe('controls — a CONFIGURED list still cascade-clears what it no longer 
       <RadioField
         value="zeta"
         onChange={onChange}
+        dependentValues={{ tier: 'basic' }}
         field={{ name: 'tier', type: 'radio', options: OPTIONS } as any}
       />,
     );
@@ -143,9 +151,44 @@ describe('controls — a CONFIGURED list still cascade-clears what it no longer 
       <SelectField
         value="zeta"
         onChange={onChange}
+        dependentValues={{ tier: 'basic' }}
         field={{ name: 'stage', type: 'select', options: OPTIONS } as any}
       />,
     );
     expect(onChange).toHaveBeenCalledWith(null);
+  });
+});
+
+describe('an option an administrator removed keeps the value of a record that holds it (objectstack#45521)', () => {
+  const select = (field: object) => ({ name: 'stage', options: REMOVED, ...field }) as any;
+
+  it.each([['old', 'Old'], ['gone', 'gone']])('SelectField shows %s as "%s", and never offers it', async (value, shown) => {
+    const onChange = vi.fn();
+    render(<SelectField value={value} onChange={onChange} field={select({ type: 'select' })} />);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('combobox')).toHaveTextContent(shown);
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    expect(screen.getByRole('option', { name: shown })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('option', { name: 'Alpha' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('RadioField shows it chosen, and never offers it', () => {
+    const onChange = vi.fn();
+    render(<RadioField value="old" onChange={onChange} field={select({ type: 'radio' })} />);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('radio', { name: 'Old' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Old' })).toBeDisabled();
+  });
+
+  it('MultiSelectField and CheckboxesField show it chosen, and leave it out of the next choice', () => {
+    for (const [Widget, type, role] of [[MultiSelectField, 'multiselect', 'button'], [CheckboxesField, 'checkboxes', 'checkbox']] as const) {
+      const onChange = vi.fn();
+      render(<Widget value={['old']} onChange={onChange} field={select({ type })} />);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByRole(role, { name: 'Old' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole(role, { name: 'Alpha' }));
+      expect(onChange).toHaveBeenCalledWith(['alpha']);
+      cleanup();
+    }
   });
 });

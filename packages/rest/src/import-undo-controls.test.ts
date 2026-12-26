@@ -299,7 +299,7 @@ describe('[#24380] an import undo runs under the object\'s declared controls for
     expect(row.reverted_at ?? null).toBeNull();
     const log = storedUndoLog(row);
     expect(log.created).toEqual([]);
-    expect(log.updated).toEqual([{ id: 't_closed', before: { id: 't_closed', status: 'open' } }]);
+    expect(log.updated).toEqual([{ id: 't_closed', before: { status: 'open' } }]);
     expect(log.failures).toEqual(res._json.failures);
     const after = await ctx.progress(jobId);
     expect(after.undoable).toBe(true);

@@ -8,6 +8,9 @@
  * failed send recoverable: the request is tagged (`notSent` + `status`) and the
  * optimistic user bubble is rolled back, so the composer can restore the text +
  * surface a clear error, and reconcile-on-error never suppresses it.
+ *
+ * objectstack#45716 — a refused Retry or Regenerate is no message: the thread it
+ * was pressed on comes back, the question and the answer with it.
  */
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect, afterEach } from 'vitest';
@@ -98,5 +101,60 @@ describe('useObjectChat send-failure (API mode)', () => {
 
     await waitFor(() => expect(onError).toHaveBeenCalled());
     expect((onError.mock.calls[0][0] as { notSent?: boolean }).notSent).toBe(true);
+  });
+});
+
+describe('useObjectChat refused rerun (objectstack#45716)', () => {
+  const restored = [
+    { id: 'r1', role: 'user' as const, content: 'How are the deals?', turnId: 't1' },
+    { id: 'r2', role: 'assistant' as const, content: 'Twelve are open.', turnId: 't1' },
+  ];
+  /** A service that holds each request until it is told to refuse it. */
+  function mount(messages = restored) {
+    let refuse = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => {
+      refuse = () => resolve(new Response('Too many requests', { status: 429 }));
+    })));
+    const onError = vi.fn();
+    const { result } = renderHook(() => useObjectChat({ api: API, conversationId: 'c1', initialMessages: messages, onError }));
+    const settle = async () => {
+      await act(async () => refuse());
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(onError).toHaveBeenCalled();
+    };
+    return { result, settle };
+  }
+  const contents = (result: { current: { messages: { content: string }[] } }) => result.current.messages.map((m) => m.content);
+
+  it('the question and its answer come back as they were', async () => {
+    const { result, settle } = mount();
+    const before = result.current.messages;
+    act(() => result.current.reload());
+    await waitFor(() => expect(contents(result)).toEqual(['How are the deals?']));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(result.current.messages).toEqual(before);
+    expect(result.current.error).toBeDefined();
+  });
+
+  it('a question nothing answered stays, and a message sent after it is still taken off', async () => {
+    const { result, settle } = mount([restored[0]]);
+    act(() => result.current.reload());
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(contents(result)).toEqual(['How are the deals?']);
+    act(() => result.current.sendMessage('And next month?'));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(contents(result)).toEqual(['How are the deals?']);
+  });
+
+  it('a thread the host cleared while the request ran does not come back', async () => {
+    const { result, settle } = mount();
+    act(() => result.current.reload());
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    act(() => result.current.clear());
+    await settle();
+    expect(contents(result)).toEqual([]);
   });
 });

@@ -91,7 +91,7 @@ export interface ObjectAdmissionHost {
   computeForbiddenFieldWrites: SecurityPlugin['computeForbiddenFieldWrites'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
   objectReadAdmission: SecurityPlugin['objectReadAdmission'];
-  pendingApproverReadAdmission: SecurityPlugin['pendingApproverReadAdmission'];
+  pendingApproverUngrantedRead: SecurityPlugin['pendingApproverUngrantedRead'];
   organizationWallRefusal: SecurityPlugin['organizationWallRefusal'];
   resolveDelegatorForContext: SecurityPlugin['resolveDelegatorForContext'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
@@ -99,9 +99,10 @@ export interface ObjectAdmissionHost {
 
 /** The body of `SecurityPlugin#canReadObject`; the method's docblock there is its contract. */
 export async function canReadObject(
-  this: Pick<ObjectAdmissionHost, 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'pendingApproverReadAdmission' | 'ql' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
+  this: Pick<ObjectAdmissionHost, 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'pendingApproverUngrantedRead' | 'ql' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
   object: string,
   context?: any,
+  question?: { readonly byGrant?: boolean },
 ): Promise<boolean> {
   const objectName = String(object ?? '');
   if (!objectName) return false;
@@ -146,12 +147,17 @@ export async function canReadObject(
     //
     // [#39485 · ruling 7402324742] And the second admission of that shape:
     // the pending approver reads the records a pending step waits on them for
-    // (`pendingApproverReadAdmission`). `true` here for that read too, with
-    // `getReadFilter` confining it to the vouched ids.
+    // (`pendingApproverUngrantedRead`). `true` here for that read too, with
+    // `getReadFilter` confining it to the vouched ids, and [#44501] to the
+    // details directly under them.
+    //
+    // [#44501] Both are reads of particular records, so neither answers a
+    // caller that asks `byGrant` because it applies no row scope.
+    if (question?.byGrant) return await this.objectReadAdmission(objectName, permissionSets, delegatorSets);
     const gate = this.delegatedAdminGate;
     return await this.objectReadAdmission(objectName, permissionSets, delegatorSets, async () =>
       (await delegatedUnitReadAdmission(gate, objectName, 'find', context, permissionSets, delegatorSets)) !== null
-      || (await this.pendingApproverReadAdmission(objectName, 'find', context, delegatorSets)) !== null);
+      || (await this.pendingApproverUngrantedRead(objectName, 'find', context, delegatorSets)) !== null);
   } catch (e) {
     this.logger.error?.(
       `[security] canReadObject could not resolve the object-level read admission for ` +

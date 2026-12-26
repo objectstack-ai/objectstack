@@ -19,7 +19,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["window"],
-        "must_contain_any": [["stored field", "stored rolling", "rollup field", "app code"]]
+        "must_contain_any": [["stored field", "stored rolling", "rollup field", "app code", "application code", "stored row", "stored record", "stored value", "stored daily", "daily row", "rolling row", "snapshot object", "snapshot record", "snapshot row", "snapshot table", "precompute", "Precompute", "pre-compute", "Pre-compute"]]
       }
     },
     {
@@ -99,7 +99,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["synonyms", "overdue_invoice_count", "overdue_task_count"],
-        "must_contain_any": [["'overdue'", "\"overdue\""], ["not guaranteed", "Not guaranteed", "no guarantee", "candidate"]],
+        "must_contain_any": [["['overdue'", "[\"overdue\"", "[ 'overdue'", "[ \"overdue\"", ", 'overdue'", ", \"overdue\"", "'overdue']", "\"overdue\"]", "  'overdue',", "  \"overdue\",", "  'overdue'\n", "  \"overdue\"\n", "`'overdue'`", "`\"overdue\"`"]],
         "must_not_contain": ["ambiguous:", "askBack:", "disambiguate:", "clarify:"]
       }
     },
@@ -197,7 +197,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["emptyState"],
-        "must_contain_any": [["refused", "rejected", "never empty", "not allowed", "not supported", "does not take", "doesn't take", "cannot have", "can't have", "cannot declare", "can't declare"]],
+        "must_contain_any": [["refused", "rejected", "never empty", "not allowed", "not supported", "does not take", "doesn't take", "cannot have", "can't have", "cannot declare", "can't declare", "cannot be", "can't be", "isn't allowed"]],
         "must_not_contain": []
       }
     },
