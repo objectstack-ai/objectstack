@@ -1063,6 +1063,16 @@ export class ProtocolSaveFacet {
                 followedBase = base;
             }
         }
+        // [ADR-0150 D4] …and an action whose object only disabled packages use
+        // the name on is held by none here, though an enabled package uses it on
+        // another object: refused as the publish-mode save above is.
+        if (draftAddress?.kind === 'ambiguous') {
+            const keyed = await packagelessActionKeyedAddress(counted, singularType, request.name, request.item, draftAddress);
+            const holder = typeof keyed === 'object' && everyHolderDisabled(counted, singularType, request.name, keyed.candidates, request.item)
+                ? keyed.candidates[0] : undefined;
+            const keyRefusal = holder && disabledDraftAddressRefusal(host, 'save', request.type, request.name, holder);
+            if (keyRefusal) throw keyRefusal;
+        }
         // [ADR-0150 D4] The environment's own action draft is one slot per
         // name, and its per-item publish writes the one package-unbound row:
         // a holder's customization stored in either is refused, never moved

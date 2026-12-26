@@ -1538,7 +1538,7 @@ describe('[#43184, #44156] beside an enabled holder, a request naming no package
         const elsewhere = { objectName: 'acmeoff_invoice' };
         const onInvoice: Seed = ['liveOn', 'active', ON, elsewhere];
         const forms: ReadonlyArray<readonly [string, Seed[], string | undefined, object, object]> = [
-            ['its stored row', [onInvoice], undefined, { status: 409, code: 'RESOURCE_CONFLICT' }, { status: 422, code: 'WRITABLE_PACKAGE_REQUIRED' }],
+            ['its stored row', [onInvoice], undefined, { status: 409, code: 'RESOURCE_CONFLICT' }, { status: 409, code: 'RESOURCE_CONFLICT' }],
             ['its code', [], ON, { status: 403, code: 'NOT_OVERRIDABLE' }, { status: 403, code: 'NOT_OVERRIDABLE' }],
         ];
 

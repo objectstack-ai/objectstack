@@ -594,19 +594,24 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         });
     });
 
-    it('an ENABLED holder on `invoice`, and an ENABLED and a DISABLED holder on `task`: the save on `task` is the enabled holder\'s at `task`', async () => {
-        const { protocol, rows } = makeProtocol();
+    it('an ENABLED holder on `invoice`, and an ENABLED and a DISABLED holder on `task`: the save on `task` is refused naming the two enabled holders, as the CONTROL below without the disabled one', async () => {
+        const { protocol, rows, metadataWrites } = makeProtocol();
         const THIRD = 'com.qa.thirdapp';
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'q', 'task'), packageId: OTHER_WRITABLE });
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'r', 'task'), packageId: THIRD });
         protocol.engine.registry.isPackageDisabled = (id: string) => id === THIRD;
 
-        const saved = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'edited', 'task') });
+        const before = metadataWrites().length;
 
-        // Without the disabled holder the same save is the `409` CONTROL below.
-        expect(saved.message).toBe(`Saved action '${NAME}' (env-wide, package=${OTHER_WRITABLE}, state=active) [seq=${saved.seq}]`);
-        expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'p'], [OTHER_WRITABLE, 'task', 'edited'], [THIRD, 'task', 'r']]);
+        const err = await refusalOf(() => protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'edited', 'task') }));
+
+        const envelope = resolveThrownHttpError(err);
+        expect([envelope.status, envelope.code]).toEqual([409, 'RESOURCE_CONFLICT']);
+        expect(String(err.message)).toContain(`'${WRITABLE}', '${OTHER_WRITABLE}'`);
+        expect(String(err.message)).not.toContain(THIRD);
+        expect(metadataWrites()).toHaveLength(before);
+        expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'p'], [OTHER_WRITABLE, 'task', 'q'], [THIRD, 'task', 'r']]);
     });
 
     describe('the one package-unbound slot per name: an environment-own write over a holder\'s customization is refused, over the environment\'s own item on another object it moves it', () => {
@@ -898,7 +903,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
             expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'edited']]);
         });
 
-        it('an enabled holder on `invoice` and a disabled holder on `task`: the DRAFT save on `task` is still refused 409 naming both (the publish-mode save writes the disabled holder\'s row)', async () => {
+        it('an enabled holder on `invoice` and a disabled holder on `task`: the DRAFT save on `task` is refused 409, as the publish-mode save is', async () => {
             const { protocol, rows, metadataWrites } = makeProtocol();
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'q', 'task'), packageId: OTHER_WRITABLE });
