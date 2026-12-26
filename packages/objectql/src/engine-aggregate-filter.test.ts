@@ -115,6 +115,11 @@ async function makeEngine(driver: any) {
       stage: { type: 'text' },
       amount: { type: 'number' },
       region: { type: 'text' },
+      // A DECLARED column the rows never populate: the walker's unknown-operator
+      // refusal must not depend on a row carrying the column, and an undeclared
+      // name can no longer stand in for "a column the row does not carry" — the
+      // engine refuses an unresolvable field before the per-row walker is reached.
+      uncarried: { type: 'text' },
     },
   });
   return engine;
@@ -417,7 +422,7 @@ describe('[#20122] per-aggregation filter — the walker\'s refusals belong to t
     ['an empty $icontains', () => ({ stage: { $icontains: '' } }), { stage: 'closed_won' }],
     ['a non-string $icontains', () => ({ stage: { $icontains: 5 } }), { stage: 'closed_won' }],
     ['a non-$ key beside an operator', () => ({ amount: { $gt: 1, foo: 2 } }), { amount: 5 }],
-    ['an unknown operator on a column the row does not carry', () => ({ nope: { $median: 1 } }), { nope: 1 }],
+    ['an unknown operator on a column the row does not carry', () => ({ uncarried: { $median: 1 } }), { uncarried: 'x' }],
     ['an unknown operator behind a $or branch that already held', () => ({ $or: [{ amount: { $gt: 0 } }, { amount: { $median: 1 } }] }), { amount: -1 }],
     ['an unknown operator under $not', () => ({ $not: { amount: { $median: 1 } } }), { amount: 1 }],
   ];

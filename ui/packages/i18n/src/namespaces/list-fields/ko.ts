@@ -2,7 +2,7 @@
  * 한국어 (ko) — the lazy `list-fields` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/ko.ts`, holding only
- * the `list.newField` group, which `./index.ts` deep-merges into an i18next
+ * the `list.newField` and `list.editField` groups, which `./index.ts` deep-merges into an i18next
  * instance when a list that offers creating a field mounts.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
@@ -26,7 +26,7 @@ const ko = {
       ownViewGone: '내 보기 "{{view}}"가 더 이상 없어 열을 추가하지 않았습니다.',
       name: '이름',
       description: '설명(선택 사항)',
-      descriptionPlaceholder: '이 필드에 입력할 내용',
+      descriptionPlaceholder: '열 이름에 마우스를 올리면 표시됩니다',
       type: '유형',
       options: '옵션',
       optionName: '옵션 이름',
@@ -77,6 +77,37 @@ const ko = {
         purple: '보라색',
         pink: '분홍색',
       },
+    },
+    editField: {
+      entry: '필드 편집',
+      close: '닫기',
+      done: '완료',
+      result: '필드: {{fields}}',
+      unsaved: '저장 안 됨: 필드 {{fields}} 변경. 저장하면 모든 사용자에게 적용됩니다.',
+      saved: '저장했습니다. 필드 {{fields}} 변경이 모든 사용자에게 적용되었습니다.',
+      typeHint: '유형("추가 설정"에서 변경)',
+      more: '추가 설정',
+      inUse: '{{count}}개 사용 중',
+      removed: '"{{name}}"을(를) 삭제했습니다. 사용 중인 레코드 {{count}}개는 값을 유지하지만 더 이상 선택할 수 없습니다.',
+      removedUncounted: '"{{name}}"을(를) 삭제했습니다. 사용 중인 레코드는 값을 유지하지만 더 이상 선택할 수 없습니다.',
+      removedUnused: '"{{name}}"을(를) 삭제했습니다.',
+      undo: '실행 취소',
+      defaultValue: '기본값(선택)',
+      noDefault: '없음',
+      checked: '선택됨',
+      unchecked: '선택 안 됨',
+      optionNames: '옵션 이름',
+      appField: '앱에 포함된 필드입니다. 이름, 설명, 옵션 이름을 바꿀 수 있습니다. 변경은 자체 사용자 지정으로 저장되며 앱을 업그레이드해도 유지됩니다.',
+      translated: '이름과 옵션 이름은 {{language}} 사용자에게만 바뀝니다. 다른 언어는 그대로입니다.',
+      emptyDescription: '비워 두면 앱에 포함된 설명이 표시됩니다.',
+      sharedOptions: '옵션은 공유 목록에서 가져옵니다. "추가 설정"에서 변경하세요.',
+      otherPackage: '다른 앱이 추가한 필드라서 여기에서 변경할 수 없습니다.',
+      exists: '"{{name}}"이라는 필드가 이미 있습니다. 다른 이름을 선택하세요.',
+      optionNeedsName: '모든 옵션에 이름이 필요합니다.',
+      readFailed: '필드를 읽지 못했습니다. 나중에 다시 시도하세요.',
+      gone: '오브젝트에 필드 "{{name}}"이(가) 더 이상 없습니다. 저장된 내용이 없습니다.',
+      objectNotWritable: '이 오브젝트의 패키지는 변경할 수 없으므로 여기에서 필드를 편집할 수 없습니다.',
+      objectPendingDraft: '이 오브젝트에는 App Studio에 게시되지 않은 변경이 있습니다. 먼저 그곳에서 게시하거나 취소한 뒤 필드를 편집하세요.',
     },
   },
 };

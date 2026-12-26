@@ -272,6 +272,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/mcp/src/stdio-data-bridge.undeclared-field-tool-refusal.pin.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/mcp/src/stdio-tenancy-posture-api-key-matrix.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -5804,6 +5809,16 @@
     {
       "file": "packages/plugins/plugin-sharing/src/bulk-recompute.test.ts",
       "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/declared-rule-recipient-check.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/declared-rule-recipient-check.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {

@@ -75,13 +75,25 @@ function makeEngine(rows: Array<Record<string, unknown>> = [{ id: 'r1', title: '
   };
 }
 
+/**
+ * A real served object has a field set; these exposure fixtures leave `fields`
+ * off because they test the exposure verdict, not field judgement. Give a
+ * fieldless object def one so the schema-less MCP gate
+ * (`assertObjectFieldsJudgeable`) passes and the exposure verdict is what each
+ * case exercises. A `null` def (the no-declaration / outage case) is left as is.
+ */
+const withJudgeableFields = (d: unknown): unknown =>
+  d && typeof d === 'object' && !('fields' in d)
+    ? { ...(d as Record<string, unknown>), fields: { id: { name: 'id', type: 'text' }, title: { name: 'title', type: 'text' } } }
+    : d;
+
 /** A metadata service serving ONE object definition (or a thrown read). */
 function makeMetadata(def: unknown, opts?: { throws?: boolean }) {
   return {
     listObjects: vi.fn(async () => [{ name: 'task', label: 'Task', fields: {} }]),
     getObject: vi.fn(async () => {
       if (opts?.throws) throw new Error('metadata service is down');
-      return def;
+      return withJudgeableFields(def);
     }),
     get: vi.fn(async () => null),
     list: vi.fn(async () => []),
@@ -412,7 +424,7 @@ describe('#15416 the stdio refusal never names an operation it also allows', () 
   );
 
   function metadataFor(apiMethods: string[]): IMetadataService {
-    return { getObject: async () => ({ name: 'task', enable: { apiMethods } }) } as unknown as IMetadataService;
+    return { getObject: async () => ({ name: 'task', enable: { apiMethods }, fields: { id: { name: 'id', type: 'text' }, title: { name: 'title', type: 'text' } } }) } as unknown as IMetadataService;
   }
 
   it('holds for every gated action across every whitelist', async () => {

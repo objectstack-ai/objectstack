@@ -954,7 +954,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const canUpdatePersonalView = activeIsPersonal && personalViewsReady && personalGrant('update');
     /** A board's changed settings as one of the reader's own views may store them. */
     const boardToStore = () => (listDraft.draft.kanban
-        ? { kanban: kanbanDraftToSave(activeView, objectDef, boardWithoutStaged(listDraft.draft.kanban, newField.stagedFields)) }
+        ? { kanban: kanbanDraftToSave(activeView, objectDef, boardWithoutStaged(listDraft.draft.kanban, newField.stagedFields?.added)) }
         : {});
     const handleSaveToPersonalView = async () => {
         if (!activeView || !activeIsPersonal) return;
@@ -962,7 +962,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             ...readSavedListState(),
             preference: draftPreferenceOf(activeView.id),
             display: { ...draftDisplay, ...boardToStore() },
-        }, newField.stagedFields));
+        }, newField.stagedFields?.added));
         if (!built.ok) {
             toast.error(t('form.saveError'), { description: t(FILTER_FOLD_REFUSAL_KEYS[built.reason]) });
             return;
@@ -1117,6 +1117,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const openShared = sharedViewKey && !activeIsPersonal ? sharedViewStaging : builtInListKey ? builtInListStaging : null;
     const newField = useObjectViewNewField({
         objectDef: objectDef as Record<string, any>,
+        dataSource,
         appSegment: appName,
         offered: canManageViews && !isEnvironmentList && !previewDrafts,
         layout: listLayoutType,
@@ -1145,7 +1146,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             listDraft.patch({ hiddenFields: kept.length > 0 || (activeView as any)?.hiddenFields?.length ? kept : undefined });
         },
     });
-    const storableView = viewWithoutStaged(activeView, newField.stagedFields, baseView);
+    const storableView = viewWithoutStaged(activeView, newField.stagedFields?.added, baseView);
     // objectstack#35955 — Reset and Update view while the list holds a draft,
     // at the end of the condition row (the phone draws the same slot).
     // 「Save to this view」 writes one of the reader's own views, the design
@@ -1251,7 +1252,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView.id),
                 ...(Object.keys(saveAsDisplay).length > 0 ? { display: saveAsDisplay } : {}),
-            }, newField.stagedFields),
+            }, newField.stagedFields?.added),
         );
         if (!built.ok) {
             toast.error(t('form.saveError'), { description: t(FILTER_FOLD_REFUSAL_KEYS[built.reason]) });
@@ -1407,7 +1408,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             readListState: () => listStateWithoutStaged({
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView?.id),
-            }, newField.stagedFields),
+            }, newField.stagedFields?.added),
             savePersonal: (label, config) => keepToolbarFocus(() => personalViews.save(label, config), { opensView: true }),
             openPersonal: openPersonalView,
             createShared: (config) => keepToolbarFocus(() => viewSharing.createShared(config), { opensView: true }),
@@ -1586,6 +1587,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         bulkChangeOwnerOffered,
         onEffectiveFilterChange: viewComments.onEffectiveFilterChange,
         fieldCreation: newField.fieldCreation,
+        fieldEditing: newField.fieldEditing,
         stagedFields: newField.stagedFields,
     });
 

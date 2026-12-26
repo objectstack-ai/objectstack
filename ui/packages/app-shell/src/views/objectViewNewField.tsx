@@ -1,11 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Creating a field of an object on its own list (objectstack#45521): the light
- * half, which the list page carries. It decides who is offered it, names what
- * is staged, and adds the new column to the open view. The form
- * (`./ListNewFieldForm.tsx`) and what it writes with are fetched when the form
- * is opened.
+ * Creating a field of an object on its own list, and editing one from its
+ * column's menu (objectstack#45521): the light half, which the list page
+ * carries. It decides who is offered them, names what is staged, and adds the
+ * new column to the open view. The forms (`./ListNewFieldForm.tsx`,
+ * `./ListEditFieldForm.tsx`) and what they write with are fetched when one is
+ * opened.
  *
  * A field is the object's: everyone gets it. So the entry (the last row of
  * 「Add column」) enters the design mode, where every change everyone sees is
@@ -25,12 +26,15 @@
 
 import { Suspense, createContext, lazy, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Badge } from '@object-ui/components';
+import { attachObjectSortability, readObjectSortability } from '@object-ui/core';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useListFieldsNamespace } from '@object-ui/i18n/namespaces/list-fields';
-import type { ListFieldCreation } from '@object-ui/plugin-list';
+import type { ListFieldCreation, ListFieldEditing } from '@object-ui/plugin-list';
 import type { DataSource } from '@object-ui/types';
+import { FIELD_GROUP_SYSTEM_FIELDS } from '@objectstack/spec/browser-safe';
 import { designModeItemKey, useDesignMode, useDesignModeChange } from '../layout/designMode.js';
-import { objectChangeKey, type ObjectChange, type ObjectNewFieldsPart } from '../layout/designModeObjectChange.js';
+import { withFieldEdit } from '../layout/designModeFieldEdits.js';
+import { objectChangeKey, type ObjectChange, type ObjectFieldEditsPart, type ObjectNewFieldsPart } from '../layout/designModeObjectChange.js';
 import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import { studioPackageId } from '../utils/appRoute.js';
 import { createPreviewFormDataSource } from '../utils/previewFormDataSource.js';
@@ -40,6 +44,7 @@ import type { KanbanDraft } from './listDraftStore.js';
 import type { PersonalViewListState } from './personalViews.js';
 
 const ListNewFieldForm = lazy(() => import('./ListNewFieldForm.js'));
+const ListEditFieldForm = lazy(() => import('./ListEditFieldForm.js'));
 
 type ViewBody = Record<string, any>;
 
@@ -93,6 +98,30 @@ export function viewWithoutStaged<T extends ViewBody | undefined>(view: T, stage
     return out as T;
 }
 
+/** `object` as served, with the fields `edited` as they are once saved: an option renamed or recoloured is drawn so in every cell. */
+export function objectWithFieldEdits(object: unknown, edited: ObjectFieldEditsPart['edited']): unknown {
+    const fields = (object as { fields?: Record<string, Record<string, unknown>> } | null)?.fields;
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return object;
+    const next = { ...fields };
+    for (const [name, edit] of Object.entries(edited)) {
+        const def = fields[name];
+        if (!def) continue;
+        const served = Array.isArray(def.options) ? (def.options as ViewBody[]) : [];
+        // A field the app declares is patched: only the options renamed are listed, the others stay.
+        const options = edit.own || !edit.options
+            ? edit.options
+            : served.map(({ value }) => edit.options?.find((option) => option.value === value) ?? { value });
+        next[name] = withFieldEdit(def, { ...edit, options });
+    }
+    return attachObjectSortability({ ...(object as object), fields: next }, readObjectSortability(object));
+}
+
+/** What is staged for the fields of the list's object: created here, and edited here. */
+export interface StagedFields {
+    readonly added?: ObjectNewFieldsPart['added'];
+    readonly edited?: ObjectFieldEditsPart['edited'];
+}
+
 /**
  * The reader's unsaved list `state` as it may be stored now: without what it
  * says of `staged` fields, for the reason {@link viewWithoutStaged} gives.
@@ -142,16 +171,17 @@ export function boardWithoutStaged(board: KanbanDraft | undefined, staged: Objec
 }
 
 /**
- * `ds` as the list reads it while `staged` fields are created and not saved
- * yet: the object is answered with them, as read-only fields only a draft has
- * (there is no value to write until the field is saved), and no read asks the
- * server for one. The list learns the fields from the object it
- * reads again, a render after their columns, so its first read would name them.
+ * `ds` as the list reads it while fields are `staged` and not saved yet: the
+ * object is answered with the edited ones as they will be, and with the created
+ * ones as read-only fields only a draft has (there is no value to write until
+ * the field is saved), and no read asks the server for one. The list learns the
+ * fields from the object it reads again, a render after their columns, so its
+ * first read would name them.
  */
 export function stagedFieldsDataSource(
     ds: DataSource,
     objectName: string,
-    staged: NonNullable<ObjectNewFieldsPart['added']>,
+    { added: staged = {}, edited }: StagedFields,
 ): DataSource {
     const fields = Object.fromEntries(Object.entries(staged).map(([name, def]) => [name, { ...def, readonly: true }]));
     const find: DataSource['find'] = (resource, params) => ds.find(
@@ -163,6 +193,12 @@ export function stagedFieldsDataSource(
     const reads = new Proxy(ds, {
         get(target, prop) {
             if (prop === 'find') return find;
+            if (prop === 'getObjectSchema' && edited) {
+                return async (name: string) => {
+                    const served = await target.getObjectSchema(name);
+                    return name === objectName ? objectWithFieldEdits(served, edited) : served;
+                };
+            }
             const value: unknown = Reflect.get(target, prop, target);
             return typeof value === 'function' ? value.bind(target) : value;
         },
@@ -209,14 +245,15 @@ export function useStagedPersonalColumns(viewId: string | null): readonly string
     return useDesignModeChange<PersonalColumns>(viewId ? personalViewKey(viewId) : '').value?.columns;
 }
 
-/** What the form reads: the object, the open view, and what adding a column does. */
+/** What the forms read: the object, the open view, and what adding a column does. */
 export interface NewFieldTarget {
     readonly objectName: string;
     readonly packageId: string;
+    readonly dataSource: DataSource;
     /** The object is an installed app's: the field goes to its customization, under a suffixed name. */
     readonly installed: boolean;
     /** The object's fields as served, by name. */
-    readonly fields: Readonly<Record<string, { label?: string } | undefined>>;
+    readonly fields: Readonly<Record<string, { label?: string; system?: boolean } | undefined>>;
     /** The app's segment in the address. */
     readonly appSegment: string | undefined;
     /** The open view is one of the reader's own. */
@@ -238,8 +275,10 @@ export function useNewFieldTarget(): NewFieldTarget | null {
 export interface ObjectViewNewField {
     /** `ListView`'s `fieldCreation`: absent for a reader, or a list, it is not offered on. */
     readonly fieldCreation: ListFieldCreation | undefined;
-    /** The fields created and not saved yet, by name: the list draws them empty. */
-    readonly stagedFields: ObjectNewFieldsPart['added'] | undefined;
+    /** `ListView`'s `fieldEditing`, offered where `fieldCreation` is. */
+    readonly fieldEditing: ListFieldEditing | undefined;
+    /** The fields created or edited and not saved yet: the list draws the created ones empty. */
+    readonly stagedFields: StagedFields | undefined;
     /** Wraps the list, so the form inside it reads the list's current state. */
     readonly provide: (list: ReactNode) => ReactNode;
 }
@@ -258,6 +297,7 @@ function NewFieldWords({ onReady }: { onReady: (ready: boolean) => void }) {
 
 export function useObjectViewNewField({
     objectDef,
+    dataSource,
     appSegment,
     offered,
     layout,
@@ -268,6 +308,7 @@ export function useObjectViewNewField({
     revealHidden,
 }: {
     objectDef: Record<string, any>;
+    dataSource: DataSource;
     appSegment: string | undefined;
     /** The reader may change what everyone sees, on an organization's published list. */
     offered: boolean;
@@ -298,7 +339,10 @@ export function useObjectViewNewField({
     const walled = useCustomizeDoorWalled();
     const allowed = asks && (entry?.posture === 'edit' || (entry?.posture === 'view' && !walled));
 
-    const stagedFields = useDesignModeChange<ObjectChange>(objectChangeKey(objectName)).value?.newFields?.added;
+    const objectChange = useDesignModeChange<ObjectChange>(objectChangeKey(objectName)).value;
+    const added = objectChange?.newFields?.added;
+    const edited = objectChange?.fieldEdits?.edited;
+    const stagedFields = useMemo(() => (added || edited ? { added, edited } : undefined), [added, edited]);
     const personalChange = useDesignModeChange<PersonalColumns>(personal ? personalViewKey(personal.id) : '');
     const stagedPersonal = personalChange.value?.columns;
 
@@ -338,6 +382,7 @@ export function useObjectViewNewField({
         ? {
             objectName,
             packageId,
+            dataSource,
             installed: entry?.posture === 'view',
             fields: (objectDef.fields ?? {}) as NewFieldTarget['fields'],
             appSegment,
@@ -359,16 +404,45 @@ export function useObjectViewNewField({
     enterRef.current = enter;
     const onStart = useCallback(() => enterRef.current?.() ?? false, []);
     const label = ready ? t('list.newField.entry') : '';
+    const editLabel = ready ? t('list.editField.entry') : '';
+    const closeLabel = ready ? t('list.editField.close') : '';
     const note = ready ? t('list.newField.forEveryone') : '';
     const mark = stagedFields ? t('list.newField.mark') : '';
     const columnMarks = useMemo(
         () => (stagedFields
-            ? Object.fromEntries(Object.keys(stagedFields).map((name) => [
+            ? Object.fromEntries(Object.keys({ ...stagedFields.added, ...stagedFields.edited }).map((name) => [
                 name,
                 <Badge key={name} variant="outline" className="ms-1.5 border-primary/40 px-1.5 py-0 text-xs font-normal text-primary" data-testid="new-field-unsaved">{mark}</Badge>,
             ]))
             : undefined),
         [stagedFields, mark],
+    );
+    // A column this view names on its own keeps that name.
+    const viewColumns = view?.columns;
+    const columnLabels = useMemo(() => {
+        const named = new Set((Array.isArray(viewColumns) ? viewColumns : []).filter((column) => column?.label).map(columnName));
+        const renamed = Object.entries(edited ?? {}).filter(([name, edit]) =>
+            (edit.label !== undefined || edit.translation?.label !== undefined) && !named.has(name));
+        return renamed.length > 0 ? Object.fromEntries(renamed.map(([name, edit]) => [name, edit.shown])) : undefined;
+    }, [edited, viewColumns]);
+    const fields = objectDef.fields as NewFieldTarget['fields'] | undefined;
+    const fieldEditing = useMemo<ListFieldEditing | undefined>(
+        () => (ready
+            ? {
+                label: editLabel,
+                note,
+                closeLabel,
+                // The object's own fields, less the columns the platform keeps.
+                offers: (name) => !!added?.[name] || (!!fields?.[name] && fields[name].system !== true && !FIELD_GROUP_SYSTEM_FIELDS.has(name)),
+                onStart,
+                renderForm: ({ field, close }) => (
+                    <Suspense fallback={<div className="h-64" aria-busy="true" />}>
+                        <ListEditFieldForm field={field} close={close} />
+                    </Suspense>
+                ),
+            }
+            : undefined),
+        [ready, editLabel, note, closeLabel, onStart, added, fields],
     );
     // One identity while nothing it says changes: the list re-renders on a new one.
     const fieldCreation = useMemo<ListFieldCreation | undefined>(
@@ -384,9 +458,10 @@ export function useObjectViewNewField({
                 ),
                 atTableEnd: active,
                 columnMarks,
+                columnLabels,
             }
             : undefined),
-        [ready, label, note, onStart, active, columnMarks],
+        [ready, label, note, onStart, active, columnMarks, columnLabels],
     );
     const provide = (list: ReactNode) => (
         <NewFieldTargetContext.Provider value={target}>
@@ -394,5 +469,5 @@ export function useObjectViewNewField({
             {list}
         </NewFieldTargetContext.Provider>
     );
-    return { fieldCreation, stagedFields, provide };
+    return { fieldCreation, fieldEditing, stagedFields, provide };
 }

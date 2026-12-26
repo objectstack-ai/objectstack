@@ -32,6 +32,12 @@
  * naming no package answers what the list answers, whichever row was loaded
  * first, and so do the draft read, the preview and the save's address. FROM
  * (`main` b316e6d4): the row loaded first decided it.
+ *
+ * [#44158] A package's stored row of a form another package ships never
+ * stands in the shipper's place, disabled or not; and beside two
+ * enabled packages' rows a disabled package's row counts for nothing. FROM
+ * (`main` b316e6d4): the shipper's item answered the other package's body,
+ * and the two enabled packages' name answered by load order.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -39,11 +45,14 @@ import { describe, expect, it } from 'vitest';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { ObjectQL } from './engine.js';
+import { findEnvironmentHeldSecurityCatalogNames } from './registry.js';
 
 const OFF = 'com.acme.off';
 const ON = 'com.acme.on';
 /** The customization package paired with {@link OFF}; never disabled itself. */
 const PAIR = `${OFF}.custom`;
+/** A second enabled package. */
+const THIRD = 'com.acme.third';
 const NAME = 'acmeoff_thing';
 
 /** In-memory driver, copied from `environment-overlay-five-types.test.ts`; equality-only WHERE. */
@@ -183,6 +192,9 @@ async function arrange(type: string, seeds: readonly Seed[], shipper?: string, r
     if (seeds.some(([, , packageId]) => packageId === PAIR)) {
         engine.registry.installPackage({ id: PAIR, name: 'acmeoff_custom', version: '1.0.0', type: 'app', dependencies: { [OFF]: '^1.0.0' } } as any, 'authored');
     }
+    if (seeds.some(([, , packageId]) => packageId === THIRD)) {
+        engine.registry.installPackage({ id: THIRD, name: 'acmethird', version: '1.0.0', namespace: 'acmethird', type: 'app' } as any, 'authored');
+    }
     if (registeredBy) engine.registry.registerItem(type, { ...BODIES[type]('registered'), _packageId: registeredBy } as any, 'name' as any, registeredBy);
     const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_prod') as any;
     await protocol.loadMetaFromDb();
@@ -191,7 +203,7 @@ async function arrange(type: string, seeds: readonly Seed[], shipper?: string, r
         .map((r) => `${r.state}:${JSON.parse(String(r.metadata)).label}@${r.package_id ?? 'null'}`).sort();
     const at = { type, name: NAME };
     return {
-        engine, rows, stored, stores,
+        engine, rows, stored, stores, protocol,
         save: (packageId?: string) => protocol.saveMetaItem({ ...at, item: BODIES[type]('new'), mode: 'draft', ...(packageId ? { packageId } : {}) }),
         put: (packageId?: string) => protocol.saveMetaItem({ ...at, item: BODIES[type]('new'), ...(packageId ? { packageId } : {}) }),
         rollback: (toVersion: number, packageId?: string) => protocol.rollbackMetaItem({ ...at, toVersion, ...(packageId ? { packageId } : {}) }),
@@ -1159,7 +1171,7 @@ describe('[#44343, #44158, #44156] beside a disabled package\'s stored row, the 
         }, 60_000);
 
         // The save cannot say which of the enabled package's two rows it edits, a disabled package's row stored or not.
-        it.each(['view', 'translation', 'doc', 'action', 'position'])('%s, a row of the enabled package\'s own pair beside them: the save is refused naming both, exactly as with no disabled package\'s row, and nothing changes; the read is left as it was', async (type) => {
+        it.each(['view', 'translation', 'doc', 'action', 'position'])('%s, a row of the enabled package\'s own pair beside them: the save is refused naming both, exactly as with no disabled package\'s row, and nothing changes; the reads serve the row stored first of the others', async (type) => {
             const ON_PAIR = `${ON}.custom`;
             const ON_PAIR_ROW: Seed = ['onPairRow', 'active', ON_PAIR];
             const refusal = async (seeds: readonly Seed[]) => {
@@ -1178,11 +1190,11 @@ describe('[#44343, #44158, #44156] beside a disabled package\'s stored row, the 
                     const { d, answer } = await refusal(seeds);
                     const order = seeds.map(([label]) => label).join();
                     expect(answer, order).toEqual(without);
-                    // The read is no door this rule decides: it answers what it answers with the disabled package's
-                    // row absent, except where that row was loaded first of all, where it answers no item (#44158).
-                    const served = async (from: Arranged) => from.read().then((r: any) => r?.item?.label ?? null, (e: any) => { if (e?.status === 404) return null; throw e; });
-                    const absent = await refusal(seeds.filter((seed) => seed !== LIVE_OFF));
-                    expect(await served(d), order).toBe(seeds[0] === LIVE_OFF ? null : await served(absent.d));
+                    // [#44158] The reads serve one of them: the row stored first, whatever place the disabled package's has.
+                    const [first] = seeds.filter((seed) => seed !== LIVE_OFF);
+                    expect((await d.read()).item, order).toMatchObject({ label: first[0] });
+                    expect((await d.preview()).item, order).toMatchObject({ label: first[0] });
+                    expect((await d.layers()).effective, order).toMatchObject({ label: first[0] });
                 }
             }
         }, 60_000);
@@ -1264,6 +1276,153 @@ describe('[#44343, #44158, #44156] beside a disabled package\'s stored row, the 
             const d = await arrange('view', seeds);
             d.engine.registry.enablePackage(OFF);
             expect((await d.read()).item).toMatchObject({ label });
+        }
+    });
+});
+
+describe('[#44158] a stored row of one package never stands in for the form another package ships', () => {
+    const LIVE_OFF: Seed = ['liveOff', 'active', OFF];
+    const LIVE_ON: Seed = ['liveOn', 'active', ON];
+    const shown = (item: any) => (item ? `${item.label}@${item._packageId}` : null);
+
+    const type = 'form';
+
+    it.each([true, false])('the row\'s package disabled: %s: the shipper\'s item on the read, the list and the registry', async (disabled) => {
+        const d = await arrange(type, [LIVE_OFF], ON);
+        if (!disabled) d.engine.registry.enablePackage(OFF);
+        expect(shown((await d.read()).item)).toBe(`shipped@${ON}`);
+        expect((await d.list()).map(shown)).toEqual([`shipped@${ON}`]);
+        expect(shown(d.engine.registry.getItem(type, NAME))).toBe(`shipped@${ON}`);
+    });
+
+    // The steps of the migration entry `stored-row-in-a-form-shippers-slot`.
+    it.each([true, false])('the row\'s package disabled: %s: the read naming that package is refused, the stored record still answers the row\'s body, and the delete naming the package removes the row', async (disabled) => {
+        const d = await arrange(type, [LIVE_OFF], ON);
+        if (!disabled) d.engine.registry.enablePackage(OFF);
+        const error = await refused(() => d.protocol.getMetaItem({ type, name: NAME, packageId: OFF }));
+        expect(error).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+        const { records } = await d.protocol.findData({ object: 'sys_metadata', query: { type, name: NAME, state: 'active', package_id: OFF } });
+        expect(records.map((record: any) => JSON.parse(record.metadata))).toEqual([BODIES[type]('liveOff')]);
+        await d.remove(OFF);
+        expect(d.stored()).toEqual([]);
+        expect(shown((await d.read()).item)).toBe(`shipped@${ON}`);
+    });
+
+    it('the shipper disabled: nothing is served, and the shipper\'s own item is back with it', async () => {
+        const d = await arrange(type, [LIVE_ON], OFF);
+        expect(await d.list()).toEqual([]);
+        d.engine.registry.enablePackage(OFF);
+        expect(shown((await d.read()).item)).toBe(`shipped@${OFF}`);
+    });
+
+    it('CONTROL: the declared override in the shipper\'s customization package is still served, beside another package\'s row too', async () => {
+        const override: Seed = ['override', 'active', PAIR, { overrides: { package: OFF, basedOn: '1.0.0' } }];
+        for (const seeds of [[override], [override, LIVE_ON], [LIVE_ON, override]]) {
+            const d = await arrange(type, seeds, OFF);
+            d.engine.registry.enablePackage(OFF);
+            expect((await d.read()).item, seeds.map(([label]) => label).join()).toMatchObject({ label: 'override' });
+        }
+    });
+
+    it('CONTROL: the shipper\'s own stored row is still served', async () => {
+        const d = await arrange(type, [LIVE_ON], ON);
+        expect((await d.read()).item).toMatchObject({ label: 'liveOn' });
+    });
+
+    it('CONTROL: translation is no sealed type: another package\'s row is an edit the read serves, as before', async () => {
+        const d = await arrange('translation', [LIVE_ON], OFF);
+        d.engine.registry.enablePackage(OFF);
+        expect((await d.read()).item).toMatchObject({ label: 'liveOn' });
+    });
+
+    it.each(['position', 'capability'])('CONTROL: %s: the cold boot still finds another package\'s row beside the shipper, and refuses it', async (catalogType) => {
+        for (const [row, shipper] of [[LIVE_OFF, ON], [LIVE_ON, OFF]] as const) {
+            const d = await arrange(catalogType, [row], shipper);
+            expect(findEnvironmentHeldSecurityCatalogNames(d.engine.registry)).toEqual([
+                { catalogType, name: NAME, incomingPackageId: shipper, existingHolder: { kind: 'environment' } },
+            ]);
+        }
+    });
+});
+
+describe('[#44158] beside two enabled packages\' rows, a disabled package\'s row changes no answer that names no package', () => {
+    const LIVE_ENV: Seed = ['env', 'active', null];
+    const LIVE_OFF: Seed = ['liveOff', 'active', OFF];
+    const LIVE_ON: Seed = ['liveOn', 'active', ON];
+    const LIVE_THIRD: Seed = ['liveThird', 'active', THIRD];
+    /** The disabled package's row at every place among `seeds`. */
+    const withOff = (seeds: readonly Seed[]): Seed[][] => [...seeds, null].map((_, i) => [...seeds.slice(0, i), LIVE_OFF, ...seeds.slice(i)]);
+    const cells: Seed[][] = [
+        [LIVE_ON, LIVE_THIRD], [LIVE_THIRD, LIVE_ON],
+        [LIVE_ENV, LIVE_ON, LIVE_THIRD], [LIVE_THIRD, LIVE_ENV, LIVE_ON], [LIVE_ON, LIVE_THIRD, LIVE_ENV],
+    ];
+    const answer = (run: () => Promise<any>, of: (value: any) => unknown) => run().then(of, (error) => `${error?.status} ${error?.code}`);
+    async function answers(type: string, seeds: readonly Seed[]) {
+        const d = await arrange(type, seeds);
+        const packages = (error: any) => (error?.refusal?.candidates ?? []).map((c: any) => c.packageId);
+        const read = await answer(d.read, (r) => r?.item?.label ?? null);
+        const named = await d.read().then(() => [], packages);
+        const listed = (await d.list()).map((i: any) => i.label).sort();
+        // The refusals come first on both doors, so nothing is written.
+        const before = d.stored();
+        const save = await answer(() => d.put(), () => 'saved');
+        const remove = await answer(() => d.remove(), () => 'removed');
+        expect(d.stored()).toEqual(before);
+        return { read, named, listed, save, remove };
+    }
+
+    it.each(['view', 'translation', 'position', 'capability', 'doc', 'form'])('%s: the row stored first of the others is read; the save and the delete are refused', async (type) => {
+        for (const seeds of cells) {
+            const without = await answers(type, seeds);
+            expect(without).toMatchObject({ read: seeds[0][0], save: '409 RESOURCE_CONFLICT', remove: '409 RESOURCE_CONFLICT' });
+            for (const order of withOff(seeds)) expect(await answers(type, order), order.map(([label]) => label).join()).toEqual(without);
+        }
+    }, 60_000);
+
+    it.each(['action', 'skill', 'page', 'flow'])('%s: the read is refused naming the two enabled packages, never the disabled one', async (type) => {
+        for (const seeds of cells) {
+            for (const order of withOff(seeds)) {
+                expect(await answers(type, order), order.map(([label]) => label).join()).toEqual({
+                    read: '409 RESOURCE_CONFLICT', named: [ON, THIRD], listed: ['liveOn', 'liveThird'], save: '409 RESOURCE_CONFLICT', remove: '409 RESOURCE_CONFLICT',
+                });
+            }
+        }
+    }, 60_000);
+
+    it.each(['view', 'translation', 'position', 'capability', 'doc', 'form'])('%s: a draft one of the two or no package stores is shown as with no disabled package\'s row; with none, or a hidden one, the preview is the published read', async (type) => {
+        const DRAFT_ON: Seed = ['draftOn', 'draft', ON];
+        const DRAFT_ENV: Seed = ['draftEnv', 'draft', null];
+        const drafted = async (seeds: readonly Seed[]) => {
+            const d = await arrange(type, seeds);
+            return { draft: await answer(d.readDraft, (r) => r?.item?.label), preview: await answer(d.preview, (r) => r?.item?.label) };
+        };
+        for (const seeds of [[LIVE_ON, LIVE_THIRD], [LIVE_THIRD, LIVE_ON]]) {
+            for (const drafts of [[], [DRAFT_ON], [DRAFT_ENV], [DRAFT_ENV, DRAFT_ON]]) {
+                const without = await drafted([...seeds, ...drafts]);
+                expect(without.preview).toBe(drafts[0]?.[0] ?? seeds[0][0]);
+                for (const order of withOff(seeds)) {
+                    const label = [...order, ...drafts].map(([l]) => l).join();
+                    expect(await drafted([...order, ...drafts]), label).toEqual(without);
+                    if (drafts.length === 0) expect(await drafted([...order, HIDDEN]), label).toEqual(without);
+                }
+            }
+        }
+    }, 60_000);
+
+    it.each(['view', 'translation', 'position', 'doc'])('%s: the discard removes the draft of no package beside a row of the disabled package\'s pair, which counts as no holder of a draft', async (type) => {
+        for (const live of [[LIVE_OFF, LIVE_ON], [LIVE_ON, LIVE_OFF]]) {
+            const d = await arrange(type, [...live, ['pairRow', 'active', PAIR], ['draftEnv', 'draft', null]]);
+            expect((await d.readDraft()).item).toMatchObject({ label: 'draftEnv' });
+            await d.discard();
+            expect(d.stored().filter((row) => row.startsWith('draft:'))).toEqual([]);
+            expect(d.stored()).toHaveLength(3);
+        }
+    });
+
+    it('CONTROL: skill, a type read by package: a row of the one enabled package\'s own pair makes no second package, so the read is not refused', async () => {
+        for (const seeds of [[LIVE_OFF, ['onPairRow', 'active', `${ON}.custom`], LIVE_ON], [['onPairRow', 'active', `${ON}.custom`], LIVE_OFF, LIVE_ON]] as Seed[][]) {
+            const d = await arrange('skill', seeds);
+            expect((await d.read()).item).toMatchObject({ label: 'onPairRow' });
         }
     });
 });

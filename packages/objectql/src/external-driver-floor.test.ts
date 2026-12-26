@@ -412,9 +412,13 @@ describe('[#27471] a read the driver refuses with a request-shaped 4xx is 400', 
   });
 
   it('a policy arm under an author root withholds the reason (#7929 fail-closed)', async () => {
-    const { engine } = refusingRead(refuse("a filter on 'region' with comparand EMEA"));
+    // The filter names a DECLARED column: an undeclared name is refused by the
+    // engine up front (the data door's answer), before the external driver is
+    // reached, so it could not exercise the driver's fail-closed path. What is
+    // under test is reason-withholding when a policy-marked subtree is refused.
+    const { engine } = refusingRead(refuse("a filter on 'label' with comparand EMEA"));
     const where = authored({
-      $and: [authored({ kind: 'leaf' }), markFilterSubtreeProvenance({ region: 'EMEA' }, 'policy')],
+      $and: [authored({ kind: 'leaf' }), markFilterSubtreeProvenance({ label: 'EMEA' }, 'policy')],
     });
     const err = await engine.find('tree_node', { where }).then(() => undefined, (e) => e);
     expect(err).toBeInstanceOf(ExternalReadRefusedError);
