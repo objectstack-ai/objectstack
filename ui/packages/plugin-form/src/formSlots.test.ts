@@ -97,4 +97,18 @@ describe('FormSlotStore (objectstack#35889)', () => {
     expect(formSlotRow(request, store).slotRefused).toBeUndefined();
     expect(store.getVersion()).toBe(v + 1);
   });
+
+  it('an open line that holds the save marks its own row, and its end leaves the marks of a refused save (objectstack#45941)', () => {
+    const store = new FormSlotStore();
+    store.refuse(['d0']);
+    store.hold('d1');
+    expect(store.refusedKey()).toBe('d0\nd1');
+    store.hold(undefined);
+    expect(store.refusedKey()).toBe('d0');
+    store.hold('d0');
+    store.refuse([]);
+    expect(store.refusedKey()).toBe('d0');
+    store.hold(undefined);
+    expect(store.refusedKey()).toBe('');
+  });
 });

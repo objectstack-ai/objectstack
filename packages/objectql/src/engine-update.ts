@@ -61,6 +61,7 @@ import { NotNullRefusalError, envelopeDriverWriteRefusal } from './not-null-refu
 import { redactBoundStatement } from '@objectstack/types';
 import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
 import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
+import { rejectUndeclaredFieldEvaluation } from './undeclared-field-evaluation-guard.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs, touchesRecordCurrency } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes } from './validation/unit-code-membership.js';
 import { homeAmountsTouched, planHomeAmounts, projectHomeAmounts, settleBulkHomeAmounts } from './home-amount-projection.js';
@@ -252,6 +253,13 @@ export class UpdateFacet {
      // array that read is `undefined` whatever the caller wrote, so an
      // `update({ where: [['id','=',x]] })` used to route to the multi-row path.
      options = atFixedReadLeafDoor(this, () => lowerWhereFilterArray(object, 'update', options, this._registry.getObject(object), this.relatedSchemaOf));
+     // [engine-undeclared-field-refusal] A predicate write is judged like a
+     // read first: a `where` name the object does not declare is refused through
+     // the same shared field-set resolver the read path uses. Run before the
+     // field-level guard, as on the read path, and binding every caller the read
+     // guard binds. A by-id update carries `where: { id }`, which `id`
+     // (resolvable without declaration) passes.
+     rejectUndeclaredFieldEvaluation(object, 'update', { where: options?.where }, this._registry.getObject(object), 'find');
      // [ADR-0100] A predicate write is judged like a read: a non-system
      // caller's `where` evaluates no `secret` / `password` column.
      rejectCredentialEvaluation(object, 'update', options, options?.context, this.relatedSchemaOf);

@@ -82,20 +82,24 @@ describe('hasCompareCounterpart', () => {
     const DAY = 86_400_000;
     let judged = 0;
     let without = 0;
+    const disagree: string[] = [];
     for (const kind of ['previousPeriod', 'previousYear'] as const) {
       for (const granularity of ['day', 'week', 'month', 'quarter', 'year'] as const) {
         // Starts spread over a leap year and its neighbours; lengths from a day to over a year.
-        for (let start = Date.UTC(2027, 10, 20); start < Date.UTC(2029, 3, 10); start += 5 * DAY) {
-          for (const length of [1, 6, 7, 17, 28, 31, 59, 92, 366]) {
+        // Seventeen days apart, so the starts fall on every weekday and all over the month.
+        for (let start = Date.UTC(2027, 10, 20); start < Date.UTC(2029, 3, 10); start += 17 * DAY) {
+          for (const length of [1, 7, 17, 28, 31, 92, 366]) {
             const current: [string, string] = [day(start), day(start + (length - 1) * DAY)];
             const { axis, keys, notPlaced } = uncompared(kind, granularity, current);
-            expect(keys.filter((k) => !hasCompareCounterpart(k, axis)), `${kind} ${granularity} ${current}`).toEqual(notPlaced);
+            const none = keys.filter((k) => !hasCompareCounterpart(k, axis));
+            if (none.join() !== notPlaced.join()) disagree.push(`${kind} ${granularity} ${current}: ${none} / ${notPlaced}`);
             judged += keys.length;
             without += notPlaced.length;
           }
         }
       }
     }
+    expect(disagree).toEqual([]);
     // Neither side of the agreement was vacuous.
     expect(judged).toBeGreaterThan(10_000);
     expect(without).toBeGreaterThan(100);

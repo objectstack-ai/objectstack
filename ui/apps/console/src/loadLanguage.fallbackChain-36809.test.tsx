@@ -168,6 +168,40 @@ describe('the server names the flows that read the chain (objectstack#43800)', (
   });
 });
 
+describe('the server names the flows written in another language than the deployment (objectstack#44225)', () => {
+  const OWN = 'order_close';
+  const EN_BOTH = { flows: { ...EN.flows, [OWN]: { label: 'Close order' } } };
+  const served = () =>
+    serve(
+      { locales: LOCALES, sourceLocale: 'zh-CN', fallbackChain: ['en'], fallbackFlows: [FLOW, OWN], flowSourceLocales: { [FLOW]: 'ja' } },
+      { 'zh-CN': ZH, 'zh-TW': ZH, 'ja-JP': ZH, en: EN_BOTH },
+    );
+  const labelIn = (instance: ReturnType<typeof createI18n>, lang: string, flow: string) =>
+    flowLabelTranslations(activeFlowsBundle(instance, lang, flow), flow, lang, flowsResolveOptions(instance, lang, flow))?.flowLabel;
+
+  it.each(['zh-CN', 'zh-TW'])('a %s console reads the fallback for the Japanese flow, and only that flow fetches it', async (lang) => {
+    const asked = served();
+    const { instance } = await loaded(lang);
+    // A flow in the deployment's language: the authored copy, and nothing is asked for.
+    expect(labelIn(instance, lang, OWN)).toBeUndefined();
+    expect(askedEn(asked)).toBe(0);
+    await firstFlowRead(instance, lang);
+    expect(askedEn(asked)).toBe(1);
+    expect(labelIn(instance, lang, FLOW)).toBe('Deal review');
+    expect(labelIn(instance, lang, OWN)).toBeUndefined();
+  });
+
+  it('a Japanese console reads the Japanese flow as authored, and the Chinese one in the fallback', async () => {
+    const asked = served();
+    const { instance } = await loaded('ja-JP');
+    expect(labelIn(instance, 'ja-JP', FLOW)).toBeUndefined();
+    expect(askedEn(asked)).toBe(0);
+    activeFlowsBundle(instance, 'ja-JP', OWN);
+    await vi.waitFor(() => expect(labelIn(instance, 'ja-JP', OWN)).toBe('Close order'));
+    expect(labelIn(instance, 'ja-JP', FLOW)).toBeUndefined();
+  });
+});
+
 describe('the language is negotiated against the server locales first (objectstack#36809)', () => {
   // The server negotiates a request's tag against the locales it holds before
   // it resolves (`negotiatedTranslationLocale`, `@objectstack/rest`), so an

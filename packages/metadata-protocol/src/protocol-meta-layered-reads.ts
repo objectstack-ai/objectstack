@@ -88,7 +88,7 @@ import type { RowlessExpandedView } from './protocol-stored-overlay-types.js';
 import { isPairAdjustmentType, isUnreadablePairRowItem, readStoredPairRowBody, unreadablePairRowItem } from './protocol-unreadable-pair-row.js';
 import { type ServedOverrideRow, isServedOverrideRowOf } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment, withheldByDisable } from './protocol-meta-item-face.js';
+import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment, servedHolderAddressOf, withheldByDisable } from './protocol-meta-item-face.js';
 import { servesEnvironmentRow } from './protocol-environment-row-beside-shippers.js';
 import { packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 import { withLayeredReadAdvisories } from './metadata-read-advisor.js';
@@ -305,8 +305,12 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // {@link packagelessLayeredReadRefusal}, its step 1c.
     const judged = request.packageId
         ? undefined
-        : await servedAddressJudgment(host, request.type, request.name, resolveBundleMemberSelector(request.type, request.member));
-    const servedAddress = judged?.kind === 'served' ? judged.packageId : undefined;
+        : await servedAddressJudgment(host, request.type, request.name, resolveBundleMemberSelector(request.type, request.member), { layers: true });
+    // [#44158] The rows' refusal of a name the registry counts one enabled
+    // holder of leaves the read at that holder, where it was.
+    const servedAddress = judged?.kind === 'served'
+        ? judged.packageId
+        : judged?.kind === 'refused' ? servedHolderAddressOf(host.engine?.registry, request.type, request.name) : undefined;
     if (servedAddress !== undefined) request = { ...request, packageId: servedAddress };
     // [#32849, ADR-0150 D4, ADR-0146 D8 item 2] …and, judged neither way, a
     // member whose one shipper's declared override is stored is read at that

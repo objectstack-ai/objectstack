@@ -106,6 +106,10 @@ objects: {
   record whose approval is pending cancels the request, and that restore is
   then refused.
 
+In the Console the person sees Delete on the records they own and on no other:
+on the record page, in the row menu of a list or a related list, and in the
+bulk bar, which skips the selected records they do not own and says how many.
+
 `allowDelete` and `modifyAllRecords` imply it; it implies neither, so
 `can(object, 'delete')` and `/auth/me/permissions` still answer `false` for
 `delete`. It is granted object by object: on the `'*'` entry it is refused, and

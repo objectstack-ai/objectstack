@@ -401,10 +401,9 @@ describe('[#17586] the `booleanFields` registry and its four readers', () => {
       for (const field of ['picks', 'refs', 'tags_']) {
         expect(d.presentationKind(field), field).not.toBe('boolean');
       }
-      // The scalar column keeps the kind on exactly the dialects that store it
-      // as a number — the per-dialect posture #11782 pinned.
-      const scalarKind = d.presentationKind('scalar_flag');
-      expect(scalarKind, 'scalar_flag').toBe(label === 'postgres' ? null : 'boolean');
+      // The scalar column of this external object keeps the kind on every
+      // dialect. [#45794] On PostgreSQL it may be a `bit(1)`, read as text.
+      expect(d.presentationKind('scalar_flag'), 'scalar_flag').toBe('boolean');
     });
 
     it(`${label}: reader 4 — \`isNonTextColumn\` never gates a JSON column`, () => {

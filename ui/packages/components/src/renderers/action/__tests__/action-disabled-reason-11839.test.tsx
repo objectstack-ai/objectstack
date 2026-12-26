@@ -234,6 +234,18 @@ describe('action:icon — the reason is the description, the label stays the nam
   });
 });
 
+describe('the tooltip wraps a long reason inside a bar that does not wrap (objectstack#40588)', () => {
+  // The selection bar is `whitespace-nowrap`, which its tooltips inherit: a
+  // reason wider than the tooltip was cut off at its edge.
+  it('the tooltip sets its own white-space', async () => {
+    const user = userEvent.setup();
+    mount(<div className="whitespace-nowrap">{BUTTON_SITES[0].node(ARCHIVE, OPEN_TASK)}</div>);
+    await user.hover(screen.getByRole('button', { name: 'Archive' }).parentElement as HTMLElement);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip.closest('.max-w-xs')).toHaveClass('whitespace-normal');
+  });
+});
+
 describe('action:button — an authored description is kept beside the reason (objectui#11839)', () => {
   it('`aria-describedby` from the DOM pass-through and the reason are both on the button', () => {
     const R = getRenderer('action:button');

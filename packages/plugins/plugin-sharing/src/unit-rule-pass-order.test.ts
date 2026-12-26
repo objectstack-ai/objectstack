@@ -9,8 +9,7 @@
  *
  * The SQLite cell always runs. The PostgreSQL and MySQL cells run where
  * `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` is set and are named skips
- * otherwise; no CI job sets them for this package, and the change that landed this
- * file carries its local run of the two.
+ * otherwise; CI sets both in the `Temporal Conformance (live PG + MySQL)` job.
  *
  * On PostgreSQL and MySQL a writer that meets a page waits for it. SQLite has one
  * lock for the file: the writer is refused at once and sends its write

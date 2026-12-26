@@ -73,6 +73,16 @@ import {
   collectDuplicateIdentifierReport,
   type DuplicateHolder,
 } from './duplicates.js';
+// Pay the first transform of these dist-resolved workspace deps at MODULE LOAD: the
+// command module reaches them through dynamic `import()`s (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 
 /** The instant from the #13567 production report, kept verbatim. */
 const GLOBAL_INSTANT = '2026-08-30T10:19:25.947Z';
@@ -131,6 +141,8 @@ const collect = (exec: SeedTenancyExec, objects: unknown[]) =>
     now: () => new Date(GLOBAL_INSTANT),
     // This file measures the holder mapper and nothing else; the pre-flight
     // section has its own pins over its own fixtures in the contract test.
+    installedPackages: null,
+    incomplete: null,
     runtimeIndexPreflight: [],
   });
 

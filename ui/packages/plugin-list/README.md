@@ -429,7 +429,17 @@ is empty, so the panel says so and offers "Show only records with no Account" as
 a condition of its own. A condition whose related field was deleted, or is
 hidden from this reader, is marked and left out of the query, and the list says
 so. Both cases read the same. When the server refuses a condition because the
-related object is closed, the list names the lookup whose condition to remove.
+related object is closed or its package is disabled, the list names the lookup
+whose condition to remove. When it refuses one on a field of the list's own
+object, a formula field in an old address or a stored view, the list names that
+field, also where a card or a block only shows it. If the list also sorts, groups
+or bounds its records by the field, it says that the query was refused. No
+refusal of a field the object has offers a retry: the same query would be
+refused again.
+
+A password or secret field is offered "Is empty" and "Is not empty" only: the
+server compares its value with nothing. A condition already held with another
+operator keeps its chip and can be removed.
 
 A column header's menu in the grid opens the panel on that column's field with
 "Filter by this column", a related column's included, exactly where the panel
@@ -452,7 +462,7 @@ Only the paged grid reads it; the other views fetch one window and draw no
 pager. These are React props for the host app, not schema keys. Without `page`
 the list keeps its page itself and starts at 1, and `onPageChange` only reports
 the move. The console keeps the page in the address, so Back from a record
-opened as a full page, a reload and a copied link land on it.
+opened as a full page and a copied link land on it. A reload opens page 1.
 
 ```tsx
 import { useState } from 'react';
@@ -913,6 +923,13 @@ host's form, drawn in place of the column list. `atTableEnd` also draws a "+" af
 table's last column, which opens the same list, and `columnMarks` is what a column's
 header carries after its label, by field name; such a column is also tinted. This is a React prop, not a schema key;
 without it nothing is offered, and a phone's list never offers it.
+
+### Host prop: `fieldEditing`
+
+Beside it, `fieldEditing` ends the menu of a column's header with an entry that edits the
+column's field: `label` and `note` for the entry, `offers(field)` for the columns it is on,
+`onStart()` asked when it is pressed (`false` opens nothing), `closeLabel` for its close button, and `renderForm({ field, close })`,
+the host's form, opened under the header. A phone's list never offers it.
 
 ## Sorting (and why relational columns are not offered)
 

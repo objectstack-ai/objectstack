@@ -7,6 +7,7 @@ import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { AutomationEngine } from '../engine.js';
 import { refuseNode } from '../guard-refusal.js';
 import { stepContinuesOnError } from '../continue-on-error.js';
+import { takeChildRunFailure } from '../child-run-failure.js';
 import { foldDropEvents } from '../run-dropped-fields.js';
 import { carriedRefusalOfResult } from '../inner-refusal.js';
 import { parseNodeConfig } from './parse-config.js';
@@ -95,7 +96,8 @@ export function mapItemCancelledVariable(nodeId: string): string {
  *    advances inline. If the child **pauses**, the parent suspends at this node
  *    (`correlation: 'map:<childRunId>'`); when the child later completes, the
  *    engine **re-enters** this node (it reads `$mapItemOutput` / `$mapItemDone`,
- *    records the item, and starts the next).
+ *    records the item, and starts the next). A child that fails after its pause
+ *    re-enters it too, when this step takes the failure (`child-run-failure.ts`).
  *
  * Each item's child flow admits the acting user against the child's
  * `requiredPermissions`, as a door that starts a flow by name does: asked once
@@ -168,6 +170,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       if (!parsed.ok) return parsed.refusal;
       const cfg = parsed.config;
       const flowName = cfg.flowName;
+      const failedItem = takeChildRunFailure(variables, node.id);
       if (!flowName) {
         return refuseNode(`map '${node.id}': config.flowName (the per-item subflow) is required`);
       }
@@ -216,6 +219,22 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
         state.results.push(marker);
       }
       variables.delete(mapItemCancelledVariable(node.id));
+      // Re-entry past an item that paused and then failed: judged as an item
+      // that fails inside its call is, below. The batch either goes on, and the
+      // item keeps its slot, or ends here, and a later entry starts it afresh.
+      if (failedItem) {
+        if (!stepContinuesOnError(variables)) {
+          variables.delete(stateKey);
+          return {
+            success: false,
+            error: `map '${node.id}': item ${state.started - 1} (subflow '${flowName}') failed: ${failedItem.error}`,
+            ...carriedRefusalOfResult(failedItem),
+            childRunIds: [failedItem.runId],
+          };
+        }
+        const marker: MapItemFailedMarker = { $status: 'failed', $itemRunId: failedItem.runId };
+        state.results.push(marker);
+      }
 
       const parentRunId = variables.get('$runId');
 
@@ -234,8 +253,8 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       // tracked no count", never zero, so an entry that ran no item — or only
       // items recorded before the count existed — reports nothing here rather
       // than a `0` that would claim a measurement nobody took.
-      let failures = 0;
-      let failuresTracked = false;
+      let failures = failedItem ? 1 : 0;
+      let failuresTracked = failedItem !== undefined;
       const rolledFailures = (): { failures?: number } => (failuresTracked ? { failures } : {});
       // #33019 — the drop events of the items that COMPLETED during this
       // entry, rolled onto this step beside their totals and through the one

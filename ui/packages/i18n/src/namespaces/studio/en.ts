@@ -2083,6 +2083,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.missingField': 'Field {field} declared in form layout but missing from schema. Skipping.',
   'engine.form.inactiveRetained': 'Not in effect: this field does not apply to the current settings. Its value is still saved, and saving may be refused because of it. Clear it to remove it.',
   'engine.form.inactiveRetainedClear': 'Clear value',
+  'engine.form.actionLayoutNoButtons': 'No button is set here, so every action is in the More menu.',
+  'engine.form.actionLayoutReset': 'Use the usual order',
   'engine.form.fallbackJson': 'widget {widget} — falling back to JSON until a custom renderer is registered.',
   'engine.form.key': 'Key',
   'engine.form.keyRequired': 'Key is required',

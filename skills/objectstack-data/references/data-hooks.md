@@ -39,7 +39,7 @@
 
 | Aspect | `before*` Hooks | `after*` Hooks |
 |:-|:-|:-|
-| **Can modify** | `ctx.input` (mutable) | `ctx.result` (mutable) |
+| **Can modify** | `ctx.input` | `ctx.result` |
 | **Can abort** | Yes (throw error → rollback) | A sync after-hook's throw still rolls back the transaction (see error handling) |
 | **Transaction** | One transaction with the outer write: a refusal anywhere in it (a validation, a later hook, a driver constraint) rolls back the hook's `ctx.api` writes; no per-hook opt-out. Exits: a caller's open transaction decides; a hooked object off the default datasource, or a default driver with no transactions (Turso's remote transport), opens none, so those writes stay stored after a refusal; a hook registered in code (`registerHook`) opens none. A standalone MongoDB refuses every write of such a transaction (501 `NOT_IMPLEMENTED`); a single-node replica set is enough. On PostgreSQL and a MongoDB replica set a failed `ctx.api` statement refuses the outer write even when caught, logged (`onError: 'log'`) or retried (`25P02` / `251`); SQLite lets it through | **Within the transaction**. `async: true` on `afterInsert` / `afterUpdate` / `afterDelete`: starts once the outermost transaction commits, never if it rolls back (a failed commit included); on `afterFind`: starts as the read is dispatched; outside a transaction: starts at once |
 | **Error handling** | Aborts by default (`onError: 'abort'`) | **Also aborts by default**; set `onError: 'log'` on side-effect hooks |
@@ -397,7 +397,7 @@ export default defineHook({ name: 'keep_warehouse', object: 'warehouse', events:
 `ctx.input` carries only the fields this PATCH touched; `ctx.result` is the whole record
 after the write (bulk: stored ⊕ payload). Read a field you did **not** write — a lookup FK,
 a status — off `ctx.result`; query only for *another* record. By id `ctx.result` is `null`
-when the update moved the row out of the caller's scope: guard it (the row: `ctx.previous.id`).
+when the update moved the row out of the caller's scope: guard it.
 
 An update whose every caller key a strip took (`readonly`, a TRUE `readonlyWhen`, `formula`,
 primary key) writes nothing and runs **no** `afterUpdate`, stamp, roll-up or realtime event: by
@@ -550,15 +550,18 @@ const orgOf = (ctx: HookContext) => ctx.user?.organizationId ?? ctx.session?.org
 ```ts
 // afterInsert
 { id: '123', name: 'Acme Corp', ... }
-// afterUpdate by id: `null` if the row left the caller's scope (bulk: per row, stored ⊕ payload)
+// afterUpdate: gotcha 1
 { id: '123', status: 'active', ... }
-// afterDelete by id (bulk: per row, unset); id: `ctx.previous.id`
+// afterDelete by id (bulk: per row, unset)
 true
 // afterFind on `find`
 [{ id: '1', ... }, { id: '2', ... }]
 // afterFind on `findOne`: `null` on no match
 { id: '1', ... }
 ```
+
+On `afterInsert`, never set `ctx.result` to empty or to anything but a record (the
+row stays stored); to hide a field, `delete ctx.result.field`.
 
 ---
 

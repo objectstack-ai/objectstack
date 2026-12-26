@@ -220,7 +220,7 @@ export function readCarriedRefusal(err: unknown): CarriedRefusal {
  * the failure they return, and for the delegated resume leg, which carries a
  * paused-then-failed child's refusal onto the parent's.
  */
-export function carriedRefusalOfResult(result: AutomationResult): CarriedRefusal {
+export function carriedRefusalOfResult(result: AutomationResult | CarriedRefusal): CarriedRefusal {
     return pickCarried(result);
 }
 

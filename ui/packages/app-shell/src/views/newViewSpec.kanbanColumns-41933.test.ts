@@ -106,6 +106,18 @@ describe('the type mirrors carry field names, whatever spelling `columns` has (o
 });
 
 describe('the dropdown card\'s shared Kanban body parses (objectstack#41933)', () => {
+  it('leaves out a board block without card fields when the view made is no board, and keeps a whole one (objectstack#45521)', () => {
+    const made = (kanban: object) => {
+      const view = { id: 'v', type: 'kanban', columns: ['title'], kanban };
+      const built = buildInPlaceViewConfig(TASK.name, view, { type: 'grid' }, { preference: undefined });
+      if (!built.ok) throw new Error(built.reason);
+      expect(ListViewSchema.safeParse(built.config).success).toBe(true);
+      return built.config.kanban;
+    };
+    expect(made({ groupByField: 'status' })).toBeUndefined();
+    expect(made({ groupByField: 'status', columns: ['title'] })).toEqual({ groupByField: 'status', columns: ['title'] });
+  });
+
   it('builds the body the shared door persists, from an open view whose columns are objects', () => {
     // As `useCreateViewInPlace` does for scope `shared`.
     const activeView = { id: 'showcase_task.default', name: 'default', label: 'All tasks', type: 'grid', columns: COLUMN_OBJECTS };

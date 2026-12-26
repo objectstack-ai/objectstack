@@ -266,9 +266,14 @@ describe('[#20546] a no-operator object where a scalar column\'s value belongs, 
     expect(err!.message).not.toContain('no operator key');
   });
 
-  it('GUARD an UNKNOWN field keeps the engine\'s registry-less tolerance — no second opinion about a name', async () => {
-    await expect(engine.find(OBJECT, { where: { not_a_field: { a: 1 } } as FilterCondition })).resolves.toBeDefined();
-    expect(reads).toHaveLength(1);
+  it('GUARD an UNKNOWN field is refused before this arm — the engine resolves the name first, no driver read', async () => {
+    // A name the object does not declare is turned away at the engine entry
+    // (the data door's answer), before this arm sees it; the driver is never
+    // asked.
+    const err = await refusalOf(engine.find(OBJECT, { where: { not_a_field: { a: 1 } } as FilterCondition }));
+    expect(err).not.toBeNull();
+    expect(envelopeOf(err)).toEqual({ code: 'INVALID_FIELD', status: 400 });
+    expect(reads).toHaveLength(0);
   });
 
   // ── the per-aggregation `filter` and `having` ────────────────────────────

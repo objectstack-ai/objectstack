@@ -43,6 +43,9 @@
  *     namespaces whose rows the data API serves them. The key's label is the
  *     manifest's literal, translated at render by the settings pages' own
  *     convention (`resolveSettingsText`), so it follows the reader's language;
+ *   - `job-ref` (the name a job is scheduled under, objectstack#45905) → the
+ *     loaded translations, `messages.jobName_<stored name>`, contributed by
+ *     the platform package that schedules the job. Nothing is read for it;
  *   - `sharing-rule-ref` (a sharing grant's `source_id`, objectstack#39706) →
  *     the metadata store's `ensureType('sharing_rule')` by NAME (a declared
  *     rule, which has no row), and otherwise `sys_sharing_rule` by exact row
@@ -562,4 +565,23 @@ export function useSettingRefLabel(
   // Translated at render, so a language switch relabels the cell.
   const label = resolveSettingsText(i18n, t, namespace, `keys.${settingKey}.label`, entry.label || settingKey);
   return { state: 'resolved', label: label || settingKey };
+}
+
+/** Job names hold `:` (`mailbox:imap-sync`), which i18next would take for a namespace. */
+const JOB_NAME_KEY = Object.freeze({ nsSeparator: false as const });
+
+/**
+ * The platform job a stored `job-ref` value names (objectstack#45905): the
+ * name its package gives it in the reader's language, or `undefined` for a job
+ * that has none. The served `messages` lie under the `app` namespace
+ * (`transformSpecTranslations`).
+ */
+export function useJobRefLabel(value: unknown): string | undefined {
+  const { t, i18n } = useObjectTranslation();
+  if (typeof value !== 'string' || !value) return undefined;
+  const key = `app.messages.jobName_${value}`;
+  // Asked before it is read: a miss is an app's or a flow's job, not a missing string.
+  if (typeof i18n?.exists !== 'function' || !i18n.exists(key, JOB_NAME_KEY)) return undefined;
+  const label: unknown = t(key, JOB_NAME_KEY);
+  return typeof label === 'string' && label ? label : undefined;
 }
