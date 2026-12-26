@@ -99,16 +99,19 @@ describe('rowsSavedTogether', () => {
   });
 
   it('so does one it reaches: a hook that writes other records runs theirs', () => {
-    const reaches = (own: string, there: Record<string, unknown>) => {
+    const reaches = (own: string, there: Record<string, unknown> | undefined, elsewhere = 'log_entry') => {
       const engine = engineOf();
-      const on = (object: string, hook: Record<string, unknown>) => engine.registerHook('beforeInsert', async () => {}, { object, meta: { name: object, object, events: ['beforeInsert'], ...hook } } as any);
+      const on = (object: string, hook: Record<string, unknown> | undefined) => engine.registerHook('beforeInsert', async () => {}, { object, ...(hook ? { meta: { name: object, object, events: ['beforeInsert'], ...hook } } : {}) } as any);
       on('doc', { body: body(own) });
-      on('log_entry', there);
+      on(elsewhere, there);
       return engine.rowsSavedTogether('line', [{ object: 'doc', action: 'create' }]);
     };
     expect(reaches('api.write', { handler: 'inProcess' })).toBeUndefined();
     expect(reaches('api.write', { body: body('email.send') })).toBeUndefined();
     expect(reaches('api.write', { body: body('api.write') })).toEqual(['doc']);
+    // One in code, registered by name: a flow that runs before the save. The platform's, on its own objects, is not asked.
+    expect(reaches('api.write', undefined)).toBeUndefined();
+    expect(reaches('api.write', undefined, 'sys_log')).toEqual(['doc']);
     expect(reaches('api.read', { handler: 'inProcess' })).toEqual(['doc']);
   });
 

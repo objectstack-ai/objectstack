@@ -92,7 +92,7 @@ const writesOthers = (hook: Partial<Hook>): boolean => capabilitiesOf(hook)?.som
 
 /**
  * Would a second run of `writes` be seen? Asked of the hooks on them, and of
- * every app hook when one of those writes other records. A hook in code
+ * every hook on an app's objects when one of those writes other records. A hook in code
  * registered for one of the objects by name counts (a flow that runs before
  * the save, a plugin's own), unless it said what it changes (`accessReads`: a
  * sharing rule, a flow that waits for the commit).
@@ -110,7 +110,9 @@ function aRepeatIsSeen(writes: readonly WriteBeside[], reads: RowsTogetherReads)
       }
     }
   }
-  return others && WRITE_EVENTS.some((event) => reads.hooksOn(event).some(({ meta }) => meta && repeatIsSeen(meta as Partial<Hook>, event)));
+  return others && WRITE_EVENTS.some((event) => reads.hooksOn(event).some((entry) => (entry.meta
+    ? repeatIsSeen(entry.meta as Partial<Hook>, event)
+    : !entry.accessReads && [entry.object ?? []].flat().some((name) => name !== '*' && !name.startsWith('sys_')))));
 }
 
 /** What {@link rowsSavedTogether} reads of the engine. */
