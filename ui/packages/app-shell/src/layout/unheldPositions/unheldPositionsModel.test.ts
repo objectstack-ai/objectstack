@@ -2,13 +2,14 @@
 
 /**
  * objectstack#44221 — which positions the notice lists, and how one person's
- * choice to put it away is kept.
+ * choice to put it away is kept; objectstack#45875 — which paths are one page.
  */
 
 import { describe, expect, it } from 'vitest';
 import type { DelegableScope } from '@object-ui/auth';
 import type { ServedPosition } from '../../views/setup/positions/positionsModel';
 import {
+  openPageOf,
   putAwayKey,
   readPutAway,
   showsNotice,
@@ -112,5 +113,22 @@ describe('putting the notice away', () => {
     };
     expect(readPutAway(refusing, scope)).toEqual([]);
     expect(() => writePutAway(refusing, scope, ['clerk'])).not.toThrow();
+  });
+});
+
+describe('openPageOf', () => {
+  it.each([
+    ['another view of the list', '/apps/erp/item', '/apps/erp/item/view/open_items'],
+    ['two views of the list', '/apps/erp/item/view/all', '/apps/erp/item/view/open_items/'],
+    ['another page of the record', '/apps/erp/item/record/r1', '/apps/erp/item/record/r1/page/stock'],
+    ['another inbox tab', '/apps/erp/inbox', '/apps/erp/inbox/approvals'],
+    ['the app under its other address', '/apps/erp/item', '/apps/app.example.erp/item'],
+  ])('%s is the same page', (_what, a, b) => {
+    expect(openPageOf(b)).toBe(openPageOf(a));
+  });
+
+  it('every other path is another page', () => {
+    const paths = ['', '/item', '/order', '/item/record/r1', '/item/record/r2', '/item/record/r1/edit', '/item/new', '/dashboard/sales', '/dashboard/stock', '/inbox'];
+    expect(new Set(paths.map((p) => openPageOf(`/apps/erp${p}`))).size).toBe(paths.length);
   });
 });
