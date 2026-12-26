@@ -521,8 +521,14 @@ describe('continue_on_error — a value the failed step owed', () => {
 
     it('an end that refuses still refuses, whatever its text names', async () => {
         const flow = chain('f', [node('inv', 'boom', { outputVariable: 'invoice' })]);
-        flow.nodes[flow.nodes.length - 1].config = { outcome: 'refused', message: 'No invoice {{ invoice.number }}' };
-        expect((await run(flow)).status).toBe('refused');
+        const end = flow.nodes[flow.nodes.length - 1];
+        end.config = { outcome: 'refused', message: 'No invoice {{ invoice.number }}' };
+        const blank = await run(flow);
+        expect(blank.status).toBe('refused');
+        // Left out, as the flow's own closing text is.
+        expect(blank.refusalMessage).toBeUndefined();
+        end.config = { outcome: 'refused', message: 'No invoice today: {{ inv.error }}' };
+        expect(await run(flow)).toMatchObject({ status: 'refused', refusalMessage: 'No invoice today: kaboom' });
     });
 
     it('the platform\'s own notify step sends nothing: not by text, by template data, nor by recipient', async () => {

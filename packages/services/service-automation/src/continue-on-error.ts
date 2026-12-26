@@ -258,9 +258,10 @@ function owedValueIn(source: string, variables: Map<string, unknown>): string | 
 }
 
 /**
- * Why the flow's own closing text (`successMessage`, `errorMessage`) may not be
- * shown, or `undefined`: it names a value a passed-over step owed, and would
- * show a blank there. The run has ended, so nothing fails; the text is left out.
+ * Why a text that says how the run ended (the flow's `successMessage` or
+ * `errorMessage`, a refusing `end`'s message) may not be shown, or `undefined`:
+ * it names a value a passed-over step owed, and would show a blank there. The
+ * run has ended, so nothing fails; the text is left out.
  */
 export function closingTextOwes(authored: string, variables: Map<string, unknown>): string | undefined {
     const path = owedValueIn(authored, variables);
@@ -284,6 +285,7 @@ function readsWithheld(path: string, withheld: readonly string[], variables: Map
  * invoice number belongs. A formula needs no such check: it fails on an absent
  * name by itself. An `end` is let through: it does nothing but say how the run
  * ended, and passing over a refusing one would turn the refusal into a success.
+ * Its message is judged by {@link closingTextOwes}.
  */
 export function assertTextNotWithheld(node: FlowNodeParsed, variables: Map<string, unknown>): void {
     if (node.type === 'end' || withheldEntries(variables).length === 0) return;

@@ -138,8 +138,10 @@ export async function flowSaveReplaysRetired(
  * word is stored. A save of something else is no answer, so it does not write
  * one. Every other conversion's result is stored as it is.
  *
- * Only a body a stored row already carries the word in reaches this: in a new
- * flow the save door refuses it.
+ * The word reaches this in a re-save of a flow stored with it, and in a write
+ * the server itself makes: a new flow that says it is refused before. A door
+ * that hands over a converted body, as the stored migration pass and a package
+ * duplicate do, has written `'fail'` already, and that is stored.
  */
 export function storableFlowBody(body: unknown, canonical: unknown): unknown {
     const said = strategyOf(body);

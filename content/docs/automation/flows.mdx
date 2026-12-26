@@ -3262,7 +3262,9 @@ errorHandling: { strategy: 'continue_on_error' }
 - **The run completes.** Its status is `completed`, its `summary.failed` counts
   the failed nodes, and Studio lists it as "Completed, failed steps: 2". A screen
   flow still shows its `successMessage`, unless that text names a value a failed
-  node owed: then it is left out, and the screen shows its own sentence.
+  node owed: then it is left out, and the screen shows its own sentence. The
+  `message` of an `end` that refuses is left out too: the run is still refused, and
+  the user sees no reason. Name a value that no failed node owes.
 
 **What later nodes read.** `$error` and `{{ <nodeId>.error }}` say what failed.
 The variable the failed node should have set (its `outputVariable`, an
@@ -3299,8 +3301,8 @@ the run, so "over 10,000 needs approval" never pays on a default of 0.
   keeps stopping: open the flow's settings in Studio and choose, or write
   `'continue_on_error'` in the source. Studio asks until you choose: saving another
   change keeps the old word stored. `os migrate meta --stored --apply` writes
-  `'fail'` and names each flow, so choose for those from its report. Before you
-  choose to go on, read the nodes after a possible failure. They have never run in
+  `'fail'` and names each flow, so choose for those from its report. A duplicated
+  package holds `'fail'` in its copy too. Before you choose to go on, read the nodes after a possible failure. They have never run in
   that case.
 </Callout>
 
