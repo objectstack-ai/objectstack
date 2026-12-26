@@ -1096,6 +1096,18 @@ describe('the drafts a turn saved stay listed when the stored thread is drawn (o
     expectCard();
   });
 
+  it('Regenerate stopped halfway: no card under the text that still streams, and the card under the stored answer', async () => {
+    await askForDrafts(end({ reason: 'answered', resumable: false }));
+    await idle();
+    stream = { breaks: () => {}, words: STREAMED };
+    pressLast('Regenerate');
+    await screen.findByText(STREAMED);
+    expect(screen.queryByTestId('draft-review-card')).toBeNull();
+    await pressStop();
+    await screen.findByText(EARLIER);
+    expectCard();
+  });
+
   it('Regenerate refused: the card stays, and a draft already published with it', async () => {
     await askForDrafts(end({ reason: 'answered', resumable: false }));
     await idle();

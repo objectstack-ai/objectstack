@@ -185,6 +185,21 @@ describe('the drafts a turn saved, once the host draws another thread (objectsta
     expect(result.current.messages[1].draftReview?.drafts).toHaveLength(1);
   });
 
+  it('a Continue of the redrawn turn keeps it while the rest streams', async () => {
+    const { result, turnId } = await stoppedWithDrafts();
+    act(() =>
+      result.current.setMessages!([
+        { id: 'r1', role: 'user', parts: text('Build me invoicing.'), turnId },
+        { id: 'r2', role: 'assistant', parts: text('Half of it.'), turnId },
+      ]),
+    );
+    // Nothing of the new stream is in when the request starts: the list drawn is the kept one.
+    act(() => result.current.resumeTurn!(turnId));
+    expect(result.current.messages[1]).toMatchObject({ streaming: true, draftReview: { drafts: [{ name: 'acme_invoice' }] } });
+    act(() => result.current.stop());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+  });
+
   it('another conversation and a cleared chat carry none', async () => {
     const { result } = await stoppedWithDrafts();
     act(() =>
