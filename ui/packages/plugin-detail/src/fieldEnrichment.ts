@@ -293,6 +293,9 @@ export const ENRICHED_FIELD_METADATA_KEYS = [
   // A percent field's read-only face (`bar` or `plain`), which the percent
   // cell reads to drop its progress bar (objectstack#28255).
   'percentDisplay',
+  // The word a `null` value reads ("Unlimited"), in place of the empty
+  // placeholder (objectstack#45528).
+  'nullLabel',
   // Numeric range/step constraints (objectui#2572 item 3).
   'min',
   'max',

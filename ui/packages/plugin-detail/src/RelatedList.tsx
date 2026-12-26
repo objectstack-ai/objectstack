@@ -98,6 +98,7 @@ import {
   ownRowDeleteOf,
   isDeadlineSettled,
   isActionSwitchedOff,
+  nullLabelOf,
   ActionRunner,
   type ActionContext,
   type ActionDef,
@@ -3259,7 +3260,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       return cols.filter((c) => {
         const key = c?.accessorKey || columnIdentity(c);
         if (!key) return true;
-        return relatedData.some((r) => !isValueEmpty(r?.[key]));
+        // A `null` the field has a word for ("Unlimited") is a cell that says
+        // something, so its column stays (objectstack#45528).
+        const def = objectSchema?.fields?.[key];
+        return relatedData.some((r) => !isValueEmpty(r?.[key]) || nullLabelOf(r?.[key], def) !== undefined);
       });
     };
 
@@ -3414,7 +3418,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         // whitespace-only string or an empty array through to a renderer that
         // paints nothing, in a column `pruneEmpty` had already judged empty.
         if (isValueEmpty(value)) {
-          return React.createElement(EmptyValue);
+          return React.createElement(EmptyValue, { nullLabel: nullLabelOf(value, def) });
         }
         return React.createElement(CellRenderer, {
           value: resolveUserValue(value),

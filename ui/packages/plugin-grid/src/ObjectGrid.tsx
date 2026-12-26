@@ -91,7 +91,7 @@ import {
   fieldHistoryOffered,
   type ConcurrentUpdateConflict,
 } from '@object-ui/plugin-detail';
-import { withObjectUnitCode } from '@object-ui/core';
+import { nullLabelOf, withObjectUnitCode } from '@object-ui/core';
 import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Download, Rows2, Rows3, Rows4, AlignJustify, Loader2, Check } from 'lucide-react';
 import { useRowColor, rowTintClass } from './useRowColor';
 import { phoneCardListColumns } from './objectGridPhoneCardColumns';
@@ -5064,9 +5064,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // card has none of. A cell the host draws is the host's whole face.
     const cardBooleanLabel = (c: ObjectGridColumnDraft): string | undefined =>
       phoneCardPartIsBoolean(c) && !hostCellOf(c.accessorKey) ? cardColumnLabel(c) : undefined;
-    // A related record the reader was not handed is said, not left out.
-    const isEmptyCardColumn = (col: ObjectGridColumnDraft, row: any) =>
-      isEmptyCardValue(cardValueOf(col, row)) && !cardRefused(col, row);
+    // A related record the reader was not handed is said, not left out. Nor is
+    // a `null` whose field has a word for it (`nullLabel`, objectstack#45528).
+    const isEmptyCardColumn = (col: ObjectGridColumnDraft, row: any) => {
+      const value = cardValueOf(col, row);
+      return isEmptyCardValue(value)
+        && nullLabelOf(value, cardFieldDefs[col.accessorKey]) === undefined
+        && !cardRefused(col, row);
+    };
     const cardCell = (col: ObjectGridColumnDraft, row: any): React.ReactNode => {
       const value = cardValueOf(col, row);
       return col.cell ? col.cell(value, row) : String(coerceToSafeValue(value) ?? '');

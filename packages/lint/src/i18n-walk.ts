@@ -70,6 +70,7 @@
  *   objects.<name>.fields.<field>.label
  *   objects.<name>.fields.<field>.help
  *   objects.<name>.fields.<field>.placeholder
+ *   objects.<name>.fields.<field>.nullLabel
  *   objects.<name>.fields.<field>.options.<value>
  *     ^ a field an `objectExtensions` entry adds too, keyed under the TARGET
  *       object, whether or not this stack defines it (#42420); and the texts
@@ -1053,7 +1054,7 @@ function pushRelatedListLabels(
 }
 
 /**
- * Emit `objects.<object>.fields.<field>.{label,help,placeholder}` and
+ * Emit `objects.<object>.fields.<field>.{label,help,placeholder,nullLabel}` and
  * `.options.<value>` for ONE field. The one emitter for a field's keys: an
  * object's own field and a field an `objectExtensions` entry adds to it (#42420)
  * are read by the same resolver at the same address, so they are extracted by
@@ -1097,6 +1098,7 @@ function pushFieldEntries(out: ExpectedEntry[], objectName: string, fieldName: s
     { objectName },
   );
   pushOptional(out, ['objects', objectName, 'fields', fieldName, 'placeholder'], field.placeholder, 'field', { objectName });
+  pushOptional(out, ['objects', objectName, 'fields', fieldName, 'nullLabel'], field.nullLabel, 'field', { objectName });
   // [#41414] A child FK's `inlineTitle` / `relatedListTitle` retired in
   // 19.1: the titles are the parent's (`_sections.<group>.label`,
   // `_relatedLists.<list>.label`), so no field key is emitted for them.

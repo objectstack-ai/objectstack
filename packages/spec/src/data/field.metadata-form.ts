@@ -103,6 +103,10 @@ export const fieldForm = defineMetadataForm({
           { label: 'Bar', value: 'bar' },
           { label: 'Plain', value: 'plain' },
         ] },
+        // `nullLabel` is shown for exactly the types the schema accepts it on
+        // (NULL_LABEL_FIELD_TYPES in field.zod.ts); this visibleWhen moves with
+        // the set.
+        { field: 'nullLabel', visibleWhen: "data.type in ['number','currency','percent','formula','summary']", helpText: 'Word shown where the value is empty, instead of a dash, e.g. Unlimited. Display only: the value stays empty in filters, reports and exports. A formula that cannot be computed is empty too and shows this word.' },
         // #19332 G1b (ruling 5861442317, G1) — `currencyConfig` is a strict object
         // with two keys, and both members of its one enum are spellable option
         // values, so it takes the `object.metadata-form.ts` `access` / `lifecycle` face: a

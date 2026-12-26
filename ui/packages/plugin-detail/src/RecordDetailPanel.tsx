@@ -206,6 +206,9 @@ export function buildRecordDetailFields(
         // A percent field's read-only face: `plain` drops the percent cell's
         // progress bar (objectstack#28255).
         percentDisplay: (def as any).percentDisplay,
+        // The word a `null` value reads, in place of the empty placeholder
+        // (objectstack#45528).
+        nullLabel: (def as { nullLabel?: string }).nullLabel,
         format: def.format,
         // Served schemas key the target as `reference` (ObjectStack
         // convention, #2407), the only spelling read here.

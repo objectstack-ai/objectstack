@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { isEmptyValue, recordDisplayValueAt } from '@object-ui/core';
+import { isEmptyValue, nullLabelOf, recordDisplayValueAt } from '@object-ui/core';
 
 /**
  * Does this cell have anything to render? **THE** definition of emptiness on
@@ -167,4 +167,38 @@ export function hasCellValue(value: unknown): boolean {
   // the time emptiness is asked. Re-typing the test to take a value is precisely
   // the extra implementation this function exists to remove.
   return recordDisplayValueAt({ value }, 'value') !== undefined;
+}
+
+/**
+ * One field's value on the record page: the record's, else the value a
+ * hand-built section gives its field. A stored `null` stays `null` where the
+ * section gives none: `data?.[name] ?? field.value` alone turned it into
+ * `undefined`, "not carried", and {@link nullLabelOf} draws only `null`.
+ */
+export function recordFieldValue(
+  data: Record<string, unknown> | null | undefined,
+  field: { name?: string; value?: unknown } | null | undefined,
+): unknown {
+  const stored = field?.name === undefined ? undefined : data?.[field.name];
+  return stored ?? field?.value ?? stored;
+}
+
+/**
+ * Whether a field's ROW has something to say: a value, or a `null` its author
+ * gave a word (`FieldSchema.nullLabel`, objectstack#45528). The empty-field
+ * folds ask this, so "Unlimited" is not hidden behind "Show N empty fields".
+ * ⛔ Not {@link hasCellValue}: the value is still empty for the copy button,
+ * the heading count and every reader that uses the value itself.
+ */
+export function fieldRowHasContent(
+  data: Record<string, unknown> | null | undefined,
+  field: { name?: string; value?: unknown } | null | undefined,
+  objectFields?: Record<string, unknown> | null,
+): boolean {
+  const value = recordFieldValue(data, field);
+  return (
+    hasCellValue(value) ||
+    nullLabelOf(value, field) !== undefined ||
+    (field?.name !== undefined && nullLabelOf(value, objectFields?.[field.name]) !== undefined)
+  );
 }
