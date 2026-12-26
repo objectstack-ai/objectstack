@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   interpolate,
+  composeDrillFilter,
   computeDrillFilter,
   resolveDrillTitle,
   isDrillEnabled,
@@ -145,6 +146,38 @@ describe('drill-down helpers', () => {
         expect(computeDrillFilter(undefined, { category: '' }, stored)).toEqual({ stage: { $eq: '' } });
         expect(computeDrillFilter({ filter: { stage: '${event.category}' } }, { category: '' }, stored)).toEqual({ stage: { $eq: '' } });
       });
+    });
+  });
+
+  // objectstack-ai/objectstack#45832: the converter every list request goes
+  // through drops a bare `null`, and with it a whole `$or` that holds one.
+  describe('composeDrillFilter says "has no value" as a condition the list keeps', () => {
+    const none = { $null: true };
+    const past = { read_on: { $lte: '2026-11-26' } };
+
+    it.each([
+      ['alone', { read_on: null }, { read_on: none }],
+      ['as { $eq: null }', { read_on: { $eq: null } }, { read_on: none }],
+      ['in $or', { $or: [{ read_on: null }, past] }, { $or: [{ read_on: none }, past] }],
+      ['in $or, as { $eq: null }', { $or: [{ read_on: { $eq: null } }, past] }, { $or: [{ read_on: none }, past] }],
+      ['in $and', { $and: [{ read_on: null }, past] }, { $and: [{ read_on: none }, past] }],
+      ['deeper', { $or: [{ $and: [{ read_on: null }, { kind: 'a' }] }, past] }, { $or: [{ $and: [{ read_on: none }, { kind: 'a' }] }, past] }],
+      ['in a rule array', [{ field: 'read_on', operator: 'equals', value: null }], { read_on: none }],
+      ['in an AST node', ['read_on', '=', null], { read_on: none }],
+    ])('%s, on either side', (_label, filter, stated) => {
+      expect(composeDrillFilter(filter, undefined)).toEqual(stated);
+      expect(composeDrillFilter(filter, { stage: 'won' })).toEqual({ $and: [stated, { stage: 'won' }] });
+      expect(composeDrillFilter(undefined, filter as Record<string, unknown>)).toEqual(stated);
+    });
+
+    it('a related record\'s condition is handed on as written', () => {
+      const filter = { $or: [{ account: { owner: null } }, past] };
+      expect(composeDrillFilter(filter, undefined)).toEqual(filter);
+    });
+
+    it('a key the event does not name still states nothing', () => {
+      const clicked = computeDrillFilter({ filter: { source: '${event.colKey}', stage: '${event.category}' } }, { category: 'won' } as any);
+      expect(composeDrillFilter({ owner: 'me' }, clicked)).toEqual({ $and: [{ owner: 'me' }, { stage: 'won' }] });
     });
   });
 
