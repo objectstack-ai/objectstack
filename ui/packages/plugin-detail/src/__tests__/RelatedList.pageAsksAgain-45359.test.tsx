@@ -71,7 +71,8 @@ describe('RelatedList asked by its record page (objectstack#45359)', () => {
   it('a compact card compares its three rows with the ones the page brought, and reads none itself', async () => {
     const { rows, find, readers, pageBrings } = renderList({ compact: true, count: 4 });
     await screen.findByText('Book demo');
-    expect(readers.windowOf('task', 'account')).toBe(3);
+    // The card gives its answer in an effect, after the draw that shows the rows (objectstack#45925).
+    await waitFor(() => expect(readers.windowOf('task', 'account')).toBe(3));
     find.mockClear();
     pageBrings(3);
     expect(await readers.readAgain()).toEqual([]);

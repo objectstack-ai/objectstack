@@ -297,6 +297,7 @@ const zhHant = {
       notLoaded: '此記錄的明細行尚未載入。',
       loadFailed: '明細行載入失敗',
       saveFailed: '明細行儲存失敗',
+      totalNotSaved: '明細已儲存，但合計未能更新',
       untouchedNotSaved: '{{count}} 行空白明細未儲存',
       untouchedNotSaved_one: '{{count}} 行空白明細未儲存',
       untouchedNotSaved_other: '{{count}} 行空白明細未儲存',
@@ -701,6 +702,7 @@ const zhHant = {
       removeRow: '刪除行',
       columnHelp: '幫助',
       untouchedHint: '灰顯的行在編輯前不計入合計，也不會儲存。',
+      refusedColumns: '您沒有編輯以下內容的權限：{{columns}}。',
     },
   },
   table: {
@@ -1662,6 +1664,7 @@ const zhHant = {
     showEmptySections: '展開',
     hideEmptySections: '收起',
     owner: '負責人',
+    linkExisting: '關聯已有',
     relatedCardMenu: '{{title}}的更多操作',
     relatedCardEnlarge: '放大',
     relatedCardAllColumns: '全部列',

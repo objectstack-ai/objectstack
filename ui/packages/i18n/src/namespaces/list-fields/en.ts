@@ -86,6 +86,8 @@ const en = {
       result: 'Field: {{fields}}',
       unsaved: 'Not saved: changes to the field {{fields}}. Everyone sees them once you save.',
       saved: 'Saved. The changes to the field {{fields}} now apply to everyone.',
+      unsavedNames: 'Not saved: changes to the field {{fields}}. Readers in your language see them once you save.',
+      savedNames: 'Saved. Readers in your language see the changes to the field {{fields}}.',
       typeHint: 'Type (change it in "More settings")',
       more: 'More settings',
       inUse: 'Used by {{count}}',

@@ -57,7 +57,7 @@ import { schemaDefaultValues } from './schemaDefaults';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { underLineHeader } from './lineHeader';
-import { currencyFieldDefsOf, followedColumnCurrencies, parentCurrencyFieldsOf } from './parentCurrencyColumns';
+import { currencyFieldDefsOf, followedColumnCurrencies, lineColumnCurrencies, parentCurrencyFieldsOf } from './parentCurrencyColumns';
 import { useFormChromeTranslation } from './formChrome';
 
 /**
@@ -368,7 +368,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     () => (draftRow && Object.keys(draftRow).length > 0 ? { ...(savedRow ?? {}), ...draftRow } : savedRow),
     [savedRow, draftRow],
   );
-  const lineColumnCurrencies = useMemo(
+  const followedCurrencies = useMemo(
     () => followedColumnCurrencies(
       parentCurrencyFieldsOf(childSchema?.fields as Record<string, unknown> | undefined, relationshipField),
       headerRow,
@@ -395,10 +395,10 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
       facts: defaultsFacts,
       columns,
       canCreate: fieldWriteGate(perms, objectName, 'create'),
-      recompute: (row) => computeRow(columns, row, homeCurrency, lineColumnCurrencies, derived.fieldAccess),
+      recompute: (row) => computeRow(columns, row, homeCurrency, lineColumnCurrencies(row, followedCurrencies, lineCurrencyFields, homeCurrency), derived.fieldAccess),
     });
     if (settled !== rows) setRows((prev) => (prev === rows ? settled : prev));
-  }, [rows, derived, childSchema, relationshipField, defaultsFacts, perms, objectName, saving, homeCurrency, lineColumnCurrencies]);
+  }, [rows, derived, childSchema, relationshipField, defaultsFacts, perms, objectName, saving, homeCurrency, followedCurrencies, lineCurrencyFields]);
 
   // objectstack#38521 — the record's whole-record hand lock (its object's
   // `uiReadonlyWhen`, from the record context's served definition) covers
@@ -490,7 +490,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
           disabled={session.saving}
           contextRecord={record?.data as Record<string, unknown> | undefined}
           lookupAutofill={lookupAutofillByField(childSchema?.fields as Record<string, unknown> | undefined)}
-          columnCurrencies={lineColumnCurrencies}
+          columnCurrencies={followedCurrencies}
           columnFields={lineCurrencyFields}
           // Each child field's help, on its column header (objectstack#35804).
           columnHelp={columnHelpByField(childSchema?.fields as Record<string, unknown> | undefined)}

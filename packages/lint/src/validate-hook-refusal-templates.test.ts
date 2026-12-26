@@ -55,6 +55,29 @@ describe('hook refusal templates over declared params (#33214)', () => {
     expect(issues[0]!.message).toContain('{{ amount | currency:EUR }}');
   });
 
+  it('accepts the `unit` formatter in a message and in a reason', () => {
+    expect(issuesOf('Not {{ state | unit }}.', { reasons: { other: { message: 'Use {{ amount | unit }}.' } } })).toEqual([]);
+  });
+
+  it.each([
+    ['an argument to `unit`', 'Not {{ state | unit:short }}.'],
+    ['a formatter after `unit`', 'Not {{ state | unit | upper }}.'],
+    ['an unknown formatter beside `unit`', 'Not {{ state | unit }} {{ state | shout }}.'],
+  ])('refuses %s', (_label, message) => {
+    expect(issuesOf(message)).toMatchObject([{ severity: 'error', source: message }]);
+  });
+
+  it('refuses `unit` in a sentence that is not a refusal: a declared text, and an action\'s copy', () => {
+    const texts = { note: { message: 'In {{ u | unit }}', params: ['u'] } };
+    expect(hookRefusalTemplateIssues({ hooks: [{ name: 'h', object: 'o', events: ['afterUpdate'], texts }] }))
+      .toMatchObject([{ where: "hook 'h' texts.note.message", severity: 'error' }]);
+    const stack = { actions: [{ name: 'a', type: 'script', texts, refusals: { X: { message: 'Not {{ u | unit }}.', params: ['u'] } } }] };
+    expect(actionRefusalTemplateIssues(stack, { actions: true, objects: true }).map((i) => i.where))
+      .toEqual(["stack · action 'a' texts.note.message"]);
+    const copy = validateStackExpressions({ actions: [{ name: 'a', type: 'script', successMessage: '{{ result.u | unit }}' }] } as never);
+    expect(copy.some((i) => i.severity === 'error')).toBe(true);
+  });
+
   it('judges each reason sentence at its own path', () => {
     const issues = issuesOf('Fine {{ state }}.', { reasons: { plan_locked: { message: 'Locked {{ state | shout }}.' } } });
     expect(issues.map((i) => i.where)).toEqual(["hook 'plan_gate' refusals.VALIDATION_FAILED.reasons.plan_locked.message"]);

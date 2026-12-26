@@ -287,6 +287,7 @@ const pt = {
       notLoaded: "Os itens de linha deste registro não foram carregados.",
       loadFailed: "Falha ao carregar os itens de linha",
       saveFailed: "Falha ao salvar os itens de linha",
+      totalNotSaved: "Os itens de linha foram salvos, mas não foi possível atualizar o total",
       untouchedNotSaved: "{{count}} linha em branco não foi salva",
       untouchedNotSaved_one: "{{count}} linha em branco não foi salva",
       untouchedNotSaved_many: "{{count}} de linhas em branco não foram salvas",
@@ -693,6 +694,7 @@ const pt = {
       removeRow: "Remover linha",
       columnHelp: "Ajuda",
       untouchedHint: "Linhas esmaecidas não são contadas nem salvas até que você as edite.",
+      refusedColumns: "Você não tem permissão para editar: {{columns}}.",
     },
   },
   table: {
@@ -1852,6 +1854,7 @@ const pt = {
     showEmptySections: "Expandir",
     hideEmptySections: "Recolher",
     owner: "Proprietário",
+    linkExisting: "Vincular existente",
     relatedCardMenu: "Mais para {{title}}",
     relatedCardEnlarge: "Ampliar",
     relatedCardAllColumns: "Todas as colunas",

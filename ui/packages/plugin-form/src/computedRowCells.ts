@@ -24,12 +24,16 @@
  * the field out all the same (`toWritable` in `masterDetailTx.ts`): the server
  * refuses the whole save for a key the person may not set, and fills it itself.
  *
+ * A line added before its object's schema was read gets that object's FIXED
+ * defaults here too, once the schema answers (objectstack#45891): each cell
+ * still empty then takes its default, and a cell that holds a value is kept.
+ *
  * {@link settleRows} is a fixpoint of itself: a line it returned comes back as
  * the same object, so a host may run it after every change of its rows. A
  * stored line (one with an id) is never touched.
  */
 
-import { COMPUTED_CELLS, HOST_FILLED_CELLS, hostFilledCells } from '@object-ui/fields';
+import { COMPUTED_CELLS, holdsNoInput, HOST_FILLED_CELLS, hostFilledCells, UNTOUCHED_NEW_ROW } from '@object-ui/fields';
 import {
   expressionDefaultFields,
   resolveCreateDefaults,
@@ -43,6 +47,9 @@ import { isSameStoredValue, sanitizeFormData } from './sanitize';
 type Row = Record<string, any>;
 
 const HELD_CELLS: unique symbol = Symbol('@object-ui/plugin-form.heldCells');
+
+/** Marks a new line made while its object's fixed defaults were still unknown. */
+const AWAITS_DEFAULTS: unique symbol = Symbol('@object-ui/plugin-form.awaitsDefaults');
 
 /** What the lines of one collection are worked out from. */
 export interface RowDefaultsInput {
@@ -62,6 +69,11 @@ export interface RowDefaultsInput {
    * the form's: nobody can have changed it. Absent: nobody to ask, as on every form.
    */
   readonly canCreate?: (fieldName: string) => boolean;
+  /**
+   * The fixed defaults a new line starts on, by field name; `null` while the
+   * child schema has not answered. Absent: the host adds no line before it has.
+   */
+  readonly startsOn?: Readonly<Record<string, unknown>> | null;
   /** Re-work the line's computed columns after a fill. */
   readonly recompute?: (row: Row) => Row;
 }
@@ -121,13 +133,29 @@ function settleRow(row: Row, names: readonly string[], input: RowDefaultsInput):
   return moved && input.recompute ? input.recompute(next) : next;
 }
 
-/** {@link settleRow} over a collection; `rows` itself when every line stands. */
+/**
+ * `row` with the fixed defaults it was added too early to start on. A line that
+ * held nobody's input is then as Add makes it with the schema at hand:
+ * untouched, so no save writes it and no total counts it.
+ */
+function withLateDefaults(row: Row, { startsOn, relationshipField, recompute }: RowDefaultsInput): Row {
+  if (startsOn === undefined || idOf(row) != null) return row;
+  const { [AWAITS_DEFAULTS]: awaits, ...line } = row as Row & { [AWAITS_DEFAULTS]?: true };
+  if (startsOn === null) return awaits ? row : { ...row, [AWAITS_DEFAULTS]: true };
+  if (!awaits) return row;
+  const late = Object.fromEntries(Object.entries(startsOn).filter(([name]) => isEmptyCell(row[name])));
+  const started: Row = { ...line, ...late, ...(holdsNoInput(row, relationshipField) ? { [UNTOUCHED_NEW_ROW]: true } : {}) };
+  return recompute ? recompute(started) : started;
+}
+
+/** {@link withLateDefaults}, then {@link settleRow}, over a collection; `rows` itself when every line stands. */
 export function settleRows<T extends Row>(rows: T[], input: RowDefaultsInput): T[] {
   const names = expressionDefaultFields(input.childSchema);
-  if (names.length === 0) return rows;
+  if (names.length === 0 && input.startsOn === undefined) return rows;
   let changed = false;
   const next = rows.map((row) => {
-    const settled = settleRow(row, names, input) as T;
+    const started = withLateDefaults(row, input);
+    const settled = (names.length === 0 ? started : settleRow(started, names, input)) as T;
     if (settled !== row) changed = true;
     return settled;
   });

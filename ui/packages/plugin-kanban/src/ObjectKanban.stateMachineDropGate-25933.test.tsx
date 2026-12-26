@@ -161,6 +161,14 @@ describe('ObjectKanban — the state-machine drop gate (#25933)', () => {
     expect(blockedLanes()).toEqual(['Done']);
   });
 
+  it('closes the lane of an option removed from the field, with no machine too (objectstack#45521)', async () => {
+    const def = objectDef();
+    Object.assign(def.fields.status.options[2], { visibleWhen: { dialect: 'cel', source: 'false' } });
+    await mountBoard({ ...def, validations: [] }, vi.fn() as never);
+    await startDrag();
+    expect(blockedLanes()).toEqual(['Done']);
+  });
+
   it('refuses a drop into a closed lane before any write', async () => {
     const update = vi.fn(async () => ({ id: 't1', status: 'done' }));
     await mountBoard(objectDef(), update as never);

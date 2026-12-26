@@ -248,6 +248,8 @@ beforeEach(() => {
 afterEach(() => {
   if (ownConfirmBefore) Object.defineProperty(window, 'confirm', ownConfirmBefore);
   else Reflect.deleteProperty(window, 'confirm');
+  // The page goes first: it may still ask the server after the case's last line.
+  cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });

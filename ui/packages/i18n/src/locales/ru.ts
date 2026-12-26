@@ -292,6 +292,7 @@ const ru = {
       notLoaded: "Позиции этой записи не загружены.",
       loadFailed: "Не удалось загрузить позиции",
       saveFailed: "Не удалось сохранить позиции",
+      totalNotSaved: "Позиции сохранены, но итог обновить не удалось",
       untouchedNotSaved: "{{count}} пустая строка не сохранена",
       untouchedNotSaved_one: "{{count}} пустая строка не сохранена",
       untouchedNotSaved_few: "{{count}} пустые строки не сохранены",
@@ -701,6 +702,7 @@ const ru = {
       removeRow: "Удалить строку",
       columnHelp: "Помощь",
       untouchedHint: "Затенённые строки не учитываются в итоге и не сохраняются, пока вы их не отредактируете.",
+      refusedColumns: "У вас нет прав на изменение: {{columns}}.",
     },
   },
   table: {
@@ -1633,6 +1635,7 @@ const ru = {
     showEmptySections: "Развернуть",
     hideEmptySections: "Свернуть",
     owner: "Владелец",
+    linkExisting: "Связать существующую",
     relatedCardMenu: "Ещё для «{{title}}»",
     relatedCardEnlarge: "Увеличить",
     relatedCardAllColumns: "Все столбцы",

@@ -26,6 +26,7 @@ const QUERY = {
   $searchFields: ['name'],
   $select: ['name', 'stage', 'amount'],
   $expand: ['account'],
+  $expandFields: { account: { object: 'account', fields: ['id', 'name'] } },
   $top: 2,
   $skip: 0,
 };

@@ -685,7 +685,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.list.pinned": {
         label: "버튼",
-        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 빈 목록은 모든 작업을 「더 보기」로 옮깁니다."
+        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 여기와 「더 보기」를 모두 비워 두면 작업의 기본 순서에 따라 버튼을 고릅니다. 여기를 비워 두고 「더 보기」에 이름이 있으면 모든 작업이 「더 보기」에 들어갑니다."
       },
       "actionLayout.list.more": {
         label: "「더 보기」 메뉴",
@@ -697,7 +697,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record.pinned": {
         label: "버튼",
-        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 빈 목록은 모든 작업을 「더 보기」로 옮깁니다."
+        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 여기와 「더 보기」를 모두 비워 두면 작업의 기본 순서에 따라 버튼을 고릅니다. 여기를 비워 두고 「더 보기」에 이름이 있으면 모든 작업이 「더 보기」에 들어갑니다."
       },
       "actionLayout.record.more": {
         label: "「더 보기」 메뉴",
@@ -709,7 +709,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection.pinned": {
         label: "버튼",
-        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 빈 목록은 모든 작업을 「더 보기」로 옮깁니다."
+        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 여기와 「더 보기」를 모두 비워 두면 작업의 기본 순서에 따라 버튼을 고릅니다. 여기를 비워 두고 「더 보기」에 이름이 있으면 모든 작업이 「더 보기」에 들어갑니다."
       },
       "actionLayout.selection.more": {
         label: "「더 보기」 메뉴",

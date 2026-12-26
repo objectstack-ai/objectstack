@@ -685,7 +685,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.list.pinned": {
         label: "Buttons",
-        helpText: "Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More."
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More."
       },
       "actionLayout.list.more": {
         label: "More menu",
@@ -697,7 +697,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record.pinned": {
         label: "Buttons",
-        helpText: "Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More."
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More."
       },
       "actionLayout.record.more": {
         label: "More menu",
@@ -709,7 +709,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection.pinned": {
         label: "Buttons",
-        helpText: "Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More."
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More."
       },
       "actionLayout.selection.more": {
         label: "More menu",

@@ -285,6 +285,7 @@ const ko = {
       notLoaded: "이 레코드의 라인 항목을 불러오지 않았습니다.",
       loadFailed: "라인 항목을 불러오지 못했습니다",
       saveFailed: "라인 항목을 저장하지 못했습니다",
+      totalNotSaved: "라인 항목은 저장되었지만 합계를 업데이트하지 못했습니다",
       untouchedNotSaved: "빈 명세 행 {{count}}개는 저장되지 않았습니다",
       untouchedNotSaved_one: "빈 명세 행 {{count}}개는 저장되지 않았습니다",
       untouchedNotSaved_other: "빈 명세 행 {{count}}개는 저장되지 않았습니다",
@@ -688,6 +689,7 @@ const ko = {
       removeRow: "행 삭제",
       columnHelp: "도움말",
       untouchedHint: "흐리게 표시된 행은 편집하기 전까지 합계에 포함되지 않으며 저장되지도 않습니다.",
+      refusedColumns: "다음 항목을 편집할 권한이 없습니다: {{columns}}.",
     },
   },
   table: {
@@ -1806,6 +1808,7 @@ const ko = {
     showEmptySections: "펼치기",
     hideEmptySections: "접기",
     owner: "소유자",
+    linkExisting: "기존 항목 연결",
     relatedCardMenu: "{{title}} 추가 작업",
     relatedCardEnlarge: "확대",
     relatedCardAllColumns: "모든 열",

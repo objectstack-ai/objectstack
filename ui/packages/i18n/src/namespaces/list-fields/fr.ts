@@ -85,6 +85,8 @@ const fr = {
       result: 'Champ : {{fields}}',
       unsaved: 'Non enregistré : modifications du champ {{fields}}. Tout le monde les verra après l’enregistrement.',
       saved: 'Enregistré. Les modifications du champ {{fields}} s’appliquent maintenant à tous.',
+      unsavedNames: 'Non enregistré : modifications du champ {{fields}}. Les personnes qui utilisent votre langue les verront après l’enregistrement.',
+      savedNames: 'Enregistré. Les personnes qui utilisent votre langue voient les modifications du champ {{fields}}.',
       typeHint: 'Type (à changer dans « Plus de réglages »)',
       more: 'Plus de réglages',
       inUse: '{{count}} en usage',

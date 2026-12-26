@@ -299,6 +299,7 @@ const ar = {
       notLoaded: "لم يتم تحميل بنود هذا السجل.",
       loadFailed: "تعذّر تحميل البنود",
       saveFailed: "تعذّر حفظ البنود",
+      totalNotSaved: "تم حفظ البنود، لكن تعذّر تحديث الإجمالي",
       untouchedNotSaved: "لم يُحفظ {{count}} سطر فارغ",
       untouchedNotSaved_zero: "لم يُحفظ {{count}} سطر فارغ",
       untouchedNotSaved_one: "لم يُحفظ {{count}} سطر فارغ",
@@ -714,6 +715,7 @@ const ar = {
       removeRow: "إزالة الصف",
       columnHelp: "المساعدة",
       untouchedHint: "لا تُحتسب الأسطر الباهتة ولا تُحفظ حتى تقوم بتعديلها.",
+      refusedColumns: "ليس لديك إذن بتحرير: {{columns}}.",
     },
   },
   table: {
@@ -1975,6 +1977,7 @@ const ar = {
     showEmptySections: "توسيع",
     hideEmptySections: "طي",
     owner: "المالك",
+    linkExisting: "ربط سجل موجود",
     relatedCardMenu: "المزيد لـ {{title}}",
     relatedCardEnlarge: "تكبير",
     relatedCardAllColumns: "كل الأعمدة",

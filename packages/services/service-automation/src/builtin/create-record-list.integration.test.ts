@@ -15,7 +15,7 @@
  * package: the change that landed the cells carries its local PostgreSQL run.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { AutomationContext, FlowDryRunWriteStep } from '@objectstack/spec/contracts';
@@ -638,8 +638,10 @@ describe('create_record over a list — more limits the docs state', () => {
         declareHook(crm.ql, 'afterInsert', 'abort', async (ctx) => { if (ctx.result.person === 'p001') throw refuse('no'); });
         const { enrolled } = await crm.ql.transaction(() => crm.run(people(2)), SYS.context);
         expect(enrolled).toMatchObject({ created: 1, refused: 1 });
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        expect(ran.filter((name) => name === 'p000').length).toBe(2);
+        // The commit releases the async runs and they start one a turn of the
+        // event loop, so wait for the runs themselves, never for a fixed time.
+        // Two stays exact: both `p000` runs were dispatched before the commit.
+        await vi.waitFor(() => expect(ran.filter((name) => name === 'p000').length).toBe(2), { timeout: 3000 });
     });
 });
 
