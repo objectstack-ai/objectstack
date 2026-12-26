@@ -632,11 +632,11 @@ describe('the open full form of a line among like lines, and beside its own cell
     it('CONTROL: a form nobody changed, or changed to that very value, holds nothing', async () => {
       const { batchTransaction } = start();
       await open(0);
+      typeCell(0, 0, 'First');
+      await waitFor(() => expect(edited('name')!.value).toBe('First'));
       type('price', '9');
       typeCell(0, 1, '9');
       await waitFor(() => expect(cell(0, 1)!.value).toBe('9'));
-      typeCell(0, 0, 'First');
-      await waitFor(() => expect(edited('name')!.value).toBe('First'));
       expect(await saved(batchTransaction)).toEqual({ name: 'First', price: 9 });
     });
 
