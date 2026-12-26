@@ -1544,7 +1544,7 @@ describe('[#43184, #44156] beside an enabled holder, a request naming no package
 
         it.each(forms)('the enabled package holds it by %s: the read and the list show that one alone, and neither save writes the hidden rows, in every load order', async (_form, on, shipper, put, draft) => {
             for (const order of orders([env, liveOff, ...on])) {
-                const d = await arrange('action', order, shipper, undefined, shipper && elsewhere);
+                const d = await arrange('action', order, shipper, undefined, shipper ? elsewhere : undefined);
                 const label = shipper ? 'shipped' : 'liveOn';
                 const at = order.map(([seed]) => seed).join();
                 expect((await d.read()).item, at).toMatchObject({ label, ...elsewhere });
