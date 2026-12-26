@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { createClient, type Client, type InStatement, type ResultSet } from '@libsql/client';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RemoteUnitPlaces } from './remote-unit-places.js';
-import { MAX_KEPT_ROWS, SCHEMA_QUESTION, UnitReads } from './remote-unit-reads.js';
+import { MAX_ASKED_BEHIND, MAX_IN_VAIN, MAX_KEPT_ROWS, SCHEMA_QUESTION, UnitReads } from './remote-unit-reads.js';
 import { isUnitStep, RemoteUnit, type ShortTransaction, type ShortTransactionOptions, type ShortTransactionReading } from './remote-unit.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'turso-32500-reads-'));
@@ -158,7 +158,7 @@ describe('[#32500] what a short transaction asks again', () => {
     await run(LINE, ['a', 7]);
     expect(await rowsOf(run(LINES, ['q']))).toEqual([{ s: 7 }]);
     await run(QUOTE, ['q']);
-    expect(sent.map(([sql]) => sql)).toEqual([QUOTE, LINES, LINE, LINES]);
+    expect(sent).toEqual([[QUOTE], [LINES], [LINE, LINES]]);
   });
 
   it.each([
@@ -230,6 +230,84 @@ describe('[#32500] what a short transaction asks again', () => {
       await run(sql);
     }
     expect(sent).toHaveLength(4);
+  });
+});
+
+describe('[#45880] a read whose answer a write changes', () => {
+  const SET = 'UPDATE "quote" SET total = ? WHERE id = ?';
+
+  it('is asked again behind the write, so the caller waits for no request of its own', async () => {
+    await run(QUOTE, ['q']);
+    await run(LINES, ['q']);
+    for (const amount of [1, 2, 3]) {
+      await run(LINE, [`l${amount}`, amount]);
+      const total = (await rowsOf(run(LINES, ['q'])))[0]!.s as number;
+      const write = await run(SET, [total, 'q']);
+      expect(write.rowsAffected).toBe(1);
+      expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total }]);
+    }
+    // The lines name the quote's table in their column, so they are asked behind both writes.
+    expect(sent).toEqual([[QUOTE], [LINES], ...[1, 2, 3].flatMap(() => [[LINE, LINES], [SET, QUOTE, LINES]])]);
+    await unit.commit(unit.handle);
+    expect(await rowsOf(db.execute({ sql: QUOTE, args: ['q'] }))).toEqual([{ id: 'q', total: 6 }]);
+  });
+
+  it('gives the caller of the write the answers to what it asked, and no more', async () => {
+    await run(QUOTE, ['q']);
+    const answers = await unit.batch(unit.handle, [{ sql: SET, args: [4, 'q'] }, 'SELECT id FROM "quote" WHERE total = 4']);
+    expect(answers).toHaveLength(2);
+    expect(answers[1]!.rows.map((row) => ({ ...row }))).toEqual([{ id: 'q' }]);
+  });
+
+  it('is left with its write when it was sent along with one', async () => {
+    await unit.batch(unit.handle, [{ sql: SET, args: [4, 'q'] }, { sql: QUOTE, args: ['q'] }]);
+    await run(SET, [5, 'q']);
+    expect(sent[sent.length - 1]).toEqual([SET]);
+    expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: 5 }]);
+  });
+
+  it('that the database now refuses does not refuse the write', async () => {
+    const parsed = `SELECT json_extract(quote, '$.a') AS a FROM quote_line`;
+    await run(`INSERT INTO quote_line VALUES ('a', '{"a":1}', 1)`);
+    await run(parsed);
+    await run(`INSERT INTO quote_line VALUES ('b', 'no json', 2)`);
+    expect(sent.slice(-2)).toEqual([[`INSERT INTO quote_line VALUES ('b', 'no json', 2)`, parsed], [`INSERT INTO quote_line VALUES ('b', 'no json', 2)`]]);
+    await expect(run(parsed)).rejects.toThrow('malformed JSON');
+    await run(LINE, ['c', 3]);
+    await unit.commit(unit.handle);
+    expect(await rowsOf(db.execute('SELECT id FROM quote_line ORDER BY id'))).toEqual([{ id: 'a' }, { id: 'b' }, { id: 'c' }]);
+  });
+
+  it('changes nothing of how a refused write is answered', async () => {
+    await run(QUOTE, ['q']);
+    await expect(run(`INSERT INTO "quote" VALUES ('q', 1)`)).rejects.toMatchObject({ code: 'SQLITE_CONSTRAINT' });
+    expect(sent).toHaveLength(2);
+    expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: 0 }]);
+  });
+
+  it('is asked again a few times only while nobody wants its answer', async () => {
+    await run(QUOTE, ['q']);
+    for (let n = 0; n < MAX_IN_VAIN; n += 1) await run(SET, [n, 'q']);
+    expect(sent[sent.length - 1]).toEqual([SET, QUOTE]);
+    await run(QUOTE, ['q']);
+    for (let n = 0; n <= MAX_IN_VAIN; n += 1) await run(SET, [n, 'q']);
+    expect(sent.slice(-2)).toEqual([[SET, QUOTE], [SET]]);
+    expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: MAX_IN_VAIN }]);
+  });
+
+  it('is one of so many at most, the ones asked last', async () => {
+    for (let n = 0; n <= MAX_ASKED_BEHIND; n += 1) await run(`SELECT ${n} AS n FROM "quote" WHERE "id" = ?`, ['q']);
+    await run(SET, [1, 'q']);
+    expect(sent[sent.length - 1]).toHaveLength(1 + MAX_ASKED_BEHIND);
+    expect(sent[sent.length - 1]![1]).toContain('SELECT 1 AS n');
+  });
+
+  it('is sent on its own where a write can reach any table', async () => {
+    await db.execute('CREATE VIEW all_lines AS SELECT * FROM quote_line');
+    await run(QUOTE, ['q']);
+    await run(SET, [1, 'q']);
+    expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: 1 }]);
+    expect(sent).toEqual([[QUOTE], [SET], [QUOTE]]);
   });
 });
 

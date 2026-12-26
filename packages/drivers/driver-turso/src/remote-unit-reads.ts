@@ -21,6 +21,11 @@
  *  - a write whose table cannot be read from its text;
  *  - a refused statement and a part that was undone: rows went back.
  *
+ * [#45880] A read whose answer a write is about to forget is asked again in the
+ * request of that write, behind it. A save that adds ten lines asks the same of
+ * the parent and of the lines after each: the answers change, but they need no
+ * round trip of their own. ({@link UnitReads.behind})
+ *
  * An answer that depends on more than the rows it names (the clock, a random
  * number, the pages of the file) is never kept, and neither is a large one. A text with a comment in it is not
  * read any closer: nothing is kept of a read, and everything forgotten by a write.
@@ -37,6 +42,10 @@ export const SCHEMA_QUESTION =
 export const MAX_KEPT_ROWS = 200;
 /** How many answers one unit keeps. */
 export const MAX_KEPT_ANSWERS = 1_000;
+/** How many reads one request asks again behind its writes. */
+export const MAX_ASKED_BEHIND = 24;
+/** A read that was asked again this many times, and whose answer nobody wanted, is not asked again. */
+export const MAX_IN_VAIN = 6;
 
 const NOT_OF_THE_ROWS = /\b(?:random|randomblob|\w*uuid\w*|vector_top_k|changes|total_changes|last_insert_rowid|date|time|datetime|julianday|unixepoch|strftime|timediff)["`\]]?\s*\(|\b(?:current_(?:date|time|timestamp)|dbstat|pragma_\w+)\b/i;
 const COMMENT = /--|\/\*/;
@@ -48,6 +57,15 @@ interface Kept {
   /** The words of its statement, lower-case: every table it reads is among them. */
   readonly words: ReadonlySet<string>;
   readonly result: ResultSet;
+  /** The read itself, and how often it was asked again in vain. A read that was sent along with a write has none: it belongs to that write. */
+  readonly again?: ReadBehind;
+}
+
+/** A read to ask again behind a write. */
+export interface ReadBehind {
+  readonly statement: InStatement;
+  /** How often it was asked again since somebody last wanted its answer. */
+  inVain: number;
 }
 
 const wordsOf = (text: string): string[] => text.toLowerCase().match(/\w+/g) ?? [];
@@ -65,56 +83,82 @@ export class UnitReads {
 
   /** The answers to `statements` when all of them are known, and `undefined` when one is not. */
   recall(statements: readonly InStatement[]): ResultSet[] | undefined {
-    const known: ResultSet[] = [];
+    const known: Kept[] = [];
     for (const statement of statements) {
-      const result = this.known(statement);
-      if (!result) return undefined;
-      known.push(result);
+      const kept = this.known(statement);
+      if (!kept) return undefined;
+      known.push(kept);
     }
-    return known.map(copyOf);
+    for (const { again } of known) if (again) again.inVain = 0;
+    return known.map(({ result }) => copyOf(result));
   }
 
-  /** Take in what a request did, in the order its statements ran. */
-  took(statements: readonly InStatement[], results: readonly ResultSet[]): void {
+  /**
+   * The reads whose answers the writes among `statements` will make the unit
+   * forget, to be asked in the same request behind them. Of more than
+   * {@link MAX_ASKED_BEHIND}, the ones answered last.
+   */
+  behind(statements: readonly InStatement[]): ReadBehind[] {
+    const forgotten = new Set(statements.filter((statement) => !isPlainRead(statement)).flatMap((write) => this.changedBy(textOf(write)) ?? []));
+    return [...this.kept]
+      .flatMap(([key, { again }]) => (again && again.inVain < MAX_IN_VAIN && forgotten.has(key) ? [again] : []))
+      .slice(-MAX_ASKED_BEHIND);
+  }
+
+  /** Take in what a request did, in the order its statements ran, and the answers to the reads {@link behind} it. */
+  took(statements: readonly InStatement[], results: readonly ResultSet[], behind: readonly ReadBehind[] = []): void {
+    const readsOnly = statements.every(isPlainRead);
     statements.forEach((statement, at) => {
-      if (isPlainRead(statement)) this.keep(statement, results[at]!);
+      if (isPlainRead(statement)) this.keep(statement, results[at]!, readsOnly ? { statement, inVain: 0 } : undefined);
       else this.wrote(textOf(statement));
     });
+    behind.forEach(({ statement, inVain }, at) => this.keep(statement, results[statements.length + at]!, { statement, inVain: inVain + 1 }));
   }
 
   forgetAll(): void {
     this.kept.clear();
   }
 
-  private known(statement: InStatement): ResultSet | undefined {
+  private known(statement: InStatement): Kept | undefined {
     const args = argsOf(statement);
     if (!args) return undefined;
     const text = textOf(statement);
     const same = this.kept.get(keyOf(text, args));
-    if (same) return same.result;
+    if (same) return same;
     // The same question without its limit has the same answer when that is within the limit.
     const limit = args[args.length - 1];
     if (!ENDS_WITH_LIMIT.test(text) || !Number.isSafeInteger(limit)) return undefined;
     const whole = this.kept.get(keyOf(text.replace(ENDS_WITH_LIMIT, ''), args.slice(0, -1)));
-    return whole && whole.result.rows.length <= (limit as number) ? whole.result : undefined;
+    return whole && whole.result.rows.length <= (limit as number) ? whole : undefined;
   }
 
-  private keep(statement: InStatement, result: ResultSet): void {
+  private keep(statement: InStatement, result: ResultSet, again?: ReadBehind): void {
     const text = textOf(statement);
     const args = argsOf(statement);
     if (!args || NOT_OF_THE_ROWS.test(text) || COMMENT.test(text) || result.rows.length > MAX_KEPT_ROWS || this.kept.size >= MAX_KEPT_ANSWERS) return;
     if (result.rows.some((row) => Object.values(row).some((cell) => typeof cell === 'object' && cell !== null))) return;
-    this.kept.set(keyOf(text, args), { words: new Set(wordsOf(text)), result: copyOf(result) });
+    this.kept.set(keyOf(text, args), { words: new Set(wordsOf(text)), result: copyOf(result), again });
   }
 
   private wrote(text: string): void {
-    const named = WRITTEN_TABLE.exec(text);
-    const table = named?.[1] ?? named?.[2] ?? named?.[3];
-    if (!table && CHANGES_THE_SCHEMA.test(text)) this.writesStayInTheirTable = false;
-    if (!table || COMMENT.test(text) || !this.writesStayInTheirTable) return this.forgetAll();
-    const name = wordsOf(table);
-    for (const [key, { words }] of this.kept) if (name.every((word) => words.has(word))) this.kept.delete(key);
+    if (!writtenTable(text) && CHANGES_THE_SCHEMA.test(text)) this.writesStayInTheirTable = false;
+    const changed = this.changedBy(text);
+    if (!changed) return this.forgetAll();
+    for (const key of changed) this.kept.delete(key);
   }
+
+  /** The answers that a write can change, or `undefined` when it can change any. */
+  private changedBy(text: string): string[] | undefined {
+    const table = writtenTable(text);
+    if (!table || COMMENT.test(text) || !this.writesStayInTheirTable) return undefined;
+    const name = wordsOf(table);
+    return [...this.kept].filter(([, { words }]) => name.every((word) => words.has(word))).map(([key]) => key);
+  }
+}
+
+function writtenTable(text: string): string | undefined {
+  const named = WRITTEN_TABLE.exec(text);
+  return named?.[1] ?? named?.[2] ?? named?.[3];
 }
 
 /** The values of a statement in their places, or `undefined` when it names them or one is not a plain value. */

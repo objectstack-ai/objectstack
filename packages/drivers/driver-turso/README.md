@@ -217,7 +217,9 @@ before its caller was done.
   that time; without it there is no limit.
 - **The same read once.** A read that the same short transaction has already
   made is answered from memory: it holds the write lock, so only its own writes
-  can change the rows, and a write forgets what it may have changed. A read that
+  can change the rows, and a write forgets what it may have changed. The reads it
+  forgets are asked again in the request of that write, so a save that reads its
+  parent record around every line does not wait for each read. A read that
   depends on the clock or on a random number is always sent.
 - **One at a time.** The short transactions of one driver take turns before they
   reach the database. Ten may wait; one more is refused at once with `wait`.
