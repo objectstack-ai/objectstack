@@ -198,6 +198,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       scale: { label: '小数位' },
       useGrouping: { label: '千位分隔符' },
       percentDisplay: { label: '百分比显示' },
+      nullLabel: { label: '空值显示文字' },
       currencyConfig: { label: '货币配置' },
       'currencyConfig.currencyMode': { label: '货币模式' },
       'currencyConfig.currencyField': { label: '币种字段' },
