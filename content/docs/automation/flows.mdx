@@ -1370,8 +1370,9 @@ as a bare variable name.
 
 #### Per-iteration containment: `loop { try_catch { … } }`
 
-A `loop` body has **no error handling of its own**. The container iterates with a
-bare `await`, so a body node that returns `success: false` (or throws) propagates
+A `loop` body has **no error handling of its own**. Unless the flow goes on after
+a failed step ([`strategy: 'continue_on_error'`](#continue-on-error)), the
+container iterates with a bare `await`, so a body node that returns `success: false` (or throws) propagates
 straight out of the loop and ends the run: every later item is never processed,
 and the work already done is not even reported. Measured on the engine — a 5-item
 sweep whose 3rd item fails touched 3 items, reported `acted: 0`, and finished
@@ -2362,7 +2363,10 @@ map's run is refused, **503** `STORE_UNAVAILABLE` or one of the **409** answers,
 nothing changes, and the same resume can be sent again.
 
 v1 is sequential and
-fail-fast (the first item whose subflow fails fails the map). Concurrent fan-out (all items at once) is not
+fail-fast (the first item whose subflow fails fails the map). In a flow that goes
+on after a failed step ([`strategy: 'continue_on_error'`](#continue-on-error)) the
+next item runs instead, and the failed item's entry is the closed marker
+`{ $status: 'failed', $itemRunId: '<the item run id>' }`. Concurrent fan-out (all items at once) is not
 supported yet. Worked example: `showcase_release_signoff` → `showcase_one_task_signoff`.
 
 ### Nested pause — pausing inside a subflow
@@ -2583,7 +2587,7 @@ run in `listRuns` / `getRun`, and in the log:
 | `acted` | Records **created / updated / deleted**, plus effects dispatched (notifications delivered) |
 | `skipped` | Node executions a **closed gate** prevented — one per loop iteration whose conditional edge evaluated false |
 | `unmeasured` | Executions that reached something the platform **cannot count** — see below |
-| `failed` | Node executions that failed — on a completed run every one of them was contained, caught by a `try_catch` or routed down a `fault` edge, so the run went on; the sum of `nodes[].failures`. The fold **includes what a delegating node rolled up from its child**: a `subflow` child, or a `map` item, that COMPLETED while containing failures reports them on the delegating step, exactly as `acted` already rode up, so a parent whose child lost a row does not read `failed=0`. A child that **failed** rather than contained is the delegating step's own failure, counted once there, and its own `failed` stays on the child's run row. `failed=0` therefore reads "nothing this run caused failed, subflows included". Absent on a run that did not track it, which is not zero |
+| `failed` | Node executions that failed — on a completed run every one of them was contained, caught by a `try_catch`, routed down a `fault` edge or passed over under `strategy: 'continue_on_error'`, so the run went on; the sum of `nodes[].failures`. The fold **includes what a delegating node rolled up from its child**: a `subflow` child, or a `map` item, that COMPLETED while containing failures reports them on the delegating step, exactly as `acted` already rode up, so a parent whose child lost a row does not read `failed=0`. A child that **failed** rather than contained is the delegating step's own failure, counted once there, and its own `failed` stays on the child's run row. `failed=0` therefore reads "nothing this run caused failed, subflows included". Absent on a run that did not track it, which is not zero |
 | `nodes[]` | Per-node terminal status with `runs` / `failures` / `skipped` and its own selected/acted. `status` is judged on the node's **own** executions, so a delegating node that ran fine and rolled a child's contained failures up reads `success` with `failures > 0` — and on such a node `failures` may exceed `runs` |
 | `gates[]` | Which gates closed and how often, most-skipped first |
 
@@ -2948,6 +2952,7 @@ The two recovery mechanisms operate at different scopes and do not compound:
 | :--- | :--- | :--- |
 | `fault` edge | one node | traversal continues from the handler; the run completes |
 | `errorHandling: { strategy: 'retry', maxRetries: n }` | the whole flow | the flow re-runs **from the start**, up to `n` more times |
+| `errorHandling: { strategy: 'continue_on_error' }` | every node with no `fault` edge | traversal continues down the node's ordinary out-edges; the run completes |
 
 A failure a fault edge handled is not a flow failure, so it does **not** consume
 a retry. That matters because flow-level retry replays every node that already
@@ -3166,7 +3171,7 @@ Configure how errors are handled during flow execution:
 
 ```typescript
 errorHandling: {
-  strategy: 'retry',           // 'fail' | 'retry' | 'continue'
+  strategy: 'retry',           // 'fail' | 'retry' | 'continue_on_error'
   maxRetries: 3,
   backoffMs: 5000,
 }
@@ -3187,7 +3192,7 @@ on, and every removed `ETL*` name fails at `tsc`.
 
 | Property | Type | Description |
 | :--- | :--- | :--- |
-| `strategy` | `enum` | `'fail'` (stop) or `'retry'` (re-run the whole flow). `'continue'` parses but the engine branches only on `'retry'`, so it behaves exactly like `'fail'` — use a `fault` edge to keep going past a failed node (default `'fail'`) |
+| `strategy` | `enum` | `'fail'` (stop), `'retry'` (re-run the whole flow) or `'continue_on_error'` (record the failed node and go on, [below](#continue-on-error)) (default `'fail'`) |
 | `maxRetries` | `number` | Retry attempts **after** the initial one, `0`–`10`. Under `strategy: 'retry'` it must be at least `1` and there is no default — see below (default `0`, i.e. no retries, for the strategies that never retry) |
 | `backoffMs` | `number` | Base delay before the first retry (ms); subsequent delays multiply by `backoffMultiplier` (default `1000`) |
 | `backoffMultiplier` | `number` | Exponential backoff multiplier (default `1`) |
@@ -3224,8 +3229,8 @@ A retry re-runs the **whole flow from the start**, so every node that already
 succeeded runs again — records get created again, callouts fire again. That is
 too consequential a number to pick on the author's behalf, and picking `0`
 would make opting into `'retry'` do nothing at all. The knobs above are read
-only under `'retry'`; a fully spelled-out block under `'fail'` or `'continue'`
-is fine and simply ignored.
+only under `'retry'`; a fully spelled-out block under `'fail'` or
+`'continue_on_error'` is fine and simply ignored.
 
 <Callout type="info">
   Before ObjectStack 17 the count depended on how the flow reached the engine:
@@ -3234,6 +3239,60 @@ is fine and simply ignored.
   schema and the engine each carried a default and they disagreed. The
   engine's copy is gone; the schema is the only source, and the case that was
   ambiguous is now rejected instead of guessed.
+</Callout>
+
+### Going on after a failed step [#continue-on-error]
+
+With `strategy: 'continue_on_error'` a node that fails is recorded as failed and
+the run goes on down that node's ordinary out-edges, as if it had succeeded:
+
+```typescript
+errorHandling: { strategy: 'continue_on_error' }
+```
+
+- **Loops and batches.** The other items go on. In a `loop` or `parallel` body
+  the failed item's remaining nodes run too; to skip the rest of one item
+  instead, wrap the body in a `try_catch`. A `map` starts its next item, and the
+  failed item's result is `{ $status: 'failed', $itemRunId }`.
+- **What you handle yourself stays yours.** A `fault` edge on the node is taken
+  first, and a failure inside the `try` region of a `try_catch` goes to its
+  `catch`.
+- **A called flow has its own setting.** A `subflow` that fails is one failed
+  node of its caller. Neither flow takes over the other's strategy.
+- **The run completes.** Its status is `completed`, its `summary.failed` counts
+  the failed nodes, and Studio lists it as "Completed, failed steps: 2". A screen
+  flow still shows its `successMessage`.
+
+**What later nodes read.** `$error` and `{{ <nodeId>.error }}` say what failed.
+The variable the failed node should have set (its `outputVariable`, an
+`assignment`'s target) is unset, or back at its declared default. In a loop it
+therefore never holds the previous item's record. A node whose formula or text
+needs that value fails too, and is recorded: an email that names an invoice
+which was not created is not sent with a blank.
+
+**What still ends the run:**
+
+- a `decision`, or a condition on an edge, that cannot be evaluated. The default
+  branch means that every condition was false, not that nobody knows
+- an `approval`, a `screen`, a `wait` or another node that waits for an answer
+  and could not open. With no answer, the approve and the reject path would both
+  run
+- a guard refusal, an `end` that refuses, and a node type no installed plugin
+  provides
+- a failure in a flow that runs inside a database transaction
+  (`record-before-*`). PostgreSQL accepts no further statement there
+
+<Callout type="warn">
+  **Not covered yet:** a called flow, or a `map` item, that **paused** and fails
+  after it was resumed. It fails the runs above it whatever their strategy.
+</Callout>
+
+<Callout type="warn">
+  **`strategy: 'continue'` is refused in new metadata.** It was accepted and never
+  read, so such a flow stopped at the failed node. A stored flow that says it
+  keeps stopping: open the flow's settings in Studio and choose, or write
+  `'continue_on_error'` in the source. Before you choose to go on, read the nodes
+  after a possible failure. They have never run in that case.
 </Callout>
 
 ### A durable pause ends the retry-governed segment [#retry-pause-boundary]

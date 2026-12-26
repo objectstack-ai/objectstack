@@ -3627,15 +3627,15 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       errorHandling: {
         label: "Manejo de errores",
-        helpText: "Qué hacer cuando falla un nodo (fail, retry, continue)"
+        helpText: "Qué hacer cuando falla un nodo (fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "Cuando falla un paso",
-        helpText: "Detener termina la ejecución con un error, y Continuar hace hoy lo mismo. Reintentar vuelve a empezar todo el flujo desde el primer paso; un fallo posterior a una espera, una aprobación o una pantalla no se reintenta.",
+        helpText: "Detener termina la ejecución con un error. Reintentar vuelve a empezar todo el flujo desde el primer paso; un fallo posterior a una espera, una aprobación o una pantalla no se reintenta. Continuar marca el paso como fallido y sigue con el siguiente; si falla una decisión, una aprobación, una pantalla o una espera, la ejecución termina igualmente.",
         options: {
           fail: "Detener",
           retry: "Reintentar",
-          continue: "Continuar"
+          continue_on_error: "Continuar"
         }
       },
       "errorHandling.maxRetries": {

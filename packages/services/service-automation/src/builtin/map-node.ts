@@ -6,6 +6,7 @@ import type { MapConfigParsed } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { AutomationEngine } from '../engine.js';
 import { refuseNode } from '../guard-refusal.js';
+import { stepContinuesOnError } from '../continue-on-error.js';
 import { foldDropEvents } from '../run-dropped-fields.js';
 import { carriedRefusalOfResult } from '../inner-refusal.js';
 import { parseNodeConfig } from './parse-config.js';
@@ -30,6 +31,26 @@ export interface MapItemCancelledMarker {
   readonly $status: 'cancelled';
   /** The item's cancelled run, as its run history records it. */
   readonly $itemRunId: string;
+}
+
+/**
+ * The value a FAILED item keeps in the map's results, in a flow that goes on
+ * after a failed step (`errorHandling.strategy: 'continue_on_error'`). The
+ * sibling of {@link MapItemCancelledMarker}: the item's slot stays, its run
+ * history says what went wrong, and a step after the map reads
+ * `results[i]['$status'] == 'failed'`.
+ */
+export interface MapItemFailedMarker {
+  readonly $status: 'failed';
+  /** The item's failed run, as its run history records it. */
+  readonly $itemRunId: string;
+}
+
+/** Whether a recorded result is the {@link MapItemFailedMarker}. */
+export function isMapItemFailedMarker(value: unknown): value is MapItemFailedMarker {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const marker = value as Record<string, unknown>;
+  return Object.keys(value).length === 2 && marker.$status === 'failed' && typeof marker.$itemRunId === 'string';
 }
 
 /** Whether a recorded result is the {@link MapItemCancelledMarker}. */
@@ -83,7 +104,9 @@ export function mapItemCancelledVariable(nodeId: string): string {
  * (`child-flow-start-admission.ts`).
  *
  * v1 is **sequential and fail-fast**: items run in order; the first item whose
- * subflow fails fails the map. Concurrent fan-out + partial aggregation is a
+ * subflow fails fails the map. In a flow that goes on after a failed step
+ * (`errorHandling.strategy: 'continue_on_error'`) the item keeps its slot with a
+ * {@link MapItemFailedMarker} and the next item runs. Concurrent fan-out + partial aggregation is a
  * deliberate follow-up (ADR-0037 — needs N:1 aggregation + serialization).
  */
 export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): void {
@@ -309,6 +332,23 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
             ...rolledRuns(),
           };
         }
+        if (!child.success && child.status === 'failed' && childRunId && stepContinuesOnError(variables)) {
+          // The flow goes on after a failed step, and an item is a step's worth
+          // of work: the items after it still run. Only an item whose run
+          // started and failed. A child flow that cannot start fails for every
+          // item alike, and is this node's own failure below.
+          const marker: MapItemFailedMarker = { $status: 'failed', $itemRunId: String(childRunId) };
+          state.started = idx + 1;
+          state.results.push(marker);
+          selected += child.summary?.selected ?? 0;
+          acted += child.summary?.acted ?? 0;
+          if (child.summary?.unmeasured) unmeasured = true;
+          // One failure, as a failed step counts one: the item's own count
+          // stays on its run.
+          failures += 1;
+          failuresTracked = true;
+          continue;
+        }
         if (!child.success) {
           return {
             success: false,
@@ -429,9 +469,9 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       if (outVar) variables.set(outVar, state.results);
       return {
         success: true,
-        // `count` is the items that RAN: a cancelled item's marker holds its
-        // slot in `results` but is never counted as a run (#27971).
-        output: { results: state.results, count: state.results.filter(r => !isMapItemCancelledMarker(r)).length },
+        // `count` is the items that RAN to their end: a cancelled or failed
+        // item's marker holds its slot in `results` and is not counted (#27971).
+        output: { results: state.results, count: state.results.filter(r => !isMapItemCancelledMarker(r) && !isMapItemFailedMarker(r)).length },
         metrics: { selected, acted, ...(unmeasured ? { unmeasuredEffect: true } : {}), ...rolledFailures() },
         ...rolledDrops(),
         ...rolledRuns(),

@@ -3627,15 +3627,15 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       errorHandling: {
         label: "エラー処理",
-        helpText: "ノード失敗時の処理（fail, retry, continue）"
+        helpText: "ノード失敗時の処理（fail, retry, continue_on_error）"
       },
       "errorHandling.strategy": {
         label: "ステップが失敗したとき",
-        helpText: "「停止」はエラーで実行を終えます。「続行」も現在は同じ動作です。「再試行」はフロー全体を最初のステップからやり直します。待機、承認、画面の後の失敗は再試行しません。",
+        helpText: "「停止」はエラーで実行を終えます。「再試行」はフロー全体を最初のステップからやり直します。待機、承認、画面の後の失敗は再試行しません。「続行」はそのステップを失敗として記録し、次のステップに進みます。ただし、判断、承認、画面、待機のステップが失敗した場合は実行を終えます。",
         options: {
           fail: "停止",
           retry: "再試行",
-          continue: "続行"
+          continue_on_error: "続行"
         }
       },
       "errorHandling.maxRetries": {

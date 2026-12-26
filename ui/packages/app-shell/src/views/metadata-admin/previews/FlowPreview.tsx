@@ -39,6 +39,7 @@ import type { MetadataPreviewProps, MetadataSelection } from '../preview-registr
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 import { appendArray } from '../inspectors/_shared.js';
 import { useObjectCatalog, type ObjectCatalogEntry } from '../inspectors/ObjectPicker.js';
+import { FORMER_CONTINUE_STRATEGY } from '../inspectors/FlowSettingsInspector.js';
 import { t as tr, tFormat, translateFlowMeta } from '../i18n.js';
 import { FlowCanvas } from './FlowCanvas.js';
 import { FlowLabelTranslationsProvider, useFlowLabelTranslations, type FlowLabelTranslations } from './flow-label-translations.js';
@@ -282,7 +283,11 @@ export function FlowMetaPills({
   const runAs = String(draft.runAs ?? 'user');
   const version = draft.version != null ? String(draft.version) : undefined;
   const errorStrategy = (draft.errorHandling as { strategy?: unknown } | undefined)?.strategy;
-  const onError = typeof errorStrategy === 'string' && errorStrategy ? errorStrategy : undefined;
+  // The former `continue` never took effect: such a flow stops at a failed step
+  // until its owner chooses again (`FlowSettingsInspector` asks).
+  const onError = errorStrategy === FORMER_CONTINUE_STRATEGY
+    ? 'fail'
+    : typeof errorStrategy === 'string' && errorStrategy ? errorStrategy : undefined;
   const header = variant === 'header';
   const catalog = useObjectCatalog();
   const trigger = flowTriggerLabel(draft, nodes, catalog.status === 'loaded' ? catalog.data : NO_OBJECTS, locale);

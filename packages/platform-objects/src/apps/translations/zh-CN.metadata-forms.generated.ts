@@ -3627,15 +3627,15 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       errorHandling: {
         label: "错误处理",
-        helpText: "节点失败时的处理方式（fail / retry / continue）"
+        helpText: "节点失败时的处理方式（fail / retry / continue_on_error）"
       },
       "errorHandling.strategy": {
         label: "步骤失败时",
-        helpText: "“停止”会结束这次运行并报错；“继续”目前和“停止”效果相同。“重试”会从第一步重新运行整个流程；等待、审批或屏幕之后的失败不会重试。",
+        helpText: "“停止”会结束这次运行并报错。“重试”会从第一步重新运行整个流程；等待、审批或屏幕之后的失败不会重试。“继续”会把这一步记为失败，然后运行下一步；但如果失败的是判断、审批、屏幕或等待步骤，运行仍会结束。",
         options: {
           fail: "停止",
           retry: "重试",
-          continue: "继续"
+          continue_on_error: "继续"
         }
       },
       "errorHandling.maxRetries": {

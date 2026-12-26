@@ -835,7 +835,7 @@ const FLOW_META_ZH: Record<string, Record<string, string>> = {
   },
   status: { active: '启用', draft: '草稿', inactive: '停用' },
   runAs: { user: '用户', system: '系统', owner: '记录所有者' },
-  onError: { stop: '停止', continue: '继续', rollback: '回滚', retry: '重试', fail: '失败' },
+  onError: { stop: '停止', continue_on_error: '继续', rollback: '回滚', retry: '重试', fail: '失败' },
 };
 
 /** Localized display for a flow-level meta value (header pills). English = raw. */

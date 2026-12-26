@@ -88,6 +88,8 @@ export interface FlowRun {
   trigger?: { type?: string; userId?: string; object?: string };
   steps?: RunStep[];
   error?: RunError;
+  /** `failed`: how many of its steps failed. A completed run may have some; absent on a run nobody counted. */
+  summary?: { failed?: number };
 }
 
 /**
@@ -368,6 +370,21 @@ function flowNodeNames(nodes: readonly unknown[] | undefined, locale?: string): 
   return names;
 }
 
+/**
+ * A completed run says so in green only if every step of it worked. One that
+ * went on past a failed step (`strategy: 'continue_on_error'`, a `fault` edge,
+ * a `try_catch`) is amber and says how many failed.
+ */
+function runMeta(run: FlowRun, locale?: string) {
+  const failed = run.summary?.failed ?? 0;
+  if (run.status !== 'completed' || failed < 1) return statusMeta(run.status, locale);
+  return {
+    icon: AlertCircle,
+    cls: 'text-amber-600 dark:text-amber-400',
+    label: tFormat('engine.flowRuns.status.completedWithFailures', locale, { count: failed }),
+  };
+}
+
 function statusMeta(status: string, locale?: string) {
   const meta = (STATUS_META as Record<string, StatusMeta | undefined>)[status];
   if (meta) return { icon: meta.icon, cls: meta.cls, label: tr(meta.labelKey, locale) };
@@ -489,7 +506,7 @@ function StepNode({ node, depth, locale, names, palette }: { node: StepTreeNode;
 function RunRow({ run, locale, names, palette }: { run: FlowRun; locale?: string; names: NodeNames; palette: readonly PaletteItem[] }) {
   const displayLocale = useDisplayLocale();
   const [open, setOpen] = React.useState(false);
-  const meta = statusMeta(run.status, locale);
+  const meta = runMeta(run, locale);
   const Icon = meta.icon;
   const steps = Array.isArray(run.steps) ? run.steps : [];
   const runErr = errorText(run.error);

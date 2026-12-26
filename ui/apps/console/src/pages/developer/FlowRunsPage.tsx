@@ -100,9 +100,13 @@ interface RunSummary {
   durationMs?: number;
   flowVersion?: number;
   trigger?: { type?: string };
+  /** `failed`: how many steps of the run failed; absent on a run nobody counted. */
+  summary?: { failed?: number };
 }
 
-function StatusBadge({ status }: { status: string }) {
+/** `failed` is a run's count of failed steps: a completed run that has some is amber and says so. */
+function StatusBadge({ status, failed = 0 }: { status: string; failed?: number }) {
+  const { t } = useObjectTranslation();
   const map: Record<string, { icon: any; cls: string }> = {
     success:   { icon: CheckCircle2, cls: 'text-emerald-600 border-emerald-300' },
     completed: { icon: CheckCircle2, cls: 'text-emerald-600 border-emerald-300' },
@@ -115,12 +119,15 @@ function StatusBadge({ status }: { status: string }) {
     paused:    { icon: Clock,        cls: 'text-amber-600 border-amber-300' },
     skipped:   { icon: AlertCircle,  cls: 'text-muted-foreground' },
   };
-  const cfg = map[status] ?? { icon: AlertCircle, cls: 'text-muted-foreground' };
+  const partly = status === 'completed' && failed > 0;
+  const cfg = partly
+    ? { icon: AlertCircle, cls: 'text-amber-600 border-amber-300' }
+    : map[status] ?? { icon: AlertCircle, cls: 'text-muted-foreground' };
   const Icon = cfg.icon;
   return (
     <Badge variant="outline" className={`text-[10px] font-mono inline-flex items-center gap-1 ${cfg.cls}`}>
       <Icon className="h-3 w-3" />
-      {status}
+      {partly ? t('console.developer.flowRuns.completedWithFailures', { defaultValue: 'completed, failed steps: {{failed}}', failed }) : status}
     </Badge>
   );
 }
@@ -704,7 +711,7 @@ function FlowRunsPanel({
                     onClick={() => openRun(r.id)}
                   >
                     <TableCell className="font-mono text-xs">{r.id.slice(0, 12)}…</TableCell>
-                    <TableCell><StatusBadge status={r.status} /></TableCell>
+                    <TableCell><StatusBadge status={r.status} failed={r.summary?.failed} /></TableCell>
                     <TableCell className="text-xs text-muted-foreground">{fmtDate(r.startedAt, displayLocale)}</TableCell>
                     <TableCell className="text-end font-mono text-xs">
                       {typeof r.durationMs === 'number' ? `${r.durationMs} ms` : '—'}
@@ -726,7 +733,7 @@ function FlowRunsPanel({
             <SheetDescription>
               {runDetail && (
                 <span className="inline-flex items-center gap-2">
-                  <StatusBadge status={runDetail.status} />
+                  <StatusBadge status={runDetail.status} failed={runDetail.summary?.failed} />
                   {typeof runDetail.durationMs === 'number' && (
                     <Badge variant="secondary" className="text-[10px] font-mono">{runDetail.durationMs} ms</Badge>
                   )}
