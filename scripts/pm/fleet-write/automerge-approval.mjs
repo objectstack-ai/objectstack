@@ -32,12 +32,13 @@
  *
  * Three register rows and one exception can clear a governed path without an approver, on facts this process does not
  * hold: a workflow's text at two commits, a skills or ADR file's full diff and modes, a changeset's text, the review
- * record, and a recompute of a generated file. `certainlyTierH` gives each of them its most lenient value. A file's
- * status is read, from the file list: a workflow file that is added, copied, removed or renamed is Tier H, and one with
- * any other status (`modified`, `changed`) is judged by its text, so it is left to the queue guard. A pull that is
+ * record, and a recompute of a generated file. `certainlyTierH` gives each of them its most lenient value. A pull that is
  * Tier H even so is judged; a pull that is not is let through with a note, and the queue guard, which reads all of them,
  * stays its fence. Refusing it here would stop every Tier S landing. The size line and a declared narrowing are not read
  * either, as `--land` does not read them.
+ *
+ * A file's status IS read, off the file list. A workflow file that is `added`, `copied`, `removed` or `renamed` is Tier H.
+ * One with any other status, `changed` included, is read as `modified`: its tier rests on its text, above.
  */
 
 import {
@@ -203,7 +204,7 @@ export async function automergeApprovalBattery({ t, battery, run, writes, base, 
   const OUTSIDE = 'objectstack-ai/not-a-governed-repo';
   const outside = await arm({ [GET]: ok(elsewhere(OUTSIDE)) });
   t('a pull of a repository outside the register is armed with no file or review read, and the log says why', [read(outside), outside.seen.some((s) => s.call === FILES || s.call === REVIEWS), outside.logs.some((l) => l.includes(`approval fence not judged: ${OUTSIDE} is outside the governed register`))], [ARMED, false, true]);
-  t('⛔ …but never its Version Packages pull', read(await arm({ [GET]: ok({ ...elsewhere(OUTSIDE), ...RELEASE[0] }) })), REFUSED);
+  t('⛔ …but never its Version Packages pull', read(await arm({ [GET]: ok({ ...elsewhere(OUTSIDE), ...RELEASE[0] }), [FILES]: ok(modified('packages/x/a.ts')) })), REFUSED);
   const asked = await run({ ...base([{ op: 'automerge_enable', pull: PULL }]), repo: OUTSIDE }, Object.fromEntries(Object.entries(tierH).map(([call, answer]) => [call.replace(`/repos/${repo}/`, `/repos/${OUTSIDE}/`), answer])));
   t("⛔ the register is asked about the base repository the pull's own answer names", read(asked), REFUSED);
 
