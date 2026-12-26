@@ -41,9 +41,9 @@
  * exports exactly what it exported before this card.
  */
 import React from 'react';
-import { cn } from '@object-ui/components';
+import { cn, FileTypeIcon } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { File as FileIcon, Lock } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import type { FileValueView } from './file-value.js';
 import { FilePreviewDialog } from './FilePreviewDialog.js';
 
@@ -197,7 +197,7 @@ export function FileValueAffordance({
         className,
       )}
     >
-      {icon && <FileIcon className="size-3 shrink-0" aria-hidden="true" />}
+      {icon && <FileTypeIcon mimeType={view.mimeType} name={name} className="size-3" />}
       <span className="truncate">{name}</span>
     </a>
     {previewing && (
