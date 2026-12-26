@@ -498,11 +498,7 @@ describe("the related tab's bulk delete asks the child's bulk operation (objects
 
   async function mountTab(apiOperations?: string[], bits?: Record<string, boolean>, ownerFields: Record<string, unknown> = {}) {
     const ds = Object.assign(dataSourceFor(), { bulkDelete: vi.fn(async () => 1) });
-    const served = ds.getObjectSchema;
-    ds.getObjectSchema = vi.fn(async (name: string) => {
-      const schema: any = await served(name);
-      return { ...schema, fields: { ...schema.fields, ...ownerFields } };
-    }) as typeof served;
+    ds.getObjectSchema = vi.fn(async () => ({ name: 'quote', fields: { ...FIELDS, ...ownerFields } }));
     render(
       <MePermissionsProvider initialPermissions={answer(apiOperations, bits)}>
         <Tab dataSource={ds} onRowDelete={vi.fn()} />

@@ -9,6 +9,7 @@
 /** `resolveAffordanceGrant`, the grant half of a verdict (objectstack#35684). */
 import { describe, it, expect } from 'vitest';
 import { deletesOwnRowsOnly, OWN_ROW_DELETE_DOORS, ownRowDeleteField, ownRowDeleteOf, ownsOwnRowDoorRow, resolveAffordance, resolveAffordanceGrant, resolveOwnRowDelete } from '../affordanceGrants';
+import type { SchemaLike } from '../managedBy';
 
 const principal = (mayUpdate: boolean) => ({
   can: (_object: string, grant: string) => grant !== 'update' || mayUpdate,
@@ -76,7 +77,7 @@ describe('resolveOwnRowDelete and ownsOwnRowDoorRow (objectstack#40996)', () => 
  */
 describe('ownRowDeleteOf on the allowDeleteOwn grant (ADR-0148 D2)', () => {
   const OBJECT = 'crm_expense';
-  const schema = { name: OBJECT, fields: { name: { type: 'text' }, owner_id: { type: 'lookup' } } };
+  const schema = { name: OBJECT, fields: { name: { type: 'text' }, owner_id: { type: 'lookup' } } } as SchemaLike;
   const holder = (over: { delete?: boolean; objects?: Record<string, unknown>; operations?: string[] } = {}) => ({
     can: (_object: string, grant: string) => (grant === 'delete' ? over.delete === true : true),
     effectiveObjects: over.objects ?? { [OBJECT]: { allowRead: true, allowDeleteOwn: true } },
