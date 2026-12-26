@@ -283,3 +283,48 @@ describe('the guard’s contract directly — positions the engine verb has no w
     expect(() => rejectUndeclaredFieldEvaluation('ext_obj', 'aggregate', { aggregations: [{ function: 'count', alias: 'n' }] } as any, undefined, 'aggregate')).not.toThrow();
   });
 });
+
+describe('a path starts at a declared field and leads away from the object', () => {
+  // The lookup shares the object's name; the binding names a remote table.
+  const unit = {
+    name: 'ufg_unit', label: 'Unit', external: { remoteName: 'src.units' },
+    fields: {
+      name: { name: 'name', label: 'Name', type: 'text' as const },
+      ufg_unit: { name: 'ufg_unit', label: 'Parent', type: 'lookup' as const, reference: 'ufg_unit' },
+      units: { name: 'units', label: 'Units', type: 'json' as const },
+      holder: { name: 'holder', label: 'Holder', type: 'lookup' as const, reference: 'ufg_person' },
+    },
+  };
+  type Query = Parameters<typeof rejectUndeclaredFieldEvaluation>[2];
+  const CLAUSES: ReadonlyArray<readonly [string, 'find' | 'aggregate', string, (name: string) => Query]> = [
+    ['where', 'find', 'INVALID_FIELD', (n) => ({ where: { [n]: 'x' } })],
+    ['orderBy', 'find', 'INVALID_SORT', (n) => ({ orderBy: [{ field: n, order: 'asc' }] })],
+    ['orderBy, one node', 'find', 'INVALID_SORT', (n) => ({ orderBy: { field: n, order: 'asc' } })],
+    ['aggregate where', 'aggregate', 'INVALID_FIELD', (n) => ({ where: { [n]: 'x' } })],
+    ['aggregation filter', 'aggregate', 'INVALID_FIELD', (n) => ({ aggregations: [{ function: 'count', alias: 'n', filter: { [n]: 'x' } }] })],
+    ['aggregate orderBy', 'aggregate', 'INVALID_SORT', (n) => ({ aggregations: [{ function: 'count', alias: 'n' }], orderBy: [{ field: n }] })],
+  ];
+  const OUT = [[unit.name, 'name'], ['units', 'name'], ['holder', unit.name, 'name'], ['holder', ''], ['']].map((path) => path.join('.'));
+
+  for (const [clause, kind, code, query] of CLAUSES) {
+    it(`${clause}: a path that does not is refused`, () => {
+      for (const name of OUT) {
+        let thrown: any;
+        try { rejectUndeclaredFieldEvaluation(unit.name, kind, query(name), unit, kind); } catch (e) { thrown = e; }
+        expect({ name, code: thrown?.code, status: thrown?.status, field: thrown?.field }).toEqual({ name, code, status: 400, field: name });
+      }
+    });
+
+    it(`${clause}: a declared field, and a path through a relation, resolve`, () => {
+      for (const name of ['name', unit.name, 'units', 'holder.name', `holder.${unit.name}`]) {
+        expect(() => rejectUndeclaredFieldEvaluation(unit.name, kind, query(name), unit, kind), name).not.toThrow();
+      }
+    });
+  }
+
+  it('a group entry with a blank field is refused', () => {
+    for (const groupBy of [[''], [{ field: '' }]]) {
+      expect(() => rejectUndeclaredFieldEvaluation(unit.name, 'aggregate', { groupBy }, unit, 'aggregate')).toThrow();
+    }
+  });
+});
