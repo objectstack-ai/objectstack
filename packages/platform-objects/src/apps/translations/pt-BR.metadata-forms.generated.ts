@@ -685,7 +685,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.list.pinned": {
         label: "Botões",
-        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Se ficar vazio e não houver nada em Mais, a ordem habitual das ações escolhe os botões; se houver nomes em Mais, todas as ações ficam em Mais."
+        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Se ficar vazio e não houver nada em Mais, a ordem habitual das ações escolhe os botões; se ficar vazio e houver nomes em Mais, todas as ações ficam em Mais."
       },
       "actionLayout.list.more": {
         label: "Menu Mais",
@@ -697,7 +697,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.record.pinned": {
         label: "Botões",
-        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Se ficar vazio e não houver nada em Mais, a ordem habitual das ações escolhe os botões; se houver nomes em Mais, todas as ações ficam em Mais."
+        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Se ficar vazio e não houver nada em Mais, a ordem habitual das ações escolhe os botões; se ficar vazio e houver nomes em Mais, todas as ações ficam em Mais."
       },
       "actionLayout.record.more": {
         label: "Menu Mais",
@@ -709,7 +709,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.selection.pinned": {
         label: "Botões",
-        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Se ficar vazio e não houver nada em Mais, a ordem habitual das ações escolhe os botões; se houver nomes em Mais, todas as ações ficam em Mais."
+        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Se ficar vazio e não houver nada em Mais, a ordem habitual das ações escolhe os botões; se ficar vazio e houver nomes em Mais, todas as ações ficam em Mais."
       },
       "actionLayout.selection.more": {
         label: "Menu Mais",
