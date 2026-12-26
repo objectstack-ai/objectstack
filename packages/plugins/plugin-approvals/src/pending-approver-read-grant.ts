@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { admitsOrganizationRecord, openTransactionOf } from '@objectstack/core';
+import { admitsOrganizationRecord, currentInboundRequest, openTransactionOf } from '@objectstack/core';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { actingAddresses } from './approver-address.js';
 
@@ -46,15 +46,19 @@ import { actingAddresses } from './approver-address.js';
  *
  * ## Cost
  *
- * The read path is hot, so the rows are held per execution context (the object
- * the transport builds once per request, as plugin-security's permission-set
- * memo keys on), and nothing outlives the request. A person's first read costs
- * one `sys_user` read for the account email and one indexed
- * `sys_approval_approver` read; a caller on no slate stops there, for every
- * object of the request. A caller on a slate pays one `sys_approval_request`
- * read per object. The override holder pays one `sys_approval_request` read per
- * object. Never a read per row, and never one per row WRITTEN (#45934): a save
- * of many lines asks as often as a save of one, within the bound below.
+ * The read path is hot, so the rows are held for the inbound request the reader
+ * runs in (`currentInboundRequest`), per reader: the user, the organization
+ * and whether they hold the override, which with the object are all the answer
+ * depends on. Not per execution context: a hook or a flow that runs as the user
+ * gets a context of its own each time, so one save of ten lines asked again for
+ * every hook it ran (#45934). Outside a request (a job, work that outlives its
+ * request) the rows are held for the one execution context. Nothing outlives
+ * the request. A person's first read costs one `sys_user` read for the account
+ * email and one indexed `sys_approval_approver` read; a caller on no slate
+ * stops there, for every object of the request. A caller on a slate pays one
+ * `sys_approval_request` read per object. The override holder pays one
+ * `sys_approval_request` read per object. Never a read per row, and never one
+ * per row WRITTEN, within the bound below.
  *
  * ## When a held answer is served: only while a fresh read would agree
  *
@@ -132,12 +136,10 @@ interface WriteMark {
   readonly nonWriteBumps: number;
 }
 
-/** One request context's rows. Only an answer that was read is held. */
+/** One reader's rows in one request. Only an answer that was read is held. */
 interface MemoEntry {
   readonly mark: WriteMark;
   readonly openedAt: number;
-  /** Whom the rows were read for: user, organization, override. */
-  readonly reader: string;
   /** The pending request ids naming the caller as a person; never set for the override holder. */
   slate?: readonly string[];
   byObject: Map<string, PendingApproverReadGrants>;
@@ -217,8 +219,11 @@ class ReadFromWrites {
 }
 
 export class PendingApproverReadGrantSource {
-  /** Outer key: the engine, or the open transaction the rows were read in. Inner key: the execution context. */
-  private readonly memo = new WeakMap<object, WeakMap<object, MemoEntry>>();
+  /**
+   * Outer key: the engine, or the open transaction the rows were read in. Then
+   * the inbound request (outside one, the execution context), then the reader.
+   */
+  private readonly memo = new WeakMap<object, WeakMap<object, Map<string, MemoEntry>>>();
   private readonly writes: ReadFromWrites | undefined;
 
   constructor(private readonly deps: PendingApproverReadDeps) {
@@ -252,7 +257,7 @@ export class PendingApproverReadGrantSource {
   }
 
   /**
-   * The entries that may answer this context where the caller runs, and the
+   * The entries that may answer this reader where the caller runs, and the
    * one a read made now is held in: the open transaction's, else the engine's.
    * None where nothing may be reused. Asked before the read opens, so a write
    * that overtakes the read retires what the read is held in.
@@ -263,18 +268,21 @@ export class PendingApproverReadGrantSource {
     const holder = transaction ?? this.deps.engine;
     // A handle that cannot be told from another names no transaction.
     if (!mark || (typeof holder !== 'object' && typeof holder !== 'function')) return { live: [] };
+    const scope = currentInboundRequest() ?? context;
     const now = performance.now();
     const liveIn = (key: object): MemoEntry | undefined => {
-      const entry = this.memo.get(key)?.get(context);
-      return entry && entry.reader === reader && now - entry.openedAt < PENDING_APPROVER_READ_KEPT_MS
+      const entry = this.memo.get(key)?.get(scope)?.get(reader);
+      return entry && now - entry.openedAt < PENDING_APPROVER_READ_KEPT_MS
         && this.writes?.quietSince(entry.mark) ? entry : undefined;
     };
     let own = liveIn(holder);
     if (!own) {
-      own = { mark, openedAt: now, reader, byObject: new Map() };
-      const perContext = this.memo.get(holder) ?? new WeakMap<object, MemoEntry>();
-      perContext.set(context, own);
-      this.memo.set(holder, perContext);
+      own = { mark, openedAt: now, byObject: new Map() };
+      const perScope = this.memo.get(holder) ?? new WeakMap<object, Map<string, MemoEntry>>();
+      const perReader = perScope.get(scope) ?? new Map<string, MemoEntry>();
+      perReader.set(reader, own);
+      perScope.set(scope, perReader);
+      this.memo.set(holder, perScope);
     }
     const outside = transaction === undefined ? undefined : liveIn(this.deps.engine);
     return { own, live: outside ? [own, outside] : [own] };

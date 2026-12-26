@@ -30,6 +30,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { withRequestGrantRows } from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { ApprovalService } from './approval-service.js';
@@ -274,9 +275,10 @@ describe('pendingApproverReadGrants — the records a pending approval step lets
 });
 
 /**
- * [#45934] What retires a held answer. Dropped by every engine write, one save
- * of a document asked again after each row it wrote; now by a write to an
- * object the answer is read from, and by nothing that leaves it unchanged.
+ * [#45934] How long an answer is held, and for whom. Held per execution context
+ * and dropped by every engine write, one save of a document asked again for
+ * each hook it ran as the user and after each row it wrote. Now it is held for
+ * the inbound request, and dropped by a write to an object it is read from.
  */
 describe('pendingApproverReadGrants — a held answer stands until something it is read from is written (#45934)', () => {
   const ASKED = { slate: ['sys_user', 'sys_approval_approver', 'sys_approval_request'], override: ['sys_approval_request'] };
@@ -298,6 +300,34 @@ describe('pendingApproverReadGrants — a held answer stands until something it 
       expect(await grantsOf(rig, OBJECT, ctx)).toEqual({ c_1: [request] });
       expect(rig.finds).toEqual(asked);
     }
+  });
+
+  it('one request asks once for one reader, whichever context object the reading hook was given', async () => {
+    const rig = await boot();
+    const request = await open(rig, OBJECT, 'c_1', [{ type: 'user', value: BY_ID }]);
+    rig.finds.length = 0;
+    await withRequestGrantRows(async () => {
+      for (let i = 0; i < 5; i++) {
+        expect(await grantsOf(rig, OBJECT, member(BY_ID))).toEqual({ c_1: [request] });
+        await line(rig, `l_${i}`);
+      }
+      expect(rig.finds).toEqual(ASKED.slate);
+
+      // Another reader, organization or standing is another answer.
+      expect(await grantsOf(rig, OBJECT, member(STRANGER))).toEqual({});
+      expect(await grantsOf(rig, OBJECT, member(BY_ID, OTHER_ORG))).toEqual({});
+      expect(await grantsOf(rig, OBJECT, { ...admin(), userId: STRANGER })).toEqual({ c_1: [request] });
+      expect(await grantsOf(rig, OBJECT, member(STRANGER))).toEqual({});
+
+      await rig.svc.decideNode(request, { decision: 'approve', actorId: BY_ID }, member(BY_ID));
+      expect(await grantsOf(rig, OBJECT, member(BY_ID))).toEqual({});
+    });
+    // The next request, and work outside one, ask for themselves.
+    rig.finds.length = 0;
+    await withRequestGrantRows(() => grantsOf(rig, OBJECT, member(BY_ID)));
+    await grantsOf(rig, OBJECT, member(BY_ID));
+    await grantsOf(rig, OBJECT, member(BY_ID));
+    expect(rig.finds.filter((o) => o === 'sys_approval_approver')).toHaveLength(3);
   });
 
   it('a request opened or decided meanwhile is met at the next read, by the override holder too', async () => {
