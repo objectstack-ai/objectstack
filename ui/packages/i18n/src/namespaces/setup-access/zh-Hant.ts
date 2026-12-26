@@ -681,6 +681,7 @@ const zhHant = {
         keep: "仍能{{what}}，來自{{source}}",
         keepPosition: "還擔任「{{position}}」，那個職位也帶這份權限集",
         objects: "{{verbs}}{{objects}}", fieldsRead: "看到欄位{{fields}}", fieldsEdit: "編輯欄位{{fields}}",
+        deleteOwn: "刪除自己負責的{{objects}}（連同明細）", restoreOwn: "恢復自己刪除的{{objects}}",
         apps: "看到應用{{apps}}", system: "使用{{permissions}}",
         records: "預設看到的{{object}}從「{{from}}」變為「{{to}}」",
         rec: { private: "自己負責的", read: "全部可看、只能改自己負責的", public: "全部可看可改" },
@@ -695,8 +696,8 @@ const zhHant = {
           baseline: "全體成員的「{{set}}」", derived: "身份自帶的「{{set}}」",
         },
         cell: {
-          allowRead: "檢視", allowCreate: "新建", allowEdit: "編輯", allowDelete: "刪除", allowDeleteOwn: "連明細一起刪除自己負責的", allowExport: "匯出",
-          allowTransfer: "轉移負責人", allowRestoreOwnDeleted: "恢復自己刪除的", manageRecycleBin: "管理回收站裡的",
+          allowRead: "檢視", allowCreate: "新建", allowEdit: "編輯", allowDelete: "刪除", allowExport: "匯出",
+          allowTransfer: "轉移負責人", manageRecycleBin: "管理回收站裡的",
           viewAllRecords: "檢視全部", modifyAllRecords: "修改全部", viewAllFields: "檢視全部欄位的", other: "使用其他權限操作",
         },
         notice: {

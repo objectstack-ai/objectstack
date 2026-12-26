@@ -684,6 +684,7 @@ const zh = {
         keep: "仍能{{what}}，来自{{source}}",
         keepPosition: "还担任「{{position}}」，那个岗位也带这份权限集",
         objects: "{{verbs}}{{objects}}", fieldsRead: "看到字段{{fields}}", fieldsEdit: "编辑字段{{fields}}",
+        deleteOwn: "删除自己负责的{{objects}}（连同明细）", restoreOwn: "恢复自己删除的{{objects}}",
         apps: "看到应用{{apps}}", system: "使用{{permissions}}",
         records: "默认看到的{{object}}从「{{from}}」变为「{{to}}」",
         rec: { private: "自己负责的", read: "全部可看、只能改自己负责的", public: "全部可看可改" },
@@ -698,8 +699,8 @@ const zh = {
           baseline: "全体成员的「{{set}}」", derived: "身份自带的「{{set}}」",
         },
         cell: {
-          allowRead: "查看", allowCreate: "新建", allowEdit: "编辑", allowDelete: "删除", allowDeleteOwn: "连明细一起删除自己负责的", allowExport: "导出",
-          allowTransfer: "转移负责人", allowRestoreOwnDeleted: "恢复自己删除的", manageRecycleBin: "管理回收站里的",
+          allowRead: "查看", allowCreate: "新建", allowEdit: "编辑", allowDelete: "删除", allowExport: "导出",
+          allowTransfer: "转移负责人", manageRecycleBin: "管理回收站里的",
           viewAllRecords: "查看全部", modifyAllRecords: "修改全部", viewAllFields: "查看全部字段的", other: "使用其他权限操作",
         },
         notice: {

@@ -703,6 +703,7 @@ const es = {
         keep: "todavía puede: {{what}}, por {{source}}",
         keepPosition: "también ocupa el puesto «{{position}}», que incluye este mismo conjunto de permisos",
         objects: "{{verbs}} ({{objects}})", fieldsRead: "ver campos ({{fields}})", fieldsEdit: "editar campos ({{fields}})",
+        deleteOwn: "eliminar los registros propios, líneas incluidas ({{objects}})", restoreOwn: "restaurar los registros que eliminó ({{objects}})",
         apps: "ver aplicaciones ({{apps}})", system: "usar permisos del sistema ({{permissions}})",
         records: "los registros que ve de forma predeterminada ({{object}}) pasan de «{{from}}» a «{{to}}»",
         rec: { private: "solo los propios", read: "ver todos, editar los propios", public: "ver y editar todos" },
@@ -717,8 +718,8 @@ const es = {
           baseline: "«{{set}}» de todos los miembros", derived: "«{{set}}», que le corresponde por su condición en el sistema",
         },
         cell: {
-          allowRead: "ver", allowCreate: "crear", allowEdit: "editar", allowDelete: "eliminar", allowDeleteOwn: "eliminar lo propio con sus líneas", allowExport: "exportar",
-          allowTransfer: "cambiar el propietario", allowRestoreOwnDeleted: "restaurar lo que eliminó", manageRecycleBin: "administrar la papelera",
+          allowRead: "ver", allowCreate: "crear", allowEdit: "editar", allowDelete: "eliminar", allowExport: "exportar",
+          allowTransfer: "cambiar el propietario", manageRecycleBin: "administrar la papelera",
           viewAllRecords: "ver todos los registros", modifyAllRecords: "editar todos los registros", viewAllFields: "ver todos los campos", other: "usar otros permisos",
         },
         notice: {

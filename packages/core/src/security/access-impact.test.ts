@@ -726,6 +726,9 @@ describe('computeAccessImpact: a capability the object requires', () => {
     qa_open: { name: 'qa_open' },
     qa_order: { name: 'qa_order' },
     qa_line: { name: 'qa_line', sharingModel: 'controlled_by_parent', fields: { order: { type: 'master_detail', required: true, reference: 'qa_order' } } },
+    // A name like any other: no word stands for "no master".
+    none: { name: 'none' },
+    qa_none_line: { name: 'qa_none_line', sharingModel: 'controlled_by_parent', fields: { master: { type: 'master_detail', required: true, reference: 'none' } } },
     qa_note: { name: 'qa_note' },
     qa_reply: { name: 'qa_reply', access: { default: 'private' }, sharingModel: 'controlled_by_parent', fields: { note: { type: 'master_detail', required: true, reference: 'qa_note' } } },
     qa_part: { name: 'qa_part', sharingModel: 'controlled_by_parent', fields: { line: { type: 'master_detail', required: true, reference: 'qa_line' } } },
@@ -826,6 +829,8 @@ describe('computeAccessImpact: a capability the object requires', () => {
     expect(await change(beside(lines), { ...lines, ...DELETES_BOTH.objects })).toEqual(nothing);
     const { qa_part: _part, ...level } = lines;
     expect(await change(beside(level), { ...level, ...DELETES_BOTH.objects }), 'a line of a line is one').toEqual({ changed: true, gained: OWN, lost: [] });
+    const none = (own: object) => ({ none: { allowRead: true, allowDelete: true, ...own } });
+    expect((await change(beside(none({})), { ...DELETES.objects, ...none({ allowDeleteOwn: true }) })).gained).toEqual([{ object: 'none', cells: ['allowDeleteOwn'] }]);
     // An object without details has no line to give.
     const open = (own: object) => ({ qa_open: { allowRead: true, allowDelete: true, ...own } });
     expect(await change(beside(open({})), { ...DELETES.objects, ...open({ allowDeleteOwn: true }) })).toEqual(nothing);

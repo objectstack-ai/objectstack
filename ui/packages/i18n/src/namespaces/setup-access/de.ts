@@ -684,6 +684,7 @@ const de = {
         keep: "kann weiterhin: {{what}}, durch {{source}}",
         keepPosition: "hat auch die Position „{{position}}“, die diesen Berechtigungssatz ebenfalls enthält",
         objects: "{{verbs}} ({{objects}})", fieldsRead: "Felder sehen ({{fields}})", fieldsEdit: "Felder bearbeiten ({{fields}})",
+        deleteOwn: "eigene Datensätze löschen, Detaildatensätze inbegriffen ({{objects}})", restoreOwn: "selbst gelöschte Datensätze wiederherstellen ({{objects}})",
         apps: "Apps sehen ({{apps}})", system: "Systemberechtigungen nutzen ({{permissions}})",
         records: "die standardmäßig sichtbaren Datensätze ({{object}}) ändern sich von „{{from}}“ zu „{{to}}“",
         rec: { private: "nur die eigenen", read: "alle ansehen, die eigenen bearbeiten", public: "alle ansehen und bearbeiten" },
@@ -698,8 +699,8 @@ const de = {
           baseline: "„{{set}}“ als Grundberechtigung aller Mitglieder", derived: "„{{set}}“ aufgrund des Status der Person",
         },
         cell: {
-          allowRead: "ansehen", allowCreate: "erstellen", allowEdit: "bearbeiten", allowDelete: "löschen", allowDeleteOwn: "eigene samt Detaildatensätzen löschen", allowExport: "exportieren",
-          allowTransfer: "Eigentümer ändern", allowRestoreOwnDeleted: "selbst Gelöschtes wiederherstellen", manageRecycleBin: "Papierkorb verwalten",
+          allowRead: "ansehen", allowCreate: "erstellen", allowEdit: "bearbeiten", allowDelete: "löschen", allowExport: "exportieren",
+          allowTransfer: "Eigentümer ändern", manageRecycleBin: "Papierkorb verwalten",
           viewAllRecords: "alle Datensätze ansehen", modifyAllRecords: "alle Datensätze bearbeiten", viewAllFields: "alle Felder ansehen", other: "weitere Berechtigungen nutzen",
         },
         notice: {

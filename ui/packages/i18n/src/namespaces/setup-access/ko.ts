@@ -684,6 +684,7 @@ const ko = {
         keep: "계속 할 수 있는 작업: {{what}}(근거: {{source}})",
         keepPosition: "직위 ‘{{position}}’도 맡고 있으며, 그 직위에도 이 권한 세트가 포함되어 있습니다",
         objects: "{{verbs}}({{objects}})", fieldsRead: "필드 {{fields}} 보기", fieldsEdit: "필드 {{fields}} 편집",
+        deleteOwn: "본인 소유 {{objects}} 삭제(명세 포함)", restoreOwn: "본인이 삭제한 {{objects}} 복원",
         apps: "앱 {{apps}} 보기", system: "시스템 권한 {{permissions}} 사용",
         records: "기본적으로 보이는 ‘{{object}}’ 레코드가 ‘{{from}}’에서 ‘{{to}}’(으)로 바뀝니다",
         rec: { private: "본인이 소유한 레코드만", read: "모두 보기, 본인이 소유한 레코드만 편집", public: "모두 보기 및 편집" },
@@ -698,8 +699,8 @@ const ko = {
           baseline: "모든 구성원의 ‘{{set}}’", derived: "본인의 신분에 따라 주어지는 ‘{{set}}’",
         },
         cell: {
-          allowRead: "보기", allowCreate: "만들기", allowEdit: "편집", allowDelete: "삭제", allowDeleteOwn: "본인 소유 레코드와 그 명세 삭제", allowExport: "내보내기",
-          allowTransfer: "소유자 변경", allowRestoreOwnDeleted: "본인이 삭제한 레코드 복원", manageRecycleBin: "휴지통 관리",
+          allowRead: "보기", allowCreate: "만들기", allowEdit: "편집", allowDelete: "삭제", allowExport: "내보내기",
+          allowTransfer: "소유자 변경", manageRecycleBin: "휴지통 관리",
           viewAllRecords: "모든 레코드 보기", modifyAllRecords: "모든 레코드 편집", viewAllFields: "모든 필드 보기", other: "다른 권한 사용",
         },
         notice: {

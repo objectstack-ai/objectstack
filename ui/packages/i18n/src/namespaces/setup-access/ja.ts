@@ -684,6 +684,7 @@ const ja = {
         keep: "引き続きできること：{{what}}（{{source}}による）",
         keepPosition: "役職「{{position}}」にも就いており、その役職にもこの権限セットが含まれます",
         objects: "{{objects}}の{{verbs}}", fieldsRead: "項目{{fields}}の参照", fieldsEdit: "項目{{fields}}の編集",
+        deleteOwn: "自分が所有する{{objects}}の削除（明細を含む）", restoreOwn: "自分が削除した{{objects}}の復元",
         apps: "アプリ{{apps}}の表示", system: "{{permissions}}の使用",
         records: "既定で見える「{{object}}」のレコードが「{{from}}」から「{{to}}」に変わります",
         rec: { private: "本人が所有するもののみ", read: "すべて参照、編集は本人が所有するもののみ", public: "すべて参照と編集" },
@@ -698,8 +699,8 @@ const ja = {
           baseline: "全メンバーの「{{set}}」", derived: "本人の立場に応じて与えられる「{{set}}」",
         },
         cell: {
-          allowRead: "参照", allowCreate: "作成", allowEdit: "編集", allowDelete: "削除", allowDeleteOwn: "自分が所有するレコードとその明細の削除", allowExport: "エクスポート",
-          allowTransfer: "所有者の変更", allowRestoreOwnDeleted: "自分が削除したレコードの復元", manageRecycleBin: "ごみ箱の管理",
+          allowRead: "参照", allowCreate: "作成", allowEdit: "編集", allowDelete: "削除", allowExport: "エクスポート",
+          allowTransfer: "所有者の変更", manageRecycleBin: "ごみ箱の管理",
           viewAllRecords: "すべてのレコードの参照", modifyAllRecords: "すべてのレコードの編集", viewAllFields: "すべての項目の参照", other: "その他の権限の使用",
         },
         notice: {

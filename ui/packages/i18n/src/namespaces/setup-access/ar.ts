@@ -762,6 +762,7 @@ const ar = {
         keep: "لا يزال يمكنه: {{what}}، من {{source}}",
         keepPosition: "يشغل أيضًا المنصب «{{position}}» الذي يتضمن مجموعة الأذونات هذه نفسها",
         objects: "{{verbs}} ({{objects}})", fieldsRead: "رؤية الحقول {{fields}}", fieldsEdit: "تعديل الحقول {{fields}}",
+        deleteOwn: "حذف السجلات التي يملكها، بما فيها البنود ({{objects}})", restoreOwn: "استعادة السجلات التي حذفها ({{objects}})",
         apps: "رؤية التطبيقات {{apps}}", system: "استخدام أذونات النظام {{permissions}}",
         records: "السجلات المرئية افتراضيًا ({{object}}) تتغير من «{{from}}» إلى «{{to}}»",
         rec: { private: "ما يملكه فقط", read: "عرض الكل، وتعديل ما يملكه", public: "عرض الكل وتعديله" },
@@ -777,8 +778,8 @@ const ar = {
           baseline: "«{{set}}» لدى كل الأعضاء", derived: "«{{set}}» بحكم صفة الشخص",
         },
         cell: {
-          allowRead: "العرض", allowCreate: "الإنشاء", allowEdit: "التعديل", allowDelete: "الحذف", allowDeleteOwn: "حذف ما يملكه المستخدم مع بنوده", allowExport: "التصدير",
-          allowTransfer: "تغيير المالك", allowRestoreOwnDeleted: "استعادة ما حذفه", manageRecycleBin: "إدارة سلة المحذوفات",
+          allowRead: "العرض", allowCreate: "الإنشاء", allowEdit: "التعديل", allowDelete: "الحذف", allowExport: "التصدير",
+          allowTransfer: "تغيير المالك", manageRecycleBin: "إدارة سلة المحذوفات",
           viewAllRecords: "عرض كل السجلات", modifyAllRecords: "تعديل كل السجلات", viewAllFields: "عرض كل الحقول", other: "استخدام أذونات أخرى",
         },
         notice: {
