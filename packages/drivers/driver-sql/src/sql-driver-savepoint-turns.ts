@@ -37,6 +37,11 @@
  * around it goes on, without what the savepoint wrote. Any other error a
  * savepoint ends in, a refused RELEASE or ROLLBACK included, carries no mark: the
  * transaction may be gone.
+ *
+ * The mark is put on only when the database has answered the ROLLBACK (#45836).
+ * knex waits 5 seconds for that answer and then ends the savepoint in the same
+ * error as if it had come. So the answer itself is noted; without it there is no
+ * mark, and the transaction around the savepoint is rolled back as a whole.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -56,9 +61,10 @@ function signal(): Signal {
 }
 
 /**
- * On the error of a savepoint that was rolled back because its body had caught a
- * refused statement. `@objectstack/objectql` reads it by this registered name
- * (`hook-write-unit.ts`): the transaction around the savepoint can go on.
+ * On the error of a savepoint that was rolled back, as the database confirmed,
+ * because its body had caught a refused statement. `@objectstack/objectql` reads
+ * it by this registered name (`hook-write-unit.ts`): the transaction around the
+ * savepoint can go on.
  */
 export const SAVEPOINT_UNDONE: unique symbol = Symbol.for('objectstack.driver.savepointUndone');
 
@@ -77,6 +83,8 @@ interface Savepoint {
   quietSince: number;
   /** The first statement PostgreSQL refused in it: the savepoint can only be rolled back. */
   refused?: { readonly error: unknown };
+  /** The database answered its ROLLBACK TO, and without an error. */
+  rolledBack: boolean;
   /** Set once somebody waits, so a savepoint nobody waits for starts no timer. */
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -106,6 +114,9 @@ function* outwards(from: Savepoint | undefined): Generator<Savepoint> {
 function insideOf(handle: Savepoint | undefined): ReadonlySet<Savepoint> {
   return new Set([...(calledIn.getStore() ?? []), ...outwards(handle)]);
 }
+
+/** The step knex rolls a savepoint back with, sent on the savepoint's own handle. */
+const ROLLBACK_TO = /^rollback to savepoint\b/i;
 
 /** A read that takes no lock leaves nothing a rollback could undo. */
 const PLAIN_READ = /^\s*select\b(?![\s\S]*\bfor\s+(?:no\s+key\s+|key\s+)?(?:update|share)\b)/i;
@@ -164,7 +175,11 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
     };
     client[method] = (connection, query, ...rest) => {
       // knex sends its own steps (COMMIT, ROLLBACK, RELEASE …) as a bare string.
-      if (typeof query === 'string') return send(connection, query, ...rest);
+      if (typeof query === 'string') {
+        const step = send(connection, query, ...rest);
+        if (!own || !ROLLBACK_TO.test(query)) return step;
+        return step.then((answer) => { own.rolledBack = true; return answer; });
+      }
       if (whole.innermost !== own) return held(connection, query, ...rest);
       const sent = send(connection, query, ...rest);
       return own || calledIn.getStore() ? counted(insideOf(own), noted(sent)) : sent;
@@ -185,18 +200,22 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
     if (whole.innermost !== own) return nest(body, config);
     const mine: Savepoint = {
       outer: own, ended: signal(), letIn: signal(), shared: false, tookIn: false, running: 0, quietSince: 0,
+      rolledBack: false,
     };
     whole.innermost = mine;
     // Opening and ending it are its own statements too: they may queue behind one already on its way.
     const line = [...outwards(mine)];
     begun(line);
+    /** The refusal the body caught before it returned. */
+    let caught: Savepoint['refused'];
     try {
       return await nest(async (nested) => {
         answered(line);
         try {
           guard(nested, whole, mine);
           const value = await calledIn.run(new Set([...inside, mine]), () => body(nested));
-          if (mine.refused) throw undone(mine.refused.error);
+          caught = mine.refused;
+          if (caught) throw caught.error;
           return value;
         } finally {
           if (statementsGone(nested)) await statementsGone(nested);
@@ -205,6 +224,7 @@ function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined):
       }, config);
     } catch (error) {
       if (mine.tookIn) whole.lost = true;
+      if (caught && mine.rolledBack) throw undone(caught.error);
       throw error;
     } finally {
       answered(line);
