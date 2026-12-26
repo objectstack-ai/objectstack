@@ -1,6 +1,6 @@
 # Build & Test — the explanations behind the rules
 
-Companion to [`AGENTS.md` › Build & Test](../../AGENTS.md#build--test) and to its section
+Companion to [`AGENTS.md` › Build & Test](../../AGENTS.md#build--test) and to
 [Touched `packages/spec`?](../../AGENTS.md#touched-packagesspec-regenerate-its-artifacts-before-pushing). Every
 paragraph below moved here verbatim out of `AGENTS.md` (ruling records 6417533492, letter A, and 7415367635, option B:
 the mechanism prose moves, each rule stays as one executable sentence plus a pointer here, in `AGENTS.md` or, for the

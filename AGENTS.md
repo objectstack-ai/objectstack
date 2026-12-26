@@ -609,7 +609,7 @@ the check proved stale. A red source audit has no generator: it is a finding to 
 | `packages/spec/src/ui/**` | UI Protocol Designer | View types, SDUI patterns |
 | `packages/spec/src/automation/**` | Automation Architect | Flow/Workflow state machines |
 | `packages/spec/src/ai/**` | AI Protocol Designer | Agent/Tool/Skill schemas |
-| `packages/spec/src/system/**` | System Architect | Manifest, datasource, i18n |
+| `packages/spec/src/system/**` | System Architect | Settings, auth, jobs, i18n |
 | `packages/spec/src/kernel/**` | Kernel Engineer | Plugin lifecycle, PluginContext |
 | `packages/spec/src/security/**` | Security Architect | RBAC, policies |
 | `packages/core/**` | Kernel Engineer | Runtime logic OK here |
