@@ -42,6 +42,9 @@ const zh = {
       takesChoice: '这一列没有叫这个名称的选项。',
       takesYesNo: '这一列只能填是或否。',
       undoneSome: '已撤销 {{count}} 条记录，{{left}} 条没有撤销',
+      selectedMissing: '所选的 {{total}} 条记录中，有 {{count}} 条已不存在，或者你没有权限查看。',
+      selectedMissing_one: '所选的 {{total}} 条记录中，有 {{count}} 条已不存在，或者你没有权限查看。',
+      selectedMissing_other: '所选的 {{total}} 条记录中，有 {{count}} 条已不存在，或者你没有权限查看。',
     },
   },
 };

@@ -85,6 +85,8 @@ const es = {
       result: 'Campo: {{fields}}',
       unsaved: 'Sin guardar: cambios en el campo {{fields}}. Todos los verán cuando guarde.',
       saved: 'Guardado. Los cambios en el campo {{fields}} ya se aplican a todos.',
+      unsavedNames: 'Sin guardar: cambios en el campo {{fields}}. Quienes usan su idioma los verán cuando guarde.',
+      savedNames: 'Guardado. Quienes usan su idioma ven los cambios en el campo {{fields}}.',
       typeHint: 'Tipo (se cambia en «Más ajustes»)',
       more: 'Más ajustes',
       inUse: '{{count}} en uso',

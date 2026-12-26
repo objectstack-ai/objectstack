@@ -118,6 +118,18 @@ const SELECT_CLASS = 'h-8 rounded-md border border-input bg-background px-1.5 te
 const NARROW_OBJECTS_TABLE =
   '@max-7xl:[&>*>tr>*]:px-1.5 @max-7xl:[&>*>tr>*:first-child]:ps-4 @max-7xl:[&>*>tr>*:last-child]:pe-4 @max-7xl:[&>thead>tr>th]:whitespace-normal [&>thead>tr>th]:break-keep';
 
+/**
+ * objectstack#45984 — the Objects table's name column, header and rows alike,
+ * stays at the start of the box while the other columns scroll under it, so on
+ * a phone every box keeps its object in view. Its background, its edge and the
+ * row's hover tint over that background are drawn only once the box has
+ * scrolled: a table that fits looks as it does without them.
+ */
+const PINNED_NAME_CELL =
+  'sticky start-0 z-[1] group-data-[scrolled-x=true]/objects:bg-background after:pointer-events-none after:absolute after:inset-y-0 after:end-0 after:hidden after:w-px after:bg-border group-data-[scrolled-x=true]/objects:after:block';
+const PINNED_NAME_HOVER =
+  'group-data-[scrolled-x=true]/objects:group-hover/row:bg-gradient-to-r group-hover/row:from-muted/50 group-hover/row:to-muted/50';
+
 /** The fields of one object, by name. */
 function useObjectFields(object: string): Array<{ name: string; label: string; hiddenSystem: boolean }> {
   const { rows } = useObjectRows();
@@ -264,7 +276,7 @@ function FieldRows({
                     {labelOf(field)}
                     {adjust && (
                       <RowMarkLine
-                        mark={rowMarkOf(adjust.marks, 'field', `${object}.${field}`)}
+                        mark={rowMarkOf(adjust.marks, adjust.app, 'field', `${object}.${field}`)}
                         editing={!!app && !!onChange}
                         onRestore={() => app && onChange?.(withRowRestored(definition, app, 'field', `${object}.${field}`))}
                       />
@@ -425,6 +437,7 @@ export function ObjectPermissionsTab({
   const { label, objects } = useObjectLabels();
   const [open, setOpen] = React.useState<string | null>(null);
   const [filter, setFilter] = React.useState('');
+  const [scrolledX, setScrolledX] = React.useState(false);
   const rows = objectGrantsOf(definition);
   const needle = filter.trim().toLowerCase();
   const shownRows = needle
@@ -475,12 +488,19 @@ export function ObjectPermissionsTab({
       ) : tools && shownRows.length === 0 ? (
         <tools.NoMatches />
       ) : (
-        <div className="@container overflow-x-auto rounded-md border">
-          <Table className={cn('text-xs', NARROW_OBJECTS_TABLE)}>
+        <div
+          // `scroll-ps`: a box reached by keyboard is not left under the pinned names.
+          className="group/objects @container overflow-x-auto scroll-ps-48 rounded-md border"
+          // Right to left, `scrollLeft` counts down from 0.
+          onScroll={(e) => setScrolledX(e.currentTarget.scrollLeft !== 0)}
+          data-scrolled-x={scrolledX || undefined}
+          data-testid="permission-set-objects-scroll"
+        >
+          <Table className={cn('text-xs', NARROW_OBJECTS_TABLE)} containerClassName="overflow-visible">
             <TableHeader>
               <TableRow>
                 {/* A host's row shortcuts stand beside the name, on its line. */}
-                <TableHead className={tools ? 'min-w-[10.5rem]' : 'min-w-[8rem]'}>{c('obj.object')}</TableHead>
+                <TableHead className={cn(PINNED_NAME_CELL, tools ? 'min-w-[10.5rem]' : 'min-w-[8rem]')}>{c('obj.object')}</TableHead>
                 {columns.map((f) => (
                   <TableHead key={f} className="whitespace-nowrap text-center" title={f === 'allowDeleteOwn' ? c('obj.deleteOwnTip') : undefined}>
                     {f === 'allowDeleteOwn' ? breakAfter(c(FLAG_KEY.allowDelete), c(FLAG_KEY[f])) : c(FLAG_KEY[f])}
@@ -544,8 +564,8 @@ export function ObjectPermissionsTab({
                 );
                 return (
                   <React.Fragment key={object}>
-                    <TableRow data-object={object} data-testid="permission-set-object-row">
-                      <TableCell className="font-medium">
+                    <TableRow className="group/row" data-object={object} data-testid="permission-set-object-row">
+                      <TableCell className={cn(PINNED_NAME_CELL, PINNED_NAME_HOVER, 'font-medium')}>
                         {label(object)}
                         {tools && onChange && (
                           <tools.RowMenu definition={definition} object={object} label={label(object)} onChange={onChange} />
@@ -553,7 +573,7 @@ export function ObjectPermissionsTab({
                         {tools?.rowNote(object)}
                         {adjust && (
                           <RowMarkLine
-                            mark={rowMarkOf(adjust.marks, 'object', object)}
+                            mark={rowMarkOf(adjust.marks, adjust.app, 'object', object)}
                             editing={!!app && !!onChange}
                             onRestore={() => app && onChange?.(withRowRestored(definition, app, 'object', object))}
                           />

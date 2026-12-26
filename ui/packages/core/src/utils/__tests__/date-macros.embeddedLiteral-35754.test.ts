@@ -44,10 +44,10 @@ describe('an embedded date macro is a literal (objectstack#35754)', () => {
   });
 
   it('does not rename an embedded macro for a previous-period comparison', () => {
-    const filter = { note: 'from {today} on', at: { $gte: '{today}' } };
+    const filter = { note: 'from {today} on', at: { $gte: '{today}', $lte: '{today}' } };
     expect(shiftFilterByCompareTo(filter, { kind: 'previousPeriod' }, now)).toEqual({
       note: 'from {today} on',
-      at: { $gte: '2026-05-24' },
+      at: { $gte: '2026-05-24', $lte: '2026-05-24' },
     });
   });
 

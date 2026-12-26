@@ -13,6 +13,7 @@ import React from 'react';
 import { render, fireEvent, waitFor, within } from '@testing-library/react';
 import { normalizeSchemaReferenceKeys } from '@object-ui/core';
 import { describe, it, expect, vi } from 'vitest';
+import { GanttConfigSchema } from '@objectstack/spec/ui';
 import { ObjectGantt } from './ObjectGantt';
 import type { DataSource } from '@object-ui/types';
 
@@ -119,6 +120,19 @@ describe('ObjectGantt quick filters', () => {
     await waitFor(() => expect(gv(container).getAttribute('data-count')).toBe('1'));
     fireEvent.click(getByTestId('quick-filter-clear'));
     await waitFor(() => expect(gv(container).getAttribute('data-count')).toBe('3'));
+  });
+
+  it('the declared default of `autoZoomToFilter` is what the chart does without the key (objectstack#45858)', async () => {
+    const zooms = async (gantt: Record<string, unknown>) => {
+      const { container, unmount } = render(<ObjectGantt schema={inlineSchema({}, gantt)} />);
+      await waitFor(() => expect(gv(container)).toBeTruthy());
+      const pinned = gv(container).getAttribute('data-start') !== '';
+      unmount();
+      return !pinned;
+    };
+    const without = await zooms({});
+    expect(GanttConfigSchema.shape.autoZoomToFilter.meta()?.default).toBe(without);
+    expect(await zooms({ autoZoomToFilter: !without })).toBe(!without);
   });
 
   it('auto-zooms by default: no fixed range is forced, so the axis tracks the filtered tasks', async () => {

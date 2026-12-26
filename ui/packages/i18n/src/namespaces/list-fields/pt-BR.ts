@@ -85,6 +85,8 @@ const pt = {
       result: 'Campo: {{fields}}',
       unsaved: 'Não salvo: alterações no campo {{fields}}. Todos as verão depois que você salvar.',
       saved: 'Salvo. As alterações no campo {{fields}} agora valem para todos.',
+      unsavedNames: 'Não salvo: alterações no campo {{fields}}. Quem usa o seu idioma as verá depois que você salvar.',
+      savedNames: 'Salvo. Quem usa o seu idioma vê as alterações no campo {{fields}}.',
       typeHint: 'Tipo (altere em "Mais configurações")',
       more: 'Mais configurações',
       inUse: '{{count}} em uso',

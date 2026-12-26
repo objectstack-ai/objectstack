@@ -57,6 +57,19 @@ describe('settleRows', () => {
     expect(settleRows(rows, INPUT)).toBe(rows);
   });
 
+  it('gives a line made before the defaults were known each one it lacks, once (objectstack#45891)', () => {
+    const waiting = settle({ name: 'Bolts', days: null, note: 'mine' }, { ...INPUT, startsOn: null });
+    expect(settleRows([waiting], { ...INPUT, startsOn: null })[0]).toBe(waiting);
+    const known = { ...INPUT, startsOn: { days: 7, note: 'default' } };
+    const started = settle(waiting, known);
+    expect(started).toMatchObject({ name: 'Bolts', days: 7, note: 'mine' });
+    // Emptied after that, it stays empty; so does a cell of a line made with the defaults at hand.
+    expect(settle({ ...started, days: null }, known).days).toBeNull();
+    expect(settle({ name: 'Nuts', days: null }, known).days).toBeNull();
+    // A line stored meanwhile is the server's.
+    expect(settle({ ...waiting, id: 'l1' }, known).days).toBeNull();
+  });
+
   it('never touches a stored line', () => {
     const stored = { id: 'l1', start: null, due: null };
     expect(settle(stored)).toBe(stored);

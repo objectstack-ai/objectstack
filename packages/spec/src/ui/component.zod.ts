@@ -1365,7 +1365,7 @@ function refuseKeysBesideRemainder(section: Record<string, unknown>, ctx: z.Refi
       path: [key],
       message:
         `\`${key}\` cannot be written beside \`group: '${SECTION_GROUPS_REMAINDER}'\`. '${SECTION_GROUPS_REMAINDER}' draws every field no other `
-        + 'section of this block draws, each group under its own heading, so it is written alone: '
+        + 'section draws, each group under its own heading, so it is written alone: '
         + `\`{ group: '${SECTION_GROUPS_REMAINDER}' }\`. `
         + (key === 'fields'
           ? 'To place these fields yourself, list them in a section of their own.'
@@ -1478,10 +1478,10 @@ export const RecordDetailsProps = strictObject({
      * reports one that resolves to no declared group.
      *
      * [#43131] `'*'` is the one value that names no group: the rest
-     * ({@link SECTION_GROUPS_REMAINDER}).
+     * ({@link SECTION_GROUPS_REMAINDER}), counted over the page (#45872).
      */
     group: RecordDetailsSectionGroupSchema.optional().describe(
-      'Field group key (snake_case) whose members and presentation this section inherits, from the object\'s `fieldGroups` (ADR-0085 §5 `deriveFieldGroupLayout`). Mutually exclusive with `fields`, and with every key the group itself declares (`name`, `label`, `icon`, `description`, `collapsible`, `defaultCollapsed`). Must name a declared group — checked by reference diagnostics. The one other value is `\'*\'`, the rest: `{ group: \'*\' }`, with no other key, draws at its place every declared group no other section names, each under its own heading, then the ungrouped fields. A field another section lists by name is not drawn again, and `hideFields` and field permissions apply. Written at most once. A block that holds it and has no field left to draw takes no space on the page, unless `showHeader` is on or the record has an approval status to show.',
+      'Field group key (snake_case) whose members and presentation this section inherits, from the object\'s `fieldGroups` (ADR-0085 §5 `deriveFieldGroupLayout`). Mutually exclusive with `fields`, and with every key the group itself declares (`name`, `label`, `icon`, `description`, `collapsible`, `defaultCollapsed`). Must name a declared group — checked by reference diagnostics. The one other value is `\'*\'`, the rest: `{ group: \'*\' }`, with no other key, draws at its place every declared group no other section names, each under its own heading, then the ungrouped fields. A field another section lists by name is not drawn again, and `hideFields` and field permissions apply. The other sections are those of this block and of every other `record:details` block on the page that shows the same record: the page\'s record, or the same `dataSource`. Every such block counts, in a closed tab or a container too, and so does a block or a group hidden on this record: what a block names or would draw stays its own, also where its `hideFields` drops it. A block with no `sections` counts with the `fields` (or the object\'s `highlightFields`) it draws. Written at most once in a block; when several blocks of the page hold it, the first one in page order (the order in which the metadata lists the blocks, regions included) draws the rest, also from a closed tab; one hidden on this record or from this reader leaves it to the next. A `visibleWhen` in front of an earlier such block, its own or a container\'s, is read where the later block stands, so write it with what both places have (`current_user`, `page`, and `record` on blocks of the page\'s record): one that needs what only its own place gives (`data` of a container with an API binding, a tab\'s own row fields, or the page\'s `record` before a block bound to another record) reads as not met there, and both draw the rest; if the later block stands inside a `data` of its own, that one is read, and neither may draw it. A block that holds it and has no field left to draw takes no space on the page, unless `showHeader` is on or the record has an approval status to show.',
     ),
     /**
      * Field names shown in this section, in order.
@@ -6066,16 +6066,17 @@ const ObjectMetricDrillDownSchema = lazySchema(() => strictObject({
  * labels the derived trend with `compareToTrendLabelKey(compareTo, filter)`;
  * both dispatch on `compareTo.kind === 'previousYear'` and treat every other
  * value as `previousPeriod`. The same module's header records `dimension` as
- * "deliberately never read on this path": this inline tile shifts
- * the date macros in its own `filter`, while a dashboard widget's dataset path
- * hands `dimension` to the analytics executor, which shifts that time
- * dimension's window.
+ * "deliberately never read on this path": this inline tile compares the window
+ * its own `filter` resolves to with the one before it (`previousWindow`,
+ * `shared/previous-window.ts`: the rule the executor reads too), while a
+ * dashboard widget's dataset path hands `dimension` to the analytics executor,
+ * which moves that time dimension's window.
  *
  * So `kind` is the dashboard widget comparison's own member, by reference
  * (`DashboardWidgetSchema.shape.compareTo` — the executor's two kinds, the same
  * def), and `dimension` is REFUSED BY NAME with that prescription, rather than
  * accepted and ignored: an author who writes `dimension: 'close_date'`
- * expecting that column's window to shift would get the filter's macro window
+ * expecting that column's window to move would get the filter's own window
  * instead, with no report.
  */
 const ObjectMetricCompareToSchema = lazySchema(() => strictObject({
@@ -6092,10 +6093,10 @@ const ObjectMetricCompareToSchema = lazySchema(() => strictObject({
   guidance: {
     dimension:
       '`dimension` is not read on a metric tile: it names the dataset time dimension the analytics executor '
-      + 'shifts on a dashboard widget\'s dataset path, while this tile runs its own aggregate and shifts the date '
-      + 'macros in its own `filter` (`{current_quarter_start}` becomes `{last_quarter_start}` for '
-      + '`previousPeriod`; the same window one year back for `previousYear`). Delete the key — the comparison '
-      + 'window is the one the tile\'s `filter` resolves to, so state that window there with date macros.',
+      + 'shifts on a dashboard widget\'s dataset path, while this tile runs its own aggregate and compares the '
+      + 'window its own `filter` resolves to: `previousPeriod` steps a window of whole calendar months back by that '
+      + 'many months and any other window by its number of days, and `previousYear` reads the same date macros one '
+      + 'year back. Delete the key and state the window in the tile\'s `filter`, with a start and an end.',
   },
 }, {
   kind: DashboardWidgetSchema.shape.compareTo.unwrap().shape.kind,
@@ -6234,7 +6235,7 @@ export const ObjectMetricPropsSchema = lazySchema(() => strictObject({
    * comparison's by reference; `dimension` is refused by name.
    */
   compareTo: ObjectMetricCompareToSchema.optional()
-    .describe("Period-over-period comparison `{ kind }` — `previousPeriod` or `previousYear`, shifting the date macros in the tile's own `filter`. `dimension` is refused: this tile never reads a dataset time dimension"),
+    .describe("Period-over-period comparison `{ kind }` — `previousPeriod` (the window just before the one the tile's own `filter` states: whole calendar months step back by that many months, any other window by its number of days) or `previousYear` (the filter's date macros one year back). A `previousPeriod` needs a window with a start and an end; without one the tile draws no comparison. `dimension` is refused: this tile never reads a dataset time dimension"),
   /**
    * [#27347] Which direction of change is good news for the tile's number —
    * the dataset measure's {@link DatasetMeasurePolarity}, BY REFERENCE: one

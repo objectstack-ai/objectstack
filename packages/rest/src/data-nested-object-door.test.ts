@@ -57,7 +57,11 @@ const OWNER = 'rest_nested_own_20745';
 const OWNER_OBJECT = {
   name: OWNER,
   label: 'Owner 20745',
-  fields: { region: { name: 'region', type: 'text' as const } },
+  fields: {
+    region: { name: 'region', type: 'text' as const },
+    home: { name: 'home', type: 'text' as const },
+    badge: { name: 'badge', type: 'text' as const, internal: true },
+  },
 };
 
 const LEDGER = {
@@ -73,14 +77,16 @@ const LEDGER = {
     meta: { name: 'meta', type: 'json' as const },
     ship_to: { name: 'ship_to', type: 'address' as const },
     photo: { name: 'photo', type: 'image' as const },
+    // The related object's ordinary `home` shares this name.
+    home: { name: 'home', type: 'text' as const, internal: true },
   },
 };
 
-const OWNERS = [{ id: 'u1', region: 'NA' }, { id: 'u2', region: 'EU' }];
+const OWNERS = [{ id: 'u1', region: 'NA', home: 'NA', badge: 'EU' }, { id: 'u2', region: 'EU', home: 'FR', badge: 'EU' }];
 
 const ROWS = [
   { id: 'd1', title: 'a', owner: 'u1', boss: 'u1', owners: ['u1'], assignee: 'u1', meta: { a: 1 }, ship_to: { city: 'Paris' } },
-  { id: 'd2', title: 'b', owner: 'u2', boss: 'u2', owners: ['u2'], assignee: 'u2', parent: 'd1', meta: { a: 2 }, ship_to: { city: 'Rome' } },
+  { id: 'd2', title: 'b', owner: 'u2', boss: 'u2', owners: ['u2'], assignee: 'u2', home: 'EU', parent: 'd1', meta: { a: 2 }, ship_to: { city: 'Rome' } },
   { id: 'd3', title: 'c', owner: 'u1', boss: 'u1', owners: ['u1', 'u2'], assignee: 'u1', parent: 'd1', meta: { b: 1 }, ship_to: { city: 'Paris' } },
   // No relation at all: the row the negation's NULL polarity is about.
   { id: 'd4', title: 'd' },
@@ -132,6 +138,12 @@ const SERVED: ReadonlyArray<readonly [string, FilterCondition, readonly string[]
   ['two hops: the parent\'s owner', { parent: { owner: { region: 'NA' } } }, ['d2', 'd3']],
   ['two hops, $ne at the second — no parent never matches', { parent: { owner: { region: { $ne: 'EU' } } } }, ['d2', 'd3']],
   ['two hops, under $not', { $not: { parent: { owner: { region: 'NA' } } } }, ['d1', 'd4']],
+  // Both names are the owner's: `u1` lives in its region, `u2` does not. The
+  // ledger's own `home` is internal, and holds `u2`'s region on `d2`.
+  ['two fields of the owner compared', { owner: { region: { $eq: { $field: 'home' } } } }, ['d1', 'd3']],
+  ['two fields of the owner compared, a multiple lookup', { owners: { region: { $eq: { $field: 'home' } } } }, ['d1', 'd3']],
+  ['two fields of the owner compared, under $not', { $not: { owner: { region: { $eq: { $field: 'home' } } } } }, ['d2', 'd4']],
+  ['two hops, two fields of the owner compared', { parent: { owner: { region: { $eq: { $field: 'home' } } } } }, ['d2', 'd3']],
 ];
 
 /**
@@ -172,6 +184,7 @@ for (const cell of CELLS) {
     `[#20802] the nested-relation form at the public door — ${cell.label}${config ? '' : ` (skipped: set ${cell.env} to run this cell)`}`,
     () => {
       let engine: ObjectQL;
+      let rest: RestServer;
       let driver: any;
       const reads = { n: 0 };
       let query: (body: Record<string, unknown>, object?: string) => Promise<{ status: number; body: any }>;
@@ -204,7 +217,7 @@ for (const cell of CELLS) {
         }
 
         const protocol = new ObjectStackProtocolImplementation(engine as any);
-        const rest = new RestServer(createMockServer() as any, protocol as any, { api: { requireAuth: false } } as any);
+        rest = new RestServer(createMockServer() as any, protocol as any, { api: { requireAuth: false } } as any);
         (rest as any).resolveExecCtx = async () => ({ userId: 'test-user' });
         rest.registerRoutes();
         const route = rest.getRoutes().find((r: any) => r.method === 'POST' && r.path === '/api/v1/data/:object/query');
@@ -264,6 +277,32 @@ for (const cell of CELLS) {
         expect(dotted.body.code).toBe('INVALID_FIELD');
         expect(JSON.stringify(dotted.body)).toContain('nest the condition beneath the relation field');
         expect(reads.n - before, 'no read of either object — every refusal precedes the driver').toBe(0);
+      });
+
+      it('a comparison is judged on the object it is read on: an internal field of either object answers 400 INVALID_FIELD — no read', async () => {
+        const list = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === '/api/v1/data/:object')!;
+        const listed = async (where: FilterCondition) => {
+          const res = makeRes();
+          await list.handler({ params: { object: OBJECT }, query: { filter: JSON.stringify(where) }, headers: {} } as any, res);
+          return { status: res._status ?? 200, body: res._json };
+        };
+        const before = reads.n;
+        for (const [name, where, words] of [
+          ['the owner\'s internal field', { owner: { region: { $eq: { $field: 'badge' } } } }, `Cannot filter '${OWNER}' by 'badge' (filter.owner)`],
+          ['the ledger\'s internal field', { title: { $eq: { $field: 'home' } } }, `Cannot filter '${OBJECT}' by 'home' (filter)`],
+          ['an operator beside the owner\'s fields', { owner: { region: { $eq: { $field: 'home' } }, $ne: 'u2' } }, `Cannot filter '${OBJECT}' by 'home' (filter)`],
+        ] as Array<[string, FilterCondition, string]>) {
+          for (const res of [await query({ where }), await listed(where)]) {
+            expect(res.status, `${name}: ${JSON.stringify(res.body)}`).toBe(400);
+            expect(res.body.code, name).toBe('INVALID_FIELD');
+            expect(res.body.error, name).toContain(words);
+          }
+        }
+        expect(reads.n - before, 'no read of either object').toBe(0);
+        const res = await listed({ owner: { region: { $eq: { $field: 'home' } } } });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(idsOf(res.body)).toEqual(['d1', 'd3']);
+        expect(res.body.records[0]).not.toHaveProperty('home');
       });
 
       it('the per-aggregation filter and having: 400 INVALID_FILTER at their own positions, naming where — no read', async () => {

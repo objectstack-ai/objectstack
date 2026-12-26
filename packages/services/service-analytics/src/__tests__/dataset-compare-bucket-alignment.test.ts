@@ -22,9 +22,10 @@
  * shift the comparison bucket key back onto the current period, leaving the
  * response SHAPE untouched (still `<measure>__compare` columns, so objectui#3337
  * is unaffected). `previousYear` shifts back by a calendar year; `previousPeriod`
- * — an arbitrary-length day window with no calendar counterpart — aligns by
- * **bucket ordinal**, the n-th bucket of the previous window onto the n-th
- * bucket of this one.
+ * aligns by **bucket ordinal**, the n-th bucket of the previous window onto the
+ * n-th bucket of this one. A window of whole calendar months steps back by that
+ * many months (#45811), so on a month axis the ordinal pairs a month with a month;
+ * any other window is a run of days with no calendar counterpart.
  *
  * ## Why the old pin could not have caught this
  *
@@ -511,13 +512,13 @@ describe('#6007 — previousPeriod aligns by bucket ordinal (the ruling’s adde
     ]);
   });
 
-  it('month buckets: a 59-day window pairs its two months with the previous two', async () => {
-    // [2026-02-01, 2026-03-31] is 59 days, so the previous period is
-    // [2025-12-04, 2026-01-31] — two month buckets against two, aligned by
-    // position: 2025-12 → 2026-02, 2026-01 → 2026-03. No calendar arithmetic
-    // relates those pairs; the ordinal rule is what defines them.
+  it('month buckets: a window of two whole months pairs them with the two before', async () => {
+    // February and March step back two months, to December and January
+    // (#45811): 2025-12 → 2026-02, 2026-01 → 2026-03, each a whole month. Two
+    // December days, 1 and 3, fell out while the window stepped back 59 days.
     const { service, calls } = svcOver([
-      ...opps('2025-12-10', 5),
+      ...opps('2025-12-01', 2),
+      ...opps('2025-12-03', 3),
       ...opps('2026-01-10', 6),
       ...opps('2026-02-10', 1),
       ...opps('2026-03-10', 2),
@@ -532,7 +533,7 @@ describe('#6007 — previousPeriod aligns by bucket ordinal (the ruling’s adde
       },
       CTX,
     );
-    expect(calls[1].filter).toMatchObject({ close_date: { $gte: '2025-12-04', $lte: '2026-01-31' } });
+    expect(calls[1].filter).toMatchObject({ close_date: { $gte: '2025-12-01', $lte: '2026-01-31' } });
     expect(result.rows).toEqual([
       { close_date: '2026-02', opp_count: 1, opp_count__compare: 5 },
       { close_date: '2026-03', opp_count: 2, opp_count__compare: 6 },
@@ -687,10 +688,9 @@ describe('#6007 — alignedCompareBucketKey declines rather than guessing', () =
   });
 
   it('answers NO_CURRENT_COUNTERPART when the shifted-back bucket falls outside the current window', () => {
-    // Two equal-length day windows can tile into different bucket counts, so the
-    // ordinal rule can have a last bucket with no counterpart. Moving it to a
-    // bucket the caller never asked for would be a plausible-looking wrong
-    // answer, and keeping its own key merges it onto a bucket it was not aligned
+    // The two windows can tile into different bucket counts, so the ordinal rule
+    // can have a last bucket with no counterpart. Moving it to a bucket the
+    // caller never asked for would be a plausible-looking wrong answer, and keeping its own key merges it onto a bucket it was not aligned
     // to or appends it outside the window: the caller drops the row.
     expect(alignedCompareBucketKey('2025-03', 'month', 'previousYear', CUR, PREV)).toBe(NO_CURRENT_COUNTERPART);
     expect(alignedCompareBucketKey('2024-12', 'month', 'previousYear', CUR, PREV)).toBe(NO_CURRENT_COUNTERPART);
@@ -709,8 +709,8 @@ describe('#6007 — alignedCompareBucketKey declines rather than guessing', () =
 // ── 7) a comparison bucket with no current-window counterpart ──────────────
 
 /**
- * `previousPeriod` aligns by bucket ordinal, and two equal-length day windows
- * can tile into different bucket counts: the previous window then has a bucket
+ * `previousPeriod` aligns by bucket ordinal, and the two windows can tile into
+ * different bucket counts: the previous window then has a bucket
  * whose shifted-back ordinal falls past the end of the current one. That row
  * has no counterpart. Keeping its OWN key let the merge either write its value
  * onto a current bucket it was never aligned to (the key happens to name one)
@@ -719,7 +719,7 @@ describe('#6007 — alignedCompareBucketKey declines rather than guessing', () =
 describe('a comparison bucket with no counterpart in the current window is dropped', () => {
   it('this month by week (December 2026): no compare value lands on a week it was not aligned to', async () => {
     // December 2026 is Tue 1 … Thu 31, i.e. ISO 2026-W49 … 2026-W53. Its
-    // previous period is the 31 days Sat 31 Oct … Mon 30 Nov: 2026-W44 … 2026-W49,
+    // previous period is November, Sun 1 … Mon 30: 2026-W44 … 2026-W49,
     // six weeks against five. Ordinal alignment maps W44 → W49 … W48 → W53, and
     // the previous window's own W49 (the single day 30 Nov) has no counterpart —
     // yet its key is the current window's first week.
@@ -755,8 +755,8 @@ describe('a comparison bucket with no counterpart in the current window is dropp
       },
       CTX,
     );
-    // The precondition: the comparison pass really queried the 31 days before.
-    expect(filters).toEqual(['2026-12-01', '2026-10-31']);
+    // The precondition: the comparison pass really queried November.
+    expect(filters).toEqual(['2026-12-01', '2026-11-01']);
     expect(result.rows).toEqual([
       { close_date: '2026-W49', opp_count: 49, opp_count__compare: 4400 },
       { close_date: '2026-W50', opp_count: 50, opp_count__compare: 4500 },
@@ -766,10 +766,10 @@ describe('a comparison bucket with no counterpart in the current window is dropp
     ]);
   });
 
-  it('this month by month (December 2026): no extra November row outside the window', async () => {
-    // Previous period: 2026-10-31 … 2026-11-30, two month buckets against one.
-    // 2026-10 (the one day 31 Oct) is the first bucket and aligns onto 2026-12;
-    // 2026-11 has no counterpart.
+  it('this month by month (December 2026): December is compared with the whole of November (#45811)', async () => {
+    // November's five and none of October: the window used to step back 31 days,
+    // to 31 October, so December was compared with that one day and November had
+    // no counterpart.
     const { service, calls } = svcOver([
       ...opps('2026-10-31', 1),
       ...opps('2026-11-15', 5),
@@ -785,14 +785,38 @@ describe('a comparison bucket with no counterpart in the current window is dropp
       },
       CTX,
     );
-    expect(calls[1].filter).toMatchObject({ close_date: { $gte: '2026-10-31', $lte: '2026-11-30' } });
-    expect(result.rows).toEqual([{ close_date: '2026-12', opp_count: 2, opp_count__compare: 1 }]);
+    expect(calls[1].filter).toMatchObject({ close_date: { $gte: '2026-11-01', $lte: '2026-11-30' } });
+    expect(result.rows).toEqual([{ close_date: '2026-12', opp_count: 2, opp_count__compare: 5 }]);
   });
 
-  it('this quarter by month (Q2 2026): no row is added outside the current window', async () => {
-    // Q2 2026 is 91 days, so the previous period is 2025-12-31 … 2026-03-31:
-    // four month buckets against three. 2025-12 → 2026-04, 2026-01 → 2026-05,
-    // 2026-02 → 2026-06, and 2026-03 has no counterpart.
+  it('a hand-picked window by month (2 to 31 December 2026): no extra row, and 1 December is dropped', async () => {
+    // Not a whole month, so it steps back its 30 days: 2026-11-02 … 2026-12-01,
+    // two month buckets against one. 2026-11 is the first bucket and aligns onto
+    // 2026-12; the previous window's own 2026-12 (the one day 1 December) names the
+    // CURRENT bucket it was never aligned to, and has no counterpart.
+    const { service, calls } = svcOver([
+      ...opps('2026-11-15', 5),
+      ...opps('2026-12-01', 1),
+      ...opps('2026-12-10', 2),
+    ]);
+    const result = await service.queryDataset(
+      dataset,
+      {
+        dimensions: ['close_date'],
+        measures: ['opp_count'],
+        timeDimensions: [{ dimension: 'close_date', dateRange: ['2026-12-02', '2026-12-31'] }],
+        compareTo: { kind: 'previousPeriod', dimension: 'close_date' },
+      },
+      CTX,
+    );
+    expect(calls[1].filter).toMatchObject({ close_date: { $gte: '2026-11-02', $lte: '2026-12-01' } });
+    expect(result.rows).toEqual([{ close_date: '2026-12', opp_count: 2, opp_count__compare: 5 }]);
+  });
+
+  it('this quarter by month (Q2 2026): each month against the month three back (#45811)', async () => {
+    // April against January, May against February, June against March, and nothing
+    // of 31 December: the window used to step back 91 days, to that day, so April
+    // was compared with it alone and March had no counterpart.
     const { service, calls } = svcOver([
       ...opps('2025-12-31', 1),
       ...opps('2026-01-10', 2),
@@ -812,11 +836,11 @@ describe('a comparison bucket with no counterpart in the current window is dropp
       },
       CTX,
     );
-    expect(calls[1].filter).toMatchObject({ close_date: { $gte: '2025-12-31', $lte: '2026-03-31' } });
+    expect(calls[1].filter).toMatchObject({ close_date: { $gte: '2026-01-01', $lte: '2026-03-31' } });
     expect(result.rows).toEqual([
-      { close_date: '2026-04', opp_count: 10, opp_count__compare: 1 },
-      { close_date: '2026-05', opp_count: 20, opp_count__compare: 2 },
-      { close_date: '2026-06', opp_count: 30, opp_count__compare: 3 },
+      { close_date: '2026-04', opp_count: 10, opp_count__compare: 2 },
+      { close_date: '2026-05', opp_count: 20, opp_count__compare: 3 },
+      { close_date: '2026-06', opp_count: 30, opp_count__compare: 4 },
     ]);
   });
 
@@ -830,7 +854,7 @@ describe('a comparison bucket with no counterpart in the current window is dropp
         call += 1;
         return call === 1
           ? [{ close_date: '2026-12', opp_count: 2 }, { close_date: null, opp_count: 7 }]
-          : [{ close_date: '2026-10', opp_count: 1 }, { close_date: null, opp_count: 9 }];
+          : [{ close_date: '2026-11', opp_count: 1 }, { close_date: null, opp_count: 9 }];
       },
     });
     const result = await service.queryDataset(
@@ -850,5 +874,107 @@ describe('a comparison bucket with no counterpart in the current window is dropp
       ]),
     );
     expect(result.rows).toHaveLength(2);
+  });
+});
+
+// ── 8) whole months of different lengths, cut finer than a month ────────────
+
+/**
+ * #45811 — a window of whole months steps back by months, so the two windows can
+ * hold a different number of days. The ordinal is counted from each window's own
+ * start, so day n still pairs with day n and week n with week n. What differs is
+ * the tail: a day the shorter previous month does not have reads no comparison
+ * (`null`, #45989), and a day of a longer previous month has no current day to
+ * land on and is dropped.
+ */
+describe('#45811 — two whole months of different lengths align from their first day', () => {
+  /** One opportunity on day 1 of `month`, two on day 2, … so every day's count names the day. */
+  const dayByDay = (month: string, days: number): Opp[] =>
+    Array.from({ length: days }, (_, i) => opps(`${month}-${String(i + 1).padStart(2, '0')}`, i + 1)).flat();
+
+  const byDay = async (rows: Opp[], dateRange: [string, string]) => {
+    const { service, calls } = svcOver(rows);
+    const result = await service.queryDataset(
+      dataset,
+      {
+        dimensions: ['close_date'],
+        measures: ['opp_count'],
+        dateGranularity: 'day',
+        timeDimensions: [{ dimension: 'close_date', dateRange }],
+        compareTo: { kind: 'previousPeriod', dimension: 'close_date' },
+      },
+      CTX,
+    );
+    return { rows: result.rows, filter: calls[1].filter };
+  };
+
+  it('31 March days against 28 February days: 1 to 28 pair, 29 to 31 read nothing (#45989)', async () => {
+    const { rows, filter } = await byDay([...dayByDay('2026-02', 28), ...dayByDay('2026-03', 31)], ['2026-03-01', '2026-03-31']);
+    expect(filter).toMatchObject({ close_date: { $gte: '2026-02-01', $lte: '2026-02-28' } });
+    expect(rows).toEqual(
+      Array.from({ length: 31 }, (_, i) => ({
+        close_date: `2026-03-${String(i + 1).padStart(2, '0')}`,
+        opp_count: i + 1,
+        opp_count__compare: i < 28 ? i + 1 : null,
+      })),
+    );
+  });
+
+  it('30 April days against 31 March days: 1 to 30 pair, and 31 March is dropped', async () => {
+    const { rows, filter } = await byDay([...dayByDay('2026-03', 31), ...dayByDay('2026-04', 30)], ['2026-04-01', '2026-04-30']);
+    expect(filter).toMatchObject({ close_date: { $gte: '2026-03-01', $lte: '2026-03-31' } });
+    expect(rows).toEqual(
+      Array.from({ length: 30 }, (_, i) => ({
+        close_date: `2026-04-${String(i + 1).padStart(2, '0')}`,
+        opp_count: i + 1,
+        opp_count__compare: i + 1,
+      })),
+    );
+  });
+
+  it('March 2026 by week: week n of February onto week n of March, and the sixth week reads nothing (#45989)', async () => {
+    // Both months start on a Sunday, the last day of an ISO week. February covers
+    // 2026-W05 … W09 (five weeks), March 2026-W09 … W14 (six): W09 is in both, and
+    // February's own W09 lands on W13, never on March's W09.
+    for (const [key, start] of [
+      ['2026-W05', '2026-01-26'],
+      ['2026-W09', '2026-02-23'],
+      ['2026-W14', '2026-03-30'],
+    ] as const) {
+      expect(bucketKeyToCalendarRange(key, 'week')?.start, key).toBe(start);
+    }
+    const filters: string[] = [];
+    const service = new AnalyticsService({
+      queryCapabilities: () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false }),
+      executeAggregate: async (_object: string, options: Record<string, unknown>) => {
+        const from = String(
+          ((options as AggOptions).filter as Record<string, Record<string, unknown>>).close_date.$gte,
+        );
+        filters.push(from);
+        return from === '2026-03-01'
+          ? [9, 10, 11, 12, 13, 14].map((w) => ({ close_date: `2026-W${String(w).padStart(2, '0')}`, opp_count: w }))
+          : [5, 6, 7, 8, 9].map((w) => ({ close_date: `2026-W0${w}`, opp_count: w * 100 }));
+      },
+    });
+    const result = await service.queryDataset(
+      dataset,
+      {
+        dimensions: ['close_date'],
+        measures: ['opp_count'],
+        dateGranularity: 'week',
+        timeDimensions: [{ dimension: 'close_date', dateRange: ['2026-03-01', '2026-03-31'] }],
+        compareTo: { kind: 'previousPeriod', dimension: 'close_date' },
+      },
+      CTX,
+    );
+    expect(filters).toEqual(['2026-03-01', '2026-02-01']);
+    expect(result.rows).toEqual([
+      { close_date: '2026-W09', opp_count: 9, opp_count__compare: 500 },
+      { close_date: '2026-W10', opp_count: 10, opp_count__compare: 600 },
+      { close_date: '2026-W11', opp_count: 11, opp_count__compare: 700 },
+      { close_date: '2026-W12', opp_count: 12, opp_count__compare: 800 },
+      { close_date: '2026-W13', opp_count: 13, opp_count__compare: 900 },
+      { close_date: '2026-W14', opp_count: 14, opp_count__compare: null },
+    ]);
   });
 });

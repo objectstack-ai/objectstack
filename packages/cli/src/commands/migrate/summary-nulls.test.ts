@@ -33,6 +33,22 @@ import { probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { isExitSignal } from '../../utils/format.js';
 import { JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import { backfillSummaryNulls } from '@objectstack/objectql';
+// Pay the first transform of these dist-resolved workspace deps at MODULE LOAD: the
+// command module reaches them through dynamic `import()`s (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-automation';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
+import '@objectstack/spec/migrations';
 
 vi.mock('../../utils/schema-migrate.js', () => ({ bootSchemaStack: vi.fn() }));
 vi.mock('../../utils/migrate-occupancy-gate.js', () => ({
@@ -52,6 +68,8 @@ vi.mock('@objectstack/objectql', async (importOriginal) => {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
+/** What the boot composed: no host config, and no install door to read installed apps through. */
+const NO_COMPOSITION = { plugins: [], hostConfigPath: null, hostConfigLoaded: false, hostConfigError: null, notes: [] };
 /** oclif builds its whole command table on the first `run()` in a process. */
 const RUN_TIMEOUT = 60_000;
 
@@ -76,6 +94,8 @@ beforeEach(() => {
     kernel: { getService: () => engine },
     dbLabel: 'file:test.db',
     shutdown: vi.fn(async () => {}),
+    composition: NO_COMPOSITION,
+    flushSchemaDdl: vi.fn(async () => []),
   } as any);
   vi.mocked(backfillSummaryNulls).mockReset();
   vi.mocked(backfillSummaryNulls).mockResolvedValue(EMPTY_REPORT as any);
@@ -171,6 +191,14 @@ describe('os migrate summary-nulls', () => {
   }, RUN_TIMEOUT);
 });
 
+describe('os migrate summary-nulls — a run that covered the whole deployment keeps its clean line', () => {
+  it('prints the report body\'s "nothing to backfill" line, which only an incomplete run leaves out', async () => {
+    await MigrateSummaryNulls.run([], { root: CLI_ROOT });
+    const printed = log.mock.calls.map((c: unknown[]) => c.map(String).join(' ')).join('\n');
+    expect(printed).toContain('roll-up values found — nothing to backfill.');
+  }, RUN_TIMEOUT);
+});
+
 // ───────────────────────────────────────────────────────────────────────────
 // The human face: what the dry run says about the database
 // ───────────────────────────────────────────────────────────────────────────
@@ -200,6 +228,8 @@ describe('os migrate summary-nulls — the dry run names no write it cannot vouc
       kernel: { getService: () => engine },
       dbLabel: 'test database',
       shutdown: vi.fn(async () => {}),
+      composition: NO_COMPOSITION,
+      flushSchemaDdl: vi.fn(async () => []),
     } as any);
     vi.mocked(backfillSummaryNulls).mockResolvedValue(DRY_REPORT_WITH_NULLS as any);
     await MigrateSummaryNulls.run([], { root: CLI_ROOT });
@@ -243,6 +273,8 @@ describe('os migrate summary-nulls — a refused scope names no write it cannot 
       kernel: { getService: () => engine },
       dbLabel: 'test database',
       shutdown: vi.fn(async () => {}),
+      composition: NO_COMPOSITION,
+      flushSchemaDdl: vi.fn(async () => []),
     } as any);
     vi.mocked(backfillSummaryNulls).mockRejectedValue(refusal);
     const err = await MigrateSummaryNulls.run(
@@ -281,6 +313,8 @@ describe('os migrate summary-nulls — a refused scope names no write it cannot 
       kernel: { getService: () => engine },
       dbLabel: 'test database',
       shutdown: vi.fn(async () => {}),
+      composition: NO_COMPOSITION,
+      flushSchemaDdl: vi.fn(async () => []),
     } as any);
     vi.mocked(backfillSummaryNulls).mockRejectedValue(refusal);
     await MigrateSummaryNulls.run(

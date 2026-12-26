@@ -842,15 +842,15 @@ export const objectForm = defineMetadataForm({
           helpText: 'Which of this object\'s actions are shown as buttons, and the order of all of them. Left empty, each place picks its buttons by the usual order of the actions.',
           fields: [
             { field: 'list', label: 'List', type: 'composite', helpText: 'The toolbar of the list page. Use the API names of actions that are placed on it; other names show nothing. $import and $export stand for Import and Export, and can only be buttons. Without them, the page shows its own menu for the two.', fields: [
-              { field: 'pinned', label: 'Buttons', helpText: 'Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More.' },
+              { field: 'pinned', label: 'Buttons', helpText: 'Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More.' },
               { field: 'more', label: 'More menu', helpText: 'Names of the actions at the top of the More menu, in this order. The others follow in their usual order.' },
             ] },
             { field: 'record', label: 'Record', type: 'composite', helpText: 'The top of a record, on its page, in the side preview and in the bar on a phone. Use the API names of actions that are placed on the record page; other names show nothing.', fields: [
-              { field: 'pinned', label: 'Buttons', helpText: 'Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More.' },
+              { field: 'pinned', label: 'Buttons', helpText: 'Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More.' },
               { field: 'more', label: 'More menu', helpText: 'Names of the actions at the top of the More menu, in this order. The others follow in their usual order.' },
             ] },
             { field: 'selection', label: 'Selection', type: 'composite', helpText: 'The bar that appears when two or more rows of a grid are selected. Use the API names of actions that are placed there; other names show nothing. Once this is set, the bulk actions of a view stand first under More.', fields: [
-              { field: 'pinned', label: 'Buttons', helpText: 'Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More.' },
+              { field: 'pinned', label: 'Buttons', helpText: 'Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More.' },
               { field: 'more', label: 'More menu', helpText: 'Names of the actions at the top of the More menu, in this order. The others follow in their usual order.' },
             ] },
           ],

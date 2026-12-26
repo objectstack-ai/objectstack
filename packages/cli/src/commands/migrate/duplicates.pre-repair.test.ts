@@ -31,6 +31,16 @@ import {
   type SeedTenancyExec,
 } from '@objectstack/metadata-protocol';
 import { collectDuplicateIdentifierReport } from './duplicates.js';
+// Pay the first transform of these dist-resolved workspace deps at MODULE LOAD: the
+// command module reaches them through dynamic `import()`s (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 
 const OBJECTS = [{ name: 'crm_case', fields: { case_number: { type: 'autonumber' } } }];
 
@@ -61,6 +71,8 @@ const report = async () =>
     // The real pre-flight (#8725), so the byte-identity assertions below cover
     // its four SELECTs too — a section that writes would destroy the same
     // evidence the ruling's timing note is about.
+    installedPackages: null,
+    incomplete: null,
     runtimeIndexPreflight: await collectRuntimeIndexPreflight(exec, { client: 'better-sqlite3' }),
   });
 

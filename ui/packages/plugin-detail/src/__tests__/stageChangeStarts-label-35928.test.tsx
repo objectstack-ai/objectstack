@@ -20,6 +20,14 @@ import '@testing-library/jest-dom';
 // translations into i18next (the `flows` group under the app namespace).
 const tree = {
   app: { flows: { project_closure: { label: '项目结项' } } },
+  // What the console's loader lays beside it (`withDeclaredFlowsFallback`): a
+  // Chinese deployment that falls back to English, with one Japanese package.
+  __declaredFlowsFallback: {
+    fallbackChain: ['en'],
+    defaultLocale: 'zh-CN',
+    flowSourceLocales: { order_close: 'ja' },
+    bundles: { en: { flows: { order_close: { label: 'Close order' }, deal_review: { label: 'Deal review' } } } },
+  },
 };
 
 vi.mock('@object-ui/i18n', async (importOriginal) => {
@@ -51,6 +59,20 @@ describe('#35928 StageChangeStarts names a flow in the reader\'s language', () =
     expect(container.querySelector('[data-stage-change-start="project_closure"]')).toHaveTextContent('项目结项');
     expect(container.querySelector('[data-stage-change-start="project_closure"]')).not.toHaveTextContent('Project Closure');
     expect(container.querySelector('[data-stage-change-start="notify_owner"]')).toHaveTextContent('Notify Owner');
+  });
+
+  it('each flow is compared with the language its own package is written in (objectstack#44225)', () => {
+    const { container } = render(
+      <StageChangeStarts
+        flows={[
+          { name: 'order_close', label: '注文を閉じる', startsApproval: false },
+          { name: 'deal_review', label: '商机评审', startsApproval: false },
+        ]}
+      />,
+    );
+    // Written in Japanese: a Chinese reader gets the English translation. Written in Chinese: the text as written.
+    expect(container.querySelector('[data-stage-change-start="order_close"]')).toHaveTextContent('Close order');
+    expect(container.querySelector('[data-stage-change-start="deal_review"]')).toHaveTextContent('商机评审');
   });
 
   it('draws nothing for no flows', () => {

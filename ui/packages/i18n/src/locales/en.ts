@@ -445,6 +445,7 @@ const en = {
       notLoaded: 'This record’s line items have not been loaded.',
       loadFailed: 'Failed to load line items',
       saveFailed: 'Failed to save line items',
+      totalNotSaved: 'The lines were saved, but the total could not be updated',
       // The notice after a save that skipped lines Add started on their
       // defaults and nobody edited (objectstack#35940): the master-detail
       // form and the record page's edit state. `{{count}}` is how many.
@@ -992,6 +993,7 @@ const en = {
       removeRow: 'Remove row',
       columnHelp: 'Help',
       untouchedHint: 'Dimmed lines aren’t counted or saved until you edit them.',
+      refusedColumns: 'You don’t have permission to edit: {{columns}}.',
     },
   },
   table: {
@@ -1367,6 +1369,7 @@ const en = {
     loadErrorRejectedMessage: 'The server could not process this view’s filter or query options. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
     loadErrorUnknownColumnMessage: 'The column “{{column}}” shows the field “{{field}}”, which {{object}} does not have. An administrator needs to correct or remove the column in this view.',
     loadErrorUnknownFieldMessage: 'This view’s query names the field “{{field}}”, which {{object}} does not have. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
+    loadErrorConditionRefusedMessage: 'The condition on “{{field}}” cannot be used in this list. Remove it to see the list. If the view itself sets it, an administrator has to change the view.',
     loadErrorRelatedLimitTitle: 'Too many related records match',
     loadErrorRelatedLimitMessage: 'More than {{limit}} records in “{{lookup}}” match this filter. Narrow the condition on “{{lookup}}” to see this list.',
     loadErrorRelatedUnsupportedTitle: 'This list cannot be filtered by a related record’s field',
@@ -2019,6 +2022,7 @@ const en = {
     showEmptySections: 'Expand',
     hideEmptySections: 'Collapse',
     owner: 'Owner',
+    linkExisting: 'Link existing',
     relatedCardMenu: 'More for {{title}}',
     relatedCardEnlarge: 'Enlarge',
     relatedCardAllColumns: 'All columns',
@@ -2645,9 +2649,10 @@ const en = {
       vsLastWeek: 'vs last week',
       vsLastYear: 'vs last year',
       vsYesterday: 'vs yesterday',
+      vsPreviousMonth: 'vs previous month',
+      vsPreviousQuarter: 'vs previous quarter',
+      vsPreviousYear: 'vs previous year',
       vsPreviousPeriod: 'vs previous period',
-      vsThisMonth: 'vs this month',
-      vsThisQuarter: 'vs this quarter',
     },
     inPageEdit: {
       edit: 'Edit',

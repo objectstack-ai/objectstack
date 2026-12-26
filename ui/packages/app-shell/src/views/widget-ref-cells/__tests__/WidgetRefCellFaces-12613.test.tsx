@@ -32,8 +32,8 @@ import type { ObjectPermissionConfig } from '@object-ui/types';
 import { getCellRenderer, resolveCellRendererType, type CellRendererProps } from '@object-ui/fields';
 // The faces are what the registration loads lazily; imported at module scope
 // so the lazy factory below resolves at once (AGENTS.md, flaky-test rule).
-import { ObjectRefCellFace, QueueRefCellFace, RecipientCellFace, SettingRefCellFace } from '../WidgetRefCellFaces';
-import { ObjectRefCell, QueueRefCell, RecipientCell, SettingRefCell } from '../widget-ref-cell-renderers';
+import { JobRefCellFace, ObjectRefCellFace, QueueRefCellFace, RecipientCellFace, SettingRefCellFace } from '../WidgetRefCellFaces';
+import { JobRefCell, ObjectRefCell, QueueRefCell, RecipientCell, SettingRefCell } from '../widget-ref-cell-renderers';
 import { RecordPointerCell } from '@object-ui/plugin-grid';
 import { RelatedRecordActionsProvider } from '@object-ui/react';
 import { createI18n, I18nProvider, transformSpecTranslations } from '@object-ui/i18n';
@@ -497,5 +497,65 @@ describe('objectstack#41947 — the Record cell names an import job and a settin
     expect(cell(2), 'a row without its namespace draws the stored key').toHaveTextContent('fiscal_year_start');
     expect(unresolvedMark(2)).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('objectstack#45905 — the `job-ref` face names a platform job in the reader\'s language', () => {
+  const MESSAGES = {
+    en: { 'jobName_sharing_passed_dates_recompute': 'Update access after dates pass' },
+    'zh-CN': {
+      'jobName_sharing_passed_dates_recompute': '日期过后更新访问权限',
+      'jobName_approvals-sla-escalation': '处理逾期审批',
+      'jobName_knowledge:reconcile': '更新知识库索引',
+      'jobName_mailbox:imap-sync': '从邮箱收取邮件',
+    },
+  };
+
+  function renderJobs(language: 'en' | 'zh-CN', names: unknown[]) {
+    const i18n = createI18n({
+      defaultLanguage: language,
+      detectBrowserLanguage: false,
+      resources: { [language]: transformSpecTranslations({ messages: MESSAGES[language] }) },
+    });
+    return render(
+      <I18nProvider instance={i18n}>
+        {names.map((name, i) => (
+          <div key={i} data-testid={`cell-${i}`}>
+            <JobRefCellFace value={name} field={{ name: 'job_name', type: 'text' } as any} />
+          </div>
+        ))}
+      </I18nProvider>,
+    );
+  }
+
+  it('registers the face under the `job-ref` key', () => {
+    expect(getCellRenderer(resolveCellRendererType({ type: 'text', widget: 'job-ref' }))).toBe(JobRefCell);
+  });
+
+  it('draws the name each package gives its job, a name with a colon or a dash too, with it as the tooltip', () => {
+    renderJobs('zh-CN', ['sharing_passed_dates_recompute', 'approvals-sla-escalation', 'knowledge:reconcile', 'mailbox:imap-sync']);
+    ['日期过后更新访问权限', '处理逾期审批', '更新知识库索引', '从邮箱收取邮件'].forEach((label, i) => {
+      expect(cell(i).textContent).toBe(label);
+      expect(cell(i).querySelector('[title]')?.getAttribute('title')).toBe(label);
+    });
+  });
+
+  it('draws the English name for an English reader', () => {
+    renderJobs('en', ['sharing_passed_dates_recompute']);
+    expect(cell(0).textContent).toBe('Update access after dates pass');
+  });
+
+  it('draws any other job as stored, not muted: a flow, a stored pull, an app job whose name only resembles a platform one', () => {
+    const others = ['flow-schedule:crm_digest', 'runtime:com.example.crm:nightly', 'knowledge_reconcile', 'approvals_sla_escalation'];
+    renderJobs('zh-CN', others);
+    others.forEach((name, i) => {
+      expect(cell(i).textContent).toBe(name);
+      expect(unresolvedMark(i)).toBeNull();
+    });
+  });
+
+  it('draws the stored name without an i18n provider', () => {
+    renderFaces(JobRefCellFace, [{ value: 'sharing_passed_dates_recompute' }]);
+    expect(cell(0).textContent).toBe('sharing_passed_dates_recompute');
   });
 });

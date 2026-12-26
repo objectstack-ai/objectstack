@@ -14,9 +14,10 @@
  * add entry, at the right end. objectstack#35892 took 「↗」 (open in list)
  * away, put the list's name at the left and the list page's condition row
  * under it (`RelatedList.tab-35892.test.tsx`). The add entry is decided by the relationship when the page authored no
- * `add`: a `lookup` child opens a picker of the child object whose first row is
- * 「新建」; a `master_detail` child with a catalog opens a picker of the
- * catalog; one with none creates a row directly. A pick of several is ONE
+ * `add`: a `lookup` child creates a row directly, and Link existing in the ⋮
+ * beside it opens a picker of the child object (objectstack#45922); a
+ * `master_detail` child with a catalog opens a picker of the catalog; one with
+ * none creates a row directly. A pick of several is ONE
  * transactional batch: all rows or none. A stateful child is grouped by its
  * status, completed last. The reader's header sort holds for this visit only
  * (objectstack#35892, ruling 7064083597): it is no longer remembered.
@@ -24,6 +25,7 @@
 
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import React from 'react';
 import { FilterScopeProvider, RecordContextProvider, RecordPagePreferencesProvider, type RecordPagePreference } from '@object-ui/react';
@@ -114,6 +116,8 @@ function renderList({
   enlarged = true,
   onNew = vi.fn(),
   onViewAll = vi.fn(),
+  onImport,
+  add,
   preferences = null,
   language,
   ...harness
@@ -121,7 +125,11 @@ function renderList({
   /** Render under an `I18nProvider` in this language; none ⇒ provider-less (the English defaults). */
   language?: string;
   enlarged?: boolean;
-  onNew?: (() => void) | undefined;
+  /** `null`: the reader may not create. */
+  onNew?: (() => void) | null;
+  onImport?: () => void;
+  /** An authored `add`. */
+  add?: React.ComponentProps<typeof RelatedList>['add'];
   onViewAll?: (() => void) | undefined;
   preferences?: { get: (o: string) => RecordPagePreference; update: (o: string, p: RecordPagePreference) => void } | null;
 } = {}) {
@@ -139,7 +147,9 @@ function renderList({
             parentId="L-1"
             pageSize={25}
             columns={[{ field: 'subject', label: 'Subject' }, { field: 'due_date', label: 'Due' }]}
-            onNew={onNew}
+            onNew={onNew ?? undefined}
+            onImport={onImport}
+            add={add}
             onViewAll={onViewAll}
             dataSource={dataSource as never}
           />
@@ -161,9 +171,25 @@ const listReads = (ds: Record<string, any>) =>
 const toolbar = () => document.querySelector('[data-related-enlarged-toolbar]') as HTMLElement;
 const addButton = () => toolbar().querySelector('[data-related-add]') as HTMLElement | null;
 
+const menuButton = () => toolbar().querySelector('[data-related-tab-menu]') as HTMLElement | null;
+/** Opens the ⋮ and returns the names it lists. */
+async function openMenu() {
+  await userEvent.click(menuButton()!);
+  return (await screen.findAllByRole('menuitem')).map((item) => item.textContent?.trim());
+}
+/** The picker's opener: the ⋮'s Link existing on a plain lookup, else the button. */
+async function openPicker() {
+  if (menuButton()) {
+    await openMenu();
+    await userEvent.click(document.querySelector('[data-related-link-existing]')!);
+  } else {
+    fireEvent.click(addButton()!);
+  }
+  return screen.findByTestId('record-picker-dialog');
+}
+
 async function pickThree() {
-  fireEvent.click(addButton()!);
-  const dialog = await screen.findByTestId('record-picker-dialog');
+  const dialog = await openPicker();
   for (const id of ['c1', 'c2', 'c3']) {
     fireEvent.click(await within(dialog).findByTestId(`record-row-${id}`));
   }
@@ -178,7 +204,7 @@ describe('the related tab names its list and carries 「+ 添加」, with no 「
     const bar = toolbar();
     expect(bar.getAttribute('role')).toBe('toolbar');
     const controls = Array.from(bar.querySelectorAll('button')).map((b) => b.getAttribute('aria-label') || b.textContent);
-    expect(controls).toEqual(['Add']);
+    expect(controls).toEqual(['New', 'More for Tasks']);
     expect(document.querySelector('[data-related-enlarged-title]')?.textContent).toBe('Tasks');
     expect(within(bar).queryByRole('searchbox')).toBeNull();
     expect(bar.querySelector('[data-related-chip], [data-related-enlarged-export]')).toBeNull();
@@ -208,8 +234,7 @@ describe('「+ 添加」 is decided by the relationship, and a pick is one trans
     const onNew = vi.fn();
     const { dataSource } = renderList({ onNew });
     await waitFor(() => expect(screen.getByText('Send quote')).toBeInTheDocument());
-    fireEvent.click(addButton()!);
-    const dialog = await screen.findByTestId('record-picker-dialog');
+    const dialog = await openPicker();
     expect(within(dialog).getByTestId('record-picker-create-row')).toHaveTextContent('New');
     fireEvent.click(within(dialog).getByTestId('record-picker-create-row'));
     expect(onNew).toHaveBeenCalledTimes(1);
@@ -245,8 +270,7 @@ describe('「+ 添加」 is decided by the relationship, and a pick is one trans
       return { data, total: data.length };
     });
     await waitFor(() => expect(screen.getByText('Send quote')).toBeInTheDocument());
-    fireEvent.click(addButton()!);
-    const dialog = await screen.findByTestId('record-picker-dialog');
+    const dialog = await openPicker();
     expect(await within(dialog).findByTestId('record-row-p-free')).toBeInTheDocument();
     expect(within(dialog).queryByTestId('record-row-p-here')).toBeNull();
     expect(within(dialog).queryByTestId('record-row-p-other')).toBeNull();
@@ -521,9 +545,9 @@ function RecordContextHarness({ children }: { children: React.ReactNode }) {
  * objectstack#37251 — the add entry is named for what it does. Where it can
  * only create (a `master_detail` child with no catalog: no picker since
  * objectstack#36704) it reads 新建 / New and opens the create form, whose
- * parent the host fills in; where it opens a picker it keeps 添加 / Add.
+ * parent the host fills in; where it opens a catalog it keeps 添加 / Add.
  */
-describe('the add entry reads New where it can only create, Add where it opens a picker (objectstack#37251)', () => {
+describe('the add entry reads New where it can only create, Add where it opens a catalog (objectstack#37251)', () => {
   const MASTER_DETAIL_NO_CATALOG = {
     subject: { type: 'text', label: 'Subject' },
     lead: { type: 'master_detail', reference: 'lead', label: 'Lead', required: true },
@@ -546,17 +570,21 @@ describe('the add entry reads New where it can only create, Add where it opens a
   it.each([
     ['en', 'Add', 'New'],
     ['zh-CN', '添加', '新建'],
-  ] as const)('control, %s: a lookup child whose entry opens a picker still reads %s', async (language, addLabel, newLabel) => {
-    renderList({ language });
+  ] as const)('control, %s: a master_detail child whose entry opens a catalog still reads %s', async (language, addLabel, newLabel) => {
+    renderList({
+      language,
+      fields: { ...MASTER_DETAIL_NO_CATALOG, product: { type: 'lookup', reference: 'product', label: 'Product', required: true } },
+    });
     await waitFor(() => expect(screen.getByText('Send quote')).toBeInTheDocument());
     expect(addButton()!.textContent?.trim()).toBe(addLabel);
     expect(addButton()!.textContent).not.toContain(newLabel);
+    expect(menuButton()).toBeNull();
     fireEvent.click(addButton()!);
     expect(await screen.findByTestId('record-picker-dialog')).toBeInTheDocument();
   });
 });
 
-describe('「+ 添加」 offers no link the form would refuse, and a refused link says why in the reader\'s language (objectstack#40378)', () => {
+describe('the tab offers no link the form would refuse, and a refused link says why in the reader\'s language (objectstack#40378)', () => {
   it.each([
     ['readonly', { readonly: true }],
     ['uiReadonly', { uiReadonly: true }],
@@ -565,17 +593,16 @@ describe('「+ 添加」 offers no link the form would refuse, and a refused lin
     renderList({ onNew, fields: { ...TASK_FIELDS, lead: { type: 'lookup', reference: 'lead', label: 'Lead', ...lock } } });
     await waitFor(() => expect(screen.getByText('Send quote')).toBeInTheDocument());
     expect(addButton()?.textContent).toBe('New');
+    expect(menuButton()).toBeNull();
     fireEvent.click(addButton()!);
     expect(onNew).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('record-picker-dialog')).toBeNull();
   });
 
-  it('control: the same lookup with no lock keeps 「+ 添加」 opening the picker', async () => {
+  it('control: the same lookup with no lock offers the picker, as Link existing', async () => {
     renderList();
     await waitFor(() => expect(screen.getByText('Send quote')).toBeInTheDocument());
-    expect(addButton()?.textContent).toBe('Add');
-    fireEvent.click(addButton()!);
-    expect(await screen.findByTestId('record-picker-dialog')).toBeInTheDocument();
+    expect(await openPicker()).toBeInTheDocument();
   });
 
   /** The refusal as the client SDK throws a `405` from `POST /batch`. */
@@ -607,5 +634,74 @@ describe('「+ 添加」 offers no link the form would refuse, and a refused lin
       'Existing task records cannot be linked here: the app does not allow this kind of change to task. '
       + 'Ask your administrator if you need it. Expenses are linked from the expense form.',
     );
+  });
+});
+
+/**
+ * objectstack#45922 — a child linked by a plain lookup: New is the tab's
+ * button, and the less used ways to add a row, Link existing and Import, are
+ * in the ⋮ beside it. Every other relationship keeps its header as it was.
+ */
+describe('a plain-lookup tab: New is the button, Link existing and Import are in the ⋮ (objectstack#45922)', () => {
+  const shown = () => waitFor(() => expect(screen.getByText('Send quote')).toBeInTheDocument());
+  const buttons = () => Array.from(toolbar().querySelectorAll('button')).map((b) => b.getAttribute('aria-label') || b.textContent?.trim());
+
+  it.each([
+    ['en', 'New', ['Link existing', 'Import'], 'More for Tasks'],
+    ['zh-CN', '新建', ['关联已有', '导入'], 'Tasks 的更多操作'],
+  ] as const)('%s: %s creates a row directly; the ⋮ lists the rest', async (language, newLabel, items, menuName) => {
+    const onNew = vi.fn();
+    const onImport = vi.fn();
+    renderList({ language, onNew, onImport });
+    await shown();
+    expect(buttons()).toEqual([newLabel, menuName]);
+    fireEvent.click(addButton()!);
+    expect(onNew).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('record-picker-dialog')).toBeNull();
+    expect(await openMenu()).toEqual(items);
+    await userEvent.click(screen.getByTestId('related-list-import'));
+    expect(onImport).toHaveBeenCalledTimes(1);
+    expect(onNew).toHaveBeenCalledTimes(1);
+  });
+
+  it('Link existing opens the picker under its own name', async () => {
+    renderList();
+    await shown();
+    const dialog = await openPicker();
+    expect(within(dialog).getByRole('heading')).toHaveTextContent('Link existing');
+  });
+
+  it('a reader who may link but not create: Link existing is the button, with no ⋮', async () => {
+    renderList({ onNew: null });
+    await shown();
+    expect(buttons()).toEqual(['Link existing']);
+    const dialog = await openPicker();
+    expect(within(dialog).queryByTestId('record-picker-create-row')).toBeNull();
+  });
+
+  it('a reader who may create but not link: New alone, and a ⋮ only for Import', async () => {
+    const { unmount } = renderList({ batch: null });
+    await shown();
+    expect(buttons()).toEqual(['New']);
+    unmount();
+    renderList({ batch: null, onImport: vi.fn() });
+    await shown();
+    expect(buttons()).toEqual(['New', 'More for Tasks']);
+    expect(await openMenu()).toEqual(['Import']);
+  });
+
+  const LINE = {
+    subject: { type: 'text', label: 'Subject' },
+    lead: { type: 'master_detail', reference: 'lead', label: 'Lead' },
+  };
+  it.each([
+    ['an authored add', { add: { picker: { object: 'task' }, label: 'Pick a task' } }, ['Import', 'Pick a task']],
+    ['an authored junction add', { add: { picker: { object: 'product' }, linkField: 'product' } }, ['Import', 'Add']],
+    ['a master_detail child with a catalog', { fields: { ...LINE, product: { type: 'lookup', reference: 'product', required: true } } }, ['Import', 'Add']],
+    ['a master_detail child with none', { fields: LINE }, ['Import', 'New']],
+  ] as const)('control: %s keeps its flat buttons', async (_label, over, expected) => {
+    renderList({ onImport: vi.fn(), ...(over as object) });
+    await shown();
+    expect(buttons()).toEqual(expected);
   });
 });

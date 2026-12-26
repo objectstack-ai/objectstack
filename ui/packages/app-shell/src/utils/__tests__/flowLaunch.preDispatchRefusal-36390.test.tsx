@@ -71,6 +71,7 @@ describe('a pre-dispatch refusal on a declared flow action shows its userMessage
     async function launchToast(body: unknown) {
         const fetch = answering(404, body);
         let door: string | undefined;
+        let result: ActionResult | undefined;
         const shown = await toastedBy(ACTION, async (action) => {
             const out = await launchConsoleFlow({
                 fetch,
@@ -84,9 +85,10 @@ describe('a pre-dispatch refusal on a declared flow action shows its userMessage
                 droppedFields: { t: ((key: string) => key) as never, fieldLabel: (_o, _f, fallback) => fallback, dataSource: null },
             });
             door = out.door;
+            result = out.judged.result;
             return out.judged.result;
         });
-        return { shown, door, url: (fetch.mock.calls[0] as unknown[])[0] };
+        return { shown, door, result, url: (fetch.mock.calls[0] as unknown[])[0] };
     }
 
     it('the envelope carries a userMessage: the toast reads it, not the developer message', async () => {
@@ -99,6 +101,14 @@ describe('a pre-dispatch refusal on a declared flow action shows its userMessage
     it('the envelope carries none: the toast falls back to its message', async () => {
         const { shown } = await launchToast(recordNotFound());
         expect(shown).toEqual([MESSAGE]);
+    });
+
+    // objectstack#45728 — a flow over ticked records is refused by the same
+    // code, and the grid asks which of them are gone only when it is told.
+    it('the result says a record was not found, for that code alone', async () => {
+        expect((await launchToast(recordNotFound(USER_MESSAGE))).result?.recordNotFound).toBe(true);
+        const other = await launchToast({ success: false, error: { code: 'X_REFUSED', message: MESSAGE } });
+        expect(other.result).toEqual({ success: false, error: MESSAGE });
     });
 
     it('a blank userMessage is no marking: the toast reads the message', async () => {

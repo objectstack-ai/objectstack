@@ -21,6 +21,11 @@
  * flow run carries and a hook refusal does not, so the runtime cannot render
  * it either. It is refused with the spelling that names the code.
  *
+ * A refusal's sentence has one formatter of its own, `unit`, which prints a
+ * unit code as the unit's name in the reader's language. It is accepted in
+ * `refusals` and refused in `texts`, which are written in the organization's
+ * language and name no unit; every other template refuses it too.
+ *
  * [#34374] A hook's declared texts (`HookSchema.texts`) are the same kind of
  * sentence, filled by the same engine from the same closed scope, so an entry
  * of `texts` that declares `params` is judged here too, at `texts.<key>.message`
@@ -40,7 +45,7 @@
  * `texts.<key>.message`, as a hook's are.
  */
 
-import { validateExpression } from '@objectstack/formula';
+import { templateEngine, validateExpression } from '@objectstack/formula';
 import { recordsOf } from './object-graph.js';
 import type { ExprIssue } from './validate-expressions.js';
 
@@ -73,8 +78,8 @@ function currencyWithoutCode(holeText: string, inner: string, noun: SentenceSubj
   );
 }
 
-/** One sentence to judge: its path under the declaration, and its text as written. */
-type Sentence = { path: string; text: unknown };
+/** One sentence to judge: its path under the declaration, its text as written, and whether it is a refusal's (one that may name a unit). */
+type Sentence = { path: string; text: unknown; refusal?: true };
 
 /** The sentences of a refusal catalogue whose entry declares `params` — `message` and each `reasons[*].message`. */
 function refusalSentences(refusals: unknown): Sentence[] {
@@ -82,10 +87,10 @@ function refusalSentences(refusals: unknown): Sentence[] {
   if (!isRec(refusals)) return sentences;
   for (const [code, entry] of Object.entries(refusals)) {
     if (!isRec(entry) || paramsOf(entry).length === 0) continue;
-    sentences.push({ path: `refusals.${code}.message`, text: entry.message });
+    sentences.push({ path: `refusals.${code}.message`, text: entry.message, refusal: true });
     if (isRec(entry.reasons)) {
       for (const [reason, sentence] of Object.entries(entry.reasons)) {
-        sentences.push({ path: `refusals.${code}.reasons.${reason}.message`, text: isRec(sentence) ? sentence.message : undefined });
+        sentences.push({ path: `refusals.${code}.reasons.${reason}.message`, text: isRec(sentence) ? sentence.message : undefined, refusal: true });
       }
     }
   }
@@ -105,7 +110,7 @@ function textSentences(texts: unknown): Sentence[] {
 
 /** Every finding `sentences` draw, each located at `owner` + the sentence's path. */
 function judgeSentences(issues: ExprIssue[], owner: string, sentences: readonly Sentence[], noun: SentenceSubject): void {
-  for (const { path, text } of sentences) {
+  for (const { path, text, refusal: isRefusal } of sentences) {
     if (typeof text !== 'string') continue;
     const where = `${owner} ${path}`;
     const refuse = (message: string, source: string): void => {
@@ -115,7 +120,15 @@ function judgeSentences(issues: ExprIssue[], owner: string, sentences: readonly 
       const refusal = currencyWithoutCode(m[0], m[1]!, noun);
       if (refusal !== undefined) refuse(refusal, m[0]);
     }
-    for (const e of validateExpression('template', text).errors) refuse(e.message, e.source);
+    for (const e of validateExpression('template', text).errors) {
+      if (!isRefusal || e.code !== 'invalid-template') {
+        refuse(e.message, e.source);
+        continue;
+      }
+      // Compiled again as what it is: a refusal's sentence, which has `unit`.
+      const compiled = templateEngine.compile(text, 'refusal');
+      if (!compiled.ok) refuse(`invalid template: ${compiled.error.message} (holes use \`{{ path }}\`).`, e.source);
+    }
   }
 }
 

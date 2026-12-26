@@ -42,6 +42,9 @@ const ko = {
       takesChoice: '이 열에는 그 이름의 옵션이 없습니다.',
       takesYesNo: '이 열에는 예 또는 아니요를 입력합니다.',
       undoneSome: '레코드 {{count}}개를 되돌렸고 {{left}}개는 되돌리지 못했습니다',
+      selectedMissing: "선택한 레코드 {{total}}개 중 {{count}}개는 더 이상 존재하지 않거나 접근할 권한이 없습니다.",
+      selectedMissing_one: "선택한 레코드 {{total}}개 중 {{count}}개는 더 이상 존재하지 않거나 접근할 권한이 없습니다.",
+      selectedMissing_other: "선택한 레코드 {{total}}개 중 {{count}}개는 더 이상 존재하지 않거나 접근할 권한이 없습니다.",
     },
   },
 };

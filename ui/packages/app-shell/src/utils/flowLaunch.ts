@@ -333,7 +333,7 @@ export function announceFlowWaiting(input: {
   const bundle = activeFlowsBundle(resources, language, flowName);
   toast.info(
     t('flowRunner.waiting', {
-      flow: displayFlowLabel(flowName, flowLabel, bundle, flowsResolveOptions(resources, language)),
+      flow: displayFlowLabel(flowName, flowLabel, bundle, flowsResolveOptions(resources, language, flowName)),
       defaultValue: 'Flow "{{flow}}" is not finished yet. It is waiting, and will continue when the wait is over.',
     }),
     { id: `flow-waiting:${flowName}` },

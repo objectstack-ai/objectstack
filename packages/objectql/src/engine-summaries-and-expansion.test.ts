@@ -195,6 +195,22 @@ describe('[objectstack#42686] expansion reads a target once, and every target at
     expect(d2.watchers).toEqual([]);
   });
 
+  it('[objectstack#43835] an owner, a creator and an editor asked for the same fields share ONE read of the user object', async () => {
+    const PEOPLE = { object: 'sys_user', fields: ['id', 'name'] };
+    const rows: any[] = await booted.engine.find('xp_deal', {
+      expand: { owner_id: PEOPLE, reviewer_id: PEOPLE, watchers: PEOPLE },
+      context: CALLER,
+    });
+
+    const userReads = findsOf(booted.log, 'sys_user');
+    expect(userReads).toHaveLength(1);
+    expect(idsAsked(userReads[0].where)).toEqual(['u1', 'u2', 'u3']);
+    const d1 = rows.find((r) => r.id === 'd1');
+    expect(d1.owner_id).toEqual({ id: 'u1', name: 'Ada' });
+    expect(d1.reviewer_id).toEqual({ id: 'u2', name: 'Bo' });
+    expect(d1.watchers).toEqual([{ id: 'u3', name: 'Cy' }, { id: 'u1', name: 'Ada' }]);
+  });
+
   it('a field whose sub-read differs (its projection) keeps a read of its own', async () => {
     const rows: any[] = await booted.engine.find('xp_deal', {
       expand: {

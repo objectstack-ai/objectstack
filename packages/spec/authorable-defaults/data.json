@@ -36,6 +36,7 @@
     "data/Field:readonly = false",
     "data/Field:required = false",
     "data/Field:searchable = false",
+    "data/Field:showOnCreate = true",
     "data/Field:sortable = true",
     "data/Field:transferBehavior = \"none\"",
     "data/FilePersistenceConfig:autoSaveIntervalMs = 2000",
