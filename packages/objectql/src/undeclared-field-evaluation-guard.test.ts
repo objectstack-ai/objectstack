@@ -292,6 +292,7 @@ describe('a path starts at a declared field and leads away from the object', () 
       name: { name: 'name', label: 'Name', type: 'text' as const },
       ufg_unit: { name: 'ufg_unit', label: 'Parent', type: 'lookup' as const, reference: 'ufg_unit' },
       units: { name: 'units', label: 'Units', type: 'json' as const },
+      detail: { name: 'detail', label: 'Detail', type: 'json' as const },
       holder: { name: 'holder', label: 'Holder', type: 'lookup' as const, reference: 'ufg_person' },
     },
   };
@@ -304,7 +305,17 @@ describe('a path starts at a declared field and leads away from the object', () 
     ['aggregation filter', 'aggregate', 'INVALID_FIELD', (n) => ({ aggregations: [{ function: 'count', alias: 'n', filter: { [n]: 'x' } }] })],
     ['aggregate orderBy', 'aggregate', 'INVALID_SORT', (n) => ({ aggregations: [{ function: 'count', alias: 'n' }], orderBy: [{ field: n }] })],
   ];
-  const OUT = [[unit.name, 'name'], ['units', 'name'], ['holder', unit.name, 'name'], ['holder', ''], ['']].map((path) => path.join('.'));
+  const OUT = [
+    [unit.name, 'name'], ['units', 'name'], ['detail', unit.name, 'name'], ['detail', 'src', 'units', 'name'], ['holder', ''], [''],
+    // A segment is a plain name.
+    ...['"', '`', '[', ']', "'", ' ', '\n', '\0', ';', '(', ',', '/', '$', '\u201d'].map((char) => ['detail', `na${char}me`]),
+  ].map((path) => path.join('.'));
+  const IN = [
+    ['name'], [unit.name], ['units'], ['holder', 'name'], ['holder', unit.name],
+    // A structured value: an index, any key, any depth, and a key named like the object elsewhere in the path.
+    ['detail', '0', 'name'], ['detail', 'long-name'], ['detail', '\u540d\u79f0'], [unit.name, 'a', 'name'],
+    ['detail', unit.name], ['detail', unit.name, 'a', 'name'], ['detail', 'a', 'b', unit.name, 'name'],
+  ].map((path) => path.join('.'));
 
   for (const [clause, kind, code, query] of CLAUSES) {
     it(`${clause}: a path that does not is refused`, () => {
@@ -315,8 +326,8 @@ describe('a path starts at a declared field and leads away from the object', () 
       }
     });
 
-    it(`${clause}: a declared field, and a path through a relation, resolve`, () => {
-      for (const name of ['name', unit.name, 'units', 'holder.name', `holder.${unit.name}`]) {
+    it(`${clause}: a declared field, and a path that does, resolve`, () => {
+      for (const name of IN) {
         expect(() => rejectUndeclaredFieldEvaluation(unit.name, kind, query(name), unit, kind), name).not.toThrow();
       }
     });
@@ -324,7 +335,10 @@ describe('a path starts at a declared field and leads away from the object', () 
 
   it('a group entry with a blank field is refused', () => {
     for (const groupBy of [[''], [{ field: '' }]]) {
-      expect(() => rejectUndeclaredFieldEvaluation(unit.name, 'aggregate', { groupBy }, unit, 'aggregate')).toThrow();
+      let thrown: any;
+      try { rejectUndeclaredFieldEvaluation(unit.name, 'aggregate', { groupBy }, unit, 'aggregate'); } catch (e) { thrown = e; }
+      expect({ code: thrown?.code, status: thrown?.status, field: thrown?.field, param: thrown?.param })
+        .toEqual({ code: 'INVALID_FIELD', status: 400, field: '', param: 'groupBy' });
     }
   });
 });

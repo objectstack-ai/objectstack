@@ -19,7 +19,7 @@
  * the registry serves, so the system columns `applySystemFields` materialises
  * are members) or `id` / `created_at` / `updated_at`. A filter key and a sort
  * key may also be a path: it starts at a declared field and leads away from the
- * object, and every segment of it is named. On the `aggregate` path a sort key may also name an
+ * object, and every segment of it is a plain name. On the `aggregate` path a sort key may also name an
  * aggregation's `alias` or a group column's projected name — a column of the
  * aggregated row, not of the stored row.
  *
@@ -66,25 +66,34 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** The names the object itself goes by, lower-cased: its own, and its bound table's. */
-function ownNamesOf(object: string, schema: unknown): ReadonlySet<string> {
+/** A segment of a path: letters, digits, `_` and `-`. */
+const PATH_SEGMENT = /^[\p{L}\p{M}\p{N}_-]+$/u;
+
+/** The longest qualified column name a SQL dialect reads: `catalog.schema.table.column`. */
+const QUALIFIED_NAME_PARTS = 4;
+
+/** The names the object's own table goes by, lower-cased: the object's, and its bound table's. */
+function ownTableNames(object: string, schema: unknown): ReadonlySet<string> {
   const remote = (schema as { external?: { remoteName?: unknown } | null } | null | undefined)?.external?.remoteName;
-  const names = [object, ...(typeof remote === 'string' ? remote.split('.') : [])];
+  const names = [object, ...(typeof remote === 'string' ? remote.split('.').slice(-1) : [])];
   return new Set(names.map((name) => name.trim().toLowerCase()));
 }
 
 /**
- * Whether `name` is a declared field, or a path that starts at one. A path
- * leads away from the object, so no segment before its last names the object or
- * its table, and none is blank.
+ * Whether `name` is a declared field, or a path that starts at one and leads
+ * away from the object. In a path every segment is a plain name, and the
+ * segment in the table's position of a qualified column name (the one before
+ * the last) is not the object's own table. A segment anywhere else may carry
+ * that name: there it is a field or a key like any other.
  */
-function resolvesFrom(known: ReadonlySet<string>, own: ReadonlySet<string>): (name: string) => boolean {
+function resolvesFrom(known: ReadonlySet<string>, ownTable: ReadonlySet<string>): (name: string) => boolean {
   return (name) => {
     if (known.has(name)) return true;
     const segments = name.split('.');
     if (segments.length === 1 || !known.has(segments[0] as string)) return false;
-    if (segments.some((segment) => segment.trim() === '')) return false;
-    return !segments.slice(0, -1).some((segment) => own.has(segment.trim().toLowerCase()));
+    if (!segments.every((segment) => PATH_SEGMENT.test(segment))) return false;
+    return segments.length > QUALIFIED_NAME_PARTS
+      || !ownTable.has((segments[segments.length - 2] as string).toLowerCase());
   };
 }
 
@@ -95,7 +104,7 @@ function resolvesFrom(known: ReadonlySet<string>, own: ReadonlySet<string>): (na
  * field key's VALUE is NOT descended (it is an operator bag, a nested-relation
  * condition on another object, or a `{ $field }` comparand — none of which this
  * door judges; the comparand-type door that withholds a referent's name owns
- * the `{ $field }` reference). A dotted key is kept whole; its head is judged.
+ * the `{ $field }` reference). A dotted key is kept whole and judged as a path.
  *
  * Walked to EVERY combinator level — NO depth limit: a field key beneath deeply
  * nested `$and` / `$or` / `$not` groups is a field key just the same, so the
@@ -192,7 +201,7 @@ export function rejectUndeclaredFieldEvaluation(
   // entry (`assertObjectFieldsJudgeable` in `@objectstack/core`).
   if (!resolved) return;
   const { known } = resolved;
-  const resolves = resolvesFrom(known, ownNamesOf(object, schema));
+  const resolves = resolvesFrom(known, ownTableNames(object, schema));
 
   // where — a declared field, or a path that starts at one.
   {

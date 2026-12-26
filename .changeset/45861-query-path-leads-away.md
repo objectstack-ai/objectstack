@@ -1,18 +1,19 @@
 ---
 '@objectstack/objectql': patch
+'@objectstack/spec': patch
 ---
 
 fix(objectql)!: a path in a query starts at a declared field and leads away from the object
 
 **BREAKING**: a path in a filter or a sort starts at a declared field of the
 object the query reads and leads away from that object, and every segment of it
-is named. The engine refuses any other path before the read, for every caller
+is a plain name (letters, digits, `_` and `-`). The engine refuses any other path before the read, for every caller
 and on every driver: `400 INVALID_FIELD` in a filter, `400 INVALID_SORT` in a
 sort. A blank name in a sort or a group is refused the same way, and a sort
 given as one node is judged like a sort given as a list.
 
-- A declared field, a path into a structured field and a path through a relation
-  are answered as before.
+- A declared field and a path that leads away from the object, into a structured
+  field or through a relation, are answered as before.
 - An object registered with no fields is not judged.
 
 **What to do**: name a field of the object by its declared name alone.

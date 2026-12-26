@@ -26,6 +26,7 @@ import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const DEAL = 'qa_dn_deal';
 const OWNER = 'qa_dn_owner';
+const UNIT = 'qa_dn_unit';
 const PACKAGE = 'com.objectstack.qa.query-declared-names';
 const MEMBER_DEFAULT = defaultPermissionSets.find((p) => p.name === 'member_default')!;
 const SYSTEM = { isSystem: true };
@@ -48,15 +49,15 @@ const ROWS = [
   { id: 'd3', title: 'c', amount: 20, budget: 10, owner: 'o1', margin: 1, note: 'x' },
 ];
 
-interface Cell { label: string; env: string | null; config: () => Record<string, unknown> | null }
+interface Cell { label: string; env: string | null; schema: () => string; config: () => Record<string, unknown> | null }
 const CELLS: readonly Cell[] = [
-  { label: 'sqlite', env: null, config: () => ({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) },
+  { label: 'sqlite', env: null, schema: () => 'main', config: () => ({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) },
   {
-    label: 'live postgres', env: 'OS_TEST_POSTGRES_URL',
+    label: 'live postgres', env: 'OS_TEST_POSTGRES_URL', schema: () => 'public',
     config: () => (process.env.OS_TEST_POSTGRES_URL ? { client: 'pg', connection: process.env.OS_TEST_POSTGRES_URL } : null),
   },
   {
-    label: 'live mysql', env: 'OS_TEST_MYSQL_URL',
+    label: 'live mysql', env: 'OS_TEST_MYSQL_URL', schema: () => new URL(process.env.OS_TEST_MYSQL_URL!).pathname.slice(1),
     config: () => (process.env.OS_TEST_MYSQL_URL ? { client: 'mysql2', connection: process.env.OS_TEST_MYSQL_URL } : null),
   },
 ];
@@ -67,24 +68,42 @@ const OTHER_NAMES: readonly string[] = [
   ...['id', ...Object.keys(DEAL_FIELDS)].flatMap((field) => [[DEAL, field].join('.'), field.toUpperCase(), `${field} `]),
 ];
 
+/**
+ * An object whose own names are also fields it declares: one named like the
+ * object, one like the schema its table is in. A path may start at either.
+ */
+const unitFields = (schema: string) => ({
+  ...DEAL_FIELDS,
+  [UNIT]: { name: UNIT, type: 'json' },
+  [schema]: { name: schema, type: 'json' },
+});
+
+/** Paths that start at a declared field and do not lead away from the object, or name a segment that is no plain name. */
+const otherPaths = (schema: string): readonly string[] =>
+  ['title', 'amount', 'margin', 'pin', 'note'].flatMap((field) => [
+    [UNIT, field], [UNIT.toUpperCase(), field], [schema, UNIT, field],
+    ['title', ` ${field}`], ['title', `${field}"`], ['title', `${field}\``],
+  ]).map((path) => path.join('.'));
+
 type Refusal = Error & { code?: string; status?: number; statusCode?: number; field?: string };
-type Run = (engine: any, name: string, context: Record<string, unknown>) => Promise<unknown>;
+type Run = (engine: any, name: string, context: Record<string, unknown>, object?: string) => Promise<unknown>;
 const COUNT = { function: 'count', alias: 'n' };
 
 /** clause · the refusal's code (the comparand's is the filter compiler's own) · the call that names `name` in it. */
 const CLAUSES: ReadonlyArray<readonly [string, string, Run]> = [
-  ['filter (find)', 'INVALID_FIELD', (e, n, context) => e.find(DEAL, { where: { [n]: { $gt: 0 } }, context })],
-  ['filter (findOne)', 'INVALID_FIELD', (e, n, context) => e.findOne(DEAL, { where: { [n]: { $gt: 0 } }, context })],
-  ['filter (count)', 'INVALID_FIELD', (e, n, context) => e.count(DEAL, { where: { [n]: { $gt: 0 } }, context })],
-  ['filter (aggregate)', 'INVALID_FIELD', (e, n, context) => e.aggregate(DEAL, { where: { [n]: { $gt: 0 } }, aggregations: [COUNT], context })],
-  ['filter (update)', 'INVALID_FIELD', (e, n, context) => e.update(DEAL, { title: 'swept' }, { where: { [n]: { $gt: 0 } }, multi: true, context })],
-  ['filter (delete)', 'INVALID_FIELD', (e, n, context) => e.delete(DEAL, { where: { [n]: { $gt: 0 } }, multi: true, context })],
-  ['comparand', 'INVALID_FILTER', (e, n, context) => e.find(DEAL, { where: { amount: { $gt: { $field: n } } }, context })],
-  ['sort (find)', 'INVALID_SORT', (e, n, context) => e.find(DEAL, { orderBy: [{ field: n, order: 'asc' }], context })],
-  ['sort (findOne)', 'INVALID_SORT', (e, n, context) => e.findOne(DEAL, { where: { title: 'a' }, orderBy: [{ field: n, order: 'asc' }], context })],
-  ['group', 'INVALID_FIELD', (e, n, context) => e.aggregate(DEAL, { groupBy: [n], aggregations: [COUNT], context })],
-  ['aggregation', 'INVALID_FIELD', (e, n, context) => e.aggregate(DEAL, { aggregations: [{ function: 'max', field: n, alias: 'top' }], context })],
-  ['aggregation filter', 'INVALID_FIELD', (e, n, context) => e.aggregate(DEAL, { aggregations: [{ ...COUNT, filter: { [n]: { $gt: 0 } } }], context })],
+  ['filter (find)', 'INVALID_FIELD', (e, n, context, object = DEAL) => e.find(object, { where: { [n]: { $gt: 0 } }, context })],
+  ['filter (findOne)', 'INVALID_FIELD', (e, n, context, object = DEAL) => e.findOne(object, { where: { [n]: { $gt: 0 } }, context })],
+  ['filter (count)', 'INVALID_FIELD', (e, n, context, object = DEAL) => e.count(object, { where: { [n]: { $gt: 0 } }, context })],
+  ['filter (aggregate)', 'INVALID_FIELD', (e, n, context, object = DEAL) => e.aggregate(object, { where: { [n]: { $gt: 0 } }, aggregations: [COUNT], context })],
+  ['filter (update)', 'INVALID_FIELD', (e, n, context, object = DEAL) => e.update(object, { title: 'swept' }, { where: { [n]: { $gt: 0 } }, multi: true, context })],
+  ['filter (delete)', 'INVALID_FIELD', (e, n, context, object = DEAL) => e.delete(object, { where: { [n]: { $gt: 0 } }, multi: true, context })],
+  ['comparand', 'INVALID_FILTER', (e, n, context, object = DEAL) => e.find(object, { where: { amount: { $gt: { $field: n } } }, context })],
+  ['sort (find)', 'INVALID_SORT', (e, n, context, object = DEAL) => e.find(object, { orderBy: [{ field: n, order: 'asc' }], context })],
+  ['sort (findOne)', 'INVALID_SORT', (e, n, context, object = DEAL) => e.findOne(object, { where: { title: 'a' }, orderBy: [{ field: n, order: 'asc' }], context })],
+  ['sort in one node (find)', 'INVALID_SORT', (e, n, context, object = DEAL) => e.find(object, { orderBy: { field: n, order: 'asc' }, context })],
+  ['group', 'INVALID_FIELD', (e, n, context, object = DEAL) => e.aggregate(object, { groupBy: [n], aggregations: [COUNT], context })],
+  ['aggregation', 'INVALID_FIELD', (e, n, context, object = DEAL) => e.aggregate(object, { aggregations: [{ function: 'max', field: n, alias: 'top' }], context })],
+  ['aggregation filter', 'INVALID_FIELD', (e, n, context, object = DEAL) => e.aggregate(object, { aggregations: [{ ...COUNT, filter: { [n]: { $gt: 0 } } }], context })],
 ];
 
 const refusalOf = (p: Promise<unknown>): Promise<Refusal | undefined> => p.then(() => undefined, (e: Refusal) => e);
@@ -97,7 +116,7 @@ for (const cell of CELLS) {
     let engine: any;
     let driver: any;
     const dropTables = async () => {
-      for (const table of [DEAL, OWNER]) await driver.execute(`DROP TABLE IF EXISTS ${table}`).catch(() => undefined);
+      for (const table of [DEAL, OWNER, UNIT]) await driver.execute(`DROP TABLE IF EXISTS ${table}`).catch(() => undefined);
     };
 
     beforeAll(async () => {
@@ -111,18 +130,20 @@ for (const cell of CELLS) {
         objects: [
           { name: OWNER, label: 'Owner', sharingModel: 'public_read_write', fields: { region: { name: 'region', type: 'text' } } },
           { name: DEAL, label: 'Deal', sharingModel: 'public_read_write', fields: DEAL_FIELDS },
+          { name: UNIT, label: 'Unit', sharingModel: 'public_read_write', fields: unitFields(cell.schema()) },
         ],
       });
       await engine.syncSchemas();
       await installDefaultOrganization(engine);
       await engine.insert(OWNER, [{ id: 'o1', region: 'NA' }, { id: 'o2', region: 'EU' }], { context: SYSTEM });
       await engine.insert(DEAL, ROWS, { context: SYSTEM });
+      await engine.insert(UNIT, ROWS, { context: SYSTEM });
 
       const crud = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
       const reader = PermissionSetSchema.parse({
         name: 'qa_dn_reader',
-        objects: { [DEAL]: crud, [OWNER]: crud },
-        fields: { [`${DEAL}.margin`]: { readable: false, editable: false } },
+        objects: { [DEAL]: crud, [OWNER]: crud, [UNIT]: crud },
+        fields: Object.fromEntries([DEAL, UNIT].map((object) => [`${object}.margin`, { readable: false, editable: false }])),
       });
       const services: Record<string, unknown> = {
         manifest: { register: vi.fn() },
@@ -163,6 +184,18 @@ for (const cell of CELLS) {
           }
         });
       }
+
+      it(`any other path is refused in every clause, for ${who}`, async () => {
+        for (const [clause, code, run] of CLAUSES) {
+          for (const name of otherPaths(cell.schema())) {
+            const err = await refusalOf(run(engine, name, { ...context }, UNIT));
+            // A dotted group key and a comparand each have a door of their own; it answers the refusal.
+            const own = clause === 'group' || clause === 'comparand';
+            expect({ clause, name, code: own ? undefined : err?.code, status: err?.status })
+              .toEqual({ clause, name, code: own ? undefined : code, status: 400 });
+          }
+        }
+      });
 
       it(`having names a column of the aggregated row alone, for ${who}`, async () => {
         for (const name of OTHER_NAMES) {
