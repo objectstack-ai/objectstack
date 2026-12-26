@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { admitsOrganizationRecord } from '@objectstack/core';
+import { admitsOrganizationRecord, openTransactionOf } from '@objectstack/core';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { actingAddresses } from './approver-address.js';
 
@@ -46,15 +46,40 @@ import { actingAddresses } from './approver-address.js';
  *
  * ## Cost
  *
- * The read path is hot, so the answer is memoized per execution context (the
- * object the transport builds once per request, as plugin-security's
- * permission-set memo keys on) and per engine write epoch: any write through
- * the engine — a decision among them — retires it, and nothing outlives the
- * request. A person's first read costs one `sys_user` read for the account
- * email and one indexed `sys_approval_approver` read; a caller on no slate
- * stops there, for every object of the request. A caller on a slate pays one
- * `sys_approval_request` read per object. The override holder pays one
- * `sys_approval_request` read per object. Never a read per row.
+ * The read path is hot, so the rows are held per execution context (the object
+ * the transport builds once per request, as plugin-security's permission-set
+ * memo keys on), and nothing outlives the request. A person's first read costs
+ * one `sys_user` read for the account email and one indexed
+ * `sys_approval_approver` read; a caller on no slate stops there, for every
+ * object of the request. A caller on a slate pays one `sys_approval_request`
+ * read per object. The override holder pays one `sys_approval_request` read per
+ * object. Never a read per row, and never one per row WRITTEN (#45934): a save
+ * of many lines asks as often as a save of one, within the bound below.
+ *
+ * ## When a held answer is served: only while a fresh read would agree
+ *
+ * - **No write to an object it is read from** ({@link READ_FROM}) has started
+ *   on the engine since the read opened, by this request or another, to any
+ *   row. A decision, a reassignment, a recall and a changed account email are
+ *   such writes. A write to anything else cannot change the answer and leaves
+ *   it standing.
+ * - **A write is in flight until the unit of work it ran in has ended.** Until
+ *   the commit a reader outside the unit is answered the rows before the write,
+ *   so from the write to the commit or rollback nothing is served and nothing
+ *   is held, inside the unit or outside it.
+ * - **Rows read inside a transaction are served inside that one only**: its
+ *   snapshot may be older than the request's.
+ * - **An epoch bump that is no write** (a peer's hint, a manual retirement)
+ *   names no object, so it retires every answer.
+ * - **Not older than {@link PENDING_APPROVER_READ_KEPT_MS}**, for a write this
+ *   engine is not told of: a decision another process commits, or the end of a
+ *   transaction the engine did not open.
+ *
+ * What is held is rows. Whether the caller is a member and whether they hold
+ * the override is asked every time.
+ *
+ * An engine without the write epoch or without `registerMiddleware` holds
+ * nothing.
  *
  * A failed read is never held and is rethrown: the caller (plugin-sharing)
  * fails closed and grants nothing.
@@ -80,16 +105,41 @@ export type PendingApproverReadGrants = ReadonlyMap<string, readonly string[]>;
 
 const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
 
+/**
+ * The objects the answer is read from: the request, its slate, and the account
+ * whose email a slot may name. ⛔ A read added to this module adds its object
+ * here, or a write to it is served over.
+ */
+const READ_FROM: ReadonlySet<string> = new Set(['sys_approval_request', 'sys_approval_approver', 'sys_user']);
+
+/**
+ * The engine operations that read. Every other one on a {@link READ_FROM}
+ * object counts as a write, one this list has never heard of included.
+ */
+const READ_OPERATIONS: ReadonlySet<string> = new Set(['find', 'findOne', 'count', 'aggregate']);
+
+/** How long a held answer is served, counted from the opening of its first read. */
+export const PENDING_APPROVER_READ_KEPT_MS = 1_000;
+
 /** The window of each probe; a pending queue lives far below it. */
 export const PENDING_APPROVER_READ_CAP = 10_000;
 
 const NONE: PendingApproverReadGrants = new Map();
 
-/** One request context's answers at one write epoch. Only an answer that was read is held. */
+/** The state of the writes to {@link READ_FROM}, as of the opening of a read. */
+interface WriteMark {
+  readonly started: number;
+  readonly nonWriteBumps: number;
+}
+
+/** One request context's rows. Only an answer that was read is held. */
 interface MemoEntry {
-  epoch: number;
-  /** The pending request ids naming the caller as a person; `null` for the override holder. */
-  slate?: readonly string[] | null;
+  readonly mark: WriteMark;
+  readonly openedAt: number;
+  /** Whom the rows were read for: user, organization, override. */
+  readonly reader: string;
+  /** The pending request ids naming the caller as a person; never set for the override holder. */
+  slate?: readonly string[];
   byObject: Map<string, PendingApproverReadGrants>;
 }
 
@@ -104,16 +154,76 @@ function organizationFence(org: string | null): Record<string, unknown> {
   return { organization_id: org ?? { $null: true } };
 }
 
-/** The engine's write epoch when it exposes one; without it nothing is reused. */
-function writeEpochOf(engine: unknown): number | undefined {
-  const current = (engine as { writeEpoch?: { current?: unknown } } | null)?.writeEpoch?.current;
-  return typeof current === 'number' ? current : undefined;
+/** The engine seams the watch needs, feature-detected: a test double may carry none. */
+interface WatchedEngine {
+  registerMiddleware?(fn: (ctx: ObservedOperation, next: () => Promise<void>) => Promise<void>): void;
+  runWhenOpenUnitSettles?(settled: () => void, transaction?: unknown): void;
+  writeEpoch?: { subscribe?(listener: (epoch: number, reason: unknown) => void): unknown };
+}
+
+interface ObservedOperation {
+  operation?: unknown;
+  object?: unknown;
+  context?: { transaction?: unknown } | null;
+}
+
+/** The writes one engine makes to {@link READ_FROM}, counted at the seam every engine write passes. */
+class ReadFromWrites {
+  private started = 0;
+  /** Of `started`, those that are over: landed or failed, and their unit of work ended. */
+  private settled = 0;
+  private nonWriteBumps = 0;
+
+  private constructor() {}
+
+  /** Watch `engine`, or answer `undefined` for one whose writes cannot be watched. */
+  static watch(engine: unknown): ReadFromWrites | undefined {
+    const seams = engine as WatchedEngine | null | undefined;
+    if (typeof seams?.registerMiddleware !== 'function' || typeof seams.writeEpoch?.subscribe !== 'function') {
+      return undefined;
+    }
+    const writes = new ReadFromWrites();
+    // ⛔ Registered for every object, never with `{ object }`: a registration
+    // keyed to an object declares a gate on it (`hasObjectMiddleware`), and the
+    // analytics path stops serving it with native SQL.
+    seams.registerMiddleware(async (ctx, next) => {
+      if (!READ_FROM.has(String(ctx?.object)) || READ_OPERATIONS.has(String(ctx?.operation))) return next();
+      writes.started += 1;
+      const settle = () => { writes.settled += 1; };
+      try {
+        await next();
+      } finally {
+        if (typeof seams.runWhenOpenUnitSettles === 'function') {
+          seams.runWhenOpenUnitSettles(settle, ctx.context?.transaction);
+        } else settle();
+      }
+    });
+    seams.writeEpoch.subscribe((_epoch, reason) => {
+      if (reason !== 'write') writes.nonWriteBumps += 1;
+    });
+    return writes;
+  }
+
+  /** The mark of a read about to open, or `undefined` while a write is in flight. */
+  mark(): WriteMark | undefined {
+    if (this.started !== this.settled) return undefined;
+    return { started: this.started, nonWriteBumps: this.nonWriteBumps };
+  }
+
+  /** Has no write started, and no bump that names no object come, since `mark`? */
+  quietSince(mark: WriteMark): boolean {
+    return this.started === mark.started && this.nonWriteBumps === mark.nonWriteBumps;
+  }
 }
 
 export class PendingApproverReadGrantSource {
-  private readonly memo = new WeakMap<object, MemoEntry>();
+  /** Outer key: the engine, or the open transaction the rows were read in. Inner key: the execution context. */
+  private readonly memo = new WeakMap<object, WeakMap<object, MemoEntry>>();
+  private readonly writes: ReadFromWrites | undefined;
 
-  constructor(private readonly deps: PendingApproverReadDeps) {}
+  constructor(private readonly deps: PendingApproverReadDeps) {
+    this.writes = ReadFromWrites.watch(deps.engine);
+  }
 
   /** The record ids of `object` the caller may read through a pending approval step. */
   async forObject(object: string, context: ExecutionContext): Promise<PendingApproverReadGrants> {
@@ -121,38 +231,61 @@ export class PendingApproverReadGrantSource {
     if (!object || !context) return NONE;
     const userId = context.userId != null ? String(context.userId) : '';
     if (!userId) return NONE;
-    const entry = this.entryFor(context);
-    const cached = entry?.byObject.get(object);
-    if (cached) return cached;
+    const org = activeOrganization(context);
+    if (!admitsOrganizationRecord(context, org)) return NONE;
+    const override = this.deps.isOverrideActor(context, org);
+
+    const { own, live } = this.entriesFor(context, JSON.stringify([userId, org, override]));
+    for (const entry of live) {
+      const held = entry.byObject.get(object);
+      if (held) return held;
+    }
     // A failed read rejects before anything is held: the next read asks again.
-    const grants = await this.compute(object, context, entry);
-    entry?.byObject.set(object, grants);
+    let slate: readonly string[] | null = null;
+    if (!override) {
+      slate = live.find((entry) => entry.slate)?.slate ?? await this.slateRequestIds(userId, org);
+      if (own) own.slate = slate;
+    }
+    const grants = await this.compute(object, org, slate);
+    own?.byObject.set(object, grants);
     return grants;
   }
 
-  /** The memo entry for this context at the current epoch, or `undefined` when nothing may be reused. */
-  private entryFor(context: ExecutionContext): MemoEntry | undefined {
-    const epoch = writeEpochOf(this.deps.engine);
-    if (epoch === undefined || typeof context !== 'object') return undefined;
-    const held = this.memo.get(context);
-    if (held && held.epoch === epoch) return held;
-    const fresh: MemoEntry = { epoch, byObject: new Map() };
-    this.memo.set(context, fresh);
-    return fresh;
+  /**
+   * The entries that may answer this context where the caller runs, and the
+   * one a read made now is held in: the open transaction's, else the engine's.
+   * None where nothing may be reused. Asked before the read opens, so a write
+   * that overtakes the read retires what the read is held in.
+   */
+  private entriesFor(context: ExecutionContext, reader: string): { own?: MemoEntry; live: MemoEntry[] } {
+    const mark = this.writes?.mark();
+    const transaction = openTransactionOf(this.deps.engine) ?? undefined;
+    const holder = transaction ?? this.deps.engine;
+    // A handle that cannot be told from another names no transaction.
+    if (!mark || (typeof holder !== 'object' && typeof holder !== 'function')) return { live: [] };
+    const now = performance.now();
+    const liveIn = (key: object): MemoEntry | undefined => {
+      const entry = this.memo.get(key)?.get(context);
+      return entry && entry.reader === reader && now - entry.openedAt < PENDING_APPROVER_READ_KEPT_MS
+        && this.writes?.quietSince(entry.mark) ? entry : undefined;
+    };
+    let own = liveIn(holder);
+    if (!own) {
+      own = { mark, openedAt: now, reader, byObject: new Map() };
+      const perContext = this.memo.get(holder) ?? new WeakMap<object, MemoEntry>();
+      perContext.set(context, own);
+      this.memo.set(holder, perContext);
+    }
+    const outside = transaction === undefined ? undefined : liveIn(this.deps.engine);
+    return { own, live: outside ? [own, outside] : [own] };
   }
 
+  /** `slate` is the caller's pending request ids, `null` for the override holder. */
   private async compute(
     object: string,
-    context: ExecutionContext,
-    entry: MemoEntry | undefined,
+    org: string | null,
+    slate: readonly string[] | null,
   ): Promise<PendingApproverReadGrants> {
-    const org = activeOrganization(context);
-    if (!admitsOrganizationRecord(context, org)) return NONE;
-    let slate = entry?.slate;
-    if (slate === undefined) {
-      slate = await this.slateRequestIds(context, org);
-      if (entry) entry.slate = slate;
-    }
     if (slate !== null && slate.length === 0) return NONE;
 
     const where: Record<string, unknown> = { object_name: object, status: 'pending', ...organizationFence(org) };
@@ -177,14 +310,12 @@ export class PendingApproverReadGrantSource {
   }
 
   /**
-   * The pending requests whose slate names the caller as a person, or `null`
-   * for the override holder, whose reach is every pending request of their
-   * organization. One indexed read, the same one "My Pending" makes, on the
-   * person addresses only.
+   * The pending requests whose slate names the caller as a person. One indexed
+   * read, the same one "My Pending" makes, on the person addresses only. Never
+   * asked for the override holder, whose reach is every pending request of
+   * their organization.
    */
-  private async slateRequestIds(context: ExecutionContext, org: string | null): Promise<readonly string[] | null> {
-    if (this.deps.isOverrideActor(context, org)) return null;
-    const userId = String(context.userId);
+  private async slateRequestIds(userId: string, org: string | null): Promise<readonly string[]> {
     // The caller's acting addresses with no positions: the user id and the
     // account email, the two `slateNamesAPerson` calls a person.
     const persons = actingAddresses({ userId, email: await this.deps.accountEmail(userId), positions: [] });

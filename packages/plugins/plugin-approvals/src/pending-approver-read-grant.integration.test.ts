@@ -13,12 +13,13 @@
  *    email in a slot — and the override holder; a `position:` literal (a
  *    target that resolved to nobody) names no person and grants no read;
  *  - while: a decided request grants nothing, at the next read of the same
- *    request context too (a write retires the memo);
+ *    request context too (a write to what the answer is read from retires it);
  *  - where: never across organizations, the platform administrator's override
  *    included (that boot is `single`, one organization, no wall to cross);
  *  - cost: a request context pays one account read and one index read for its
  *    slate, and one request read per object — never a read per record, and a
- *    caller on no slate stops after the index read;
+ *    caller on no slate stops after the index read, and the records a request
+ *    WRITES do not add to it (#45934);
  *  - fail: a failed read is rethrown and never memoized.
  *
  * The rig is the read-gate suites' (`record-reader-opt-in.integration.test.ts`):
@@ -26,13 +27,14 @@
  * `ApprovalsServicePlugin.start()`.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
+import { PENDING_APPROVER_READ_KEPT_MS } from './pending-approver-read-grant.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { SysApprovalAction } from './sys-approval-action.object.js';
 import { SysApprovalApprover } from './sys-approval-approver.object.js';
@@ -94,6 +96,7 @@ interface Rig {
 let current: ObjectQL | undefined;
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   try { await current?.destroy(); } catch { /* noop */ }
   current = undefined;
 });
@@ -250,12 +253,6 @@ describe('pendingApproverReadGrants — the records a pending approval step lets
     await grantsOf(rig, OBJECT, stranger);
     await grantsOf(rig, OTHER, stranger);
     expect(rig.finds).toEqual(['sys_user', 'sys_approval_approver']);
-
-    // Any write through the engine retires the memo: the next read asks again.
-    await rig.engine.insert(OTHER, { id: 'm_1', title: 'unrelated', organization_id: DEFAULT_ORGANIZATION_ID }, { context: SYSTEM });
-    rig.finds.length = 0;
-    await grantsOf(rig, OBJECT, ctx);
-    expect(rig.finds).toEqual(['sys_user', 'sys_approval_approver', 'sys_approval_request']);
   });
 
   it('rethrows a failed read and never memoizes it', async () => {
@@ -273,5 +270,152 @@ describe('pendingApproverReadGrants — the records a pending approval step lets
     };
     await expect(rig.svc.pendingApproverReadGrants(OBJECT, ctx)).rejects.toThrow('store unavailable');
     expect(await grantsOf(rig, OBJECT, ctx)).toEqual({ c_fault: [request] });
+  });
+});
+
+/**
+ * [#45934] What retires a held answer. Dropped by every engine write, one save
+ * of a document asked again after each row it wrote; now by a write to an
+ * object the answer is read from, and by nothing that leaves it unchanged.
+ */
+describe('pendingApproverReadGrants — a held answer stands until something it is read from is written (#45934)', () => {
+  const ASKED = { slate: ['sys_user', 'sys_approval_approver', 'sys_approval_request'], override: ['sys_approval_request'] };
+  const admin = () => ({ ...member('u_admin'), posture: 'TENANT_ADMIN', permissions: ['organization_admin_no_bypass'] });
+  /** Write one record that is no approval's. */
+  const line = (rig: Rig, id: string, context: any = SYSTEM) =>
+    rig.engine.insert(OTHER, { id, title: id, organization_id: DEFAULT_ORGANIZATION_ID }, { context });
+
+  it.each([1, 10])('a save of %i lines asks once, for an approver and for the override holder', async (lines) => {
+    const rig = await boot();
+    const request = await open(rig, OBJECT, 'c_1', [{ type: 'user', value: BY_ID }]);
+    for (const [ctx, asked] of [[member(BY_ID), ASKED.slate], [admin(), ASKED.override]] as const) {
+      rig.finds.length = 0;
+      for (let i = 0; i < lines; i++) {
+        expect(await grantsOf(rig, OBJECT, ctx)).toEqual({ c_1: [request] });
+        await line(rig, `l_${ctx.userId}_${i}`);
+        await rig.engine.update(OTHER, { id: `l_${ctx.userId}_${i}`, title: 'again' }, { context: SYSTEM });
+      }
+      expect(await grantsOf(rig, OBJECT, ctx)).toEqual({ c_1: [request] });
+      expect(rig.finds).toEqual(asked);
+    }
+  });
+
+  it('a request opened or decided meanwhile is met at the next read, by the override holder too', async () => {
+    const rig = await boot();
+    const ctx = admin();
+    expect(await grantsOf(rig, OBJECT, ctx)).toEqual({});
+    const request = await open(rig, OBJECT, 'c_1', [{ type: 'user', value: BY_ID }]);
+    expect(await grantsOf(rig, OBJECT, ctx)).toEqual({ c_1: [request] });
+    await rig.svc.decideNode(request, { decision: 'approve', actorId: BY_ID }, member(BY_ID));
+    expect(await grantsOf(rig, OBJECT, ctx)).toEqual({});
+  });
+
+  it('a slate that stops naming the caller, by row or by account email, stops granting at the next read', async () => {
+    const rig = await boot();
+    const byId = await open(rig, OBJECT, 'c_by_id', [{ type: 'user', value: BY_ID }]);
+    const byEmail = await open(rig, OBJECT, 'c_by_email', [{ type: 'user', value: BY_EMAIL_ADDRESS }]);
+    const [idCtx, emailCtx] = [member(BY_ID), member(BY_EMAIL)];
+    expect(await grantsOf(rig, OBJECT, idCtx)).toEqual({ c_by_id: [byId] });
+    expect(await grantsOf(rig, OBJECT, emailCtx)).toEqual({ c_by_email: [byEmail] });
+
+    await rig.engine.delete('sys_approval_approver', { where: { request_id: byId }, multi: true, context: SYSTEM } as any);
+    expect(await grantsOf(rig, OBJECT, idCtx)).toEqual({});
+    await rig.engine.update('sys_user', { id: BY_EMAIL, email: 'moved@verify.test' }, { context: SYSTEM });
+    expect(await grantsOf(rig, OBJECT, emailCtx)).toEqual({});
+  });
+
+  it('a caller whose standing changes on the same context is asked about again', async () => {
+    const rig = await boot();
+    const request = await open(rig, OBJECT, 'c_1', [{ type: 'user', value: BY_ID }]);
+    const ctx = admin();
+    expect(await grantsOf(rig, OBJECT, ctx)).toEqual({ c_1: [request] });
+    ctx.posture = 'MEMBER';
+    ctx.permissions = [];
+    expect(await grantsOf(rig, OBJECT, ctx)).toEqual({});
+  });
+
+  it('holds nothing read while a write to a request is in flight, from inside the write', async () => {
+    const rig = await boot();
+    const request = await open(rig, OBJECT, 'c_1', [{ type: 'user', value: BY_ID }]);
+    const ctx = admin();
+    const during: Array<Record<string, string[]>> = [];
+    rig.engine.registerHook('beforeUpdate', async () => { during.push(await grantsOf(rig, OBJECT, ctx)); }, { object: 'sys_approval_request' } as any);
+    await rig.engine.update('sys_approval_request', { id: request, status: 'approved' }, { context: SYSTEM });
+    expect(during, 'the row was still pending then').toEqual([{ c_1: [request] }]);
+    expect(await grantsOf(rig, OBJECT, ctx)).toEqual({});
+  });
+
+  it('holds nothing read in a transaction that wrote a request, whichever way it ends', async () => {
+    const rig = await boot();
+    const request = await open(rig, OBJECT, 'c_1', [{ type: 'user', value: BY_ID }]);
+    const ctx = admin();
+    const decide = (status: string) => rig.engine.update('sys_approval_request', { id: request, status }, { context: SYSTEM });
+
+    await expect(rig.engine.transaction(async () => {
+      await decide('approved');
+      expect(await grantsOf(rig, OBJECT, ctx), 'the unit reads its own write').toEqual({});
+      throw new Error('undo');
+    })).rejects.toThrow('undo');
+    expect(await grantsOf(rig, OBJECT, ctx), 'rolled back: pending again').toEqual({ c_1: [request] });
+
+    await rig.engine.transaction(async () => {
+      await decide('approved');
+      expect(await grantsOf(rig, OBJECT, ctx)).toEqual({});
+    });
+    expect(await grantsOf(rig, OBJECT, ctx)).toEqual({});
+  });
+
+  it('serves rows read in a transaction inside that one only, and rows read before it inside it too', async () => {
+    const rig = await boot();
+    const request = await open(rig, OBJECT, 'c_1', [{ type: 'user', value: BY_ID }]);
+    const ctx = admin();
+    rig.finds.length = 0;
+    await rig.engine.transaction(async () => {
+      for (let i = 0; i < 3; i++) {
+        expect(await grantsOf(rig, OBJECT, ctx)).toEqual({ c_1: [request] });
+        await line(rig, `in_${i}`);
+      }
+    });
+    expect(rig.finds).toEqual(ASKED.override);
+    await grantsOf(rig, OBJECT, ctx);
+    expect(rig.finds, 'asked again outside').toEqual([...ASKED.override, ...ASKED.override]);
+
+    rig.finds.length = 0;
+    await rig.engine.transaction(async () => {
+      expect(await grantsOf(rig, OBJECT, ctx)).toEqual({ c_1: [request] });
+      expect(await grantsOf(rig, OTHER, ctx)).toEqual({});
+    });
+    expect(rig.finds, 'the object not asked about before').toEqual(ASKED.override);
+    await grantsOf(rig, OTHER, ctx);
+    expect(rig.finds, 'read inside, so not served outside').toEqual([...ASKED.override, ...ASKED.override]);
+  });
+
+  it('an epoch bump that is no write retires it, and so does its age', async () => {
+    const rig = await boot();
+    const request = await open(rig, OBJECT, 'c_1', [{ type: 'user', value: BY_ID }]);
+    const ctx = admin();
+    let clock = performance.now();
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    await grantsOf(rig, OBJECT, ctx);
+    // Another process decides it: this engine sees no write.
+    await rig.engine.getDriverForObject('sys_approval_request')!.update('sys_approval_request', request, { status: 'approved' });
+    rig.finds.length = 0;
+    clock += PENDING_APPROVER_READ_KEPT_MS - 1;
+    expect(await grantsOf(rig, OBJECT, ctx)).toEqual({ c_1: [request] });
+    expect(rig.finds).toEqual([]);
+    clock += 1;
+    expect(await grantsOf(rig, OBJECT, ctx)).toEqual({});
+
+    rig.finds.length = 0;
+    await grantsOf(rig, OBJECT, ctx);
+    expect(rig.finds).toEqual([]);
+    rig.engine.writeEpoch.bump('remote');
+    await grantsOf(rig, OBJECT, ctx);
+    expect(rig.finds).toEqual(ASKED.override);
+  });
+
+  it('declares no gate on the objects it watches, so analytics still serves them with native SQL', async () => {
+    const rig = await boot();
+    expect(rig.engine.hasObjectMiddleware('sys_user')).toBe(false);
   });
 });
