@@ -1593,6 +1593,18 @@ describe('[#43184, #44156] beside an enabled holder, a request naming no package
         expect(d.stored()).toEqual(before);
     });
 
+    // Only a published row makes the disabled package a holder, whose pair is left out with it.
+    it.each(['page', 'skill'])('CONTROL: %s, the disabled package stores a draft alone: its pair\'s row still counts, for the draft read as for the draft save', async (type) => {
+        for (const order of orders([pairRow, liveOn])) {
+            const d = await build(type, [...order, draftEnv, HIDDEN], 'row');
+            for (const door of [d.readDraft, d.save]) {
+                const { status, message } = await refused(() => door());
+                expect(status).toBe(409);
+                for (const id of [ON, PAIR]) expect(message).toContain(id);
+            }
+        }
+    });
+
     it.each(['view'])('%s, a row of the enabled package\'s own pair beside its row and draft: the doors answer as without the disabled package', async (type) => {
         await expectAsNotStored(type, [liveOff, liveOn, ['onPairRow', 'active', ON_PAIR]], [draftOn, HIDDEN], 'row');
     }, 60_000);
