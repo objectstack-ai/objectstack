@@ -710,7 +710,7 @@ export class SharingServicePlugin implements Plugin {
         });
       }
       // [ADR-0170 D5] This one's pass runs after the commit alone, which the repeat above does.
-      if (event === 'afterUpdate' && this.ruleService?.passFollowsCommit(current as never)) return;
+      if (event === 'afterUpdate' && this.ruleService?.passFollowsCommit?.(current as never)) return;
       try {
         await scheduleReconcile(ruleId, deleted, previous, current);
       } catch (err: any) {

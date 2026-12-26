@@ -180,8 +180,10 @@ describe('the recipient check of a rule served in many organizations', () => {
   }, 30_000);
 
   // [ADR-0170] No rule of these kinds writes a row that names a unit, and a unit row is no person's.
+  // The two unit kinds are among them here, where a rule's rows name people (`unit-row-storage.ts`).
   it.each([
     ['user', user(0, 'assigned')], ['field', 'assignee_id'], ['position', POSITION], ['team', 'team_reach'], ['queue', 'reach_desk'],
+    ['business_unit', 'bu_root'], ['unit_and_subordinates', 'bu_root'],
   ] as const)('%s %s: a row of the rule that names a business unit is removed, and nobody else loses one', async (type, id) => {
     const t = await rig(2, type, id);
     await t.check();

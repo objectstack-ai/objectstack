@@ -44,7 +44,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_id: {
         label: "接收方",
-        help: "获得访问权限的用户 / 组 / 岗位 ID"
+        help: "获得访问权限的用户 / 组 / 岗位 / 业务单元 ID"
       },
       access_level: {
         label: "访问级别",

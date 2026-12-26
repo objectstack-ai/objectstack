@@ -228,7 +228,7 @@ export const SysRecordShare = ObjectSchema.create({
           { value: 'group', label: 'Group' },
           { value: 'position', label: 'Position' },
           { value: 'unit_and_subordinates', label: 'Business unit and subordinates' },
-          // [ADR-0170 D1] That unit alone. Nothing writes such a row yet.
+          // [ADR-0170 D1] That unit alone.
           { value: 'business_unit', label: 'Business unit' },
         ],
         label: 'Recipient Type',
@@ -243,7 +243,7 @@ export const SysRecordShare = ObjectSchema.create({
       label: 'Recipient',
       required: true,
       maxLength: 100,
-      description: 'ID of the user/group/position that receives access',
+      description: 'ID of the user, group, position or business unit that receives access',
       group: 'Recipient',
       // [#24701] Drawn as the recipient it names, not as the stored id: the
       // console's `recipient-picker` face (objectui#12613) reads the kind from

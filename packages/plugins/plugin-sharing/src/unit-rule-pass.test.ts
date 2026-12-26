@@ -296,6 +296,43 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     expect((await t.rowsOf()).map((row) => [row.record_id, row.recipient_id])).toEqual(closed.map((id) => [id, 'bu_other']));
   });
 
+  it('a save runs one pass, after the commit', async () => {
+    await boot();
+    await t.unit(1);
+    await t.deals(3);
+    await t.rule();
+    await t.evaluate();
+    const passes = new RulePassProgress(t.one.ql as never);
+    const begun: string[] = [];
+    const real = passes.begin.bind(passes);
+    passes.begin = (rule, version, options) => { begun.push(rule); return real(rule, version, options); };
+    t.one.rules.keepRulePasses(passes);
+    await t.one.ql.update('sys_sharing_rule', { id: RULE, access_level: 'edit' }, { context: SYSTEM } as never);
+    expect(begun).toEqual([RULE]);
+    expect((await t.rowsOf()).map((row) => row.access_level)).toEqual(['edit', 'edit', 'edit']);
+  });
+
+  it('one audit entry says which rule lost its rows, how many, and who did it', async () => {
+    await boot();
+    await t.unit(1);
+    await t.deals(300);
+    await t.rule();
+    await t.evaluate();
+    const text = (name: string) => ({ name, type: 'text', label: name });
+    t.one.ql.registerObject({
+      name: 'sys_audit_log', label: 'Audit', isSystem: true, systemFields: { tenant: false },
+      fields: Object.fromEntries(['action', 'user_id', 'actor', 'object_name', 'tenant_id', 'metadata'].map((name) => [name, text(name)])),
+    } as never);
+    await t.one.ql.syncObjectSchema('sys_audit_log');
+    await t.one.ql.delete('sys_sharing_rule', { where: { id: RULE }, context: { isSystem: true, userId: 'u_admin', positions: [], permissions: [] } } as never);
+    const entries = await t.read('sys_audit_log');
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ action: 'delete', object_name: 'sys_record_share', user_id: 'u_admin', tenant_id: ORG });
+    expect(JSON.parse(entries[0]!.metadata)).toEqual({
+      event: 'sharing_rule.rows_removed', rule: RULE, name: 'open_deals', reason: 'deleted', removed: 300,
+    });
+  });
+
   it('is undone with its removal when either fails', async () => {
     await boot();
     await t.unit(1);

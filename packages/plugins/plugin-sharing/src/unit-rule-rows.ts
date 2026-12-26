@@ -223,7 +223,14 @@ export class UnitRuleRows {
     const pass = new UnitRulePass(this.portFor(rules, options));
     // A rule that names a day has no place: its answer for a record moves with the day.
     const place = criteriaReadsADay(rule.criteria) ? undefined : options.place;
-    const answer = options.off ? await pass.removeAll() : await pass.run(half, place);
+    let answer: UnitRulePassAnswer;
+    try {
+      answer = options.off ? await pass.removeAll() : await pass.run(half, place);
+    } catch (error) {
+      // A pass with a place has said so when it began.
+      if (!options.place) await host.passes().owe([rule.id]);
+      throw error;
+    }
     await this.audit(rule, answer.removedInBulk, options.off ? 'switched off' : 'recomputed');
     const expandedUsers = options.off || half === 'revoke' ? 0 : await this.peopleReached(rules);
     if (!answer.overtaken) await options.place?.finish();
@@ -380,8 +387,9 @@ const NOTHING: UnitRulePassAnswer = {
 const rowsOf = (rule: string): Record<string, unknown> => ({ source: 'rule', source_id: rule });
 
 function resultOf(rule: SharingRuleRow, answer: UnitRulePassAnswer, expandedUsers: number): DeclaredRulePassResult {
-  const { removedInBulk: _removed, overtaken: _overtaken, ...counts } = answer;
-  return { ruleId: rule.id, ...counts, expandedUsers, changedDuringPass: 0 };
+  const { removedInBulk: _removed, overtaken, ...counts } = answer;
+  // A rule that changed under its pass is not done by this pass, so the start that ran it records nothing.
+  return { ruleId: rule.id, ...counts, expandedUsers, changedDuringPass: overtaken ? 1 : 0 };
 }
 
 /** Package id of {@link bindUnitRuleWriteOrder}'s hooks. */

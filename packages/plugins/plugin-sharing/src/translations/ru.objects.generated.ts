@@ -44,7 +44,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_id: {
         label: "Получатель",
-        help: "ID пользователя, группы или должности, получающих доступ"
+        help: "ID пользователя, группы, должности или бизнес-подразделения, получающих доступ"
       },
       access_level: {
         label: "Уровень доступа",
