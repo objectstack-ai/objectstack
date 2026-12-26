@@ -416,6 +416,9 @@ export function ConsoleToaster(props: ToasterProps) {
             // `!`: sonner's own icon styles are unlayered CSS.
             icon: 'h-auto! max-h-6 self-stretch',
             description: 'group-[.toast]:text-muted-foreground',
+            // objectstack#46050 — an action's refusal waits to be closed, and
+            // sonner's button is 20px: on a phone it takes a finger's 44px.
+            closeButton: 'max-sm:after:absolute max-sm:after:-inset-3 max-sm:after:content-[""]',
             actionButton:
               'group-[.toast]:bg-primary group-[.toast]:text-primary-foreground',
             cancelButton:

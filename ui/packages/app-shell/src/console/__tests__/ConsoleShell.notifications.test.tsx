@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useEffect } from 'react';
 import { render, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ActionRunner } from '@object-ui/core';
 import { useNotifications, type NotificationItem } from '@object-ui/react';
 import { ConsoleShell } from '../ConsoleShell';
 import { ConsoleNotificationBanners } from '../../layout/ConsoleNotificationBanners';
@@ -28,6 +29,16 @@ vi.mock('sonner', () => ({
 
 // ADR-0069 gate — unrelated to notifications and needs an AuthProvider above it.
 vi.mock('../RemediationOverlay', () => ({ RemediationOverlay: () => null }));
+
+// Who is signed in, for the last suite; `null` is a shell with no provider above it.
+const signedIn = vi.hoisted(() => ({ id: null as string | null }));
+vi.mock('@object-ui/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@object-ui/auth')>();
+  return {
+    ...actual,
+    useAuth: () => ({ ...actual.useAuth(), user: signedIn.id ? { id: signedIn.id, name: signedIn.id, email: '' } : null }),
+  };
+});
 
 import { toast } from 'sonner';
 
@@ -128,5 +139,25 @@ describe('ConsoleNotificationBanners outside a NotificationProvider', () => {
     // `ConsoleShell`. `useNotifications()` throws there, which would white-screen
     // the app; the guard has to keep that from happening.
     expect(() => render(<ConsoleNotificationBanners />)).not.toThrow();
+  });
+});
+
+describe('a refused action`s toast and the signed-in person (objectstack#46050)', () => {
+  it('leaves when the person signs out, not while they stay', async () => {
+    const shell = (id: string | null, body: string) => {
+      signedIn.id = id;
+      return <ConsoleShell>{body}</ConsoleShell>;
+    };
+    const { rerender } = render(shell('ada', 'one'));
+    const close = vi.fn();
+    const runner = new ActionRunner({ objectName: 'receipt', record: { id: 'r1' } });
+    runner.setToastHandler(() => close);
+    runner.registerHandler('script', async () => ({ success: false, error: 'Short by 2.' }));
+    await runner.execute({ type: 'script', name: 'post' });
+
+    rerender(shell('ada', 'two'));
+    expect(close).not.toHaveBeenCalled();
+    rerender(shell(null, 'two'));
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });

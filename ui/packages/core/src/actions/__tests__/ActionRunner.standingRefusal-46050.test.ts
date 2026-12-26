@@ -12,6 +12,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ActionRunner, type ToastHandler } from '../ActionRunner';
+import { closeStandingRefusals } from '../standingRefusals';
 import type { ActionContext } from '@object-ui/types';
 
 /** A toast host that hands back a closer, as the console's does: `open` is what is on screen. */
@@ -116,6 +117,14 @@ describe('the next run of the same action takes its refusal away (objectstack#46
     await runner.execute(run('post'));
     await runner.execute(run('post'));
     expect(seen).toEqual(['Short by 2.', 'Short by 1.']);
+  });
+
+  it('a host whose signed-in person changes takes all of them away', async () => {
+    const runner = runnerOn(record, { post: [refused('A.')], bill: [refused('B.')] });
+    await runner.execute(run('post'));
+    await runner.execute(run('bill'));
+    closeStandingRefusals();
+    expect(open).toEqual([]);
   });
 
   it('a closer that throws does not stop the run', async () => {

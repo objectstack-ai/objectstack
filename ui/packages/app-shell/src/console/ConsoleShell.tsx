@@ -13,6 +13,7 @@
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthGuard, useAuth, createAuthenticatedFetch } from '@object-ui/auth';
+import { closeStandingRefusals } from '@object-ui/core';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { SchemaRendererProvider, ActionProvider, NotificationProvider, HostMapStyleProvider } from '@object-ui/react';
 import { NotificationAlerts, NotificationSnackbar } from '@object-ui/components';
@@ -194,6 +195,11 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
 
 /** The provider stack itself — see {@link ConsoleShell}, which wraps it. */
 function ConsoleShellProviders({ children }: { children: ReactNode }) {
+  // objectstack#46050 — a refused action's toast stays until it is closed, and
+  // it names records: it leaves with the person who was signed in.
+  const userId = useAuth().user?.id;
+  useEffect(() => (userId ? closeStandingRefusals : undefined), [userId]);
+
   return (
     <ThemeProvider defaultTheme="system" storageKey="object-ui-theme">
       {/* `defaultDuration` matches ConsoleToaster's 4s toast default and

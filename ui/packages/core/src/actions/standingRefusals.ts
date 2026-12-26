@@ -42,6 +42,15 @@ export function closeStandingRefusal(key: string | undefined): void {
   try { close?.(); } catch { /* the toast stays, the run goes on */ }
 }
 
+/**
+ * Takes every standing refusal off the screen, whoever raised it. For the host
+ * whose signed-in person changes: a refusal names records, and the next person
+ * at the screen must not read it.
+ */
+export function closeStandingRefusals(): void {
+  for (const key of [...standing.keys()]) closeStandingRefusal(key);
+}
+
 /** Holds what the toast handler returned for a refusal; a handler that returns no function has nothing to close. */
 export function keepStandingRefusal(key: string | undefined, close: unknown): void {
   if (key !== undefined && typeof close === 'function') standing.set(key, close as () => void);
