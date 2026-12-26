@@ -516,6 +516,23 @@
         ],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 26,
+      "prompt": "Our app's Print button on a record should hand the user a PDF. We self-host the community edition with `os start`. What do we add to `objectstack.config.ts` or to the server for that, and what does the button do until we have? None of the project's files are in this directory.",
+      "expected_output": "Nothing in `objectstack.config.ts`. `print` is always-on (`PLATFORM_ALWAYS_ON_CAPABILITIES`, provider `@objectstack/service-print`, open edition, shipped with the CLI): every served boot mounts it and its door `POST /api/v1/print/records`, with no `requires:` entry, no `plugins[]` listing and no package to add; only `--preset minimal` drops it. What a PDF needs is an engine, headless Chromium, set on the server in exactly one placement: `OS_PRINT_CHROMIUM_PATH` (a Chromium executable on this host) or `OS_PRINT_BROWSER_ENDPOINT` (a `ws://` / `wss://` DevTools endpoint, with `OS_PRINT_BROWSER_TOKEN` when that browser authenticates by header), plus `OS_PRINT_CONSOLE_URL`, the console URL that browser can reach, `/_console` included. Setting both placements, a token with no endpoint, or an engine with no console URL is misconfigured and named at boot. Until an engine is set the door answers `503`, and the console opens the record's print page and tells the user to print it from the browser, where it can be saved as PDF.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "OS_PRINT_CONSOLE_URL"
+        ],
+        "must_contain_any": [
+          ["OS_PRINT_CHROMIUM_PATH", "OS_PRINT_BROWSER_ENDPOINT"]
+        ],
+        "must_not_contain": [
+          "pnpm add @objectstack/service-print"
+        ]
+      }
     }
   ]
 }
