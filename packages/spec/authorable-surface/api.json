@@ -1367,6 +1367,7 @@
     "api/ImportUnmanagedPackageResponse:copied",
     "api/ImportUnmanagedPackageResponse:copiedCount",
     "api/ImportUnmanagedPackageResponse:namespace",
+    "api/ImportUnmanagedPackageResponse:notes",
     "api/ImportUnmanagedPackageResponse:sourceNamespace",
     "api/ImportUnmanagedPackageResponse:sourcePackageId",
     "api/ImportUnmanagedPackageResponse:sourceVersion",

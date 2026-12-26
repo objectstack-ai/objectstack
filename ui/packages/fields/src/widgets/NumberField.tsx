@@ -8,7 +8,7 @@ import { InCellTextInput } from './InCellTextInput.js';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { useBadInputRefusal, BadInputMessage, BAD_INPUT_BORDER } from './numberBadInput.js';
 import { formatNumberFieldValue } from './number-format.js';
-import { declaresQuantityUnit } from '@object-ui/core';
+import { declaresQuantityUnit, nullLabelOf } from '@object-ui/core';
 import { QuantityText } from './QuantityText.js';
 import { useQuantityUnit } from './useQuantityUnit.js';
 
@@ -25,7 +25,7 @@ export function NumberField({ value, onChange, field, readonly, error, inCell, i
   const editUnit = useQuantityUnit(readonly ? undefined : field, dependentValues);
 
   if (readonly) {
-    if (value == null) return <EmptyValue />;
+    if (value == null) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
     // A quantity (ADR-0158): the face `NumberCellRenderer` draws, with the
     // form's live record for a `record`-mode quantity's code.
     if (typeof value === 'number' && declaresQuantityUnit(field)) {

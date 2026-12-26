@@ -654,6 +654,47 @@ export const MoveIntoPackageResponseSchema = lazySchema(() => z.object({
 ));
 
 /**
+ * One thing a copy changed in an item it did copy, because the copy stands
+ * in a deployment beside other items: the element of both
+ * `DuplicatePackageResponseSchema.notes` and `ImportUnmanagedPackageResponseSchema.notes`,
+ * declared once so the two answers name a change the same way.
+ */
+const PackageCopyNoteSchema = lazySchema(() => z.object({
+    type: z.string().describe('Metadata type of the copied item.'),
+    name: z.string().describe('Name of the copied item, as `copied` lists it.'),
+    label: I18nLabelSchema.optional().describe(
+      'The item\'s own title as authored, to show in place of its name. Absent when it has none.',
+    ),
+    code: z.enum(['form_public_link_removed', 'webhook_switched_off', 'flow_switched_off', 'job_switched_off']).describe(
+      'What the copy changed. `form_public_link_removed`: the source form names a public address, '
+      + 'which one form of a deployment holds, so the copied form has none and is open to no visitor until its '
+      + 'author gives it one. A duplicate removes it from every copied form, and the source form keeps its address; '
+      + 'an unmanaged install removes it only where another form of the deployment, or an earlier form of the same '
+      + 'package, holds the address, and keeps it where the address is free. `webhook_switched_off`: the stored source webhook '
+      + 'does not say `isActive: false` and the copy names the same receiver, so the copied webhook is stored with '
+      + '`isActive: false`. Only the stored definitions are judged: where the activation switch holds a choice for a '
+      + 'webhook, that choice decides whether it sends, the source and the copy each by its own. The source webhook '
+      + 'is unchanged. `flow_switched_off`: the stored source flow starts by itself, on a record or on a schedule, '
+      + 'and its `status` does not say off, so the copied flow is stored with `status: \'obsolete\'` and does not run, '
+      + 'also when another flow or an action calls it, until its author sets it to `active`. What the flow does is '
+      + 'not judged. A flow that starts only when it is called is copied as it is. The source flow is unchanged. '
+      + '`job_switched_off`: the stored source job does not say `enabled: false`, so the copied job is stored with '
+      + '`enabled: false` and does not run until its author switches it on, whatever it runs. The source job is unchanged.',
+    ),
+    publicLink: z.string().optional().describe(
+      'For `form_public_link_removed`: the link the source form names, which the copied form does not carry.',
+    ),
+    sharedObject: z.object({
+      name: z.string().describe('Name of the object.'),
+      label: I18nLabelSchema.optional().describe('The object\'s own label as authored. Absent when it has none.'),
+    }).optional().describe(
+      'For `job_switched_off`: the object the copied job writes the same records of as the source job, because the '
+      + 'copy did not copy the object. Switched on, both jobs write them. Absent when the copied job writes other '
+      + 'records, or none.',
+    ),
+  }));
+
+/**
  * `POST /packages/:id/duplicate` — clone this base into a NEW writable
  * package, re-namespacing objects and rewriting references (ADR-0070 D4).
  *
@@ -680,36 +721,7 @@ export const DuplicatePackageResponseSchema = lazySchema(() => z.object({
     name: z.string().describe('Name of the failing item.'),
     error: z.string().describe('Why copying it failed.'),
   })).describe('Every item the clone could not copy.'),
-  notes: z.array(z.object({
-    type: z.string().describe('Metadata type of the copied item.'),
-    name: z.string().describe('Name of the copied item, as `copied` lists it.'),
-    label: I18nLabelSchema.optional().describe(
-      'The item\'s own title as authored, to show in place of its name. Absent when it has none.',
-    ),
-    code: z.enum(['form_public_link_removed', 'webhook_switched_off', 'flow_switched_off', 'job_switched_off']).describe(
-      'What the copy changed. `form_public_link_removed`: the source form names a public address, '
-      + 'which one form of a deployment holds, so the copied form has none and is open to no visitor until its '
-      + 'author gives it one. The source form keeps its address. `webhook_switched_off`: the stored source webhook '
-      + 'does not say `isActive: false` and the copy names the same receiver, so the copied webhook is stored with '
-      + '`isActive: false`. Only the stored definitions are judged: where the activation switch holds a choice for a '
-      + 'webhook, that choice decides whether it sends, the source and the copy each by its own. The source webhook '
-      + 'is unchanged. `flow_switched_off`: the stored source flow starts by itself, on a record or on a schedule, '
-      + 'and its `status` does not say off, so the copied flow is stored with `status: \'obsolete\'` and does not run, '
-      + 'also when another flow or an action calls it, until its author sets it to `active`. What the flow does is '
-      + 'not judged. A flow that starts only when it is called is copied as it is. The source flow is unchanged. '
-      + '`job_switched_off`: the stored source job does not say `enabled: false`, so the copied job is stored with '
-      + '`enabled: false` and does not run until its author switches it on, whatever it runs. The source job is unchanged.',
-    ),
-    publicLink: z.string().optional().describe('For `form_public_link_removed`: the link the source form keeps.'),
-    sharedObject: z.object({
-      name: z.string().describe('Name of the object.'),
-      label: I18nLabelSchema.optional().describe('The object\'s own label as authored. Absent when it has none.'),
-    }).optional().describe(
-      'For `job_switched_off`: the object the copied job writes the same records of as the source job, because the '
-      + 'copy did not copy the object. Switched on, both jobs write them. Absent when the copied job writes other '
-      + 'records, or none.',
-    ),
-  })).optional().describe(
+  notes: z.array(PackageCopyNoteSchema).optional().describe(
     'What the copy changed in an item it did copy, one entry per item and change, in the order the items were '
     + 'written. Every item named here is in `copied`, and a note never makes `success` false. Absent when there '
     + 'is nothing to say.',
@@ -756,8 +768,15 @@ export const ImportUnmanagedPackageRequestSchema = lazySchema(() => z.object({
  * Transcribed from the producer's declared return. The import is
  * all-or-nothing: every judgeable refusal is raised before the base exists,
  * and a write that fails deletes the base, so a returned answer always means
- * every item was copied. There is no `failed[]` and no `success` verdict to
- * read — a failure is a thrown ADR-0112 error, never a partial answer.
+ * every item was copied — some of them changed on the way, each change named
+ * in `notes` or `strippedLocks`. There is no `failed[]` and no `success`
+ * verdict to read — a failure is a thrown ADR-0112 error, never a partial answer.
+ *
+ * `notes` names a copied form written without its public link: one form of a
+ * deployment holds an address (ADR-0159, ruled question 3), so a form whose
+ * address another form already holds — open or switched off, of another
+ * package or an earlier form of this one — is copied without the link rather
+ * than refusing the whole install. A form whose address is free keeps it.
  *
  * `strippedLocks` is the copy's one loss, stated rather than silent (ADR-0131
  * D6 and ADR-0010 §3.3 / Phase 4.3; the ruling on the D6 lock fork, record
@@ -800,6 +819,11 @@ export const ImportUnmanagedPackageResponseSchema = lazySchema(() => z.object({
   })).describe(
     'Every protection lock the package shipped on a copied item and the copy does not keep, in the order the '
     + 'items were written. Empty when the package locked nothing.',
+  ),
+  notes: z.array(PackageCopyNoteSchema).optional().describe(
+    'What the install changed in an item it copied, one entry per item and change, in the order the items were '
+    + 'written: today a form written without its public link (`form_public_link_removed`), because another form '
+    + 'already holds that address. Every item named here is in `copied`. Absent when there is nothing to say.',
   ),
 }));
 

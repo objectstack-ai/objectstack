@@ -13,6 +13,7 @@ import {
   type SelectOption,
   type CurrencyConfig,
 } from './field.zod';
+import { fieldForm } from './field.metadata-form';
 import { parseFilterAST } from './filter.zod';
 import { ObjectSchema } from './object.zod';
 import { FormSelectOptionSchema } from '../ui/view.zod';
@@ -852,6 +853,46 @@ describe('FieldSchema', () => {
       // `shouldGroupDisplayNumber`) keeps the interim heuristic for it.
       expect(prop.default).toBeUndefined();
       expect(js.required ?? []).not.toContain('useGrouping');
+    });
+  });
+
+  describe('nullLabel: the word an empty value reads (#45528)', () => {
+    it.each(['number', 'currency', 'percent', 'formula', 'summary'])('is accepted on a `%s` field and kept verbatim', (type) => {
+      const extra = type === 'formula'
+        ? { expression: 'record.a' }
+        : type === 'summary'
+          ? { summaryOperations: { object: 'child', function: 'count' } }
+          : {};
+      const result = FieldSchema.safeParse({ type, nullLabel: 'Unlimited', ...extra });
+      expect(result.success ? [] : result.error.issues).toEqual([]);
+      if (result.success) expect(result.data.nullLabel).toBe('Unlimited');
+    });
+
+    it('is refused on every other type, naming the types that take it', () => {
+      const accepted = new Set(['number', 'currency', 'percent', 'formula', 'summary']);
+      const others = FieldType.options.filter((type) => !accepted.has(type));
+      expect(others.length).toBeGreaterThan(20);
+      for (const type of others) {
+        const result = FieldSchema.safeParse({ type, nullLabel: 'Unlimited' });
+        const issue = result.success ? undefined : result.error.issues.find((i) => i.path.join('.') === 'nullLabel');
+        expect(issue?.message, type).toContain("'number', 'currency', 'percent', 'formula', 'summary'");
+      }
+    });
+
+    it('is offered in the field form on exactly the types the schema accepts it on', () => {
+      const refused = (type: string) => {
+        const result = FieldSchema.safeParse({ type, nullLabel: 'Unlimited' });
+        return !result.success && result.error.issues.some((i) => i.path.join('.') === 'nullLabel');
+      };
+      const rows = (fieldForm.sections ?? []).flatMap((s) => s.fields ?? []) as Array<{ field?: string; visibleWhen?: unknown }>;
+      const row = rows.find((r) => typeof r === 'object' && r.field === 'nullLabel');
+      const list = /data\.type in \[([^\]]*)\]/.exec(JSON.stringify(row?.visibleWhen))?.[1] ?? '';
+      const offered = [...list.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+      expect(offered.sort()).toEqual(FieldType.options.filter((type) => !refused(type)).sort());
+    });
+
+    it('has no default: an unauthored field carries no key', () => {
+      expect('nullLabel' in FieldSchema.parse({ type: 'currency' })).toBe(false);
     });
   });
 

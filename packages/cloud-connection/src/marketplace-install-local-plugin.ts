@@ -6726,6 +6726,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *    reason — is the verb's own
      *    list, relayed as the verb states it, so the installer reads why the
      *    vendor locked an item before editing it;
+     *  - `notes` — each change the verb made to an item it did copy (a form
+     *    written without a public link another form holds, #43630) — is the
+     *    verb's own list too, relayed as it states it; absent when it states none;
      *  - `withheldMaps` — every connector map the package export withheld
      *    whole, read by {@link handleInstall} before the verb runs — is on the
      *    answer and on a `warn` line: the copy carries each map absent.
@@ -6905,6 +6908,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 copiedCount: result.copiedCount,
                 copied: result.copied,
                 strippedLocks: result.strippedLocks,
+                // [#43630] Each change the copy made to an item it copied
+                // (today a form written without a public link another form
+                // holds), relayed as the import states it. Omitted when the
+                // import states none, so that answer's key set is unchanged.
+                ...(result.notes !== undefined && result.notes.length > 0 ? { notes: result.notes } : {}),
                 // [#28640 ruling ③A] Each connector map the package export
                 // withheld whole, so its copy carries it absent. Omitted when
                 // there are none, so that answer's key set is unchanged.

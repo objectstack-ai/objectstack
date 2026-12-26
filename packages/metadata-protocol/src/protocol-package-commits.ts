@@ -59,7 +59,8 @@ import {
     manifestIdRefusal,
 } from '@objectstack/spec/kernel';
 import { sharedObjectOfCopiedJob } from './protocol-shared-sync-notice.js';
-import { besideOriginal, copiedAppNaming, type DuplicatePackageNote } from './package-duplicate-notes.js';
+import { besideOriginal, copiedAppNaming, heldPublicFormSlugs, withoutHeldPublicLinks, type DuplicatePackageNote } from './package-duplicate-notes.js';
+import type { FormReadHost } from './protocol-form-reads.js';
 import { flowReferencesOf, permissionSetReferencesOf, planNamespaceRename } from './package-namespace-rename.js';
 import {
     BatchRowHealError,
@@ -1085,7 +1086,7 @@ export class ProtocolPackageCommitsFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#importUnmanagedPackage`; the method's docblock there is its contract. */
-    static async importUnmanagedPackage(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRows' | 'installPackage' | 'isRuntimeCreateAllowed' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'resolveFlowCanonicalizer' | 'rollBackUnmanagedImport' | 'saveMetaItem' | 'unmanagedImportCollisions'>, request: ImportUnmanagedPackageRequest & { actor?: string; seedData?: boolean },): Promise<ImportUnmanagedPackageAnswer> {
+    static async importUnmanagedPackage(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRows' | 'installPackage' | 'isRuntimeCreateAllowed' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'resolveFlowCanonicalizer' | 'rollBackUnmanagedImport' | 'saveMetaItem' | 'unmanagedImportCollisions'> & FormReadHost, request: ImportUnmanagedPackageRequest & { actor?: string; seedData?: boolean },): Promise<ImportUnmanagedPackageAnswer> {
         const rawSourceId = (request as { manifest?: { id?: unknown } } | undefined)?.manifest?.id;
         const sourceLabel = typeof rawSourceId === 'string' && rawSourceId !== '' ? rawSourceId : '(unnamed)';
         // 1. FIRST, as on every package write verb.
@@ -1167,7 +1168,7 @@ export class ProtocolPackageCommitsFacet {
         //    the duplicate's own engine — after the conversion, as the duplicate
         //    rewrites — every refusal it meets raised before the base exists.
         const canonicalizeFlow = plan.items.some((i) => i.type === 'flow') ? host.resolveFlowCanonicalizer() : undefined;
-        const prepared: Array<{ type: string; name: string; item: unknown }> = [];
+        let prepared: Array<{ type: string; name: string; item: unknown }> = [];
         const unconvertible: string[] = [];
         const unrenamable: UnmanagedImportRenameRefusal[] = [];
         for (const planned of plan.items) {
@@ -1235,6 +1236,16 @@ export class ProtocolPackageCommitsFacet {
                         + 'or install it under a namespace of its own with `targetNamespace`, then install again.'),
             ), { code: 'RESOURCE_CONFLICT', status: 409, details: { collisions } });
         }
+
+        // 9. [#43630, ADR-0159 ruled question 3] A public address is one form's:
+        //    a copied form whose address another form holds, or an earlier form
+        //    of this package, is written without its link and named in `notes`,
+        //    never refused whole. Judged on the occupancy before the first save
+        //    (`package-duplicate-notes.ts`), so a refusal of any other cause
+        //    still rolls the copy back.
+        const addressed = await withoutHeldPublicLinks(prepared, () => heldPublicFormSlugs(host));
+        prepared = addressed.items;
+        const { notes } = addressed;
 
         // [#40347] The base, claimed for this copy alone: the id is judged
         // again at the write, in the same turn as the claim, because the checks
@@ -1348,6 +1359,8 @@ export class ProtocolPackageCommitsFacet {
                 // Planned before the base existed; every item was written, so every
                 // lock listed was dropped from a copy that now exists.
                 strippedLocks: plan.strippedLocks,
+                // Every form named was written, without the link it names.
+                ...(notes.length > 0 ? { notes } : {}),
                 ...(baseInstance !== undefined ? { baseInstance } : {}),
             };
         } finally {
