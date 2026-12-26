@@ -4,8 +4,8 @@
 // Turso database: one header and ten lines through `POST /batch`, over the real
 // HTTP stack (sign-in, permissions, sharing) with the audit plugin on, in at
 // most 20, and 35 for the first save after a boot: nothing in this app can tell
-// the lines apart, so one insert stores them (#32500). A request is a round trip to the database, so the number is what the
-// person who saves waits for.
+// the lines apart, so one insert stores them (#32500). A request is a round
+// trip to the database, so the number is what the person who saves waits for.
 //
 // ## What is counted
 //
