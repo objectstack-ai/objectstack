@@ -133,6 +133,15 @@ const CALLERS: Record<string, Classification> = {
     wiring: { file: 'packages/metadata-protocol/src/protocol.ts', call: 'this.servedExpand(' },
     pin: 'packages/metadata-protocol/src/protocol.expand-target-exposure.test.ts',
   },
+  // [#43835] The field names inside an `expand` entry, judged on the related object's declaration.
+  'packages/metadata-protocol/src/protocol-expand-projections.ts': {
+    kind: 'executes',
+    read: "the check of each `expand` entry's `fields`, made on the tree the data door's `servedExpand` returned",
+    decidedIn: 'packages/metadata-protocol/src/protocol-query-validation.ts',
+    also:
+      'reads no record: `referenceTargetOf` names the object an entry points at, whose declared field names the ' +
+      'refusal may suggest; an entry whose target is withheld is no longer in that tree, so it is not judged or named.',
+  },
   // [#29986] The codemod split moved the body of `ObjectQL.expandRelatedRecords` out of engine.ts.
   'packages/objectql/src/engine-summaries-and-expansion.ts': {
     kind: 'executes',
