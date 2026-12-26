@@ -29,6 +29,13 @@
  * does not reach, and goes. Where its rows name the unit, who is in it decides
  * nothing, and the rule is not checked (`unit-rule-rows.ts`).
  *
+ * A boot checks many rules, so it asks who holds their grants once for all of
+ * them ({@link readHoldersOfDeclaredRules}) and hands each rule its own rows
+ * ({@link DeclaredRuleRecipientCheckPort.held}). A rule nobody holds then costs
+ * no read of its own. Who a rule reaches is still read when that rule is
+ * judged, after the holders were: a person given the position in between keeps
+ * the grants.
+ *
  * ## Failures
  *
  * A recipient that could not be read withdraws nothing from the holders judged
@@ -45,8 +52,17 @@ const DELETE_CHUNK = 200;
 /** Holders judged by one {@link DeclaredRuleRecipientCheckPort.reachAcross} call, for the same reason. */
 export const REACH_PAGE = 500;
 
+/** Rules named by one grouped read of {@link readHoldersOfDeclaredRules}, for the same reason. */
+const RULES_PAGE = 200;
+
 /** The `recipient_type`s of a grant row that names a business unit. */
 const UNIT_WORDS = ['business_unit', 'unit_and_subordinates'];
+
+/** One holder of a rule's grants: the recipient, and the organization the grants are stamped with. */
+export interface DeclaredRuleHolder {
+  organization_id?: unknown;
+  recipient_id?: unknown;
+}
 
 /** Does the rule reach `user` in `organization`? */
 export type RecipientReach = (organization: string, user: string) => boolean;
@@ -54,6 +70,11 @@ export type RecipientReach = (organization: string, user: string) => boolean;
 export interface DeclaredRuleRecipientCheckPort {
   /** Elevated grouped read of `sys_record_share`: the caller supplies the system context. */
   aggregate(query: Record<string, unknown>): Promise<unknown>;
+  /**
+   * This rule's rows of {@link readHoldersOfDeclaredRules}, when the caller read
+   * several rules' holders at once. Absent, the rule's holders are read here.
+   */
+  held?: readonly DeclaredRuleHolder[];
   /** The rule's recipients, expanded inside the projection's organization. */
   expandRecipient(rule: SharingRuleRow): Promise<string[]>;
   /**
@@ -69,6 +90,46 @@ export interface DeclaredRuleRecipientCheckPort {
   shouldStop?: () => boolean;
 }
 
+/** A `field` or `user` rule: its holders are not judged, only its rows that name a unit are asked for. */
+function onlyUnitRowsAreAsked(rule: SharingRuleRow): boolean {
+  return rule.recipient_type === 'field' || rule.recipient_type === 'user';
+}
+
+/** The recipients among `rows`, each once: what grouping by recipient alone answers. */
+function distinctRecipients(rows: readonly DeclaredRuleHolder[]): unknown[] {
+  return [...new Set(rows.map((row) => row.recipient_id))];
+}
+
+/**
+ * The holders {@link withdrawRetiredRecipientsOfDeclaredRule} asks about, for
+ * many rules in one grouped read per kind of question (and per
+ * {@link RULES_PAGE} rules). Every rule of `rules` has an entry; one nobody
+ * holds has an empty one.
+ */
+export async function readHoldersOfDeclaredRules(
+  aggregate: DeclaredRuleRecipientCheckPort['aggregate'],
+  rules: readonly SharingRuleRow[],
+): Promise<Map<string, DeclaredRuleHolder[]>> {
+  const held = new Map<string, DeclaredRuleHolder[]>(rules.map((rule) => [String(rule.id), []]));
+  const ask = async (ids: readonly string[], narrowed: Record<string, unknown>): Promise<void> => {
+    for (let i = 0; i < ids.length; i += RULES_PAGE) {
+      const rows = await aggregate({
+        where: { source: 'rule', source_id: { $in: ids.slice(i, i + RULES_PAGE) }, ...narrowed },
+        groupBy: ['source_id', 'organization_id', 'recipient_id'],
+        aggregations: [{ function: 'count', field: 'recipient_id', alias: 'grants' }],
+      });
+      for (const row of Array.isArray(rows) ? rows as Array<DeclaredRuleHolder & { source_id?: unknown }> : []) {
+        held.get(String(row.source_id))?.push(row);
+      }
+    }
+  };
+  const idsOf = (unitRowsOnly: boolean): string[] =>
+    [...new Set(rules.filter((rule) => onlyUnitRowsAreAsked(rule) === unitRowsOnly).map((rule) => String(rule.id)))];
+  await ask(idsOf(false), {});
+  await ask(idsOf(true), { recipient_type: { $in: UNIT_WORDS } });
+  return held;
+}
+
 /**
  * Check one declared rule, given as its projections (one per organization it
  * is served in, or the one deployment-wide projection). Answers how many
@@ -80,9 +141,9 @@ export async function withdrawRetiredRecipientsOfDeclaredRule(
 ): Promise<number> {
   const first = projections[0];
   if (!first) return 0;
-  if (first.recipient_type === 'field' || first.recipient_type === 'user') {
+  if (onlyUnitRowsAreAsked(first)) {
     const units = { source: 'rule', source_id: first.id, recipient_type: { $in: UNIT_WORDS } };
-    const held = await port.aggregate({
+    const held = port.held ? distinctRecipients(port.held) : await port.aggregate({
       where: units,
       groupBy: ['recipient_id'],
       aggregations: [{ function: 'count', field: 'recipient_id', alias: 'grants' }],
@@ -92,7 +153,7 @@ export async function withdrawRetiredRecipientsOfDeclaredRule(
     return held.length;
   }
 
-  const groups = await port.aggregate({
+  const groups = port.held ?? await port.aggregate({
     where: { source: 'rule', source_id: first.id },
     groupBy: ['organization_id', 'recipient_id'],
     aggregations: [{ function: 'count', field: 'recipient_id', alias: 'grants' }],

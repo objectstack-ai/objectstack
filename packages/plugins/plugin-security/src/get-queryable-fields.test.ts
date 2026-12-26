@@ -119,12 +119,16 @@ async function boot(sets: PermissionSet[], opts: { noBaseline?: boolean } = {}) 
   return { plugin, middleware: middlewares[0], registerService };
 }
 
-/** Each way a query can name one field: the four positions the engine's two query guards judge. */
+/** Each way a query can name one field: every position the engine's two query guards judge. */
 const PROBES: ReadonlyArray<readonly [string, 'find' | 'aggregate', (field: string) => Record<string, unknown>]> = [
   ['a filter', 'find', (field) => ({ where: { [field]: 'v' } })],
   ['a sort key', 'find', (field) => ({ where: {}, orderBy: [{ field, order: 'asc' }] })],
   ['a group key', 'aggregate', (field) => ({ groupBy: [field], aggregations: [{ function: 'count', alias: 'n' }] })],
   ['an aggregate input', 'aggregate', (field) => ({ aggregations: [{ function: 'max', field, alias: 'm' }] })],
+  // The aggregate FLS gate also judges each aggregation's OWN filter and the
+  // aggregate's orderBy, not only the group key and the aggregation operand.
+  ['an aggregation filter', 'aggregate', (field) => ({ aggregations: [{ function: 'count', alias: 'n', filter: { [field]: 'v' } }] })],
+  ['an aggregate sort key', 'aggregate', (field) => ({ aggregations: [{ function: 'count', alias: 'n' }], orderBy: [{ field, order: 'asc' }] })],
 ];
 
 async function middlewareAdmits(

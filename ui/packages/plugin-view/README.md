@@ -580,7 +580,9 @@ from the active named view first, ahead of the host's `views` entry
 (objectui#10758). `filterableFields` is relayed from no source: `@objectstack/spec`
 18 retires it, and no per-view Filter-panel whitelist replaces it — the Filter
 panel offers every field the user may read, minus the fields the object marks
-`hidden: true` (objectui#13118).
+`hidden: true` and the formula fields, which the server does not filter by
+(objectui#13118).
+A condition already held on such a field keeps its chip and can be removed.
 `src/__tests__/ObjectView.namedViewProtocolKeys-8980.test.tsx` pins each family.
 
 ### Update

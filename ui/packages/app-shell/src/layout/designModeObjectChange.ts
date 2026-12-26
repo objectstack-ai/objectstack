@@ -14,7 +14,8 @@
  *   (`fieldGroups`);
  * - `highlights`: its highlight fields (`highlightFields`, ADR-0085);
  * - `newFields`: the fields created on one of its lists (`fields`,
- *   objectstack#45521).
+ *   objectstack#45521);
+ * - `fieldEdits`: what was changed about its fields there.
  *
  * Each surface edits its own part and leaves the others as staged
  * ({@link withObjectChangePart}); a part edited back to where it opened is
@@ -84,6 +85,41 @@ export interface ObjectNewFieldsPart {
   readonly offRecordPage?: boolean;
 }
 
+/** One option as edited: the value it is stored by, and only what changed about it. One just added carries its name and colour. */
+export interface ObjectFieldOptionEdit {
+  readonly value: string;
+  readonly label?: string;
+  readonly color?: string;
+  /** Removed: the field goes on listing it for the records that hold it, and offers it to nobody (`isOptionWithdrawn`). */
+  readonly withdrawn?: boolean;
+}
+
+/** objectstack#45521 — what an administrator changed about one field on a list, and only that. */
+export interface ObjectFieldEdit {
+  /** The field's name as readers see it, the new one when it is renamed: what the bar says. */
+  readonly shown: string;
+  /** The object's own document declares the field. Else the installed app does, and only its texts are patched (`BASE_FIELD_DISPLAY_WHITELIST`). */
+  readonly own: boolean;
+  readonly label?: string;
+  /** `null` takes it off. */
+  readonly description?: string | null;
+  /** Every option the field keeps, in order, those withdrawn last; for a field the app declares, those renamed. */
+  readonly options?: readonly ObjectFieldOptionEdit[];
+  /** `null` takes it off. */
+  readonly defaultValue?: string | number | boolean | null;
+  /** Names typed over a translation: that language's, never the field's own text (objectstack#39470). */
+  readonly translation?: {
+    readonly locale: string;
+    readonly label?: string;
+    readonly options?: Readonly<Record<string, string>>;
+  };
+}
+
+/** The fields changed and not saved yet, each under the name it is stored by. */
+export interface ObjectFieldEditsPart {
+  readonly edited: Readonly<Record<string, ObjectFieldEdit>>;
+}
+
 /**
  * The record page's tabs as the tabs editor stages them; `initial` is the
  * draft it opened on (a tab it did not rename keeps its stored name), absent
@@ -101,10 +137,11 @@ export interface ObjectChange {
   readonly fieldGroups?: ObjectFieldGroupsPart;
   readonly highlights?: ObjectHighlightsPart;
   readonly newFields?: ObjectNewFieldsPart;
+  readonly fieldEdits?: ObjectFieldEditsPart;
   /**
    * objectstack#39372 — the read of the object's published row where its
    * write publishes (its own package, or its extension in the pair), started
-   * when the change was first staged and kept by every later part: the pin
+   * when the change was first staged, or its form opened, and kept by every later part: the pin
    * the write's publish is sent with, so a publish another admin landed since
    * is refused. Absent, or answering `null`, the publish is not pinned.
    */
@@ -112,7 +149,7 @@ export interface ObjectChange {
 }
 
 /** The parts of an {@link ObjectChange}, in the order a save composes them. */
-export const OBJECT_CHANGE_PARTS = ['pins', 'tabs', 'fieldGroups', 'highlights', 'newFields'] as const;
+export const OBJECT_CHANGE_PARTS = ['pins', 'tabs', 'fieldGroups', 'highlights', 'newFields', 'fieldEdits'] as const;
 export type ObjectChangePart = (typeof OBJECT_CHANGE_PARTS)[number];
 
 /** The parts `change` holds. */
@@ -145,12 +182,33 @@ function newFieldLabels(part: ObjectNewFieldsPart | undefined, t: ReturnType<typ
     .join(t('list.newField.separator', { defaultValue: ', ' }));
 }
 
+/** The names of the fields changed, as they are said in one sentence. */
+function editedFieldLabels(part: ObjectFieldEditsPart | undefined, t: ReturnType<typeof useObjectTranslation>['t']): string {
+  return Object.values(part?.edited ?? {})
+    .map((edit) => edit.shown)
+    .join(t('list.newField.separator', { defaultValue: ', ' }));
+}
+
 /**
- * objectstack#45521 — what the bar says while fields created here are not
- * saved, and what is said once they are: a field is everyone's, whoever's
- * view its column is in. Nothing for a change that creates none.
+ * objectstack#45521 — what the bar says while fields created or changed here
+ * are not saved, and what is said once they are: a field is everyone's,
+ * whoever's view its column is in. Nothing for a change that touches none.
  */
 export function objectChangeNotes(
+  change: ObjectChange,
+  t: ReturnType<typeof useObjectTranslation>['t'],
+): { note?: string; savedNote?: string } {
+  const created = newFieldNotes(change, t);
+  const fields = editedFieldLabels(change.fieldEdits, t);
+  if (!fields) return created;
+  const said = (first: string | undefined, then: string) => (first ? `${first} ${then}` : then);
+  return {
+    note: said(created.note, t('list.editField.unsaved', { fields, defaultValue: 'Not saved: changes to the field {{fields}}. Everyone sees them once you save.' })),
+    savedNote: said(created.savedNote, t('list.editField.saved', { fields, defaultValue: 'Saved. The changes to the field {{fields}} now apply to everyone.' })),
+  };
+}
+
+function newFieldNotes(
   change: ObjectChange,
   t: ReturnType<typeof useObjectTranslation>['t'],
 ): { note?: string; savedNote?: string } {
@@ -180,6 +238,9 @@ export function objectChangeLabel(change: ObjectChange, t: ReturnType<typeof use
   if (only === 'tabs') return t('designMode.results.tabs', { name, defaultValue: 'Tabs: {{name}}' });
   if (only === 'newFields') {
     return t('list.newField.result', { fields: newFieldLabels(change.newFields, t), defaultValue: 'New field: {{fields}}' });
+  }
+  if (only === 'fieldEdits') {
+    return t('list.editField.result', { fields: editedFieldLabels(change.fieldEdits, t), defaultValue: 'Field: {{fields}}' });
   }
   if (parts.every((part) => part === 'fieldGroups' || part === 'highlights')) {
     return t('designMode.results.fields', { name, defaultValue: 'Field layout: {{name}}' });

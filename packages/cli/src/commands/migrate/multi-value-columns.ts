@@ -16,6 +16,8 @@ import {
   errorCodeFields,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import { installedPackagesOf, printInstalledPackages, verifiedRunIncomplete } from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import type { ManagedDriftEntry } from '@objectstack/driver-sql';
@@ -326,6 +328,16 @@ async function confirm(question: string): Promise<boolean> {
  * converts the column and the values in it; it does not hunt for stringified
  * arrays that a hook already copied into some other single-value column, and it
  * must not grow that.
+ *
+ * ## The apps installed on the deployment
+ *
+ * They are composed as the served boot registers them (`os package install`,
+ * Setup), so the drift read covers their tables in the primary database.
+ * While one of them could not be read, or the host config could not be
+ * loaded, the run names what it could not read and never answers that no
+ * column is stale (`verifiedRunIncomplete`); `--json` carries
+ * `installedPackages` and `incomplete`. Nothing is refused: the remedy runs
+ * only on the columns the read found.
  */
 export default class MigrateMultiValueColumns extends Command {
   static override description =
@@ -426,6 +438,13 @@ export default class MigrateMultiValueColumns extends Command {
       stack = await bootSchemaStack({
         jsonOutput: flags.json,
         ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
+        // The deployment's composition with the apps installed on it, whose
+        // datasources are connected as `os serve` connects them, so the drift
+        // read covers their tables. Without a config or a compiled artifact it
+        // composes nothing (`plan`'s rule).
+        composeHostStack: true,
+        composeInstalledPackages: true,
+        composeDeclaredDatasources: true,
         // Held back so the boot itself performs no create-table / add-column
         // work — the only statements this command may run are the remedy's.
         deferSchemaDdl: true,
@@ -517,10 +536,16 @@ export default class MigrateMultiValueColumns extends Command {
       }
 
       const failed = result.outcomes.filter((o) => o.status === 'failed');
+      // What the drift read could not cover: an installed app, or the host config that says which apps there are.
+      const incomplete = verifiedRunIncomplete(stack.composition, 'No stale multi-value column found',
+        describeUnloadableHostConfig(stack.composition));
 
       if (flags.json) {
         await emitJson({
           database: stack.dbLabel,
+          installedPackages: installedPackagesOf(stack.composition),
+          // Why the drift read does not cover the whole deployment, or `null`.
+          incomplete: incomplete?.error ?? null,
           apply,
           targets: result.outcomes,
           refusals: result.refusals,
@@ -533,8 +558,15 @@ export default class MigrateMultiValueColumns extends Command {
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printInstalledPackages(stack.composition, 'Its columns were not checked.');
       console.log('');
 
+      if (result.outcomes.length === 0 && result.refusals.length === 0 && incomplete !== null) {
+        printWarning(incomplete.answer);
+        console.log(chalk.dim(`  ${timer.display()}`));
+        console.log('');
+        return;
+      }
       if (result.outcomes.length === 0 && result.refusals.length === 0) {
         printSuccess('No stale multi-value columns — every field declaring "multiple: true" already has a json column.');
         console.log(chalk.dim(`  ${timer.display()}`));

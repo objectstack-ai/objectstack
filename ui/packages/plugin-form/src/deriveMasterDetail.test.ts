@@ -104,6 +104,13 @@ describe('deriveColumns', () => {
     expect(names).not.toContain('created_at');
   });
 
+  it('tells the cell which options were removed from the field, and no other condition (objectstack#45521)', () => {
+    const removed = { dialect: 'cel', source: "false && (record.a == 'b')" };
+    const status = { type: 'select', options: [{ label: 'Old', value: 'old', visibleWhen: removed }, { label: 'New', value: 'new', visibleWhen: "record.a == 'b'" }] };
+    expect(deriveColumns({ name: 'line', fields: { status } } as never, { booleanLabel })[0].options)
+      .toEqual([{ label: 'Old', value: 'old', visibleWhen: removed }, { label: 'New', value: 'new' }]);
+  });
+
   it('carries type, options, required and lookup reference through', () => {
     const cols = deriveColumns(taskSchema, { booleanLabel, relationshipField: 'project' });
     const byName = Object.fromEntries(cols.map((c) => [c.name, c]));

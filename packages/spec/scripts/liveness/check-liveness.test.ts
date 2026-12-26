@@ -22,7 +22,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,9 +34,6 @@ import {
   listMetadataTypeSchemaTypes,
   listUnregisteredKindSchemaTypes,
 } from '../../src/kernel/metadata-type-schemas';
-// The published status vocabulary, so the sample builder below moves counts
-// between the same columns the artifact publishes rather than a copied order.
-import { STATUS_COLUMNS } from './readme-table.mts';
 // The bound high-risk coordinates, so the #19062 block can EXCLUDE them when it
 // derives its sample carrier: flipping one of those to `live` would demand an
 // ADR-0054 proof and give the run a second cause.
@@ -323,7 +320,6 @@ describe('check:liveness — evidence pointers (#5623)', () => {
     setProducer(root, 'query', 'limit', 'objectui: packages/core/src/index.ts#nope');
     setEvidence(root, 'query', 'offset', 'objectui: packages/core/src/index.ts');
     setStatus(root, 'query', 'offset', 'dead');
-    moveCount(root, 'query', String(readRow(LEDGERS, 'query', 'offset').status), 'dead');
 
     const { status, output } = runGate(root);
     expect(status, output).toBe(1);
@@ -474,15 +470,12 @@ describe('check:liveness — the evidence-scan population (#13041)', () => {
     // a `live` row — the one leg it exists for went unexercised, silently. The
     // row's shipped `producer` cites only `ui/` paths that resolve (they were
     // objectui-attributed until #25712), so it trips nothing on a `planned` row,
-    // and `moveCount` keeps the copy's
-    // count shard in step with the flip, so the pointer written below is still
-    // the run's only cause — and the rot is the plainest kind, the one the
-    // existence check has caught for `live` entries since #5623.
+    // and the pointer written below is still the run's only cause — and the rot is
+    // the plainest kind, the one the existence check has caught for `live` entries
+    // since #5623.
     const root = path.join(tmp, 'planned-missing-file');
     cpSync(LEDGERS, root, { recursive: true });
-    const shipped = String(readRow(root, 'field', 'useGrouping').status);
     setStatus(root, 'field', 'useGrouping', 'planned');
-    if (shipped !== 'planned') moveCount(root, 'field', shipped, 'planned');
     setEvidence(root, 'field', 'useGrouping', `${ROTTED} (rotted by the self-test)`);
     // The control: the row this run judges IS `planned` in the copy.
     expect(readRow(root, 'field', 'useGrouping').status).toBe('planned');
@@ -505,9 +498,7 @@ describe('check:liveness — the evidence-scan population (#13041)', () => {
     // only cause.
     const root = path.join(tmp, 'experimental-missing-file');
     cpSync(LEDGERS, root, { recursive: true });
-    const shipped = String(readRow(root, 'tool', 'outputSchema').status);
     setStatus(root, 'tool', 'outputSchema', 'experimental');
-    if (shipped !== 'experimental') moveCount(root, 'tool', shipped, 'experimental');
     setEvidence(root, 'tool', 'outputSchema', `${ROTTED} (rotted by the self-test)`);
     // The control: the row this run judges IS `experimental` in the copy.
     expect(readRow(root, 'tool', 'outputSchema').status).toBe('experimental');
@@ -604,11 +595,7 @@ describe('check:liveness — the live-elsewhere criteria (#13483)', () => {
     note: 'PLANTED by check-liveness.test.ts: the live-elsewhere row manifest.runtime was until #27123.',
   });
 
-  /**
-   * Copy the real ledgers, plant {@link plantedRow} on `manifest/runtime`, and
-   * move the copy's `manifest` count shard by that one row (`live` → `elsewhere`),
-   * so the planting is the copy's only difference the gate can see.
-   */
+  /** Copy the real ledgers and plant {@link plantedRow} on `manifest/runtime`, the copy's only difference. */
   function planted(name: string): string {
     const root = path.join(tmp, name);
     cpSync(LEDGERS, root, { recursive: true });
@@ -617,14 +604,6 @@ describe('check:liveness — the live-elsewhere criteria (#13483)', () => {
     expect(ledger.props.runtime.status, 'the planting starts from the shipped `live` row').toBe('live');
     ledger.props.runtime = plantedRow();
     writeFileSync(file, `${JSON.stringify(ledger, null, 2)}\n`);
-    const shard = path.join(root, 'state-counts', 'manifest.md');
-    const counts = readFileSync(shard, 'utf8');
-    const moved = counts.replace(
-      /^\| `manifest` \| (\d+) \| (\d+) \| (\d+) \| /m,
-      (_row, live, exp, elsewhere) => `| \`manifest\` | ${Number(live) - 1} | ${exp} | ${Number(elsewhere) + 1} | `,
-    );
-    expect(moved, 'the manifest count shard has its row').not.toBe(counts);
-    writeFileSync(shard, moved);
     return root;
   }
 
@@ -814,15 +793,11 @@ describe('check:liveness — the README state table (#7257)', () => {
   });
 });
 
-// The generated count artifact (#7377), one shard per governed type (#20361).
-// Same argument as the block above and the same mechanism: on a green tree the
-// shards are current and the README carries no numbers, so `pnpm check:liveness`
-// passing says nothing about whether these legs can fire. `--ledger-root` points
-// the REAL gate at a copy — which `cpSync` carries the `state-counts/` directory
-// into alongside README.md — so a case can delete the shards, skew one number,
-// bring the retired single file back or put a column back, and read the real
-// exit code.
-describe('check:liveness — the generated count artifact (#7377, sharded #20361)', () => {
+// The counts are computed by the gate and committed nowhere. On a green tree the
+// README carries no numbers and no count file exists, so `pnpm check:liveness`
+// passing says nothing about whether these can fire. `--ledger-root` points the REAL
+// gate at a mutated copy, and each case reads the real exit code.
+describe('check:liveness — the counts (#7377)', () => {
   let tmp: string;
 
   beforeAll(() => {
@@ -830,7 +805,7 @@ describe('check:liveness — the generated count artifact (#7377, sharded #20361
   });
   afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
-  /** Copy the real ledger root (README + artifact included) and mutate one file in the copy. */
+  /** Copy the real ledger root (README included) and mutate the copy. */
   function withCopy(name: string, edit: (root: string) => void): string {
     const root = path.join(tmp, name);
     cpSync(LEDGERS, root, { recursive: true });
@@ -838,53 +813,21 @@ describe('check:liveness — the generated count artifact (#7377, sharded #20361
     return root;
   }
 
-  it('FAILS when the artifact is gone — the numbers are published by nothing', () => {
-    const root = withCopy('missing', (r) => rmSync(path.join(r, 'state-counts'), { recursive: true }));
-
-    const { status, output } = runGate(root);
-    expect(status, output).toBe(1);
-    expect(output).toContain('the generated count artifact is not current');
-    expect(output).toContain('is MISSING');
-    expect(output).toContain('gen:liveness-counts');
-  });
-
-  // The leg that replaces what the hand-edit used to buy. It must name the line
-  // that moved: "the file is stale" sends the next reader to diff 30 rows, and
-  // the point of the failure is the ONE row whose Note may no longer hold.
-  it('FAILS on a single skewed count, and names the shard and the line', () => {
-    const root = withCopy('skewed', (r) => {
-      const f = path.join(r, 'state-counts', 'view.md');
-      const md = readFileSync(f, 'utf8');
-      const before = md.match(/^\| `view` \| (\d+) \|/m);
-      expect(before, 'the view row moved — repoint this case').not.toBeNull();
-      writeFileSync(f, md.replace(before![0], `| \`view\` | ${Number(before![1]) + 1} |`));
+  // A branch cut before the count files were deleted meets the deletion as a
+  // modify/delete. A resolution that keeps a file would publish numbers nothing
+  // re-renders. It must be red, and the repair must be named.
+  it('FAILS when a committed count file comes back, and names the repair', () => {
+    const root = withCopy('retired', (r) => {
+      mkdirSync(path.join(r, 'state-counts'));
+      writeFileSync(path.join(r, 'state-counts', 'view.md'), '| `view` | 1 |\n');
     });
 
     const { status, output } = runGate(root);
     expect(status, output).toBe(1);
-    expect(output).toContain('state-counts/view.md is STALE');
-    expect(output).toContain('first difference at line');
-    expect(output).toContain('`view`');
-    // The half of the hand-edit worth keeping — regenerate AND re-read the Note.
-    expect(output).toContain('READ the diff');
+    expect(output).toContain('packages/spec/liveness/state-counts is RETIRED');
+    expect(output).toContain('git add -A packages/spec/liveness/state-counts');
   });
 
-  // The transition hazard (#20361). A branch cut before the split meets the
-  // deletion as a modify/delete on its next base merge; a resolution that keeps
-  // the file would publish a stale table and a stale TOTAL beside the shards,
-  // re-rendered by nothing. It must be red, and the repair must be named.
-  it('FAILS when the retired single-file artifact comes back beside the shards', () => {
-    const root = withCopy('legacy', (r) => writeFileSync(path.join(r, 'state-counts.md'), '| **total** | **1** |\n'));
-
-    const { status, output } = runGate(root);
-    expect(status, output).toBe(1);
-    expect(output).toContain('state-counts.md is RETIRED');
-    expect(output).toContain('gen:liveness-counts');
-  });
-
-  // The leg neither of the others can see: a re-added column leaves the artifact
-  // fresh and the row sets equal, so the table would publish two sets of numbers
-  // with only one of them enforced.
   it('FAILS when a count column comes back into the README', () => {
     const root = withCopy('hand-count', (r) => {
       const f = path.join(r, 'README.md');
@@ -897,58 +840,48 @@ describe('check:liveness — the generated count artifact (#7377, sharded #20361
     expect(output).toMatch(/^ {4}line \d+ \(object\)/m);
   });
 
-  // Row-set drift between the two halves. `qa` is the most recently added row, so
-  // deleting it reproduces the #7257 state with the artifact still complete —
-  // both headings must fire, because they say different things: one that the
-  // index fell behind GOVERNED, one that a measurement is published with no
-  // explanation beside it.
-  it('FAILS when a type has counts and no README row', () => {
-    const root = withCopy('row-set', (r) => {
-      const f = path.join(r, 'README.md');
-      writeFileSync(f, readFileSync(f, 'utf8').split('\n').filter((l) => !l.startsWith('| qa | ')).join('\n'));
+  // A schema change that adds a property and writes no row for it looks like this copy.
+  it('FAILS when a counted property has no row, and asks for the Note to be read again', () => {
+    const root = withCopy('no-row', (r) => {
+      const f = path.join(r, 'object.json');
+      const ledger = JSON.parse(readFileSync(f, 'utf8'));
+      delete ledger.props.label;
+      writeFileSync(f, `${JSON.stringify(ledger, null, 2)}\n`);
     });
 
     const { status, output } = runGate(root);
     expect(status, output).toBe(1);
-    expect(output).toContain('where README.md and state-counts/ disagree');
-    expect(output).toContain('qa — counted in state-counts/qa.md, no row in the README table');
+    expect(output).toMatch(/^ {4}object\/label$/m);
+    expect(output).toContain('re-read that type\'s Notes cell');
   });
 
-  // The control for all five: the same copy, unedited, is green and says so.
-  // Without it every "exit 1" above is also satisfied by the copy being unusable.
-  //
-  // It is also the PARITY pin the split owes (#20361). The total is no longer
-  // committed anywhere, so the one place it is published is this line — and it
-  // must be the sum of the shards actually on disk, read back here row by row,
-  // not a second copy of the gate's own arithmetic.
-  it('is green against a verbatim copy, says the shards are current, and prints their sum', () => {
-    const root = path.join(tmp, 'verbatim');
-    cpSync(LEDGERS, root, { recursive: true });
+  // The one count that could move with no row: a child that takes its container's
+  // `childrenDefault`. Dropping `report.chart.seriesBy`'s row makes it inherit.
+  it('FAILS when a child inherits `childrenDefault` and nobody recorded it', () => {
+    const root = withCopy('inherited', (r) => {
+      const f = path.join(r, 'report.json');
+      const ledger = JSON.parse(readFileSync(f, 'utf8'));
+      delete ledger.props.chart.children.seriesBy;
+      writeFileSync(f, `${JSON.stringify(ledger, null, 2)}\n`);
+    });
+
+    const { status, output } = runGate(root);
+    expect(status, output).toBe(1);
+    expect(output).toContain('report/chart.seriesBy — takes the verdict of `childrenDefault`');
+    expect(output.split('\n').filter((l) => l.startsWith('✗')), output).toHaveLength(1);
+  });
+
+  // The control for all of them, and the printed total is the sum of the per-type
+  // lines above it.
+  it('is green against a verbatim copy, and prints counts that add up', () => {
+    const root = withCopy('verbatim', () => {});
     const { status, output } = runGate(root);
     expect(status, output).toBe(0);
-    expect(output).toMatch(/state-counts\/ is current — one shard per governed type, the same \d+ row\(s\) as the README/);
-
-    const printed = output.match(/summed at read time and committed nowhere: (.+) = (\d+) classified\./);
+    const printed = output.match(/computed here and committed nowhere: .+ = (\d+) classified\./);
     expect(printed, output).not.toBeNull();
-    const byColumn = Object.fromEntries(
-      printed![1].split(' · ').map((part) => {
-        const [n, c] = part.split(' ');
-        return [c, Number(n)];
-      }),
-    );
-
-    const onDisk = readdirSync(path.join(root, 'state-counts'));
-    expect(onDisk.length).toBeGreaterThan(0);
-    const summed = new Array(STATUS_COLUMNS.length + 1).fill(0);
-    for (const name of onDisk) {
-      const rows = readFileSync(path.join(root, 'state-counts', name), 'utf8')
-        .split('\n')
-        .filter((l) => /^\| `[a-z_]+` \|/.test(l));
-      expect(rows, name).toHaveLength(1);
-      rows[0].split('|').slice(2, -1).forEach((c, i) => (summed[i] += Number(c.trim())));
-    }
-    expect(STATUS_COLUMNS.map((c) => byColumn[c])).toEqual(summed.slice(0, STATUS_COLUMNS.length));
-    expect(Number(printed![2])).toBe(summed[STATUS_COLUMNS.length]);
+    const perType = [...output.matchAll(/^ {2}[a-z_]+ +(\d+) classified \(/gm)].map((m) => Number(m[1]));
+    expect(perType.length).toBeGreaterThan(0);
+    expect(perType.reduce((x, y) => x + y, 0)).toBe(Number(printed![1]));
   });
 });
 
@@ -1010,9 +943,8 @@ describe('check:liveness — the evidence summary line (#5623)', () => {
 // `SPEC_ONLY_SCHEMAS` types have no such backstop: they are governed BY the
 // override and by nothing else, so removing the entry un-governs the surface,
 // and for `manifest` that removal has a green two-step. Dropping `'manifest'`
-// from `GOVERNED` alone does go red — but on the README row and the count
-// artifact, and both of those are repairable by deleting the row and
-// regenerating. Do the three edits together and the gate is green over a
+// from `GOVERNED` alone does go red — but on the README row, and
+// that is repairable by deleting the row. Do the two edits together and the gate is green over a
 // ~24-key authoring surface nothing asks about again — which is precisely the
 // state this type was seeded out of (#10728), and the state in which its
 // `loading` block accumulated ten inert keys, one of them `sandboxing`, before
@@ -1044,10 +976,9 @@ describe('check:liveness — the manifest is inside the governed universe (#1072
 
 // A ledger `status` was free text: any truthy string was classified and counted,
 // then dropped by `foldStateCounts`, which reads four names and nothing else. The
-// gate stayed GREEN over an understated total, because the count artifact computes
-// its `classified` column as the sum of those four columns and the freshness leg
-// compares it against a re-render of the same fold — every reconciliation in the
-// gate comparing that number against itself.
+// gate stayed GREEN over an understated total, because the gate took
+// its total as the sum of those four columns and every reconciliation compared that
+// number against itself.
 //
 // Measured across all 31 ledgers on the commit that switched this on: live 819,
 // planned 10, dead 80, experimental 5 — 914 classified, no fifth value. So the
@@ -1094,7 +1025,7 @@ describe('check:liveness — an unrecognized ledger `status` (#13083)', () => {
   });
 
   // DISPOSITION 2, through the real gate. The walk counted the row; the four
-  // columns did not; the artifact would have published the smaller number. This
+  // columns did not; the total would have been the smaller number. This
   // is the leg that fires even if the vocabulary itself grows — see
   // readme-table.test.ts for that case, which no ledger typo can produce.
   it('FAILS the totals arithmetic, because the fold cannot name that bucket', () => {
@@ -1102,17 +1033,17 @@ describe('check:liveness — an unrecognized ledger `status` (#13083)', () => {
     expect(status, output).toBe(1);
     expect(output).toContain("do not add up to the walk's own count");
     expect(output).toContain('1 in `planed`');
-    expect(output).toContain('is not the repair');
+    expect(output).toContain('Never add the misspelling to STATUS_COLUMNS');
   });
 
   // The two are not one check reported twice: disposition 1 is the only one that
-  // can say WHICH row, and disposition 2 is the only one that reads a number the
-  // artifact actually publishes. A repair that satisfied one and not the other
+  // can say WHICH row, and disposition 2 is the only one that reads the
+  // number the gate prints. A repair that satisfied one and not the other
   // would leave the class open, so the split is pinned rather than assumed.
   it('reports the two failures separately — one names the row, one names the number', () => {
     const { output } = runGate(typodRoot('d1-d2-separate'));
     const rowLine = output.split('\n').find((l) => l.includes('field/useGrouping → "planed"'));
-    const sumLine = output.split('\n').find((l) => l.includes("publishes") && l.includes('the walk counted'));
+    const sumLine = output.split('\n').find((l) => l.includes('add up to') && l.includes('the walk counted'));
     expect(rowLine, output).toBeTruthy();
     expect(sumLine, output).toBeTruthy();
     // The arithmetic is per TYPE — it cannot name the property, which is exactly
@@ -1502,34 +1433,6 @@ interface Carrier {
   eligible: number;
 }
 
-/**
- * Move one unit between two status columns of a copied `state-counts/<type>.md`
- * shard. Its own row only: no file commits a total any more (#20361), so there
- * is no second line to keep in step.
- */
-function moveCount(root: string, type: string, from: string, to: string): void {
-  const fromCol = STATUS_COLUMNS.indexOf(from as (typeof STATUS_COLUMNS)[number]);
-  const toCol = STATUS_COLUMNS.indexOf(to as (typeof STATUS_COLUMNS)[number]);
-  expect(fromCol, `unknown status "${from}"`).toBeGreaterThanOrEqual(0);
-  expect(toCol, `unknown status "${to}"`).toBeGreaterThanOrEqual(0);
-
-  const countsFile = path.join(root, 'state-counts', `${type}.md`);
-  let text = readFileSync(countsFile, 'utf8');
-  // The generated count artifact is checked on every run, so a sample that
-  // moves a verdict and leaves the counts behind goes red for the WRONG reason
-  // and masks the verdict this block is reading.
-  const rowRe = new RegExp(`^\\| \`${type}\` \\| (.+) \\|$`, 'm');
-  const m = rowRe.exec(text);
-  expect(m, `no state-counts row matching ${rowRe}`).not.toBeNull();
-  const nums = m![1].split('|').map((c) => Number(c.trim()));
-  expect(nums).toHaveLength(STATUS_COLUMNS.length + 1);
-  nums[fromCol] -= 1;
-  nums[toCol] += 1;
-  const rebuilt = `${m![0].slice(0, m![0].indexOf('|', 1) + 1)} ${nums.join(' | ')} |`;
-  text = text.slice(0, m!.index) + rebuilt + text.slice(m!.index + m![0].length);
-  writeFileSync(countsFile, text);
-}
-
 describe('check:liveness — a tombstoned key may not be graded `live` (#19062)', () => {
   let tmp: string;
   let carrier: Carrier;
@@ -1582,7 +1485,6 @@ describe('check:liveness — a tombstoned key may not be graded `live` (#19062)'
     cpSync(LEDGERS, root, { recursive: true });
     const file = path.join(root, `${carrier.type}.json`);
     const ledger = JSON.parse(readFileSync(file, 'utf8'));
-    const prev: string = ledger.props[carrier.prop].status;
     ledger.props[carrier.prop] = { status, note: FIXTURE_NOTE };
     writeFileSync(file, `${JSON.stringify(ledger, null, 2)}\n`);
 
@@ -1591,7 +1493,6 @@ describe('check:liveness — a tombstoned key may not be graded `live` (#19062)'
     const written = JSON.parse(readFileSync(file, 'utf8')).props[carrier.prop].status;
     expect(written, `${carrier.key} did not take status "${status}" on disk`).toBe(status);
 
-    if (status !== prev) moveCount(root, carrier.type, prev, status);
     return root;
   }
 
@@ -1642,17 +1543,15 @@ describe('check:liveness — a tombstoned key may not be graded `live` (#19062)'
 
   // …and "one value apart" is a claim about bytes, so it is checked as one
   // rather than asserted in prose. Everything outside the carrier's own status
-  // and the arithmetic the count artifact requires must be identical.
+  // must be identical.
   it('builds the red and green samples one value apart, and nothing else', () => {
     const red = sampleWith('apart-live', 'live');
     const green = sampleWith('apart-dead', 'dead');
 
-    // Recursive: the counts are a directory of shards now (#20361), and a
-    // top-level listing would read that directory as a file.
     const differing = (readdirSync(green, { recursive: true }) as string[])
       .filter((f) => statSync(path.join(green, f)).isFile())
       .filter((f) => readFileSync(path.join(green, f), 'utf8') !== readFileSync(path.join(red, f), 'utf8'));
-    expect(differing.sort()).toEqual([`${carrier.type}.json`, path.join('state-counts', `${carrier.type}.md`)].sort());
+    expect(differing.sort()).toEqual([`${carrier.type}.json`]);
 
     const redLedger = JSON.parse(readFileSync(path.join(red, `${carrier.type}.json`), 'utf8'));
     const greenLedger = JSON.parse(readFileSync(path.join(green, `${carrier.type}.json`), 'utf8'));

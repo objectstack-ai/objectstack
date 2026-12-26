@@ -138,41 +138,6 @@ const GATED: ReadonlyArray<{
     artifact: 'content/docs/references/**',
     readsSchemaTree: 'check:authorable-surface',
   },
-  // Moved out of NO_GENERATOR at #5107: the strictness ledger's numbers became a
-  // generated artifact, so this gate now has something to regenerate. It still
-  // audits source too (a hand-written row must name a live sited file), which is
-  // why the `gen:` fixes only half of what it can report — the other half is a
-  // ledger edit, and the failure says which.
-  //
-  // A DIRECTORY since #20361, one shard per source directory and no committed
-  // cross-directory total, for the reason its liveness neighbour below is one.
-  {
-    check: 'check:strictness-ledger',
-    gen: 'gen:strictness-ledger',
-    artifact: 'docs/audits/2026-07-unknown-key-strictness-ledger.counts/',
-  },
-  // Moved out of NO_GENERATOR at #7377, by the same precedent as its neighbour
-  // above and for the same measured reason: the liveness README's "Current state"
-  // table published its counts by hand, 9 of its 30 rows had drifted from the gate
-  // before anyone re-ran the documented snippet, and hand-maintained counts merge
-  // clean and wrong. The numbers are now an artifact this gate proves fresh; the
-  // Notes prose stays hand-written, so — exactly like the strictness ledger —
-  // `gen:` repairs only the half of what this reports that is arithmetic. The
-  // other half is an unclassified property, a rotted evidence pointer or a row set
-  // that no longer matches GOVERNED, and the failure says which.
-  //
-  // Last among the non-`ratchet` entries on the cheapest-first rule: it eagerly
-  // loads every Zod schema and walks all 30 governed types.
-  //
-  // A DIRECTORY since #20361: one shard per governed type and no committed
-  // total, so two PRs moving different types never touch the same file — the
-  // single file's shared total row made every in-flight liveness PR conflict
-  // with the next one to land, in the server-side merge no driver reaches.
-  {
-    check: 'check:liveness',
-    gen: 'gen:liveness-counts',
-    artifact: 'liveness/state-counts/',
-  },
   // GATED by the definition above — it compares a checked-in artifact
   // (test-typecheck-debt.json) against what `tsc -p tsconfig.test.json` measures
   // right now, and `gen:test-typecheck-debt` is that artifact's writer. It is NOT
@@ -207,10 +172,10 @@ const GATED: ReadonlyArray<{
  * so a failure is a code change, not a `gen:` command.
  */
 const NO_GENERATOR: ReadonlyArray<{ check: string; why: string }> = [
-  // `check:liveness` used to sit here — "audits whether declared spec properties
-  // have a reader — no artifact". #7377 gave it one (the state table's NUMBERS
-  // became an artifact; its Notes prose stayed hand-written), so it moved to GATED
-  // above. The audit half is unchanged and is still the bulk of what it reports.
+  // These two compute and print their counts, and commit none. What they fail on is a
+  // hand-written ledger row, so there is nothing to regenerate.
+  { check: 'check:liveness', why: 'audits whether declared spec properties have a reader — no artifact' },
+  { check: 'check:strictness-ledger', why: 'audits the hand-written strictness ledger against the source — no artifact' },
   { check: 'check:empty-state', why: 'audits empty-state coverage — no artifact' },
   { check: 'check:skill-examples', why: 'validates skill examples parse — no artifact' },
   { check: 'check:skill-served-sections', why: 'audits the skill sections the hosted MCP door serves (headings, JSON examples) against a hand-kept list — no artifact' },
@@ -260,13 +225,6 @@ const NO_GENERATOR: ReadonlyArray<{ check: string; why: string }> = [
     check: 'check:duration-unit-keys',
     why: 'audits src/** for a duration-shaped `z.number()` key whose unit lives only in its describe — zero offenders by ruling, no baseline, no artifact',
   },
-  // `check:strictness-ledger` used to sit here — "the ledger it audits is a
-  // hand-maintained doc, so there is no generator". #5107 gave it one (the ledger's
-  // NUMBERS became an artifact; its VERDICTS stayed hand-written), so it moved to
-  // GATED above. The story that put it here is still worth keeping: it landed in
-  // #4232 while nothing in CI ran this reconciliation, so `main` went red for every
-  // local wrapper run — the second time in three days after #4177 — and the fix was
-  // wiring `--reconcile-only` into lint.yml's unfiltered job.
   // The odd one out: it audits the source's TYPES, but reads them from the BUILT
   // `dist/*.d.ts` — the surface a consumer's import actually resolves to, which
   // is the only place the defect is visible (#4171). So the `readsDist` caveat

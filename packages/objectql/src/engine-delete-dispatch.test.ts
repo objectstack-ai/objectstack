@@ -65,7 +65,12 @@ async function makeEngine() {
   const { driver, calls } = makeRecordingDriver();
   engine.registerDriver(driver, true);
   await engine.init();
-  engine.registry.registerObject({ name: 'task', fields: { title: { type: 'text' } } });
+  // The dispatch cases select rows by `status` / `rule_id` / `tenant` as well
+  // as by `id`; the object declares them so the undeclared-field guard (which
+  // now judges a write-by-condition's `where`, as it judges a read's) passes
+  // and the DISPATCH decision under test is the one that runs. The column names
+  // are incidental to that decision.
+  engine.registry.registerObject({ name: 'task', fields: { title: { type: 'text' }, status: { type: 'text' }, rule_id: { type: 'text' }, tenant: { type: 'text' } } });
   return { engine, calls };
 }
 
