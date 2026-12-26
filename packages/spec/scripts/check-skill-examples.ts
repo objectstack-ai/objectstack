@@ -245,6 +245,27 @@
  *     verdicts those tests pin. `content/docs` always exists in a real
  *     checkout, so the rename protection above is untouched.
  *
+ * ── THE PLATFORM SKILL: kernel and plugin examples ────────────────────────
+ * `skills/objectstack-platform` teaches plugin authoring: its examples import
+ * `@objectstack/core` (`Plugin`, `PluginContext`, the kernels), and the
+ * bootstrap and testing ones add `@objectstack/runtime`, `@objectstack/objectql`
+ * and `@objectstack/driver-memory`. The spec surface resolves none of those, so
+ * for as long as the skill sat on it the plugin files could carry no marker,
+ * and each said so in a sentence. A hand sweep of those unmarked blocks then
+ * found nine wrong examples, one of which did not start.
+ *
+ * The answer is the #12048 one again: a resolution environment of its own
+ * rather than a wider spec surface (spec knows nothing of its consumers, and
+ * widening it would let any skill or docs page acquire the runtime). The skill's
+ * subtree is carved out of the skills root (`PLATFORM_SKILL_DIR`, one constant
+ * read from both sides, `assertDisjointSourceFiles()` proving the partition)
+ * and compiled from a build dir inside `packages/runtime`, the package that
+ * depends on the other three.
+ *
+ * What is still NOT checked there: a block that is a method body shown without
+ * its plugin object, or that calls a helper the page never declares, is a
+ * fragment and stays unmarked, like everywhere else.
+ *
  * ── Fence-awareness, in BOTH of extractFromFile's loops ───────────────────
  * `fenceOwners()` tracks every top-level fence of ANY language (lifted from
  * the #10533 fence-awareness shape in `scripts/check-role-word.mjs`), and both
@@ -310,6 +331,10 @@ const REPO_ROOT = path.resolve(__dirname, '../../..');
 const SPEC_DIR = path.resolve(__dirname, '..');
 const CLIENT_REACT_DIR = path.resolve(REPO_ROOT, 'packages/client-react');
 const CLIENT_DIR = path.resolve(REPO_ROOT, 'packages/client');
+const CORE_DIR = path.resolve(REPO_ROOT, 'packages/core');
+const RUNTIME_DIR = path.resolve(REPO_ROOT, 'packages/runtime');
+const OBJECTQL_DIR = path.resolve(REPO_ROOT, 'packages/objectql');
+const DRIVER_MEMORY_DIR = path.resolve(REPO_ROOT, 'packages/drivers/driver-memory');
 
 /** A prose/source root: where to look, what to look for, how to read it. */
 interface SourceRoot {
@@ -414,18 +439,38 @@ const DOCS_DIR = path.resolve(REPO_ROOT, 'content/docs');
  */
 const SDK_DOCS_PAGES = ['api/client-sdk.mdx', 'kernel/runtime-services/data-service.mdx'];
 
+/**
+ * The platform skill: the one published skill whose examples are kernel and
+ * plugin code, so they import `@objectstack/core`, `@objectstack/runtime`,
+ * `@objectstack/objectql` and `@objectstack/driver-memory`, none of which the
+ * spec surface resolves. See the header comment's "THE PLATFORM SKILL".
+ *
+ * ONE constant, read from both sides of the partition, for the reason
+ * `SDK_DOCS_PAGES` is one: the skills root subtracts this subtree (`exclude`)
+ * and the platform surface's root IS it (`dir`). A subtree and not a page
+ * list, because every file of the skill teaches the same packages; rename the
+ * directory and the platform surface finds no marked block (its zero-block
+ * guard fails the run) instead of quietly handing the files back to the
+ * surface that cannot resolve them.
+ */
+const PLATFORM_SKILL_DIR = path.resolve(REPO_ROOT, 'skills/objectstack-platform');
+
 const SKILLS_DOCS_ROOTS: SourceRoot[] = [
   {
     dir: path.resolve(REPO_ROOT, 'skills'),
     ext: '.md',
     label: 'skills',
     marker: '<!-- os:check -->',
-    // The objectui bundle joined this catalog at the cutover (objectstack#25803)
-    // with its own reading of the same marker: it marks `json` fences as well as
-    // `ts`/`tsx`, and compiles them against `@object-ui/*`. Its gate is
-    // `ui/scripts/check-skill-examples.mjs`, which still judges every marked fence
-    // in it; read here, its 70 `json` markers are orphans by this gate's rule.
-    exclude: [path.resolve(REPO_ROOT, 'skills/objectui')],
+    exclude: [
+      // The objectui bundle joined this catalog at the cutover (objectstack#25803)
+      // with its own reading of the same marker: it marks `json` fences as well as
+      // `ts`/`tsx`, and compiles them against `@object-ui/*`. Its gate is
+      // `ui/scripts/check-skill-examples.mjs`, which still judges every marked fence
+      // in it; read here, its 70 `json` markers are orphans by this gate's rule.
+      path.resolve(REPO_ROOT, 'skills/objectui'),
+      // Carved out to the platform surface — see `PLATFORM_SKILL_DIR`.
+      PLATFORM_SKILL_DIR,
+    ],
   },
   {
     dir: DOCS_DIR,
@@ -522,6 +567,21 @@ const CLIENT_SDK_ROOTS: SourceRoot[] = [
 ];
 
 /**
+ * `skills/objectstack-platform` — free-standing markdown like the skills root
+ * it is carved out of, same marker spelling. What differs is the surface it
+ * sits on. The `label` differs from the skills root's so a build-file name
+ * says which root wrote it.
+ */
+const PLATFORM_SKILL_ROOTS: SourceRoot[] = [
+  {
+    dir: PLATFORM_SKILL_DIR,
+    ext: '.md',
+    label: 'skills-platform',
+    marker: '<!-- os:check -->',
+  },
+];
+
+/**
  * A surface groups prose/source roots that share ONE module-resolution
  * environment — one throwaway build dir (so a bare specifier resolves the
  * same way for every block written into it) and one `paths` map, derived
@@ -548,6 +608,20 @@ interface Surface {
   /** package.json dirs whose `exports` become explicit `paths` entries —
    *  what lets a block `import` its own surface's package by name. */
   selfPackages: string[];
+  /**
+   * Refuse when a workspace package the self-packages depend on, at any depth,
+   * holds no declarations (`findUnbuiltClosurePackages()`).
+   *
+   * A self-package's own `.d.ts` imports its dependencies' types, and the
+   * profile below compiles with `skipLibCheck`: an import a declaration file
+   * cannot resolve is not reported, the type it named is `any`, and every
+   * example line that touches it type-checks whatever it says. The freshness
+   * refusal reads the self-packages only, so on a half-built workspace that
+   * would be a green over checks that did not happen. A surface whose
+   * self-packages sit on a deep stack sets this; the spec surfaces have no
+   * workspace dependency to ask about.
+   */
+  requiresBuiltClosure?: boolean;
 }
 
 /** @see Surface.buildDirName */
@@ -578,6 +652,20 @@ const SURFACES: Surface[] = [
     // @objectstack/client, so it is the resolution root for both files.
     resolutionDir: CLIENT_REACT_DIR,
     selfPackages: [CLIENT_REACT_DIR, CLIENT_DIR],
+  },
+  {
+    name: 'platform skill (@objectstack/core, @objectstack/runtime, @objectstack/objectql, @objectstack/driver-memory)',
+    roots: PLATFORM_SKILL_ROOTS,
+    // runtime depends on the other three and on @objectstack/metadata, and
+    // carries vitest, so every bare specifier a plugin example or a plugin
+    // test example writes resolves from its node_modules.
+    resolutionDir: RUNTIME_DIR,
+    // spec is listed too: the skill's stack examples import it, and listing it
+    // gives this surface the same `paths` entries and the same freshness
+    // refusal the spec surface has, instead of a read through a symlink that
+    // nothing here would have checked.
+    selfPackages: [SPEC_DIR, CORE_DIR, RUNTIME_DIR, OBJECTQL_DIR, DRIVER_MEMORY_DIR],
+    requiresBuiltClosure: true,
   },
 ];
 
@@ -1004,10 +1092,27 @@ interface ExportEntry {
   require?: { types?: string };
 }
 
-/** The declared `.d.ts` for one export condition object, flat or nested shape alike. */
+/**
+ * The declared `.d.ts` for one export condition object, flat or nested shape alike.
+ *
+ * A nested entry names one declaration file per module format, and which
+ * condition holds the `.d.ts` spelling differs by package, measured: spec and
+ * objectql put it under `require` (`import` carries `.d.mts`), core and runtime
+ * put it under `import` (`require` carries `.d.cts`). Taking `require` first
+ * and stopping there read core and runtime as packages with no declarations at
+ * all: `packagePaths()` skips a path that does not end in `.d.ts`, so their
+ * `paths` map came back empty, which three lines later is indistinguishable
+ * from "package not built". So the first candidate that IS a `.d.ts` wins, in
+ * the old order, and a package the old order already resolved resolves to the
+ * same file. With none, the first candidate is returned as before and the
+ * caller skips it.
+ */
 function resolveTypes(entry: ExportEntry | string): string | undefined {
   if (typeof entry === 'string') return entry;
-  return entry.types ?? entry.require?.types ?? entry.import?.types;
+  const candidates = [entry.types, entry.require?.types, entry.import?.types].filter(
+    (t): t is string => typeof t === 'string',
+  );
+  return candidates.find((t) => t.endsWith('.d.ts')) ?? candidates[0];
 }
 
 /**
@@ -1050,6 +1155,49 @@ function surfacePaths(pkgDirs: string[]): { paths: Record<string, string[]>; mis
     missing.push(...r.missing);
   }
   return { paths, missing };
+}
+
+/**
+ * Every workspace package `pkgDirs` depend on, at any depth, as package dirs:
+ * the `dependencies` whose range is a `workspace:` one, followed through each
+ * package's own `node_modules` link, which is where a compile of that package's
+ * declarations finds them. `pkgDirs` themselves are not in the answer. A
+ * dependency with no link is skipped: nothing was installed, and `tsc` says so
+ * on the first import.
+ */
+function workspaceDependencyClosure(pkgDirs: string[]): string[] {
+  const start = new Set(pkgDirs.map((d) => fs.realpathSync(d)));
+  const seen = new Set(start);
+  const queue = [...start];
+  while (queue.length > 0) {
+    const dir = queue.shift()!;
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf-8')) as {
+      dependencies?: Record<string, string>;
+    };
+    for (const [name, range] of Object.entries(pkg.dependencies ?? {})) {
+      if (!range.startsWith('workspace:')) continue;
+      const link = path.join(dir, 'node_modules', name);
+      if (!fs.existsSync(link)) continue;
+      const real = fs.realpathSync(link);
+      if (seen.has(real)) continue;
+      seen.add(real);
+      queue.push(real);
+    }
+  }
+  return [...seen].filter((d) => !start.has(d)).sort();
+}
+
+/**
+ * The packages of a surface's workspace dependency closure whose `exports` name
+ * a declaration file that is not on disk — see `Surface.requiresBuiltClosure`.
+ * Presence, not freshness: a dependency one build behind still types what it
+ * exports, while an absent one types nothing.
+ */
+function findUnbuiltClosurePackages(surface: Surface): Array<{ dir: string; missing: string[] }> {
+  if (!surface.requiresBuiltClosure) return [];
+  return workspaceDependencyClosure(surface.selfPackages)
+    .map((dir) => ({ dir, missing: packagePaths(dir).missing }))
+    .filter((p) => p.missing.length > 0);
 }
 
 // ── Parse-level refusal: a block that does not PARSE checks nothing (#12051) ─
@@ -2760,6 +2908,106 @@ function selfTest(): never {
     fs.rmSync(residueDir, { recursive: true, force: true });
   }
 
+  // ── Which condition holds the `.d.ts` (the platform surface). spec and
+  //    objectql carry it under `require`, core and runtime under `import`, with
+  //    `.d.cts` under `require`. Before `resolveTypes` took the first candidate
+  //    that IS a `.d.ts`, the second shape resolved to the `.d.cts`, which
+  //    `packagePaths()` skips: an empty `paths` map, read as "not built".
+  check(
+    resolveTypes({ require: { types: './dist/index.d.ts' }, import: { types: './dist/index.d.mts' } }) === './dist/index.d.ts',
+    'resolveTypes fixture: `require` carrying the .d.ts (spec, objectql) no longer resolves to it',
+  );
+  check(
+    resolveTypes({ import: { types: './dist/index.d.ts' }, require: { types: './dist/index.d.cts' } }) === './dist/index.d.ts',
+    'resolveTypes fixture: `import` carrying the .d.ts (core, runtime) resolved to the `require` .d.cts — packagePaths() ' +
+      'skips that, so the package reads as one with no declarations',
+  );
+  check(
+    resolveTypes({ types: './dist/index.d.ts', import: { types: './dist/other.d.ts' } }) === './dist/index.d.ts',
+    'resolveTypes fixture: a flat `types` (client, client-react) must still win over a nested condition',
+  );
+  check(
+    resolveTypes({ require: { types: './dist/index.d.cts' } }) === './dist/index.d.cts',
+    'resolveTypes fixture: with no .d.ts candidate the first one is still returned, for the caller to skip',
+  );
+
+  // ── The built-closure refusal (`Surface.requiresBuiltClosure`). A package
+  //    `app` depends on `mid`, which depends on `leaf` and back on `app` (the
+  //    cycle must end). Only `leaf` lacks its declaration file, two hops out.
+  {
+    const closureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-examples-closure-'));
+    const pkgAt = (name: string, deps: string[], built: boolean): string => {
+      const pkgDir = path.join(closureDir, 'packages', name);
+      fs.mkdirSync(path.join(pkgDir, 'node_modules', '@fixture'), { recursive: true });
+      fs.writeFileSync(
+        path.join(pkgDir, 'package.json'),
+        JSON.stringify({
+          name: `@fixture/${name}`,
+          exports: { '.': { import: { types: './dist/index.d.ts' }, require: { types: './dist/index.d.cts' } } },
+          dependencies: { ...Object.fromEntries(deps.map((d) => [`@fixture/${d}`, 'workspace:*'])), zod: '^4.0.0' },
+        }),
+      );
+      if (built) {
+        fs.mkdirSync(path.join(pkgDir, 'dist'), { recursive: true });
+        fs.writeFileSync(path.join(pkgDir, 'dist', 'index.d.ts'), 'export {};\n');
+      }
+      return pkgDir;
+    };
+    const app = pkgAt('app', ['mid'], true);
+    const mid = pkgAt('mid', ['leaf', 'app'], true);
+    const leaf = pkgAt('leaf', [], false);
+    fs.symlinkSync(mid, path.join(app, 'node_modules', '@fixture', 'mid'), 'dir');
+    fs.symlinkSync(leaf, path.join(mid, 'node_modules', '@fixture', 'leaf'), 'dir');
+    fs.symlinkSync(app, path.join(mid, 'node_modules', '@fixture', 'app'), 'dir');
+    try {
+      const closureSurface = (requiresBuiltClosure: boolean): Surface => ({
+        name: 'closure-fixture',
+        roots: [],
+        resolutionDir: app,
+        selfPackages: [app],
+        requiresBuiltClosure,
+      });
+      const closure = workspaceDependencyClosure([app]).map((d) => path.basename(d));
+      check(
+        JSON.stringify(closure) === JSON.stringify(['leaf', 'mid']),
+        `closure fixture: expected the two packages behind the self-package, itself and the registry dependency left out, got ${JSON.stringify(closure)}`,
+      );
+      const unbuilt = findUnbuiltClosurePackages(closureSurface(true));
+      check(
+        unbuilt.length === 1 && path.basename(unbuilt[0].dir) === 'leaf' && unbuilt[0].missing.length === 1,
+        `closure fixture: the unbuilt package two hops out was NOT reported (got ${JSON.stringify(unbuilt)}) — its types ` +
+          'would compile as `any` under skipLibCheck and the surface would report green',
+      );
+      check(
+        findUnbuiltClosurePackages(closureSurface(false)).length === 0,
+        'closure fixture: a surface that did not ask for the closure check was judged by it',
+      );
+      fs.mkdirSync(path.join(leaf, 'dist'), { recursive: true });
+      fs.writeFileSync(path.join(leaf, 'dist', 'index.d.ts'), 'export {};\n');
+      check(
+        findUnbuiltClosurePackages(closureSurface(true)).length === 0,
+        'closure fixture: a fully built closure was still reported unbuilt',
+      );
+    } finally {
+      fs.rmSync(closureDir, { recursive: true, force: true });
+    }
+  }
+
+  // ── The platform skill is read by its own surface and by no other. The
+  //    overlap pin above proves no file is read twice; this proves the carve-out
+  //    is still in force, which a renamed directory would undo without an overlap.
+  {
+    const realFiles = SURFACES.map((surface) => ({ surface, files: sourceFiles(surface.roots) }));
+    const owners = new Set(
+      realFiles.filter(({ files }) => files.some(({ file }) => file.startsWith(PLATFORM_SKILL_DIR + path.sep))).map(({ surface }) => surface.name),
+    );
+    const platform = SURFACES.find((surface) => surface.roots === PLATFORM_SKILL_ROOTS);
+    check(
+      platform !== undefined && owners.size === 1 && owners.has(platform.name),
+      `platform-skill fixture: skills/objectstack-platform must be read by the platform surface alone, got ${JSON.stringify([...owners])}`,
+    );
+  }
+
   if (failures.length > 0) {
     for (const f of failures) console.error(`✗ self-test: ${f}`);
     console.error(`\ncheck-skill-examples --self-test: ${failures.length} failure(s).\n`);
@@ -2798,7 +3046,10 @@ function selfTest(): never {
       '    SURFACES satisfy both invariants today; and a compile error thrown after two build dirs\n' +
       '    have been materialised leaves NEITHER behind while still propagating, `--keep` still\n' +
       '    keeps, and the `exit` listener that carries that guarantee across fail()/refuse() —\n' +
-      '    which `finally` cannot, because process.exit() skips it — is installed.',
+      '    which `finally` cannot, because process.exit() skips it — is installed; an exports entry\n' +
+      '    resolves to its `.d.ts` whichever condition carries it; an unbuilt package two hops\n' +
+      '    behind a self-package is reported only for a surface that asks; and the platform skill\n' +
+      '    is read by the platform surface alone.',
   );
   process.exit(0);
 }
@@ -3312,6 +3563,24 @@ function main() {
               missing.map((m) => `  - ${m} (missing)`).join('\n') +
               `\n\n  Build first (CI does this in the "Build workspace packages" step):\n\n` +
               unbuiltSelfPackages.map((d) => `    pnpm --filter ${pkgName(d)} build`).join('\n'),
+          }),
+        );
+      }
+
+      // The declarations behind the self-packages' own declarations — see
+      // `Surface.requiresBuiltClosure`. The same event as the two refusals above,
+      // one package further out, so the same code.
+      const unbuiltClosure = findUnbuiltClosurePackages(surface);
+      if (unbuiltClosure.length > 0) {
+        prerequisiteNotMet(
+          prerequisiteNotMetText(`check:skill-examples [${surface.name}]`, {
+            headline: 'a workspace package this surface reads declarations through is not built',
+            detail:
+              `\n` +
+              unbuiltClosure.flatMap((p) => p.missing.map((m) => `  - ${m} (missing)`)).join('\n') +
+              `\n\n  The surface's own packages import these types. Compiled without them, every\n` +
+              `  example line that touches one would type-check whatever it says. Build first:\n\n` +
+              unbuiltClosure.map((p) => `    pnpm --filter ${pkgName(p.dir)} build`).join('\n'),
           }),
         );
       }
