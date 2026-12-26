@@ -195,14 +195,16 @@ describe.skipIf(!PG_URL)('knowledge-pgvector metadata scope on a LIVE PostgreSQL
     const live = recording(poolFromPg(store.pool()));
     const adapter = store.adapter({ schema, pool: live.pool });
     await adapter.upsert([doc('seed', { unit: 'u0' })], ctx);
-    // 20,000 passages of 200 units, a tenth of them listing two: about 110 per unit.
+    // 2,000 passages of 200 units, a tenth of them listing two: about 11 per unit.
+    // The planner prices the metadata index about 50 times below a sequential
+    // scan here (82 against 4,350 on PostgreSQL 16), so more rows add time, not proof.
     await store.pool().query(
       `INSERT INTO "${schema}".${TABLE} (source_id, generation, chunk_id, document_id, source_record_id, content, chunk_hash, metadata, embedding)
        SELECT $1, generation, 'c' || i, 'd' || i, 'r' || i, 'granite quarry ' || i, md5(i::text),
               CASE WHEN i % 10 = 0 THEN jsonb_build_object('unit', jsonb_build_array('u' || (i % 200), 'u' || ((i + 1) % 200)))
                    ELSE jsonb_build_object('unit', 'u' || (i % 200)) END,
               embedding
-         FROM "${schema}".${TABLE}, generate_series(1, 20000) i WHERE source_record_id = 'seed'`,
+         FROM "${schema}".${TABLE}, generate_series(1, 2000) i WHERE source_record_id = 'seed'`,
       [source.name],
     );
     await store.pool().query(`ANALYZE "${schema}".${TABLE}`);
