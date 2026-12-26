@@ -421,7 +421,7 @@ function ChangeLine({ change, after, widened }: { change: AdjustmentChange; afte
         from: words.value(change.kind, change.cell, change.from),
         to: words.value(change.kind, change.cell, change.to),
       })}
-      {widened && <span className="ms-1.5 whitespace-nowrap [unicode-bidi:isolate] text-destructive">{c('adj.save.widened')}</span>}
+      {widened && <span className="ms-1.5 [unicode-bidi:isolate] whitespace-nowrap text-destructive">{c('adj.save.widened')}</span>}
     </li>
   );
 }
