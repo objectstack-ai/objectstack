@@ -82,6 +82,8 @@ const PRIMARY_KEY_COLUMN = 'id';
 const OWNER_COLUMN = 'owner_id';
 /** [ADR-0117 D1] The record-level owning-business-unit column. */
 const OWNING_BUSINESS_UNIT_COLUMN = 'owning_business_unit_id';
+/** [ADR-0117] The company a user-owned record belongs to. */
+const OWNING_COMPANY_COLUMN = 'owning_company_id';
 /** [ADR-0142 D3] The ownership-queue column: the queue a record sits in, or its home queue. */
 const QUEUE_COLUMN = 'queue';
 /** THE tenant isolation key. */
@@ -153,6 +155,7 @@ export type InjectedSystemColumnName =
   | (typeof AUDIT_PROVENANCE_FIELDS)[number]
   | typeof OWNER_COLUMN
   | typeof OWNING_BUSINESS_UNIT_COLUMN
+  | typeof OWNING_COMPANY_COLUMN
   | typeof QUEUE_COLUMN
   | SyncProvenanceColumn;
 
@@ -174,6 +177,12 @@ export interface InjectedSystemColumnPlan {
   owner: boolean;
   /** `owning_business_unit_id` — [ADR-0117 D1] the org-unit ownership tier. */
   owningBusinessUnit: boolean;
+  /**
+   * `owning_company_id` — [ADR-0117] the company a record belongs to. Exactly
+   * where {@link InjectedSystemColumnPlan.owner} is: the company of a new
+   * record is read, in the last resort, from its owning person.
+   */
+  owningCompany: boolean;
   /**
    * `queue` — [ADR-0142 D3] the ownership-queue column. Exactly where
    * {@link InjectedSystemColumnPlan.owner} is: a record sits in a queue only
@@ -213,8 +222,8 @@ export interface InjectedSystemColumnPlan {
  * | `systemFields.audit: false`            | no audit family                             |
  * | `managedBy: <any>` or a `sys_*` name   | no ownership anchors (either tier)          |
  * | `ownership: 'org' \| 'none'`           | no ownership anchors (either tier)          |
- * | `ownership: 'business_unit'`           | `owning_business_unit_id` but NOT `owner_id` or `queue` |
- * | `ownership: 'user'` / omitted          | both ownership anchors, and `queue`         |
+ * | `ownership: 'business_unit'`           | `owning_business_unit_id` but NOT `owner_id`, `owning_company_id` or `queue` |
+ * | `ownership: 'user'` / omitted          | both ownership anchors, `owning_company_id` and `queue` |
  * | `managedBy: 'synced'`                  | the six `_sync_` provenance columns (ADR-0153 D4) |
  *
  * The ownership rows are a POSITIVE list, not a deny-list, for the reason
@@ -253,7 +262,7 @@ export function resolveInjectedSystemColumns(
   // even on the two "nothing is injected" rows below.
   const names = new Set<InjectedSystemColumnName>([PRIMARY_KEY_COLUMN]);
   const nothing: InjectedSystemColumnPlan = {
-    tenant: false, audit: false, owner: false, owningBusinessUnit: false, queue: false, sync: false, names,
+    tenant: false, audit: false, owner: false, owningBusinessUnit: false, owningCompany: false, queue: false, sync: false, names,
   };
 
   // 1. Hard opt-out at object level (e.g. seed/migration tables).
@@ -288,6 +297,10 @@ export function resolveInjectedSystemColumns(
 
   const owner = ownershipEligible && (ownership === undefined || ownership === 'user');
   const owningBusinessUnit = owner || (ownershipEligible && ownership === 'business_unit');
+  // [ADR-0117] The company of a record is read, in the last resort, from its
+  // owning person, so its column rides with the owner anchor. It stands beside
+  // the owning unit, which may be a department, and never in its place.
+  const owningCompany = owner;
   // [ADR-0142 D3] The queue column rides with the owner anchor, never apart
   // from it: "sits in Q" is `queue == Q AND owner_id IS NULL`.
   const queue = owner;
@@ -300,8 +313,9 @@ export function resolveInjectedSystemColumns(
   if (audit) for (const f of AUDIT_PROVENANCE_FIELDS) names.add(f);
   if (owner) names.add(OWNER_COLUMN);
   if (owningBusinessUnit) names.add(OWNING_BUSINESS_UNIT_COLUMN);
+  if (owningCompany) names.add(OWNING_COMPANY_COLUMN);
   if (queue) names.add(QUEUE_COLUMN);
   if (sync) for (const column of SYNC_PROVENANCE_COLUMNS) names.add(column);
 
-  return { tenant, audit, owner, owningBusinessUnit, queue, sync, names };
+  return { tenant, audit, owner, owningBusinessUnit, owningCompany, queue, sync, names };
 }

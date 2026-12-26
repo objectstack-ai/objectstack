@@ -1292,7 +1292,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Tipo",
-        help: "Para agrupar e informar. En una unidad de tipo «Empresa», el formulario incluye también el perfil de la empresa: razón social, número fiscal, dirección, cuenta bancaria y logotipo. El tipo no cambia el lugar de la unidad en la organización ni a quién abarca.",
+        help: "Un registro nuevo pertenece a una unidad de tipo Empresa, normalmente la más cercana por encima de su propietario; una unidad superior que tiene empresas por debajo nunca se usa. En una unidad de tipo «Empresa», el formulario incluye también el perfil de la empresa: razón social, número fiscal, dirección, cuenta bancaria y logotipo. Los demás tipos sirven para agrupar y para los informes. El tipo no cambia la posición de la unidad en la organización ni a quién abarca.",
         options: {
           company: "Empresa",
           division: "División",

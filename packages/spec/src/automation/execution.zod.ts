@@ -120,7 +120,10 @@ export type ExecutionStatus = z.input<typeof ExecutionStatus>;
  * failure, the child's own `failed` (contained and fatal alike) stays on the
  * child's run row, and nothing rides up here, so one failure is never counted
  * twice. Unlike `acted`, which does carry a failed child's writes up (rows it
- * wrote before it died), this slot carries nothing from a failed child.
+ * wrote before it died), this slot carries nothing from a failed child. One
+ * exception, because there the step itself did not fail: a `map` that goes on
+ * past a failed item (`errorHandling.strategy: 'continue_on_error'`) adds one
+ * here for that item.
  * Absent ⇒ this execution delegated nothing, or its child tracked no count
  * (an older run), or the producer did not track it (a step recorded before
  * its executor populated the slot); in every case it is not `0`.
@@ -133,7 +136,7 @@ export const ExecutionStepMetricsSchema = lazySchema(() => z.object({
   unmeasuredEffect: z.boolean().optional()
     .describe('This execution may have caused an effect the platform cannot count (an external write through a connector). NOT interchangeable with `acted: 0` — it says the count is unknown, not that it is zero.'),
   failures: z.number().int().min(0).optional()
-    .describe('Node executions that failed inside a child run this execution delegated to and went on from — a `subflow` child or a `map` item whose run COMPLETED while containing failures: its `summary.failed`, rolled up so the parent answers "what did this run cause". Folds into this node\'s `failures` and so into the run-level `failed`. NOT this execution\'s own outcome: a step that failed is `status: \'failure\'` and counts once through `nodes[].failures`, and a child that FAILED — whether or not it also contained failures before it failed — is exactly that step failure: its own `failed`, contained and fatal alike, stays on the child\'s run row and nothing rides up here (unlike `acted`, which does carry a failed child\'s writes). Absent = delegated nothing, or the child tracked no count, or the producer did not track it; never zero.'),
+    .describe('Node executions that failed inside a child run this execution delegated to and went on from — a `subflow` child or a `map` item whose run COMPLETED while containing failures: its `summary.failed`, rolled up so the parent answers "what did this run cause". Folds into this node\'s `failures` and so into the run-level `failed`. NOT this execution\'s own outcome: a step that failed is `status: \'failure\'` and counts once through `nodes[].failures`, and a child that FAILED — whether or not it also contained failures before it failed — is exactly that step failure: its own `failed`, contained and fatal alike, stays on the child\'s run row and nothing rides up here (unlike `acted`, which does carry a failed child\'s writes). A `map` that goes on past a failed item (`errorHandling.strategy: \'continue_on_error\'`) adds one for that item. Absent = delegated nothing, or the child tracked no count, or the producer did not track it; never zero.'),
 }));
 export type ExecutionStepMetrics = z.input<typeof ExecutionStepMetricsSchema>;
 
@@ -248,7 +251,7 @@ export const FlowRunNodeSummarySchema = lazySchema(() => z.object({
   status: z.enum(['success', 'failure', 'skipped'])
     .describe('Terminal status of the node across the run — `failure` if any execution failed, else `success` if any succeeded, else `skipped`. Judged on this node\'s OWN executions: a delegating node (`subflow` / `map`) whose child completed while containing failures reads `success` here with `failures > 0`'),
   runs: z.number().int().min(0).describe('Times the node executed (loop iterations and parallel branches each count)'),
-  failures: z.number().int().min(0).describe('Executions that failed — a failure a `try_catch` caught or a `fault` edge routed counts here too — plus what a delegating execution rolled up from a child run that COMPLETED (`metrics.failures`: the contained failures of a `subflow` child or a `map` item). On a delegating node this may therefore exceed `runs` and is no longer only this node\'s own failed executions; a child that FAILED adds only the step\'s own failure (unlike `acted`, which carries a failed child\'s writes too); the run-level `failed` is the sum of this across `nodes`'),
+  failures: z.number().int().min(0).describe('Executions that failed — a failure a `try_catch` caught, a `fault` edge routed or the flow passed over (`continue_on_error`) counts here too — plus what a delegating execution rolled up from a child run that COMPLETED (`metrics.failures`: the contained failures of a `subflow` child or a `map` item). On a delegating node this may therefore exceed `runs` and is no longer only this node\'s own failed executions; a child that FAILED adds only the step\'s own failure (unlike `acted`, which carries a failed child\'s writes too); the run-level `failed` is the sum of this across `nodes`'),
   skipped: z.number().int().min(0).describe('Times a closed gate kept this node from running at all'),
   selected: z.number().int().min(0).optional().describe('Records read across every execution — omitted for a node that reads none'),
   acted: z.number().int().min(0).optional().describe('Records written / effects dispatched across every execution — omitted for a node that writes none'),
@@ -345,8 +348,9 @@ export const FlowRunSummarySchema = lazySchema(() => z.object({
    * run-level count can never disagree with the per-node breakdown.
    *
    * Every node execution that failed counts — on a run that completed all of
-   * them were contained (caught by a `try_catch` or routed down a `fault`
-   * edge); on a run that failed, the fatal one is in the count too. And the
+   * them were contained (caught by a `try_catch`, routed down a `fault`
+   * edge, or passed over under `errorHandling.strategy: 'continue_on_error'`);
+   * on a run that failed, the fatal one is in the count too. And the
    * fold INCLUDES what a delegating node rolled up from its child (#15617): a
    * `subflow` or `map` child that completed while containing failures reports
    * them on the delegating step's `metrics.failures`, which folds into that
@@ -365,7 +369,7 @@ export const FlowRunSummarySchema = lazySchema(() => z.object({
    * about a run nobody measured.
    */
   failed: z.number().int().min(0).optional()
-    .describe('Total node executions that failed — a fold of `nodes[].failures`, INCLUDING what a delegating node (`subflow` / `map`) rolled up from a child run that COMPLETED while containing failures: this total answers "what did this run cause", subflows included, so a parent whose child lost rows does not read `failed: 0`. A child that FAILED — whether or not it also contained failures before it failed — counts once, as the delegating step\'s own failure, and its own `failed` stays on its row (unlike `acted`, which carries a failed child\'s writes). On a run that completed every one of them was contained (caught by a `try_catch` or routed down a `fault` edge) and the run went on. Absent = not tracked (an older run), which is not the same as zero.'),
+    .describe('Total node executions that failed — a fold of `nodes[].failures`, INCLUDING what a delegating node (`subflow` / `map`) rolled up from a child run that COMPLETED while containing failures: this total answers "what did this run cause", subflows included, so a parent whose child lost rows does not read `failed: 0`. A child that FAILED — whether or not it also contained failures before it failed — counts once, as the delegating step\'s own failure, and its own `failed` stays on its row (unlike `acted`, which carries a failed child\'s writes). On a run that completed every one of them was contained (caught by a `try_catch`, routed down a `fault` edge, or passed over under `errorHandling.strategy: \'continue_on_error\'`) and the run went on. Absent = not tracked (an older run), which is not the same as zero.'),
   nodes: z.array(FlowRunNodeSummarySchema).describe('Per-node breakdown, in first-execution order'),
   gates: z.array(FlowRunGateSummarySchema).describe('Gates that closed during the run, most-skipped first'),
   detailOmitted: z.boolean().optional()

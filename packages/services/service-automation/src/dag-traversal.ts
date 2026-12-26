@@ -18,6 +18,19 @@ import type { FlowParsed, FlowNodeParsed, FlowEdgeParsed, FlowRegionParsed } fro
 import { findRegionEntry } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult } from '@objectstack/spec/contracts';
 import { isGuardRefusal } from './guard-refusal.js';
+import {
+    assertTextNotWithheld,
+    continuesOnError,
+    decidesTheWay,
+    isRunStop,
+    markRunStop,
+    readStepBindings,
+    regionStrategy,
+    runWithStrategy,
+    settleStepOutput,
+    withholdStepOutput,
+    type StepBindings,
+} from './continue-on-error.js';
 import { gradeAfterTenantCurrencyReadFault } from './builtin/template.js';
 import { attachCarriedRefusal, readCarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -240,6 +253,10 @@ export interface DagTraversalHost {
     readonly cancelRun: AutomationEngine['cancelRun'];
     /** [#38876] Arm the late-branch watch on a pause just stored (`watchLateBranches`). */
     readonly watchLateBranches: SuspensionModule['watchLateBranches'];
+    /** Does the descriptor that governs this node type declare `supportsPause`? */
+    readonly typeSupportsPause: (nodeType: string) => boolean;
+    /** Does this run stand in a transaction somebody else opened? */
+    readonly inOpenTransaction: () => boolean;
 }
 
 /**
@@ -267,9 +284,32 @@ async function followFaultEdge(
     return true;
 }
 
+/**
+ * Go on past a failed node under `strategy: 'continue_on_error'`: take back
+ * what the node still owes the steps after it, run its ordinary out-edges and
+ * answer `true`. Answer `false`, and do nothing, when the flow stops at a failed
+ * step or when `failure` is one the run may not go past (./continue-on-error.ts).
+ * Asked after {@link followFaultEdge}, so a `fault` edge wins.
+ */
+async function passOverFailedStep(
+    host: Pick<DagTraversalHost, 'traverseNext' | 'inOpenTransaction'>,
+    failure: unknown,
+    before: StepBindings | undefined,
+    node: FlowNodeParsed,
+    flow: FlowParsed,
+    variables: Map<string, unknown>,
+    context: AutomationContext,
+    steps: StepLogEntry[],
+): Promise<boolean> {
+    if (before === undefined || isRunStop(failure) || host.inOpenTransaction()) return false;
+    withholdStepOutput(node, before, variables);
+    await host.traverseNext(node, flow, variables, context, steps);
+    return true;
+}
+
 /** The body of {@link ExtensionsModule.executeNode}, moved unedited; that method's docblock is its contract. */
 export async function executeNode(
-    this: Pick<DagTraversalHost, 'renderRefusalMessage' | 'nodeExecutors' | 'executeWithTimeout' | 'setNodeError' | 'executeNode' | 'refuseUndeclaredSuspension' | 'traverseNext'>,
+    this: Pick<DagTraversalHost, 'renderRefusalMessage' | 'nodeExecutors' | 'executeWithTimeout' | 'setNodeError' | 'executeNode' | 'refuseUndeclaredSuspension' | 'traverseNext' | 'typeSupportsPause' | 'inOpenTransaction'>,
     node: FlowNodeParsed,
     flow: FlowParsed,
     variables: Map<string, unknown>,
@@ -331,10 +371,10 @@ export async function executeNode(
         0,
     );
     if (priorVisits >= AutomationEngine.MAX_NODE_REENTRIES) {
-        throw new Error(
+        throw markRunStop(new Error(
             `Node '${node.id}' was entered ${priorVisits} times in one run — aborting as a runaway loop ` +
             `(back-edge cycles must terminate; see ADR-0044)`,
-        );
+        ));
     }
 
     const stepStart = Date.now();
@@ -376,7 +416,9 @@ export async function executeNode(
             variables.set('$error', { nodeId: node.id, message, code: 'NO_EXECUTOR' });
             this.setNodeError(variables, node.id, message);
             if (await followFaultEdge(this, node, flow, variables, context, steps)) return;
-            throw new Error(message);
+            // Never passed over: nothing here says whether the missing type
+            // would have picked the way on, as an approval does.
+            throw markRunStop(new Error(message));
         }
         // Log start node step
         steps.push({
@@ -390,15 +432,20 @@ export async function executeNode(
     } else {
         // Execute node with optional timeout
         let result: NodeExecutionResult;
+        const before = continuesOnError(flow) ? readStepBindings(node, variables) : undefined;
+        const execute = () => runWithStrategy(
+            flow, variables, this.inOpenTransaction, () => executor.execute(node, variables, context),
+        );
         try {
+            if (before) assertTextNotWithheld(node, variables);
             if (node.timeoutMs && node.timeoutMs > 0) {
                 result = await this.executeWithTimeout(
-                    executor.execute(node, variables, context),
+                    execute(),
                     node.timeoutMs,
                     node.id,
                 );
             } else {
-                result = await executor.execute(node, variables, context);
+                result = await execute();
             }
         } catch (thrown: unknown) {
             // [#28056] A text slot refused for want of the tenant default
@@ -511,6 +558,8 @@ export async function executeNode(
             // that the metadata would run unscoped, and rerouting it would
             // let a `fault` edge disable the elevation check.
             if (!isGuardRefusal(execErr) && await followFaultEdge(this, node, flow, variables, context, steps)) return;
+            if (decidesTheWay(node, flow, this.typeSupportsPause(node.type))) throw markRunStop(execErr);
+            if (await passOverFailedStep(this, execErr, before, node, flow, variables, context, steps)) return;
             throw execErr;
         }
 
@@ -603,7 +652,12 @@ export async function executeNode(
             // and every door's `message`. What the node's data call met is
             // carried BESIDE it, on a brand (`inner-refusal.ts`), to the
             // terminal exit that builds the run's result.
-            throw attachCarriedRefusal(new Error(`Node '${node.id}' failed: ${errMsg}`), result);
+            const failure = attachCarriedRefusal(new Error(`Node '${node.id}' failed: ${errMsg}`), result);
+            if (result.errorClass === 'guard' || isRunStop(result) || decidesTheWay(node, flow, this.typeSupportsPause(node.type))) {
+                throw markRunStop(failure);
+            }
+            if (await passOverFailedStep(this, failure, before, node, flow, variables, context, steps)) return;
+            throw failure;
         }
 
         // Log successful step (#3407: advisory executor warnings ride along
@@ -632,6 +686,8 @@ export async function executeNode(
         if (result.childSteps?.length) {
             steps.push(...result.childSteps);
         }
+
+        if (before) settleStepOutput(node, variables);
 
         // Write back output variables
         if (result.output) {
@@ -861,6 +917,15 @@ export async function traverseNext(
     // resumes from the node that parked, never back here. Only ever asked
     // after a suspension, so a traversal that does not pause evaluates
     // exactly what it evaluated before.
+    // A condition that cannot be computed ends the run under every strategy:
+    // nothing says which branch holds, and "otherwise" means that all are false.
+    const holds = (e: FlowEdgeParsed): boolean => {
+        try {
+            return this.evaluateCondition(e.condition!, variables, context);
+        } catch (err) {
+            throw markRunStop(err);
+        }
+    };
     const hasTarget = (e: FlowEdgeParsed): boolean => flow.nodes.some(n => n.id === e.target);
     const wouldHold = (e: FlowEdgeParsed): boolean => {
         try {
@@ -881,7 +946,7 @@ export async function traverseNext(
             if (nextNode) recordSkipped(nextNode, edge);
             continue;
         }
-        if (this.evaluateCondition(edge.condition!, variables, context)) {
+        if (holds(edge)) {
             anyConditionMet = true;
             if (nextNode) {
                 await runSequentialBranch(
@@ -960,8 +1025,13 @@ export async function runRegion(
     if (!entry) {
         throw new Error(`region entry node '${entryId}' not found`);
     }
-    // A synthetic flow view — executeNode/traverseNext only read `nodes`/`edges`.
-    const subFlow = { nodes: region.nodes, edges: region.edges ?? [] } as unknown as FlowParsed;
+    // A synthetic flow view — executeNode/traverseNext only read `nodes`/`edges`,
+    // and what goes on past a failed step (`regionStrategy`).
+    const subFlow = {
+        ...regionStrategy(variables, grouping?.regionKind),
+        nodes: region.nodes,
+        edges: region.edges ?? [],
+    } as unknown as FlowParsed;
     const regionSteps: StepLogEntry[] = [];
     // Tag this region's steps with their container. Shared by the success
     // and failure paths (#7546) so a failed attempt's steps are
@@ -1109,13 +1179,13 @@ export async function runRegion(
         // and the authoring-time half of this boundary is #15646's, ⛔ not
         // this change's.
         if (isRefusalSignal(err)) {
-            throw new Error(
+            throw markRunStop(new Error(
                 `a refusal inside a structured region (node '${err.nodeId}') is not supported — a ` +
                 `refusal terminates the RUN, and a region body cannot end one. The refusing node is ` +
                 `either an 'end' declaring outcome: 'refused', or a node whose own child run refused ` +
                 `(a 'subflow' / 'map'). Move that node onto the top-level graph and route the ` +
                 `region's exit to it.`,
-            );
+            ));
         }
         throw err;
     }

@@ -5,10 +5,10 @@
  * injected but never provisioned.
  *
  * `applySystemFields` injects `organization_id`, `owner_id`,
- * `owning_business_unit_id` and the audit `*_by` lookups into every registered
- * object, ADR-0015 `external` ones included — that derivation has no `external`
- * branch, deliberately (#7865, direction B). `Engine.syncObjectSchema` then
- * returns early for a federated object and issues no DDL. So five reference
+ * `owning_business_unit_id`, `owning_company_id` and the audit `*_by` lookups
+ * into every registered object, ADR-0015 `external` ones included — that
+ * derivation has no `external` branch, deliberately (#7865, direction B). `Engine.syncObjectSchema` then
+ * returns early for a federated object and issues no DDL. So six reference
  * columns exist in the registered schema and nowhere else, and this audit —
  * which enumerated reference fields off `fields` alone — asked the remote table
  * for every one of them, once per lifecycle sweep interval.
@@ -43,13 +43,14 @@ import {
   type DanglingReferenceAuditPort,
 } from './dangling-reference-audit.js';
 
-/** The five injected anchors that are REFERENCES (the audit ignores the datetimes). */
+/** The six injected anchors that are REFERENCES (the audit ignores the datetimes). */
 const INJECTED_REFERENCE_ANCHORS = [
   'organization_id',
   'created_by',
   'updated_by',
   'owner_id',
   'owning_business_unit_id',
+  'owning_company_id',
 ] as const;
 
 /** Run a document through the real injection pass, exactly as registration does. */
@@ -111,7 +112,7 @@ describe('[#8414] phantom injected columns are not projected off a federated rem
     const observed: Observed[] = [];
     const report = await auditDanglingReferences(makePort([federated()], observed));
 
-    // The registered schema really does carry all five — this is the
+    // The registered schema really does carry all six — this is the
     // before-picture, and it is what makes the absence below meaningful
     // rather than a fixture that simply lacked them.
     const registered = Object.keys(federated().fields ?? {});

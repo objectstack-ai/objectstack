@@ -57,7 +57,7 @@ import { droppedWithheldKeyNotices } from './protocol-credential-carry-forward.j
 import { overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
 import { isNameHolderRow, isNameHolderType, isOwnPackageItem, isOwnPackageItemType, ownItemShippersOf } from './protocol-own-package-item.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
-import { flowVerdictBody } from './protocol-flow-save-replay.js';
+import { flowVerdictBody, storableFlowBody } from './protocol-flow-save-replay.js';
 import { withParsedStoredActions } from './protocol-stored-action-parse.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { withNullMasterRowCounts } from './protocol-destructive-null-master.js';
@@ -1889,7 +1889,10 @@ export class ProtocolSaveFacet {
                     result = undefined;
                 }
                 if (result) {
-                    request.item = result.storable;
+                    // Judged in the canonical spelling; stored so too, but for
+                    // a setting its owner has not chosen yet.
+                    flowGateVerdictBody = result.storable;
+                    request.item = storableFlowBody(request.item, result.storable);
                     canonicalized = true;
                 }
             }

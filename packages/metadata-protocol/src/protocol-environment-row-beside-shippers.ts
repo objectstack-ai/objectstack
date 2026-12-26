@@ -33,6 +33,7 @@
 
 import type { MetaItemFaceHost } from './protocol-meta-item-face.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
+import { servesEnvironmentObjectBesideDisabledRow } from './protocol-read-beside-disabled-rows.js';
 import { ENVIRONMENT_READ_REFUSAL, type EnvironmentReadOutcome } from './protocol-enabled-holders.js';
 import type { PackageScopedNameRefusedError } from '@objectstack/core';
 
@@ -79,6 +80,19 @@ export async function servesEnvironmentRowBesideShippers(
     const atMember = await host.packagelessAddress(type, name, member, 'active',
         served.filter((row) => (row as { package_id?: unknown }).package_id === ''));
     return !atMember.unbound;
+}
+
+/**
+ * Whether the read of `(type, name)` naming no package serves the
+ * environment's own row at no package's address:
+ * {@link servesEnvironmentRowBesideShippers}, or [#44158] an object of the
+ * environment's beside a disabled package's stored row of the name
+ * ({@link servesEnvironmentObjectBesideDisabledRow}).
+ */
+export async function servesEnvironmentRow(host: EnvironmentRowHost, type: string, name: string, member?: string): Promise<boolean> {
+    return type === 'object'
+        ? servesEnvironmentObjectBesideDisabledRow(host, name)
+        : servesEnvironmentRowBesideShippers(host, type, name, member);
 }
 
 /**

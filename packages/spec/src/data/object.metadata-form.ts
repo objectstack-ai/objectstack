@@ -673,6 +673,16 @@ export const objectForm = defineMetadataForm({
           { label: 'Organization', value: 'org' },
           { label: 'None — no per-record owner, neither anchor', value: 'none' },
         ] },
+        // [ADR-0117] Beside the ownership model: which related records give a new
+        // record its company: one list of lookup names, a tag box.
+        {
+          field: 'owningCompany',
+          type: 'composite',
+          helpText: 'Which related records give a new record its company, e.g. { "inheritFrom": ["sales_order", "contract"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. Read once, when the record is created.',
+          fields: [
+            { field: 'inheritFrom', label: 'Lookup fields', helpText: 'Names of the lookup fields of this object, in the order they are asked. The first one that is filled and whose record has a company gives it to the new record.' },
+          ],
+        },
         { field: 'sharingModel', type: 'select', helpText: 'Org-Wide Default record visibility for internal users. A custom object that omits it resolves to private at runtime (ADR-0090 D1).', options: [
           { label: 'Private — owner only', value: 'private' },
           { label: 'Public read — everyone reads, owner writes', value: 'public_read' },

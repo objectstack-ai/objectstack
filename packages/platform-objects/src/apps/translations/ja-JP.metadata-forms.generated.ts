@@ -554,6 +554,14 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           none: "なし — レコードごとの所有者なし、どちらのアンカーもなし"
         }
       },
+      owningCompany: {
+        label: "所属会社の取得元",
+        helpText: "新しいレコードの会社をどの関連レコードから取るか。例: { \"inheritFrom\": [\"sales_order\", \"contract\"] }。このオブジェクトのこれらの参照フィールドを順に確認し、入力済みでレコードに会社がある最初のものを採用します。なければ所有者の会社になります。未設定の場合、明細は主レコードの会社、その他のレコードは所有者の会社になります。レコードの作成時に一度だけ読み取られます。"
+      },
+      "owningCompany.inheritFrom": {
+        label: "参照フィールド",
+        helpText: "このオブジェクトの参照フィールドの名前を、確認する順に並べます。入力済みでレコードに会社がある最初のものが、新しいレコードの会社になります。"
+      },
       sharingModel: {
         label: "共有モデル",
         helpText: "社内ユーザー向けの組織既定のレコード可視性（OWD）。カスタムオブジェクトで省略した場合、実行時は private として解決されます（ADR-0090 D1）。",
@@ -3987,15 +3995,15 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       errorHandling: {
         label: "エラー処理",
-        helpText: "ノード失敗時の処理（fail, retry, continue）"
+        helpText: "ノード失敗時の処理（fail, retry, continue_on_error）"
       },
       "errorHandling.strategy": {
         label: "ステップが失敗したとき",
-        helpText: "「停止」はエラーで実行を終えます。「続行」も現在は同じ動作です。「再試行」はフロー全体を最初のステップからやり直します。待機、承認、画面の後の失敗は再試行しません。",
+        helpText: "「停止」はエラーで実行を終えます。「再試行」はフロー全体を最初のステップからやり直します。待機、承認、画面の後の失敗は再試行しません。「続行」はそのステップを失敗として記録し、次のステップに進みます。ただし、判断、承認、画面、待機のステップが失敗した場合は実行を終えます。",
         options: {
           fail: "停止",
           retry: "再試行",
-          continue: "続行"
+          continue_on_error: "続行"
         }
       },
       "errorHandling.maxRetries": {

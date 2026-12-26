@@ -300,7 +300,8 @@ concurrency:
 # history" step's (scripts/ci/fetch-history.sh, 3 attempts). The number is a
 # speed floor (#45432): at 1000 it never cut the slow transfers that held these
 # steps for 5-30 minutes at ~190 KiB/s. Healthy ones never come near it: over
-# 280 green runs, p99 42 s for a checkout and 20 s for the history fetch.
+# 280 green runs, p99 42 s for a checkout and 20 s for the history fetch. The
+# price: a slow one of either kind that would have ended is now cut too.
 # The step budgets stay the outer wall. Same block, with the reasons, in
 # lint.yml; the script sets the same defaults for a local run.
 env:
@@ -1560,7 +1561,8 @@ jobs:
       # Each attempt is now also cut by its byte rate, under 500000 bytes/s for
       # 120 s (the workflow `env:` block above, #34994, #45432), and the script
       # prints each phase as it starts, so a step that still hits this budget
-      # names it. A faster fetch is never cut. The script's header has the
+      # names it. A fetch above that rate is never cut; a slower one is, even one
+      # that would have ended inside this budget. The script's header has the
       # reading; its self-test runs in lint.yml.
       #
       # FETCH BUDGET: the one line that differs between the five steps. Each
@@ -1578,15 +1580,18 @@ jobs:
       #     sleeps (300 s); the blobless pack is about a seventh of that size
       #     (#40432's probe), and the budgets were not lowered with it.
       #   - The 2026-11-03 tail: full-history checkouts of 1063-1799 s
-      #     cancelled 19 Test UI shards at their wall. This step pulls the
-      #     whole ancestry, blobless, and its tail is still assumed no shorter
-      #     (no tail reading since #40432). 20 minutes holds
-      #     the tail's low end (1063 s), not its top. In `test-ui` neither end
-      #     fits beside the body inside the 30-minute wall, so its budget only
-      #     ends the red sooner and names the step. A red `test-plan` falls
-      #     back to all fourteen shards, and each fetches for itself.
-      # A fetch that stalls is retried after 60 s of silence; one that keeps
-      # stalling ends red here, named, instead of eating the wall.
+      #     cancelled 19 Test UI shards at their wall, and these budgets were
+      #     sized against it. The speed floor has replaced that sizing: this
+      #     step's blobless pack is about 123 MiB, so a fetch that took 1063 s
+      #     would move at about 120 KB/s, and is cut after 120 s. Just above
+      #     the floor the pack takes about 4 minutes. The budgets are unchanged.
+      #   - Three cut attempts and their two waits take about 440 s, inside even
+      #     the smallest budget (480 s); two cuts and a healthy third, about
+      #     330 s. A red `test-plan` falls back to all fourteen shards, and each
+      #     fetches for itself.
+      # A fetch that stalls is retried after 60 s of silence, a slow one after
+      # 120 s under the floor; one that fails three times ends red here, named,
+      # instead of eating the wall.
       - name: Fetch this commit's history and the base branch
         timeout-minutes: 20
         env:

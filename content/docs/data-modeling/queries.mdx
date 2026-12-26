@@ -396,6 +396,11 @@ Name each expanded relationship field in `fields` too, when you give `fields`. T
 the id the related record is found by: left out, the read still succeeds, and no related record
 comes back.
 
+A nested `fields` names the related object's own columns. The data API refuses an unknown or a
+dotted name with `400 INVALID_FIELD` and says where it stands (`expand.project.fields`); to read
+one step further, use a nested `expand`. A field the caller may not read is left out of the
+related record.
+
 The engine resolves `expand` via batch `$in` queries (driver-agnostic), so it
 works on every driver. A nested `limit` / `offset` is **not forwarded at all** —
 one batch query serves every parent, so a per-parent window cannot be expressed.

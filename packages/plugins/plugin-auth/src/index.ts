@@ -210,7 +210,7 @@ export * from './tenancy-service.js';
 // framework roles live in `@objectstack/spec`
 // (`BUILTIN_MEMBERSHIP_ROLE_OPTIONS`), which the platform objects read
 // directly. An app's own business roles are POSITIONS.
-export type { AuthConfig, AuthProviderConfig, AuthPluginConfig } from '@objectstack/spec/system';
+export type { AuthConfig, AuthPluginConfig } from '@objectstack/spec/system';
 // The Account → Security → Authorized AI Assistants page and the UI bundle that
 // carries it (#39905). AuthPlugin registers the bundle itself on `kernel:ready`;
 // both are published so a reader of the shipped pages (the CLI's `pages.*`
