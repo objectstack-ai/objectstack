@@ -70,7 +70,13 @@ async function mount(host: Host) {
     p2: [line('m1', 'other', 'p2')],
   };
   const reads = { hold: false, held: [] as Array<() => void> };
-  const batchTransaction = vi.fn(async (ops: any[]) => ({ results: ops.map((op) => ({ id: op.id, ...op.data })) }));
+  const batchTransaction = vi.fn(async (ops: any[]) => ({
+    results: ops.map((op) => {
+      const row = { id: op.id ?? 'created', ...op.data };
+      if (op.object === 'po_line') stored.p1 = [...stored.p1.filter((r) => r.id !== row.id), { ...stored.p1.find((r) => r.id === row.id), ...row }];
+      return row;
+    }),
+  }));
   const dataSource = {
     getObjectSchema: vi.fn(async (name: string) => SCHEMAS[name] ?? null),
     findOne: vi.fn(async () => ({ id: 'p1', ref: 'PO-1' })),
@@ -111,6 +117,13 @@ async function mount(host: Host) {
       fireEvent.change(cells()[i].closest('tr')!.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], name)] } });
     }),
     type: (i: number, value: string) => act(async () => { fireEvent.change(cells()[i], { target: { value } }); }),
+    add: () => act(async () => { fireEvent.click(screen.getByTestId('line-items-add')); }),
+    remove: (i: number) => act(async () => { fireEvent.click(screen.getByTestId(`line-items-remove-${i}`)); }),
+    /** What each line's file cell shows. */
+    files: () => cells().map((el) => {
+      const tr = el.closest('tr')!;
+      return tr.querySelector('[data-testid="file-cell-uploading"]') ? 'uploading' : tr.querySelector('[data-testid="file-cell-chip"]')?.textContent ?? null;
+    }),
     discard: () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Page discard' })); }),
     /** Someone else saved: the lines are read again in place. */
     reread: async (lines: Row[]) => {
@@ -167,6 +180,17 @@ describe.each<Host>(['the lines block', 'the master-detail form'])('a file whose
     ]);
   });
 
+  // objectstack#45503: a line is drawn by which line it is, not by its place.
+  it('the upload, then the name of the file, stay on the line when a line above is removed', async () => {
+    const m = await mount(host);
+    await m.pick(1, 'r2');
+    await m.remove(0);
+    expect(m.shown()).toEqual(['two']);
+    expect(m.files()).toEqual(['uploading']);
+    await m.end('r2');
+    expect(m.files()).toEqual(['r2']);
+  });
+
   it('lines read again meanwhile stay as read, and the file goes to its own line', async () => {
     const m = await mount(host);
     await m.pick(1, 'r2');
@@ -219,6 +243,17 @@ describe.each<Host>(['the lines block', 'the master-detail form'])('a file whose
 });
 
 describe('a file whose upload ends after its edit is over', () => {
+  it('the master-detail form: a new line keeps the name of its file when its save gives it an id', async () => {
+    const m = await mount('the master-detail form');
+    await m.add();
+    await m.type(2, 'new');
+    await m.pick(2, 'r3');
+    await m.end('r3');
+    expect(await m.saved()).toMatchObject([{ action: 'create', data: { label: 'new', receipt: 'file_r3' } }]);
+    await waitFor(() => expect(screen.getByTestId('md-form-submit')).toBeEnabled());
+    expect(m.files()).toEqual([null, null, 'r3']);
+  });
+
   it('the lines block: discarded lines stay discarded, the file with them', async () => {
     const m = await mount('the lines block');
     await m.type(1, 'TWO');
