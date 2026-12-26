@@ -13,7 +13,7 @@ name: Nightly Tiers
 #
 # ## Shape
 #
-# The house nightly shape: `schedule` + `workflow_dispatch`, node 22, pnpm,
+# The house nightly shape: `schedule` + `workflow_dispatch`, the `.nvmrc` Node, pnpm,
 # RESTORE-ONLY caches (a scheduled run reads main's pnpm store and Build Core's
 # turbo seeds; the per-push workflows own saving them, and a nightly that saved
 # would churn the rationed 10 GB pool the way PR-side saves once did — see
