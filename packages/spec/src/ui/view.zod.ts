@@ -3661,7 +3661,11 @@ const ListViewShapeSchema = lazySchema(() => strictObject({
     + 'baseline order; `hiddenFields` subtracts from it and `fieldOrder` orders what survives. '
     + '`hiddenFields` and `fieldOrder` cannot add a field omitted here. An empty list declares '
     + 'no projection, so neither of them applies: which columns show is then left to the '
-    + 'renderer (objectui\'s `ListView` grid derives the object\'s default columns).',
+    + 'renderer (objectui\'s `ListView` grid derives the object\'s default columns). '
+    + 'On a phone a table list draws each record as a card that follows the columns it shows, in '
+    + 'the same order: the first money column is the amount, the next three columns are the line '
+    + 'under the title, so order the columns to change the card. A list with no columns takes its '
+    + 'card from the object\'s `highlightFields`.',
   ),
   filter: z.array(ViewFilterElementSchema).optional().describe('Filter criteria (JSON Rules)'),
   /**

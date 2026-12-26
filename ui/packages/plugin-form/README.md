@@ -158,6 +158,15 @@ export function useInvoiceLines() {
 There is no default: an English one would label the options in English for a
 session in any other language.
 
+### A line's full form
+
+The full form of a line (its expand button, or Add with `inlineEdit: 'form'`)
+opens in a card below the line's table and scrolls into view. It draws the
+entry's `formFields`, or every field of the child object, always without
+`relationshipField`: the save writes the link to the parent. While one of its
+field widgets loads, the card shows a loading line and the form around it stays
+as it is.
+
 ### Registering a component under your own key
 
 To put one of these components on a schema type of your own, register the

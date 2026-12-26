@@ -90,10 +90,10 @@ function mount(language: 'zh' | 'en') {
   );
 }
 
-const ZH_HEADERS = ['创建', '读取', '编辑', '删除', '导出', '转移', '查看 全部', '修改 全部'];
-const EN_HEADERS = ['C', 'R', 'U', 'D', 'E', 'Tr', 'VA', 'MA'];
+const ZH_HEADERS = ['创建', '读取', '编辑', '删除', '删除 自己的', '导出', '转移', '查看 全部', '修改 全部'];
+const EN_HEADERS = ['C', 'R', 'U', 'D', 'DO', 'E', 'Tr', 'VA', 'MA'];
 
-/** The eight object-action headers, in column order, with their tooltips. */
+/** The nine object-action headers, in column order, with their tooltips. */
 function actionHeaders(): Array<{ text: string; title: string | null }> {
   const pane = screen.getByTestId('perm-matrix-pane');
   return within(pane)
@@ -112,7 +112,7 @@ describe('the matrix column headers in zh, after the lazy catalogue lands (objec
       const headers = actionHeaders();
       expect(headers.map((h) => h.text)).toEqual(ZH_HEADERS);
       expect(headers[0].title).toBe('创建');
-      expect(headers[7].title).toBe('修改所有记录（绕过共享规则）');
+      expect(headers[8].title).toBe('修改所有记录（绕过共享规则）');
       // The headers ARE the words: a legend line would only repeat them.
       expect(screen.queryByTestId('perm-column-legend')).toBeNull();
     },
